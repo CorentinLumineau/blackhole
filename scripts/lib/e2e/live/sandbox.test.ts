@@ -49,6 +49,7 @@ describe('prepareSandbox write scope', () => {
       const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin') });
       expect(sb.writableDirs).toEqual([sb.workDir, sb.bareDir, path.join(tmp, 'forge'), sb.scratchDir]);
       for (const file of [sb.env.E2E_FORGE_STATE as string, sb.forgeLogPath]) expect(path.dirname(file)).toBe(path.join(tmp, 'forge'));
+      expect(sb.editableDirs).toEqual([sb.workDir, sb.scratchDir]);
       expect(sb.writableDirs).not.toContain(tmp);
       expect(sb.writableDirs).not.toContain(path.dirname(sb.env.GIT_CONFIG_GLOBAL as string));
     });

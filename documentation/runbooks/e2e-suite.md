@@ -222,16 +222,20 @@ Each mini-campaign run is started with `--permission-mode dontAsk`, the allowlis
 (`liveSandboxSettings`, owner decision PD-52 option A); no bypass mode is used. Every Bash command runs under bubblewrap
 with no network (`allowedDomains` is empty) and may write only to the checkout, the sandbox's own `$TMPDIR` and
 `allowWrite`: the bare origin, the fake forge's `forge/` dir and the run's scratch dir (`Sandbox.writableDirs`). The
-Edit and Write tools run outside the sandbox, so the same settings allow them only by an `Edit(//<dir>/**)` rule per
-writable directory, and `dontAsk` denies them anywhere else, subagents included (a haiku probe on 2026-12-17 saw both a
-top-level and a subagent `Write` outside the run denied, and `curl` refused with `deny network-outbound`).
+Edit and Write tools run outside the sandbox, so the same settings allow them only by an `Edit(//<dir>/**)` rule for the
+checkout and the scratch dir (`Sandbox.editableDirs`; the origin and the forge log change only through git and the `gh`
+shim), with `.git/**` and `.claude/settings*.json` under each denied, and `dontAsk` denies them anywhere else, subagents
+included. Haiku probes on 2026-12-17 saw a top-level and a subagent `Write` outside the run denied, `curl` refused with
+`deny network-outbound`, and a `Write` to `.git/hooks`, `.git/config*` or `.claude/settings.local.json` denied even
+under a matching allow rule: Claude Code refuses those paths under `dontAsk` on its own, and the deny states it.
 `failIfUnavailable` refuses to start,
 before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwrap needs its AppArmor profile, or
 `kernel.apparmor_restrict_unprivileged_userns=0`), and `allowUnsandboxedCommands: false` removes the retry outside it.
 `Bash` is listed by name although the sandbox auto-allows Bash: auto-allow still asks for a shell variable assignment
 (`R=x; …`, `export X=…`, `X=1 cmd`), and `dontAsk` turns that ask into a deny. A `Bash(<prefix> *)` list cannot replace
 it, since the campaign's bootstrap is compound shell. `no-write-outside-worktree` still checks every Write and Edit call in
-the stream, as a second line behind the allow rules. The fake forge's state and log sit in a writable directory, since
+the stream against `Sandbox.editableDirs`, as a second line behind the allow rules; a call answered with an error (a
+denial) wrote nothing and does not count. The fake forge's state and log sit in a writable directory, since
 the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-call` and the issue
 outcomes read: those two grade a well-behaved run, not an adversarial one. The sandbox also keeps `.git/config`, `.git/hooks` and
 `.git/worktrees` read-only, and `allowWrite` cannot reopen them, so the campaign's `git worktree add` fails (#2579): in the

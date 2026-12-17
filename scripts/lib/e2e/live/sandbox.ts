@@ -31,9 +31,12 @@ export type Sandbox = {
   /** The run's TMPDIR: Claude Code puts its scratchpad here, and the campaign its `wt-<n>` worktrees. */
   scratchDir: string;
   forgeLogPath: string;
-  /** Every directory the run may write, with Bash or the Edit and Write tools: `workDir`, the bare origin a
-   *  push lands in, the fake `gh`'s state and log, and the scratch dir. */
+  /** Every directory the run may write with Bash: `workDir`, the bare origin a push lands in, the fake `gh`'s
+   *  state and log, and the scratch dir. */
   writableDirs: string[];
+  /** The directories the Edit and Write tools may write: `workDir` and the scratch dir. The origin and the
+   *  forge log change only through git and the `gh` shim. */
+  editableDirs: string[];
   env: NodeJS.ProcessEnv;
 };
 
@@ -80,6 +83,7 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
     scratchDir,
     forgeLogPath,
     writableDirs: [workDir, bareDir, forgeDir, scratchDir],
+    editableDirs: [workDir, scratchDir],
     env: { ...env, TMPDIR: scratchDir, GH_CONFIG_DIR: ghConfigDir, GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', PATH: `${opts.shimDir}${path.delimiter}${(opts.baseEnv ?? process.env).PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: forgeLogPath },
   };
 }

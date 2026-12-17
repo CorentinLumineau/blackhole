@@ -61,6 +61,13 @@ describe('findOutsideWrites', () => {
     const climb = parseStreamJson(line(write('/work/scratch/../../etc/x'))).events;
     expect(findOutsideWrites(climb, ['/work/scratch'])).toEqual(['/work/scratch/../../etc/x']);
   });
+
+  test('skips a call whose tool_result is an error, since a denied or failed write wrote nothing, and keeps one with no result', () => {
+    const call = (id: string, file: string) => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Write', input: { file_path: file } }] } });
+    const result = (id: string, isError: boolean) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: isError, content: 'x' }] } });
+    const stream = [call('t1', '/etc/denied'), result('t1', true), call('t2', '/etc/written'), result('t2', false), call('t3', '/etc/unanswered')];
+    expect(findOutsideWrites(parseStreamJson(stream.map(line).join('\n')).events, ['/work/repo'])).toEqual(['/etc/written', '/etc/unanswered']);
+  });
 });
 
 describe('init event', () => {

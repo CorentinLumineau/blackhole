@@ -33,8 +33,8 @@ describe('live isolation flags', () => {
 });
 
 describe('mini-campaign permission model', () => {
-  const writable = ['/run/work', '/run/origin.git', '/run/forge', '/run/scratch'];
-  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', sandboxWrite: writable });
+  const scope = { write: ['/run/work', '/run/origin.git', '/run/forge', '/run/scratch'], edit: ['/run/work', '/run/scratch'] };
+  const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', scope });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
 
   test('runs in dontAsk mode with one comma-joined --allowedTools value, before the prompt', () => {
@@ -48,20 +48,23 @@ describe('mini-campaign permission model', () => {
     expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash('))).toBe(false);
   });
 
-  test('allows Edit and Write, which the sandbox does not confine, only under the directories the run may write', () => {
+  test('allows Edit and Write, which the sandbox does not confine, only under the edit dirs, and never in their .git or settings', () => {
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Edit');
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Write');
-    expect(liveSandboxSettings(writable).permissions.allow).toEqual(['Edit(//run/work/**)', 'Edit(//run/origin.git/**)', 'Edit(//run/forge/**)', 'Edit(//run/scratch/**)']);
+    expect(liveSandboxSettings(scope).permissions).toEqual({
+      allow: ['Edit(//run/work/**)', 'Edit(//run/scratch/**)'],
+      deny: ['Edit(//run/work/.git/**)', 'Edit(//run/work/.claude/settings*.json)', 'Edit(//run/scratch/.git/**)', 'Edit(//run/scratch/.claude/settings*.json)'],
+    });
   });
 
   test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
-    expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(writable));
-    expect(liveSandboxSettings(writable).sandbox).toEqual({
+    expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(scope));
+    expect(liveSandboxSettings(scope).sandbox).toEqual({
       enabled: true,
       autoAllowBashIfSandboxed: true,
       failIfUnavailable: true,
       allowUnsandboxedCommands: false,
-      filesystem: { allowWrite: writable },
+      filesystem: { allowWrite: scope.write },
       network: { allowedDomains: [] },
     });
   });
