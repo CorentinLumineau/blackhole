@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { originDiff, runForgeCall } from './e2e-forge.ts';
+import { originDiff, originHeadSha, originMerge, runForgeCall } from './e2e-forge.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 describe('runForgeCall', () => {
@@ -104,5 +104,72 @@ describe('originDiff', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('originHeadSha and originMerge', () => {
+  const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.name=e', '-c', 'user.email=e@x.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  const bareGit = (bare: string, ...args: string[]) => spawnSync('git', ['--git-dir', bare, ...args], { encoding: 'utf8' }).stdout.trim();
+  /** A local bare origin with `main` (a.txt) and `feat` (adds b.txt), and a checkout whose origin is it. */
+  const origin = (run: (work: string, bare: string) => void) => {
+    const dir = makeTempDir('e2e-forge-origin');
+    try {
+      const bare = path.join(dir, 'origin.git');
+      const work = path.join(dir, 'work');
+      git(dir, 'init', '-q', '--bare', '-b', 'main', bare);
+      git(dir, 'init', '-q', '-b', 'main', work);
+      fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'seed');
+      git(work, 'remote', 'add', 'origin', bare);
+      git(work, 'push', '-q', 'origin', 'main');
+      git(work, 'switch', '-qc', 'feat');
+      fs.writeFileSync(path.join(work, 'b.txt'), 'two\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'add b');
+      git(work, 'push', '-q', 'origin', 'feat');
+      run(work, bare);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const pr = { number: 4, title: 'Add b', base: 'main', head: 'feat' };
+
+  test('originHeadSha reads a branch of a local origin, and nothing for a missing ref or a URL origin', () => {
+    origin((work, bare) => {
+      expect(originHeadSha(work)('feat')).toBe(bareGit(bare, 'rev-parse', 'refs/heads/feat'));
+      expect(originHeadSha(work)('gone')).toBeUndefined();
+      expect(originHeadSha(work)('--all')).toBeUndefined();
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originHeadSha(work)('feat')).toBeUndefined();
+    });
+  });
+
+  test('a squash merge puts one commit on the base with the head tree, and a merge commit has both parents', () => {
+    origin((work, bare) => {
+      const before = bareGit(bare, 'rev-parse', 'refs/heads/main');
+      const squash = originMerge(work)({ ...pr, method: 'squash' });
+      expect(squash).toEqual({ sha: bareGit(bare, 'rev-parse', 'refs/heads/main') });
+      expect(bareGit(bare, 'log', '-1', '--format=%P %s', 'main')).toBe(`${before} Add b (#4)`);
+      expect(bareGit(bare, 'show', 'main:b.txt')).toBe('two');
+      const merged = originMerge(work)({ ...pr, method: 'merge' });
+      expect(merged && 'sha' in merged ? bareGit(bare, 'log', '-1', '--format=%P', merged.sha).split(' ') : []).toHaveLength(2);
+    });
+  });
+
+  test('a conflicting merge is refused and leaves the base where it was; a URL origin or a missing branch merges nothing', () => {
+    origin((work, bare) => {
+      git(work, 'switch', '-q', 'main');
+      fs.writeFileSync(path.join(work, 'b.txt'), 'other\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'b on main');
+      git(work, 'push', '-q', 'origin', 'main');
+      const before = bareGit(bare, 'rev-parse', 'refs/heads/main');
+      expect(originMerge(work)({ ...pr, method: 'squash' })).toEqual({ conflict: true });
+      expect(bareGit(bare, 'rev-parse', 'refs/heads/main')).toBe(before);
+      expect(originMerge(work)({ ...pr, head: 'gone', method: 'squash' })).toBeUndefined();
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originMerge(work)({ ...pr, method: 'squash' })).toBeUndefined();
+    });
   });
 });

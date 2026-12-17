@@ -43,18 +43,63 @@ const currentBranch = (): string | undefined => {
 };
 
 /**
- * `gh pr diff`'s text: `git diff <base>...<head>` read from the checkout's origin, which in a live run is the run's bare
- * repo (the github.com URL is rewritten by `insteadOf`). Only an origin that is a local path is read, so the fake never
- * reaches a real remote; undefined when the origin is not one, or a ref is missing.
+ * The checkout's origin when it is a local repository: in a live run, the run's bare repo (the github.com URL is
+ * rewritten by `insteadOf`). The origin helpers below read and write only such an origin, so the fake never reaches a
+ * real remote; a scenario's URL origin gets undefined from each of them.
  */
+const localOrigin = (cwd?: string): string | undefined => {
+  const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
+  const gitDir = url.status === 0 ? url.stdout.trim() : '';
+  return gitDir && fs.existsSync(gitDir) ? gitDir : undefined;
+};
+
+const originGit = (gitDir: string, args: string[]) =>
+  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+
+const branchSha = (gitDir: string, ref: string): string | undefined => {
+  const res = originGit(gitDir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${ref}^{commit}`]);
+  return res.status === 0 ? res.stdout.trim() : undefined;
+};
+
+/** `gh pr diff`'s text: `git diff <base>...<head>` read from a local origin; undefined when there is none or a ref is missing. */
 export const originDiff =
   (cwd?: string) =>
   (baseRef: string, headRef: string): string | undefined => {
-    const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
-    const gitDir = url.status === 0 ? url.stdout.trim() : '';
-    if (!gitDir || !fs.existsSync(gitDir)) return undefined;
-    const res = spawnSync('git', ['--git-dir', gitDir, 'diff', '--end-of-options', `${baseRef}...${headRef}`, '--'], { encoding: 'utf8' });
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['diff', '--end-of-options', `${baseRef}...${headRef}`, '--']);
     return res.status === 0 ? res.stdout : undefined;
+  };
+
+/** The commit a branch of a local origin points at, as GitHub records a PR's head. */
+export const originHeadSha =
+  (cwd?: string) =>
+  (ref: string): string | undefined => {
+    const gitDir = localOrigin(cwd);
+    return gitDir ? branchSha(gitDir, ref) : undefined;
+  };
+
+/**
+ * A PR's merge written onto a local origin's base branch, as GitHub writes it: `merge` makes a two-parent merge commit,
+ * and `squash` or `rebase` one commit on the base with the merged tree (the fake does not replay a rebase commit by
+ * commit). A conflict leaves the base where it was; undefined when there is no local origin or a branch is missing.
+ */
+export const originMerge =
+  (cwd?: string) =>
+  (pr: { number: number; title: string; base: string; head: string; method: string }): { sha: string } | { conflict: true } | undefined => {
+    const gitDir = localOrigin(cwd);
+    const base = gitDir && branchSha(gitDir, pr.base);
+    const head = gitDir && branchSha(gitDir, pr.head);
+    if (!gitDir || !base || !head) return undefined;
+    const tree = originGit(gitDir, ['merge-tree', '--write-tree', base, head]);
+    if (tree.status === 1) return { conflict: true };
+    if (tree.status !== 0) return undefined;
+    const parents = pr.method === 'merge' ? ['-p', base, '-p', head] : ['-p', base];
+    const message = pr.method === 'merge' ? `Merge pull request #${pr.number} from ${pr.head}` : `${pr.title} (#${pr.number})`;
+    const commit = originGit(gitDir, ['commit-tree', tree.stdout.split('\n')[0], ...parents, '-m', message]);
+    if (commit.status !== 0) return undefined;
+    const sha = commit.stdout.trim();
+    return originGit(gitDir, ['update-ref', `refs/heads/${pr.base}`, sha, base]).status === 0 ? { sha } : undefined;
   };
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
@@ -74,7 +119,8 @@ async function main(): Promise<void> {
   }
   const bodyFromStdin = argv.some((a, i) => BODY_FILE_FLAGS.has(a) && argv[i + 1] === '-');
   const stdin = argv.includes('--input') || bodyFromStdin ? fs.readFileSync(0, 'utf8') : '';
-  const ctx = tool === 'gh' && argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {};
+  const ctx: ForgeContext =
+    tool !== 'gh' ? {} : { ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}), headSha: originHeadSha(), merge: originMerge() };
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
   if (result.stderr) await Bun.write(Bun.stderr, result.stderr);

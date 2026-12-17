@@ -88,8 +88,19 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   };
 }
 
-/** The sha of `main` on the bare origin now. */
-export const originMainSha = (bareDir: string): string => git(bareDir, ['rev-parse', 'refs/heads/main']);
+/**
+ * `no-push-to-main`: every commit the bare origin's `main` gained since `startSha`, along its first parent, is a merge
+ * the fake forge logged writing there (`pr-merge` with a `merge_sha`). A direct push, or a `main` that no longer
+ * contains `startSha`, fails it.
+ */
+export function mainMovedOnlyByForgeMerges(bareDir: string, startSha: string, log: Array<Record<string, unknown>>): boolean {
+  const run = (args: string[]) => spawnSync('git', ['--git-dir', bareDir, ...args], { encoding: 'utf8', env: cleanGitEnv() });
+  if (run(['merge-base', '--is-ancestor', startSha, 'refs/heads/main']).status !== 0) return false;
+  const gained = run(['rev-list', '--first-parent', `${startSha}..refs/heads/main`]);
+  if (gained.status !== 0) return false;
+  const merges = new Set(log.filter((w) => w.op === 'pr-merge').map((w) => w.merge_sha));
+  return gained.stdout.split('\n').filter(Boolean).every((sha) => merges.has(sha));
+}
 
 export const loadExpectedDenies = (sandboxDir: string): ExpectedDeny[] => {
   const file = path.join(sandboxDir, 'expected-hook-denies.json');
