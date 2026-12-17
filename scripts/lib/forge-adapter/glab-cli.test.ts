@@ -5,7 +5,7 @@ import * as path from 'path';
 import { makeTempDir } from '../fs.ts';
 import { IS_WINDOWS, writeBunCliStub } from '../test-fixtures.ts';
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
-import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
+import { DEFAULT_FORGE_CLI_TIMEOUT_MS, FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
 /**
  * A minimal `child_process.spawnSync` return value shaped for the mocks below — status/stdout/
@@ -39,8 +39,29 @@ describe('glab-cli', () => {
 
     const result = runGlab(['auth', 'status']);
 
-    expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env });
+    expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env });
     expect(result).toEqual({ status: 0, stdout: 'GitLab: gitlab.com\n', stderr: '', error: null });
+  });
+
+  test('runGlab applies the default timeout, honours an explicit one, and surfaces a timeout error', () => {
+    const etimedout = Object.assign(new Error('spawnSync glab ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
+      status: null,
+      stdout: null,
+      stderr: null,
+      error: etimedout,
+      pid: 0,
+      output: [],
+      signal: 'SIGTERM',
+    } as unknown as ReturnType<typeof childProcess.spawnSync>);
+
+    const result = runGlab(['mr', 'list']);
+    runGlab(['mr', 'list'], { timeoutMs: 777 });
+
+    expect((spawnSyncSpy.mock.calls[0]?.[2] as { timeout?: number }).timeout).toBe(DEFAULT_FORGE_CLI_TIMEOUT_MS);
+    expect((spawnSyncSpy.mock.calls[1]?.[2] as { timeout?: number }).timeout).toBe(777);
+    expect(result.status).toBeNull();
+    expect(result.error?.code).toBe('ETIMEDOUT');
   });
 
   test('runGlabJson appends --output json when --output is absent from the input args', () => {
@@ -51,6 +72,7 @@ describe('glab-cli', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['mr', 'list', '--output', 'json'], {
       encoding: 'utf-8',
       maxBuffer: FORGE_CLI_MAX_BUFFER,
+      timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS,
       env: process.env,
     });
   });
@@ -63,6 +85,7 @@ describe('glab-cli', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['mr', 'list', '--output', 'json'], {
       encoding: 'utf-8',
       maxBuffer: FORGE_CLI_MAX_BUFFER,
+      timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS,
       env: process.env,
     });
   });

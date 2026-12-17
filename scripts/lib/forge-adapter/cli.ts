@@ -1,5 +1,11 @@
 import { spawn, spawnSync } from 'child_process';
-import { FORGE_CLI_MAX_BUFFER, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
+import {
+  FORGE_CLI_KILL_GRACE_MS,
+  FORGE_CLI_MAX_BUFFER,
+  resolveForgeTimeoutMs,
+  toForgeSpawnResult,
+  type ForgeSpawnResult,
+} from './spawn.ts';
 
 export type GhSpawnResult = ForgeSpawnResult;
 
@@ -59,7 +65,7 @@ export function runGh(
     encoding: 'utf-8' as const,
     maxBuffer: FORGE_CLI_MAX_BUFFER,
     ...(options?.input === undefined ? {} : { input: options.input }),
-    ...(options?.timeoutMs === undefined ? {} : { timeout: options.timeoutMs }),
+    timeout: resolveForgeTimeoutMs(options?.timeoutMs),
     // A credential for one call goes in the child's environment, never in argv (visible in `ps`).
     env: options?.env === undefined ? process.env : { ...process.env, ...options.env },
   };
@@ -79,7 +85,7 @@ const rejectsEscapeFlag = (result: GhSpawnResult): boolean => /unknown flag/i.te
 
 /** Body of a REST call's result: parsed JSON, `null` for an empty body; a timeout or non-zero exit throws. */
 const restJsonBody = <T>(result: GhSpawnResult, method: GhApiMethod, endpoint: string, timeoutMs?: number): T => {
-  if (result.error?.code === 'ETIMEDOUT') throw new Error(`gh api ${method} ${endpoint} timed out after ${timeoutMs}ms`);
+  if (result.error?.code === 'ETIMEDOUT') throw new Error(`gh api ${method} ${endpoint} timed out after ${resolveForgeTimeoutMs(timeoutMs)}ms`);
   if (result.status !== 0) throw ghFailure(result, `gh api ${method} ${endpoint} failed`);
   return (result.stdout.trim() ? JSON.parse(result.stdout) : null) as T;
 };
@@ -112,6 +118,8 @@ export type RunGhAsyncOptions = {
   timeoutMs?: number;
   env?: Record<string, string>;
   maxBuffer?: number;
+  /** Test seam: grace between `SIGTERM` and `SIGKILL` for a timed-out child; defaults to `FORGE_CLI_KILL_GRACE_MS`. */
+  killGraceMs?: number;
 };
 
 /**
@@ -132,6 +140,7 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
 
   return new Promise<GhSpawnResult>((resolve, reject) => {
     let settled = false;
+    let exited = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
@@ -194,10 +203,15 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
       stderrChunks.push(buf);
     });
 
-    if (options?.timeoutMs !== undefined && options.timeoutMs > 0) {
+    const timeoutMs = resolveForgeTimeoutMs(options?.timeoutMs);
+    if (timeoutMs > 0) {
       timer = setTimeout(() => {
         if (settled) return;
         child.kill('SIGTERM');
+        // A hung child may ignore SIGTERM; escalate unless it has exited meanwhile. unref'd so it never holds the event loop open.
+        setTimeout(() => {
+          if (!exited) child.kill('SIGKILL');
+        }, options?.killGraceMs ?? FORGE_CLI_KILL_GRACE_MS).unref();
         const timeoutErr = Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) as NodeJS.ErrnoException;
         finishResolve({
           status: null,
@@ -205,10 +219,11 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
           stderr: Buffer.concat(stderrChunks).toString('utf-8'),
           error: timeoutErr,
         });
-      }, options.timeoutMs);
+      }, timeoutMs);
     }
 
     child.on('error', (err) => {
+      exited = true;
       finishResolve({
         status: null,
         stdout: Buffer.concat(stdoutChunks).toString('utf-8'),
@@ -218,6 +233,7 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
     });
 
     child.on('close', (code) => {
+      exited = true;
       finishResolve({
         status: code,
         stdout: Buffer.concat(stdoutChunks).toString('utf-8'),
@@ -236,22 +252,22 @@ export async function runGhAsync(args: string[], options?: RunGhAsyncOptions): P
   });
 }
 
-export async function runGhJsonAsync<T>(args: string[], options?: { repo?: string }): Promise<T> {
+export async function runGhJsonAsync<T>(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<T> {
   return JSON.parse(await runGhTextAsync(args, options)) as T;
 }
 
-export async function runGhTextAsync(args: string[], options?: { repo?: string }): Promise<string> {
+export async function runGhTextAsync(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<string> {
   const result = await runGhAsync(args, options);
   if (result.status !== 0) throw ghFailure(result, `gh ${args.join(' ')} failed`);
   return result.stdout;
 }
 
-export async function runGhApiJsonAsync<T>(endpoint: string, options?: { repo?: string }): Promise<T> {
+export async function runGhApiJsonAsync<T>(endpoint: string, options?: { repo?: string; timeoutMs?: number }): Promise<T> {
   return runGhJsonAsync<T>(['api', endpoint], options);
 }
 
 /** Raw text from `gh api`, retrying once without `ESCAPE_SEQUENCES_FLAG` when an older `gh` rejects it (Actions job logs carry ANSI). */
-export async function runGhApiTextAsync(endpoint: string, options?: { repo?: string }): Promise<string> {
+export async function runGhApiTextAsync(endpoint: string, options?: { repo?: string; timeoutMs?: number }): Promise<string> {
   const result = await runGhAsync(['api', ESCAPE_SEQUENCES_FLAG, endpoint], options);
   if (result.status === 0) return result.stdout;
   if (rejectsEscapeFlag(result)) return runGhTextAsync(['api', endpoint], options);

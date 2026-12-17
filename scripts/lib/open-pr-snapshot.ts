@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { readJsonFile, writeJsonAtomic } from './fs.ts';
+import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import type { NativeStackRef, StackApiStatus } from './native-stack.ts';
 
 // One bounded read of every open PR in the target repo, shared by all campaign PRs in a turn
@@ -220,8 +221,8 @@ export const adapterSnapshotIo = (adapter: ForgeAdapter, repoRoot: string, cache
   prFiles: (n) => adapter.prFiles(n),
   ...(stackApi === 'available' && adapter.forge === 'github' && adapter.stacks ? { listNativeStacks: () => adapter.stacks!() } : {}),
   git: (args) => {
-    const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8' });
-    return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: r.stderr ?? '' };
+    const r = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8', ...gitSpawnGuard(args) });
+    return { code: r.status ?? 1, stdout: r.stdout ?? '', stderr: gitFailureText(r) };
   },
   ...fsPrFilesCacheIo(cacheFile),
 });
