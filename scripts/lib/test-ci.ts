@@ -2,15 +2,27 @@
 //   1. Parallel pass (`bun test --parallel=<N>`) across every read-only/tmpdir test file,
 //      excluding repo-mutating files via `--path-ignore-patterns`.
 //   2. Serial pass across `SERIAL_TEST_FILES` after the parallel pass completes.
+// Each pass is bounded by `PASS_TIMEOUT_MS`.
 //
 // Pass order matters: `scripts/verify.hooks.test.ts` (in pass 1) reads committed bundle mirrors
 // straight off disk before any test invokes `bun run build`. Running repo-mutating tests in pass 2
 // prevents both concurrent filesystem races against sibling workers (e.g. `scripts/e2e-live.test.ts`)
 // and premature mirror regeneration before `verify.hooks.test.ts` runs.
+import { spawn as spawnChild, spawnSync } from 'node:child_process';
+import * as fs from 'node:fs';
 import { parseFlags, unknownFlagKeys } from './argv-flags.ts';
 
 export const TEST_TIMEOUT_MS = 60_000;
 export const DEFAULT_WORKERS = 4;
+/**
+ * Wall-clock bound on each pass (#2568). A pass normally takes 45-110 s. On ubuntu the parallel pass
+ * intermittently never exits after every file reports: a process it spawned outlives its test and
+ * keeps a worker alive, and bun's per-test `--timeout` cannot see that. Without this bound the hang
+ * eats the 25-minute job timeout and leaves no trace of the stuck process.
+ */
+export const PASS_TIMEOUT_MS = 300_000;
+/** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
+export const PASS_TIMEOUT_EXIT = 124;
 
 /**
  * Test files that mutate the repo checkout tree in-place and must never overlap with parallel
@@ -82,19 +94,80 @@ export const buildSerialCommand = (
 ): string[] => ['bun', 'test', '--timeout', String(timeoutMs), ...serialFiles];
 
 export interface RunTestCiDeps {
-  spawn?: (cmd: string[]) => number;
+  spawn?: (cmd: string[], timeoutMs: number) => Promise<number> | number;
   env?: Record<string, string | undefined>;
   log?: (line: string) => void;
   error?: (line: string) => void;
 }
 
-const defaultSpawn = (cmd: string[]): number => {
-  const proc = Bun.spawnSync(cmd, { stdio: ['inherit', 'inherit', 'inherit'] });
-  return proc.exitCode ?? 1;
+const capture = (cmd: string, args: string[]): string => {
+  const out = spawnSync(cmd, args, { encoding: 'utf8', timeout: 10_000 });
+  return `${out.stdout ?? ''}${out.stderr ?? ''}`.trimEnd() || `(${cmd} printed nothing, status ${out.status})`;
 };
 
-export const runTestCi = (argv: string[], deps: RunTestCiDeps = {}): number => {
-  const spawn = deps.spawn ?? defaultSpawn;
+/**
+ * What a stalled pass leaves running, so the log names the stuck process: the whole process table,
+ * then the cwd and open files of every process still in the pass's group. A spawned script's cwd and
+ * argv name the test that started it, even after it was reparented to init.
+ */
+export const describeStall = (pgid: number): string => {
+  const table = capture('ps', ['-eo', 'pid,ppid,pgid,etime,stat,args']);
+  const lines = [`[test-ci] stalled pass, process group ${pgid}:`, table];
+  if (!fs.existsSync('/proc')) return lines.join('\n');
+  const members = table
+    .split('\n')
+    .map((row) => row.trim().split(/\s+/))
+    .filter((cols) => cols[2] === String(pgid))
+    .map((cols) => cols[0]);
+  for (const pid of members) {
+    lines.push(`[test-ci] pid ${pid} cwd: ${capture('readlink', [`/proc/${pid}/cwd`])}`);
+    lines.push(capture('ls', ['-l', `/proc/${pid}/fd`]));
+  }
+  return lines.join('\n');
+};
+
+/** Runs `cmd` as the leader of its own process group, so a stall kills every process the pass started. */
+export const spawnBounded = async (
+  cmd: string[],
+  timeoutMs: number,
+  error: (line: string) => void = console.error,
+): Promise<number> => {
+  const child = spawnChild(cmd[0], cmd.slice(1), { stdio: 'inherit', detached: true });
+  const pgid = child.pid;
+  if (pgid === undefined) return 1;
+  const forward = (signal: NodeJS.Signals) => () => {
+    try {
+      process.kill(-pgid, signal);
+    } finally {
+      process.exit(128 + (signal === 'SIGINT' ? 2 : 15));
+    }
+  };
+  const onInt = forward('SIGINT');
+  const onTerm = forward('SIGTERM');
+  process.once('SIGINT', onInt);
+  process.once('SIGTERM', onTerm);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<'stalled'>((resolve) => {
+    timer = setTimeout(() => resolve('stalled'), timeoutMs);
+  });
+  const exited = new Promise<number>((resolve) => child.once('exit', (code) => resolve(code ?? 1)));
+  const outcome = await Promise.race([exited, stalled]);
+  clearTimeout(timer);
+  process.off('SIGINT', onInt);
+  process.off('SIGTERM', onTerm);
+  if (outcome !== 'stalled') return outcome;
+  error(`[test-ci] pass still running after ${timeoutMs} ms, killing it: ${cmd.join(' ')}`);
+  error(describeStall(pgid));
+  try {
+    process.kill(-pgid, 'SIGKILL');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+  }
+  return PASS_TIMEOUT_EXIT;
+};
+
+export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promise<number> => {
+  const spawn = deps.spawn ?? spawnBounded;
   const env = deps.env ?? process.env;
   const log = deps.log ?? console.log;
   const error = deps.error ?? console.error;
@@ -127,14 +200,14 @@ export const runTestCi = (argv: string[], deps: RunTestCiDeps = {}): number => {
 
   const parallelCmd = buildParallelCommand(workers);
   log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
-  const parallelCode = spawn(parallelCmd);
+  const parallelCode = await spawn(parallelCmd, PASS_TIMEOUT_MS);
   if (parallelCode !== 0) return parallelCode;
 
   const serialCmd = buildSerialCommand();
   log(`[test-ci] pass 2/2 (serial): ${serialCmd.join(' ')}`);
-  return spawn(serialCmd);
+  return spawn(serialCmd, PASS_TIMEOUT_MS);
 };
 
 if (import.meta.main) {
-  process.exit(runTestCi(process.argv.slice(2)));
+  process.exit(await runTestCi(process.argv.slice(2)));
 }

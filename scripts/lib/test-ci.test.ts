@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   DEFAULT_WORKERS,
+  PASS_TIMEOUT_EXIT,
+  PASS_TIMEOUT_MS,
   SERIAL_TEST_FILES,
   TEST_TIMEOUT_MS,
   buildParallelCommand,
@@ -10,6 +12,7 @@ import {
   parsePositiveInt,
   resolveWorkers,
   runTestCi,
+  spawnBounded,
 } from './test-ci.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -71,13 +74,15 @@ describe('command builders', () => {
 });
 
 describe('runTestCi', () => {
-  test('runs parallel pass first and serial pass second, returning 0 when both pass', () => {
+  test('runs parallel pass first and serial pass second, each bounded by PASS_TIMEOUT_MS, returning 0 when both pass', async () => {
     const calls: string[][] = [];
+    const bounds: number[] = [];
     const logs: string[] = [];
-    const code = runTestCi(['--workers', '3', '--cap-env', 'MBA_JOB_WORKERS'], {
+    const code = await runTestCi(['--workers', '3', '--cap-env', 'MBA_JOB_WORKERS'], {
       env: { MBA_JOB_WORKERS: '2' },
-      spawn: (cmd) => {
+      spawn: (cmd, timeoutMs) => {
         calls.push(cmd);
+        bounds.push(timeoutMs);
         return 0;
       },
       log: (line) => logs.push(line),
@@ -85,13 +90,14 @@ describe('runTestCi', () => {
     });
     expect(code).toBe(0);
     expect(calls).toEqual([buildParallelCommand(2), buildSerialCommand()]);
+    expect(bounds).toEqual([PASS_TIMEOUT_MS, PASS_TIMEOUT_MS]);
     expect(logs[0]).toContain('pass 1/2 (parallel=2)');
     expect(logs[1]).toContain('pass 2/2 (serial)');
   });
 
-  test('fails fast when parallel pass exits non-zero and does not invoke serial pass', () => {
+  test('fails fast when parallel pass exits non-zero and does not invoke serial pass', async () => {
     const calls: string[][] = [];
-    const code = runTestCi(['--workers', '4'], {
+    const code = await runTestCi(['--workers', '4'], {
       env: {},
       spawn: (cmd) => {
         calls.push(cmd);
@@ -104,9 +110,9 @@ describe('runTestCi', () => {
     expect(calls).toEqual([buildParallelCommand(4)]);
   });
 
-  test('returns serial pass exit code when parallel succeeds and serial fails', () => {
+  test('returns serial pass exit code when parallel succeeds and serial fails', async () => {
     let n = 0;
-    const code = runTestCi(['--workers', '4'], {
+    const code = await runTestCi(['--workers', '4'], {
       env: {},
       spawn: () => (++n === 1 ? 0 : 3),
       log: () => {},
@@ -116,13 +122,32 @@ describe('runTestCi', () => {
     expect(n).toBe(2);
   });
 
-  test('exits 2 on unknown flag or missing flag value', () => {
+  test('exits 2 on unknown flag or missing flag value', async () => {
     const errs: string[] = [];
-    expect(runTestCi(['--bogus'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--bogus'], { error: (l) => errs.push(l) })).toBe(2);
     expect(errs.at(-1)).toContain('--bogus');
-    expect(runTestCi(['--workers'], { error: (l) => errs.push(l) })).toBe(2);
-    expect(runTestCi(['--cap-env'], { error: (l) => errs.push(l) })).toBe(2);
-    expect(runTestCi(['--workers', '0'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--workers'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--cap-env'], { error: (l) => errs.push(l) })).toBe(2);
+    expect(await runTestCi(['--workers', '0'], { error: (l) => errs.push(l) })).toBe(2);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
+  test('returns the pass exit code when it finishes inside the bound', async () => {
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, () => {})).toBe(3);
+  });
+
+  test('kills a stalled pass and its whole process group, naming what was still running', async () => {
+    const marker = `test-ci-stall-${process.pid}-${Date.now()}`;
+    const errs: string[] = [];
+    // The backgrounded child stands in for a process a test spawned and never reaped.
+    const code = await spawnBounded(['sh', '-c', `(sleep 30; echo ${marker}) & wait`], 300, (l) => errs.push(l));
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(errs[0]).toContain('still running after 300 ms');
+    expect(errs[1]).toContain(marker);
+    await Bun.sleep(100);
+    const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
+    expect(left).not.toContain(marker);
   });
 });
 
