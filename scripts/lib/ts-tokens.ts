@@ -1,4 +1,4 @@
-export type TsTokenKind = 'ident' | 'string' | 'template_head' | 'template_tail' | 'number' | 'regex' | 'punct';
+export type TsTokenKind = 'ident' | 'string' | 'template_head' | 'template_middle' | 'template_tail' | 'number' | 'regex' | 'punct';
 
 export type TsToken = {
   kind: TsTokenKind;
@@ -36,8 +36,12 @@ const matchAt = (re: RegExp, src: string, pos: number): RegExpExecArray | null =
   return re.exec(src);
 };
 
+const decodeEscape = (ch: string): string => (ch === 't' ? '\t' : ch === 'n' ? '\n' : ch === 'r' ? '\r' : ch);
+
 const canStartRegex = (prev: TsToken | undefined): boolean =>
   !prev ||
+  prev.kind === 'template_head' ||
+  prev.kind === 'template_middle' ||
   (prev.kind === 'punct'
     ? !/^[)\]]|\+\+|--$/.test(prev.value)
     : prev.kind === 'ident' && REGEX_PREV_KEYWORDS.has(prev.value));
@@ -47,14 +51,14 @@ const readTemplateChunk = (src: string, start: number, isHead: boolean, depths: 
   let value = '';
   while (i < src.length) {
     if (src[i] === '\\') {
-      value += src[i + 1] ?? '';
+      value += src[i + 1] !== undefined ? decodeEscape(src[i + 1]) : '';
       i += 2;
       continue;
     }
     if (src[i] === '`') return [{ kind: isHead ? 'string' : 'template_tail', value }, i + 1];
     if (src[i] === '$' && src[i + 1] === '{') {
       depths.push(0);
-      return [{ kind: isHead ? 'template_head' : 'template_tail', value }, i + 2];
+      return [{ kind: isHead ? 'template_head' : 'template_middle', value }, i + 2];
     }
     value += src[i++];
   }
@@ -103,7 +107,7 @@ export function tokenizeTsSource(src: string): TsToken[] {
     }
     const str = matchAt(STRING_RE, src, i);
     if (str) {
-      tokens.push({ kind: 'string', value: (str[1] ?? str[2] ?? '').replace(/\\([\s\S])/g, '$1') });
+      tokens.push({ kind: 'string', value: (str[1] ?? str[2] ?? '').replace(/\\([\s\S])/g, (_, c: string) => decodeEscape(c)) });
       i = STRING_RE.lastIndex;
       continue;
     }
@@ -148,14 +152,16 @@ export const findMatchingClose = (tokens: TsToken[], openIdx: number): number =>
 };
 
 /** Scans forward at nesting depth 0 for `target` punctuator, stopping on `;` or unmatched close. */
-export const scanTopLevelPunct = (tokens: TsToken[], start: number, target: string): number => {
+export const scanTopLevelPunct = (tokens: TsToken[], start: number, target: string, includeAngles = true): number => {
+  const opens = includeAngles ? '([{<' : '([{';
+  const closes = includeAngles ? ')]}>' : ')]}';
   for (let i = start, depth = 0; i < tokens.length; i++) {
     const t = tokens[i];
     if (t.kind !== 'punct') continue;
-    if ('([{<'.includes(t.value)) {
+    if (opens.includes(t.value)) {
       if (depth === 0 && t.value === target) return i;
       depth++;
-    } else if (')]}>'.includes(t.value)) {
+    } else if (closes.includes(t.value)) {
       if (depth === 0) return -1;
       depth--;
     } else if (depth === 0 && (t.value === target || t.value === ';')) {

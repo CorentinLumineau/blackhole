@@ -211,12 +211,24 @@ describe('findBareForgeCliSpawns', () => {
       const tplInterp = path.join(dir, 'tpl-interp.ts');
       fs.writeFileSync(tplInterp, 'const out = `result: ${execSync("gh api user")}`;');
       expect(findBareForgeCliSpawns([tplInterp])).toEqual([`${path.relative(root, tplInterp)} (gh)`]);
+
+      const regexInTplHead = path.join(dir, 'regex-in-tpl-head.ts');
+      fs.writeFileSync(regexInTplHead, 'const s = `prefix ${/\'/.test(x)}`;\nexecSync(\'gh api user\');');
+      expect(findBareForgeCliSpawns([regexInTplHead])).toEqual([`${path.relative(root, regexInTplHead)} (gh)`]);
+
+      const regexInTplMid = path.join(dir, 'regex-in-tpl-mid.ts');
+      fs.writeFileSync(regexInTplMid, 'const s = `${a} mid ${/\'/.test(x)}`;\nexecSync(\'gh api user\');');
+      expect(findBareForgeCliSpawns([regexInTplMid])).toEqual([`${path.relative(root, regexInTplMid)} (gh)`]);
+
+      const escapedWhitespace = path.join(dir, 'escaped-ws.ts');
+      fs.writeFileSync(escapedWhitespace, `execSync('gh\\tapi');`);
+      expect(findBareForgeCliSpawns([escapedWhitespace])).toEqual([`${path.relative(root, escapedWhitespace)} (gh)`]);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test('(o) comments, prose/error strings, regex.exec(), and legitimate git/bash spawns do not false-positive', () => {
+  test('(o) comments, prose/error strings, regex.exec(), comparisons in expression arrows, and git/bash spawns do not false-positive', () => {
     const dir = makeTempDir('blackhole-forge-clean');
     try {
       const file = path.join(dir, 'legit.ts');
@@ -229,6 +241,10 @@ describe('findBareForgeCliSpawns', () => {
           'const doc = `Hint: avoid Bun.spawnSync({ cmd: ["gh", "api"] }) and execFileSync("glab", ["mr"])`;',
           `const m1 = /^gh\\s+(\\w+)$/.exec('gh api');`,
           `const re = /gh/; const m2 = re.exec('gh api');`,
+          `const isNonEmpty = (s: string) => s.length > 0;`,
+          `const isShort = (s: string) => s.length < 10;`,
+          `isNonEmpty('gh');`,
+          `isShort('gh');`,
           `execSync('git status');`,
           `execSync('git commit -m "gh pr create"');`,
           `execSync('bash scripts/gh-budget.sh');`,

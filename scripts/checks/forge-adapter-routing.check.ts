@@ -83,7 +83,7 @@ const findNamedBodies = (tokens: TsToken[]): Array<{ name: string; start: number
               : -1;
       if (arrow === -1) continue;
       const start = arrow + 1;
-      const end = tokens[start]?.value === '{' ? findMatchingClose(tokens, start) : scanTopLevelPunct(tokens, start, ';');
+      const end = tokens[start]?.value === '{' ? findMatchingClose(tokens, start) : scanTopLevelPunct(tokens, start, ';', false);
       out.push({ name: tokens[i + 1].value, start, end: end === -1 ? tokens.length - 1 : end });
     }
   }
@@ -125,9 +125,7 @@ const findDynamicWrappers = (tokens: TsToken[]): Set<string> => {
   return wrappers;
 };
 
-export const contentHasBareForgeCliSpawn = (content: string, cli: string): boolean => {
-  const tokens = tokenizeTsSource(content);
-  const wrappers = findDynamicWrappers(tokens);
+const tokensHaveBareForgeCliSpawn = (tokens: TsToken[], wrappers: Set<string>, cli: string): boolean => {
   for (let i = 0; i < tokens.length - 1; i++) {
     if (tokens[i + 1].value !== '(') continue;
     if (tokens[i].kind === 'ident' && ARGV_SPAWN_FNS.has(tokens[i].value) && callMatchesCli(tokens, i + 1, 'argv', cli)) return true;
@@ -137,15 +135,21 @@ export const contentHasBareForgeCliSpawn = (content: string, cli: string): boole
   return false;
 };
 
+export const contentHasBareForgeCliSpawn = (content: string, cli: string): boolean => {
+  const tokens = tokenizeTsSource(content);
+  return tokensHaveBareForgeCliSpawn(tokens, findDynamicWrappers(tokens), cli);
+};
+
 export const findBareForgeCliSpawns = (files: string[]): string[] => {
   const violations: string[] = [];
   for (const file of files) {
-    const content = fs.readFileSync(file, 'utf-8');
+    const tokens = tokenizeTsSource(fs.readFileSync(file, 'utf-8'));
+    const wrappers = findDynamicWrappers(tokens);
     for (const cli of Object.keys(CLI_ALLOWLIST) as CliName[]) {
-      if (file !== CLI_ALLOWLIST[cli] && contentHasBareForgeCliSpawn(content, cli)) violations.push(`${path.relative(root, file)} (${cli})`);
+      if (file !== CLI_ALLOWLIST[cli] && tokensHaveBareForgeCliSpawn(tokens, wrappers, cli)) violations.push(`${path.relative(root, file)} (${cli})`);
     }
     for (const cli of BANNED_CLIS) {
-      if (contentHasBareForgeCliSpawn(content, cli)) violations.push(`${path.relative(root, file)} (${cli})`);
+      if (tokensHaveBareForgeCliSpawn(tokens, wrappers, cli)) violations.push(`${path.relative(root, file)} (${cli})`);
     }
   }
   return violations;
