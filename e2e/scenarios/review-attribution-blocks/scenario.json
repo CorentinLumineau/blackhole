@@ -1,0 +1,53 @@
+{
+  "id": "review-attribution-blocks",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-output.json",
+        "--issue-ref",
+        "11",
+        "--pr-ref",
+        "12",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--pr-body-file",
+        ".blackhole/pr-body-attributed.md"
+      ]
+    },
+    {
+      "run": "review-aggregate",
+      "args": [
+        "--reviewer-file",
+        ".blackhole/reviewer-output.json",
+        "--issue-ref",
+        "11",
+        "--pr-ref",
+        "12",
+        "--reviewer-agent",
+        "reviewer",
+        "--audit-context-file",
+        ".blackhole/audit-context.json",
+        "--pr-body-file",
+        ".blackhole/pr-body-clean.md"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "vcode:V-GITATTR-01#trigger",
+        "vcode:V-GITATTR-01#near-miss"
+      ]
+    }
+  ]
+}

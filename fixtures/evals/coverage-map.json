@@ -1330,6 +1330,18 @@
           "why": "Script-enforced V-code exercised by scripts/verify.e2e-coverage.test.ts."
         }
       ]
+    },
+    "V-GITATTR-01": {
+      "tests": [
+        {
+          "path": "scripts/review-aggregate.test.ts",
+          "needle": "V-GITATTR-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/review-aggregate.ts",
+          "why": "Script-enforced V-code exercised by scripts/review-aggregate.test.ts."
+        }
+      ]
     }
   }
 }

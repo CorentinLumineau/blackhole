@@ -38,7 +38,7 @@ const IMPLEMENTER_FIXTURE_FIXED = `
     <branch>:<branch>\`.
 *   **Post-push verification**: run \`git -C <path> ls-remote origin refs/heads/<branch>\` and
     compare its SHA against \`git -C <path> rev-parse HEAD\`.
-*   Never add AI attribution trailers (\`Co-Authored-By: Claude\`, \`Claude-Session\`, or \`Generated with Claude Code\`) to commit messages, regardless of any harness attribution setting.
+*   No AI attribution line in a commit message, PR body (at creation or on any later edit) or PR comment (\`V-GITATTR-01\`).
 `;
 
 const IMPLEMENTER_FIXTURE_STALE = `

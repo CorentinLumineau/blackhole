@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { aggregateReview, MAX_REVIEW_ITERATIONS, paretoPriority, type Finding } from './review-aggregate';
+import { aggregateReview, commitMessages, MAX_REVIEW_ITERATIONS, paretoPriority, type Finding } from './review-aggregate';
 
 const root = path.resolve(import.meta.dirname, '..');
 const scriptPath = path.join(root, 'scripts/review-aggregate.ts');
@@ -1261,6 +1261,48 @@ describe('review-aggregate CLI slop check on a real repo (ADR-134)', () => {
   const slopRow = (value: string) =>
     baseFinding({ vcode: 'V-UX-09', severity: 'BLOCK', file: 'src/Card.tsx', line: 2, cited_value: value, declared_set_ref: 'DESIGN.md#radius' });
 
+  test('an AI attribution line in a branch commit or the --pr-body-file is a V-GITATTR-01 BLOCK; base commits are not read', async () => {
+    const repo = setup();
+    fs.writeFileSync(path.join(repo, 'note.md'), 'x\n');
+    g(repo, 'add', 'note.md');
+    g(repo, 'commit', '-q', '-m', 'docs: note\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>');
+    const bodyFile = path.join(repo, 'body.md');
+    fs.writeFileSync(bodyFile, 'Closes #1\n\nGenerated with Claude Code\n');
+    const reviewerFile = path.join(repo, 'reviewer.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [] }));
+    const r = await runReviewAggregateCli([
+      '--reviewer-file', reviewerFile, '--issue-ref', '1', '--base-ref', 'main', '--repo-dir', repo, '--head', 'feature', '--pr-body-file', bodyFile,
+    ]);
+    fs.rmSync(repo, { recursive: true, force: true });
+    expect(r.exitCode).toBe(0);
+    const out = JSON.parse(r.stdout);
+    const rows = out.findings.filter((f: Finding) => f.vcode === 'V-GITATTR-01');
+    expect(rows.map((f: Finding) => f.file.replace(/[0-9a-f]{7,}$/, '<sha>'))).toEqual(['PR body', 'commit <sha>']);
+    expect(out.lgtm).toBe(false);
+  });
+
+  test('commitMessages reads the range from origin/<base> when it exists, so a stale local base adds no merged commit', () => {
+    const repo = setup();
+    g(repo, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'merged.md'), 'm\n');
+    g(repo, 'add', 'merged.md');
+    g(repo, 'commit', '-q', '-m', 'merged elsewhere\n\nCo-Authored-By: Claude <noreply@anthropic.com>');
+    g(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    g(repo, 'reset', '-q', '--hard', 'HEAD~1');
+    g(repo, 'checkout', '-q', 'feature');
+    g(repo, 'rebase', '-q', 'refs/remotes/origin/main');
+    const result = commitMessages(repo, 'main', 'feature');
+    fs.rmSync(repo, { recursive: true, force: true });
+    expect('sources' in result && result.sources.map((c) => c.text.trim())).toEqual(['head']);
+  });
+
+  test('commitMessages returns an error, not an empty scan, when the base does not resolve', () => {
+    const repo = setup();
+    const result = commitMessages(repo, 'no-such-base', 'feature');
+    fs.rmSync(repo, { recursive: true, force: true });
+    expect(result).toEqual({ error: expect.stringContaining('--base-ref no-such-base does not resolve') });
+  });
+
   test('a verified out-of-set value keeps BLOCK', async () => {
     const out = await runOn(setup(), [slopRow('rounded-[7px]')]);
     expect(out.findings[0].severity).toBe('BLOCK');
@@ -1399,6 +1441,20 @@ describe('per-Closes acceptance-criteria audit (batch PR)', () => {
     expect(linkage).toHaveLength(1);
     expect(linkage[0].severity).toBe('BLOCK');
     expect(linkage[0].summary).toContain('#2');
+    expect(result.lgtm).toBe(false);
+  });
+
+  test('an AI attribution line in the PR body or a commit: one V-GITATTR-01 BLOCK per source', () => {
+    const result = run([], {
+      attributionSources: [
+        { source: 'PR body', text: 'Closes #1\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)' },
+        { source: 'commit abc1234', text: 'fix: x\n\nCo-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>' },
+        { source: 'commit def5678', text: 'fix: y' },
+      ],
+    });
+    const attribution = result.findings.filter((f) => f.vcode === 'V-GITATTR-01');
+    expect(attribution.map((f) => [f.file, f.severity])).toEqual([['PR body', 'BLOCK'], ['commit abc1234', 'BLOCK']]);
+    expect(attribution[1].summary).toContain('Co-Authored-By: Claude Sonnet 5.5');
     expect(result.lgtm).toBe(false);
   });
 

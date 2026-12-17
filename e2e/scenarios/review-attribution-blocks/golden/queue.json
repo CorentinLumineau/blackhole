@@ -1,0 +1,32 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "11": {
+      "title": "Parse the retry header",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "touch_paths_stamp": [],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 8,
+        "effort": 2,
+        "priority": 72
+      },
+      "ac_count": 0,
+      "notes": "auto-sync ingest"
+    }
+  }
+}
