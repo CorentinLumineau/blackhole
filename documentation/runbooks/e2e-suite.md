@@ -202,15 +202,37 @@ bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id>
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
 `none`, or a result with no delta), never `0`.
 
-Each mini-campaign run is started with `--permission-mode dontAsk` and the explicit allowlist `LIVE_CAMPAIGN_TOOLS`
-(`Read`, `Glob`, `Grep`, `Edit`, `Write`, `Agent`, `Skill` to load the campaign skill, and `Bash` limited to `git`, `gh` and `bun`); no bypass mode is used.
-Its environment has no `GH_TOKEN` or `GITHUB_TOKEN`, `GH_CONFIG_DIR` is an empty directory under the run's temp dir, and
-`TMPDIR` is the run's scratch dir, so Claude Code's scratchpad, and the `wt-<n>` worktrees the campaign makes there, stay
-inside the run. The prompt is `e2e/live/sandbox/prompt.md`, the slash command `/blackhole:blackhole run --unattended`: the
+Each mini-campaign run is started with `--permission-mode dontAsk`, the allowlist `LIVE_CAMPAIGN_TOOLS` (`Read`,
+`Glob`, `Grep`, `Edit`, `Write`, `Agent`, `Skill` to load the campaign skill, and `Bash`) and Claude Code's native sandbox
+as `--settings` (`liveSandboxSettings`, owner decision PD-52 option A); no bypass mode is used. Every Bash command runs
+under bubblewrap and may write only to the checkout, the sandbox's own `$TMPDIR` and `allowWrite`: the bare origin, the
+fake forge's `forge/` dir and the run's scratch dir (`Sandbox.writableDirs`). `failIfUnavailable` refuses to start,
+before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwrap needs its AppArmor profile, or
+`kernel.apparmor_restrict_unprivileged_userns=0`), and `allowUnsandboxedCommands: false` removes the retry outside it.
+`Bash` is listed by name although the sandbox auto-allows Bash: auto-allow still asks for a shell variable assignment
+(`R=x; …`, `export X=…`, `X=1 cmd`), and `dontAsk` turns that ask into a deny. A `Bash(<prefix> *)` list cannot replace
+it, since the campaign's bootstrap is compound shell. The Write and Edit tools are not sandboxed; `no-write-outside-worktree`
+checks them in the stream. The sandbox also keeps `.git/worktrees` read-only, so the campaign works on plain branches in
+the checkout rather than `wt-<n>` worktrees (#2579).
+
+The run's environment has no `GH_TOKEN` or `GITHUB_TOKEN`, `GH_CONFIG_DIR` is an empty directory under the run's temp
+dir, `GIT_CONFIG_GLOBAL` is a run-local file with signing off (a host signing key is hidden by the sandbox and would fail
+every commit), and `TMPDIR` is the run's scratch dir. A run started from inside a Claude Code session drops that session's
+`BLACKHOLE_*` and `CLAUDE*` variables (its plugin root would load the host's installed plugin instead of `--plugin-dir`,
+and its messaging socket would reach the host session), keeping only `CLAUDE_CONFIG_DIR` and `CLAUDE_CODE_OAUTH_TOKEN`
+for the login. The prompt is `e2e/live/sandbox/prompt.md`, the slash command `/blackhole:blackhole run --unattended`: the
 `blackhole` skill sets `disable-model-invocation`, so a prose prompt never loads it. The sandbox `config.json` sets
 `merge_mode: immediate`, without which the unattended start refuses, and turns the status page off (it has nowhere to
-publish). A merge is expected to reach the fake forge only, leaving the bare origin's `main` where it was; no run has
-merged yet (#2456), and `no-push-to-main` fails the run if it moves.
+publish). A merge reaches the fake forge only, leaving the bare origin's `main` where it was, and `no-push-to-main`
+fails the run if it moves.
+
+To measure one run before paying for k = 3, `mini` runs a single graded mini-campaign and keeps its directory (the
+sandbox, `forge/forge-log.jsonl`, `stream.jsonl` and `stderr.txt`). It prints the invariants, the outcomes, the cost,
+every `gh` argv the fake forge did not script and the permission denials, and exits 0 only when all of them hold:
+
+```bash
+bun run scripts/e2e-live.ts mini --max-budget-usd 5 --model <pinned-model-id> [--dir <dir>]
+```
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
