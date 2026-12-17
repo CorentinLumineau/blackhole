@@ -10,6 +10,7 @@ import {
   detectWorktreeAdd,
   readRecordedWorkerCap,
   routeRunContext,
+  workerCapOf,
   type AgentTool,
   type Overrides,
 } from './run-context.ts';
@@ -287,6 +288,13 @@ describe('git worktree add capability (sandboxed checkouts)', () => {
       fs.writeFileSync(file, '{not json');
       expect(readRecordedWorkerCap(dir)).toBeNull();
     });
+  });
+
+  test('workerCapOf reads route.worker_cap from a parsed run-context record, else null', () => {
+    expect(workerCapOf({ route: { worker_cap: 1 } })).toBe(1);
+    for (const record of [null, undefined, 'x', [], {}, { route: null }, { route: { worker_cap: 0 } }, { route: { worker_cap: 1.5 } }, { route: { worker_cap: '1' } }]) {
+      expect(workerCapOf(record)).toBeNull();
+    }
   });
 
   test('capWorkersByRoute lowers workers to the cap with a reason, and never raises them', () => {

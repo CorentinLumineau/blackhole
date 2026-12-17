@@ -5,7 +5,8 @@ import { joinTarget, type DetectedPeer, type DetectResult } from '../peer-campai
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { MERGE_MODES, type StackMergeMode } from '../stack-lifecycle.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
-import { parallelMaxOf, resolveBudgetSettings, when } from './budget.ts';
+import { cappedParallelMax, resolveBudgetSettings, when } from './budget.ts';
+import { capWorkersByRoute } from '../run-context.ts';
 import { formatScopeLabel } from './dashboard.ts';
 import type { ReleaseDiscovery } from '../release-discovery.ts';
 import { autonomyRow, otherConfigRow, plural, releaseContractRow, resourcePolicyRow, runPacingRow, waveSchedulingRow } from './launch-config-rows.ts';
@@ -179,14 +180,16 @@ function forecastText(b: BudgetPanel, stopAt: number): string {
 }
 
 /** The Budget row, from the status page's panel plus the thresholds `config.json` sets. */
-export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig, catchupCap: number | null = null): LaunchRow {
+export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floorBudget?: UsageBudgetConfig, catchupCap: number | null = null, workerCap: number | null = null): LaunchRow {
   const catchup = floorBudget !== undefined;
   const { settings, invalid } = floorBudget ? { settings: floorBudget, invalid: null } : rowSettings(config);
-  const parallelMax = parallelMaxOf(config);
+  const { workers: parallelMax, note: capNote } = cappedParallelMax(config, workerCap);
   const weekly = weeklyOnly(b, settings);
   const sized = invalid !== null || !settings.enabled || !b.probed || b.verdict === 'unavailable' || b.workers_allowed === null;
   const failClosed = catchup && (sized || b.verdict === 'SKIP');
-  const workers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (sized ? parallelMax : (b.workers_allowed as number));
+  const verdictWorkers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (sized ? parallelMax : (b.workers_allowed as number));
+  const workers = capWorkersByRoute(verdictWorkers, workerCap).workers;
+  const capped = workers < verdictWorkers;
   const head = invalid ? 'usage_budget invalid, unavailable' : !settings.enabled ? 'pacing off' : b.probed ? (b.verdict ?? 'unavailable') : '';
   const usage = b.probed
     ? [
@@ -201,10 +204,10 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   const workerPart = catchup
     ? failClosed
       ? 'autoscaled: 0 workers (fail-closed)'
-      : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'})`
+      : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'}${capped ? '; worktree cap' : ''})`
     : sized
-      ? `${plural(workers, 'worker')} (parallel_max)`
-      : `${plural(workers, 'worker')} allowed`;
+      ? `${plural(workers, 'worker')} (${capNote ?? 'parallel_max'})`
+      : `${plural(workers, 'worker')} allowed${capped ? ' (worktree cap)' : ''}`;
   const parts = [
     head,
     ...usage,
@@ -403,7 +406,7 @@ export function buildLaunchSummary({ report, config, budget, statusPage, catchup
   return [
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
-    budgetRow(budget, config, floorBudget, catchupCap), statusPageRow(statusPage), kaizenRow(config),
+    budgetRow(budget, config, floorBudget, catchupCap, report.run?.route?.worker_cap ?? null), statusPageRow(statusPage), kaizenRow(config),
     ...[releaseContractRow(config, release ?? null)].filter((r): r is LaunchRow => r !== null),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
     peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0, printOnly), otherConfigRow(config),

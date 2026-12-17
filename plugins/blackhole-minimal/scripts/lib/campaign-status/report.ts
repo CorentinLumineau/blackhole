@@ -10,6 +10,7 @@ import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
 import { checkpointSection, computeQueueHealth, sortOpenFindings } from './dashboard.ts';
 import { buildBlockers, buildConfigRows, buildHeadline, buildLinks } from './overview.ts';
 import { NOT_PROBED } from './budget.ts';
+import { workerCapOf } from '../run-context.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
@@ -495,7 +496,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     moves,
     streams: buildStreams(board),
     links: buildLinks(repoWebUrl(forgeKind, forgeHost, config.repo ?? ''), forgeKind, config.status_page),
-    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue, input.pluginUpdateDetail ?? null),
+    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue, input.pluginUpdateDetail ?? null, workerCapOf(input.runContext)),
     budget: input.budget ?? NOT_PROBED,
     run: buildRunPanel({
       config: config as Record<string, unknown>,

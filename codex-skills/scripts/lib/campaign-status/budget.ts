@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import { floorBudget, workersAtFloor, type CatchupConfig } from '../catchup.ts';
 import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
-import type { Host } from '../run-context.ts';
+import { capWorkersByRoute, type Host } from '../run-context.ts';
 import { DEFAULT_USAGE_BUDGET, forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
 import { readUsageHistory } from '../usage-history.ts';
 import { foreignCacheReason, restrictWindows, usageSourceFor, type UsageSourceName } from '../usage-source.ts';
@@ -23,13 +23,23 @@ export const isPositiveIntCap = (n: unknown): n is number =>
 
 /** `config.parallel_max`, else `DEFAULT_PARALLEL_MAX`. While incident mode is armed (`enabled === true` only), `incident_mode.parallel_max_override` replaces it (default 1). */
 export const parallelMaxOf = (config: Record<string, unknown>): number => {
-  const base = isPositiveIntCap(config.parallel_max) ? config.parallel_max : DEFAULT_PARALLEL_MAX;
-  const incident = config.incident_mode;
-  if (incident && typeof incident === 'object' && !Array.isArray(incident) && (incident as { enabled?: unknown }).enabled === true) {
-    const over = (incident as { parallel_max_override?: unknown }).parallel_max_override;
+  if (incidentArmed(config)) {
+    const over = (config.incident_mode as { parallel_max_override?: unknown }).parallel_max_override;
     return isPositiveIntCap(over) ? over : 1;
   }
-  return base;
+  return isPositiveIntCap(config.parallel_max) ? config.parallel_max : DEFAULT_PARALLEL_MAX;
+};
+
+const incidentArmed = (config: Record<string, unknown>): boolean => {
+  const incident = config.incident_mode;
+  return Boolean(incident) && typeof incident === 'object' && !Array.isArray(incident) && (incident as { enabled?: unknown }).enabled === true;
+};
+
+/** `parallelMaxOf` lowered to the run-context `worker_cap` (`capWorkersByRoute`); `note` names the cap only when it lowered the count. */
+export const cappedParallelMax = (config: Record<string, unknown>, workerCap: number | null): { workers: number; note: string | null } => {
+  const max = parallelMaxOf(config);
+  const { workers } = capWorkersByRoute(max, workerCap);
+  return { workers, note: workers < max ? `worktree cap; ${incidentArmed(config) ? 'incident cap' : 'parallel_max'} ${max}` : null };
 };
 
 /** The resolved `usage_budget`, or null with the error when it is invalid: callers show `unavailable`, never throw. */
