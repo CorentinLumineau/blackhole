@@ -65,13 +65,11 @@ Your work is strictly governed by the 5-field contract delegated to you by the o
 
 Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"`.
 
-## Isolation Worktree Start (blocked worktrees)
+## Isolation Worktree Start
 
-When you were spawned with `isolation: "worktree"` (your cwd is the host's isolation worktree{{#claude}}, under `<repo>/.claude/worktrees/`{{/claude}}) and the brief names a
-branch and a base, run `git switch -c <branch> --no-track <base>` before any edit, never `git checkout -b`. When the
-branch already exists on origin (a fix round or a conflict respawn), run `git fetch origin <branch>` and
-`git switch --detach origin/<branch>` instead. Then follow `phase-implement.md` § Blocked worktrees for the push guard.
-Push only with an explicit refspec (`git push origin HEAD:refs/heads/<branch>`).
+Spawned with `isolation: "worktree"`{{#claude}} (cwd under `<repo>/.claude/worktrees/`){{/claude}}: before any edit, set up
+the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `git checkout -b`; push only with
+`git push origin HEAD:refs/heads/<branch>`.
 
 ## Refactoring & Implementation Workflow
 
