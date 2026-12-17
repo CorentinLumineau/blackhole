@@ -96,21 +96,22 @@ jobs:
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
 
-      # TEMPORARY, diagnostic draft only (#2568): resample the bounded parallel pass, even after a stall above, so
-      # each push yields up to four stall dumps. Drop before review.
-      - name: Diagnostic resample of the test suite
+      # TEMPORARY, diagnostic draft only (#2568): A/B arm. Four bounded parallel passes with --no-isolate, against the
+      # step above (bun's default --isolate) as control. Drop before review.
+      - name: Diagnostic no-isolate resample
         if: ${{ !cancelled() && steps.green.outputs.hit != 'true' && runner.os == 'Linux' }}
         continue-on-error: true
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
         run: |
           stalls=0
-          for i in 1 2 3; do
-            rc=0; bun run scripts/lib/test-ci.ts --workers 4 || rc=$?
-            echo "resample $i exit $rc"
+          for i in 1 2 3 4; do
+            rc=0
+            bun -e "import { buildParallelCommand, spawnBounded } from './scripts/lib/test-ci.ts'; process.exit(await spawnBounded([...buildParallelCommand(4), '--no-isolate'], 300000));" || rc=$?
+            echo "no-isolate $i exit $rc"
             [ "$rc" = 124 ] && stalls=$((stalls+1))
           done
-          echo "resample stalls: $stalls/3"
+          echo "no-isolate stalls: $stalls/4"
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
