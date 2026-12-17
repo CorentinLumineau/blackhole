@@ -700,6 +700,7 @@
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
+| reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |
 | reviews/review-record-408-s-reversal-of-adr-007-r3-supersession-rule-with-declared-phrase-scan.md | Review artifact for issue #712 (LGTM) | review | current | on file change |
 | reviews/review-refactor-build-named-flags-plumbing-for-build-targets-v-tree-01-tree-registry-ch.md | Review artifact for issue #724 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-refactor-facts-retire-expected-check-count-derived-counter-and-its-string-litera.md | Review artifact for issue #704 (LGTM) | review | current | on file change |
