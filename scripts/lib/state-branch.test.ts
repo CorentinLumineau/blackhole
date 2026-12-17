@@ -1,8 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { listStateFiles, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
+import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
+import { git, listStateFiles, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -410,5 +413,191 @@ describe('state branch store (ADR-049)', () => {
       const final = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
       expect(Object.keys(final.issues)).toEqual(['1', '2']);
     });
+  });
+
+  test('pushState reports commit:rel context when remoteTip holds malformed JSON', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      write(a, { '.blackhole/queue.json': '{not valid json' });
+      const badRemote = pushState(a, 'corrupt remote');
+      expect(badRemote.status).toBe('pushed');
+      expect(badRemote.commit).toBeTruthy();
+
+      write(b, {
+        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:00:00Z', issues: { '1': { status: 'ready' } } }, null, 2)}\n`,
+      });
+      let caught: unknown;
+      try {
+        pushState(b, 'local edit');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(SyntaxError);
+      expect((caught as Error).message).toContain(`cannot merge malformed remote .blackhole/queue.json`);
+      expect((caught as Error).message).toContain(`${badRemote.commit}:.blackhole/queue.json`);
+    });
+  });
+
+  test('pushState reports commit:rel context when baseTip holds malformed JSON', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      write(a, { '.blackhole/queue.json': '{corrupt base' });
+      const badBase = pushState(a, 'corrupt base');
+      expect(badBase.status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+
+      // Remote moves forward to a valid queue while b's base tip still points at badBase.
+      write(a, {
+        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:01:00Z', issues: { '1': { status: 'ready' } } }, null, 2)}\n`,
+      });
+      expect(pushState(a, 'fix remote').status).toBe('pushed');
+
+      write(b, {
+        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:02:00Z', issues: { '2': { status: 'ready' } } }, null, 2)}\n`,
+      });
+      let caught: unknown;
+      try {
+        pushState(b, 'b edit');
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(Error);
+      expect(caught).not.toBeInstanceOf(SyntaxError);
+      expect((caught as Error).message).toContain(`cannot merge malformed base .blackhole/queue.json`);
+      expect((caught as Error).message).toContain(`${badBase.commit}:.blackhole/queue.json`);
+    });
+  });
+
+  test('pullState and writeBaseTip write via PID-scoped temp files and rename atomically', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { '.blackhole/queue.json': '{"issues":{}}\n' });
+      expect(pushState(a, 'seed').status).toBe('pushed');
+
+      const b = clone('b');
+      const renames: Array<[string, string]> = [];
+      const origRename = fs.renameSync;
+      const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        renames.push([String(from), String(to)]);
+        return origRename(from, to);
+      });
+      try {
+        expect(pullState(b).status).toBe('restored');
+      } finally {
+        spy.mockRestore();
+      }
+
+      const queueAbs = path.join(b, '.blackhole/queue.json');
+      const baseTipAbs = path.join(b, '.blackhole/.tmp/state-branch-base');
+      expect(renames).toContainEqual([`${queueAbs}.${process.pid}.tmp`, queueAbs]);
+      expect(renames).toContainEqual([`${baseTipAbs}.${process.pid}.tmp`, baseTipAbs]);
+      expect(fs.existsSync(`${queueAbs}.${process.pid}.tmp`)).toBe(false);
+      expect(fs.existsSync(`${baseTipAbs}.${process.pid}.tmp`)).toBe(false);
+    });
+  });
+
+  test('pullState cleans up PID-scoped temp file and preserves target when rename fails', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { '.blackhole/queue.json': '{"issues":{"1":{"status":"ready"}}}\n' });
+      expect(pushState(a, 'seed').status).toBe('pushed');
+
+      const b = clone('b');
+      const original = '{"issues":{"local":{"status":"ready"}}}\n';
+      write(b, { '.blackhole/queue.json': original });
+
+      const queueAbs = path.join(b, '.blackhole/queue.json');
+      const tmpPath = `${queueAbs}.${process.pid}.tmp`;
+      const origRename = fs.renameSync;
+      const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (String(to) === queueAbs) throw new Error('simulated rename failure');
+        return origRename(from, to);
+      });
+      try {
+        expect(() => pullState(b, { force: true })).toThrow('simulated rename failure');
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(fs.existsSync(tmpPath)).toBe(false);
+      expect(fs.readFileSync(queueAbs, 'utf-8')).toBe(original);
+    });
+  });
+
+  test('pushState merge writeAtomic cleans up PID-scoped temp file on rename failure', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      const queue = (issues: Record<string, unknown>, at: string) => `${JSON.stringify({ refreshed_at: at, issues }, null, 2)}\n`;
+      write(a, { '.blackhole/queue.json': queue({ '1': { status: 'ready' } }, '2026-12-10T10:00:00Z') });
+      expect(pushState(a, 'init').status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+
+      write(a, { '.blackhole/queue.json': queue({ '1': { status: 'merged' } }, '2026-12-10T10:01:00Z') });
+      expect(pushState(a, 'remote update').status).toBe('pushed');
+
+      const localContent = queue({ '1': { status: 'ready' }, '2': { status: 'ready' } }, '2026-12-10T10:02:00Z');
+      write(b, { '.blackhole/queue.json': localContent });
+
+      const queueAbs = path.join(b, '.blackhole/queue.json');
+      const tmpPath = `${queueAbs}.${process.pid}.tmp`;
+      const origRename = fs.renameSync;
+      const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+        if (String(to) === queueAbs) throw new Error('simulated merge rename failure');
+        return origRename(from, to);
+      });
+      try {
+        expect(() => pushState(b, 'b push')).toThrow('simulated merge rename failure');
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(fs.existsSync(tmpPath)).toBe(false);
+      expect(fs.readFileSync(queueAbs, 'utf-8')).toBe(localContent);
+    });
+  });
+
+  test('git() applies gitSpawnGuard and preserves maxBuffer for network commands only', () => {
+    const timedOut = () =>
+      ({
+        status: null,
+        stdout: null,
+        stderr: null,
+        pid: 0,
+        output: [],
+        signal: 'SIGTERM',
+        error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+      }) as unknown as ReturnType<typeof childProcess.spawnSync>;
+
+    const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
+      if (args[0] === 'push') return timedOut();
+      return { status: 0, stdout: 'ok\n', stderr: '', pid: 1, output: [], signal: null };
+    }) as unknown as typeof childProcess.spawnSync);
+
+    try {
+      expect(() => git('/repo', ['push', 'origin', 'HEAD:main'])).toThrow('ETIMEDOUT');
+      const pushOpts = spy.mock.calls[0]?.[2] as { env: NodeJS.ProcessEnv; timeout?: number; maxBuffer?: number };
+      expect(pushOpts.env.GIT_TERMINAL_PROMPT).toBe('0');
+      expect(pushOpts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+      expect(pushOpts.maxBuffer).toBe(FORGE_CLI_MAX_BUFFER);
+
+      expect(git('/repo', ['fetch', 'origin'], { CUSTOM_ENV: '1' })).toBe('ok');
+      const fetchOpts = spy.mock.calls[1]?.[2] as { env: NodeJS.ProcessEnv; timeout?: number; maxBuffer?: number };
+      expect(fetchOpts.env.CUSTOM_ENV).toBe('1');
+      expect(fetchOpts.env.GIT_TERMINAL_PROMPT).toBe('0');
+      expect(fetchOpts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+      expect(fetchOpts.maxBuffer).toBe(FORGE_CLI_MAX_BUFFER);
+
+      expect(git('/repo', ['rev-parse', 'HEAD'])).toBe('ok');
+      const localOpts = spy.mock.calls[2]?.[2] as { env: NodeJS.ProcessEnv; timeout?: number; maxBuffer?: number };
+      expect(localOpts.timeout).toBeUndefined();
+      expect(localOpts.env.GIT_TERMINAL_PROMPT).toBe(process.env.GIT_TERMINAL_PROMPT);
+      expect(localOpts.maxBuffer).toBe(FORGE_CLI_MAX_BUFFER);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
