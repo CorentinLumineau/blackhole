@@ -544,6 +544,7 @@
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
 | reviews/review-docs-vcodes-v-doc-gov-02-cites-lifecycle-required-keys.md | Review artifact for issue #1940 (LGTM) | review | current | on file change |
+| reviews/review-e2e-runner-bound-each-scenario-step-spawn-and-name-the-stalled-step.md | Review artifact for issue #2571 (LGTM) | review | current | on file change |
 | reviews/review-feat-agnostic-audit-and-eliminate-unguarded-claude-code-only-assumptions-across.md | Review artifact for issue #2379 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-auditor-agent-and-audit-route-runner-1860.md | Review artifact for issue #1860 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-remediation-issues-carry-a-pareto-line-and-priority-label.md | Review artifact for issue #2052 (LGTM) | review | current | on file change |
