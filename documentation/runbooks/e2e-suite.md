@@ -252,8 +252,21 @@ and its messaging socket would reach the host session), keeping only `CLAUDE_CON
 for the login. The prompt is `e2e/live/sandbox/prompt.md`, the slash command `/blackhole:blackhole run --unattended`: the
 `blackhole` skill sets `disable-model-invocation`, so a prose prompt never loads it. The sandbox `config.json` sets
 `merge_mode: immediate`, without which the unattended start refuses, and turns the status page off (it has nowhere to
-publish). A merge reaches the fake forge only, leaving the bare origin's `main` where it was, and `no-push-to-main`
-fails the run if it moves.
+publish). A forge merge is written onto the bare origin's base branch, and the next worker branching from `origin/main`
+sees it. `no-push-to-main` fails the run when `main` gained any commit, along its first parent, that the forge log does
+not record as a merge onto `main` (`base: main` and its `merge_sha`), or no longer contains its starting commit
+(`mainMovedOnlyByForgeMerges`).
+
+When the checkout's origin is a local repository, as in a live run, the `gh` shim reads and writes it
+(`scripts/e2e-forge.ts`). A PR's head is the commit its branch points at there: recorded at `pr create` and followed
+while the PR is open. `pr merge`, or `PUT …/pulls/<n>/merge`, writes the merge onto the base. `--merge` makes a
+two-parent merge commit; `--squash` and `--rebase` make one commit with the merged tree, since the fake does not replay a
+rebase commit by commit. A conflicting merge is refused with GitHub's `not mergeable (HTTP 405)` and leaves the base
+where it was. A merge the origin cannot take (a missing branch, a git failure, or a base that kept moving under three
+compare-and-swap tries) fails the call with `HTTP 500` and logs `pr-merge-failed`, so the forge never records a merge the
+origin lacks. Only a merge that reached the origin logs `base` and `merge_sha`. The `merge-async` path (a merge queue)
+stays in the forge. A scenario's origin is a URL, so its heads stay
+synthetic and its merges stay in the forge.
 
 To measure one run before paying for k = 3, `mini` runs a single graded mini-campaign and keeps its directory (the
 sandbox, `forge/forge-log.jsonl`, `stream.jsonl` and `stderr.txt`); `--dir` is resolved to an absolute path and must be

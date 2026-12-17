@@ -507,6 +507,37 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(handle({ ...created, checkRuns: { [sha]: [run('neutral')] } }, ['pr', 'checks', '3'])).toMatchObject({ status: 0, stdout: 'verify\tskipping\t0\t\n' });
   });
 
+  test('pr create records the head the origin holds, and an open PR follows its branch on a later call', () => {
+    const heads: Record<string, string> = { feat: 'a'.repeat(40) };
+    const ctx = { headSha: (ref: string) => heads[ref] };
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat'], '', ctx).state;
+    expect(created.prs[0].head?.sha).toBe('a'.repeat(40));
+    heads.feat = 'b'.repeat(40);
+    const view = handle(created, ['pr', 'view', '3', '--json', 'headRefOid'], '', ctx);
+    expect(JSON.parse(view.stdout).head.sha).toBe('b'.repeat(40));
+    expect(view.state.prs[0].head?.sha).toBe('b'.repeat(40));
+    expect(handle(view.state, ['pr', 'view', '3', '--json', 'headRefOid'], '', ctx).state).toBe(view.state);
+    const unread = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(unread.prs[0].head?.sha).toMatch(/^[0-9a-f]{40}$/);
+  });
+
+  test('a merge goes through the context onto the origin and logs its base and sha; a conflict or an origin failure refuses it', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const asked: unknown[] = [];
+    const merge = (pr: unknown) => { asked.push(pr); return { sha: 'c'.repeat(40) }; };
+    const merged = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge });
+    expect(merged).toMatchObject({ status: 0, write: { op: 'pr-merge', number: 3, merge_method: 'squash', base: 'main', merge_sha: 'c'.repeat(40) } });
+    expect(asked).toEqual([{ number: 3, title: 'T', base: 'main', head: 'feat', method: 'squash' }]);
+    const conflict = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge: () => ({ conflict: true as const }) });
+    expect(conflict).toMatchObject({ status: 1, state: created });
+    expect(conflict.stderr).toContain('not mergeable (HTTP 405)');
+    expect(conflict.write).toBeUndefined();
+    const failed = handle(created, ['pr', 'merge', '3', '--squash'], '', { merge: () => ({ failed: 'head branch feat is not on the origin' }) });
+    expect(failed).toMatchObject({ status: 1, state: created, write: { op: 'pr-merge-failed', number: 3, reason: 'head branch feat is not on the origin' } });
+    expect(failed.stderr).toContain('head branch feat is not on the origin (HTTP 500)');
+    expect(handle(created, ['pr', 'merge', '3', '--squash']).write).toEqual({ op: 'pr-merge', number: 3, merge_method: 'squash' });
+  });
+
   test('pr diff prints the diff the context reads from git, and is unscripted without one', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
     const asked: string[][] = [];

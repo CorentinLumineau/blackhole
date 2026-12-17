@@ -1,6 +1,6 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
 import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
 
@@ -31,7 +31,8 @@ export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via,
   if ('error' in resolved) return { state, status: 1, stdout: '', stderr: resolved.error };
   const { argv } = resolved;
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
-  if (result.state !== state) fs.writeFileSync(statePath, `${JSON.stringify(result.state, null, 2)}\n`);
+  // read verbs write too (followHeads), so a concurrent call must never read a half-written file
+  if (result.state !== state) writeJsonAtomic(statePath, result.state, { pidScopedTmp: true, cleanupTmpOnError: true });
   if (result.write) fs.appendFileSync(logPath, `${JSON.stringify(via ? { ...result.write, via } : result.write)}\n`);
   return result;
 }
@@ -43,19 +44,75 @@ const currentBranch = (): string | undefined => {
 };
 
 /**
- * `gh pr diff`'s text: `git diff <base>...<head>` read from the checkout's origin, which in a live run is the run's bare
- * repo (the github.com URL is rewritten by `insteadOf`). Only an origin that is a local path is read, so the fake never
- * reaches a real remote; undefined when the origin is not one, or a ref is missing.
+ * The checkout's origin when it is a local repository: in a live run, the run's bare repo (the github.com URL is
+ * rewritten by `insteadOf`). The origin helpers below read and write only such an origin, so the fake never reaches a
+ * real remote; a scenario's URL origin gets undefined from each of them.
  */
+const localOrigin = (cwd?: string): string | undefined => {
+  const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
+  const gitDir = url.status === 0 ? url.stdout.trim() : '';
+  return gitDir && fs.existsSync(gitDir) ? gitDir : undefined;
+};
+
+const originGit = (gitDir: string, args: string[]) =>
+  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+
+const branchSha = (gitDir: string, ref: string): string | undefined => {
+  const res = originGit(gitDir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${ref}^{commit}`]);
+  return res.status === 0 ? res.stdout.trim() : undefined;
+};
+
+/** `gh pr diff`'s text: `git diff <base>...<head>` read from a local origin; undefined when there is none or a ref is missing. */
 export const originDiff =
   (cwd?: string) =>
   (baseRef: string, headRef: string): string | undefined => {
-    const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
-    const gitDir = url.status === 0 ? url.stdout.trim() : '';
-    if (!gitDir || !fs.existsSync(gitDir)) return undefined;
-    const res = spawnSync('git', ['--git-dir', gitDir, 'diff', '--end-of-options', `${baseRef}...${headRef}`, '--'], { encoding: 'utf8' });
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['diff', '--end-of-options', `${baseRef}...${headRef}`, '--']);
     return res.status === 0 ? res.stdout : undefined;
   };
+
+/** The commit a branch of a local origin points at, as GitHub records a PR's head. */
+export const originHeadSha =
+  (cwd?: string) =>
+  (ref: string): string | undefined => {
+    const gitDir = localOrigin(cwd);
+    return gitDir ? branchSha(gitDir, ref) : undefined;
+  };
+
+/** Tries at a merge whose base a concurrent merge keeps moving. */
+const MERGE_ATTEMPTS = 3;
+
+/**
+ * A PR's merge written onto a local origin's base branch, as GitHub writes it: `merge` makes a two-parent merge commit,
+ * and `squash` or `rebase` one commit on the base with the merged tree (the fake does not replay a rebase commit by
+ * commit). A conflict leaves the base where it was. Undefined only when there is no local origin: with one, a missing
+ * branch or a git failure is a `failed` the call reports, so the forge never records a merge the origin lacks. A base
+ * that moved under the merge (a concurrent merge won the compare-and-swap) is retried from its new tip.
+ */
+export const originMerge =
+  (cwd?: string) =>
+  (pr: { number: number; title: string; base: string; head: string; method: string }): { sha: string } | { conflict: true } | { failed: string } | undefined => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const head = branchSha(gitDir, pr.head);
+    if (!head) return { failed: `head branch ${pr.head} is not on the origin` };
+    const message = pr.method === 'merge' ? `Merge pull request #${pr.number} from ${pr.head}` : `${pr.title} (#${pr.number})`;
+    for (let attempt = 0; attempt < MERGE_ATTEMPTS; attempt++) {
+      const base = branchSha(gitDir, pr.base);
+      if (!base) return { failed: `base branch ${pr.base} is not on the origin` };
+      const tree = originGit(gitDir, ['merge-tree', '--write-tree', base, head]);
+      if (tree.status === 1) return { conflict: true };
+      if (tree.status !== 0) return { failed: `merge-tree failed: ${tree.stderr.trim()}` };
+      const parents = pr.method === 'merge' ? ['-p', base, '-p', head] : ['-p', base];
+      const commit = originGit(gitDir, ['commit-tree', tree.stdout.split('\n')[0], ...parents, '-m', message]);
+      if (commit.status !== 0) return { failed: `commit-tree failed: ${commit.stderr.trim()}` };
+      const sha = commit.stdout.trim();
+      if (originGit(gitDir, ['update-ref', `refs/heads/${pr.base}`, sha, base]).status === 0) return { sha };
+    }
+    return { failed: `base branch ${pr.base} kept moving during the merge` };
+  };
+
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 
@@ -74,7 +131,8 @@ async function main(): Promise<void> {
   }
   const bodyFromStdin = argv.some((a, i) => BODY_FILE_FLAGS.has(a) && argv[i + 1] === '-');
   const stdin = argv.includes('--input') || bodyFromStdin ? fs.readFileSync(0, 'utf8') : '';
-  const ctx = tool === 'gh' && argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {};
+  const ctx: ForgeContext =
+    tool !== 'gh' ? {} : { ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}), headSha: originHeadSha(), merge: originMerge() };
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
   if (result.stderr) await Bun.write(Bun.stderr, result.stderr);
