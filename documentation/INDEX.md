@@ -124,6 +124,7 @@
 | plans/plan-chore-config-retire-config-keys-that-only-feed-a-status-page-row-2037-slice-c.md | Plan for retiring status-page-only config keys (issue 2039, slice C of 2037) | plan | archived | on issue-close #2039 |
 | plans/plan-chore-content-gates-budget-orchestrator-runtime-dispatch-delegation-md-split-off.md | Content-gate budget rows for the three orchestrator split-off files, seeded at measured × 1.2 | plan | current | on ADR acceptance |
 | plans/plan-ci-agent-claim-every-run-ends-in-startup-failure-since-2026-12-03-so-lane-claim.md | Find why every agent-claim run ends in startup_failure and restore lane claim labels | plan | archived | on issue-close #1847 |
+| plans/plan-ci-bump-bun-to-1-4-5-to-pick-up-the-upstream-spawnsync-spin-fix-behind-the-ubunt.md | Bump the default bun-version in the setup-bun composite action from 1.4.2 to 1.4.5 to pick up the upstream spawnSync spin fix (issue #2573) | plan | archived | on issue-close #2573 |
 | plans/plan-ci-cut-runner-queue-hosted-runners-for-light-jobs-and-no-duplicate-verify-runs.md | Cut CI runner queue: hosted runners for secret-scan/pr-lint, skip macmini Verify on docs-only, skip steps for an already-green identical tree | plan | archived | on issue-close #2338 |
 | plans/plan-ci-run-blackhole-ci-on-the-mac-mini-pool-runner.md | Move blackhole CI to the Mac mini pool for trusted events; aggregate, releases and forks stay hosted | plan | archived | on issue-close #1814 |
 | plans/plan-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Run verify on ubuntu, macOS and Windows with a Windows portable-subset test step and path-separator portability fixes | plan | archived | on issue-close #1756 |
@@ -482,6 +483,7 @@
 | reviews/review-chore-mercure-resync-v-code-snapshot-and-watermark-to-9-18-0.md | Review artifact for issue #1702 (LGTM) | review | current | on file change |
 | reviews/review-chore-release-replace-stale-haiku-wording-with-sonnet-in-release-cadence-yml-168.md | Review artifact for issue #1686 (LGTM) | review | current | on file change |
 | reviews/review-ci-agent-claim-diagnose-startup-failure-on-pull-request-target-no-workflow-chang.md | Review artifact for issue #1847 (LGTM) | review | current | on file change |
+| reviews/review-ci-bump-bun-to-1-4-5-to-pick-up-the-upstream-spawnsync-spin-fix-behind-the-ubunt.md | Review artifact for issue #2573 (LGTM) | review | current | on file change |
 | reviews/review-ci-cut-runner-queue-hosted-runners-for-light-jobs-and-no-duplicate-verify-runs.md | Review artifact for issue #2338 (LGTM) | review | current | on file change |
 | reviews/review-ci-harden-the-self-hosted-pipeline-no-job-timeout-on-a-single-runner-plus-two-me.md | Review artifact for issue #988 (LGTM) | review | current | on file change |
 | reviews/review-ci-host-claude-plugin-validate-and-skip-lifecycle-scripts-on-pool-installs.md | Review artifact for issue #1971 (LGTM) | review | current | on file change |
