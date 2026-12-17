@@ -29,6 +29,11 @@ describe('proposeGroups', () => {
     expect(proposeGroups(issues, sizing(), [1, 2, 3]).map((g) => g.members)).toEqual([[1], [2], [3]]);
   });
 
+  test('an issue demoted from an over-budget group is never grouped again', () => {
+    const issues = { '1': issue(), '2': issue({ group_demoted: true }), '3': issue() };
+    expect(proposeGroups(issues, sizing(), [1, 2, 3]).map((g) => g.members)).toEqual([[1, 3], [2]]);
+  });
+
   test('a set larger than max_issues splits at the cap', () => {
     const issues = Object.fromEntries([1, 2, 3, 4].map((n) => [String(n), issue()]));
     expect(proposeGroups(issues, sizing({ max_issues: 3 }), [1, 2, 3, 4]).map((g) => g.members)).toEqual([[1, 2, 3], [4]]);

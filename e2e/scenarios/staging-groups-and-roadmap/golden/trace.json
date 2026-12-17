@@ -31,7 +31,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "record-group: --campaign-dir needs an absolute directory\nusage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole>\n"
+    "stderr": "record-group: --campaign-dir needs an absolute directory\nusage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole> [--demote <lead issue>]\n"
   },
   {
     "step": 4,
