@@ -225,20 +225,41 @@ describe('git worktree add capability (sandboxed checkouts)', () => {
     runGit(repo, ['init', '--quiet', '-b', 'main']);
   };
 
-  test('a blocked worktree probe caps the route at one worker and names the V-BRANCH-02 deviation', () => {
-    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd: false }, tools);
+  test('a blocked worktree probe on a host without Agent worktree isolation caps the route at one worker and names the V-BRANCH-02 deviation', () => {
+    const ctx = detectRunContext({ CURSOR_AGENT: '1' }, { ghAuthenticated: true, worktreeAdd: false }, tools);
     expect(ctx.worktree_add).toEqual({ value: false, source: 'probe' });
+    expect(ctx.agent_isolation).toEqual({ value: false, source: 'derived' });
     const routed = routeRunContext(ctx);
     expect(routed.worker_cap).toBe(1);
+    expect(routed.worker_isolation).toBeUndefined();
     const warning = routed.warnings.find((w) => w.startsWith('worktrees:'));
     expect(warning).toContain('git worktree add');
     expect(warning).toContain('V-BRANCH-02');
+  });
+
+  test('a blocked worktree probe where the Agent tool can isolate workers routes them to Agent worktrees, uncapped', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd: false }, tools);
+    expect(ctx.agent_isolation).toEqual({ value: true, source: 'derived' });
+    const routed = routeRunContext(ctx);
+    expect(routed.worker_cap).toBeUndefined();
+    expect(routed.worker_isolation).toBe('agent-worktree');
+    const warning = routed.warnings.find((w) => w.startsWith('worktrees:'));
+    expect(warning).toContain('git worktree add');
+    expect(warning).toContain('phase-implement.md § Blocked worktrees');
+    expect(warning).not.toContain('V-BRANCH-02');
+  });
+
+  test('Agent worktree isolation needs the Agent tool, the measured path: a Claude host that reports only Workflow keeps the cap', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd: false }, ['workflow', 'background-agents', 'ask-user-question']);
+    expect(ctx.agent_isolation?.value).toBe(false);
+    expect(routeRunContext(ctx).worker_cap).toBe(1);
   });
 
   test('a working or unprobed worktree add leaves the route uncapped and silent', () => {
     for (const worktreeAdd of [true, undefined]) {
       const routed = routeRunContext(detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd }, tools));
       expect(routed.worker_cap).toBeUndefined();
+      expect(routed.worker_isolation).toBeUndefined();
       expect(routed.warnings.some((w) => w.startsWith('worktrees:'))).toBe(false);
     }
   });

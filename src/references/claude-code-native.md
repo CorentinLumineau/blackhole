@@ -103,7 +103,7 @@ In decide mode the planner returns before the route is recorded, so the orchestr
 | C1 | The `Workflow` tool's deterministic fan-out (`parallel()` / `pipeline()`), per the escalation matrix in `mercure-agent-delegation.md` § Workflow vs. Agent — pin `agentType` and `model` on every `agent()` call, and effort where the harness exposes it (see `model-routing.md` § Workflow-tool enforcement; Claude Code `agent()` cannot pin effort — #68042) |
 | C2 | Background-agent completion/idle notifications |
 | C3 | The `AskUserQuestion` tool, used in the foreground main chat |
-| C4 | Dedicated per-issue git worktrees (`wt-<issue>`), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
+| C4 | Dedicated per-issue git worktrees (`wt-<issue>`, or an Agent isolation worktree when `route.worker_isolation` is set: `phase-implement.md` § Blocked worktrees), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
 
 On Claude Code, the main chat runs the orchestrator directly (`/goal` or attaching this skill) —
 no coordinator, no background orchestrator agent. Fan-out for a wave's background-safe phases
@@ -157,7 +157,7 @@ Detect session primitives — never bake-time "this harness cannot" claims (issu
 | C1 | `Task` with `run_in_background: true` + in-turn barrier (same mechanics as Pattern B; optional Pattern C-lite when C2+C3 also present — see `multitask-mode.md`) |
 | C2 | Desktop/CLI: user-typed `/goal run blackhole until empty` when the slash command is visible; Cloud: `CreateGoal` **only when attached to the session schema**; else Pattern B coordinator + Subscriptions/Automations |
 | C3 | Host-injected `AskQuestion` / ACP `cursor/ask_question` when present in the tool schema; else lettered inline options in chat + `status: blocked` + end turn (valid backend — not a failure mode) |
-| C4 | Dedicated per-issue git worktrees (`wt-<issue>`), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
+| C4 | Dedicated per-issue git worktrees (`wt-<issue>`, or an Agent isolation worktree when `route.worker_isolation` is set: `phase-implement.md` § Blocked worktrees), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
 
 **C3 gate model routing (Cursor only):** bootstrap/clarify/split/plan-approval spawns prefer models with the question picker (Composer / Claude / GPT) over Grok when configurable — see `model-routing.md`.
 
@@ -179,7 +179,7 @@ tool. `run-context.ts` detects the host from `UNHARNESSED_KERNEL_OWNER_PID` /
 | C1 | One headless child session per worker: `bun run scripts/unharnessed-worker.ts --role <role> --cwd <worktree> --prompt-file <spawn prompt> --out <result file>`, started with `bash(…, timeout=None)` so it runs in the background. The script runs `unharnessed -p` in the worktree with the role's agent file (`agents/<role>.md`, frontmatter stripped) appended to the child's system prompt, `BLACKHOLE_PLUGIN_ROOT` exported, `--thinking` taken from the agent's `effort` unless `--thinking` is passed, and the child's final message written to `--out` |
 | C2 | The `bash()` completion notification for each worker, plus the native goal loop (the `goal` skill, below) |
 | C3 | Chat: lettered inline options, `status: blocked`, end turn (`clarify-gates.md` § C3 adapter). There is no picker |
-| C4 | Dedicated per-issue git worktrees (`wt-<issue>`), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
+| C4 | Dedicated per-issue git worktrees (`wt-<issue>`, or an Agent isolation worktree when `route.worker_isolation` is set: `phase-implement.md` § Blocked worktrees), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
 
 Rules that differ from the other harnesses:
 

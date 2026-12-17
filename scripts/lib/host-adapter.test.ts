@@ -102,7 +102,7 @@ describe('HostAdapter registry and host matrix', () => {
     expect(HOST_ADAPTERS.generic.usage.kind).toBe('none');
     expect(HOST_ADAPTERS.generic.usage.usesRateLimitCache).toBe(false);
 
-    expect(HOST_ADAPTERS.claude.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: true });
+    expect(HOST_ADAPTERS.claude.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: true, agentWorktreeIsolation: true });
     expect(HOST_ADAPTERS.cursor.spawn).toEqual({ patternWhenNativeFanOut: 'C-lite', supportsProjectThread: false });
     expect(HOST_ADAPTERS.antigravity.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });
     expect(HOST_ADAPTERS.grokbot.spawn).toEqual({ patternWhenNativeFanOut: 'C', supportsProjectThread: false });

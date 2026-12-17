@@ -195,7 +195,7 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
    conflict_hunks: [...]`.
 3. **Scope boundaries**: git/build/lint/test commands only in the existing `wt-<issue>` worktree
    (recreate via the same `git worktree add ... origin/main` command as `phase-implement.md`'s
-   checklist if it was pruned) — no edits outside conflict resolution and the mandatory rebuild.
+   checklist if it was pruned; under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on the existing branch, replaces both) — no edits outside conflict resolution and the mandatory rebuild.
 4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick`, the project's build/lint/test
    commands, `git push --force-with-lease`.
 5. **Stop condition**: branch pushed and green (complete), or a captured, non-empty
