@@ -1,7 +1,6 @@
 {
   "version": 1,
   "uncovered": [
-    "behaviour:grouping.demotion-after-plan-rescore",
     "script:eval-live",
     "transition:ready->in-flight",
     "vcode:V-ADA-01",

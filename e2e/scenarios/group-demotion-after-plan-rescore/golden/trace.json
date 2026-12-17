@@ -26,12 +26,25 @@
   {
     "step": 3,
     "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"grouped\":[{\"lead\":11,\"members\":[11,12]}],\"written\":true}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
     "name": "group-check",
     "args": [
       "--plan-file",
       ".blackhole/over-budget-plan.md",
-      "--members",
-      "11,12",
+      "--queue",
+      ".blackhole/queue.json",
+      "--issue",
+      "11",
       "--config",
       ".blackhole/config.json"
     ],
@@ -40,7 +53,20 @@
     "stderr": "::error::group-check over-budget: loc 900 exceeds 600 (max_loc)\n"
   },
   {
-    "step": 4,
+    "step": 5,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--demote",
+      "11"
+    ],
+    "exit": 0,
+    "stdout": "{\"demoted\":{\"lead\":11,\"members\":[11,12]},\"written\":true}\n"
+  },
+  {
+    "step": 6,
     "kind": "forge_event",
     "name": "open-pr",
     "args": [
@@ -51,7 +77,7 @@
     "stdout": ""
   },
   {
-    "step": 5,
+    "step": 7,
     "kind": "forge_event",
     "name": "open-pr",
     "args": [
@@ -62,7 +88,7 @@
     "stdout": ""
   },
   {
-    "step": 6,
+    "step": 8,
     "kind": "run",
     "name": "forge-sync",
     "args": [],
