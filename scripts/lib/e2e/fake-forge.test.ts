@@ -631,8 +631,10 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
       return handle({ ...state, prs: [{ ...state.prs[0], ...pr }] }, ['pr', 'view', '3', '--json', json]);
     };
     expect(JSON.parse(view({}).stdout)).toEqual({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+    expect(JSON.parse(view({ draft: true }).stdout)).toEqual({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
     expect(JSON.parse(view({ mergeable: false }).stdout)).toEqual({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' });
     expect(JSON.parse(view({ mergeable: true, draft: true }).stdout)).toEqual({ mergeable: 'MERGEABLE', mergeStateStatus: 'DRAFT' });
+    expect(view({ mergeable: false, draft: true })).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(JSON.parse(view({ mergeable: true }, 'mergeable').stdout)).toEqual({ mergeable: 'MERGEABLE' });
     expect(view({ mergeable: true })).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(view({ state: 'closed', merged_at: '2026-01-02T00:00:00Z' })).toMatchObject({ status: UNSCRIPTED_STATUS });
@@ -652,6 +654,9 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
       { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: '', startedAt: '0001-01-01T00:00:00Z', completedAt: '0001-01-01T00:00:00Z', detailsUrl: '', workflowName: '' },
       { __typename: 'StatusContext', context: 'ci/legacy', state: 'PENDING', startedAt: '0001-01-01T00:00:00Z', targetUrl: '' },
     ]);
+    expect(handle(checked, ['pr', 'view', '3', '--json', 'statusCheckRollup']).stdout).toContain(
+      '{"__typename":"CheckRun","completedAt":"2026-01-02T00:00:00Z","conclusion":"SUCCESS","detailsUrl":"","name":"test","startedAt":"2026-01-02T00:00:00Z","status":"COMPLETED","workflowName":""}',
+    );
     expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'statusCheckRollup']).stdout)).toEqual([{ statusCheckRollup: [] }]);
   });
 
@@ -681,6 +686,10 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const numbers = (st: string) => (JSON.parse(handle(closed, ['pr', 'list', '--state', st, '--json', 'number']).stdout) as Array<{ number: number }>).map((p) => p.number);
     expect(numbers('merged')).toEqual([3]);
     expect(numbers('closed')).toEqual([3, 4]);
+    const limited = (argv: string[]) => (JSON.parse(handle(closed, argv).stdout) as Array<{ number: number }>).map((p) => p.number);
+    expect(limited(['pr', 'list', '--state', 'merged', '--json', 'number,mergedAt', '--limit', '100'])).toEqual([3]);
+    expect(limited(['pr', 'list', '--state', 'closed', '--json', 'number', '-L', '1'])).toEqual([3]);
+    expect(handle(closed, ['pr', 'list', '--limit', '0'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(closed, ['pr', 'list', '--state', 'merged']).stdout).toBe(`3\tT\tblackhole/issue-1\tMERGED\t2026-01-01T00:00:00Z\n`);
   });
 
@@ -711,11 +720,21 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     }
   });
 
-  test('-q reads only the fields --json named, as gh does, so a field the call forgot to request is null', () => {
+  test('-q reads only the fields --json named, as gh does, so a field the call forgot to request prints an empty line', () => {
     const state = withPr();
-    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.state'])).toMatchObject({ status: 0, stdout: 'null\n' });
-    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.constructor'])).toMatchObject({ status: 0, stdout: 'null\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.state'])).toMatchObject({ status: 0, stdout: '\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.constructor'])).toMatchObject({ status: 0, stdout: '\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.state.x'])).toMatchObject({ status: 0, stdout: '\n' });
     expect(handle(state, ['pr', 'view', '3', '-q', '.number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('without a host jq, a path that would index an array or a scalar is unscripted, not a guessed null', () => {
+    const state = withPr();
+    for (const filter of ['.labels.name', '.number.x', '.state.x']) {
+      expect(handle(state, ['pr', 'view', '3', '--json', 'number,labels,state', '-q', filter])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+    const patched = handle(state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '--jq', '.labels.name']);
+    expect(patched).toMatchObject({ status: UNSCRIPTED_STATUS, state });
   });
 
   test('state is gh\'s word: OPEN, then MERGED once merged, and OPEN on an issue', () => {
@@ -871,6 +890,9 @@ describe('the gh shim runs --jq through the host jq', () => {
       expect(title.stdout).toBe('T #3\n');
       const labels = spawnSync('gh', ['issue', 'view', '1', '--json', 'title,body,labels', '--jq', '.title + "|" + ([.labels[].name] | join(","))'], { env: process.env, encoding: 'utf8' });
       expect(labels.stdout).toBe('Issue 1|blackhole/backlog\n');
+      // gh prints a null result as an empty line, where jq -r prints `null`.
+      const unset = spawnSync('gh', ['pr', 'view', '3', '--json', 'number', '-q', '.state, .number'], { env: process.env, encoding: 'utf8' });
+      expect(unset.stdout).toBe('\n3\n');
     });
   });
 });

@@ -50,30 +50,32 @@ const ghLabels = (labels: RestLabel[] | undefined): Array<Record<string, string>
     return { id: `LA_${createHash('sha1').update(label.name).digest('hex').slice(0, 16)}`, name: label.name, description: label.description ?? '', color: label.color ?? 'ededed' };
   });
 
+// Rollup items carry their keys sorted, as gh prints them; `labels` and `files` items keep gh's own order.
 const ghCheckRun = (run: RestCheckRun): Record<string, unknown> => ({
   __typename: 'CheckRun',
-  name: run.name,
-  status: run.status.toUpperCase(),
-  conclusion: (run.conclusion ?? '').toUpperCase(),
-  startedAt: run.started_at ?? ZERO_TIME,
   completedAt: run.status === 'completed' ? (run.started_at ?? ZERO_TIME) : ZERO_TIME,
+  conclusion: (run.conclusion ?? '').toUpperCase(),
   detailsUrl: '',
+  name: run.name,
+  startedAt: run.started_at ?? ZERO_TIME,
+  status: run.status.toUpperCase(),
   workflowName: '',
 });
 
-const ghStatus = (status: RestStatus): Record<string, unknown> => ({ __typename: 'StatusContext', context: status.context, state: status.state.toUpperCase(), startedAt: ZERO_TIME, targetUrl: '' });
+const ghStatus = (status: RestStatus): Record<string, unknown> => ({ __typename: 'StatusContext', context: status.context, startedAt: ZERO_TIME, state: status.state.toUpperCase(), targetUrl: '' });
 
 /** gh's `mergeable`: GitHub's REST `true`/`false`/`null` (not yet computed). */
 const ghMergeable = (row: RestPrRow): string => (row.mergeable === true ? 'MERGEABLE' : row.mergeable === false ? 'CONFLICTING' : 'UNKNOWN');
 
-/** gh's `mergeStateStatus` where the fake's state settles it: a draft, a conflict, or a mergeability not yet computed.
- *  `CLEAN`, `BLOCKED`, `UNSTABLE`, `BEHIND` and `HAS_HOOKS` turn on branch protection and base freshness the fake does
- *  not model, and a closed PR's status is GitHub's to report, so those stay unmodeled. */
+/** gh's `mergeStateStatus` where the fake's state settles it on an open PR: `UNKNOWN` while mergeability is not computed
+ *  (a draft included), `DRAFT` for a mergeable draft, `DIRTY` for a conflict. `CLEAN`, `BLOCKED`, `UNSTABLE`, `BEHIND`
+ *  and `HAS_HOOKS` turn on branch protection and base freshness the fake does not model, a conflicting draft's status is
+ *  not settled, and a closed PR's is GitHub's to report, so those stay unmodeled. */
 const ghMergeStateStatus = (row: RestPrRow): unknown => {
   if (row.state !== 'open' || row.merged_at) return UNMODELED;
-  if (row.draft) return 'DRAFT';
-  if (row.mergeable === false) return 'DIRTY';
-  return row.mergeable == null ? 'UNKNOWN' : UNMODELED;
+  if (row.mergeable == null) return 'UNKNOWN';
+  if (row.draft) return row.mergeable ? 'DRAFT' : UNMODELED;
+  return row.mergeable === false ? 'DIRTY' : UNMODELED;
 };
 
 const orUnmodeled = <T>(value: T | undefined): T | typeof UNMODELED => value ?? UNMODELED;

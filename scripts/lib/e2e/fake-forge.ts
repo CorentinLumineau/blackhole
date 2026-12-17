@@ -250,7 +250,7 @@ const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head'
 const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json'], ['--jq', '-q']]);
 const ISSUE_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
 const PR_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
-const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H'], ['--jq', '-q']]);
+const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--json'], ['--head', '-H'], ['--jq', '-q']]);
 const PR_MERGE_FLAGS = flagSpec([['--match-head-commit']]);
 const NO_VALUE_FLAGS = flagSpec([]);
 const PR_EDIT_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--base', '-B']]);
@@ -283,25 +283,31 @@ const helpText = (argv: string[]): string | undefined => {
 const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const JQ_FLAGS = new Set(['--jq', '-q']);
 
-/** gh's `--jq` for a plain `.a.b` path on one JSON object, a string printing raw and anything else as JSON: the fallback
- *  when the host has no jq. Undefined for any other filter, so the call stays unscripted. */
-const jqPath = (filter: string): ((stdout: string) => string) | undefined => {
+/** gh's `--jq` for a plain `.a.b` path, a string printing raw, null as an empty line and anything else as JSON: the
+ *  fallback when the host has no jq. Undefined for any other filter, and the path yields null where it would index an
+ *  array or a scalar (a jq error whose text the fallback does not reproduce), so either call stays unscripted. */
+const jqPath = (filter: string): ((stdout: string) => string | null) | undefined => {
   if (!JQ_PATH.test(filter)) return undefined;
   const keys = filter.slice(1).split('.');
-  return (stdout: string): string => {
+  return (stdout: string): string | null => {
     let value: unknown = JSON.parse(stdout);
-    for (const key of keys) value = value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : null;
-    return `${typeof value === 'string' ? value : JSON.stringify(value ?? null)}\n`;
+    for (const key of keys) {
+      if (value === null || value === undefined) break;
+      if (typeof value !== 'object' || Array.isArray(value)) return null;
+      value = Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : null;
+    }
+    return `${typeof value === 'string' ? value : value === null || value === undefined ? '' : JSON.stringify(value)}\n`;
   };
 };
 
 /** Runs `filter` over `stdout` with the host jq, or the `.a.b` fallback without one; gh exits 1 with jq's message when the
- *  filter fails, after any write the call made. */
-const applyJq = (res: HandleResult, stdout: string, filter: string, ctx: ForgeContext): HandleResult => {
+ *  filter fails, after any write the call made. Null when the fallback cannot answer, so the caller goes unscripted. */
+const applyJq = (res: HandleResult, stdout: string, filter: string, ctx: ForgeContext): HandleResult | null => {
   if (!ctx.jq) {
     const path = jqPath(filter);
     if (!path) throw new Error(`applyJq: no host jq for the non-path filter ${filter}; callers send such a call unscripted first`);
-    return { ...res, stdout: path(stdout) };
+    const out = path(stdout);
+    return out === null ? null : { ...res, stdout: out };
   }
   const out = ctx.jq(filter, stdout);
   return out.ok ? { ...res, stdout: out.out } : { ...res, status: 1, stdout: '', stderr: out.err };
@@ -408,12 +414,15 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
   }
   if (group === 'pr' && verb === 'list') {
     if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
-    // gh's `--state merged` has no REST twin: it is the closed PRs that merged.
+    // gh's `--state merged` has no REST twin: it is the closed PRs that merged, so every row is read and `--limit` applies
+    // after that filter.
     const wanted = flagValue(rest, '--state', '-s') ?? 'open';
-    const query = new URLSearchParams({ state: wanted === 'merged' ? 'closed' : wanted });
+    const limit = Number(flagValue(rest, '--limit', '-L') ?? 30);
+    if (!Number.isInteger(limit) || limit < 1) return null;
+    const query = new URLSearchParams({ state: wanted === 'merged' ? 'closed' : wanted, per_page: String(Math.max(1, state.prs.length)) });
     const head = flagValue(rest, '--head', '-H');
     if (head !== undefined) query.set('head', `${state.repo.split('/')[0]}:${head}`);
-    const rows = (stdout: string): RestPrRow[] => (JSON.parse(stdout) as RestPrRow[]).filter((row) => wanted !== 'merged' || row.merged_at);
+    const rows = (stdout: string): RestPrRow[] => (JSON.parse(stdout) as RestPrRow[]).filter((row) => wanted !== 'merged' || row.merged_at).slice(0, limit);
     const text = (stdout: string): string => rows(stdout).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
     const gh = (stdout: string): string | null => jsonOut(prJson(rows(stdout)), false);
     return { argv: ['api', '-X', 'GET', `${base}/pulls?${query}`], stdin: '', render: fields ? gh : text };
@@ -549,7 +558,7 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     if (res.status !== 0) return res;
     const out = mapped.render(res.stdout);
     if (out === null) return unscripted(state, argv);
-    return mapped.jq === undefined ? { ...res, stdout: out } : applyJq(res, out, mapped.jq, ctx);
+    return mapped.jq === undefined ? { ...res, stdout: out } : (applyJq(res, out, mapped.jq, ctx) ?? unscripted(state, argv));
   }
   const apiFilter = flagValue(argv, '--jq', '-q');
   if (apiFilter !== undefined) {
@@ -557,7 +566,7 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     if (!ctx.jq && !JQ_PATH.test(apiFilter)) return unscripted(state, argv);
     const res = handle(state, argv.filter((a, i, all) => !JQ_FLAGS.has(a) && !JQ_FLAGS.has(all[i - 1])), stdin, ctx);
     if (res.status === UNSCRIPTED_STATUS) return unscripted(state, argv);
-    return res.status === 0 ? applyJq(res, res.stdout, apiFilter, ctx) : res;
+    return res.status === 0 ? (applyJq(res, res.stdout, apiFilter, ctx) ?? unscripted(state, argv)) : res;
   }
   // gh fills `:owner` and `:repo` in an api path from the current repo.
   const req = parseArgv(argv.map((a) => a.replace(/^(\/?repos\/):owner\/:repo(?=[/?]|$)/, `$1${state.repo}`)));

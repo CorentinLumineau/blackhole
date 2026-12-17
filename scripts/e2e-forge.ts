@@ -93,8 +93,24 @@ export const originFiles =
     return files;
   };
 
-/** A PR's commits as GitHub lists them, oldest first: `git log <base>..<head>` on a local origin; undefined when there
- *  is no local origin or a revision is missing. */
+/** GitHub keeps a commit subject of up to 72 characters as its headline; a longer one is cut to 69 and an ellipsis, and
+ *  the rest opens the body after an ellipsis. */
+const HEADLINE_MAX = 72;
+const HEADLINE_CUT = 69;
+
+const headlineAndBody = (message: string): { messageHeadline: string; messageBody: string } => {
+  const [subject, ...rest] = message.trim().split('\n');
+  const body = rest.join('\n').trim();
+  if (subject.length <= HEADLINE_MAX) return { messageHeadline: subject, messageBody: body };
+  const tail = `…${subject.slice(HEADLINE_CUT)}`;
+  return { messageHeadline: `${subject.slice(0, HEADLINE_CUT)}…`, messageBody: body ? `${tail}\n\n${body}` : tail };
+};
+
+/** gh prints a commit date in UTC with a `Z`, where git's `%aI` keeps the committer's offset. */
+const utc = (iso: string): string => new Date(iso).toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+/** A PR's commits as GitHub lists them, oldest first and keys sorted as gh prints them: `git log <base>..<head>` on a
+ *  local origin; undefined when there is no local origin or a revision is missing. */
 export const originCommits =
   (cwd?: string) =>
   (baseRev: string, headRev: string): GhCommit[] | undefined => {
@@ -108,8 +124,8 @@ export const originCommits =
       .filter(Boolean)
       .map((rec) => {
         const [oid, name, email, authoredDate, committedDate, message] = rec.split('\0');
-        const [headline, ...body] = message.trim().split('\n');
-        return { oid, messageHeadline: headline, messageBody: body.join('\n').trim(), authoredDate, committedDate, authors: [{ email, id: '', login: '', name }] };
+        const { messageHeadline, messageBody } = headlineAndBody(message);
+        return { authoredDate: utc(authoredDate), authors: [{ email, id: '', login: '', name }], committedDate: utc(committedDate), messageBody, messageHeadline, oid };
       });
   };
 
@@ -157,11 +173,12 @@ export const originMerge =
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 
-/** The host jq as gh's `--jq` runs it (strings raw, other values compact JSON); undefined when the host has none. */
+/** The host jq as gh's `--jq` runs it (strings raw, null as an empty line, other values compact JSON); undefined when
+ *  the host has none. */
 const hostJq = (): ForgeContext['jq'] => {
   if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return undefined;
   return (filter, json) => {
-    const res = spawnSync('jq', ['-r', '-c', filter], { input: json, encoding: 'utf8' });
+    const res = spawnSync('jq', ['-r', '-c', `(${filter}) | if . == null then "" else . end`], { input: json, encoding: 'utf8' });
     return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false, err: res.stderr || `jq exited ${res.status}\n` };
   };
 };
