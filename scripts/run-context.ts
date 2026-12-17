@@ -178,6 +178,7 @@ const main = () => {
   if (keepAwake.held) console.log(`  keep-awake: held by ${keepAwake.tool} (pid ${keepAwake.pid})`);
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');
+  if (config.unreadable && stateStoreFlag === undefined) console.log('  warn: config.json unreadable, state_store not applied');
   if (versionWarning) console.log(`  warn: ${versionWarning}`);
   if (releaseUpdateWarning) console.log(`  warn: ${releaseUpdateWarning}`);
   if (mercureWarning) console.log(`  warn: ${mercureWarning}`);

@@ -398,6 +398,19 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
     });
   });
 
+  test('an unreadable config.json says its state_store is not applied and falls back to derivation', () => {
+    withTempDir('run-context-config-store-corrupt-', (dir) => {
+      const wt = makeLinkedWorktree(dir);
+      fs.mkdirSync(path.join(wt, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(wt, '.blackhole', 'config.json'), '{not json');
+      const res = run(['--tools', 'agent'], wt, { CLAUDECODE: '1' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('warn: config.json unreadable, state_store not applied');
+      const record = JSON.parse(fs.readFileSync(path.join(wt, '.blackhole', 'run-context.json'), 'utf-8'));
+      expect(record.route.state_store).toBe('branch');
+    });
+  });
+
   test('an invalid config.json state_store exits 2 and names the key', () => {
     withTempDir('run-context-config-store-bad-', (dir) => {
       fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
