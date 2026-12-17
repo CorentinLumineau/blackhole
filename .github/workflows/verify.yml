@@ -119,6 +119,7 @@ jobs:
             fi
           done
           echo "control hangs: $hangs/3"
+          rm -f scripts/lib/test-ci-control.ts
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
