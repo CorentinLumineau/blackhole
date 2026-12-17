@@ -457,7 +457,6 @@ describe('runLive with a stub claude', () => {
         expect(l).toContain('"autoAllowBashIfSandboxed":true');
         expect(l).toContain(`"allowWrite":["${tmp}/run-`);
         expect(l).toContain(`"allow":["Edit(/${tmp}/run-`);
-        expect(l).toContain('/.git/**)"');
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });

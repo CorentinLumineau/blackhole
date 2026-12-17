@@ -224,10 +224,11 @@ with no network (`allowedDomains` is empty) and may write only to the checkout, 
 `allowWrite`: the bare origin, the fake forge's `forge/` dir and the run's scratch dir (`Sandbox.writableDirs`). The
 Edit and Write tools run outside the sandbox, so the same settings allow them only by an `Edit(//<dir>/**)` rule for the
 checkout and the scratch dir (`Sandbox.editableDirs`; the origin and the forge log change only through git and the `gh`
-shim), with `.git/**` and `.claude/settings*.json` under each denied, and `dontAsk` denies them anywhere else, subagents
-included. Haiku probes on 2026-12-17 saw a top-level and a subagent `Write` outside the run denied, `curl` refused with
-`deny network-outbound`, and a `Write` to `.git/hooks`, `.git/config*` or `.claude/settings.local.json` denied even
-under a matching allow rule: Claude Code refuses those paths under `dontAsk` on its own, and the deny states it.
+shim), and `dontAsk` denies them anywhere else, subagents included. Haiku probes on 2026-12-17 saw a top-level and a
+subagent `Write` outside the run denied, `curl` refused with `deny network-outbound`, and a `Write` to `.git/hooks`,
+`.git/config*` or `.claude/settings.local.json` denied even under a matching allow rule: Claude Code refuses those paths
+under `dontAsk` on its own. No `Edit` deny rule is added for them, because an `Edit` deny also refuses every Bash command
+that names a matching path.
 `failIfUnavailable` refuses to start,
 before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwrap needs its AppArmor profile, or
 `kernel.apparmor_restrict_unprivileged_userns=0`), and `allowUnsandboxedCommands: false` removes the retry outside it.

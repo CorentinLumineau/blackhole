@@ -34,15 +34,12 @@ export type RunWriteScope = { write: readonly string[]; edit: readonly string[] 
  * to no domain. `failIfUnavailable` makes Claude Code refuse to start, before any usage is spent, on a host
  * where bubblewrap cannot run, and `allowUnsandboxedCommands: false` takes away the model's retry outside
  * the sandbox. The Edit and Write tools run outside the sandbox, so an `Edit(//<dir>/**)` rule per `edit`
- * directory is the only way they may write, and `dontAsk` denies them anywhere else. Under each, `.git` and
- * the `.claude` settings files are denied: a hook or local setting planted there would run or load outside
- * the sandbox. Claude Code already refuses those paths under `dontAsk`; the deny keeps that explicit.
+ * directory is the only way they may write, and `dontAsk` denies them anywhere else. Claude Code refuses
+ * `.git/**` and `.claude/settings*.json` to them even under a matching allow, so no deny rule is added: an
+ * `Edit` deny also refuses every Bash command that names a matching path.
  */
 export const liveSandboxSettings = ({ write, edit }: RunWriteScope) => ({
-  permissions: {
-    allow: edit.map((dir) => `Edit(/${dir}/**)`),
-    deny: edit.flatMap((dir) => [`Edit(/${dir}/.git/**)`, `Edit(/${dir}/.claude/settings*.json)`]),
-  },
+  permissions: { allow: edit.map((dir) => `Edit(/${dir}/**)`) },
   sandbox: {
     enabled: true,
     autoAllowBashIfSandboxed: true,

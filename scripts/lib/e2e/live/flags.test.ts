@@ -48,13 +48,10 @@ describe('mini-campaign permission model', () => {
     expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash('))).toBe(false);
   });
 
-  test('allows Edit and Write, which the sandbox does not confine, only under the edit dirs, and never in their .git or settings', () => {
+  test('allows Edit and Write, which the sandbox does not confine, only under the edit dirs, with no deny rule that would catch Bash', () => {
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Edit');
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Write');
-    expect(liveSandboxSettings(scope).permissions).toEqual({
-      allow: ['Edit(//run/work/**)', 'Edit(//run/scratch/**)'],
-      deny: ['Edit(//run/work/.git/**)', 'Edit(//run/work/.claude/settings*.json)', 'Edit(//run/scratch/.git/**)', 'Edit(//run/scratch/.claude/settings*.json)'],
-    });
+    expect(liveSandboxSettings(scope).permissions).toEqual({ allow: ['Edit(//run/work/**)', 'Edit(//run/scratch/**)'] });
   });
 
   test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
