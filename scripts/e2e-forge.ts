@@ -1,6 +1,6 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
-import { readJsonFile } from './lib/fs.ts';
+import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
 import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
 
@@ -31,12 +31,8 @@ export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via,
   if ('error' in resolved) return { state, status: 1, stdout: '', stderr: resolved.error };
   const { argv } = resolved;
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
-  if (result.state !== state) {
-    // read verbs write too (followHeads), so a concurrent call must never read a half-written file
-    const tmp = `${statePath}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, `${JSON.stringify(result.state, null, 2)}\n`);
-    fs.renameSync(tmp, statePath);
-  }
+  // read verbs write too (followHeads), so a concurrent call must never read a half-written file
+  if (result.state !== state) writeJsonAtomic(statePath, result.state, { pidScopedTmp: true, cleanupTmpOnError: true });
   if (result.write) fs.appendFileSync(logPath, `${JSON.stringify(via ? { ...result.write, via } : result.write)}\n`);
   return result;
 }
