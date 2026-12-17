@@ -62,7 +62,10 @@ branch, Write and Edit calls, commits and pushes work there. Two parallel worker
    sandbox lets the worktree-scoped write through is unmeasured, so a failed write counts as unavailable); otherwise the
    turn notes record `push.default guard unavailable (sandbox)`. Every push names its refspec
    (`git push origin HEAD:refs/heads/<branch>`), so the guard is a backstop, not the protection.
-4. Cleanup: Claude Code removes an isolation worktree with no changes when its agent ends and keeps one with changes.
+4. Record and clean up: when a worker returns, write its isolation worktree path (the Agent result's worktree path, or
+   the `.claude/worktrees/agent-<id>` directory holding its branch) into the `campaign-checkpoint.md` Notes as
+   `Worktree #<issue>: <path>`. That line is how a fix round, a conflict respawn or crash recovery finds the directory,
+   since no `wt-<issue>` exists. Claude Code removes an isolation worktree with no changes when its agent ends and keeps one with changes.
    The sandbox also blocks `git worktree remove`, and the `wt-*` sweeps never match `agent-*`, so the turn notes list the
    kept worktrees under `.claude/worktrees/` for the owner to remove outside the sandbox.
 
