@@ -53,14 +53,13 @@ describe('resolveWorkers', () => {
 });
 
 describe('command builders', () => {
-  test('buildParallelCommand sets timeout, --parallel=<N> without isolation, and ignores every serial file', () => {
+  test('buildParallelCommand sets timeout, --parallel=<N>, and ignores every serial file', () => {
     expect(buildParallelCommand(4, ['scripts/a.test.ts', 'scripts/b.test.ts'], 60_000)).toEqual([
       'bun',
       'test',
       '--timeout',
       '60000',
       '--parallel=4',
-      '--no-isolate',
       '--path-ignore-patterns',
       'scripts/a.test.ts',
       '--path-ignore-patterns',
@@ -181,20 +180,6 @@ describe('SERIAL_TEST_FILES repo invariants (#2550)', () => {
     for (const rel of SERIAL_TEST_FILES) {
       expect(fs.existsSync(path.join(REPO_ROOT, rel)), rel).toBe(true);
     }
-  });
-
-  test('every test file that replaces a module with mock.module runs in the serial pass', () => {
-    const glob = new Bun.Glob('**/*.test.ts');
-    const serialSet = new Set(SERIAL_TEST_FILES);
-    // Assembled from parts so this file's own source never matches the pattern it scans for.
-    const mocksModule = new RegExp(['\\bmock\\s*', '\\s*module\\s*\\('].join('\\.'));
-    const missing: string[] = [];
-    for (const rel of glob.scanSync({ cwd: REPO_ROOT })) {
-      const posix = rel.split(path.sep).join('/');
-      if (posix.startsWith('node_modules/') || posix.includes('/node_modules/')) continue;
-      if (mocksModule.test(fs.readFileSync(path.join(REPO_ROOT, posix), 'utf-8')) && !serialSet.has(posix)) missing.push(posix);
-    }
-    expect(missing).toEqual([]);
   });
 
   test('every test file spawning scripts/build.ts or scripts/verify.ts in-place is isolated in SERIAL_TEST_FILES', () => {

@@ -12,7 +12,9 @@ last_updated: 2026-12-17
 
 ## Objective
 
-Reland the parallel Verify test runner (#2555, reverted by #2567) with the ubuntu `--parallel` hang understood: name the root cause, bound pass 1 so a hang fails fast naming the stuck worker's last file, and prove stability with at least 5 consecutive green ubuntu Verify runs.
+Keep the parallel Verify test runner (#2555) with the ubuntu `--parallel` hang understood: name the root cause, bound pass 1 so a hang fails fast naming the stuck worker's last file, and prove stability with at least 5 consecutive green ubuntu Verify runs.
+
+Root cause: bun 1.4.2's `spawnSync` spin under `bun test --isolate` (oven-sh/bun#44581, fixed in bun 1.4.3). PR #2574 moved CI to bun 1.4.5, so the revert (#2567) was closed unmerged and the runner stays as merged; owner decision PD-56. This PR keeps only the hardening: the per-pass bound and the stall dump.
 
 ## Touch-Paths
 
