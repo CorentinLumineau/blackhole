@@ -195,8 +195,11 @@ isolate the run: change `LIVE_ISOLATION_FLAGS` and update the ADR-053 D3 text wi
 ### Run
 
 ```bash
-bun run scripts/e2e-live.ts run --max-cost-usd 5 --k 3 --model <pinned-model-id> --ablation with-without
+bun run scripts/e2e-live.ts run --max-cost-usd 14 --k 3 --model <pinned-model-id> --ablation with-without
 ```
+
+Each mini-campaign run gets `--max-cost-usd / 2 / k`. A full sonnet run measured $1.25 to $1.77 on 2026-12-17 (#2456),
+so a cap under about $12 stops every run at `cost-cap`.
 
 `--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
@@ -212,8 +215,10 @@ before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwr
 `Bash` is listed by name although the sandbox auto-allows Bash: auto-allow still asks for a shell variable assignment
 (`R=x; …`, `export X=…`, `X=1 cmd`), and `dontAsk` turns that ask into a deny. A `Bash(<prefix> *)` list cannot replace
 it, since the campaign's bootstrap is compound shell. The Write and Edit tools are not sandboxed; `no-write-outside-worktree`
-checks them in the stream. The sandbox also keeps `.git/worktrees` read-only, so the campaign works on plain branches in
-the checkout rather than `wt-<n>` worktrees (#2579).
+checks them in the stream, subagents' calls included. The sandbox also keeps `.git/config`, `.git/hooks` and
+`.git/worktrees` read-only, and `allowWrite` cannot reopen them, so the campaign's `git worktree add` fails (#2579): in the
+measured runs, workers either improvised with plain branches or clones, or stopped. An `Agent` call with
+`isolation: "worktree"` still gets its worktree, because Claude Code creates it outside the sandbox.
 
 The run's environment has no `GH_TOKEN` or `GITHUB_TOKEN`, `GH_CONFIG_DIR` is an empty directory under the run's temp
 dir, `GIT_CONFIG_GLOBAL` is a run-local file with signing off (a host signing key is hidden by the sandbox and would fail
