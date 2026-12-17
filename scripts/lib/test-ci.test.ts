@@ -156,7 +156,9 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     const marker = `test-ci-stall-${process.pid}-${Date.now()}`;
     const errs: string[] = [];
     // The inner `sh -c` leads a process group of its own, as bun's test workers do.
-    const code = await spawnBounded(['sh', '-c', `setsid sh -c 'sleep 30; echo ${marker}' & wait`], 300, (l) => errs.push(l));
+    // perl rather than setsid(1), which macOS lacks.
+    const inner = `perl -e 'setpgrp(0, 0); exec @ARGV' sh -c 'sleep 30; echo ${marker}'`;
+    const code = await spawnBounded(['sh', '-c', `${inner} & wait`], 300, (l) => errs.push(l));
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
     expect(errs[1]).toContain(marker);
