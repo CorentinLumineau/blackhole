@@ -113,12 +113,12 @@ export function resolveSymlinkTarget(linkPath: string): string {
   return path.isAbsolute(target) ? target : path.resolve(path.dirname(linkPath), target);
 }
 
-/** One id per legacy Gemini plugin path (DR-2, #64) — zipped by index, not derived from a ternary. */
-const GEMINI_CHECK_IDS = ['D-GEMINI-01', 'D-GEMINI-02', 'D-GEMINI-03', 'D-GEMINI-04'] as const;
+/** One id per Gemini plugin symlink path (legacy DR-2/#64 paths + active ~/.gemini/config/plugins/blackhole) — zipped by index, not derived from a ternary. */
+const GEMINI_CHECK_IDS = ['D-GEMINI-01', 'D-GEMINI-02', 'D-GEMINI-03', 'D-GEMINI-04', 'D-GEMINI-05'] as const;
 
 export function checkGeminiSymlinks(paths: string[]): DoctorCheck[] {
   return paths.map((linkPath, index) => {
-    const id = GEMINI_CHECK_IDS[index];
+    const id = GEMINI_CHECK_IDS[index] ?? `D-GEMINI-${String(index + 1).padStart(2, '0')}`;
 
     let stat: fs.Stats;
     try {
@@ -150,12 +150,14 @@ const DRIFT_CHECK_IDS: Record<HarnessName, string> = {
   gemini: 'D-DRIFT-GEMINI',
   cursor: 'D-DRIFT-CURSOR',
   codex: 'D-DRIFT-CODEX',
+  skills: 'D-DRIFT-SKILLS',
 };
 
 /**
  * WARN when a project vendors blackhole (vendor/blackhole) at a different version from installed
- * Claude, Gemini, Cursor, or Codex plugins, or when `.gitmodules` declares `vendor/blackhole` as
- * an uninitialized submodule. Marks non-vendored repos and absent harnesses as `skip`.
+ * Claude, Gemini, Cursor, Codex, or skills.sh plugins, or when `.gitmodules` declares
+ * `vendor/blackhole` as an uninitialized submodule. Marks non-vendored repos and absent harnesses
+ * as `skip`.
  */
 export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string): DoctorCheck[] {
   const report = detectMultiHarnessDrift({ repoRoot, homeDir });
@@ -172,7 +174,7 @@ export function checkPluginVersionDriftChecks(repoRoot: string, homeDir: string)
     ];
   }
 
-  if (report.status === 'uninitialized-submodule' || report.status === 'error') {
+  if (report.status === 'uninitialized-submodule' || (report.status === 'error' && report.harnesses.length === 0)) {
     return [
       {
         id: 'D-DRIFT-01',
@@ -677,6 +679,7 @@ export function runDoctorChecks(
     path.join(repoRoot, '.agents', 'plugins', 'backlog-campaign'),
     path.join(homeDir, '.gemini', 'config', 'plugins', 'bc-campaign'),
     path.join(repoRoot, '.agents', 'plugins', 'bc-campaign'),
+    path.join(homeDir, '.gemini', 'config', 'plugins', 'blackhole'),
   ];
   checks.push(...checkGeminiSymlinks(geminiPaths));
 

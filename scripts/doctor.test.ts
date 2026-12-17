@@ -259,18 +259,20 @@ describe('checkGeminiSymlinks', () => {
     });
   });
 
-  test('assigns a distinct D-GEMINI id to every path, not just the first two', () => {
+  test('assigns a distinct D-GEMINI id to every path, including the 5th active blackhole path', () => {
     const checks = checkGeminiSymlinks([
       '/nonexistent/a',
       '/nonexistent/b',
       '/nonexistent/c',
       '/nonexistent/d',
+      '/nonexistent/e',
     ]);
     expect(checks.map((c) => c.id)).toEqual([
       'D-GEMINI-01',
       'D-GEMINI-02',
       'D-GEMINI-03',
       'D-GEMINI-04',
+      'D-GEMINI-05',
     ]);
   });
 });
@@ -1067,14 +1069,14 @@ describe('checkout mode and multi-harness drift integration', () => {
     }
   });
 
-  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, and Codex and skips absent harnesses', () => {
+  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, Codex, and skills.sh and skips absent harnesses', () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-repo-'));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-home-'));
     try {
       fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
       fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.8.1' }));
 
-      // Claude matches, Gemini drifts, Cursor absent, Codex drifts
+      // Claude matches, Gemini drifts, Cursor absent, Codex drifts, skills.sh absent initially
       fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
       fs.writeFileSync(
         path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
@@ -1102,10 +1104,65 @@ describe('checkout mode and multi-harness drift integration', () => {
       expect(byId['D-DRIFT-CODEX']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
       expect(byId['D-DRIFT-CODEX'].detail).toContain('1.8.1');
       expect(byId['D-DRIFT-CODEX'].detail).toContain('1.6.0');
+      expect(byId['D-DRIFT-SKILLS']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
       expect(exitCodeFromChecks(checks)).toBe(0);
+
+      // Install ~/.agents/skills/blackhole at matching version -> pass
+      const skillsPkg = path.join(home, '.agents', 'skills', 'blackhole', 'package.json');
+      fs.mkdirSync(path.dirname(skillsPkg), { recursive: true });
+      fs.writeFileSync(skillsPkg, JSON.stringify({ version: '1.8.1' }));
+      const matchingById = Object.fromEntries(checkPluginVersionDriftChecks(repo, home).map((c) => [c.id, c]));
+      expect(matchingById['D-DRIFT-SKILLS']).toMatchObject({ severity: 'WARN', ok: true, status: 'pass' });
+
+      // Diverge ~/.agents/skills/blackhole version -> WARN fail naming both versions
+      fs.writeFileSync(skillsPkg, JSON.stringify({ version: '1.9.0' }));
+      const driftingById = Object.fromEntries(checkPluginVersionDriftChecks(repo, home).map((c) => [c.id, c]));
+      expect(driftingById['D-DRIFT-SKILLS']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+      expect(driftingById['D-DRIFT-SKILLS'].detail).toContain('1.8.1');
+      expect(driftingById['D-DRIFT-SKILLS'].detail).toContain('1.9.0');
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
       fs.rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test.skipIf(!supportsSymlinks())(
+    'runDoctorChecks and checkPluginVersionDriftChecks emit WARN (not skip) when ~/.gemini/config/plugins/blackhole is a broken symlink',
+    () => {
+      const { root, home } = makeHealthyCheckout();
+      const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-broken-gemini-repo-'));
+      try {
+        const geminiPluginsDir = path.join(home, '.gemini', 'config', 'plugins');
+        fs.mkdirSync(geminiPluginsDir, { recursive: true });
+        const missingTarget = path.join(home, 'deleted-blackhole-plugin');
+        fs.symlinkSync(missingTarget, path.join(geminiPluginsDir, 'blackhole'));
+
+        // Non-vendored checkout still catches the broken symlink via D-GEMINI-05
+        const checkoutChecks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>
+          runDoctorChecks(root, { homeDir: home }),
+        );
+        const geminiActiveCheck = checkoutChecks.find((c) => c.id === 'D-GEMINI-05');
+        expect(geminiActiveCheck).toMatchObject({ id: 'D-GEMINI-05', severity: 'WARN', ok: false });
+        expect(geminiActiveCheck?.detail).toContain('broken symlink');
+        expect(geminiActiveCheck?.detail).toContain(missingTarget);
+        expect(exitCodeFromChecks(checkoutChecks)).toBe(0);
+
+        // Vendored repo reports D-DRIFT-GEMINI as WARN fail (not skip) while preserving sibling D-DRIFT-* checks
+        fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
+        fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.10.0' }));
+        const driftChecks = checkPluginVersionDriftChecks(repo, home);
+        const driftById = Object.fromEntries(driftChecks.map((c) => [c.id, c]));
+        expect(driftById['D-DRIFT-GEMINI']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
+        expect(driftById['D-DRIFT-GEMINI'].detail).toContain('broken Gemini plugin symlink');
+        expect(driftById['D-DRIFT-GEMINI'].detail).toContain(missingTarget);
+        expect(driftById['D-DRIFT-CLAUDE']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
+        expect(driftById['D-DRIFT-SKILLS']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
+        expect(exitCodeFromChecks(driftChecks)).toBe(0);
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+        fs.rmSync(home, { recursive: true, force: true });
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  );
 });
