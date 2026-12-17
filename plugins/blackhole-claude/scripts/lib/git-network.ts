@@ -47,6 +47,19 @@ export const gitSpawnGuard = (
   isGitNetworkCommand(args) ? { env: gitNoPromptEnv(env), timeout: GIT_NETWORK_TIMEOUT_MS } : { env };
 
 /**
+ * The `execSync` `env`/`timeout` for a shell `git ...` command string: delegates subcommand
+ * detection to `gitSpawnGuard` so remote commands get `GIT_TERMINAL_PROMPT=0` and
+ * `GIT_NETWORK_TIMEOUT_MS` while local or non-git commands keep `env` untouched.
+ */
+export const gitExecGuard = (
+  cmd: string,
+  env: NodeJS.ProcessEnv = process.env,
+): { env: NodeJS.ProcessEnv; timeout?: number } => {
+  const tokens = cmd.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? [];
+  return tokens[0] === 'git' ? gitSpawnGuard(tokens.slice(1), env) : { env };
+};
+
+/**
  * Failure text for a finished git spawn: stderr, plus `result.error.message` (`ETIMEDOUT`, `ENOENT`)
  * when the spawn itself failed, which leaves stderr empty or `null`.
  */

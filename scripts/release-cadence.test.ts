@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as childProcess from 'child_process';
 import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
 import {
   CADENCE_THRESHOLD,
   commitVerified,
+  createDefaultReleaseCadenceDeps,
   cutRelease,
   dryRunStatus,
   parseCadenceArgs,
@@ -736,6 +739,73 @@ describe('first-parent pending reader', () => {
     const deps = mockDeps({ commits, prs: [] });
     const status = await dryRunStatus({ prepare: false, cut: false, force: false, json: true }, deps);
     expect(status.pending).toBe(1);
+  });
+});
+
+describe('remoteTagExists fail-closed, remote git guard, and tagReleaseOnceOrFail error logging (#2552)', () => {
+  test('default remoteTagExists fails closed on git ls-remote errors and guards execSync', () => {
+    const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+      calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
+      if (cmd.startsWith('git ls-remote')) throw new Error('fatal: unable to access origin');
+      return '';
+    }) as never);
+    try {
+      const deps = createDefaultReleaseCadenceDeps();
+      expect(() => deps.remoteTagExists('v0.31.0')).toThrow('fatal: unable to access origin');
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.cmd).toBe('git ls-remote --tags origin refs/tags/v0.31.0');
+    expect(calls[0]!.opts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+    expect(calls[0]!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
+  });
+
+  test('default git guards remote commands with timeout and GIT_TERMINAL_PROMPT=0 and leaves local commands unguarded', () => {
+    const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
+      calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
+      return 'ok\n';
+    }) as never);
+    try {
+      const deps = createDefaultReleaseCadenceDeps();
+      expect(deps.git('git rev-parse HEAD')).toBe('ok');
+      expect(deps.git('git push --atomic origin main v0.31.0')).toBe('ok');
+    } finally {
+      execSpy.mockRestore();
+    }
+
+    expect(calls[0]!.opts.timeout).toBeUndefined();
+    expect(calls[0]!.opts.env?.GIT_TERMINAL_PROMPT).toBe(process.env.GIT_TERMINAL_PROMPT);
+    expect(calls[1]!.opts.timeout).toBe(GIT_NETWORK_TIMEOUT_MS);
+    expect(calls[1]!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
+  });
+
+  test('tagReleaseOnceOrFail logs the caught error message before exiting 1', async () => {
+    const errors: string[] = [];
+    const headSubject = 'chore(release): prepare v0.31.0 [skip release]';
+    const deps = mockDeps({
+      latestTag: 'v0.30.1',
+      pkgVersion: '0.31.0',
+      headSubject,
+      commits: logCommits({ subject: headSubject, paths: ['package.json', '.github/releases/v0.31.0.md'] }),
+      notes: new Map([['v0.31.0', 'existing notes']]),
+    });
+    deps.error = (msg) => {
+      errors.push(msg);
+    };
+    deps.validateRelease = () => {
+      throw new Error('git ls-remote timed out after 120000ms');
+    };
+
+    await withExitMocked(async (exitSpy) => {
+      await expect(cutRelease(cutArgs, deps)).rejects.toBeInstanceOf(ProcessExitError);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
+
+    expect(errors.some((e) => e.includes('Tagging refused for v0.31.0') && e.includes('git ls-remote timed out after 120000ms'))).toBe(true);
   });
 });
 

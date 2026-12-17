@@ -3,6 +3,7 @@ import * as path from 'path';
 import { execSync } from 'child_process';
 import { readJsonFile } from './lib/fs.ts';
 import { VERSIONED_MANIFESTS } from './lib/build/manifests.ts';
+import { gitExecGuard } from './lib/git-network.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -57,7 +58,7 @@ function createGit(repoRoot: string, deps?: ReleaseDeps) {
     if (deps?.execGit) {
       return deps.execGit(cmd).trim();
     }
-    return execSync(cmd, { cwd: repoRoot, encoding: 'utf-8' }).trim();
+    return execSync(cmd, { cwd: repoRoot, encoding: 'utf-8', ...gitExecGuard(cmd) }).trim();
   };
 }
 
@@ -91,13 +92,9 @@ function tagExists(git: (cmd: string) => string, tag: string): boolean {
   }
 }
 
-function remoteTagExists(git: (cmd: string) => string, tag: string): boolean {
-  try {
-    const out = git(`git ls-remote --tags origin refs/tags/${tag}`);
-    return out.length > 0;
-  } catch {
-    return false;
-  }
+/** True when `refs/tags/<tag>` exists on `origin`; rethrows on non-zero exit or spawn error so callers fail closed. */
+export function remoteTagExists(git: (cmd: string) => string, tag: string): boolean {
+  return git(`git ls-remote --tags origin refs/tags/${tag}`).trim().length > 0;
 }
 
 export function validateRelease(

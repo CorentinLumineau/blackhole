@@ -4,6 +4,7 @@ import { execSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { gitExecGuard } from './lib/git-network.ts';
 import {
   CADENCE_THRESHOLD,
   decideCut,
@@ -35,6 +36,7 @@ import {
   bumpVersionAndBuild as bumpPackageVersionAndBuild,
   MANIFEST_PATHS,
   pushRelease,
+  remoteTagExists,
   tagRelease,
   validateRelease,
   type ReleaseDeps,
@@ -174,7 +176,7 @@ function notesPath(repoRoot: string, tag: string): string {
 }
 
 function defaultGit(cmd: string): string {
-  return execSync(cmd, { cwd: root, encoding: 'utf-8' }).trim();
+  return execSync(cmd, { cwd: root, encoding: 'utf-8', ...gitExecGuard(cmd) }).trim();
 }
 
 function repoSlug(env: NodeJS.ProcessEnv, git: (cmd: string) => string): string {
@@ -220,14 +222,6 @@ function defaultTagExists(git: (cmd: string) => string, tag: string): boolean {
   try {
     git(`git rev-parse --verify --quiet refs/tags/${tag}`);
     return true;
-  } catch {
-    return false;
-  }
-}
-
-function defaultRemoteTagExists(git: (cmd: string) => string, tag: string): boolean {
-  try {
-    return git(`git ls-remote --tags origin refs/tags/${tag}`).length > 0;
   } catch {
     return false;
   }
@@ -374,7 +368,7 @@ export function createDefaultReleaseCadenceDeps(
     latestVTag: () => defaultLatestVTag(git),
     tagDateIso: (tag) => defaultTagDateIso(git, tag),
     tagExists: (tag) => defaultTagExists(git, tag),
-    remoteTagExists: (tag) => defaultRemoteTagExists(git, tag),
+    remoteTagExists: (tag) => remoteTagExists(git, tag),
     releaseExists: (tag) => releaseExistsVia(runGh, tag),
     isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
@@ -545,8 +539,9 @@ function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
 async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?: string): Promise<void> {
   try {
     tagAndPush(tag, deps, rev);
-  } catch {
-    deps.error(`Tagging refused for ${tag} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    deps.error(`Tagging refused for ${tag}: ${message} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
     process.exit(1);
   }
 }
