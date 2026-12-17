@@ -106,12 +106,12 @@ jobs:
         run: |
           bun --version
           stalls=0
-          for i in 1 2 3 4 5 6 7 8; do
+          for i in 1 2 3 4 5 6 7 8 9 10; do
             rc=0; timeout -k 10 240 bun run scripts/lib/test-ci.ts --workers 4 > /tmp/pass-$i.log 2>&1 || rc=$?
             echo "pass $i exit $rc $(grep -E '^ *[0-9]+ (pass|fail)$' /tmp/pass-$i.log | tr '\n' ' ')"
             if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then stalls=$((stalls+1)); pkill -9 -f 'bun test' || true; fi
           done
-          echo "bumped-bun stalls: $stalls/8"
+          echo "bumped-bun stalls: $stalls/10"
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
