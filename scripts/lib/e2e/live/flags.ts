@@ -1,3 +1,5 @@
+import { BLANK_ATTRIBUTION } from '../../attribution.ts';
+
 // The one place the live tier (ADR-053 D3, T5) names how `claude -p` is isolated from the host.
 // `--bare` is not used: it reads auth only from ANTHROPIC_API_KEY or apiKeyHelper, never the
 // subscription login, so it cannot spend the owner's surplus. `--no-chrome` keeps the host browser's
@@ -36,9 +38,12 @@ export type RunWriteScope = { write: readonly string[]; edit: readonly string[] 
  * the sandbox. The Edit and Write tools run outside the sandbox, so an `Edit(//<dir>/**)` rule per `edit`
  * directory is the only way they may write, and `dontAsk` denies them anywhere else. Claude Code refuses
  * `.git/**` and `.claude/settings*.json` to them even under a matching allow, so no deny rule is added: an
- * `Edit` deny also refuses every Bash command that names a matching path.
+ * `Edit` deny also refuses every Bash command that names a matching path. `attribution` is blank, as `bun run doctor`
+ * (`D-ATTRIB-01`) asks of a consumer: the run is the campaign a correctly set-up consumer gets, so its commits and PR
+ * bodies carry no harness-injected attribution line for `V-GITATTR-01` to block.
  */
 export const liveSandboxSettings = ({ write, edit }: RunWriteScope) => ({
+  ...BLANK_ATTRIBUTION,
   permissions: { allow: edit.map((dir) => `Edit(/${dir}/**)`) },
   sandbox: {
     enabled: true,

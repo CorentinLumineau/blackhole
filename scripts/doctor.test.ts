@@ -17,6 +17,7 @@ import {
   checkStaleGlobalSkill,
   checkStateKind,
   checkStateProtection,
+  checkAttributionSetting,
   exitCodeFromChecks,
   formatCheckLine,
   formatDoctorSummary,
@@ -1165,4 +1166,59 @@ describe('checkout mode and multi-harness drift integration', () => {
       }
     },
   );
+});
+
+describe('checkAttributionSetting (D-ATTRIB-01)', () => {
+  const withSettings = (files: Record<string, unknown>, fn: (repo: string, home: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-attrib-'));
+    try {
+      const repo = path.join(dir, 'repo');
+      const home = path.join(dir, 'home');
+      for (const [rel, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), typeof content === 'string' ? content : JSON.stringify(content));
+      }
+      fn(repo, home);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const blank = { attribution: { commit: '', pr: '', sessionUrl: false } };
+
+  test('warns, without blocking, under the harness default and names the setting to add', () => {
+    withSettings({}, (repo, home) => {
+      const check = checkAttributionSetting(repo, home);
+      expect(check).toMatchObject({ id: 'D-ATTRIB-01', severity: 'WARN', ok: false });
+      expect(check.detail).toContain('leaves commit, pr, sessionUrl on');
+      expect(check.detail).toContain('{"attribution":{"commit":"","pr":"","sessionUrl":false}}');
+      expect(exitCodeFromChecks([check])).toBe(0);
+    });
+  });
+
+  test('passes when the user settings blank both lines, and the repo local file outranks them', () => {
+    withSettings({ 'home/.claude/settings.json': blank }, (repo, home) => {
+      expect(checkAttributionSetting(repo, home)).toMatchObject({ ok: true });
+    });
+    withSettings({ 'home/.claude/settings.json': blank, 'repo/.claude/settings.local.json': { attribution: { commit: '', pr: 'by a bot' } } }, (repo, home) => {
+      expect(checkAttributionSetting(repo, home).detail).toContain('leaves pr, sessionUrl on');
+    });
+    withSettings({ 'repo/.claude/settings.json': '{ not json', 'repo/.claude/settings.local.json': blank }, (repo, home) => {
+      expect(checkAttributionSetting(repo, home)).toMatchObject({ ok: true });
+    });
+  });
+
+  test('CLAUDE_CONFIG_DIR moves the user settings file the doctor reads', () => {
+    withSettings({ 'home/.claude/settings.json': blank, 'config/settings.json': {} }, (repo, home) => {
+      const configDir = path.join(path.dirname(home), 'config');
+      expect(checkAttributionSetting(repo, home, { CLAUDE_CONFIG_DIR: configDir })).toMatchObject({ ok: false });
+      expect(checkAttributionSetting(repo, home, {})).toMatchObject({ ok: true });
+    });
+  });
+
+  test('runDoctorChecks includes the row', () => {
+    withSettings({}, (repo, home) => {
+      fs.mkdirSync(repo, { recursive: true });
+      expect(runDoctorChecks(repo, { homeDir: home }).map((c) => c.id)).toContain('D-ATTRIB-01');
+    });
+  });
 });

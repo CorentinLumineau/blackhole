@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attributionLines } from './attribution.ts';
+import { attributionLines, attributionLinesOn } from './attribution.ts';
 
 describe('attributionLines', () => {
   test('finds each AI attribution line Claude Code writes, whatever its case or link form', () => {
@@ -45,3 +45,29 @@ describe('attributionLines', () => {
   });
 });
 
+
+describe('attributionLinesOn', () => {
+  const blank = { attribution: { commit: '', pr: '', sessionUrl: false } };
+
+  test('the harness default, with no file setting it, leaves all three parts on', () => {
+    expect(attributionLinesOn([null, {}, { model: 'x' }])).toEqual(['commit', 'pr', 'sessionUrl']);
+  });
+
+  test('blank strings and sessionUrl: false turn each part off; attribution: false turns all three off', () => {
+    expect(attributionLinesOn([null, blank])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { commit: '', pr: '' } }])).toEqual(['sessionUrl']);
+    expect(attributionLinesOn([{ attribution: false }, { attribution: { commit: 'x' } }])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { pr: 'Made by a bot' } }, null])).toEqual(['commit', 'pr', 'sessionUrl']);
+  });
+
+  test('the first file that sets attribution decides every part, a deliberate over-warning on a split chain', () => {
+    expect(attributionLinesOn([{ attribution: { commit: '' } }, blank])).toEqual(['pr', 'sessionUrl']);
+  });
+
+  test('includeCoAuthoredBy: false turns commit and pr off only while attribution sets neither', () => {
+    expect(attributionLinesOn([null, { includeCoAuthoredBy: false }])).toEqual(['sessionUrl']);
+    expect(attributionLinesOn([{ attribution: { sessionUrl: false }, includeCoAuthoredBy: false }])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { commit: '' }, includeCoAuthoredBy: false }])).toEqual(['pr', 'sessionUrl']);
+    expect(attributionLinesOn([{ includeCoAuthoredBy: true }, blank])).toEqual([]);
+  });
+});

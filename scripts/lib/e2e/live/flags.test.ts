@@ -56,6 +56,7 @@ describe('mini-campaign permission model', () => {
 
   test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
     expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(scope));
+    expect(liveSandboxSettings(scope).attribution).toEqual({ commit: '', pr: '', sessionUrl: false });
     expect(liveSandboxSettings(scope).sandbox).toEqual({
       enabled: true,
       autoAllowBashIfSandboxed: true,
