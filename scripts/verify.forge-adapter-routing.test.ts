@@ -111,6 +111,155 @@ describe('findBareForgeCliSpawns', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('(j) execSync / exec bypass shapes are flagged for gh, gt, glab, and banned tea', () => {
+    const dir = makeTempDir('blackhole-forge-exec');
+    try {
+      for (const cli of ['gh', 'gt', 'glab', 'tea']) {
+        const syncFile = path.join(dir, `exec-sync-${cli}.ts`);
+        fs.writeFileSync(syncFile, `execSync('${cli} api user');`);
+        expect(findBareForgeCliSpawns([syncFile])).toEqual([`${path.relative(root, syncFile)} (${cli})`]);
+
+        const tplFile = path.join(dir, `exec-tpl-${cli}.ts`);
+        fs.writeFileSync(tplFile, 'execSync(`' + cli + ' api "repos/${repo}/runs"`);');
+        expect(findBareForgeCliSpawns([tplFile])).toEqual([`${path.relative(root, tplFile)} (${cli})`]);
+
+        const asyncFile = path.join(dir, `exec-async-${cli}.ts`);
+        fs.writeFileSync(asyncFile, `exec('${cli} pr list', cb);`);
+        expect(findBareForgeCliSpawns([asyncFile])).toEqual([`${path.relative(root, asyncFile)} (${cli})`]);
+
+        const nsFile = path.join(dir, `cp-exec-${cli}.ts`);
+        fs.writeFileSync(nsFile, `child_process.exec('${cli} pr list', cb);`);
+        expect(findBareForgeCliSpawns([nsFile])).toEqual([`${path.relative(root, nsFile)} (${cli})`]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(k) execFileSync / execFile bypass shapes are flagged for gh, gt, glab, and banned tea', () => {
+    const dir = makeTempDir('blackhole-forge-execfile');
+    try {
+      for (const cli of ['gh', 'gt', 'glab', 'tea']) {
+        const syncFile = path.join(dir, `execfile-sync-${cli}.ts`);
+        fs.writeFileSync(syncFile, `execFileSync('${cli}', ['api', 'user']);`);
+        expect(findBareForgeCliSpawns([syncFile])).toEqual([`${path.relative(root, syncFile)} (${cli})`]);
+
+        const asyncFile = path.join(dir, `execfile-async-${cli}.ts`);
+        fs.writeFileSync(asyncFile, `execFile("${cli}", ['pr', 'list'], cb);`);
+        expect(findBareForgeCliSpawns([asyncFile])).toEqual([`${path.relative(root, asyncFile)} (${cli})`]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(l) Bun.spawnSync(["gh", ...]) and Bun.spawn(["gh", ...]) bypass shapes are flagged', () => {
+    const dir = makeTempDir('blackhole-forge-bun-arr');
+    try {
+      for (const cli of ['gh', 'gt', 'glab', 'tea']) {
+        const syncFile = path.join(dir, `bun-sync-arr-${cli}.ts`);
+        fs.writeFileSync(syncFile, `Bun.spawnSync(['${cli}', 'api', 'rate_limit']);`);
+        expect(findBareForgeCliSpawns([syncFile])).toEqual([`${path.relative(root, syncFile)} (${cli})`]);
+
+        const asyncFile = path.join(dir, `bun-async-arr-${cli}.ts`);
+        fs.writeFileSync(asyncFile, `Bun.spawn(['${cli}', 'pr', 'list']);`);
+        expect(findBareForgeCliSpawns([asyncFile])).toEqual([`${path.relative(root, asyncFile)} (${cli})`]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(m) Bun.spawnSync({ cmd: ["gh", ...] }) and Bun.spawn({ cmd: [...] }) bypass shapes are flagged', () => {
+    const dir = makeTempDir('blackhole-forge-bun-obj');
+    try {
+      for (const cli of ['gh', 'gt', 'glab', 'tea']) {
+        const syncFile = path.join(dir, `bun-sync-obj-${cli}.ts`);
+        fs.writeFileSync(
+          syncFile,
+          `Bun.spawnSync({\n  cwd: repoDir,\n  cmd: ['${cli}', 'pr', 'create', '--draft'],\n  stdout: 'pipe',\n});`,
+        );
+        expect(findBareForgeCliSpawns([syncFile])).toEqual([`${path.relative(root, syncFile)} (${cli})`]);
+
+        const asyncFile = path.join(dir, `bun-async-obj-${cli}.ts`);
+        fs.writeFileSync(asyncFile, `Bun.spawn({ cmd: ["${cli}", 'issue', 'list'] });`);
+        expect(findBareForgeCliSpawns([asyncFile])).toEqual([`${path.relative(root, asyncFile)} (${cli})`]);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(n) local dynamic-spawn wrapper helpers invoked with a forge CLI are flagged (including default-param aliases)', () => {
+    const dir = makeTempDir('blackhole-forge-wrapper');
+    try {
+      const ghBudgetShape = path.join(dir, 'wrapper-spawn.ts');
+      fs.writeFileSync(
+        ghBudgetShape,
+        `const run = (cmd: string, args: string[]) => spawnSync(cmd, args, { encoding: 'utf-8' });\nrun('gh', ['api', 'rate_limit']);`,
+      );
+      expect(findBareForgeCliSpawns([ghBudgetShape])).toEqual([`${path.relative(root, ghBudgetShape)} (gh)`]);
+
+      const auditRouteShape = path.join(dir, 'wrapper-bun.ts');
+      fs.writeFileSync(
+        auditRouteShape,
+        `const defaultSh: Sh = (cmd, cwd) => {\n  const r = Bun.spawnSync({ cmd, cwd, stdout: 'pipe' });\n  return r.stdout.toString();\n};\nexport const ops = (sh: Sh = defaultSh) => sh(['gh', 'issue', 'list']);`,
+      );
+      expect(findBareForgeCliSpawns([auditRouteShape])).toEqual([`${path.relative(root, auditRouteShape)} (gh)`]);
+
+      const tplInterp = path.join(dir, 'tpl-interp.ts');
+      fs.writeFileSync(tplInterp, 'const out = `result: ${execSync("gh api user")}`;');
+      expect(findBareForgeCliSpawns([tplInterp])).toEqual([`${path.relative(root, tplInterp)} (gh)`]);
+
+      const regexInTplHead = path.join(dir, 'regex-in-tpl-head.ts');
+      fs.writeFileSync(regexInTplHead, 'const s = `prefix ${/\'/.test(x)}`;\nexecSync(\'gh api user\');');
+      expect(findBareForgeCliSpawns([regexInTplHead])).toEqual([`${path.relative(root, regexInTplHead)} (gh)`]);
+
+      const regexInTplMid = path.join(dir, 'regex-in-tpl-mid.ts');
+      fs.writeFileSync(regexInTplMid, 'const s = `${a} mid ${/\'/.test(x)}`;\nexecSync(\'gh api user\');');
+      expect(findBareForgeCliSpawns([regexInTplMid])).toEqual([`${path.relative(root, regexInTplMid)} (gh)`]);
+
+      const escapedWhitespace = path.join(dir, 'escaped-ws.ts');
+      fs.writeFileSync(escapedWhitespace, `execSync('gh\\tapi');`);
+      expect(findBareForgeCliSpawns([escapedWhitespace])).toEqual([`${path.relative(root, escapedWhitespace)} (gh)`]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('(o) comments, prose/error strings, regex.exec(), comparisons in expression arrows, and git/bash spawns do not false-positive', () => {
+    const dir = makeTempDir('blackhole-forge-clean');
+    try {
+      const file = path.join(dir, 'legit.ts');
+      fs.writeFileSync(
+        file,
+        [
+          `// Never run execSync('gh api user') or Bun.spawnSync(['gh', 'pr', 'list']) directly.`,
+          `/* Also never call execFileSync('gh', ['api']) or Bun.spawnSync({ cmd: ['gh', 'api'] }). */`,
+          `const errMsg = "Do not call execSync('gh pr create') or spawnSync('gh', ['api']) outside forge-adapter.";`,
+          'const doc = `Hint: avoid Bun.spawnSync({ cmd: ["gh", "api"] }) and execFileSync("glab", ["mr"])`;',
+          `const m1 = /^gh\\s+(\\w+)$/.exec('gh api');`,
+          `const re = /gh/; const m2 = re.exec('gh api');`,
+          `const isNonEmpty = (s: string) => s.length > 0;`,
+          `const isShort = (s: string) => s.length < 10;`,
+          `isNonEmpty('gh');`,
+          `isShort('gh');`,
+          `execSync('git status');`,
+          `execSync('git commit -m "gh pr create"');`,
+          `execSync('bash scripts/gh-budget.sh');`,
+          `execFileSync('git', ['rev-parse', 'HEAD']);`,
+          `Bun.spawnSync(['git', 'status']);`,
+          `Bun.spawnSync({ cmd: ['git', 'diff', '--name-only'], cwd: '.' });`,
+          `const runGit = (cmd: string[]) => Bun.spawnSync({ cmd, stdout: 'pipe' });`,
+          `runGit(['git', 'log', '-1']);`,
+        ].join('\n'),
+      );
+      expect(findBareForgeCliSpawns([file])).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('findMissingAllowlists', () => {

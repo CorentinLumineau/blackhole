@@ -57,6 +57,18 @@ describe('cli (gh)', () => {
     );
   });
 
+  test('runGh forwards options.cwd when given and omits it otherwise', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
+
+    runGh(['release', 'view', 'v1.0.0'], { cwd: '/wt' });
+
+    expect(spawnSyncSpy).toHaveBeenCalledWith(
+      'gh',
+      ['release', 'view', 'v1.0.0'],
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, cwd: '/wt', timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env },
+    );
+  });
+
   test('runGh does not duplicate --repo when the caller already supplied it', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
 

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, requireFlag } from './lib/argv-flags.ts';
+import { runGh } from './lib/forge-adapter/cli.ts';
 import { readScope } from './forge-scope.ts';
 import { assertCheckoutMatches, dispatchRoute, ledgerRowsFor, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue, type AuditorReturn } from './lib/audit-route.ts';
 import { readOriginUrl, resolveForgeType } from './lib/forge-detection.ts';
@@ -20,11 +21,32 @@ import type { AuditFinding, IssueDraft } from './lib/audit-findings.ts';
 // `issue.json` is `{number, title, body, labels:[{name}]}`. GitHub only: every subcommand refuses another campaign forge (the draft PR needs `gh pr create --draft`).
 
 export type Sh = (cmd: string[], cwd?: string) => string;
+export type Gh = (args: string[], options?: { repo?: string; cwd?: string }) => string;
 
 const defaultSh: Sh = (cmd, cwd) => {
   const r = Bun.spawnSync({ cmd, cwd, stdout: 'pipe', stderr: 'pipe' });
   if (r.exitCode !== 0) throw new Error(`${cmd.join(' ')} failed: ${r.stderr.toString().trim()}`);
   return r.stdout.toString().trim();
+};
+
+const defaultGh: Gh = (args, options) => {
+  const r = runGh(args, options);
+  if (r.error) throw new Error(`gh ${args.join(' ')} failed: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`gh ${args.join(' ')} failed: ${r.stderr.trim() || r.stdout.trim() || `exit ${r.status}`}`);
+  return r.stdout.trim();
+};
+
+const parseRemediationBodies = (raw: string, repo: string): string[] => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`failed to parse gh issue list JSON for ${repo}: ${(err as Error).message}`);
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error(`expected JSON array from gh issue list for ${repo}`);
+  }
+  return parsed.map((i) => (typeof (i as { body?: unknown })?.body === 'string' ? (i as { body: string }).body : ''));
 };
 
 export const numberOfUrl = (url: string): number => {
@@ -33,7 +55,12 @@ export const numberOfUrl = (url: string): number => {
   return Number(n);
 };
 
-export const liveOps = (repoDir: string, ledgerFile: string | undefined, sh: Sh = defaultSh): AuditOps => ({
+export const liveOps = (
+  repoDir: string,
+  ledgerFile: string | undefined,
+  sh: Sh = defaultSh,
+  gh: Gh = defaultGh,
+): AuditOps => ({
   writeFile: (_repo, relPath, content) => {
     const abs = path.join(repoDir, relPath);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -48,7 +75,10 @@ export const liveOps = (repoDir: string, ledgerFile: string | undefined, sh: Sh 
       .map((d) => (readJsonFile(path.join(root, d, 'findings.json'), 'prior findings.json') as { findings?: AuditFinding[] }).findings ?? []);
   },
   openRemediationBodies: async (repo) =>
-    (JSON.parse(sh(['gh', 'issue', 'list', '--repo', repo, '--label', 'audit/remediation', '--state', 'open', '--limit', '200', '--json', 'body'])) as { body: string }[]).map((i) => i.body),
+    parseRemediationBodies(
+      gh(['issue', 'list', '--repo', repo, '--label', 'audit/remediation', '--state', 'open', '--limit', '200', '--json', 'body']),
+      repo,
+    ),
   ledgerSummaries: () =>
     ledgerFile && fs.existsSync(ledgerFile)
       ? ((readJsonFile(ledgerFile, 'ledger file') as { findings?: { summary?: string }[] }).findings ?? []).map((f) => f.summary ?? '')
@@ -58,12 +88,15 @@ export const liveOps = (repoDir: string, ledgerFile: string | undefined, sh: Sh 
     sh(['git', '-C', repoDir, 'add', 'documentation/audits']);
     sh(['git', '-C', repoDir, 'commit', '-m', p.title]);
     sh(['git', '-C', repoDir, 'push', 'origin', `${p.head}:${p.head}`]);
-    const url = sh(['gh', 'pr', 'create', '--draft', '--repo', repo, '--head', p.head, '--base', p.base, '--title', p.title, '--body', p.body], repoDir);
+    const url = gh(
+      ['pr', 'create', '--draft', '--repo', repo, '--head', p.head, '--base', p.base, '--title', p.title, '--body', p.body],
+      { cwd: repoDir },
+    );
     return { number: numberOfUrl(url), url };
   },
   createIssue: async (repo, d: IssueDraft) => {
-    for (const l of d.labels) sh(['gh', 'label', 'create', l, '--repo', repo, '--force']);
-    const url = sh(['gh', 'issue', 'create', '--repo', repo, '--title', d.title, '--body', d.body, ...d.labels.flatMap((l) => ['--label', l])]);
+    for (const l of d.labels) gh(['label', 'create', l, '--repo', repo, '--force']);
+    const url = gh(['issue', 'create', '--repo', repo, '--title', d.title, '--body', d.body, ...d.labels.flatMap((l) => ['--label', l])]);
     return numberOfUrl(url);
   },
 });
