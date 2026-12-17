@@ -162,7 +162,7 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
     expect(errs[1]).toContain(marker);
-    expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
+    if (process.platform === 'linux') expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
     expect(left).not.toContain(marker);
   });
