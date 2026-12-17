@@ -85,7 +85,7 @@ export const buildParallelCommand = (
   '--timeout',
   String(timeoutMs),
   `--parallel=${workers}`,
-  // `--parallel` implies `--isolate`. On ubuntu (bun 1.4.2) an isolated worker intermittently misses a sync-spawned
+  // `--parallel` implies `--isolate`. On ubuntu (bun 1.4.2) an isolated worker intermittently misses a spawned
   // child's exit: the child stays a zombie and the worker's main thread spins forever, so the pass never ends.
   // Without isolation a worker keeps one global across the files it runs.
   '--no-isolate',
