@@ -65,7 +65,7 @@ describe('record-group CLI', () => {
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual({ demoted: { lead: 11, members: [11, 12] }, written: true });
     const issues = JSON.parse(read('queue.json')).issues;
-    for (const n of ['11', '12']) expect(issues[n]).toEqual({ status: 'ready', phase: 'handle' });
+    for (const n of ['11', '12']) expect(issues[n]).toEqual({ status: 'ready', phase: 'handle', group_demoted: true });
 
     const before = read('queue.json');
     const again = await run(['--campaign-dir', dir, '--demote', '11']);

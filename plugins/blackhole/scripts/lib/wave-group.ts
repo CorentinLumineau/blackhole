@@ -6,8 +6,8 @@ import { domainsOf, unitLoc } from './unit-size.ts';
 // taken in ascending issue order and joined greedily (single link): a candidate joins the group it is
 // most related to when that pair reaches `join_threshold`, the would-be group's mean pairwise score
 // reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc`,
-// `max_files` and `max_domains`. An issue with no parsed acceptance criteria or with `migration_slot: true`
-// (separate revert-unit) is never grouped.
+// `max_files` and `max_domains`. An issue with no parsed acceptance criteria, with `migration_slot: true`
+// (separate revert-unit) or with `group_demoted: true` (`planDemoteGroup`) is never grouped.
 
 export type ProposedGroup = { lead: number; members: number[]; score: number };
 
@@ -21,7 +21,7 @@ const domains = (issues: Issues, members: number[]): number =>
 
 const criteria = (issues: Issues, members: number[]): number => members.reduce((n, m) => n + (issues[String(m)]?.ac_count ?? 0), 0);
 
-const soloOnly = (issue: QueueIssue | undefined): boolean => (issue?.ac_count ?? 0) <= 0 || issue?.migration_slot === true;
+const soloOnly = (issue: QueueIssue | undefined): boolean => (issue?.ac_count ?? 0) <= 0 || issue?.migration_slot === true || issue?.group_demoted === true;
 
 const pair = (issues: Issues, a: number, b: number, sizing: PrSizing): number => affinityScore(issues[String(a)], issues[String(b)], sizing.weights, [a, b]);
 

@@ -55,6 +55,14 @@ describe('planRecordGroup', () => {
     expect(plan.ok && plan.queue.issues['11']).toEqual(ready);
   });
 
+  test('a receipt unit naming a demoted member is refused, so a stale receipt cannot regroup it', () => {
+    const queue = queueOf(11, 12);
+    queue.issues['12'] = { ...ready, group_demoted: true } as typeof queue.issues['12'];
+    const plan = planRecordGroup({ queue, receipt: receiptOf([pair]), campaignDir, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#12');
+  });
+
   test('a stale partial group on a member is overwritten with the planned values', () => {
     const queue = queueOf(11, 12);
     queue.issues['12'] = { ...ready, group_id: 'grp-old' } as typeof queue.issues['12'];
@@ -75,8 +83,8 @@ describe('planDemoteGroup', () => {
     const plan = planDemoteGroup({ queue: groupedQueue(), lead: 11, now });
     if (!plan.ok) throw new Error(plan.reason);
     expect(plan).toMatchObject({ written: true, demoted: { lead: 11, members: [11, 12] } });
-    expect(plan.queue.issues['11']).toEqual(ready);
-    expect(plan.queue.issues['12']).toEqual(ready);
+    expect(plan.queue.issues['11']).toEqual({ ...ready, group_demoted: true });
+    expect(plan.queue.issues['12']).toEqual({ ...ready, group_demoted: true });
     expect(plan.queue.issues['13']).toEqual(ready);
     expect(plan.queue.refreshed_at).toBe(now);
   });
@@ -106,6 +114,30 @@ describe('planDemoteGroup', () => {
     const plan = planDemoteGroup({ queue, lead: 11, now });
     expect(plan.ok).toBe(false);
     expect(plan.ok ? '' : plan.reason).toContain('#98');
+  });
+
+  test('a lead with partial group fields is refused naming the missing field', () => {
+    const queue = groupedQueue();
+    queue.issues['11'] = { ...ready, group_id: 'grp-11' } as typeof queue.issues[string];
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('group_lead');
+  });
+
+  test('a lead whose group_members is not an array of issue numbers is refused', () => {
+    const queue = groupedQueue();
+    queue.issues['11'] = { ...ready, ...grouped, group_members: '11,12' } as unknown as typeof queue.issues[string];
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('group_members');
+  });
+
+  test('a lead missing from its own group_members is still cleared with the rest', () => {
+    const queue = groupedQueue();
+    for (const n of ['11', '12']) queue.issues[n] = { ...ready, ...grouped, group_members: [12] } as typeof queue.issues[string];
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan.ok && plan.demoted.members).toEqual([11, 12]);
+    expect(plan.ok && plan.queue.issues['11']).toEqual({ ...ready, group_demoted: true });
   });
 
   test('a member that carries another group is refused naming it', () => {

@@ -26,6 +26,7 @@
       "epic_parent": 10,
       "ac_count": 1,
       "notes": "auto-sync ingest",
+      "group_demoted": true,
       "pareto": {
         "gain": 8,
         "effort": 2,
@@ -61,6 +62,7 @@
       "epic_parent": 10,
       "ac_count": 1,
       "notes": "auto-sync ingest",
+      "group_demoted": true,
       "pareto": {
         "gain": 7,
         "effort": 2,
