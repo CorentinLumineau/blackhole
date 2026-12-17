@@ -5,7 +5,7 @@ import * as path from 'path';
 import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
 import { parseRateLimit } from '../gh-budget.ts';
 import { makeTempDir } from '../fs.ts';
-import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, handle, issueRow, prRow, type ForgeState } from './fake-forge.ts';
+import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, forgeCallKind, handle, issueRow, prRow, type ForgeContext, type ForgeState } from './fake-forge.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const recording = (name: string): { row: Record<string, unknown> } => JSON.parse(fs.readFileSync(path.join(root, 'e2e', 'forge-recordings', `${name}.json`), 'utf8'));
@@ -688,5 +688,77 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const edit = handle(state, ['pr', 'edit', '3', '--body', '--help']);
     expect(edit.status).toBe(0);
     expect(edit.write).toMatchObject({ op: 'pr-edit' });
+  });
+});
+
+describe('handle: unscripted calls are classed read or write, and --jq runs through the host jq', () => {
+  const withPr = (): ForgeState => handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'blackhole/issue-1']).state;
+  /** A stand-in for the host jq: echoes the filter and its input so a test sees what reached it. */
+  const echoJq: ForgeContext['jq'] = (filter, json) => ({ ok: true, out: `${filter} <- ${json.trim()}\n` });
+
+  test('forgeCallKind calls only a provable read a read', () => {
+    const reads = [['pr', 'list', '--search', 'x'], ['issue', 'view', '1'], ['pr', 'merge', '--help'], ['api', 'repos/acme/widgets/contents/x'], ['api', '-X', 'GET', 'repos/acme/widgets/pulls'], ['auth', 'status'], ['search', 'issues', 'x']];
+    const writes = [['pr', 'close', '3'], ['issue', 'comment', '1', '--body', 'x'], ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3'], ['api', '-f', 'a=b', 'repos/acme/widgets/issues'], ['api', '--input', '-', 'repos/acme/widgets/issues'], ['frob']];
+    expect(reads.map(forgeCallKind)).toEqual(reads.map(() => 'read'));
+    expect(writes.map(forgeCallKind)).toEqual(writes.map(() => 'write'));
+  });
+
+  test('an unscripted call logs its kind', () => {
+    expect(handle(withPr(), ['pr', 'list', '--search', 'x']).write).toMatchObject({ op: 'unscripted', kind: 'read' });
+    expect(handle(withPr(), ['pr', 'close', '3']).write).toMatchObject({ op: 'unscripted', kind: 'write' });
+  });
+
+  test('with a host jq, any filter on a view or list of modeled fields is answered through it', () => {
+    const state = withPr();
+    const view = handle(state, ['pr', 'view', '3', '--json', 'number,state,baseRefName,headRefOid', '-q', '[.number,.state]'], '', { jq: echoJq });
+    expect(view.status).toBe(0);
+    expect(view.stdout.startsWith('[.number,.state] <- {')).toBe(true);
+    expect(view.stdout).toContain('"state":"OPEN"');
+    const list = handle(state, ['pr', 'list', '--json', 'number', '--jq', '.[].number'], '', { jq: echoJq });
+    expect(list.stdout.startsWith('.[].number <- [')).toBe(true);
+    const issues = handle(state, ['issue', 'list', '--json', 'number,state', '-q', '.[].state'], '', { jq: echoJq });
+    expect(issues.stdout).toContain('"state":"OPEN"');
+  });
+
+  test('with a host jq, --json naming a field the fake does not model is still an unscripted read', () => {
+    const result = handle(withPr(), ['pr', 'view', '3', '--json', 'files', '-q', '.files[].path'], '', { jq: echoJq });
+    expect(result).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'read' } });
+  });
+
+  test('gh api --jq applies the write, then filters its REST answer through jq', () => {
+    const result = handle(withPr(), ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=Closes #1', '--jq', '.number'], '', { jq: echoJq });
+    expect(result.status).toBe(0);
+    expect(result.write).toMatchObject({ op: 'pr-edit', number: 3 });
+    expect(result.stdout.startsWith('.number <- {')).toBe(true);
+  });
+
+  test('a jq error exits 1 with its message, and a write it followed still lands', () => {
+    const failing: ForgeContext['jq'] = () => ({ ok: false, err: 'jq: error: boom\n' });
+    const result = handle(withPr(), ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '-q', '.nope | boom'], '', { jq: failing });
+    expect(result).toMatchObject({ status: 1, stdout: '', stderr: 'jq: error: boom\n', write: { op: 'pr-edit' } });
+  });
+
+  test('without a host jq, gh api --jq answers a plain path and leaves any other filter unscripted before writing', () => {
+    const state = withPr();
+    expect(handle(state, ['api', 'repos/acme/widgets/pulls/3', '--jq', '.head.ref'])).toMatchObject({ status: 0, stdout: 'blackhole/issue-1\n' });
+    const write = handle(state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '--jq', '.number, .body']);
+    expect(write).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
+    expect(write.state.prs[0].body).toBe('Closes #1');
+  });
+});
+
+describe('the gh shim runs --jq through the host jq', () => {
+  const hasJq = spawnSync('jq', ['--version']).status === 0;
+  test.skipIf(!hasJq)('a jq expression over a modeled view prints what gh would', async () => {
+    const state = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    await withShim(state, async () => {
+      const res = spawnSync('gh', ['pr', 'view', '3', '--json', 'number,state,headRefName', '-q', '[.number,.state,.headRefName]'], { env: process.env, encoding: 'utf8' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toBe('[3,"OPEN","feat"]\n');
+      const title = spawnSync('gh', ['api', 'repos/acme/widgets/pulls/3', '--jq', '.title + " #" + (.number|tostring)'], { env: process.env, encoding: 'utf8' });
+      expect(title.stdout).toBe('T #3\n');
+      const labels = spawnSync('gh', ['issue', 'view', '1', '--json', 'title,body,labels', '--jq', '.title + "|" + ([.labels[].name] | join(","))'], { env: process.env, encoding: 'utf8' });
+      expect(labels.stdout).toBe('Issue 1|blackhole/backlog\n');
+    });
   });
 });

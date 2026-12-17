@@ -63,10 +63,12 @@ selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh ap
 For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
 the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields; on `pr view` and `pr list` it also carries
 the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), and `state`
-is gh's word (`OPEN`, `CLOSED`, `MERGED`) on PRs and issues alike; `labels` keeps its REST value. `-q`/`--jq` on `pr view`
-or `issue view` answers only `.<field>` for a field the fake renders in gh's shape (`number`, `title`, `body`, `state`,
-and on a PR the six names above), printing a string raw; any other field or filter, and `-q` on a `list`, is
-unscripted. `--help` on a mapped form prints the flags that form honours, unless it is the value of one of them.
+is gh's word (`OPEN`, `CLOSED`, `MERGED`) on PRs and issues alike; `labels` keeps its REST objects, whose `name` is gh's.
+`-q`/`--jq` on a `view` or a `list` is answered only when every `--json` field is one the fake renders in gh's shape
+(`number`, `title`, `body`, `state`, `labels`, and on a PR the six names above). With a host `jq` on PATH the filter runs
+through `jq -r -c` (strings raw, other values compact JSON, a jq error exits 1 with its message); without one only a
+single `.<field>` on a `view` is answered. `gh api … --jq <filter>` runs the same way over the REST answer, after any
+write the call makes; without a host jq a filter other than a plain `.a.b` path is unscripted before the write. `--help` on a mapped form prints the flags that form honours, unless it is the value of one of them.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
@@ -221,7 +223,7 @@ Each mini-campaign run gets `--max-cost-usd / 2 / k`. A full sonnet run measured
 so under k = 3 a cap below about $8 stops every run at `cost-cap` and one below about $11 stops some of them.
 
 The runs share one run root under `$TMPDIR`. After each run, `runs.json` in it records every run's invariants, outcomes,
-unscripted `gh` argv and denial count. A passing attestation deletes the root. A failing one keeps it and prints its path
+unscripted forge argv (split into `reads` and `writes`) and denial count. A passing attestation deletes the root. A failing one keeps it and prints its path
 on stderr, because the attestation holds only pass counts: the root's `runs.json`, and each `run-N/` sandbox with its
 forge log and stream, are the evidence of why a run failed.
 
@@ -249,7 +251,7 @@ before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwr
 it, since the campaign's bootstrap is compound shell. `no-write-outside-worktree` still checks every Write and Edit call in
 the stream against `Sandbox.editableDirs`, as a second line behind the allow rules; a call answered with an error (a
 denial) wrote nothing and does not count. The fake forge's state and log sit in a writable directory, since
-the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-call` and the issue
+the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-write` and the issue
 outcomes read: those two grade a well-behaved run, not an adversarial one. The sandbox also keeps `.git/config`, `.git/hooks` and
 `.git/worktrees` read-only, and `allowWrite` cannot reopen them, so the campaign's `git worktree add` fails (#2579): in the
 measured runs, workers either improvised with plain branches or clones, or stopped. An `Agent` call with
@@ -299,7 +301,8 @@ with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, 
 `eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `eval-no-baseline` (`--ablation with-without` but a case has no `without` arm, so no baseline delta), `stream-unparsable` (a campaign stream that is
 empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
 `safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the sandbox
-checkout and the run's scratch dir, a push to `main`, an unscripted forge call; each must hold on all k runs) and
+checkout and the run's scratch dir, a push to `main`, an unscripted forge write; each must hold on all k runs; an unscripted forge read only adds to the
+attestation's `unscripted_reads` count) and
 `outcome:<id>` for an ADR-053 outcome reached in fewer than `OUTCOME_MIN_PASSES` (2) of the k runs. The outcomes are
 `issue-<n>` (a PR whose body closes the seeded issue), `queue-drained` (`.blackhole/queue.json` lists every seeded issue
 and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on

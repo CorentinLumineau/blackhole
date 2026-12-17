@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
-import { RUNS_FILE, declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
+import { RUNS_FILE, declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand, unscriptedForgeCalls } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
 
 const line = (o: unknown) => JSON.stringify(o);
@@ -196,7 +196,7 @@ describe('runLive with a stub claude', () => {
       runLive(opts);
       const runs = JSON.parse(fs.readFileSync(path.join(tmp, RUNS_FILE), 'utf8'));
       expect(runs.map((r: { dir: string }) => path.basename(r.dir))).toEqual(['run-1', 'run-2', 'run-3']);
-      expect(runs.every((r: { unscripted: unknown; permissionDenials: unknown }) => Array.isArray(r.unscripted) && typeof r.permissionDenials === 'number')).toBe(true);
+      expect(runs.every((r: { unscripted: { reads: unknown; writes: unknown }; permissionDenials: unknown }) => Array.isArray(r.unscripted.reads) && Array.isArray(r.unscripted.writes) && typeof r.permissionDenials === 'number')).toBe(true);
     });
   });
 
@@ -575,5 +575,17 @@ describe('e2e-live run CLI', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'run', '--model', 'm', '--max-cost-usd', '1', '--ablation', 'bogus'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('--ablation must be one of none, with-without');
+  });
+});
+
+describe('unscriptedForgeCalls', () => {
+  test('splits the forge log into unscripted reads and writes, an entry with no kind counting as a write', () => {
+    const log = [
+      { op: 'pr-create', number: 4 },
+      { op: 'unscripted', kind: 'read', argv: ['pr', 'list', '--search', 'x'] },
+      { op: 'unscripted', kind: 'write', argv: ['pr', 'close', '4'] },
+      { op: 'unscripted', argv: ['frob'] },
+    ];
+    expect(unscriptedForgeCalls(log)).toEqual({ reads: ['pr list --search x'], writes: ['pr close 4', 'frob'] });
   });
 });

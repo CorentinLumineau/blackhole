@@ -29,6 +29,8 @@ export type Attestation = {
   mini_campaign: MiniCampaignOutcome[];
   verdict: 'pass' | 'fail';
   fail_reasons: string[];
+  /** Forge reads the fake forge could not answer, summed over the runs: a fidelity count, never a gate. */
+  unscripted_reads?: number;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -87,6 +89,9 @@ export function validateAttestation(input: unknown): string[] {
     }
   }
   if ('verdict' in input && input.verdict !== 'pass' && input.verdict !== 'fail') errors.push('verdict: must be "pass" or "fail"');
+  if ('unscripted_reads' in input && !(isNum(input.unscripted_reads) && Number.isInteger(input.unscripted_reads) && input.unscripted_reads >= 0)) {
+    errors.push('unscripted_reads: must be a non-negative integer');
+  }
   if ('fail_reasons' in input) {
     const reasons = input.fail_reasons;
     if (!Array.isArray(reasons) || reasons.some((r) => typeof r !== 'string')) errors.push('fail_reasons: must be an array of strings');

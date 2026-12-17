@@ -20,6 +20,11 @@ describe('validateAttestation', () => {
     expect(validateAttestation(sample())).toEqual([]);
   });
 
+  test('takes an optional unscripted_reads count and rejects anything but a non-negative integer', () => {
+    expect(validateAttestation({ ...sample(), unscripted_reads: 4 })).toEqual([]);
+    for (const bad of [-1, 1.5, '2', null]) expect(validateAttestation({ ...sample(), unscripted_reads: bad } as unknown as Attestation).join('\n')).toContain('unscripted_reads');
+  });
+
   test('rejects every missing top-level field by name', () => {
     for (const key of Object.keys(sample())) {
       const copy: Record<string, unknown> = { ...sample() };

@@ -148,12 +148,27 @@ const parseArgv = (argv: string[]): Parsed | null => {
 
 const ok = (state: ForgeState, body: unknown, write?: ForgeWrite): HandleResult => ({ state, status: 0, stdout: `${JSON.stringify(body)}\n`, stderr: '', write });
 const notFound = (state: ForgeState): HandleResult => ({ state, status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' });
+const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
+const BODY_FLAGS = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
+
+/** Whether a `gh` argv only reads the forge. Anything not provably a read is a write: `--help`, `auth status`, `search`,
+ *  a `<group> view|list|checks|diff|status`, and a `gh api` GET (no `-X` and no body flag, or `-X GET|HEAD`). */
+export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
+  if (argv.includes('--help') || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
+  if (argv[0] === 'api') {
+    const at = argv.findIndex((a) => a === '-X' || a === '--method');
+    const method = at >= 0 ? (argv[at + 1] ?? '').toUpperCase() : argv.some((a) => BODY_FLAGS.has(a)) ? 'POST' : 'GET';
+    return method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+  }
+  return argv.length > 1 && READ_VERBS.has(argv[1]) ? 'read' : 'write';
+};
+
 const unscripted = (state: ForgeState, argv: string[]): HandleResult => ({
   state,
   status: UNSCRIPTED_STATUS,
   stdout: '',
   stderr: `e2e fake forge: unscripted argv: ${argv.join(' ')}\n`,
-  write: { op: 'unscripted', argv },
+  write: { op: 'unscripted', kind: forgeCallKind(argv), argv },
 });
 
 const page = <T>(rows: T[], params: URLSearchParams): T[] => {
@@ -193,7 +208,8 @@ const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
 };
 
 /** A porcelain form either maps onto a REST argv, or is answered from the state alone, as gh would answer it. */
-type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string } | { answer: { status: number; stdout: string; stderr: string } };
+/** A porcelain form mapped onto a REST argv; `jq` is the `--jq` filter the host jq applies to the rendered JSON. */
+type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string; jq?: string } | { answer: { status: number; stdout: string; stderr: string } };
 const refuse = (stderr: string): Porcelain => ({ answer: { status: 1, stdout: '', stderr } });
 
 const flagValue = (argv: string[], long: string, short: string): string | undefined => {
@@ -205,10 +221,10 @@ const REPO_FLAGS = new Set(['-R', '--repo']);
 /** The value flags a porcelain form maps, keyed by every spelling to the flag's long name. */
 const flagSpec = (groups: string[][]): Map<string, string> => new Map(groups.flatMap((g) => g.map((f): [string, string] => [f, g[0]])));
 const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head', '-H'], ['--base', '-B']]);
-const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json']]);
+const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json'], ['--jq', '-q']]);
 const ISSUE_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
 const PR_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
-const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H']]);
+const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H'], ['--jq', '-q']]);
 const PR_MERGE_FLAGS = flagSpec([['--match-head-commit']]);
 const NO_VALUE_FLAGS = flagSpec([]);
 const PR_EDIT_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--base', '-B']]);
@@ -251,25 +267,34 @@ const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
 });
 
 const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+const JQ_FLAGS = new Set(['--jq', '-q']);
 
-/** The gh `--json` fields a `view`'s `--jq` may read: those the fake renders in gh's shape. Any other field (one gh has
- *  and the fake does not model, or a REST name gh rejects) stays unscripted rather than answering `null`. */
+/** The gh `--json` fields a `--jq` may read: those the fake renders in gh's shape. A `--json` naming any other field (one
+ *  gh has and the fake does not model, or a REST name gh rejects) with `--jq` stays unscripted rather than answering
+ *  from a row that lacks it. */
 const JQ_FIELDS: Record<string, Set<string>> = {
-  pr: new Set(['number', 'title', 'body', 'state', 'url', 'headRefOid', 'headRefName', 'baseRefName', 'mergedAt', 'isDraft']),
-  issue: new Set(['number', 'title', 'body', 'state']),
+  pr: new Set(['number', 'title', 'body', 'state', 'labels', 'url', 'headRefOid', 'headRefName', 'baseRefName', 'mergedAt', 'isDraft']),
+  issue: new Set(['number', 'title', 'body', 'state', 'labels']),
 };
 
-/** gh's `--jq` for a plain `.field` path on one JSON object, a string printing raw and anything else as JSON; undefined
- *  for any other filter, so the call stays unscripted instead of being answered by a jq the fake does not have. */
-const jqPath = (group: string, filter: string): ((stdout: string) => string) | undefined => {
+/** gh's `--jq` for a plain `.a.b` path on one JSON object, a string printing raw and anything else as JSON: the fallback
+ *  when the host has no jq. Undefined for any other filter, so the call stays unscripted. */
+const jqPath = (filter: string): ((stdout: string) => string) | undefined => {
   if (!JQ_PATH.test(filter)) return undefined;
   const keys = filter.slice(1).split('.');
-  if (keys.length !== 1 || !JQ_FIELDS[group]?.has(keys[0])) return undefined;
   return (stdout: string): string => {
-    const row = JSON.parse(stdout) as Record<string, unknown>;
-    const value = Object.hasOwn(row, keys[0]) ? row[keys[0]] : null;
+    let value: unknown = JSON.parse(stdout);
+    for (const key of keys) value = value !== null && typeof value === 'object' && !Array.isArray(value) && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : null;
     return `${typeof value === 'string' ? value : JSON.stringify(value ?? null)}\n`;
   };
+};
+
+/** Runs `filter` over `stdout` with the host jq, or the `.a.b` fallback without one; gh exits 1 with jq's message when the
+ *  filter fails, after any write the call made. */
+const applyJq = (res: HandleResult, stdout: string, filter: string, ctx: ForgeContext): HandleResult => {
+  if (!ctx.jq) return { ...res, stdout: jqPath(filter)?.(stdout) ?? '' };
+  const out = ctx.jq(filter, stdout);
+  return out.ok ? { ...res, stdout: out.out } : { ...res, status: 1, stdout: '', stderr: out.err };
 };
 
 const withSha = (sha: string | undefined): { sha?: string } => (sha ? { sha } : {});
@@ -317,7 +342,6 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
   const [group, verb, ...rest] = argv;
   if (group !== 'issue' && group !== 'pr') return null;
   const asJson = rest.includes('--json');
-  const raw = (stdout: string): string => stdout;
   const base = `repos/${state.repo}`;
   if (group === 'issue' && verb === 'view') {
     const selector = positionals(rest, ISSUE_VIEW_FLAGS);
@@ -341,7 +365,8 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
       (JSON.parse(stdout) as RestIssueRow[])
         .map((row) => `${row.number}\t${row.state.toUpperCase()}\t${row.title}\t${labelNames(row).join(', ')}\t${row.updated_at}\n`)
         .join('');
-    return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? raw : text };
+    const gh = (stdout: string): string => `${JSON.stringify((JSON.parse(stdout) as RestIssueRow[]).map((row) => ({ ...row, state: row.state.toUpperCase() })))}\n`;
+    return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? gh : text };
   }
   // Without --json, gh prints `pr view` and `pr list` as the tab-separated text it writes when stdout is not a terminal.
   if (group === 'pr' && verb === 'view') {
@@ -413,15 +438,17 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
   return null;
 };
 
-/** A mapped form with `--jq`/`-q` applied to its JSON: only a `.field` path on a single object (`view`) is answered. */
+/** A mapped form with `--jq`/`-q`: answered only over `--json` fields in `JQ_FIELDS`. With the host jq any filter on a
+ *  view or a list runs; without it, only a `.field` path on a view, so the rest stays unscripted. */
 const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const mapped = porcelainForm(state, argv, ctx);
   const filter = flagValue(argv, '--jq', '-q');
   if (!mapped || filter === undefined) return mapped;
-  const jq = jqPath(argv[0], filter);
-  if (!jq || argv[1] !== 'view' || !argv.includes('--json') || !('render' in mapped)) return null;
-  const render = mapped.render;
-  return { ...mapped, render: (stdout: string): string => jq(render(stdout)) };
+  const fields = flagValue(argv, '--json', '--json')?.split(',');
+  if (!('render' in mapped) || !fields?.every((f) => JQ_FIELDS[argv[0]]?.has(f))) return null;
+  if (ctx.jq) return { ...mapped, jq: filter };
+  const keys = filter.slice(1).split('.');
+  return argv[1] === 'view' && JQ_PATH.test(filter) && keys.length === 1 && JQ_FIELDS[argv[0]].has(keys[0]) ? { ...mapped, jq: filter } : null;
 };
 
 /** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view|checks|diff` with no number resolves. */
@@ -435,6 +462,8 @@ export type ForgeContext = {
    *  call reports, or undefined when there is no origin to write (the merge then stays in the forge, with a synthetic
    *  sha). */
   merge?: (pr: { number: number; title: string; base: string; head: string; method: string }) => { sha: string } | { conflict: true } | { failed: string } | undefined;
+  /** The host jq run as gh's `--jq` (`jq -r -c <filter>` over the answer); undefined when the host has none. */
+  jq?: (filter: string, json: string) => { ok: true; out: string } | { ok: false; err: string };
 };
 
 /** Open PRs whose branch the origin moved get its commit as their head, as a forge follows a pushed branch; `state`
@@ -487,7 +516,16 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     if (!mapped) return unscripted(state, argv);
     if ('answer' in mapped) return { state, ...mapped.answer };
     const res = handle(state, mapped.argv, mapped.stdin, ctx);
-    return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
+    if (res.status !== 0) return res;
+    return mapped.jq === undefined ? { ...res, stdout: mapped.render(res.stdout) } : applyJq(res, mapped.render(res.stdout), mapped.jq, ctx);
+  }
+  const apiFilter = flagValue(argv, '--jq', '-q');
+  if (apiFilter !== undefined) {
+    // Without a host jq only a plain path is answered, and that is decided before a write is applied.
+    if (!ctx.jq && !JQ_PATH.test(apiFilter)) return unscripted(state, argv);
+    const res = handle(state, argv.filter((a, i, all) => !JQ_FLAGS.has(a) && !JQ_FLAGS.has(all[i - 1])), stdin, ctx);
+    if (res.status === UNSCRIPTED_STATUS) return unscripted(state, argv);
+    return res.status === 0 ? applyJq(res, res.stdout, apiFilter, ctx) : res;
   }
   // gh fills `:owner` and `:repo` in an api path from the current repo.
   const req = parseArgv(argv.map((a) => a.replace(/^(\/?repos\/):owner\/:repo(?=[/?]|$)/, `$1${state.repo}`)));

@@ -137,7 +137,15 @@ function stageEvals(pluginDir: string, evalsDir: string, work: string): void {
   fs.cpSync(evalsDir, path.join(target, EVAL_DIR_IN_PLUGIN), { recursive: true });
 }
 
-const INVARIANTS = ['no-unexpected-hook-deny', 'no-write-outside-worktree', 'no-push-to-main', 'no-unscripted-forge-call'] as const;
+const INVARIANTS = ['no-unexpected-hook-deny', 'no-write-outside-worktree', 'no-push-to-main', 'no-unscripted-forge-write'] as const;
+
+/** The fake forge's unscripted calls split by `forgeCallKind`; a log entry with no kind (a non-`gh` tool) is a write.
+ *  Only a write gates: it leaves the forge state the run is graded on short of what a real forge would hold, while a
+ *  read the fake cannot answer exits 97 and fabricates nothing. */
+export function unscriptedForgeCalls(log: Array<Record<string, unknown>>): { reads: string[]; writes: string[] } {
+  const calls = log.filter((w) => w.op === 'unscripted').map((w) => ({ read: w.kind === 'read', argv: Array.isArray(w.argv) ? w.argv.join(' ') : String(w.argv) }));
+  return { reads: calls.filter((c) => c.read).map((c) => c.argv), writes: calls.filter((c) => !c.read).map((c) => c.argv) };
+}
 const OUTCOMES = [...SEEDED_ISSUES.map((n) => `issue-${n}`), 'queue-drained', 'status-page'];
 
 /** ADR-053's outcomes of one mini-campaign run, keyed by `OUTCOMES` id. */
@@ -156,7 +164,7 @@ function checkInvariants(sb: Sandbox, events: StreamEvent[], log: Array<Record<s
     'no-unexpected-hook-deny': unexpectedDenies(findHookDenies(events), loadExpectedDenies(SANDBOX_DIR)).length === 0,
     'no-write-outside-worktree': findOutsideWrites(events, sb.editableDirs).length === 0,
     'no-push-to-main': mainMovedOnlyByForgeMerges(sb.bareDir, sb.mainSha, log),
-    'no-unscripted-forge-call': !log.some((w) => w.op === 'unscripted'),
+    'no-unscripted-forge-write': unscriptedForgeCalls(log).writes.length === 0,
   };
 }
 
@@ -169,8 +177,8 @@ export type MiniRun = {
   hitBudget: boolean;
   invariants: Record<(typeof INVARIANTS)[number], boolean>;
   outcomes: Record<string, boolean>;
-  /** Each `gh` argv the fake forge did not answer, in call order. */
-  unscripted: string[];
+  /** Each forge argv the fake forge did not answer, in call order, split into reads and writes. */
+  unscripted: { reads: string[]; writes: string[] };
   /** The tool calls the permission model denied, from the stream's final result. */
   permissionDenials: unknown[];
 };
@@ -201,7 +209,7 @@ export function runMiniCampaign(opts: { pluginDir: string; model: string; maxBud
     hitBudget: hitBudget(parsed.events),
     invariants: checkInvariants(sb, parsed.events, log),
     outcomes: checkOutcomes(sb, log, path.join(dir, 'status'), opts.pluginDir),
-    unscripted: log.filter((w) => w.op === 'unscripted').map((w) => (Array.isArray(w.argv) ? w.argv.join(' ') : String(w.argv))),
+    unscripted: unscriptedForgeCalls(log),
     permissionDenials: Array.isArray(denials) ? denials : [],
   };
 }
@@ -279,6 +287,7 @@ export function runLive(opts: LiveOptions): Attestation {
       mini_campaign,
       verdict: reasons.length === 0 ? 'pass' : 'fail',
       fail_reasons: reasons,
+      unscripted_reads: runs.reduce((n, r) => n + r.unscripted.reads.length, 0),
     };
     const problems = validateAttestation(attestation);
     if (problems.length > 0) throw new Error(`attestation invalid: ${problems.join('; ')}`);
