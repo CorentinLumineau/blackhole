@@ -11,9 +11,25 @@ import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type Han
 
 export type ForgeCall = { statePath: string; logPath: string; argv: string[]; stdin?: string; via?: string; tool?: 'gh' | 'gt'; ctx?: ForgeContext };
 
+const BODY_FILE_FLAGS = new Set(['--body-file', '-F']);
+
+/** `gh pr create|edit --body-file <path>` (or `-F`, `-` for stdin) becomes `--body <text>`, read here so the fake forge
+ *  itself stays a function of its argv; a file gh could not open is gh's exit 1. */
+const readBodyFile = (argv: string[], stdin: string): { argv: string[] } | { error: string } => {
+  const at = argv.findIndex((a) => BODY_FILE_FLAGS.has(a));
+  if (argv[0] !== 'pr' || (argv[1] !== 'create' && argv[1] !== 'edit') || at < 0 || at + 1 >= argv.length) return { argv };
+  const file = argv[at + 1];
+  if (file !== '-' && !fs.existsSync(file)) return { error: `open ${file}: no such file or directory\n` };
+  const body = file === '-' ? stdin : fs.readFileSync(file, 'utf8');
+  return { argv: [...argv.slice(0, at), '--body', body, ...argv.slice(at + 2)] };
+};
+
 /** One fake-forge call against the state and log files; shared by the shim and the scenario runner's scripted events. */
-export function runForgeCall({ statePath, logPath, argv, stdin = '', via, tool = 'gh', ctx = {} }: ForgeCall): HandleResult {
+export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via, tool = 'gh', ctx = {} }: ForgeCall): HandleResult {
   const state = readJsonFile(statePath, statePath) as ForgeState;
+  const resolved = tool === 'gh' ? readBodyFile(given, stdin) : { argv: given };
+  if ('error' in resolved) return { state, status: 1, stdout: '', stderr: resolved.error };
+  const { argv } = resolved;
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
   if (result.state !== state) fs.writeFileSync(statePath, `${JSON.stringify(result.state, null, 2)}\n`);
   if (result.write) fs.appendFileSync(logPath, `${JSON.stringify(via ? { ...result.write, via } : result.write)}\n`);
@@ -56,7 +72,8 @@ async function main(): Promise<void> {
     fs.appendFileSync(logPath, `${JSON.stringify({ op: 'unscripted', argv: [tool, ...argv] })}\n`);
     process.exit(UNSCRIPTED_STATUS);
   }
-  const stdin = argv.includes('--input') ? fs.readFileSync(0, 'utf8') : '';
+  const bodyFromStdin = argv.some((a, i) => BODY_FILE_FLAGS.has(a) && argv[i + 1] === '-');
+  const stdin = argv.includes('--input') || bodyFromStdin ? fs.readFileSync(0, 'utf8') : '';
   const ctx = tool === 'gh' && argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {};
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);

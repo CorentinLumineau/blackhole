@@ -55,6 +55,29 @@ describe('runForgeCall', () => {
   });
 });
 
+describe('runForgeCall --body-file', () => {
+  test('pr create and pr edit read --body-file (or -F) from disk, or from stdin for -, as gh does', () => {
+    const dir = makeTempDir('e2e-forge-body-file');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      const body = path.join(dir, 'body.md');
+      fs.writeFileSync(body, 'Closes #1\n');
+      fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+      const created = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', body] });
+      expect(created.status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0].body).toBe('Closes #1\n');
+      expect(runForgeCall({ statePath, logPath, argv: ['pr', 'edit', '2', '-F', '-'], stdin: 'Closes #1\n\nMore\n' }).status).toBe(0);
+      expect(JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0].body).toBe('Closes #1\n\nMore\n');
+      const missing = runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'x', '--body-file', path.join(dir, 'nope.md')] });
+      expect(missing.status).toBe(1);
+      expect(missing.stderr).toContain('no such file');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('originDiff', () => {
   const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.name=e', '-c', 'user.email=e@x.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
 
