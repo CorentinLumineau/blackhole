@@ -4,7 +4,7 @@
     {
       "number": 11,
       "title": "Parse the retry header",
-      "body": "- [ ] Retry header is parsed\n\nPareto: gain=8 effort=2 priority=72",
+      "body": "Parse the retry header once.\n\nPareto: gain=8 effort=2 priority=72",
       "labels": [
         "enhancement"
       ]
