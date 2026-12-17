@@ -49,7 +49,7 @@ with no extra held paths, and an invalid value for either key is a usage error (
 
 `--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef? }`.
 `--name-status` is `git diff --name-status origin/<target_branch>...HEAD` (or, for GitHub API
-without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
+without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" and .previous_filename then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
 `--patches` is `gh pr diff <n>`; without it, `deletes-data` is path/status only. An empty or
 malformed diff snapshot exits `2` (fail-closed) rather than certifying `automerge: true`. Stdout
 is the verdict JSON including a ready-to-post `comment` that starts with `needs-chef:`.

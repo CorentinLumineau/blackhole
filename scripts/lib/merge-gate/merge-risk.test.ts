@@ -339,6 +339,16 @@ describe('filesFromNameStatus / patchesFromUnifiedDiff', () => {
     ]);
   });
 
+  test('preserves filenames containing spaces', () => {
+    const files = filesFromNameStatus(
+      'M\tdocs/my guide.md\nR100\tsrc/old file.ts\tsrc/new file.ts\n',
+    );
+    expect(files).toEqual([
+      { path: 'docs/my guide.md', status: 'M' },
+      { path: 'src/new file.ts', status: 'R', previousPath: 'src/old file.ts' },
+    ]);
+  });
+
   test('throws with line number on malformed non-empty name-status lines', () => {
     expect(() => filesFromNameStatus('src/foo.ts\n')).toThrow(/line 1/);
     expect(() => filesFromNameStatus('M\tsrc/ok.ts\n.github/workflows/ci.yml\n')).toThrow(/line 2/);
