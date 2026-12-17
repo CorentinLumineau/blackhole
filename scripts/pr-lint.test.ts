@@ -15,6 +15,7 @@ beforeEach(() => {
   fs.writeFileSync(
     path.join(bin, 'gh'),
     `#!/usr/bin/env bash
+[ -n "$GH_LOG" ] && printf '%s\n' "$*" >>"$GH_LOG"
 case "$*" in
   *"contents/e2e/coverage-baseline.json"*)
     if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
@@ -62,6 +63,7 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
       FAKE_BASE_BASELINE_FAIL: 'HTTP 404',
+      GH_LOG: '',
       ...env,
     },
   });
@@ -182,6 +184,39 @@ describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
     const r = lint(['ready'], { FAKE_BASE_BASELINE_FAIL: '' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('empty response');
+  });
+
+  // A fixture history stands in for the checkout (GIT_DIR): main moved on to `ahead` after the PR branched at `fork`.
+  const baselineRead = (withOriginBase: boolean) => {
+    const repo = path.join(dir, 'history.git');
+    const git = (...args: string[]) => {
+      const r = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { env: { ...process.env, GIT_DIR: repo } });
+      if (r.exitCode !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr.toString()}`);
+      return r.stdout.toString().trim();
+    };
+    git('init', '--bare', '-q', repo);
+    const commit = (parent: string | null, message: string) =>
+      git('commit-tree', '4b825dc642cb6eb9a060e54bf8d69288fbee4904', ...(parent ? ['-p', parent] : []), '-m', message);
+    const fork = commit(null, 'fork');
+    const head = commit(fork, 'pr');
+    const ahead = commit(fork, 'main moved on');
+    git('update-ref', 'HEAD', head);
+    if (withOriginBase) git('update-ref', 'refs/remotes/origin/main', ahead);
+    const log = path.join(dir, 'gh.log');
+    const { out } = lint(['ready'], { GIT_DIR: repo, GH_LOG: log });
+    const read = fs.readFileSync(log, 'utf8').split('\n').find((line) => line.includes('contents/e2e/coverage-baseline.json'));
+    return { read, fork, out };
+  };
+
+  test('the base baseline is read at the merge-base of the checkout and the base branch, not its live tip', () => {
+    const { read, fork } = baselineRead(true);
+    expect(read).toContain(`coverage-baseline.json?ref=${fork}`);
+  });
+
+  test('with no remote-tracking base branch the base baseline is read at the branch name, with a warning', () => {
+    const { read, out } = baselineRead(false);
+    expect(read).toContain('coverage-baseline.json?ref=main');
+    expect(out).toContain('::warning::V-E2E-01: no merge-base with origin/main');
   });
 
   test('a 404 on the base ref skips the comparison', () => {
