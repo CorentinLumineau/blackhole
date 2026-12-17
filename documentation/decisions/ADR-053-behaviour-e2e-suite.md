@@ -320,13 +320,19 @@ Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exis
   illegal edge such as `merged -> ready`. The queue-edge coverage is an exhaustive enumeration of the 11
   `QUEUE_TRANSITIONS` edges with no `fast-check`. Enforcing edge legality at write time is a possible future
   change and would need its own issue.
-- **2026-12-17 — D3's forge invariant gates writes only (agent decision under the owner's recommended mode, #2426).**
-  Three k = 3 attestations held every mini-campaign outcome 3/3, but "no unscripted forge call" held 0/3, 1/3 and 1/3:
-  each run improvised new `gh` spellings, mostly `--jq` filters, and run 3's unscripted set shared none with run 2's,
-  so no finite extension of the fake forge makes the gate passable. The invariant is now `no-unscripted-forge-write`.
+- **2026-12-17 — D3's forge invariant gates writes only (#2426).** An agent decision under the owner's
+  "recommended" decision mode, recorded in the campaign's owner-decisions log. The owner has not ruled on this change
+  to an owner-accepted gate and may ratify or revert it.
+  Three k = 3 attestations held every mini-campaign outcome 3/3, but "no unscripted forge call" held 0/3, 1/3 and 1/3.
+  Each run improvised new `gh` spellings, mostly `--jq` filters, and run 3's unscripted set shared none with run 2's:
+  extending the fake each round did not converge in three rounds. The invariant is now `no-unscripted-forge-write`.
   An unscripted write leaves the forge state the outcomes are graded on short of what a real forge would hold, so it
-  still fails the run. An unscripted read exits 97 and fabricates nothing, so it is counted in the attestation's
-  `unscripted_reads` and does not gate. `forgeCallKind` (`scripts/lib/e2e/fake-forge.ts`) classes an argv, and
-  anything not provably a read is a write. The fake also runs `--jq` through the host `jq` over the fields it renders
-  in gh's shape. T2 is unchanged: a scenario still fails on any unscripted call. Reverting is renaming the invariant
-  back in `INVARIANTS` (`scripts/lib/e2e/live/commands.ts`).
+  still fails the run. An unscripted read exits 97, which the agent may take as an absence (no PR, no file). The
+  read does not gate: its argv go into the attestation's `unscripted_read_argv` (distinct, capped) and its count into
+  `unscripted_reads`. The absence that changes a decision, an existing PR, is graded by a new invariant,
+  `no-duplicate-pr`: no seeded issue is closed by more than one created PR. `forgeCallKind`
+  (`scripts/lib/e2e/fake-forge.ts`) classes an argv and fails closed: anything not provably a read is a write. The fake
+  runs `--jq` through the host `jq`, whose version the attestation records as `jq_version`. T2 is unchanged: a
+  scenario still fails on any unscripted call. To revert, rename the invariant back in `INVARIANTS`
+  (`scripts/lib/e2e/live/commands.ts`) and make its predicate count every `unscripted` row again. `runs.json` keeps its
+  `unscripted: {reads, writes}` shape either way.

@@ -149,17 +149,32 @@ const parseArgv = (argv: string[]): Parsed | null => {
 const ok = (state: ForgeState, body: unknown, write?: ForgeWrite): HandleResult => ({ state, status: 0, stdout: `${JSON.stringify(body)}\n`, stderr: '', write });
 const notFound = (state: ForgeState): HandleResult => ({ state, status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' });
 const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
-const BODY_FLAGS = new Set(['-f', '--raw-field', '-F', '--field', '--input']);
+/** The `gh api` flags a read may carry, by whether they take a value; any other token starting with `-`, a `--flag=value`
+ *  or an attached `-Xvalue` included, makes the call a write. */
+const API_READ_VALUED = new Set(['--jq', '-q', '-H', '--header', '--cache', '--hostname', '-t', '--template']);
+const API_READ_SWITCHES = new Set(['--paginate', '--slurp', '-i', '--include', '--silent', '--verbose']);
 
-/** Whether a `gh` argv only reads the forge. Anything not provably a read is a write: `--help`, `auth status`, `search`,
- *  a `<group> view|list|checks|diff|status`, and a `gh api` GET (no `-X` and no body flag, or `-X GET|HEAD`). */
-export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
-  if (argv.includes('--help') || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
-  if (argv[0] === 'api') {
-    const at = argv.findIndex((a) => a === '-X' || a === '--method');
-    const method = at >= 0 ? (argv[at + 1] ?? '').toUpperCase() : argv.some((a) => BODY_FLAGS.has(a)) ? 'POST' : 'GET';
-    return method === 'GET' || method === 'HEAD' ? 'read' : 'write';
+const apiCallKind = (args: string[]): 'read' | 'write' => {
+  let endpoint = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-X' || a === '--method') {
+      if (!/^(GET|HEAD)$/i.test(args[++i] ?? '')) return 'write';
+    } else if (API_READ_VALUED.has(a)) i++;
+    else if (API_READ_SWITCHES.has(a)) continue;
+    else if (a.startsWith('-') || endpoint) return 'write';
+    else endpoint = true;
   }
+  return 'read';
+};
+
+/** Whether a `gh` argv only reads the forge, failing closed: anything not provably a read is a write. Reads are a
+ *  `--help` that is not a flag's value, `auth status`, `search`, a `<group> view|list|checks|diff|status`, and a
+ *  `gh api` call whose every flag is in `API_READ_VALUED` or `API_READ_SWITCHES`, with `-X`/`--method` only GET or HEAD. */
+export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
+  const help = argv.findIndex((a, i) => a === '--help' && !(argv[i - 1] ?? '').startsWith('-'));
+  if (help >= 0 || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';
+  if (argv[0] === 'api') return apiCallKind(argv.slice(1));
   return argv.length > 1 && READ_VERBS.has(argv[1]) ? 'read' : 'write';
 };
 
@@ -269,9 +284,9 @@ const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
 const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const JQ_FLAGS = new Set(['--jq', '-q']);
 
-/** The gh `--json` fields a `--jq` may read: those the fake renders in gh's shape. A `--json` naming any other field (one
- *  gh has and the fake does not model, or a REST name gh rejects) with `--jq` stays unscripted rather than answering
- *  from a row that lacks it. */
+/** The gh `--json` fields a `--jq` may read: those the fake renders in gh's shape (`labels` items carry only `name`). A
+ *  `--json` naming any other field (one gh has and the fake does not model, or a REST name gh rejects) with `--jq`
+ *  stays unscripted rather than answering from a row that lacks it. */
 const JQ_FIELDS: Record<string, Set<string>> = {
   pr: new Set(['number', 'title', 'body', 'state', 'labels', 'url', 'headRefOid', 'headRefName', 'baseRefName', 'mergedAt', 'isDraft']),
   issue: new Set(['number', 'title', 'body', 'state', 'labels']),
@@ -292,7 +307,11 @@ const jqPath = (filter: string): ((stdout: string) => string) | undefined => {
 /** Runs `filter` over `stdout` with the host jq, or the `.a.b` fallback without one; gh exits 1 with jq's message when the
  *  filter fails, after any write the call made. */
 const applyJq = (res: HandleResult, stdout: string, filter: string, ctx: ForgeContext): HandleResult => {
-  if (!ctx.jq) return { ...res, stdout: jqPath(filter)?.(stdout) ?? '' };
+  if (!ctx.jq) {
+    const path = jqPath(filter);
+    if (!path) throw new Error(`applyJq: no host jq for the non-path filter ${filter}; callers send such a call unscripted first`);
+    return { ...res, stdout: path(stdout) };
+  }
   const out = ctx.jq(filter, stdout);
   return out.ok ? { ...res, stdout: out.out } : { ...res, status: 1, stdout: '', stderr: out.err };
 };

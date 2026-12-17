@@ -703,6 +703,24 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
     expect(writes.map(forgeCallKind)).toEqual(writes.map(() => 'write'));
   });
 
+  test('forgeCallKind fails closed on gh api flag spellings it does not allowlist', () => {
+    const reads = [['api', 'repos/acme/widgets/pulls', '--paginate', '--jq', '.[].number'], ['api', '--method', 'head', 'repos/acme/widgets'], ['api', '-H', 'Accept: x', 'repos/acme/widgets/pulls']];
+    const writes = [
+      ['api', 'repos/acme/widgets/pulls/5/merge', '--method=PUT'],
+      ['api', 'repos/acme/widgets/issues/1/labels/x', '--method=DELETE'],
+      ['api', 'repos/acme/widgets/pulls/5', '-XPATCH'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '--raw-field=body=hello'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '--field=body=hello'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '-fbody=x'],
+      ['api', 'repos/acme/widgets/issues', '--input=body.json'],
+      ['api', 'repos/acme/widgets/issues', 'extra'],
+      ['issue', 'comment', '1', '--body', '--help'],
+    ];
+    expect(reads.map(forgeCallKind)).toEqual(reads.map(() => 'read'));
+    expect(writes.map(forgeCallKind)).toEqual(writes.map(() => 'write'));
+    expect(handle(withPr(), ['api', 'repos/acme/widgets/pulls/5/merge', '--method=PUT']).write).toMatchObject({ op: 'unscripted', kind: 'write' });
+  });
+
   test('an unscripted call logs its kind', () => {
     expect(handle(withPr(), ['pr', 'list', '--search', 'x']).write).toMatchObject({ op: 'unscripted', kind: 'read' });
     expect(handle(withPr(), ['pr', 'close', '3']).write).toMatchObject({ op: 'unscripted', kind: 'write' });

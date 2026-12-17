@@ -193,7 +193,9 @@ describe('runLive with a stub claude', () => {
   test('each run is recorded in the run root, with its unscripted forge calls', () => {
     withTempDir('e2e-live-run', (tmp) => {
       const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) });
-      runLive(opts);
+      const att = runLive(opts);
+      expect(att.unscripted_read_argv).toEqual([]);
+      expect(att.jq_version).toEqual(expect.any(String));
       const runs = JSON.parse(fs.readFileSync(path.join(tmp, RUNS_FILE), 'utf8'));
       expect(runs.map((r: { dir: string }) => path.basename(r.dir))).toEqual(['run-1', 'run-2', 'run-3']);
       expect(runs.every((r: { unscripted: { reads: unknown; writes: unknown }; permissionDenials: unknown }) => Array.isArray(r.unscripted.reads) && Array.isArray(r.unscripted.writes) && typeof r.permissionDenials === 'number')).toBe(true);

@@ -25,6 +25,12 @@ describe('validateAttestation', () => {
     for (const bad of [-1, 1.5, '2', null]) expect(validateAttestation({ ...sample(), unscripted_reads: bad } as unknown as Attestation).join('\n')).toContain('unscripted_reads');
   });
 
+  test('takes optional unscripted_read_argv strings and a jq_version, and rejects other shapes', () => {
+    expect(validateAttestation({ ...sample(), unscripted_read_argv: ['pr list --search x'], jq_version: 'jq-1.7.1' })).toEqual([]);
+    for (const bad of ['pr list', [1], null]) expect(validateAttestation({ ...sample(), unscripted_read_argv: bad } as unknown as Attestation).join('\n')).toContain('unscripted_read_argv');
+    for (const bad of ['', 1, null]) expect(validateAttestation({ ...sample(), jq_version: bad } as unknown as Attestation).join('\n')).toContain('jq_version');
+  });
+
   test('rejects every missing top-level field by name', () => {
     for (const key of Object.keys(sample())) {
       const copy: Record<string, unknown> = { ...sample() };
