@@ -449,7 +449,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const merged = handle(created, ['pr', 'merge', '3', '--squash']).state;
     expect(handle(merged, ['pr', 'merge', '3', '--squash'])).toMatchObject({ status: 1, state: merged });
     expect(handle(created, ['pr', 'merge', '3', '--squash', '--merge'])).toMatchObject({ status: UNSCRIPTED_STATUS });
-    expect(handle(created, ['pr', 'merge', '3', '--squash', '--auto'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'merge', '3', '--squash', '--admin'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('pr view takes a branch name as gh does, and a branch with no open PR exits 1', () => {
