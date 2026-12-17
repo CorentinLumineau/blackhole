@@ -4,9 +4,17 @@
 
 const ATTRIBUTION_LINE = [/^(?:🤖\s*)?Generated with \[?Claude Code\b/i, /^Co-Authored-By:\s*Claude\b/i, /^Claude-Session:/i];
 
-/** The lines of `text` that are an AI attribution line, trimmed, in order. A line only mentioning Claude Code is not. */
-export const attributionLines = (text: string): string[] =>
-  text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter((line) => ATTRIBUTION_LINE.some((re) => re.test(line)));
+const FENCE = /^(`{3,}|~{3,})/;
+
+/** The lines of `text` that are an AI attribution line, trimmed, in order. Only a line that starts with one counts, and
+ *  a fenced code block is skipped, so a body that quotes or documents the rule does not trip it. */
+export const attributionLines = (text: string): string[] => {
+  const found: string[] = [];
+  let fence: string | null = null;
+  for (const line of text.split('\n').map((l) => l.trim())) {
+    const marker = FENCE.exec(line)?.[1];
+    if (marker && (fence === null || marker.startsWith(fence))) fence = fence === null ? marker : null;
+    else if (fence === null && ATTRIBUTION_LINE.some((re) => re.test(line))) found.push(line);
+  }
+  return found;
+};

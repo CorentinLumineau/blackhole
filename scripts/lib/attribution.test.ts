@@ -25,4 +25,14 @@ describe('attributionLines', () => {
     const text = 'Runs under Claude Code.\nCo-Authored-By: Dana <dana@example.com>\nThe rule bans `Generated with Claude Code` lines.';
     expect(attributionLines(text)).toEqual([]);
   });
+
+  test('skips a fenced code block, so a body that documents the rule does not trip it', () => {
+    const text = 'The rule bans this trailer:\n\n```\nCo-Authored-By: Claude <noreply@anthropic.com>\n```\n\n~~~text\nGenerated with Claude Code\n~~~\nCo-Authored-By: Claude <x>';
+    expect(attributionLines(text)).toEqual(['Co-Authored-By: Claude <x>']);
+  });
+
+  test('matches only a line that starts with the attribution, after trimming: a quoted or listed line is not one', () => {
+    const text = '  Co-Authored-By: Claude <a>  \r\n> Generated with Claude Code\n- Co-Authored-By: Claude <b>\n**Generated with Claude Code**';
+    expect(attributionLines(text)).toEqual(['Co-Authored-By: Claude <a>']);
+  });
 });

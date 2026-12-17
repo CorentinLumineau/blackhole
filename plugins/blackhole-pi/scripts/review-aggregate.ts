@@ -540,12 +540,24 @@ export function aggregateReview(input: {
   };
 }
 
-/** Each commit message on `base..head`, labelled `commit <short sha>`; none when the range does not resolve, which the
- *  slop citation check already warns about. */
-function commitMessages(cwd: string, base: string, head: string): Array<{ source: string; text: string }> {
+const gitOut = (cwd: string, args: string[]): string =>
+  execFileSync('git', args, { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 });
+
+/** Each commit message on `<base>..head`, labelled `commit <short sha>`, with `origin/<base>` preferred so a stale
+ *  local base does not count commits already merged as the PR's own; an error when no range resolves. */
+export function commitMessages(cwd: string, base: string, head: string): { sources: Array<{ source: string; text: string }> } | { error: string } {
+  const resolved = [`refs/remotes/origin/${base}`, base].find((ref) => {
+    try {
+      gitOut(cwd, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (!resolved) return { error: `--base-ref ${base} does not resolve in ${cwd}` };
   try {
-    const out = execFileSync('git', ['log', '--format=%h%x00%B%x1e', `${base}..${head}`], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
-    return out
+    const out = gitOut(cwd, ['log', '--format=%h%x00%B%x1e', `${resolved}..${head}`]);
+    const sources = out
       .split('\x1e')
       .map((entry) => entry.replace(/^\n/, ''))
       .filter((entry) => entry.includes('\0'))
@@ -553,8 +565,9 @@ function commitMessages(cwd: string, base: string, head: string): Array<{ source
         const [sha, text] = entry.split('\0');
         return { source: `commit ${sha}`, text };
       });
-  } catch {
-    return [];
+    return { sources };
+  } catch (error) {
+    return { error: `git log ${resolved}..${head} failed: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}` };
   }
 }
 
@@ -751,9 +764,12 @@ if (import.meta.main) {
 
     const prBody = prBodyFile ? fs.readFileSync(prBodyFile, 'utf-8') : undefined;
     const members = prBody === undefined ? undefined : closedIssues(prBody);
+    const commits = baseRef ? commitMessages(repoDir ?? process.cwd(), baseRef, head ?? 'HEAD') : { error: 'no --base-ref' };
+    if (prBody === undefined) console.error('warning: --pr-body-file omitted — the PR body is not scanned for V-GITATTR-01');
+    if ('error' in commits) console.error(`warning: ${commits.error} — the branch commits are not scanned for V-GITATTR-01`);
     const attributionSources = [
       ...(prBody === undefined ? [] : [{ source: 'PR body', text: prBody }]),
-      ...(baseRef ? commitMessages(repoDir ?? process.cwd(), baseRef, head ?? 'HEAD') : []),
+      ...('sources' in commits ? commits.sources : []),
     ];
     const group = groupMembers?.split(',').filter((m) => m !== '').map(Number);
     if (group?.some((m) => !Number.isInteger(m) || m <= 0)) {
