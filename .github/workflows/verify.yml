@@ -96,22 +96,6 @@ jobs:
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
 
-      # TEMPORARY, diagnostic draft only (#2568): resample the runner (now --no-isolate) four more times per push.
-      # Drop before review.
-      - name: Diagnostic no-isolate resample
-        if: ${{ !cancelled() && steps.green.outputs.hit != 'true' && runner.os == 'Linux' }}
-        continue-on-error: true
-        env:
-          CI_SKIP_E2E_FALSIFIABLE: "1"
-        run: |
-          stalls=0
-          for i in 1 2 3 4; do
-            rc=0; bun run scripts/lib/test-ci.ts --workers 4 || rc=$?
-            echo "no-isolate $i exit $rc"
-            [ "$rc" = 124 ] && stalls=$((stalls+1))
-          done
-          echo "no-isolate stalls: $stalls/4"
-
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
         if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
