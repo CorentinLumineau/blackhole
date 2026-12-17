@@ -13,7 +13,7 @@ import {
   type AgentTool,
   type Overrides,
 } from './run-context.ts';
-import { runGit, withTempDir } from './test-fixtures.ts';
+import { IS_WINDOWS, runGit, withTempDir } from './test-fixtures.ts';
 
 type Fixture = {
   description: string;
@@ -260,8 +260,8 @@ describe('git worktree add capability (sandboxed checkouts)', () => {
     withTempDir('run-context-wtno-', (dir) => expect(detectWorktreeAdd(dir)).toBe(false));
   });
 
-  // Root ignores directory modes, so the read-only case only means something for another user.
-  test.skipIf(process.getuid?.() === 0)('detectWorktreeAdd is false when the git admin dir is read-only', () => {
+  // Root ignores directory modes and Windows has no read-only directory mode, so the case only holds elsewhere.
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('detectWorktreeAdd is false when the git admin dir is read-only', () => {
     withTempDir('run-context-wtro-', (dir) => {
       initRepo(dir);
       const gitDir = path.join(dir, '.git');
