@@ -6,6 +6,19 @@ import type { SpawnSyncReturns } from 'child_process';
  */
 export const FORGE_CLI_MAX_BUFFER = 256 * 1024 * 1024;
 
+/**
+ * Default wall-clock ceiling for one forge CLI spawn (`gh`, `gt`, `glab`) when the caller passes no
+ * `timeoutMs`. A stalled socket must not wedge an unattended campaign turn forever. Pass an explicit
+ * `timeoutMs` to raise it, or `0` to opt out for a call that is legitimately unbounded.
+ */
+export const DEFAULT_FORGE_CLI_TIMEOUT_MS = 60_000;
+
+/** Grace between the `SIGTERM` a timed-out async spawn gets and the `SIGKILL` that follows if it is still alive. */
+export const FORGE_CLI_KILL_GRACE_MS = 5_000;
+
+/** `timeoutMs` a spawn actually uses: the caller's value, else `DEFAULT_FORGE_CLI_TIMEOUT_MS`. */
+export const resolveForgeTimeoutMs = (timeoutMs?: number): number => timeoutMs ?? DEFAULT_FORGE_CLI_TIMEOUT_MS;
+
 export type ForgeSpawnResult = {
   status: number | null;
   stdout: string;

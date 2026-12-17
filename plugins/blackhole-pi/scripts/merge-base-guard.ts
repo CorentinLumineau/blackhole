@@ -6,6 +6,7 @@ import {
   verifyPostMergeLanding,
 } from './lib/merge-gate/merge-base.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { gitSpawnGuard } from './lib/git-network.ts';
 import { checkPlanBaseAncestry, isSafeGitRef } from './lib/plan-base.ts';
 
 function usage(): never {
@@ -28,8 +29,8 @@ function unavailable(reason: string): never {
 
 // spawnSync reports a signal kill or an unspawnable binary as a null status, which is not 0 and
 // so is refused here alongside an ordinary non-zero exit.
-function requireOk(result: { status: number | null }, what: string): void {
-  if (result.status !== 0) unavailable(`${what} failed (exit ${result.status ?? 'signal'})`);
+function requireOk(result: { status: number | null; error?: Error | null }, what: string): void {
+  if (result.status !== 0) unavailable(`${what} failed (exit ${result.status ?? 'signal'})${result.error ? `: ${result.error.message}` : ''}`);
 }
 
 // Every flag this file recognizes (--mode/--base-ref/--target-branch/--stacked-into/--pr/
@@ -56,7 +57,7 @@ function parseArgs(argv: string[]): Record<string, string> {
 }
 
 const git = (repoRoot: string, args: string[]) =>
-  spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8' });
+  spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args) });
 
 // Prefers the remote-tracking ref so a verification run reflects what the forge actually holds,
 // and falls back to the local branch for repos with no configured remote. A branch that resolves
@@ -168,7 +169,7 @@ function runPlanBase(args: Record<string, string>): void {
   if (git(repoRoot, ['remote', 'get-url', 'origin']).status === 0) {
     const fetched = git(repoRoot, ['fetch', 'origin', branch]);
     if (fetched.status !== 0) {
-      console.error(`merge-base-guard: verification could not run — git fetch origin ${branch} failed (exit ${fetched.status ?? 'signal'})`);
+      console.error(`merge-base-guard: verification could not run — git fetch origin ${branch} failed (exit ${fetched.status ?? 'signal'})${fetched.error ? `: ${fetched.error.message}` : ''}`);
       process.exit(3);
     }
   }

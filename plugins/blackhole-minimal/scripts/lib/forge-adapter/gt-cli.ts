@@ -1,5 +1,5 @@
 import { spawnSync } from 'child_process';
-import { FORGE_CLI_MAX_BUFFER, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
+import { FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
 
 export type GtSpawnResult = ForgeSpawnResult;
 
@@ -7,10 +7,11 @@ export type GtSpawnResult = ForgeSpawnResult;
 const GITEA_CLI_ID = 'gitea.com/gitea/cli';
 
 /** Sole `gt` spawn site for the Gitea forge backend (ADR-027, ADR-066). */
-function spawnGt(args: string[], input?: string): GtSpawnResult {
-  const options: { encoding: 'utf-8'; maxBuffer: number; env: NodeJS.ProcessEnv; input?: string } = {
+function spawnGt(args: string[], input?: string, timeoutMs?: number): GtSpawnResult {
+  const options: { encoding: 'utf-8'; maxBuffer: number; timeout: number; env: NodeJS.ProcessEnv; input?: string } = {
     encoding: 'utf-8',
     maxBuffer: FORGE_CLI_MAX_BUFFER,
+    timeout: resolveForgeTimeoutMs(timeoutMs),
     env: process.env,
   };
   if (input !== undefined) options.input = input;

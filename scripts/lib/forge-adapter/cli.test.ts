@@ -16,7 +16,7 @@ import {
   runGhTextAsync,
   setGhConcurrencyLimit,
 } from './cli.ts';
-import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
+import { DEFAULT_FORGE_CLI_TIMEOUT_MS, FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs } from './spawn.ts';
 
 /**
  * A minimal `child_process.spawnSync` return value shaped for the mocks below — status/stdout/
@@ -53,7 +53,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['pr', 'view', '5', '--repo', 'owner/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env },
     );
   });
 
@@ -65,7 +65,7 @@ describe('cli (gh)', () => {
     expect(spawnSyncSpy).toHaveBeenCalledWith(
       'gh',
       ['pr', 'view', '5', '--repo', 'other/repo'],
-      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env },
+      { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env },
     );
   });
 
@@ -74,7 +74,7 @@ describe('cli (gh)', () => {
 
     runGh(['auth', 'status']);
 
-    expect(spawnSyncSpy).toHaveBeenCalledWith('gh', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env });
+    expect(spawnSyncSpy).toHaveBeenCalledWith('gh', ['auth', 'status'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env });
   });
 
   test('runGh passes options.env to the spawn, merged over the process env, never into args', () => {
@@ -120,6 +120,36 @@ describe('cli (gh)', () => {
     expect(result.stderr).toBe('');
   });
 
+  test('runGh applies the default timeout when the caller omits timeoutMs, and an explicit one wins', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
+
+    runGh(['auth', 'status']);
+    runGh(['auth', 'status'], { timeoutMs: 1234 });
+    runGhApi('GET', 'user');
+
+    expect((spawnSyncSpy.mock.calls[0]?.[2] as { timeout?: number }).timeout).toBe(DEFAULT_FORGE_CLI_TIMEOUT_MS);
+    expect((spawnSyncSpy.mock.calls[1]?.[2] as { timeout?: number }).timeout).toBe(1234);
+    expect((spawnSyncSpy.mock.calls[2]?.[2] as { timeout?: number }).timeout).toBe(DEFAULT_FORGE_CLI_TIMEOUT_MS);
+    expect(DEFAULT_FORGE_CLI_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(resolveForgeTimeoutMs()).toBe(DEFAULT_FORGE_CLI_TIMEOUT_MS);
+    expect(resolveForgeTimeoutMs(0)).toBe(0);
+  });
+
+  test('runGhApiRestJson names the default timeout when a spawn times out without an explicit one', () => {
+    const etimedout = Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
+      status: null,
+      stdout: null,
+      stderr: null,
+      error: etimedout,
+      pid: 0,
+      output: [],
+      signal: 'SIGTERM',
+    } as unknown as ReturnType<typeof childProcess.spawnSync>);
+
+    expect(() => runGhApiRestJson('GET', 'repos/o/r')).toThrow(`gh api GET repos/o/r timed out after ${DEFAULT_FORGE_CLI_TIMEOUT_MS}ms`);
+  });
+
   test('runGh raises the spawn buffer far above the 1 MiB default', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('ok', 0));
 
@@ -141,14 +171,14 @@ function mockAsyncChild(reply: {
   delayMs?: number;
   neverClose?: boolean;
   onStdin?: (data: string) => void;
-  onKill?: () => void;
+  onKill?: (signal?: NodeJS.Signals | number) => void;
 }): childProcess.ChildProcess {
   const child = new EventEmitter() as childProcess.ChildProcess & {
     stdout: EventEmitter;
     stderr: EventEmitter;
     stdin: EventEmitter & { write: (chunk: string | Buffer) => boolean; end: (chunk?: string | Buffer) => void };
     killed: boolean;
-    kill: () => boolean;
+    kill: (signal?: NodeJS.Signals | number) => boolean;
   };
   child.stdout = new EventEmitter() as never;
   child.stderr = new EventEmitter() as never;
@@ -164,9 +194,9 @@ function mockAsyncChild(reply: {
     },
   }) as never;
   child.killed = false;
-  child.kill = () => {
+  child.kill = (signal?: NodeJS.Signals | number) => {
     child.killed = true;
-    reply.onKill?.();
+    reply.onKill?.(signal);
     return true;
   };
   if (!reply.neverClose) {
@@ -268,6 +298,80 @@ describe('cli async (gh)', () => {
     await expect(runGhApiRestJsonAsync('GET', 'repos/o/r/pulls', undefined, { timeoutMs: 25 })).rejects.toThrow(
       'gh api GET repos/o/r/pulls timed out after 25ms',
     );
+  });
+
+  test('runGhAsync applies the default timeout when the caller omits timeoutMs', async () => {
+    const timeoutSpy = spyOn(globalThis, 'setTimeout');
+    try {
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => mockAsyncChild({ stdout: 'ok', status: 0 }));
+      await runGhAsync(['auth', 'status']);
+      expect(timeoutSpy.mock.calls.some((c) => c[1] === DEFAULT_FORGE_CLI_TIMEOUT_MS)).toBe(true);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  test('runGhAsync with timeoutMs 0 opts out of the timeout', async () => {
+    const timeoutSpy = spyOn(globalThis, 'setTimeout');
+    try {
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => mockAsyncChild({ stdout: 'ok', status: 0 }));
+      await runGhAsync(['auth', 'status'], { timeoutMs: 0 });
+      expect(timeoutSpy.mock.calls.some((c) => c[1] === DEFAULT_FORGE_CLI_TIMEOUT_MS)).toBe(false);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  test('runGh{Json,Text,ApiJson,ApiText}Async forward timeoutMs to the spawn timer', async () => {
+    const timeoutSpy = spyOn(globalThis, 'setTimeout');
+    try {
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => mockAsyncChild({ stdout: '{"a":1}', status: 0 }));
+      await runGhJsonAsync(['pr', 'view', '1'], { timeoutMs: 1111 });
+      await runGhTextAsync(['pr', 'view', '1'], { timeoutMs: 2222 });
+      await runGhApiJsonAsync('repos/o/r', { timeoutMs: 3333 });
+      await runGhApiTextAsync('repos/o/r', { timeoutMs: 4444 });
+      const delays = timeoutSpy.mock.calls.map((c) => c[1]);
+      for (const ms of [1111, 2222, 3333, 4444]) expect(delays).toContain(ms);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  test('runGhAsync escalates to SIGKILL, with an unref\'d timer, when the child ignores SIGTERM', async () => {
+    const signals: Array<NodeJS.Signals | number | undefined> = [];
+    const timeoutSpy = spyOn(globalThis, 'setTimeout');
+    try {
+      spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+        mockAsyncChild({ neverClose: true, onKill: (signal) => void signals.push(signal) }),
+      );
+
+      const result = await runGhAsync(['api', 'repos/o/r/pulls'], { timeoutMs: 5, killGraceMs: 15 });
+      expect(result.error?.code).toBe('ETIMEDOUT');
+      expect(signals).toEqual(['SIGTERM']);
+
+      await new Promise((r) => setTimeout(r, 60));
+      expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+
+      const escalation = timeoutSpy.mock.results.find((_, i) => timeoutSpy.mock.calls[i]?.[1] === 15)?.value as { hasRef?: () => boolean };
+      expect(escalation?.hasRef?.()).toBe(false);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
+  });
+
+  test('runGhAsync does not SIGKILL a child that exits after SIGTERM', async () => {
+    const signals: Array<NodeJS.Signals | number | undefined> = [];
+    let child: childProcess.ChildProcess | undefined;
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => {
+      child = mockAsyncChild({ neverClose: true, onKill: (signal) => void signals.push(signal) });
+      return child;
+    });
+
+    await runGhAsync(['api', 'repos/o/r/pulls'], { timeoutMs: 5, killGraceMs: 20 });
+    child?.emit('close', null, 'SIGTERM');
+    await new Promise((r) => setTimeout(r, 60));
+
+    expect(signals).toEqual(['SIGTERM']);
   });
 
   test('runGhAsync enforces maxBuffer (FORGE_CLI_MAX_BUFFER ceiling) with ENOBUFS before returning partial output', async () => {

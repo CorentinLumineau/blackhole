@@ -6,6 +6,7 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -22,8 +23,9 @@ const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--
 type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]> };
 
 async function lsRemoteHeads(): Promise<string[]> {
-  const r = spawnSync('git', ['ls-remote', '--heads', 'origin'], { encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`git ls-remote --heads origin failed: ${r.stderr.trim() || r.error?.message}`);
+  const args = ['ls-remote', '--heads', 'origin'];
+  const r = spawnSync('git', args, { encoding: 'utf8', ...gitSpawnGuard(args) });
+  if (r.error || r.status !== 0) throw new Error(`git ls-remote --heads origin failed: ${gitFailureText(r) || `exit ${r.status}`}`);
   return r.stdout.split('\n').map((l) => l.split('\trefs/heads/')[1]).filter(Boolean);
 }
 

@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process';
 import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch, workerBranchFor } from './campaign-branch.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
+import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { liveMarker } from './record-adoption.ts';
 
 // Merge-only stacked-PR recovery. Every operation here produces a NEW commit on top of the
@@ -53,8 +54,8 @@ export const assertAllowedGit = (args: string[]): void => {
 
 export const realGit: GitRunner = (repoRoot, args, input) => {
   assertAllowedGit(args);
-  const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', input });
-  return { ok: result.status === 0, code: result.status ?? -1, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+  const result = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', input, ...gitSpawnGuard(args) });
+  return { ok: result.status === 0, code: result.status ?? -1, stdout: result.stdout ?? '', stderr: gitFailureText(result) };
 };
 
 export const revParse = (repoRoot: string, rev: string, git: GitRunner = realGit): string | null => {

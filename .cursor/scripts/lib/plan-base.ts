@@ -4,6 +4,7 @@ import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
+import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 
 export type GitResult = { status: number | null; stdout: string; stderr: string };
 export type GitRunner = (repoRoot: string, args: string[]) => GitResult;
@@ -13,8 +14,8 @@ export type PlanBaseCheckResult =
   | { ok: false; reason: string };
 
 const defaultGit: GitRunner = (repoRoot, args) => {
-  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8' });
-  return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+  const res = spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args) });
+  return { status: res.status, stdout: res.stdout ?? '', stderr: gitFailureText(res) };
 };
 
 /** Rejects flag-like strings, whitespace, and control characters before passing a ref to git. */
@@ -78,7 +79,7 @@ export const checkPlanBaseAncestry = (opts: PlanBaseAncestryOpts): PlanBaseCheck
     if (fetched.status !== 0) {
       return {
         ok: false,
-        reason: `git fetch origin ${targetBranch} failed in ${repoRoot} (exit ${fetched.status ?? 'signal'})`,
+        reason: `git fetch origin ${targetBranch} failed in ${repoRoot} (exit ${fetched.status ?? 'signal'})${fetched.stderr ? `: ${fetched.stderr}` : ''}`,
       };
     }
   }

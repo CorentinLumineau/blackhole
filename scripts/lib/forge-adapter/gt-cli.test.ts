@@ -3,7 +3,7 @@ import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { probeGt, resetGtIdentityCache, runGt, runGtApi, runGtApiJson, runGtText } from './gt-cli.ts';
-import { FORGE_CLI_MAX_BUFFER } from './spawn.ts';
+import { DEFAULT_FORGE_CLI_TIMEOUT_MS, FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
 const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '../../../fixtures/gt', name), 'utf-8');
 
@@ -31,8 +31,8 @@ describe('gt-cli', () => {
 
     const result = runGt(['issue', 'list']);
 
-    expect(spy.mock.calls[0]).toEqual(['gt', ['--version'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env }]);
-    expect(spy.mock.calls[1]).toEqual(['gt', ['issue', 'list'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env }]);
+    expect(spy.mock.calls[0]).toEqual(['gt', ['--version'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env }]);
+    expect(spy.mock.calls[1]).toEqual(['gt', ['issue', 'list'], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env }]);
     expect(result).toEqual({ status: 0, stdout: 'ok\n', stderr: '', error: null });
   });
 
@@ -43,7 +43,7 @@ describe('gt-cli', () => {
 
     const call = spy.mock.calls[1];
     expect(call[1]).toEqual(['api', '-i', '-X', 'POST', 'repos/acme/widgets/issues/4/comments', '--input', '-']);
-    expect(call[2]).toEqual({ encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env, input: '{"a":1}' });
+    expect(call[2]).toEqual({ encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env, input: '{"a":1}' });
     expect(call[1]).not.toContain('-d');
     expect(result).toEqual({ body: '{"id":3}', headers: 'HTTP/2.0 201 Created\r\n' });
   });
@@ -54,7 +54,7 @@ describe('gt-cli', () => {
     runGtApi('GET', 'repos/acme/widgets/pulls');
 
     expect(spy.mock.calls[1][1]).toEqual(['api', '-i', '-X', 'GET', 'repos/acme/widgets/pulls']);
-    expect(spy.mock.calls[1][2]).toEqual({ encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, env: process.env });
+    expect(spy.mock.calls[1][2]).toEqual({ encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER, timeout: DEFAULT_FORGE_CLI_TIMEOUT_MS, env: process.env });
   });
 
   test('the observed 404 stderr yields a thrown message the dependency probe reads as HTTP 404', () => {
