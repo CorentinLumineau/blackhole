@@ -41,6 +41,8 @@ const USAGE =
 const HOSTS = Object.keys(CONFIGURED_HOSTS) as ConfiguredHost[];
 const SURFACES: Surface[] = ['local', 'cloud', 'project-thread', 'headless'];
 
+const isStateStore = (value: unknown): value is StateStore => value === 'local' || value === 'branch';
+
 const fail = (message: string): never => {
   console.error(`${message}\n${USAGE}`);
   process.exit(2);
@@ -102,15 +104,16 @@ const main = () => {
   const disk = flags['persistent-disk'];
   if (disk !== undefined && disk !== 'yes' && disk !== 'no') fail('invalid --persistent-disk (yes|no)');
   const stateStoreFlag = flags['state-store'];
-  if (stateStoreFlag !== undefined && stateStoreFlag !== 'local' && stateStoreFlag !== 'branch') {
-    fail('invalid --state-store (local|branch)');
-  }
-  const stateStore = stateStoreFlag as StateStore | undefined;
+  if (stateStoreFlag !== undefined && !isStateStore(stateStoreFlag)) fail('invalid --state-store (local|branch)');
 
   const ghAuthenticated = checkForgeAuthSync('github').channel === 'gh';
   // Campaign state belongs to the project the command runs in (working directory).
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const config = readConfig(path.join(campaignDir, 'config.json'));
+  // The flag wins over config.json's `state_store`; with neither, routeRunContext derives the store.
+  const configStateStore = config.config.state_store;
+  if (configStateStore !== undefined && !isStateStore(configStateStore)) fail('invalid config.json state_store (local|branch)');
+  const stateStore = (stateStoreFlag ?? configStateStore) as StateStore | undefined;
   const resolvedForge = resolveForgeForRepo(
     process.cwd(),
     typeof config.config.forge === 'string' ? config.config.forge : undefined,
