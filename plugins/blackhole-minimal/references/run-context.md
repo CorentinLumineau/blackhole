@@ -54,6 +54,14 @@ that routing, and `.blackhole/config.json` → `state_store` sets the same overr
 default (the flag wins; `config-template.md`); the resolved store and its reason are in the route's
 warnings.
 
+`worktree_add` (source `probe`): whether `git worktree add` can register a worktree from this
+checkout, tested by creating and removing a directory under `<git-common-dir>/worktrees`. Claude
+Code's native sandbox write-protects the checkout's `.git`, so the probe fails there. The route then
+carries `worker_cap: 1` and a `warn: worktrees: …` line. Workers take turns on `blackhole/issue-N`
+branches in this one checkout instead of each getting its own `wt-<issue>`. The run accepts that
+V-BRANCH-02 deviation, and the line records it. `usage-budget.ts` (every verdict) and `wave-plan.ts`
+read the cap from `run-context.json` and never size a round above it.
+
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
 `available`; 404 and 410 are `unavailable`; 403, 422, 5xx and a network failure are `unknown` after two

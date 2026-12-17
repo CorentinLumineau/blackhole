@@ -3,7 +3,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import * as path from 'path';
 import type { RateLimits, RateWindow } from './lib/rate-limit-cache.ts';
-import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, isConfiguredHost, type Host } from './lib/run-context.ts';
+import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, capWorkersByRoute, isConfiguredHost, readRecordedWorkerCap, type Host } from './lib/run-context.ts';
 import { applyOverrides, resolveCatchup, workersAtFloor, type CatchupConfig } from './lib/catchup.ts';
 import { capWorkersByCi, resolveCiCapacityInput } from './lib/ci-capacity.ts';
 import { resolveUsageBudget, workersAllowed, type UsageVerdict } from './lib/usage-budget.ts';
@@ -40,6 +40,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // queue backlog beyond idle runners and the allowance (default 1), and with every runner busy caps them at
 // idle runners plus the allowance, never below one, never above the verdict's own count. It fails open:
 // no flag, a flag without a value, both flags, an unreadable file or a malformed reading warns and changes nothing.
+// A `route.worker_cap` that run-context.json beside the config records (git worktree add blocked) caps `workers` on every verdict.
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
@@ -186,6 +187,11 @@ const main = (): void => {
     judged = limits;
     verdict = workersAllowed(limits, now as number, budget, parallelMax as number);
     if (reason) verdict.reasons.unshift(reason);
+  }
+  const route = capWorkersByRoute(verdict.workers, readRecordedWorkerCap(path.dirname(configPath)));
+  if (route.reason) {
+    verdict.workers = route.workers;
+    verdict.reasons.push(route.reason);
   }
   const ci = capWorkersByCi(verdict.workers, ciCapacity);
   if (ci.applied && ci.reason) {

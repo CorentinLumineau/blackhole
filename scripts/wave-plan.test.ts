@@ -104,6 +104,14 @@ describe('wave-plan plan', () => {
     expect(JSON.parse(r.out).units).toHaveLength(1);
   });
 
+  test('a worker_cap recorded in run-context.json caps the wave below the config parallel_max', () => {
+    const dir = campaign(light);
+    fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { worker_cap: 1 } }));
+    const plan = JSON.parse(run('plan', '--campaign-dir', dir).out);
+    expect(plan.slots).toBe(1);
+    expect(plan.units).toHaveLength(1);
+  });
+
   test('two --campaign-dir share one slot pool and name units repo#issue', () => {
     const a = campaign(light, { repo: 'o/a', parallel_max: 3 });
     const b = campaign({ issues: { '1': { status: 'ready', pareto: p(9, 1) } } }, { repo: 'o/b', parallel_max: 3 });
