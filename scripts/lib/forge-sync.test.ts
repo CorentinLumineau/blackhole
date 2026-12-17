@@ -1382,6 +1382,8 @@ describe('syncQueue — blocked-entry recheck', () => {
 
   test.each([
     ['linked-pr-landed #7', { pr: 7 }],
+    ['needs-chef', {}],
+    ['needs-chef: github-workflows', {}],
     ['merge-conflict-semantic:a.ts,b.ts after #7', {}],
     ['waiting-on-trunk-fix #7', {}],
     ['ci-red #7', {}],
@@ -1451,5 +1453,146 @@ describe('blockedEntriesToRead', () => {
 
   test('a null queue reads nothing', () => {
     expect(blockedEntriesToRead(null, [], 25)).toEqual([]);
+  });
+});
+
+describe('syncQueue — needs-chef PR label hold', () => {
+  test('open own PR with needs-chef label sets notes to needs-chef even after clearing a prior lane hold, and drainStep/planWave hold it as owner-merge', () => {
+    const queue = {
+      issues: {
+        '2550': {
+          title: 'Workflow tweak',
+          phase: 'handle',
+          status: 'blocked',
+          pr: null,
+          touch_paths: ['.github/workflows/**'],
+          notes: 'another lane: in-progress:antigravity',
+        },
+        '2551': {
+          title: 'Sibling workflow issue',
+          phase: 'handle',
+          status: 'ready',
+          pr: null,
+          touch_paths: ['.github/workflows/**'],
+          pareto: { gain: 7, effort: 2, priority: 63 },
+          notes: null,
+        },
+      },
+    } as unknown as QueueJson;
+    const r = sync({
+      queue,
+      lane: 'antigravity',
+      issues: [
+        issue(2550, { labels: [{ name: 'in-progress:antigravity' }] }),
+        issue(2551, { body: 'Pareto: gain=7 effort=2 priority=63' }),
+      ],
+      prs: [
+        pr(2555, {
+          headRefName: 'antigravity/issue-2550',
+          body: 'Closes #2550',
+          labels: ['ai-review:LGTM', 'needs-chef'],
+        }),
+      ],
+    });
+    expect(r.queue.issues['2550']).toMatchObject({
+      status: 'ready',
+      phase: 'review',
+      pr: 2555,
+      notes: 'needs-chef',
+    });
+    expect(drainStep(r.queue.issues['2550'])).toEqual({ kind: 'held', reason: 'owner-merge', weight: null });
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: r.queue.issues }], parallelMax: 4 });
+    expect(plan.held).toContainEqual({ id: 'r#2550', issue: 2550, reason: 'owner-merge' });
+    expect(plan.units.map((u) => u.issue)).toEqual([2551]);
+    expect(plan.actions).toEqual([]);
+  });
+
+  test('preserves an existing detailed needs-chef note when the needs-chef label is present', () => {
+    const queue = {
+      issues: {
+        '10': { title: 't', phase: 'review', status: 'in-flight', pr: 100, notes: 'needs-chef: github-workflows' },
+      },
+    } as unknown as QueueJson;
+    const r = sync({
+      queue,
+      issues: [issue(10)],
+      prs: [pr(100, { headRefName: 'blackhole/issue-10', body: 'Closes #10', labels: ['needs-chef'] })],
+    });
+    expect(r.queue.issues['10'].notes).toBe('needs-chef: github-workflows');
+    expect(drainStep(r.queue.issues['10'])).toEqual({ kind: 'held', reason: 'owner-merge', weight: null });
+  });
+
+  test('never overwrites higher-precedence active hold notes even when the open PR carries needs-chef', () => {
+    const holds = [
+      'another lane: agent:cursor',
+      'open PR: renovate/x',
+      'another session: peer-1',
+      'awaiting-owner-on-return',
+      'awaiting-user-clarification',
+      'waiting-on-trunk-fix #12',
+      'delivered-at-LGTM',
+      'needs-owner: clarify',
+      'blocked-escalated:Permanent:2',
+    ];
+    for (const notes of holds) {
+      const queue = {
+        issues: {
+          '10': { title: 't', phase: 'review', status: 'blocked', pr: 100, notes },
+        },
+      } as unknown as QueueJson;
+      const r = sync({
+        queue,
+        issues: [issue(10)],
+        prs: [pr(100, { headRefName: 'blackhole/issue-10', body: 'Closes #10', labels: ['needs-chef'] })],
+        peersUnreadable: true,
+        ...(notes === 'another lane: agent:cursor' ? { issues: [issue(10, { labels: [{ name: 'agent:cursor' }] })] } : {}),
+        ...(notes === 'open PR: renovate/x' ? { prs: [pr(100, { headRefName: 'renovate/x', body: 'Closes #10', labels: ['needs-chef'] })] } : {}),
+      });
+      expect(r.queue.issues['10'].notes).toBe(notes);
+    }
+  });
+
+  test('removing the needs-chef label on the forge clears a bare sync-written needs-chef note and resumes drainStep', () => {
+    const queue = {
+      issues: {
+        '10': { title: 't', phase: 'review', status: 'ready', pr: 100, notes: 'needs-chef' },
+        '11': { title: 't', phase: 'review', status: 'in-flight', pr: 101, notes: 'needs-chef: github-workflows' },
+        '12': { title: 't', phase: 'review', status: 'ready', pr: 102, notes: 'needs-chef' },
+      },
+    } as unknown as QueueJson;
+    const r = sync({
+      queue,
+      issues: [issue(10), issue(11), issue(12)],
+      prs: [
+        pr(100, { headRefName: 'blackhole/issue-10', body: 'Closes #10', labels: ['ai-review:LGTM'] }),
+        pr(101, { headRefName: 'blackhole/issue-11', body: 'Closes #11', labels: [] }),
+        pr(102, { headRefName: 'blackhole/issue-12', body: 'Closes #12' }), // labels absent -> fail closed
+      ],
+    });
+    expect(r.queue.issues['10'].notes).toBeNull();
+    expect(drainStep(r.queue.issues['10'])).toEqual({ kind: 'action', action: 'merge-gate', weight: 'light' });
+    // Detailed locally-written note is preserved even when labels omits needs-chef
+    expect(r.queue.issues['11'].notes).toBe('needs-chef: github-workflows');
+    // Unread labels (undefined) fail closed and keep the bare sync marker
+    expect(r.queue.issues['12'].notes).toBe('needs-chef');
+  });
+
+  test('open PR without needs-chef label leaves unrelated notes and null untouched', () => {
+    const queue = {
+      issues: {
+        '10': { title: 't', phase: 'review', status: 'ready', pr: 100, notes: null },
+        '11': { title: 't', phase: 'review', status: 'in-flight', pr: 101, notes: 'worker on it' },
+      },
+    } as unknown as QueueJson;
+    const r = sync({
+      queue,
+      issues: [issue(10), issue(11)],
+      prs: [
+        pr(100, { headRefName: 'blackhole/issue-10', body: 'Closes #10', labels: ['ai-review:LGTM'] }),
+        pr(101, { headRefName: 'blackhole/issue-11', body: 'Closes #11', labels: [] }),
+      ],
+    });
+    expect(r.queue.issues['10'].notes).toBeNull();
+    expect(r.queue.issues['11'].notes).toBe('worker on it');
   });
 });

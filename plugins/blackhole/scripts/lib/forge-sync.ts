@@ -12,6 +12,7 @@ import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 
@@ -98,8 +99,14 @@ export const BLOCKED_RECHECK_COMMENT_CAP = 25;
 export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
 /** Author associations whose `Owner decision PD-NN` comment counts: the repo's owner and its members and collaborators (a role may be read-only), never an outside account on a public repo. */
 export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
-const NEVER_RELEASE = /^linked-pr-landed\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
+/** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a needs-chef hold, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
+const NEVER_RELEASE = /^linked-pr-landed\b|^needs-chef\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
+
+/** Active hold notes that a forge `needs-chef` PR label must not clobber (foreign/peer holds, owner/trunk gates, or an existing delivery/needs-chef hold). */
+const ACTIVE_HOLD_NOTE = /^(?:another lane|open PR|another session):|^(?:delivered-at-LGTM|needs-chef|needs-owner)\b|\bawaiting-[\w-]+|\blinked-pr-landed\b|\bwaiting-on-trunk-fix\b|^blocked-escalated:/i;
+
+const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined): boolean =>
+  (labels ?? []).some((l) => (typeof l === 'string' ? l : l.name).toLowerCase() === NEEDS_CHEF_LABEL);
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 
@@ -494,6 +501,18 @@ export function syncQueue(input: SyncInput): SyncResult {
       if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;
+      }
+      // Preserve a forge `needs-chef` label hold on an open own PR so `drainStep` / `wave-plan`
+      // does not reschedule it for review; removing the label clears only the bare sync marker.
+      const openRow = typeof next.pr === 'number' ? prRows.get(next.pr) : undefined;
+      if (openRow && openRow.state === 'OPEN' && !isLaneNote(next.notes) && !isPeerHold(next.notes) && !peer) {
+        if (hasNeedsChefLabel(openRow.labels)) {
+          if (!ACTIVE_HOLD_NOTE.test((next.notes ?? '').trim())) {
+            next = { ...next, notes: NEEDS_CHEF_LABEL };
+          }
+        } else if (Array.isArray(openRow.labels) && next.notes === NEEDS_CHEF_LABEL) {
+          next = { ...next, notes: null };
+        }
       }
     }
     issues[key] = next;
