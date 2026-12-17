@@ -129,6 +129,17 @@ describe('usage-budget CLI', () => {
     });
   });
 
+  test('a worker_cap recorded in run-context.json caps workers on every verdict, budget on or off', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { worker_cap: 1 } }));
+      const on = run(dir, ['--usage', usageJson(10, 10)]);
+      expect(on.out).toMatchObject({ verdict: 'GO', workers: 1 });
+      expect(on.out.reasons.join(' ')).toContain('git worktree add');
+      const off = run(dir, [], { usage_budget: { enabled: false } });
+      expect(off.out).toMatchObject({ verdict: 'unavailable', workers: 1 });
+    });
+  });
+
   test('a bad --slot-cap fails open: warns, exit 0, workers unchanged', () => {
     withTempDir('usage-budget-cli', (dir) => {
       const r = run(dir, ['--usage', usageJson(10, 10), '--slot-cap', 'many']);

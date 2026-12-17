@@ -20,6 +20,7 @@ import {
   AGENT_TOOLS,
   detectLinkedWorktree,
   detectRunContext,
+  detectWorktreeAdd,
   routeRunContext,
   type AgentTool,
   CONFIGURED_HOSTS,
@@ -124,7 +125,8 @@ const main = () => {
     forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
   });
   const linkedWorktree = detectLinkedWorktree(process.cwd());
-  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree }, tools, {
+  const worktreeAdd = detectWorktreeAdd(process.cwd());
+  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',

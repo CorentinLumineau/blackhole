@@ -1,5 +1,7 @@
 import { spawnSync } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
+import { readJsonFile } from './fs.ts';
 import {
   CONFIGURED_HOSTS,
   HOST_ADAPTERS,
@@ -69,6 +71,8 @@ export type RunContext = {
   stack_api: Fact<StackApiStatus>;
   /** Whether the current checkout is a linked git worktree (`git worktree add`). */
   linked_worktree?: Fact<boolean>;
+  /** Whether `git worktree add` can register a worktree from this checkout; absent when not probed. */
+  worktree_add?: Fact<boolean>;
 };
 
 export type StateStore = 'local' | 'branch';
@@ -85,9 +89,11 @@ export type RunRoute = {
   missing: string[];
   /** Degradations that do not block a start, each stated once. */
   warnings: string[];
+  /** The most workers this checkout can host at once; absent when only `parallel_max` and the usage gates bound them. */
+  worker_cap?: number;
 };
 
-export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean };
+export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean; worktreeAdd?: boolean };
 export type Overrides = Partial<{ host: Host; surface: Surface; persistentDisk: boolean }>;
 
 /** True when `cwd` is inside a linked git worktree (its git-dir differs from git-common-dir). */
@@ -101,6 +107,51 @@ export const detectLinkedWorktree = (cwd: string): boolean => {
   if (lines.length < 2) return false;
   return path.resolve(cwd, lines[0]) !== path.resolve(cwd, lines[1]);
 };
+
+/**
+ * True when `git worktree add` could register a worktree from `cwd`: a directory can be created
+ * under `<git-common-dir>/worktrees`. Claude Code's native sandbox write-protects the checkout's
+ * `.git` admin paths, so there every per-issue worktree fails and workers can only take turns on
+ * branches in one checkout. False outside a repository. The probe removes what it created.
+ */
+export const detectWorktreeAdd = (cwd: string): boolean => {
+  const result = spawnSync('git', ['rev-parse', '--git-common-dir'], { cwd, encoding: 'utf-8' });
+  if (result.error || result.status !== 0) return false;
+  const admin = path.join(path.resolve(cwd, result.stdout.trim()), 'worktrees');
+  const existed = fs.existsSync(admin);
+  const probe = path.join(admin, `.blackhole-probe-${process.pid}`);
+  try {
+    fs.mkdirSync(probe, { recursive: true });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    try {
+      fs.rmSync(probe, { recursive: true, force: true });
+      if (!existed) fs.rmdirSync(admin);
+    } catch {
+      // Nothing was created, or another process registered a worktree meanwhile: leave it.
+    }
+  }
+};
+
+/** `route.worker_cap` from `run-context.json` in `campaignDir`; null when absent, unreadable or not a positive integer. */
+export const readRecordedWorkerCap = (campaignDir: string): number | null => {
+  const file = path.join(campaignDir, 'run-context.json');
+  if (!fs.existsSync(file)) return null;
+  try {
+    const cap = (readJsonFile(file, file) as { route?: { worker_cap?: unknown } } | null)?.route?.worker_cap;
+    return typeof cap === 'number' && Number.isInteger(cap) && cap >= 1 ? cap : null;
+  } catch {
+    return null;
+  }
+};
+
+/** Lowers `workers` to the route's `worker_cap`, never raises them; `reason` is set only when it lowered them. */
+export const capWorkersByRoute = (workers: number, cap: number | null): { workers: number; reason: string | null } =>
+  cap !== null && workers > cap
+    ? { workers: cap, reason: `worker cap ${cap}: git worktree add is blocked in this checkout (run-context.json), so workers take turns on its branches` }
+    : { workers, reason: null };
 
 const fact = <T>(value: T, source: Source): Fact<T> => ({ value, source });
 
@@ -157,6 +208,7 @@ export const detectRunContext = (
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
     stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
     linked_worktree: fact(probes.linkedWorktree ?? false, 'probe'),
+    ...(probes.worktreeAdd === undefined ? {} : { worktree_add: fact(probes.worktreeAdd, 'probe') }),
   };
 };
 
@@ -196,6 +248,14 @@ export const routeRunContext = (
   if (options.usageBudgetEnabled && !ctx.usage_probe.value) {
     warnings.push('usage: no usage-probe tool; usage-aware pacing falls back to parallel_max');
   }
+  // Without per-issue worktrees, parallel workers would share one checkout's working tree.
+  const worktreesBlocked = ctx.worktree_add?.value === false;
+  if (worktreesBlocked) {
+    warnings.push(
+      "worktrees: git worktree add is blocked (the checkout's .git is read-only, as under Claude Code's native sandbox); " +
+        'workers run one at a time on branches in this checkout, a V-BRANCH-02 deviation',
+    );
+  }
   const linkedWorktree = ctx.linked_worktree?.value === true;
   const stateStore: StateStore = options.stateStore ?? (ctx.persistent_disk.value && !linkedWorktree ? 'local' : 'branch');
   if (stateStore === 'branch') {
@@ -216,5 +276,6 @@ export const routeRunContext = (
     schedule: ctx.scheduler.value === 'routines' ? 'routine' : 'turn',
     missing,
     warnings,
+    ...(worktreesBlocked ? { worker_cap: 1 } : {}),
   };
 };
