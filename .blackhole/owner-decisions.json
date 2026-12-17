@@ -10,6 +10,13 @@
       "refs": [
         1824
       ]
+    },
+    {
+      "date": "2026-12-17",
+      "text": "PD-52 resolved by the owner 2026-12-17: option A, native Claude Code sandbox with autoAllowBashIfSandboxed (host bwrap AppArmor profile installed). Implemented in #2580 with a bare Bash allow rule added, since auto-allow leaves shell variable assignments at ask, which dontAsk denies; writes stay OS-confined.",
+      "refs": [
+        2456
+      ]
     }
   ]
 }
