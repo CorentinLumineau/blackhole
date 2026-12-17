@@ -145,7 +145,6 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
     expect(errs[1]).toContain(marker);
-    await Bun.sleep(100);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
     expect(left).not.toContain(marker);
   });

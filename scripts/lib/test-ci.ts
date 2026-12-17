@@ -163,6 +163,7 @@ export const spawnBounded = async (
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
   }
+  await exited;
   return PASS_TIMEOUT_EXIT;
 };
 
