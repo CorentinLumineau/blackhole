@@ -111,7 +111,7 @@ A fix round (`phase: implement` re-entered with `review_iteration >= 1`, from a 
    past the TTL spawn fresh.
 2. **Small**: that file is at most 600000 bytes (about 150k tokens, `CONTINUATION_MAX_TRANSCRIPT_BYTES` in `scripts/lib/worker-context-report.ts`). A larger transcript costs more to carry than a fresh brief.
 3. **Same worker shape**: the previous return was `status: complete`, no `escalation_trigger` bump changed the model tier, and the plan's Touch-Paths are unchanged (an amendment, `orchestrator-dispatch.md` § Spawn-Time Touch-Paths Amendment, needs a fresh spawn).
-4. **Clean state**: `recovery-protocol.md` § 5 steps 2-4 pass for `wt-<issue>`, and `git -C <worktree> ls-remote origin refs/heads/blackhole/issue-<issue>` equals `git -C <worktree> rev-parse HEAD`, so the worker resumes on the pushed head and not on a stale or mixed worktree.
+4. **Clean state**: `recovery-protocol.md` § 5 steps 2-4 pass for `wt-<issue>` (or, under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees)), and `git -C <worktree> ls-remote origin refs/heads/blackhole/issue-<issue>` equals `git -C <worktree> rev-parse HEAD`, so the worker resumes on the pushed head and not on a stale or mixed worktree.
 5. **Addressable**: the `SendMessage` is accepted. A rejected send, or a worker that no longer exists, falls back to a fresh spawn at once, with no retry.
 
 A condition that cannot be evaluated counts as false and takes the fresh spawn: the host session id unset{{#claude}} (`CLAUDE_CODE_SESSION_ID` unset){{/claude}}, a glob with no match, a tied or unavailable `mtime`, or an unreadable size. Never guess a condition true.

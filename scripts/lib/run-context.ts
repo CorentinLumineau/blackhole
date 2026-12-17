@@ -73,6 +73,8 @@ export type RunContext = {
   linked_worktree?: Fact<boolean>;
   /** Whether `git worktree add` can register a worktree from this checkout; absent when not probed. */
   worktree_add?: Fact<boolean>;
+  /** Whether the reported Agent tool can give each worker its own worktree (`HostSpawnCapabilities.agentWorktreeIsolation`). */
+  agent_isolation?: Fact<boolean>;
 };
 
 export type StateStore = 'local' | 'branch';
@@ -91,6 +93,8 @@ export type RunRoute = {
   warnings: string[];
   /** The most workers this checkout can host at once; absent when only `parallel_max` and the usage gates bound them. */
   worker_cap?: number;
+  /** Set when `git worktree add` is blocked but the Agent tool isolates workers: each implementer gets an Agent worktree. */
+  worker_isolation?: 'agent-worktree';
 };
 
 export type Probes = { ghAuthenticated: boolean; stackApi?: StackApiStatus; linkedWorktree?: boolean; worktreeAdd?: boolean };
@@ -213,6 +217,7 @@ export const detectRunContext = (
     scheduler: fact(toolSet.has('routines') ? 'routines' : 'none', 'agent'),
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
     stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
+    agent_isolation: fact(toolSet.has('agent') && getHostAdapter(host.value)?.spawn.agentWorktreeIsolation === true, 'derived'),
     linked_worktree: fact(probes.linkedWorktree ?? false, 'probe'),
     ...(probes.worktreeAdd === undefined ? {} : { worktree_add: fact(probes.worktreeAdd, 'probe') }),
   };
@@ -254,9 +259,16 @@ export const routeRunContext = (
   if (options.usageBudgetEnabled && !ctx.usage_probe.value) {
     warnings.push('usage: no usage-probe tool; usage-aware pacing falls back to parallel_max');
   }
-  // Without per-issue worktrees, parallel workers would share one checkout's working tree.
+  // Without per-issue worktrees, parallel workers would share one checkout's working tree, unless the
+  // Agent tool gives each one its own.
   const worktreesBlocked = ctx.worktree_add?.value === false;
-  if (worktreesBlocked) {
+  const agentWorktrees = worktreesBlocked && ctx.agent_isolation?.value === true;
+  if (agentWorktrees) {
+    warnings.push(
+      "worktrees: git worktree add is blocked (the checkout's .git is read-only, as under Claude Code's native sandbox); " +
+        'each implementer gets an Agent isolation worktree instead of wt-<issue> (phase-implement.md § Blocked worktrees)',
+    );
+  } else if (worktreesBlocked) {
     warnings.push(
       "worktrees: git worktree add is blocked (the checkout's .git is read-only, as under Claude Code's native sandbox); " +
         'workers run one at a time on branches in this checkout, a V-BRANCH-02 deviation',
@@ -282,6 +294,6 @@ export const routeRunContext = (
     schedule: ctx.scheduler.value === 'routines' ? 'routine' : 'turn',
     missing,
     warnings,
-    ...(worktreesBlocked ? { worker_cap: 1 } : {}),
+    ...(agentWorktrees ? { worker_isolation: 'agent-worktree' as const } : worktreesBlocked ? { worker_cap: 1 } : {}),
   };
 };

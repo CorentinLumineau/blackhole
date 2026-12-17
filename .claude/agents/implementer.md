@@ -65,6 +65,12 @@ Your work is strictly governed by the 5-field contract delegated to you by the o
 
 Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"`.
 
+## Isolation Worktree Start
+
+Spawned with `isolation: "worktree"` (cwd under `<repo>/.claude/worktrees/`): before any edit, set up
+the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `git checkout -b`; push only with
+`git push origin HEAD:refs/heads/<branch>`.
+
 ## Refactoring & Implementation Workflow
 
 1.  **Establish Baseline (Run Tests Before)**:

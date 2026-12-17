@@ -11,7 +11,7 @@ this section documents the worker-side git mechanics and return shape, not the a
 *   **Trigger**: orchestrator's merge-pipeline Step 0.5 dispatch — a 5-Field Delegation Contract
     whose Objective/Output/Scope/Tools/Stop fields are summarized in
     `merge-conflict-protocol.md` § Worker delegation.
-*   **Git mechanics**: in the issue's `wt-<issue>` worktree, `git fetch origin main`, then attempt
+*   **Git mechanics**: in the issue's `wt-<issue>` worktree (or, under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees)), `git fetch origin main`, then attempt
     rebase or cherry-pick per `merge-conflict-protocol.md` § Attempt strategy. Classify and resolve
     mechanical hunks per `merge-conflict-protocol.md` § Classification rule — never restate that
     rule here.

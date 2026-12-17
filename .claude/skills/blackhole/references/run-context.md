@@ -57,12 +57,19 @@ warnings.
 `worktree_add` (source `probe`): whether `git worktree add` can register a worktree from this
 checkout, tested by creating and removing a directory under `<git-common-dir>/worktrees`. Claude
 Code's native sandbox write-protects the checkout's `.git`, so the probe fails there. The route then
-carries `worker_cap: 1` and a `warn: worktrees: …` line. Workers take turns on `blackhole/issue-N`
-branches in this one checkout instead of each getting its own `wt-<issue>`. The run accepts that
-V-BRANCH-02 deviation, and the line records it. `usage-budget.ts` (every verdict) and `wave-plan.ts`
+carries a `warn: worktrees: …` line and one of two answers. Where the Agent tool can isolate workers
+(`agent_isolation`, below), the route carries `worker_isolation: "agent-worktree"` and no cap: each
+implementer gets an Agent isolation worktree (`phase-implement.md` § Blocked worktrees). Otherwise it
+carries `worker_cap: 1`: workers take turns on `blackhole/issue-N` branches in this one checkout instead
+of each getting its own `wt-<issue>`, a V-BRANCH-02 deviation the line records. `usage-budget.ts` (every verdict) and `wave-plan.ts`
 read the cap from `run-context.json` and never size a round above it. The status page shows it in the
 **Run route** row and lowers the **Concurrency** row to it, and the launch summary's **Budget** row
 shows the capped count.
+
+`agent_isolation` (source `derived`): the reported tools include `agent` and the host adapter declares
+`agentWorktreeIsolation` (Claude Code's `isolation: "worktree"`, which creates the worktree outside any
+Bash sandbox). A host that reports only `workflow` does not count: the Agent tool is the path measured
+under the sandbox.
 
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
