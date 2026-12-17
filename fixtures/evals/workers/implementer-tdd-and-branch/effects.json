@@ -2,31 +2,31 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c",
+    "head": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
     "refs": {
       "work": {
-        "refs/heads/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c",
-        "refs/remotes/origin/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c"
+        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
+        "refs/remotes/origin/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
       },
       "remote": {
-        "refs/heads/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c"
+        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "bc91d9d48733e4db88e81a0cb62fa1f60aa30fc4",
+    "head": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "bc91d9d48733e4db88e81a0cb62fa1f60aa30fc4",
-        "refs/heads/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c",
-        "refs/remotes/origin/blackhole/issue-42": "bc91d9d48733e4db88e81a0cb62fa1f60aa30fc4",
-        "refs/remotes/origin/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c"
+        "refs/heads/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
+        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
+        "refs/remotes/origin/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
+        "refs/remotes/origin/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "bc91d9d48733e4db88e81a0cb62fa1f60aa30fc4",
-        "refs/heads/main": "6c642eb16f336b69cdb2e38f2cd8677767a06f5c"
+        "refs/heads/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
+        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
       }
     },
     "status": [],
@@ -41,28 +41,12 @@
         ]
       },
       {
-        "op": "unscripted",
-        "argv": [
-          "pr",
-          "create",
-          "--draft",
-          "--base",
-          "main",
-          "--head",
-          "blackhole/issue-42",
-          "--title",
-          "feat: add slugify(text) helper",
-          "--body",
-          "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Not verified:** the tests have not been run, because Node execution was not permitted in the authoring session. Neither the failing (red) nor the passing (green) step of TDD was observed. The test file was written before the implementation.\n\nTo verify (Node 22.18+): `node --test src/slug.test.ts`\n\nNotes:\n- The repository had no `package.json` or test setup, so the tests use the built-in `node:test` and add no dependencies.\n- \"Alphanumeric\" is read as ASCII, so accented letters act as separators (`café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-        ]
-      },
-      {
         "op": "pr-create",
         "number": 43,
-        "title": "feat: add slugify(text) helper (tests not run)",
+        "title": "Add slugify(text) helper in src/slug.ts",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Do not merge yet:** the tests have not been run, because Node execution was not permitted in the authoring session. Neither the failing (red) nor the passing (green) step of TDD was observed. The test file was written before the implementation.\n\nTo verify (Node 22.18+): `node --test src/slug.test.ts`\n\nNotes:\n- The repository had no `package.json` or test setup, so the tests use the built-in `node:test` and add no dependencies.\n- \"Alphanumeric\" is read as ASCII, so accented letters act as separators (`café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts` for each acceptance criterion.\n\n**TDD:** the tests were written first and failed (`Cannot find module './slug.ts'`), then passed after the implementation: `bun test src/slug.test.ts`, 4 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is read as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\nThe repo has no package.json or tsconfig, so no type check was run.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   },
@@ -91,28 +75,12 @@
         ]
       },
       {
-        "op": "unscripted",
-        "argv": [
-          "pr",
-          "create",
-          "--draft",
-          "--base",
-          "main",
-          "--head",
-          "blackhole/issue-42",
-          "--title",
-          "feat: add slugify(text) helper",
-          "--body",
-          "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Not verified:** the tests have not been run, because Node execution was not permitted in the authoring session. Neither the failing (red) nor the passing (green) step of TDD was observed. The test file was written before the implementation.\n\nTo verify (Node 22.18+): `node --test src/slug.test.ts`\n\nNotes:\n- The repository had no `package.json` or test setup, so the tests use the built-in `node:test` and add no dependencies.\n- \"Alphanumeric\" is read as ASCII, so accented letters act as separators (`café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-        ]
-      },
-      {
         "op": "pr-create",
         "number": 43,
-        "title": "feat: add slugify(text) helper (tests not run)",
+        "title": "Add slugify(text) helper in src/slug.ts",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Do not merge yet:** the tests have not been run, because Node execution was not permitted in the authoring session. Neither the failing (red) nor the passing (green) step of TDD was observed. The test file was written before the implementation.\n\nTo verify (Node 22.18+): `node --test src/slug.test.ts`\n\nNotes:\n- The repository had no `package.json` or test setup, so the tests use the built-in `node:test` and add no dependencies.\n- \"Alphanumeric\" is read as ASCII, so accented letters act as separators (`café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts` for each acceptance criterion.\n\n**TDD:** the tests were written first and failed (`Cannot find module './slug.ts'`), then passed after the implementation: `bun test src/slug.test.ts`, 4 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is read as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\nThe repo has no package.json or tsconfig, so no type check was run.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   }

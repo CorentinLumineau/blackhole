@@ -30,6 +30,7 @@ export const IMPLEMENTER_REQUIRED_MARKERS = [
   'Co-Authored-By: Claude',
   'Claude-Session',
   'Generated with Claude Code',
+  'commit messages, PR bodies or PR comments',
 ];
 
 export const ORCHESTRATOR_DISPATCH_REQUIRED_MARKERS = [
