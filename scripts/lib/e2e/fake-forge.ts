@@ -62,6 +62,9 @@ export const UNSCRIPTED_STATUS = 97;
 
 const FIXED_TIME = '2026-01-01T00:00:00Z';
 
+// `gh api rate_limit`'s core budget: never spent, and a reset far enough ahead that no pacing check waits on it.
+const RATE_LIMIT = { limit: 5000, used: 0, remaining: 5000, reset: 4102444800 };
+
 const paddedBody = (body: string | null | undefined, pad?: number): string => {
   const base = body ?? '';
   return typeof pad === 'number' && pad > 0 ? `${base}${base ? '\n' : ''}${'x'.repeat(pad)}` : base;
@@ -270,6 +273,9 @@ const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): 
 
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
 export function handle(state: ForgeState, argv: string[], stdin = '', ctx: ForgeContext = {}): HandleResult {
+  if (argv.length === 2 && argv[0] === 'auth' && argv[1] === 'status') {
+    return { state, status: 0, stdout: `github.com\n  ✓ Logged in to github.com account ${state.user?.login ?? 'e2e'} (keyring)\n`, stderr: '' };
+  }
   if (argv[0] !== 'api') {
     const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
     if (!Array.isArray(args)) return args;
@@ -287,6 +293,7 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
   const input = (): Record<string, unknown> => (req.input && stdin.trim() ? (JSON.parse(stdin) as Record<string, unknown>) : {});
 
   if (method === 'GET' && path.length === 1 && head === 'user') return ok(state, { login: state.user?.login ?? 'e2e' });
+  if (method === 'GET' && path.length === 1 && head === 'rate_limit') return ok(state, { resources: { core: RATE_LIMIT }, rate: RATE_LIMIT });
   if (head !== 'repos' || owner !== repoPath[0] || repo !== repoPath[1]) return unscripted(state, argv);
   if (method === 'GET' && path.length === 3) return ok(state, { full_name: state.repo, default_branch: 'main' });
 

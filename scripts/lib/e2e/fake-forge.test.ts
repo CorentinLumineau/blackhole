@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
+import { parseRateLimit } from '../gh-budget.ts';
 import { makeTempDir } from '../fs.ts';
 import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, handle, issueRow, prRow, type ForgeState } from './fake-forge.ts';
 
@@ -386,6 +387,21 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     for (const argv of [['pr', 'view', '3', '--web'], ['pr', 'view', '3', '--jq', '.url'], ['pr', 'list', '--author', 'z'], ['pr', 'list', '--state', 'open', '--state', 'closed']]) {
       expect(handle(created, argv)).toMatchObject({ status: UNSCRIPTED_STATUS });
     }
+  });
+
+  test('auth status reports a logged-in account without a write, so a run-context probe sees an authenticated gh', () => {
+    const res = handle(seeded(1), ['auth', 'status']);
+    expect(res.status).toBe(0);
+    expect(res.write).toBeUndefined();
+    expect(res.stdout).toContain('Logged in to github.com');
+    expect(handle(seeded(1), ['auth', 'status', '--show-token'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('api rate_limit answers a full core budget that gh-budget parses', () => {
+    const res = handle(seeded(1), ['api', '-X', 'GET', 'rate_limit']);
+    expect(res.status).toBe(0);
+    expect(parseRateLimit(res.stdout)).toMatchObject({ limit: 5000, remaining: 5000 });
+    expect(handle(seeded(1), ['api', 'rate_limit']).status).toBe(0);
   });
 
   test('a porcelain command outside the subset stays unscripted', () => {

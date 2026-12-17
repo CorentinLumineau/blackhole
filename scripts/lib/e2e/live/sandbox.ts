@@ -17,6 +17,12 @@ export const SANDBOX_REPO = 'acme/widgets';
 // real `gh` out if it ever were not.
 const FORGE_TOKEN_VARS = ['GH_TOKEN', 'GITHUB_TOKEN'];
 
+// A run launched from inside a Claude Code session inherits that session's variables: its plugin root
+// would point the campaign at the host's installed plugin instead of `--plugin-dir`, and its messaging
+// socket and token would reach the host session. Only the login the run authenticates with is kept.
+const HOST_SESSION_VAR = /^(BLACKHOLE_|CLAUDE)/;
+const LOGIN_VARS = new Set(['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_OAUTH_TOKEN']);
+
 export type Sandbox = {
   workDir: string;
   bareDir: string;
@@ -67,6 +73,7 @@ export function prepareSandbox(opts: { sandboxDir: string; tmpDir: string; shimD
   fs.writeFileSync(gitConfig, RUN_GITCONFIG);
   const env = { ...cleanGitEnv(opts.baseEnv) };
   for (const name of FORGE_TOKEN_VARS) delete env[name];
+  for (const name of Object.keys(env)) if (HOST_SESSION_VAR.test(name) && !LOGIN_VARS.has(name)) delete env[name];
   return {
     workDir,
     bareDir,

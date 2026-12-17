@@ -78,6 +78,16 @@ describe('prepareSandbox forge isolation', () => {
     });
   });
 
+  test('drops the launching Claude Code session and plugin roots, keeping only the login it authenticates with', () => {
+    withTempDir('e2e-live-sandbox', (tmp) => {
+      const host = { BLACKHOLE_PLUGIN_ROOT: '/host/plugin', CLAUDE_PLUGIN_ROOT: '/host/p', CLAUDECODE: '1', CLAUDE_CODE_MESSAGING_TOKEN: 'tok', CLAUDE_CODE_SESSION_ID: 's', CLAUDE_CONFIG_DIR: '/host/claude', CLAUDE_CODE_OAUTH_TOKEN: 'oauth' };
+      const sb = prepare(tmp, { ...process.env, ...host });
+      for (const name of ['BLACKHOLE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDECODE', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_SESSION_ID']) expect(sb.env[name]).toBeUndefined();
+      expect(sb.env.CLAUDE_CONFIG_DIR).toBe('/host/claude');
+      expect(sb.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth');
+    });
+  });
+
   test('points GH_CONFIG_DIR at an existing empty directory inside the run tmp dir, never the host gh config', () => {
     withTempDir('e2e-live-sandbox', (tmp) => {
       const sb = prepare(tmp, { ...process.env, GH_CONFIG_DIR: '/host/gh' });
