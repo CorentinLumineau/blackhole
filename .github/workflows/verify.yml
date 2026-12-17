@@ -96,6 +96,23 @@ jobs:
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
 
+      # TEMPORARY, diagnostic draft only (#2573): resample main's isolated parallel pass on the bumped bun. Each pass
+      # is bounded by coreutils timeout; exit 124 or 137 counts as a stall. Drop before review.
+      - name: Diagnostic resample on the bumped bun
+        if: ${{ !cancelled() && steps.green.outputs.hit != 'true' && runner.os == 'Linux' }}
+        continue-on-error: true
+        env:
+          CI_SKIP_E2E_FALSIFIABLE: "1"
+        run: |
+          bun --version
+          stalls=0
+          for i in 1 2 3 4 5 6 7 8; do
+            rc=0; timeout -k 10 240 bun run scripts/lib/test-ci.ts --workers 4 > /tmp/pass-$i.log 2>&1 || rc=$?
+            echo "pass $i exit $rc $(grep -E '^ *[0-9]+ (pass|fail)$' /tmp/pass-$i.log | tr '\n' ' ')"
+            if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then stalls=$((stalls+1)); pkill -9 -f 'bun test' || true; fi
+          done
+          echo "bumped-bun stalls: $stalls/8"
+
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
         if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
