@@ -10,6 +10,7 @@
 - [ ] queue.json: phase implement, status in-flight
 - [ ] git worktree prune (V-WORKTREE-01)
 - [ ] bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/main` below with `origin/<parentBranch>` and the PR uses `--base <parentBranch>` (`parentBranch` from the JSON output)
+- [ ] Blocked worktrees (`.blackhole/run-context.json` → `route.worker_isolation: "agent-worktree"`): skip the four worktree steps below (resolve the path, `git worktree add`, both `git config`) and the dependency install's `wt-<issue>`, and follow § Blocked worktrees instead
 - [ ] Resolve the worktree path, refusing another clone's: `wt=$(bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/worktree-path.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole) || exit 1` (a consumer repo pins `--cwd <plugin root>`); `<scratchpad>/wt-<issue>` below means `$wt`. Exit 1 = the path belongs to another repo or is a stray directory: never stash, reset or remove it, report it to the owner
 - [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b ${lane}/issue-<issue> origin/main (V-BRANCH-03, issue #516; `blackhole/issue-<issue>` when no catchup lane is set; an adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11, ADR-084)
 - [ ] git -C <scratchpad>/wt-<issue> config extensions.worktreeConfig true (one-time per repo, idempotent; issue #516 — required before `--worktree`-scoped config below can confine anything)
@@ -30,6 +31,32 @@
 - [ ] queue.json: phase review (when PR open)
 - [ ] Recovery protocol clear if resuming dirty wt-<issue> (recovery-protocol.md)
 ```
+
+## Blocked worktrees
+
+When the run context's `worktree_add` probe fails (Claude Code's native sandbox keeps the checkout's `.git/config`,
+`.git/hooks` and `.git/worktrees` read-only to every Bash command) and the Agent tool can isolate workers, the route
+carries `worker_isolation: "agent-worktree"` and no `worker_cap` (`run-context.md`). Claude Code creates an
+`isolation: "worktree"` worktree outside the sandbox, under `<repo>/.claude/worktrees/agent-<id>`, and the worker's
+branch, Write and Edit calls, commits and pushes work there. Two parallel workers were measured doing so on 2026-12-17
+(#2585). In place of the four worktree steps:
+
+1. Spawn each implementer with the Agent tool and `isolation: "worktree"`, not a Workflow `agent()` call: the Agent tool
+   is the path measured under the sandbox.
+   The 5-Field Delegation Contract names the branch (`${lane}/issue-<issue>`, or `blackhole/issue-<issue>` with no lane)
+   and the base (`origin/main`, or `origin/<parentBranch>` from `stack-parent.ts`), and no worktree path: the worker's
+   cwd is its worktree, and wherever another playbook names `wt-<issue>` it means that directory.
+2. The worker's first command, before any edit, is `git switch -c <branch> --no-track <base>`. Never `git checkout -b`:
+   the sandbox's `.git/config.lock` placeholder makes it create the branch without switching to it, so the first
+   commits land on the base branch. `--no-track` keeps the branch off `origin/main`, as `git worktree add --no-track`
+   does.
+3. The `push.default nothing` backstop is set with `git config --worktree push.default nothing` only when
+   `git config --get extensions.worktreeConfig` already prints `true`, because the sandbox cannot enable it; otherwise the
+   turn notes record `push.default guard unavailable (sandbox)`. Every push names its refspec
+   (`git push origin HEAD:refs/heads/<branch>`), so the guard is a backstop, not the protection.
+4. Cleanup: Claude Code removes an isolation worktree with no changes when its agent ends and keeps one with changes.
+   The sandbox also blocks `git worktree remove`, and the `wt-*` sweeps never match `agent-*`, so the turn notes list the
+   kept worktrees under `.claude/worktrees/` for the owner to remove outside the sandbox.
 
 ## Authz test for new endpoints (V-SEC-13)
 

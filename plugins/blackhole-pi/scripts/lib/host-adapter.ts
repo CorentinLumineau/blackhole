@@ -38,6 +38,12 @@ export type HostSpawnCapabilities = {
    * shell function and delivers a notification when each one exits. Merged into the reported tools.
    */
   readonly builtInTools?: readonly HostBuiltInTool[];
+  /**
+   * The host's Agent tool can give a spawned worker its own git worktree (Claude Code's
+   * `isolation: "worktree"`), created by the host outside any Bash sandbox, so workers keep
+   * separate checkouts where the campaign's own `git worktree add` is blocked.
+   */
+  readonly agentWorktreeIsolation?: boolean;
 };
 
 export type HostAdapter = {
@@ -74,6 +80,7 @@ export const HOST_ADAPTERS: Readonly<Record<ConfiguredHost, HostAdapter>> = {
     spawn: {
       patternWhenNativeFanOut: 'C',
       supportsProjectThread: true,
+      agentWorktreeIsolation: true,
     },
   },
   cursor: {
