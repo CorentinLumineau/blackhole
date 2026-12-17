@@ -26,6 +26,16 @@
         2426,
         2579
       ]
+    },
+    {
+      "date": "2026-12-17",
+      "text": "#2579: closed duplicate PR #2584 (opened after #2581 claimed the issue); its Agent isolation-worktree design moves to follow-up #2585, to start after #2581 merges.",
+      "refs": [
+        2579,
+        2581,
+        2584,
+        2585
+      ]
     }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-12-17T13:25:22.851Z",
+  "refreshed_at": "2026-12-17T16:48:38.426Z",
   "campaign_started_at": "2026-12-03T06:24:11.669Z",
   "user_queue_order": [],
   "issues": {
@@ -2712,8 +2712,8 @@
     },
     "2174": {
       "title": "feat(pr-sizing): per-initiative budgets and a pilot comparison before replacing issue mode",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "closed",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -2735,13 +2735,13 @@
       ],
       "milestone": null,
       "epic_parent": 2172,
+      "ac_count": 4,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 5,
         "effort": 6,
         "priority": 25
-      },
-      "ac_count": 4,
-      "notes": "auto-sync ingest"
+      }
     },
     "2426": {
       "title": "e2e(S7): live agent smoke tier and attestation",
@@ -2779,22 +2779,22 @@
       ],
       "milestone": null,
       "epic_parent": 1244,
+      "ac_count": 3,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 8,
         "priority": 18
-      },
-      "ac_count": 3,
-      "notes": "auto-sync ingest"
+      }
     },
     "2427": {
       "title": "e2e(S8): release gate wiring for the e2e tiers",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "review",
+      "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2455,
       "migration_slot": false,
       "touch_paths": [
         "documentation/plans/plugin-e2e-behaviour-suite.md",
@@ -2825,22 +2825,28 @@
       ],
       "milestone": null,
       "epic_parent": 1244,
+      "ac_count": 1,
+      "notes": null,
       "pareto": {
         "gain": 6,
         "effort": 4,
         "priority": 42
       },
-      "ac_count": 1,
-      "notes": "open PR: claude/issue-2427"
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-17T16:48:38.426Z"
+      }
     },
     "2454": {
       "title": "e2e(S8b): release gate version, declared-threshold and mini-campaign refusals",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "review",
+      "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2470,
       "migration_slot": false,
       "touch_paths": [
         "scripts/lib/release-gate.ts",
@@ -2864,13 +2870,19 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 2,
+      "notes": null,
       "pareto": {
         "gain": 6,
         "effort": 3,
         "priority": 48
       },
-      "ac_count": 2,
-      "notes": "open PR: claude/issue-2454"
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-17T16:48:38.426Z"
+      }
     },
     "2456": {
       "title": "S7b-4: run the campaign headless in the live sandbox (Bash permission model, forge surface)",
@@ -2904,7 +2916,13 @@
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
-      "notes": "PD-52 option A implemented; 7 measured k=1 runs; reviewer pass on #2580"
+      "notes": "PD-52 option A implemented; 7 measured k=1 runs; reviewer pass on #2580",
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-17T16:48:38.426Z"
+      }
     },
     "2465": {
       "title": "e2e: burn down the 106 uncovered scripts (T2 scenarios, batched; needs a machine that runs e2e)",
@@ -2928,26 +2946,27 @@
         "blackhole/backlog",
         "size:xl",
         "pareto:P3",
-        "kind/coverage"
+        "kind/coverage",
+        "run-on-macmini"
       ],
       "milestone": null,
       "epic_parent": 1244,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 6,
         "effort": 6,
         "priority": 30
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "2469": {
       "title": "release-cadence: let the cut tag past an attestation commit made after --prepare",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "review",
+      "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2471,
       "migration_slot": false,
       "touch_paths": [
         "e2e/attestation.json",
@@ -2972,18 +2991,24 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 3,
+      "notes": null,
       "pareto": {
         "gain": 6,
         "effort": 3,
         "priority": 48
       },
-      "ac_count": 3,
-      "notes": "open PR: claude/issue-2469"
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-17T16:48:38.426Z"
+      }
     },
     "2566": {
       "title": "main red: Verify ubuntu 'Run test suite' hangs intermittently under the parallel runner from #2555",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "done",
+      "status": "closed",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -3002,27 +3027,26 @@
         "blackhole/backlog",
         "ready",
         "pareto:P1",
-        "kind/bug",
-        "in-progress:claude"
+        "kind/bug"
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "open PR: claude/issue-2566",
       "pareto": {
         "gain": 9,
         "effort": 1,
         "priority": 90
-      },
-      "ac_count": 0,
-      "notes": "open PR: claude/issue-2566"
+      }
     },
     "2568": {
       "title": "perf(ci): reland the parallel Verify test runner once the ubuntu --parallel hang is understood",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2569,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -3042,23 +3066,22 @@
         "blackhole/backlog",
         "ready",
         "pareto:P3",
-        "kind/performance",
-        "in-progress:claude"
+        "kind/performance"
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 3,
+      "notes": "open PR: claude/issue-2568",
       "pareto": {
         "gain": 6,
         "effort": 4,
         "priority": 42
-      },
-      "ac_count": 3,
-      "notes": "open PR: claude/issue-2568"
+      }
     },
     "2570": {
       "title": "Owner decision: 1 PR(s) touching gated paths (1 agent-lane, 0 stitch)",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "closed",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -3083,22 +3106,22 @@
       ],
       "milestone": null,
       "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
       "pareto": {
         "gain": 7,
         "effort": 1,
         "priority": 70
-      },
-      "ac_count": 0,
-      "notes": "auto-sync ingest"
+      }
     },
     "2573": {
       "title": "ci: bump bun to 1.4.5 to pick up the upstream spawnSync spin fix behind the ubuntu Verify hang",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2574,
       "migration_slot": false,
       "touch_paths": [
         ".github/actions/setup-bun/action.yml"
@@ -3111,18 +3134,127 @@
         "size:xs",
         "blackhole/backlog",
         "pareto:P1",
-        "kind/bug",
+        "kind/bug"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 3,
+      "notes": "open PR: claude/issue-2573",
+      "pareto": {
+        "gain": 8,
+        "effort": 2,
+        "priority": 72
+      }
+    },
+    "2579": {
+      "title": "campaign: under Claude Code's native sandbox, git worktree add fails (.git is write-protected), so per-issue worktrees fall back to branches",
+      "phase": "review",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 2581,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**",
+        "documentation/**"
+      ],
+      "touch_paths_stamp": [
+        "src/**",
+        "scripts/**",
+        "templates/**",
+        "documentation/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P3",
         "in-progress:claude"
       ],
       "milestone": null,
       "epic_parent": null,
       "pareto": {
-        "gain": 8,
-        "effort": 2,
-        "priority": 72
+        "gain": 5,
+        "effort": 4,
+        "priority": 35
       },
-      "ac_count": 3,
-      "notes": "open PR: claude/issue-2573"
+      "ac_count": 0,
+      "notes": "auto-sync ingest",
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": null,
+        "read_at": "2026-12-17T16:48:38.426Z"
+      }
+    },
+    "2582": {
+      "title": "e2e(live): fake forge merges never reach the origin and PR head SHAs are synthetic, which confuses every live run",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/**",
+        "scripts/**",
+        "templates/**",
+        "documentation/**"
+      ],
+      "touch_paths_stamp": [
+        "src/**",
+        "scripts/**",
+        "templates/**",
+        "documentation/**"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P3",
+        "kind/coverage"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 5,
+        "effort": 4,
+        "priority": 35
+      },
+      "ac_count": 0,
+      "notes": "auto-sync ingest"
+    },
+    "2583": {
+      "title": "status page: show the run-context worker_cap in the Concurrency row and launch summary",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/lib/run-context.ts"
+      ],
+      "touch_paths_stamp": [
+        "scripts/lib/run-context.ts"
+      ],
+      "size": null,
+      "labels": [
+        "blackhole/backlog",
+        "pareto:P4"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 3,
+        "effort": 3,
+        "priority": 24
+      },
+      "ac_count": 0,
+      "notes": "auto-sync ingest"
     }
   }
 }
