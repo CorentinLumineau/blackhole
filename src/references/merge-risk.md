@@ -35,7 +35,7 @@ fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.
 | `release-tag` | `.releaserc*`, `release-please*`, `semantic-release*`, any path matching `release.hold_paths` (`config-template.md`), and `package.json` version bump (only when the repo's `release.version_bump` is `at-cut`, the default; under `per-pr` a version change is routine) |
 | `deletes-data` | deleted `data/`/`dumps/`/`*.sql`/`*.csv` files, or `DROP TABLE`/`TRUNCATE TABLE x`/`DELETE FROM`, or `TRUNCATE` followed by a table name (`TRUNCATE x`, `TRUNCATE ${t}`; the word `truncate` followed by a quote, comma or `(`, as in shell command lists and calls, does not count), in a patch to a `.sql`/`.dump`/migration file or to non-test, non-markdown code (the classifier's own source and its built copies are exempt) |
 
-Mechanical check (exit `0` automerge, `1` hold, `2` usage) — judgment is above, arithmetic is not
+Mechanical check (exit `0` automerge, `1` hold, `2` usage or empty/malformed diff) — judgment is above, arithmetic is not
 here:
 
 ```
@@ -48,9 +48,11 @@ through `readReleaseHoldPaths` (`config-template.md`); without `--config` the mo
 with no extra held paths, and an invalid value for either key is a usage error (exit 2).
 
 `--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef? }`.
-`--name-status` is `gh pr diff <n> --name-status` (or `git diff --name-status`). `--patches` is
-`gh pr diff <n>`; without it, `deletes-data` is path/status only. Stdout is the verdict JSON
-including a ready-to-post `comment` that starts with `needs-chef:`.
+`--name-status` is `git diff --name-status origin/<target_branch>...HEAD` (or, for GitHub API
+without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" and .previous_filename then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
+`--patches` is `gh pr diff <n>`; without it, `deletes-data` is path/status only. An empty or
+malformed diff snapshot exits `2` (fail-closed) rather than certifying `automerge: true`. Stdout
+is the verdict JSON including a ready-to-post `comment` that starts with `needs-chef:`.
 
 Hold mechanics (`phase-loop.md` step 4, not here): create label `needs-chef` if missing, add it to
 the PR, comment once (skip if a `needs-chef:` comment already exists), set `queue.json` `notes` to
@@ -65,3 +67,4 @@ the PR, comment once (skip if a `needs-chef:` comment already exists), set `queu
 | `needs-chef` already on the PR from a prior turn | Do not post a second `needs-chef:` comment; re-evaluate next turn if the diff changed |
 | `DELETE FROM` / `DROP TABLE` only in a test, fixture or markdown file, or in the classifier's own source (including its built copies) | Not `deletes-data` — `isTestPath()`, `isDocPath()` (any `.md`/`.mdx`) and the matcher's own path suffix are exempt; a `.sql`/`.dump` or migration path is always scanned, even under a test or docs directory |
 | `merge_mode: leave-open`, high-risk, CI green | Same hold half (label + comment); still no `gh pr merge` |
+| Empty or malformed diff snapshot (e.g. failed upstream command or `--name-only` output without tabs) | Script exits `2` (fail-closed) rather than certifying `automerge: true`; fix the snapshot and retry |

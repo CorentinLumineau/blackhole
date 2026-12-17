@@ -321,13 +321,44 @@ describe('isBlackholeCampaignBranch', () => {
 });
 
 describe('filesFromNameStatus / patchesFromUnifiedDiff', () => {
-  test('parses git name-status including renames', () => {
-    const files = filesFromNameStatus('M\tsrc/foo.ts\nA\t.github/workflows/ci.yml\nR100\told.ts\tnew.ts\n');
+  test('parses git name-status including renames, copies, and CRLF line endings', () => {
+    const files = filesFromNameStatus(
+      'M\tsrc/foo.ts\r\nA\t.github/workflows/ci.yml\r\nD\tdata/old.csv\nT\tscripts/link.sh\nU\tconflict.ts\nX\tunknown.ts\nB\tbroken.ts\nR100\told.ts\tnew.ts\nC100\tsrc/a.ts\tsrc/b.ts\nR\ta.ts\tb.ts\n',
+    );
     expect(files).toEqual([
       { path: 'src/foo.ts', status: 'M' },
       { path: '.github/workflows/ci.yml', status: 'A' },
+      { path: 'data/old.csv', status: 'D' },
+      { path: 'scripts/link.sh', status: 'T' },
+      { path: 'conflict.ts', status: 'U' },
+      { path: 'unknown.ts', status: 'X' },
+      { path: 'broken.ts', status: 'B' },
       { path: 'new.ts', status: 'R', previousPath: 'old.ts' },
+      { path: 'src/b.ts', status: 'C', previousPath: 'src/a.ts' },
+      { path: 'b.ts', status: 'R', previousPath: 'a.ts' },
     ]);
+  });
+
+  test('preserves filenames containing spaces', () => {
+    const files = filesFromNameStatus(
+      'M\tdocs/my guide.md\nR100\tsrc/old file.ts\tsrc/new file.ts\n',
+    );
+    expect(files).toEqual([
+      { path: 'docs/my guide.md', status: 'M' },
+      { path: 'src/new file.ts', status: 'R', previousPath: 'src/old file.ts' },
+    ]);
+  });
+
+  test('throws with line number on malformed non-empty name-status lines', () => {
+    expect(() => filesFromNameStatus('src/foo.ts\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('M\tsrc/ok.ts\n.github/workflows/ci.yml\n')).toThrow(/line 2/);
+    expect(() => filesFromNameStatus('Z\tsrc/foo.ts\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('R100x\told.ts\tnew.ts\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('R100\told.ts\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('C100\told.ts\t\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('M\ta.ts\tb.ts\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('M\t\n')).toThrow(/line 1/);
+    expect(() => filesFromNameStatus('A\t   \n')).toThrow(/line 1/);
   });
 
   test('splits a unified diff on diff --git headers', () => {
@@ -433,6 +464,36 @@ describe('merge-risk CLI', () => {
     const bad = path.join(tmp, 'bad.json');
     fs.writeFileSync(bad, '{');
     expect(run(['--files', bad]).status).toBe(2);
+  });
+
+  test('empty, whitespace-only, or malformed diffs fail closed with exit 2', () => {
+    const emptyNs = path.join(tmp, 'empty.txt');
+    fs.writeFileSync(emptyNs, '');
+    const rEmptyNs = run(['--name-status', emptyNs, '--head-ref', 'blackhole/issue-1']);
+    expect(rEmptyNs.status).toBe(2);
+    expect(rEmptyNs.stdout).toBe('');
+    expect(rEmptyNs.stderr).toContain('empty diff snapshot');
+
+    const wsNs = path.join(tmp, 'ws.txt');
+    fs.writeFileSync(wsNs, '   \r\n\t\n');
+    const rWsNs = run(['--name-status', wsNs, '--head-ref', 'blackhole/issue-1']);
+    expect(rWsNs.status).toBe(2);
+    expect(rWsNs.stdout).toBe('');
+    expect(rWsNs.stderr).toContain('empty diff snapshot');
+
+    const nameOnlyNs = path.join(tmp, 'name-only.txt');
+    fs.writeFileSync(nameOnlyNs, '.github/workflows/ci.yml\n');
+    const rMalformedNs = run(['--name-status', nameOnlyNs, '--head-ref', 'blackhole/issue-1']);
+    expect(rMalformedNs.status).toBe(2);
+    expect(rMalformedNs.stdout).toBe('');
+    expect(rMalformedNs.stderr).toContain('line 1');
+
+    const emptyJson = path.join(tmp, 'empty.json');
+    fs.writeFileSync(emptyJson, JSON.stringify({ files: [], headRef: 'blackhole/issue-1' }));
+    const rEmptyJson = run(['--files', emptyJson]);
+    expect(rEmptyJson.status).toBe(2);
+    expect(rEmptyJson.stdout).toBe('');
+    expect(rEmptyJson.stderr).toContain('empty diff snapshot');
   });
 
   afterAll(() => fs.rmSync(tmp, { recursive: true, force: true }));

@@ -133,17 +133,36 @@ export const isBlackholeCampaignBranch = (headRef?: string | null): boolean => {
   return parseCampaignWorkerBranch(headRef) !== null;
 };
 
+const SINGLE_PATH_STATUS = /^[AMDTUXB]$/;
+const RENAME_OR_COPY_STATUS = /^[RC][0-9]*$/;
+
 export const filesFromNameStatus = (text: string): ChangedFile[] => {
   const files: ChangedFile[] = [];
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/\r$/, '');
     if (!line.trim()) continue;
+    const lineNo = i + 1;
     const parts = line.split('\t');
     const code = parts[0] ?? '';
-    const status = code.charAt(0);
-    if ((status === 'R' || status === 'C') && parts.length >= 3) {
-      files.push({ path: parts[2], status, previousPath: parts[1] });
-    } else if (parts.length >= 2) {
-      files.push({ path: parts[1], status });
+    if (RENAME_OR_COPY_STATUS.test(code)) {
+      if (parts.length !== 3 || !parts[1].trim() || !parts[2].trim()) {
+        throw new Error(
+          `malformed --name-status line ${lineNo}: expected "<R|C>[score]\\t<old>\\t<new>", got ${JSON.stringify(line)}`,
+        );
+      }
+      files.push({ path: parts[2], status: code.charAt(0), previousPath: parts[1] });
+    } else if (SINGLE_PATH_STATUS.test(code)) {
+      if (parts.length !== 2 || !parts[1].trim()) {
+        throw new Error(
+          `malformed --name-status line ${lineNo}: expected "<status>\\t<path>", got ${JSON.stringify(line)}`,
+        );
+      }
+      files.push({ path: parts[1], status: code });
+    } else {
+      throw new Error(
+        `malformed --name-status line ${lineNo}: invalid status or missing tab delimiter in ${JSON.stringify(line)}`,
+      );
     }
   }
   return files;

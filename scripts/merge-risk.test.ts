@@ -51,4 +51,41 @@ describe('merge-risk CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('exits 2 on empty or malformed --name-status and empty --files, and accepts valid CRLF name-status', () => {
+    const dir = makeTempDir('merge-risk-cli-fail-closed');
+    try {
+      const emptyNs = path.join(dir, 'empty.txt');
+      fs.writeFileSync(emptyNs, '');
+      const rEmpty = spawnSync('bun', ['run', script, '--name-status', emptyNs], { encoding: 'utf-8' });
+      expect(rEmpty.status).toBe(2);
+      expect(rEmpty.stderr).toContain('empty diff snapshot');
+
+      const wsNs = path.join(dir, 'ws.txt');
+      fs.writeFileSync(wsNs, ' \t\r\n\n');
+      const rWs = spawnSync('bun', ['run', script, '--name-status', wsNs], { encoding: 'utf-8' });
+      expect(rWs.status).toBe(2);
+      expect(rWs.stderr).toContain('empty diff snapshot');
+
+      const badNs = path.join(dir, 'bad.txt');
+      fs.writeFileSync(badNs, 'src/utils.ts\n');
+      const rBad = spawnSync('bun', ['run', script, '--name-status', badNs], { encoding: 'utf-8' });
+      expect(rBad.status).toBe(2);
+      expect(rBad.stderr).toContain('line 1');
+
+      const emptyFiles = path.join(dir, 'empty.json');
+      fs.writeFileSync(emptyFiles, JSON.stringify({ files: [] }));
+      const rEmptyFiles = spawnSync('bun', ['run', script, '--files', emptyFiles], { encoding: 'utf-8' });
+      expect(rEmptyFiles.status).toBe(2);
+      expect(rEmptyFiles.stderr).toContain('empty diff snapshot');
+
+      const validNs = path.join(dir, 'valid.txt');
+      fs.writeFileSync(validNs, 'A\tsrc/a.ts\r\nM\tsrc/b.ts\r\nD\tsrc/c.ts\r\nR100\tsrc/old.ts\tsrc/new.ts\r\nC100\tsrc/x.ts\tsrc/y.ts\r\n');
+      const rValid = spawnSync('bun', ['run', script, '--name-status', validNs, '--head-ref', 'blackhole/issue-2559'], { encoding: 'utf-8' });
+      expect(rValid.status).toBe(0);
+      expect(JSON.parse(rValid.stdout).automerge).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
