@@ -1,7 +1,6 @@
 {
   "version": 1,
   "uncovered": [
-    "behaviour:grouping.demotion-after-plan-rescore",
     "script:analyze-doc06-citations",
     "script:build",
     "script:doctor",

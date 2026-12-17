@@ -57,7 +57,36 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
+  test('--demote clears the group through the guard, needs no receipt, and a rerun is already singleton', async () => {
+    writeReceipt();
+    expect((await run(['--campaign-dir', dir])).code).toBe(0);
+    fs.rmSync(path.join(dir, 'wave-receipt.json'));
+    const r = await run(['--campaign-dir', dir, '--demote', '11']);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ demoted: { lead: 11, members: [11, 12] }, written: true });
+    const issues = JSON.parse(read('queue.json')).issues;
+    for (const n of ['11', '12']) expect(issues[n]).toEqual({ status: 'ready', phase: 'handle' });
+
+    const before = read('queue.json');
+    const again = await run(['--campaign-dir', dir, '--demote', '11']);
+    expect(again.code).toBe(0);
+    expect(JSON.parse(again.stdout)).toEqual({ demoted: { lead: 11, members: [] }, written: false });
+    expect(read('queue.json')).toBe(before);
+  });
+
+  test('--demote on a non-lead member is refused and queue.json is byte-identical', async () => {
+    writeReceipt();
+    expect((await run(['--campaign-dir', dir])).code).toBe(0);
+    const before = read('queue.json');
+    const r = await run(['--campaign-dir', dir, '--demote', '12']);
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('#11');
+    expect(read('queue.json')).toBe(before);
+  });
+
   test('bad usage exits 2', async () => {
+    expect((await run(['--campaign-dir', dir, '--demote', 'x'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--demote'])).code).toBe(2);
     expect((await run([])).code).toBe(2);
     expect((await run(['--campaign-dir', 'relative'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--nope', '1'])).code).toBe(2);

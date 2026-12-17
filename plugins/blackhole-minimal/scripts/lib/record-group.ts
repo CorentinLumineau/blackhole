@@ -36,3 +36,35 @@ export const planRecordGroup = ({ queue, receipt, campaignDir, now }: RecordGrou
   }
   return { ok: true, written, grouped, queue: written ? { ...next, refreshed_at: now } : next };
 };
+
+export type DemoteGroupPlan =
+  | { ok: false; reason: string }
+  | { ok: true; written: boolean; demoted: { lead: number; members: number[] }; queue: State };
+
+export type DemoteGroupInput = { queue: State; lead: number; now: string };
+
+const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
+
+// Demotes the group led by `lead` to singletons: every member loses its group fields, so each one is
+// planned and dispatched alone. The orchestrator runs it when `group-check` refuses the group plan as
+// `over-budget` (`phase-plan.md` § Checklist). An issue that carries no group is already a singleton.
+export const planDemoteGroup = ({ queue, lead, now }: DemoteGroupInput): DemoteGroupPlan => {
+  const issues: State = queue.issues ?? {};
+  const entry = issues[String(lead)];
+  if (!entry) return { ok: false, reason: `issue #${lead} is not in queue.json` };
+  if (!GROUP_FIELDS.some((key) => key in entry)) return { ok: true, written: false, demoted: { lead, members: [] }, queue };
+  if (entry.group_lead !== lead) return { ok: false, reason: `issue #${lead} is a member of the group led by #${entry.group_lead}, not its lead` };
+  const members: number[] = Array.isArray(entry.group_members) ? entry.group_members : [lead];
+  const next: State = { ...queue, issues: { ...issues } };
+  for (const member of members) {
+    const memberEntry = issues[String(member)];
+    if (!memberEntry) return { ok: false, reason: `group #${lead} names member #${member}, which is not in queue.json` };
+    if (member !== lead && memberEntry.group_lead !== lead) {
+      return { ok: false, reason: `group #${lead} names member #${member}, which carries group_lead ${JSON.stringify(memberEntry.group_lead ?? null)}` };
+    }
+    const cleared: State = { ...memberEntry };
+    for (const key of GROUP_FIELDS) delete cleared[key];
+    next.issues[String(member)] = cleared;
+  }
+  return { ok: true, written: true, demoted: { lead, members }, queue: { ...next, refreshed_at: now } };
+};

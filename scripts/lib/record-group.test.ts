@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { planRecordGroup } from './record-group.ts';
+import { planDemoteGroup, planRecordGroup } from './record-group.ts';
 import { receiptId, type Receipt } from './wave-plan.ts';
 
 let campaignDir: string;
@@ -61,5 +61,58 @@ describe('planRecordGroup', () => {
     const plan = planRecordGroup({ queue, receipt: receiptOf([pair]), campaignDir, now });
     expect(plan.ok && plan.written).toBe(true);
     expect(plan.ok && plan.queue.issues['12']).toEqual({ ...ready, ...grouped });
+  });
+});
+
+describe('planDemoteGroup', () => {
+  const groupedQueue = () => {
+    const queue = queueOf(11, 12, 13);
+    for (const n of ['11', '12']) queue.issues[n] = { ...ready, ...grouped } as typeof queue.issues[string];
+    return queue;
+  };
+
+  test('clears the group fields on every member and leaves other issues alone', () => {
+    const plan = planDemoteGroup({ queue: groupedQueue(), lead: 11, now });
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan).toMatchObject({ written: true, demoted: { lead: 11, members: [11, 12] } });
+    expect(plan.queue.issues['11']).toEqual(ready);
+    expect(plan.queue.issues['12']).toEqual(ready);
+    expect(plan.queue.issues['13']).toEqual(ready);
+    expect(plan.queue.refreshed_at).toBe(now);
+  });
+
+  test('an issue that is already a singleton writes nothing', () => {
+    const queue = queueOf(11, 12);
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan).toMatchObject({ ok: true, written: false, demoted: { lead: 11, members: [] } });
+    expect(plan.ok && plan.queue).toEqual(queue);
+  });
+
+  test('a lead absent from the queue is refused naming the issue', () => {
+    const plan = planDemoteGroup({ queue: groupedQueue(), lead: 99, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#99');
+  });
+
+  test('a member that is not the lead is refused naming the lead', () => {
+    const plan = planDemoteGroup({ queue: groupedQueue(), lead: 12, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#11');
+  });
+
+  test('a group member missing from the queue is refused naming the member', () => {
+    const queue = groupedQueue();
+    queue.issues['11'] = { ...ready, ...grouped, group_members: [11, 12, 98] } as typeof queue.issues[string];
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#98');
+  });
+
+  test('a member that carries another group is refused naming it', () => {
+    const queue = groupedQueue();
+    queue.issues['12'] = { ...ready, group_id: 'grp-7', group_lead: 7, group_members: [7, 12] } as typeof queue.issues[string];
+    const plan = planDemoteGroup({ queue, lead: 11, now });
+    expect(plan.ok).toBe(false);
+    expect(plan.ok ? '' : plan.reason).toContain('#12');
   });
 });
