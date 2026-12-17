@@ -2,8 +2,18 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './build/paths.ts';
-import { detectHost, detectLinkedWorktree, detectRunContext, routeRunContext, type AgentTool, type Overrides } from './run-context.ts';
-import { runGit, withTempDir } from './test-fixtures.ts';
+import {
+  capWorkersByRoute,
+  detectHost,
+  detectLinkedWorktree,
+  detectRunContext,
+  detectWorktreeAdd,
+  readRecordedWorkerCap,
+  routeRunContext,
+  type AgentTool,
+  type Overrides,
+} from './run-context.ts';
+import { IS_WINDOWS, runGit, withTempDir } from './test-fixtures.ts';
 
 type Fixture = {
   description: string;
@@ -204,5 +214,85 @@ describe('linked git worktree detection and state_store routing', () => {
       expect(detectLinkedWorktree(wt)).toBe(true);
       expect(detectLinkedWorktree(dir)).toBe(false);
     });
+  });
+});
+
+describe('git worktree add capability (sandboxed checkouts)', () => {
+  const tools: AgentTool[] = ['agent', 'background-agents', 'ask-user-question'];
+  const initRepo = (repo: string) => {
+    fs.mkdirSync(repo, { recursive: true });
+    runGit(repo, ['init', '--quiet', '-b', 'main']);
+  };
+
+  test('a blocked worktree probe caps the route at one worker and names the V-BRANCH-02 deviation', () => {
+    const ctx = detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd: false }, tools);
+    expect(ctx.worktree_add).toEqual({ value: false, source: 'probe' });
+    const routed = routeRunContext(ctx);
+    expect(routed.worker_cap).toBe(1);
+    const warning = routed.warnings.find((w) => w.startsWith('worktrees:'));
+    expect(warning).toContain('git worktree add');
+    expect(warning).toContain('V-BRANCH-02');
+  });
+
+  test('a working or unprobed worktree add leaves the route uncapped and silent', () => {
+    for (const worktreeAdd of [true, undefined]) {
+      const routed = routeRunContext(detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true, worktreeAdd }, tools));
+      expect(routed.worker_cap).toBeUndefined();
+      expect(routed.warnings.some((w) => w.startsWith('worktrees:'))).toBe(false);
+    }
+  });
+
+  test('detectWorktreeAdd is true in a writable checkout and leaves .git/worktrees as it found it', () => {
+    withTempDir('run-context-wta-', (dir) => {
+      initRepo(dir);
+      const admin = path.join(dir, '.git', 'worktrees');
+      expect(fs.existsSync(admin)).toBe(false);
+      expect(detectWorktreeAdd(dir)).toBe(true);
+      expect(fs.existsSync(admin)).toBe(false);
+      fs.mkdirSync(admin);
+      fs.writeFileSync(path.join(admin, 'keep'), '');
+      expect(detectWorktreeAdd(dir)).toBe(true);
+      expect(fs.readdirSync(admin)).toEqual(['keep']);
+    });
+  });
+
+  test('detectWorktreeAdd is false outside a git repository', () => {
+    withTempDir('run-context-wtno-', (dir) => expect(detectWorktreeAdd(dir)).toBe(false));
+  });
+
+  // Root ignores directory modes and Windows has no read-only directory mode, so the case only holds elsewhere.
+  test.skipIf(IS_WINDOWS || process.getuid?.() === 0)('detectWorktreeAdd is false when the git admin dir is read-only', () => {
+    withTempDir('run-context-wtro-', (dir) => {
+      initRepo(dir);
+      const gitDir = path.join(dir, '.git');
+      fs.chmodSync(gitDir, 0o555);
+      try {
+        expect(detectWorktreeAdd(dir)).toBe(false);
+      } finally {
+        fs.chmodSync(gitDir, 0o755);
+      }
+    });
+  });
+
+  test('readRecordedWorkerCap reads route.worker_cap from run-context.json, else null', () => {
+    withTempDir('run-context-cap-', (dir) => {
+      expect(readRecordedWorkerCap(dir)).toBeNull();
+      const file = path.join(dir, 'run-context.json');
+      fs.writeFileSync(file, JSON.stringify({ route: { pattern: 'C' } }));
+      expect(readRecordedWorkerCap(dir)).toBeNull();
+      fs.writeFileSync(file, JSON.stringify({ route: { worker_cap: 1 } }));
+      expect(readRecordedWorkerCap(dir)).toBe(1);
+      fs.writeFileSync(file, JSON.stringify({ route: { worker_cap: 0 } }));
+      expect(readRecordedWorkerCap(dir)).toBeNull();
+      fs.writeFileSync(file, '{not json');
+      expect(readRecordedWorkerCap(dir)).toBeNull();
+    });
+  });
+
+  test('capWorkersByRoute lowers workers to the cap with a reason, and never raises them', () => {
+    expect(capWorkersByRoute(3, 1)).toEqual({ workers: 1, reason: expect.stringContaining('git worktree add') });
+    expect(capWorkersByRoute(1, 1)).toEqual({ workers: 1, reason: null });
+    expect(capWorkersByRoute(0, 1)).toEqual({ workers: 0, reason: null });
+    expect(capWorkersByRoute(3, null)).toEqual({ workers: 3, reason: null });
   });
 });

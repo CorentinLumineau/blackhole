@@ -9,6 +9,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { appendPaceLog, buildPaceRecord, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
 import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
+import { capWorkersByRoute, readRecordedWorkerCap } from './lib/run-context.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
@@ -119,12 +120,15 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
   });
   const usage = gateFlag(flags.usage, 'usage') as WaveInput['usage'];
   const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
-  const parallelMax =
+  const requested =
     parallelFlag !== null
       ? parallelFlag
       : isCatchup && usage && typeof usage.workers === 'number'
         ? usage.workers
         : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
+  // A checkout that cannot add worktrees (run-context.json `worker_cap`) bounds the wave whatever was requested.
+  const caps = dirs.map(readRecordedWorkerCap).filter((cap): cap is number => cap !== null);
+  const parallelMax = capWorkersByRoute(requested, caps.length ? Math.min(...caps) : null).workers;
   const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
   if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);
   const input: WaveInput = {
