@@ -67,10 +67,12 @@ gh's shape (`scripts/lib/e2e/fake-forge-json.ts`). On `pr view` and `pr list` th
 name), `headRefOid`, `headRefName`, `baseRefName`, `isCrossRepository`, `isDraft`, `createdAt`, `updatedAt`, `mergedAt`,
 `mergeable` (`MERGEABLE`, `CONFLICTING`, or `UNKNOWN` for a PR whose state seeds no `mergeable`, as GitHub reports one
 it has not computed), `mergeStateStatus`, `statusCheckRollup` (the head's check runs as `CheckRun` items and its commit
-statuses as `StatusContext` items, keys sorted), `files` (`git diff --numstat <base>...<head>` on the origin) and `commits`
+statuses as `StatusContext` items, keys sorted; `detailsUrl`, `workflowName` and `targetUrl` are empty, `completedAt`
+is the start time, and a label's `description` and `color` default to `''` and `EDEDED`: placeholders for values the
+state does not carry, which no playbook reads), `files` (`git diff --numstat <base>...<head>` on the origin) and `commits`
 (`git log <base>..<head>`, oldest first, dates in UTC, authors with no GitHub login, and a subject over 72 characters cut
 to 69 and an ellipsis with the rest opening the body, as GitHub splits it). A merged PR's files and commits are read
-from the base's commit when it merged. On `issue view` and `issue list` it renders `number`, `title`, `body`, `state`, `url`,
+from the base's commit when it merged; a merged PR with none recorded is unscripted. On `issue view` and `issue list` it renders `number`, `title`, `body`, `state`, `url`,
 `labels`, `milestone` and `updatedAt`. Any other field (`reviews`, `comments`, `assignees`, a REST name gh rejects)
 leaves the call unscripted, and so does a value the state cannot settle: `mergeStateStatus` is `UNKNOWN` (mergeability
 not computed, a draft included), `DRAFT` (a mergeable draft) or `DIRTY` (a conflict) on an open PR, and otherwise turns

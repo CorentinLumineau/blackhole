@@ -47,7 +47,7 @@ type RestLabel = { name: string; description?: string | null; color?: string } |
 const ghLabels = (labels: RestLabel[] | undefined): Array<Record<string, string>> =>
   (labels ?? []).map((l) => {
     const label = typeof l === 'string' ? { name: l } : l;
-    return { id: `LA_${createHash('sha1').update(label.name).digest('hex').slice(0, 16)}`, name: label.name, description: label.description ?? '', color: label.color ?? 'ededed' };
+    return { id: `LA_${createHash('sha1').update(label.name).digest('hex').slice(0, 16)}`, name: label.name, description: label.description ?? '', color: label.color ?? 'EDEDED' };
   });
 
 // Rollup items carry their keys sorted, as gh prints them; `labels` and `files` items keep gh's own order.

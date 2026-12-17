@@ -178,7 +178,7 @@ const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 const hostJq = (): ForgeContext['jq'] => {
   if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return undefined;
   return (filter, json) => {
-    const res = spawnSync('jq', ['-r', '-c', `(${filter}) | if . == null then "" else . end`], { input: json, encoding: 'utf8' });
+    const res = spawnSync('jq', ['-r', '-c', `(${filter}\n) | if . == null then "" else . end`], { input: json, encoding: 'utf8' });
     return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false, err: res.stderr || `jq exited ${res.status}\n` };
   };
 };

@@ -350,16 +350,18 @@ const prChecks = (state: ForgeState, row: RestPrRow): Porcelain => {
 };
 
 /** What `fake-forge-json.ts` reads to render one PR: its files and commits come from the origin, between the base's
- *  commit when it merged (or the base branch while open) and its head. */
+ *  commit when it merged (or the base branch while open) and its head. A merged PR with no recorded base (seeded
+ *  merged, or merged before the fake recorded it) has none, since its base branch may already contain its head. */
 const prSource = (state: ForgeState, row: RestPrRow, ctx: ForgeContext) => {
-  const baseRev = state.prs.find((p) => p.number === row.number)?.base_sha_at_merge ?? row.base?.ref ?? 'main';
+  const merged = state.prs.find((p) => p.number === row.number)?.base_sha_at_merge;
+  const baseRev = row.merged_at ? merged : (row.base?.ref ?? 'main');
   return {
     row,
     repo: state.repo,
     checkRuns: state.checkRuns?.[row.head.sha] ?? [],
     statuses: state.statuses?.[row.head.sha] ?? [],
-    files: () => ctx.files?.(baseRev, row.head.sha),
-    commits: () => ctx.commits?.(baseRev, row.head.sha),
+    files: () => (baseRev === undefined ? undefined : ctx.files?.(baseRev, row.head.sha)),
+    commits: () => (baseRev === undefined ? undefined : ctx.commits?.(baseRev, row.head.sha)),
   };
 };
 

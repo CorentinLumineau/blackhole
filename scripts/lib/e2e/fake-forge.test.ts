@@ -615,7 +615,7 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
       { baseRefName: 'main', headRefName: 'blackhole/issue-1', isCrossRepository: false, isDraft: false, mergedAt: null },
     ]);
     const labelled: ForgeState = { ...state, prs: [{ ...state.prs[0], labels: ['bug'] }] };
-    expect(JSON.parse(handle(labelled, ['pr', 'view', '3', '--json', 'labels']).stdout).labels).toEqual([{ id: expect.stringMatching(/^LA_[0-9a-f]{16}$/), name: 'bug', description: '', color: 'ededed' }]);
+    expect(JSON.parse(handle(labelled, ['pr', 'view', '3', '--json', 'labels']).stdout).labels).toEqual([{ id: expect.stringMatching(/^LA_[0-9a-f]{16}$/), name: 'bug', description: '', color: 'EDEDED' }]);
   });
 
   test('a --json field gh does not name, or one the fake does not model, leaves the call unscripted', () => {
@@ -677,6 +677,8 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     expect(handle(merged, ['pr', 'list', '--state', 'merged', '--json', 'number,files,mergedAt'], '', ctx).status).toBe(0);
     expect(asked).toEqual([`files base-sha-1...${sha}`]);
     expect(handle(state, ['pr', 'view', '3', '--json', 'files'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    const seededMerged: ForgeState = { ...state, prs: [{ ...state.prs[0], state: 'closed', merged_at: '2026-01-02T00:00:00Z' }] };
+    expect(handle(seededMerged, ['pr', 'view', '3', '--json', 'files,commits'], '', ctx)).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('pr list --state merged lists only the merged PRs, and --state closed both closed and merged ones', () => {
@@ -690,6 +692,9 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     expect(limited(['pr', 'list', '--state', 'merged', '--json', 'number,mergedAt', '--limit', '100'])).toEqual([3]);
     expect(limited(['pr', 'list', '--state', 'closed', '--json', 'number', '-L', '1'])).toEqual([3]);
     expect(handle(closed, ['pr', 'list', '--limit', '0'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    // --limit counts merged PRs only: with the older PR closed unmerged, the newer merged one is still listed.
+    const olderClosed: ForgeState = { ...closed, prs: closed.prs.map((p) => (p.number === 3 ? { ...p, merged_at: null } : p.number === 4 ? { ...p, merged_at: '2026-01-02T00:00:00Z' } : p)) };
+    expect((JSON.parse(handle(olderClosed, ['pr', 'list', '--state', 'merged', '--json', 'number', '--limit', '1']).stdout) as Array<{ number: number }>).map((p) => p.number)).toEqual([4]);
     expect(handle(closed, ['pr', 'list', '--state', 'merged']).stdout).toBe(`3\tT\tblackhole/issue-1\tMERGED\t2026-01-01T00:00:00Z\n`);
   });
 
@@ -893,6 +898,8 @@ describe('the gh shim runs --jq through the host jq', () => {
       // gh prints a null result as an empty line, where jq -r prints `null`.
       const unset = spawnSync('gh', ['pr', 'view', '3', '--json', 'number', '-q', '.state, .number'], { env: process.env, encoding: 'utf8' });
       expect(unset.stdout).toBe('\n3\n');
+      const commented = spawnSync('gh', ['pr', 'view', '3', '--json', 'number', '-q', '.number # the PR'], { env: process.env, encoding: 'utf8' });
+      expect(commented.stdout).toBe('3\n');
     });
   });
 });
