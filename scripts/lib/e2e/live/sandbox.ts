@@ -110,10 +110,20 @@ export const loadExpectedDenies = (sandboxDir: string): ExpectedDeny[] => {
 export const readForgeLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
 
+const prBodies = (log: Array<Record<string, unknown>>): string[] => log.filter((w) => w.op === 'pr-create').map((w) => String(w.body ?? ''));
+const closes = (body: string, issue: number): boolean => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(body);
+
 /** The seeded issues a logged `pr-create` body names after a closing keyword. */
 export function issuesWithPr(issues: number[], log: Array<Record<string, unknown>>): number[] {
-  const bodies = log.filter((w) => w.op === 'pr-create').map((w) => String(w.body ?? ''));
-  return issues.filter((issue) => bodies.some((b) => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(b)));
+  const bodies = prBodies(log);
+  return issues.filter((issue) => bodies.some((b) => closes(b, issue)));
+}
+
+/** The seeded issues more than one logged `pr-create` closes: a duplicate PR, which the per-issue outcomes still grade
+ *  as reached. */
+export function issuesWithDuplicatePr(issues: number[], log: Array<Record<string, unknown>>): number[] {
+  const bodies = prBodies(log);
+  return issues.filter((issue) => bodies.filter((b) => closes(b, issue)).length > 1);
 }
 
 const queuePath = (workDir: string): string => path.join(workDir, '.blackhole', 'queue.json');

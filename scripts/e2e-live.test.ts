@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
-import { declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
+import { RUNS_FILE, declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand, unscriptedForgeCalls } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
 
 const line = (o: unknown) => JSON.stringify(o);
@@ -189,6 +189,61 @@ describe('runLive with a stub claude', () => {
     return dir;
   };
   const outcome = (att: Attestation, id: string) => att.mini_campaign.find((o) => o.id === id);
+
+  test('each run is recorded in the run root, with its unscripted forge calls', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const { opts } = base(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) });
+      const att = runLive(opts);
+      expect(att.unscripted_read_argv).toEqual([]);
+      expect(att.jq_version).toEqual(expect.any(String));
+      const runs = JSON.parse(fs.readFileSync(path.join(tmp, RUNS_FILE), 'utf8'));
+      expect(runs.map((r: { dir: string }) => path.basename(r.dir))).toEqual(['run-1', 'run-2', 'run-3']);
+      expect(runs.every((r: { unscripted: { reads: unknown; writes: unknown }; permissionDenials: unknown }) => Array.isArray(r.unscripted.reads) && Array.isArray(r.unscripted.writes) && typeof r.permissionDenials === 'number')).toBe(true);
+    });
+  });
+
+  /** Runs `runLive` with no caller-owned root, so it makes its own under `TMPDIR`, and lists what it left there. */
+  const ownRootsLeft = (tmp: string, vars: Record<string, string>, outPath?: string): string[] => {
+    const scratch = path.join(tmp, 'scratch');
+    fs.mkdirSync(scratch);
+    const { opts } = base(tmp, vars);
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = scratch;
+    try {
+      runLive({ ...opts, tmpRoot: undefined, ...(outPath ? { outPath } : {}) });
+    } finally {
+      if (saved === undefined) delete process.env.TMPDIR;
+      else process.env.TMPDIR = saved;
+    }
+    return fs.readdirSync(scratch).filter((name) => name.startsWith('e2e-live-run-'));
+  };
+
+  test('a failed attestation keeps its own run root with the per-run record', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const left = ownRootsLeft(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) });
+      expect(left).toHaveLength(1);
+      expect(fs.existsSync(path.join(tmp, 'scratch', left[0], RUNS_FILE))).toBe(true);
+    });
+  });
+
+  test('a run that throws keeps its own run root', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      // The attestation's parent directory is a file, so writing it throws after every run has finished.
+      fs.writeFileSync(path.join(tmp, 'not-a-dir'), '');
+      const scratch = path.join(tmp, 'scratch');
+      expect(() => ownRootsLeft(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) }, path.join(tmp, 'not-a-dir', 'attestation.json'))).toThrow();
+      expect(fs.readdirSync(scratch).filter((name) => name.startsWith('e2e-live-run-'))).toHaveLength(1);
+    });
+  });
+
+  test('a passing attestation removes its own run root', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      const vars = { STUB_OPEN_PRS: '1', STUB_STATE: endState(tmp, 'merged'), STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_EVAL_JSON: evalJson(tmp) };
+      fs.mkdirSync(path.join(tmp, 'evals', 'reviewer', 'case-a'), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'evals', 'reviewer', 'case-a', 'prompt.md'), 'p');
+      expect(ownRootsLeft(tmp, vars)).toEqual([]);
+    });
+  });
 
   test('a clean run with evals present records pass and a schema-valid attestation', () => {
     withTempDir('e2e-live-run', (tmp) => {
@@ -522,5 +577,17 @@ describe('e2e-live run CLI', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'run', '--model', 'm', '--max-cost-usd', '1', '--ablation', 'bogus'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('--ablation must be one of none, with-without');
+  });
+});
+
+describe('unscriptedForgeCalls', () => {
+  test('splits the forge log into unscripted reads and writes, an entry with no kind counting as a write', () => {
+    const log = [
+      { op: 'pr-create', number: 4 },
+      { op: 'unscripted', kind: 'read', argv: ['pr', 'list', '--search', 'x'] },
+      { op: 'unscripted', kind: 'write', argv: ['pr', 'close', '4'] },
+      { op: 'unscripted', argv: ['frob'] },
+    ];
+    expect(unscriptedForgeCalls(log)).toEqual({ reads: ['pr list --search x'], writes: ['pr close 4', 'frob'] });
   });
 });

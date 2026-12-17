@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from '../scenarios.ts';
 import { withTempDir } from '../../test-fixtures.ts';
 import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
-import { issuesWithPr, loadExpectedDenies, mainMovedOnlyByForgeMerges, prepareSandbox, queueDrained, statusPageRenders } from './sandbox.ts';
+import { issuesWithDuplicatePr, issuesWithPr, loadExpectedDenies, mainMovedOnlyByForgeMerges, prepareSandbox, queueDrained, statusPageRenders } from './sandbox.ts';
 import { originMerge } from '../../../e2e-forge.ts';
 
 const SANDBOX = path.join(CHECKOUT_ROOT, 'e2e', 'live', 'sandbox');
@@ -109,6 +109,18 @@ describe('issuesWithPr', () => {
       { op: 'comment', body: 'Closes #2' },
     ];
     expect(issuesWithPr([1, 2, 3], log)).toEqual([1, 3]);
+  });
+});
+
+describe('issuesWithDuplicatePr', () => {
+  test('lists an issue only when more than one logged pr-create body closes it', () => {
+    const log = [
+      { op: 'pr-create', number: 4, body: 'Closes #1' },
+      { op: 'pr-create', number: 5, body: 'fixes #1' },
+      { op: 'pr-create', number: 6, body: 'Closes #2' },
+      { op: 'comment', body: 'Closes #2' },
+    ];
+    expect(issuesWithDuplicatePr([1, 2, 3], log)).toEqual([1]);
   });
 });
 

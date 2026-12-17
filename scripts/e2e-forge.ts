@@ -116,6 +116,15 @@ export const originMerge =
 
 const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
 
+/** The host jq as gh's `--jq` runs it (strings raw, other values compact JSON); undefined when the host has none. */
+const hostJq = (): ForgeContext['jq'] => {
+  if (spawnSync('jq', ['--version'], { encoding: 'utf8' }).status !== 0) return undefined;
+  return (filter, json) => {
+    const res = spawnSync('jq', ['-r', '-c', filter], { input: json, encoding: 'utf8' });
+    return res.status === 0 ? { ok: true, out: res.stdout } : { ok: false, err: res.stderr || `jq exited ${res.status}\n` };
+  };
+};
+
 async function main(): Promise<void> {
   const [tool, ...argv] = process.argv.slice(2);
   const statePath = process.env.E2E_FORGE_STATE;
@@ -132,7 +141,12 @@ async function main(): Promise<void> {
   const bodyFromStdin = argv.some((a, i) => BODY_FILE_FLAGS.has(a) && argv[i + 1] === '-');
   const stdin = argv.includes('--input') || bodyFromStdin ? fs.readFileSync(0, 'utf8') : '';
   const ctx: ForgeContext =
-    tool !== 'gh' ? {} : { ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}), headSha: originHeadSha(), merge: originMerge() };
+    tool !== 'gh' ? {} : {
+          ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}),
+          ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
+          headSha: originHeadSha(),
+          merge: originMerge(),
+        };
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
   if (result.stderr) await Bun.write(Bun.stderr, result.stderr);

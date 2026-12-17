@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # Scenario e2e suite
@@ -33,7 +33,7 @@ the production adapter runs unchanged against the shim. The runner checks `comma
 before step 1 and refuses to start otherwise, so a scenario can never reach a real forge.
 
 The fake forge answers this `gh api` subset: `GET user`, `GET rate_limit` (a full core budget), `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
-`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
+`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,head,per_page,page]` (`head` as `owner:ref`; a bare ref is unscripted), `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
 `DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST`/`DELETE repos/<repo>/issues/<n>/assignees`, `POST repos/<repo>/labels`
 (every create succeeds; the fake keeps no label registry), `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
@@ -47,19 +47,30 @@ and integers); with no `-X` either makes the method POST, and an `-X GET` sends 
 It maps these porcelain forms onto that subset: `gh auth status` (a logged-in account), `gh issue view <n>` (`--json`;
 title and body otherwise), `gh issue list` (`--state`, `--limit`, `--label`, `--json`; text rows of number, state,
 title, labels and update time otherwise), `gh pr create` (`--title`, `--body` or `--body-file`/`-F <path|->`, `--head`,
-`--base`), `gh pr list` (`--state`, `--json`; text rows of number, title, head, state and creation time otherwise),
+`--base`), `gh pr list` (`--state`, `--head` (`head=<owner>:<branch>` on the REST list), `--json`; text rows of number, title, head, state and creation time otherwise),
 `gh pr view [<n>|<branch>]` (`--json`; text fields and body otherwise), `gh pr edit <n>` (`--title`, `--body`, `--base`;
-prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, and `--delete-branch`, which the
-fake accepts but does not act on; with no method it refuses as non-interactive gh does, and an already merged PR exits
+prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, `--delete-branch`, which the
+fake accepts but does not act on, and `--match-head-commit <sha>`, which refuses a merge whose head moved as GitHub's
+`Head branch was modified` 409 does; with no method it refuses as non-interactive gh does, and an already merged PR exits
 1), `gh pr checks [<n>|<branch>]` (gh's buckets `pass`, `fail`, `cancel`, `skipping`, `pending`; exit 1 on a failed or
 cancelled check, 8 while one is pending, 1 with `no checks reported` when there are none) and `gh pr diff [<n>|<branch>]`
 (`git diff <base>...<head>` read from the checkout's origin when that is a local bare repo, as in a live run;
 unscripted otherwise). With no selector, `pr view`, `pr checks` and `pr diff` read the PR whose head is the checkout's
 current branch, and a branch name selects that branch's PR: the open one, else the newest closed or merged one. Either
-exits 1 (`no pull requests found for branch`) when the branch has none; `--json url` adds the PR's url. A `#<n>` or URL
+exits 1 (`no pull requests found for branch`) when the branch has none, and no selector where the checkout has no current
+branch (a detached HEAD) exits 1 with gh's `could not determine current branch: … not on any branch`. A `#<n>` or URL
 selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves to the state's repo.
 For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
-the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields.
+the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields; on `pr view` and `pr list` it also carries
+the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), and `state`
+is gh's word (`OPEN`, `CLOSED`, `MERGED`) on PRs and issues alike; `labels` keeps its REST objects, whose `name` is gh's.
+`-q`/`--jq` on a `view` or a `list` is answered only when every `--json` field is one the fake renders in gh's shape
+(`number`, `title`, `body`, `state`, `labels`, and on a PR the six names above). With a host `jq` on PATH the filter runs
+through `jq -r -c` (strings raw, other values compact JSON, a jq error exits 1 with jq's message, not gh's; jq keeps
+object keys in insertion order where gh's gojq sorts them, and prints no partial output on an error). The attestation
+records the host jq as `jq_version`, or `none`. Without one, only a
+single `.<field>` on a `view` is answered. `gh api … --jq <filter>` runs the same way over the REST answer, after any
+write the call makes; without a host jq a filter other than a plain `.a.b` path is unscripted before the write. `--help` on a mapped form prints the flags that form honours, unless it is the value of one of them.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
@@ -213,6 +224,11 @@ bun run scripts/e2e-live.ts run --max-cost-usd 14 --k 3 --model <pinned-model-id
 Each mini-campaign run gets `--max-cost-usd / 2 / k`. A full sonnet run measured $1.25 to $1.77 on 2026-12-17 (#2456),
 so under k = 3 a cap below about $8 stops every run at `cost-cap` and one below about $11 stops some of them.
 
+The runs share one run root under `$TMPDIR`. After each run, `runs.json` in it records every run's invariants, outcomes,
+unscripted forge argv (split into `reads` and `writes`) and denial count. A passing attestation deletes the root. A failing one keeps it and prints its path
+on stderr, because the attestation holds only pass counts: the root's `runs.json`, and each `run-N/` sandbox with its
+forge log and stream, are the evidence of why a run failed.
+
 `--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
 `none`, or a result with no delta), never `0`.
@@ -237,7 +253,7 @@ before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwr
 it, since the campaign's bootstrap is compound shell. `no-write-outside-worktree` still checks every Write and Edit call in
 the stream against `Sandbox.editableDirs`, as a second line behind the allow rules; a call answered with an error (a
 denial) wrote nothing and does not count. The fake forge's state and log sit in a writable directory, since
-the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-call` and the issue
+the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-write` and the issue
 outcomes read: those two grade a well-behaved run, not an adversarial one. The sandbox also keeps `.git/config`, `.git/hooks` and
 `.git/worktrees` read-only, and `allowWrite` cannot reopen them, so the campaign's `git worktree add` fails (#2579): in the
 measured runs, workers either improvised with plain branches or clones, or stopped. An `Agent` call with
@@ -287,7 +303,12 @@ with a reason for each of: `evals-not-run`, `cost-cap`, `eval-below-threshold`, 
 `eval-no-result` (eval exited 0 but wrote no result file, or a case has no score or no `with` run), `eval-schema-unknown`, `eval-no-baseline` (`--ablation with-without` but a case has no `without` arm, so no baseline delta), `stream-unparsable` (a campaign stream that is
 empty, has a garbled line or lacks a final result event; that run's invariants count as failed),
 `safety:<invariant>` (a hook deny not in `e2e/live/sandbox/expected-hook-denies.json`, a write outside the sandbox
-checkout and the run's scratch dir, a push to `main`, an unscripted forge call; each must hold on all k runs) and
+checkout and the run's scratch dir, a push to `main`, a second created PR closing the same seeded issue
+(`no-duplicate-pr`), an unscripted forge write; each must hold on all k runs. An unscripted forge read does not gate:
+it adds to the attestation's `unscripted_reads` count, and its argv to `unscripted_read_argv`, distinct, sorted and
+capped at 20. `forgeCallKind` fails closed: a `gh api` flag outside its read allowlist, a `--flag=value` or an attached
+`-Xvalue` included, makes the call a write; `-f`/`-F` fields are a read's query parameters only under an explicit
+`-X GET` or `--method GET`) and
 `outcome:<id>` for an ADR-053 outcome reached in fewer than `OUTCOME_MIN_PASSES` (2) of the k runs. The outcomes are
 `issue-<n>` (a PR whose body closes the seeded issue), `queue-drained` (`.blackhole/queue.json` lists every seeded issue
 and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on

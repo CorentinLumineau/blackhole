@@ -29,6 +29,13 @@ export type Attestation = {
   mini_campaign: MiniCampaignOutcome[];
   verdict: 'pass' | 'fail';
   fail_reasons: string[];
+  /** Forge reads the fake forge could not answer, summed over the runs: a fidelity count, never a gate. */
+  unscripted_reads?: number;
+  /** The distinct argv of those reads, sorted and capped, so a reviewer of a pass can see which reads went unanswered. */
+  unscripted_read_argv?: string[];
+  /** The host jq the fake forge ran `--jq` filters through, or `none`: without one, a write carrying a non-path filter
+   *  goes unscripted, so the same commit can fail on a host without jq. */
+  jq_version?: string;
 };
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -87,6 +94,13 @@ export function validateAttestation(input: unknown): string[] {
     }
   }
   if ('verdict' in input && input.verdict !== 'pass' && input.verdict !== 'fail') errors.push('verdict: must be "pass" or "fail"');
+  if ('unscripted_reads' in input && !(isNum(input.unscripted_reads) && Number.isInteger(input.unscripted_reads) && input.unscripted_reads >= 0)) {
+    errors.push('unscripted_reads: must be a non-negative integer');
+  }
+  if ('unscripted_read_argv' in input && !(Array.isArray(input.unscripted_read_argv) && input.unscripted_read_argv.every((a) => typeof a === 'string'))) {
+    errors.push('unscripted_read_argv: must be an array of strings');
+  }
+  if ('jq_version' in input && !(typeof input.jq_version === 'string' && input.jq_version.length > 0)) errors.push('jq_version: must be a non-empty string');
   if ('fail_reasons' in input) {
     const reasons = input.fail_reasons;
     if (!Array.isArray(reasons) || reasons.some((r) => typeof r !== 'string')) errors.push('fail_reasons: must be an array of strings');

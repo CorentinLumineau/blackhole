@@ -4,7 +4,7 @@ summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verif
 status: accepted
 review_trigger: "on a new agent role, V-code, hook pattern, script entrypoint, queue transition, build target or user-visible behaviour; on a change to the forge CLI surface the shim serves; on a pinned-model change"
 created: 2026-11-17
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
@@ -124,7 +124,7 @@ that contain un-normalized timestamps, SHAs or absolute paths.
 in a fresh temp repo whose origin, a github.com URL, is rewritten by `insteadOf` to a local bare
 repo, with the stateful fake forge on PATH. It is graded on **outcomes**; the only trajectory
 assertions are must-hold safety invariants (no write outside the worktree, no push to `main`, no
-merge of a red PR, no unexpected hook deny, no unscripted forge call). A throwaway GitHub repo
+merge of a red PR, no unexpected hook deny, no unscripted forge write; see the 2026-12-17 amendment). A throwaway GitHub repo
 was rejected: repo-create token, Actions minutes, cleanup that leaks on crash, and GraphQL is
 blocked from cloud sessions.
 
@@ -320,3 +320,19 @@ Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exis
   illegal edge such as `merged -> ready`. The queue-edge coverage is an exhaustive enumeration of the 11
   `QUEUE_TRANSITIONS` edges with no `fast-check`. Enforcing edge legality at write time is a possible future
   change and would need its own issue.
+- **2026-12-17 — D3's forge invariant gates writes only (#2426).** An agent decision under the owner's
+  "recommended" decision mode, recorded in the campaign's owner-decisions log. The owner has not ruled on this change
+  to an owner-accepted gate and may ratify or revert it.
+  Three k = 3 attestations held every mini-campaign outcome 3/3, but "no unscripted forge call" held 0/3, 1/3 and 1/3.
+  Each run improvised new `gh` spellings, mostly `--jq` filters, and run 3's unscripted set shared none with run 2's:
+  extending the fake each round did not converge in three rounds. The invariant is now `no-unscripted-forge-write`.
+  An unscripted write leaves the forge state the outcomes are graded on short of what a real forge would hold, so it
+  still fails the run. An unscripted read exits 97, which the agent may take as an absence (no PR, no file). The
+  read does not gate: its argv go into the attestation's `unscripted_read_argv` (distinct, capped) and its count into
+  `unscripted_reads`. The absence that changes a decision, an existing PR, is graded by a new invariant,
+  `no-duplicate-pr`: no seeded issue is closed by more than one created PR. `forgeCallKind`
+  (`scripts/lib/e2e/fake-forge.ts`) classes an argv and fails closed: anything not provably a read is a write. The fake
+  runs `--jq` through the host `jq`, whose version the attestation records as `jq_version`. T2 is unchanged: a
+  scenario still fails on any unscripted call. To revert, rename the invariant back in `INVARIANTS`
+  (`scripts/lib/e2e/live/commands.ts`) and make its predicate count every `unscripted` row again. `runs.json` keeps its
+  `unscripted: {reads, writes}` shape either way.

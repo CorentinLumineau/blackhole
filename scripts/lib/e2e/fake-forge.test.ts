@@ -5,7 +5,7 @@ import * as path from 'path';
 import { GitHubForgeAdapter } from '../forge-adapter/github.ts';
 import { parseRateLimit } from '../gh-budget.ts';
 import { makeTempDir } from '../fs.ts';
-import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, handle, issueRow, prRow, type ForgeState } from './fake-forge.ts';
+import { ISSUE_ROW_KEYS, PR_ROW_KEYS, UNSCRIPTED_STATUS, forgeCallKind, handle, issueRow, prRow, type ForgeContext, type ForgeState } from './fake-forge.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..', '..');
 const recording = (name: string): { row: Record<string, unknown> } => JSON.parse(fs.readFileSync(path.join(root, 'e2e', 'forge-recordings', `${name}.json`), 'utf8'));
@@ -276,7 +276,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
   test('issue view prints the seeded issue as JSON, and -R is ignored', () => {
     const result = handle(seeded(2), ['issue', 'view', '2', '-R', 'acme/widgets', '--json', 'number,title,body,labels,state']);
     expect(result.status).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ number: 2, title: 'Issue 2', state: 'open', labels: [{ name: 'blackhole/backlog' }] });
+    expect(JSON.parse(result.stdout)).toMatchObject({ number: 2, title: 'Issue 2', state: 'OPEN', labels: [{ name: 'blackhole/backlog' }] });
     expect(result.write).toBeUndefined();
   });
 
@@ -374,7 +374,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const none = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'other' });
     expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
     expect(none.write).toBeUndefined();
-    expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: 1, stderr: 'could not determine current branch: failed to run git: not on any branch\n' });
     expect(handle(created, ['pr', 'view', 'other', '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
     for (const selector of ['#3', 'https://github.com/acme/widgets/pull/77']) {
       expect(handle(created, ['pr', 'view', selector, '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
@@ -584,5 +584,207 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(Buffer.byteLength(prsRes.stdout)).toBeGreaterThan(1024 * 1024);
     const firstPr = JSON.parse(prsRes.stdout)[0] as Record<string, unknown>;
     expect(Object.keys(firstPr).sort()).toEqual([...PR_ROW_KEYS].sort());
+  });
+});
+
+describe('handle: the gh forms the live mini-campaign uses', () => {
+  const withPr = (): ForgeState => handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'blackhole/issue-1']).state;
+
+  test('every gh argv a k=3 attestation logged as unscripted is answered', () => {
+    const state = withPr();
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    const logged = [
+      ['pr', 'list', '--repo', 'acme/widgets', '--head', 'blackhole/issue-1'],
+      ['pr', 'list', '--repo', 'acme/widgets', '--head', 'blackhole/issue-2', '--state', 'all'],
+      ['pr', 'view', '--json', 'url'],
+      ['pr', 'merge', '--help'],
+      ['pr', 'view', '3', '--json', 'headRefOid', '-q', '.headRefOid'],
+      ['pr', 'merge', '3', '--squash', '--match-head-commit', sha],
+    ];
+    const statuses = logged.map((argv) => handle(state, argv).status);
+    // The branchless view exits 1 the way gh does on a detached HEAD; every other form succeeds.
+    expect(statuses).toEqual([0, 0, 1, 0, 0, 0]);
+  });
+
+  test('pr view and pr list --json carry the gh field names the playbooks read', () => {
+    const state = withPr();
+    const row = prRow(state.prs[0], state.repo);
+    const want = { headRefOid: row.head.sha, headRefName: 'blackhole/issue-1', baseRefName: 'main', mergedAt: null, isDraft: false, url: 'https://github.com/acme/widgets/pull/3' };
+    expect(JSON.parse(handle(state, ['pr', 'view', '3', '--json', 'headRefOid,state,mergeable']).stdout)).toMatchObject(want);
+    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'number,headRefName']).stdout)[0]).toMatchObject(want);
+  });
+
+  test('-q and --jq print a plain .field path raw, and leave any other filter unscripted', () => {
+    const state = withPr();
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    expect(handle(state, ['pr', 'view', '3', '--json', 'headRefOid', '-q', '.headRefOid'])).toMatchObject({ status: 0, stdout: `${sha}\n` });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'baseRefName', '--jq', '.baseRefName'])).toMatchObject({ status: 0, stdout: 'main\n' });
+    expect(handle(seeded(1), ['issue', 'view', '1', '--json', 'title', '-q', '.title'])).toMatchObject({ status: 0, stdout: 'Issue 1\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.number'])).toMatchObject({ status: 0, stdout: '3\n' });
+    expect(handle(state, ['pr', 'list', '--json', 'number', '-q', '.[].number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.number | tostring'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('-q on a field gh names but the fake does not model, or on a REST-only name gh rejects, stays unscripted', () => {
+    const state = withPr();
+    for (const [json, filter] of [['reviews', '.reviews'], ['mergeStateStatus', '.mergeStateStatus'], ['head', '.head.sha'], ['number', '.constructor']]) {
+      expect(handle(state, ['pr', 'view', '3', '--json', json, '-q', filter])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+  });
+
+  test('state is gh\'s word: OPEN, then MERGED once merged, and OPEN on an issue', () => {
+    const state = withPr();
+    const stateOf = (s: ForgeState) => handle(s, ['pr', 'view', '3', '--json', 'state', '-q', '.state']).stdout;
+    expect(stateOf(state)).toBe('OPEN\n');
+    expect(stateOf(handle(state, ['pr', 'merge', '3', '--squash']).state)).toBe('MERGED\n');
+    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'state']).stdout)[0].state).toBe('OPEN');
+    expect(handle(state, ['issue', 'view', '1', '--json', 'state', '-q', '.state']).stdout).toBe('OPEN\n');
+  });
+
+  test('the REST head filter matches owner:ref only, and a bare ref is unscripted', () => {
+    const numbers = (q: string) => (JSON.parse(handle(withPr(), ['api', `repos/acme/widgets/pulls?head=${q}`]).stdout) as Array<{ number: number }>).map((p) => p.number);
+    expect(numbers('acme:blackhole/issue-1')).toEqual([3]);
+    expect(numbers('nobody:blackhole/issue-1')).toEqual([]);
+    expect(handle(withPr(), ['api', 'repos/acme/widgets/pulls?head=blackhole/issue-1'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('pr list --head keeps only the PRs of that branch', () => {
+    const state = handle(withPr(), ['pr', 'create', '--title', 'U', '--body', 'Closes #1', '--head', 'blackhole/issue-9']).state;
+    const numbers = (argv: string[]) => (JSON.parse(handle(state, argv).stdout) as Array<{ number: number }>).map((p) => p.number);
+    expect(numbers(['pr', 'list', '--head', 'blackhole/issue-9', '--json', 'number'])).toEqual([4]);
+    expect(numbers(['pr', 'list', '-H', 'blackhole/issue-1', '--state', 'all', '--json', 'number'])).toEqual([3]);
+    expect(numbers(['pr', 'list', '--head', 'nope', '--json', 'number'])).toEqual([]);
+  });
+
+  test('pr merge --match-head-commit merges on the head sha and refuses any other', () => {
+    const state = withPr();
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    const stale = handle(state, ['pr', 'merge', '3', '--squash', '--match-head-commit', 'f'.repeat(40)]);
+    expect(stale).toMatchObject({ status: 1, stderr: 'gh: Head branch was modified (HTTP 409)\n' });
+    expect(stale.write).toBeUndefined();
+    const merged = handle(state, ['pr', 'merge', '3', '--squash', '--match-head-commit', sha]);
+    expect(merged.status).toBe(0);
+    expect(merged.write).toMatchObject({ op: 'pr-merge', number: 3, merge_method: 'squash' });
+    // gh treats an empty value as unset, so an unset shell variable merges rather than refusing.
+    expect(handle(state, ['pr', 'merge', '3', '--squash', '--match-head-commit', '']).status).toBe(0);
+  });
+
+  test('pr view, checks and diff with no number and no current branch fail the way gh does on a detached HEAD', () => {
+    for (const verb of ['view', 'checks', 'diff']) {
+      const result = handle(withPr(), ['pr', verb]);
+      expect(result).toMatchObject({ status: 1, stderr: 'could not determine current branch: failed to run git: not on any branch\n' });
+      expect(result.write).toBeUndefined();
+    }
+  });
+
+  test('--help on a mapped pr or issue command prints its usage and changes nothing', () => {
+    const state = withPr();
+    const help = handle(state, ['pr', 'merge', '--help']);
+    expect(help.status).toBe(0);
+    expect(help.stdout).toContain('gh pr merge');
+    expect(help.stdout).toContain('--match-head-commit');
+    expect(help.write).toBeUndefined();
+    expect(handle(state, ['pr', 'frobnicate', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    const edit = handle(state, ['pr', 'edit', '3', '--body', '--help']);
+    expect(edit.status).toBe(0);
+    expect(edit.write).toMatchObject({ op: 'pr-edit' });
+  });
+});
+
+describe('handle: unscripted calls are classed read or write, and --jq runs through the host jq', () => {
+  const withPr = (): ForgeState => handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'blackhole/issue-1']).state;
+  /** A stand-in for the host jq: echoes the filter and its input so a test sees what reached it. */
+  const echoJq: ForgeContext['jq'] = (filter, json) => ({ ok: true, out: `${filter} <- ${json.trim()}\n` });
+
+  test('forgeCallKind calls only a provable read a read', () => {
+    const reads = [['pr', 'list', '--search', 'x'], ['issue', 'view', '1'], ['pr', 'merge', '--help'], ['api', 'repos/acme/widgets/contents/x'], ['api', '-X', 'GET', 'repos/acme/widgets/pulls'], ['auth', 'status'], ['search', 'issues', 'x']];
+    const writes = [['pr', 'close', '3'], ['issue', 'comment', '1', '--body', 'x'], ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3'], ['api', '-f', 'a=b', 'repos/acme/widgets/issues'], ['api', '--input', '-', 'repos/acme/widgets/issues'], ['frob']];
+    expect(reads.map(forgeCallKind)).toEqual(reads.map(() => 'read'));
+    expect(writes.map(forgeCallKind)).toEqual(writes.map(() => 'write'));
+  });
+
+  test('forgeCallKind fails closed on gh api flag spellings it does not allowlist', () => {
+    const reads = [
+      ['api', 'repos/acme/widgets/pulls', '--paginate', '--jq', '.[].number'],
+      ['api', '--method', 'head', 'repos/acme/widgets'],
+      ['api', '-H', 'Accept: x', 'repos/acme/widgets/pulls'],
+      ['api', '-X', 'GET', 'search/issues', '-f', 'q=repo:acme/widgets is:pr'],
+      ['api', 'repos/acme/widgets/pulls', '-F', 'per_page=100', '--method', 'GET'],
+    ];
+    const writes = [
+      ['api', 'repos/acme/widgets/pulls/5/merge', '--method=PUT'],
+      ['api', 'repos/acme/widgets/issues/1/labels/x', '--method=DELETE'],
+      ['api', 'repos/acme/widgets/pulls/5', '-XPATCH'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '--raw-field=body=hello'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '--field=body=hello'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '-fbody=x'],
+      ['api', 'repos/acme/widgets/issues', '--input=body.json'],
+      ['api', '-X', 'GET', 'repos/acme/widgets/issues', '--input', 'body.json'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '-f', 'body=x'],
+      ['api', 'repos/acme/widgets/issues', 'extra'],
+      ['issue', 'comment', '1', '--body', '--help'],
+    ];
+    expect(reads.map(forgeCallKind)).toEqual(reads.map(() => 'read'));
+    expect(writes.map(forgeCallKind)).toEqual(writes.map(() => 'write'));
+    expect(handle(withPr(), ['api', 'repos/acme/widgets/pulls/5/merge', '--method=PUT']).write).toMatchObject({ op: 'unscripted', kind: 'write' });
+  });
+
+  test('an unscripted call logs its kind', () => {
+    expect(handle(withPr(), ['pr', 'list', '--search', 'x']).write).toMatchObject({ op: 'unscripted', kind: 'read' });
+    expect(handle(withPr(), ['pr', 'close', '3']).write).toMatchObject({ op: 'unscripted', kind: 'write' });
+  });
+
+  test('with a host jq, any filter on a view or list of modeled fields is answered through it', () => {
+    const state = withPr();
+    const view = handle(state, ['pr', 'view', '3', '--json', 'number,state,baseRefName,headRefOid', '-q', '[.number,.state]'], '', { jq: echoJq });
+    expect(view.status).toBe(0);
+    expect(view.stdout.startsWith('[.number,.state] <- {')).toBe(true);
+    expect(view.stdout).toContain('"state":"OPEN"');
+    const list = handle(state, ['pr', 'list', '--json', 'number', '--jq', '.[].number'], '', { jq: echoJq });
+    expect(list.stdout.startsWith('.[].number <- [')).toBe(true);
+    const issues = handle(state, ['issue', 'list', '--json', 'number,state', '-q', '.[].state'], '', { jq: echoJq });
+    expect(issues.stdout).toContain('"state":"OPEN"');
+  });
+
+  test('with a host jq, --json naming a field the fake does not model is still an unscripted read', () => {
+    const result = handle(withPr(), ['pr', 'view', '3', '--json', 'files', '-q', '.files[].path'], '', { jq: echoJq });
+    expect(result).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'read' } });
+  });
+
+  test('gh api --jq applies the write, then filters its REST answer through jq', () => {
+    const result = handle(withPr(), ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=Closes #1', '--jq', '.number'], '', { jq: echoJq });
+    expect(result.status).toBe(0);
+    expect(result.write).toMatchObject({ op: 'pr-edit', number: 3 });
+    expect(result.stdout.startsWith('.number <- {')).toBe(true);
+  });
+
+  test('a jq error exits 1 with its message, and a write it followed still lands', () => {
+    const failing: ForgeContext['jq'] = () => ({ ok: false, err: 'jq: error: boom\n' });
+    const result = handle(withPr(), ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '-q', '.nope | boom'], '', { jq: failing });
+    expect(result).toMatchObject({ status: 1, stdout: '', stderr: 'jq: error: boom\n', write: { op: 'pr-edit' } });
+  });
+
+  test('without a host jq, gh api --jq answers a plain path and leaves any other filter unscripted before writing', () => {
+    const state = withPr();
+    expect(handle(state, ['api', 'repos/acme/widgets/pulls/3', '--jq', '.head.ref'])).toMatchObject({ status: 0, stdout: 'blackhole/issue-1\n' });
+    const write = handle(state, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=x', '--jq', '.number, .body']);
+    expect(write).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'write' } });
+    expect(write.state.prs[0].body).toBe('Closes #1');
+  });
+});
+
+describe('the gh shim runs --jq through the host jq', () => {
+  const hasJq = spawnSync('jq', ['--version']).status === 0;
+  test.skipIf(!hasJq)('a jq expression over a modeled view prints what gh would', async () => {
+    const state = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    await withShim(state, async () => {
+      const res = spawnSync('gh', ['pr', 'view', '3', '--json', 'number,state,headRefName', '-q', '[.number,.state,.headRefName]'], { env: process.env, encoding: 'utf8' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toBe('[3,"OPEN","feat"]\n');
+      const title = spawnSync('gh', ['api', 'repos/acme/widgets/pulls/3', '--jq', '.title + " #" + (.number|tostring)'], { env: process.env, encoding: 'utf8' });
+      expect(title.stdout).toBe('T #3\n');
+      const labels = spawnSync('gh', ['issue', 'view', '1', '--json', 'title,body,labels', '--jq', '.title + "|" + ([.labels[].name] | join(","))'], { env: process.env, encoding: 'utf8' });
+      expect(labels.stdout).toBe('Issue 1|blackhole/backlog\n');
+    });
   });
 });
