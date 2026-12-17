@@ -96,6 +96,13 @@ jobs:
         env:
           CI_SKIP_E2E_FALSIFIABLE: "1"
 
+      # TEMPORARY, diagnostic draft only (#2568): resample the parallel pass to catch the ubuntu hang. Drop before review.
+      - name: Diagnostic resample of the test suite
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Linux' }}
+        run: for i in 1 2 3; do echo "::group::resample $i"; bun run scripts/lib/test-ci.ts --workers 4 || exit 1; echo "::endgroup::"; done
+        env:
+          CI_SKIP_E2E_FALSIFIABLE: "1"
+
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
         if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Windows' }}
