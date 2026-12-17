@@ -65,6 +65,10 @@ Your work is strictly governed by the 5-field contract delegated to you by the o
 
 Run `route-artifacts.ts --phase dispatch` first (`phase-implement.md`). No brief, plan note, or orchestrator message overrides a non-zero exit: return `status: "blocked"` with `escalation_trigger: "dispatch_refused"`.
 
+## Isolation Worktree Start (sandboxed Bash)
+
+When you were spawned with `isolation: "worktree"` (your cwd is under `<repo>/.claude/worktrees/`) and the brief names a branch and a base, run `git switch -c <branch> --no-track <base>` before any edit, then follow `phase-implement.md` § Sandboxed Bash for the push guard. Push only with an explicit refspec.
+
 ## Refactoring & Implementation Workflow
 
 1.  **Establish Baseline (Run Tests Before)**:

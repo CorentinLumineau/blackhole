@@ -69,6 +69,9 @@ export type RunContext = {
   stack_api: Fact<StackApiStatus>;
   /** Whether the current checkout is a linked git worktree (`git worktree add`). */
   linked_worktree?: Fact<boolean>;
+  /** Whether this run's Bash is confined by Claude Code's native sandbox, which sets `SANDBOX_RUNTIME` and write-protects
+   *  `.git/config` and `.git/worktrees`, so `git worktree add` fails (phase-implement.md § Sandboxed Bash). */
+  bash_sandbox?: Fact<boolean>;
 };
 
 export type StateStore = 'local' | 'branch';
@@ -157,6 +160,7 @@ export const detectRunContext = (
     usage_probe: fact(toolSet.has('usage-probe'), 'agent'),
     stack_api: fact(probes.stackApi ?? 'unknown', 'probe'),
     linked_worktree: fact(probes.linkedWorktree ?? false, 'probe'),
+    bash_sandbox: fact(Boolean(env.SANDBOX_RUNTIME), 'env'),
   };
 };
 
@@ -195,6 +199,9 @@ export const routeRunContext = (
   // A missing usage probe degrades pacing to parallel_max; it never blocks a start.
   if (options.usageBudgetEnabled && !ctx.usage_probe.value) {
     warnings.push('usage: no usage-probe tool; usage-aware pacing falls back to parallel_max');
+  }
+  if (ctx.bash_sandbox?.value) {
+    warnings.push('bash sandbox: git worktree add is blocked; implementers get Agent isolation worktrees (phase-implement.md § Sandboxed Bash)');
   }
   const linkedWorktree = ctx.linked_worktree?.value === true;
   const stateStore: StateStore = options.stateStore ?? (ctx.persistent_disk.value && !linkedWorktree ? 'local' : 'branch');

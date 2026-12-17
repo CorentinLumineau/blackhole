@@ -206,3 +206,22 @@ describe('linked git worktree detection and state_store routing', () => {
     });
   });
 });
+
+describe('bash sandbox', () => {
+  const route = (env: Record<string, string | undefined>) => routeRunContext(detectRunContext({ CLAUDECODE: '1', ...env }, { ghAuthenticated: true }, ['agent', 'background-agents', 'ask-user-question']));
+
+  test('records SANDBOX_RUNTIME from the environment, and an unset or empty value as no sandbox', () => {
+    expect(detectRunContext({ CLAUDECODE: '1', SANDBOX_RUNTIME: '1' }, { ghAuthenticated: true }, []).bash_sandbox).toEqual({ value: true, source: 'env' });
+    expect(detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: true }, []).bash_sandbox).toEqual({ value: false, source: 'env' });
+    expect(detectRunContext({ CLAUDECODE: '1', SANDBOX_RUNTIME: '' }, { ghAuthenticated: true }, []).bash_sandbox?.value).toBe(false);
+  });
+
+  test('a sandboxed run carries one warning that points at the implement phase variant, and never a missing entry', () => {
+    const sandboxed = route({ SANDBOX_RUNTIME: '1' });
+    expect(sandboxed.warnings.filter((w) => w.startsWith('bash sandbox:'))).toEqual([
+      'bash sandbox: git worktree add is blocked; implementers get Agent isolation worktrees (phase-implement.md § Sandboxed Bash)',
+    ]);
+    expect(sandboxed.missing).toEqual([]);
+    expect(route({}).warnings.some((w) => w.startsWith('bash sandbox:'))).toBe(false);
+  });
+});

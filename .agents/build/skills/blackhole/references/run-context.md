@@ -54,6 +54,11 @@ that routing, and `.blackhole/config.json` → `state_store` sets the same overr
 default (the flag wins; `config-template.md`); the resolved store and its reason are in the route's
 warnings.
 
+`bash_sandbox` (source `env`): true when this run's Bash is confined by Claude Code's native sandbox, read from the
+`SANDBOX_RUNTIME` variable the sandbox sets. The sandbox write-protects `.git/config` and `.git/worktrees`, so the route
+carries a `bash sandbox:` warning, and the implement phase gets its worktrees from `Agent` `isolation: "worktree"`
+(`phase-implement.md` § Sandboxed Bash). It never blocks a start.
+
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is
 `available`; 404 and 410 are `unavailable`; 403, 422, 5xx and a network failure are `unknown` after two
