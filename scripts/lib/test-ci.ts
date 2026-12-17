@@ -105,28 +105,72 @@ const capture = (cmd: string, args: string[]): string => {
   return `${out.stdout ?? ''}${out.stderr ?? ''}`.trimEnd() || `(${cmd} printed nothing, status ${out.status})`;
 };
 
-/**
- * What a stalled pass leaves running, so the log names the stuck process: the whole process table,
- * then the cwd and open files of every process still in the pass's group. A spawned script's cwd and
- * argv name the test that started it, even after it was reparented to init.
- */
-export const describeStall = (pgid: number): string => {
-  const table = capture('ps', ['-eo', 'pid,ppid,pgid,etime,stat,args']);
-  const lines = [`[test-ci] stalled pass, process group ${pgid}:`, table];
-  if (!fs.existsSync('/proc')) return lines.join('\n');
-  const members = table
-    .split('\n')
-    .map((row) => row.trim().split(/\s+/))
-    .filter((cols) => cols[2] === String(pgid))
-    .map((cols) => cols[0]);
-  for (const pid of members) {
-    lines.push(`[test-ci] pid ${pid} cwd: ${capture('readlink', [`/proc/${pid}/cwd`])}`);
-    lines.push(capture('ls', ['-l', `/proc/${pid}/fd`]));
+interface PsRow {
+  pid: number;
+  ppid: number;
+}
+
+/** Every process descending from `root`, `root` included. bun's test workers lead their own process groups. */
+export const descendantPids = (rows: readonly PsRow[], root: number): number[] => {
+  const found = [root];
+  for (let i = 0; i < found.length; i++) {
+    for (const row of rows) if (row.ppid === found[i] && !found.includes(row.pid)) found.push(row.pid);
   }
-  return lines.join('\n');
+  return found;
 };
 
-/** Runs `cmd` as the leader of its own process group, so a stall kills every process the pass started. */
+const parsePs = (table: string): PsRow[] =>
+  table
+    .split('\n')
+    .slice(1)
+    .map((row) => row.trim().split(/\s+/).map(Number))
+    .filter((cols) => cols.length >= 2 && cols.slice(0, 2).every(Number.isInteger))
+    .map(([pid, ppid]) => ({ pid, ppid }));
+
+const readProc = (rel: string): string => {
+  try {
+    return fs.readFileSync(`/proc/${rel}`, 'utf8').trim();
+  } catch (err) {
+    return `(unreadable: ${(err as NodeJS.ErrnoException).code ?? String(err)})`;
+  }
+};
+
+/**
+ * What a stalled pass leaves running, so the log names the stuck process: the whole process table, then for
+ * every process descending from the pass its cwd, open files and each thread's state and wait channel.
+ */
+export const describeStall = (leader: number): { report: string; pids: number[] } => {
+  const table = capture('ps', ['-eo', 'pid,ppid,pgid,etime,stat,args']);
+  const pids = descendantPids(parsePs(table), leader);
+  const lines = [`[test-ci] stalled pass, leader ${leader}, descendants ${pids.join(' ')}:`, table];
+  if (!fs.existsSync('/proc')) return { report: lines.join('\n'), pids };
+  for (const pid of pids) {
+    lines.push(`[test-ci] pid ${pid} cwd: ${capture('readlink', [`/proc/${pid}/cwd`])}`);
+    let tids: string[] = [];
+    try {
+      tids = fs.readdirSync(`/proc/${pid}/task`);
+    } catch (err) {
+      lines.push(`[test-ci] pid ${pid} threads unreadable: ${(err as NodeJS.ErrnoException).code ?? String(err)}`);
+    }
+    for (const tid of tids) {
+      const stat = readProc(`${pid}/task/${tid}/stat`);
+      const state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
+      lines.push(`[test-ci]   thread ${tid} ${readProc(`${pid}/task/${tid}/comm`)} state ${state} wchan ${readProc(`${pid}/task/${tid}/wchan`)}`);
+    }
+    lines.push(capture('ls', ['-l', `/proc/${pid}/fd`]));
+  }
+  return { report: lines.join('\n'), pids };
+};
+
+const killQuietly = (target: number): void => {
+  try {
+    process.kill(target, 'SIGKILL');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+  }
+};
+
+/** Runs `cmd` as the leader of its own process group; a stall kills that group and every descendant outside it. */
 export const spawnBounded = async (
   cmd: string[],
   timeoutMs: number,
@@ -157,12 +201,10 @@ export const spawnBounded = async (
   process.off('SIGTERM', onTerm);
   if (outcome !== 'stalled') return outcome;
   error(`[test-ci] pass still running after ${timeoutMs} ms, killing it: ${cmd.join(' ')}`);
-  error(describeStall(pgid));
-  try {
-    process.kill(-pgid, 'SIGKILL');
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
-  }
+  const stall = describeStall(pgid);
+  error(stall.report);
+  killQuietly(-pgid);
+  for (const pid of stall.pids) killQuietly(pid);
   await exited;
   return PASS_TIMEOUT_EXIT;
 };

@@ -9,6 +9,7 @@ import {
   TEST_TIMEOUT_MS,
   buildParallelCommand,
   buildSerialCommand,
+  descendantPids,
   parsePositiveInt,
   resolveWorkers,
   runTestCi,
@@ -132,6 +133,19 @@ describe('runTestCi', () => {
   });
 });
 
+describe('descendantPids', () => {
+  test('walks the parent links from the root and ignores unrelated processes', () => {
+    const rows = [
+      { pid: 10, ppid: 1 },
+      { pid: 11, ppid: 10 },
+      { pid: 12, ppid: 11 },
+      { pid: 20, ppid: 1 },
+      { pid: 21, ppid: 20 },
+    ];
+    expect(descendantPids(rows, 10)).toEqual([10, 11, 12]);
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('returns the pass exit code when it finishes inside the bound', async () => {
     expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, () => {})).toBe(3);
@@ -140,11 +154,12 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('kills a stalled pass and its whole process group, naming what was still running', async () => {
     const marker = `test-ci-stall-${process.pid}-${Date.now()}`;
     const errs: string[] = [];
-    // The backgrounded child stands in for a process a test spawned and never reaped.
-    const code = await spawnBounded(['sh', '-c', `(sleep 30; echo ${marker}) & wait`], 300, (l) => errs.push(l));
+    // The inner `sh -c` leads a process group of its own, as bun's test workers do.
+    const code = await spawnBounded(['sh', '-c', `setsid sh -c 'sleep 30; echo ${marker}' & wait`], 300, (l) => errs.push(l));
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
     expect(errs[1]).toContain(marker);
+    expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
     expect(left).not.toContain(marker);
   });
