@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-12-15
+last_updated: 2026-12-17
 ---
 
 # Scenario e2e suite
@@ -212,6 +212,11 @@ bun run scripts/e2e-live.ts run --max-cost-usd 14 --k 3 --model <pinned-model-id
 
 Each mini-campaign run gets `--max-cost-usd / 2 / k`. A full sonnet run measured $1.25 to $1.77 on 2026-12-17 (#2456),
 so under k = 3 a cap below about $8 stops every run at `cost-cap` and one below about $11 stops some of them.
+
+The runs share one run root under `$TMPDIR`. After each run, `runs.json` in it records every run's invariants, outcomes,
+unscripted `gh` argv and denial count. A passing attestation deletes the root. A failing one keeps it and prints its path
+on stderr, because the attestation holds only pass counts: the root's `runs.json`, and each `run-N/` sandbox with its
+forge log and stream, are the evidence of why a run failed.
 
 `--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under

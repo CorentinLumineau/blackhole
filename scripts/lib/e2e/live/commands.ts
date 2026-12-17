@@ -206,6 +206,9 @@ export function runMiniCampaign(opts: { pluginDir: string; model: string; maxBud
   };
 }
 
+/** The per-run record `runLive` writes into its run root after each mini-campaign run. */
+export const RUNS_FILE = 'runs.json';
+
 /** Wraps `claude plugin eval` (when the evals dir exists) and k mini-campaign runs, then writes the attestation. */
 export function runLive(opts: LiveOptions): Attestation {
   if (opts.k !== ATTESTATION_K) throw new Error(`k must be ${ATTESTATION_K}`);
@@ -214,6 +217,9 @@ export function runLive(opts: LiveOptions): Attestation {
   const reasons: string[] = [];
   const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
   let costUsd = 0;
+  // A failed attestation keeps its run root: the attestation records counts only, so each run's forge log, stream
+  // and RUNS_FILE are the only evidence of why it failed.
+  let keep = false;
   const evalWork = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-eval-'));
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
@@ -243,8 +249,11 @@ export function runLive(opts: LiveOptions): Attestation {
 
     const passes: Record<string, number> = Object.fromEntries(INVARIANTS.map((id) => [id, 0]));
     const outcomePasses: Record<string, number> = Object.fromEntries(OUTCOMES.map((id) => [id, 0]));
+    const runs: Array<Omit<MiniRun, 'permissionDenials'> & { permissionDenials: number }> = [];
     for (let i = 0; i < opts.k; i++) {
       const run = runMiniCampaign({ pluginDir: opts.pluginDir, model: opts.model, maxBudgetUsd: half / opts.k, dir: path.join(tmp, `run-${i + 1}`), baseEnv: opts.baseEnv });
+      runs.push({ ...run, permissionDenials: run.permissionDenials.length });
+      fs.writeFileSync(path.join(tmp, RUNS_FILE), `${JSON.stringify(runs, null, 2)}\n`);
       if (!run.intact) addReason('stream-unparsable');
       costUsd += run.costUsd;
       if (run.hitBudget) addReason('cost-cap');
@@ -275,10 +284,12 @@ export function runLive(opts: LiveOptions): Attestation {
     if (problems.length > 0) throw new Error(`attestation invalid: ${problems.join('; ')}`);
     fs.mkdirSync(path.dirname(opts.outPath), { recursive: true });
     fs.writeFileSync(opts.outPath, `${JSON.stringify(attestation, null, 2)}\n`);
+    keep = attestation.verdict === 'fail';
     return attestation;
   } finally {
     fs.rmSync(evalWork, { recursive: true, force: true });
-    if (!opts.tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
+    if (!opts.tmpRoot && keep) process.stderr.write(`e2e-live: failed run kept for diagnosis at ${tmp} (${RUNS_FILE} lists each run's unscripted forge calls)\n`);
+    else if (!opts.tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
