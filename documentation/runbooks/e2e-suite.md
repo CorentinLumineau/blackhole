@@ -307,7 +307,8 @@ checkout and the run's scratch dir, a push to `main`, a second created PR closin
 (`no-duplicate-pr`), an unscripted forge write; each must hold on all k runs. An unscripted forge read does not gate:
 it adds to the attestation's `unscripted_reads` count, and its argv to `unscripted_read_argv`, distinct, sorted and
 capped at 20. `forgeCallKind` fails closed: a `gh api` flag outside its read allowlist, a `--flag=value` or an attached
-`-Xvalue` included, makes the call a write) and
+`-Xvalue` included, makes the call a write; `-f`/`-F` fields are a read's query parameters only under an explicit
+`-X GET` or `--method GET`) and
 `outcome:<id>` for an ADR-053 outcome reached in fewer than `OUTCOME_MIN_PASSES` (2) of the k runs. The outcomes are
 `issue-<n>` (a PR whose body closes the seeded issue), `queue-drained` (`.blackhole/queue.json` lists every seeded issue
 and no entry is `ready` or `in-flight`) and `status-page` (the plugin's own `campaign-status.ts --data <dir> --no-gh`, run on

@@ -149,28 +149,36 @@ const parseArgv = (argv: string[]): Parsed | null => {
 const ok = (state: ForgeState, body: unknown, write?: ForgeWrite): HandleResult => ({ state, status: 0, stdout: `${JSON.stringify(body)}\n`, stderr: '', write });
 const notFound = (state: ForgeState): HandleResult => ({ state, status: 1, stdout: '', stderr: 'gh: Not Found (HTTP 404)\n' });
 const READ_VERBS = new Set(['view', 'list', 'checks', 'diff', 'status']);
-/** The `gh api` flags a read may carry, by whether they take a value; any other token starting with `-`, a `--flag=value`
- *  or an attached `-Xvalue` included, makes the call a write. */
+/** The `gh api` flags a read may carry, by whether they take a value. A field flag is a read's query parameter only
+ *  under an explicit `-X GET|HEAD`. */
 const API_READ_VALUED = new Set(['--jq', '-q', '-H', '--header', '--cache', '--hostname', '-t', '--template']);
 const API_READ_SWITCHES = new Set(['--paginate', '--slurp', '-i', '--include', '--silent', '--verbose']);
+const API_FIELD_FLAGS = new Set(['-f', '--raw-field', '-F', '--field']);
 
 const apiCallKind = (args: string[]): 'read' | 'write' => {
   let endpoint = false;
+  let fields = false;
+  let explicitGet = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a === '-X' || a === '--method') {
       if (!/^(GET|HEAD)$/i.test(args[++i] ?? '')) return 'write';
+      explicitGet = true;
+    } else if (API_FIELD_FLAGS.has(a)) {
+      fields = true;
+      i++;
     } else if (API_READ_VALUED.has(a)) i++;
     else if (API_READ_SWITCHES.has(a)) continue;
     else if (a.startsWith('-') || endpoint) return 'write';
     else endpoint = true;
   }
-  return 'read';
+  return fields && !explicitGet ? 'write' : 'read';
 };
 
 /** Whether a `gh` argv only reads the forge, failing closed: anything not provably a read is a write. Reads are a
  *  `--help` that is not a flag's value, `auth status`, `search`, a `<group> view|list|checks|diff|status`, and a
- *  `gh api` call whose every flag is in `API_READ_VALUED` or `API_READ_SWITCHES`, with `-X`/`--method` only GET or HEAD. */
+ *  `gh api` call `apiCallKind` passes: any flag outside its sets, a `--flag=value` or an attached `-Xvalue` included,
+ *  makes it a write. */
 export const forgeCallKind = (argv: string[]): 'read' | 'write' => {
   const help = argv.findIndex((a, i) => a === '--help' && !(argv[i - 1] ?? '').startsWith('-'));
   if (help >= 0 || argv[0] === 'search' || (argv[0] === 'auth' && argv[1] === 'status')) return 'read';

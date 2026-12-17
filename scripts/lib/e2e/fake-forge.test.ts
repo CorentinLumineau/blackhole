@@ -704,7 +704,13 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
   });
 
   test('forgeCallKind fails closed on gh api flag spellings it does not allowlist', () => {
-    const reads = [['api', 'repos/acme/widgets/pulls', '--paginate', '--jq', '.[].number'], ['api', '--method', 'head', 'repos/acme/widgets'], ['api', '-H', 'Accept: x', 'repos/acme/widgets/pulls']];
+    const reads = [
+      ['api', 'repos/acme/widgets/pulls', '--paginate', '--jq', '.[].number'],
+      ['api', '--method', 'head', 'repos/acme/widgets'],
+      ['api', '-H', 'Accept: x', 'repos/acme/widgets/pulls'],
+      ['api', '-X', 'GET', 'search/issues', '-f', 'q=repo:acme/widgets is:pr'],
+      ['api', 'repos/acme/widgets/pulls', '-F', 'per_page=100', '--method', 'GET'],
+    ];
     const writes = [
       ['api', 'repos/acme/widgets/pulls/5/merge', '--method=PUT'],
       ['api', 'repos/acme/widgets/issues/1/labels/x', '--method=DELETE'],
@@ -713,6 +719,8 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
       ['api', 'repos/acme/widgets/issues/1/comments', '--field=body=hello'],
       ['api', 'repos/acme/widgets/issues/1/comments', '-fbody=x'],
       ['api', 'repos/acme/widgets/issues', '--input=body.json'],
+      ['api', '-X', 'GET', 'repos/acme/widgets/issues', '--input', 'body.json'],
+      ['api', 'repos/acme/widgets/issues/1/comments', '-f', 'body=x'],
       ['api', 'repos/acme/widgets/issues', 'extra'],
       ['issue', 'comment', '1', '--body', '--help'],
     ];
