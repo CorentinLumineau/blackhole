@@ -33,7 +33,7 @@ describe('live isolation flags', () => {
 });
 
 describe('mini-campaign permission model', () => {
-  const writable = ['/run/work', '/run/origin.git', '/run/forge', '/run/tmp'];
+  const writable = ['/run/work', '/run/origin.git', '/run/forge', '/run/scratch'];
   const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', sandboxWrite: writable });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
 
@@ -51,7 +51,7 @@ describe('mini-campaign permission model', () => {
   test('allows Edit and Write, which the sandbox does not confine, only under the directories the run may write', () => {
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Edit');
     expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Write');
-    expect(liveSandboxSettings(writable).permissions.allow).toEqual(['Edit(//run/work/**)', 'Edit(//run/origin.git/**)', 'Edit(//run/forge/**)', 'Edit(//run/tmp/**)']);
+    expect(liveSandboxSettings(writable).permissions.allow).toEqual(['Edit(//run/work/**)', 'Edit(//run/origin.git/**)', 'Edit(//run/forge/**)', 'Edit(//run/scratch/**)']);
   });
 
   test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
