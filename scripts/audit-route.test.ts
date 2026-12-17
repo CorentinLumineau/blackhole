@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { liveOps, numberOfUrl, requireGithubForge, type Sh } from './audit-route.ts';
+import { liveOps, numberOfUrl, requireGithubForge, type Gh, type Sh } from './audit-route.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
-const recorder = (url: string): { sh: Sh; calls: { cmd: string[]; cwd?: string }[] } => {
-  const calls: { cmd: string[]; cwd?: string }[] = [];
-  return { calls, sh: (cmd, cwd) => (calls.push({ cmd, cwd }), cmd[0] === 'gh' ? url : '') };
+const recorder = (
+  ghOut: string,
+): {
+  sh: Sh;
+  gh: Gh;
+  shCalls: { cmd: string[]; cwd?: string }[];
+  ghCalls: { args: string[]; options?: { repo?: string; cwd?: string } }[];
+} => {
+  const shCalls: { cmd: string[]; cwd?: string }[] = [];
+  const ghCalls: { args: string[]; options?: { repo?: string; cwd?: string } }[] = [];
+  return {
+    shCalls,
+    ghCalls,
+    sh: (cmd, cwd) => (shCalls.push({ cmd, cwd }), ''),
+    gh: (args, options) => (ghCalls.push({ args, options }), ghOut),
+  };
 };
 
 describe('numberOfUrl', () => {
@@ -18,23 +31,40 @@ describe('numberOfUrl', () => {
 
 describe('liveOps', () => {
   it('opens the PR as a draft on the audited repo with an explicit push refspec', async () => {
-    const { sh, calls } = recorder('https://github.com/acme/other/pull/9');
-    const r = await liveOps('/wt', undefined, sh).openDraftPr('acme/other', { title: 't', body: 'b', head: 'audit/x-run-1', base: 'main' });
+    const { sh, gh, shCalls, ghCalls } = recorder('https://github.com/acme/other/pull/9');
+    const r = await liveOps('/wt', undefined, sh, gh).openDraftPr('acme/other', { title: 't', body: 'b', head: 'audit/x-run-1', base: 'main' });
     expect(r).toEqual({ number: 9, url: 'https://github.com/acme/other/pull/9' });
-    const gh = calls.find((c) => c.cmd[0] === 'gh')!.cmd;
-    expect(gh.slice(0, 4)).toEqual(['gh', 'pr', 'create', '--draft']);
-    expect(gh).toContain('--repo');
-    expect(gh[gh.indexOf('--repo') + 1]).toBe('acme/other');
-    expect(calls.find((c) => c.cmd.includes('checkout'))!.cmd).toEqual(['git', '-C', '/wt', 'checkout', '-B', 'audit/x-run-1']);
-    expect(calls.find((c) => c.cmd.includes('push'))!.cmd.slice(-2)).toEqual(['origin', 'audit/x-run-1:audit/x-run-1']);
+    expect(ghCalls).toHaveLength(1);
+    expect(ghCalls[0].args.slice(0, 3)).toEqual(['pr', 'create', '--draft']);
+    expect(ghCalls[0].args).toContain('--repo');
+    expect(ghCalls[0].args[ghCalls[0].args.indexOf('--repo') + 1]).toBe('acme/other');
+    expect(ghCalls[0].options).toEqual({ cwd: '/wt' });
+    expect(shCalls.find((c) => c.cmd.includes('checkout'))!.cmd).toEqual(['git', '-C', '/wt', 'checkout', '-B', 'audit/x-run-1']);
+    expect(shCalls.find((c) => c.cmd.includes('push'))!.cmd.slice(-2)).toEqual(['origin', 'audit/x-run-1:audit/x-run-1']);
   });
 
   it('ensures the label then files the issue on the audited repo', async () => {
-    const { sh, calls } = recorder('https://github.com/acme/other/issues/55');
-    const n = await liveOps('/wt', undefined, sh).createIssue('acme/other', { title: 'T', body: 'B', labels: ['audit/remediation'] });
+    const { sh, gh, ghCalls } = recorder('https://github.com/acme/other/issues/55');
+    const n = await liveOps('/wt', undefined, sh, gh).createIssue('acme/other', { title: 'T', body: 'B', labels: ['audit/remediation'] });
     expect(n).toBe(55);
-    expect(calls[0].cmd).toEqual(['gh', 'label', 'create', 'audit/remediation', '--repo', 'acme/other', '--force']);
-    expect(calls[1].cmd).toEqual(['gh', 'issue', 'create', '--repo', 'acme/other', '--title', 'T', '--body', 'B', '--label', 'audit/remediation']);
+    expect(ghCalls[0].args).toEqual(['label', 'create', 'audit/remediation', '--repo', 'acme/other', '--force']);
+    expect(ghCalls[1].args).toEqual(['issue', 'create', '--repo', 'acme/other', '--title', 'T', '--body', 'B', '--label', 'audit/remediation']);
+  });
+
+  it('parses openRemediationBodies JSON via gh and fails cleanly on malformed or non-array payloads', async () => {
+    const ok = recorder(JSON.stringify([{ body: 'first' }, { body: 'second' }]));
+    await expect(liveOps('/wt', undefined, ok.sh, ok.gh).openRemediationBodies('acme/other')).resolves.toEqual(['first', 'second']);
+    expect(ok.ghCalls[0].args).toEqual(['issue', 'list', '--repo', 'acme/other', '--label', 'audit/remediation', '--state', 'open', '--limit', '200', '--json', 'body']);
+
+    const badJson = recorder('{not-json');
+    await expect(liveOps('/wt', undefined, badJson.sh, badJson.gh).openRemediationBodies('acme/other')).rejects.toThrow(
+      'failed to parse gh issue list JSON for acme/other',
+    );
+
+    const notArray = recorder('{"body":"x"}');
+    await expect(liveOps('/wt', undefined, notArray.sh, notArray.gh).openRemediationBodies('acme/other')).rejects.toThrow(
+      'expected JSON array from gh issue list for acme/other',
+    );
   });
 
   it('excludes the current run directory from the prior-run corpus', () => {
@@ -44,7 +74,8 @@ describe('liveOps', () => {
         fs.mkdirSync(d, { recursive: true });
         fs.writeFileSync(path.join(d, 'findings.json'), JSON.stringify({ findings: [{ id: `F-${n}` }] }));
       }
-      const prior = liveOps(dir, undefined, recorder('').sh).priorFindings('acme/other', 'security', 2);
+      const rec = recorder('');
+      const prior = liveOps(dir, undefined, rec.sh, rec.gh).priorFindings('acme/other', 'security', 2);
       expect(prior).toEqual([[{ id: 'F-1' }]]);
     });
   });

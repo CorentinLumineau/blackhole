@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
   CADENCE_THRESHOLD,
@@ -248,18 +249,31 @@ export function releaseExistsVia(run: (cmd: string) => string, tag: string): boo
 }
 
 function defaultRunGh(cmd: string): string {
-  return execSync(cmd, { cwd: root, encoding: 'utf-8', stdio: 'pipe' });
+  const tokens = cmd.trim().split(/\s+/);
+  if (tokens[0] !== 'gh' || tokens.length < 2) {
+    throw new Error(`defaultRunGh expects a gh command, got: ${cmd}`);
+  }
+  const args = tokens.slice(1);
+  const result = runGh(args, { cwd: root });
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const message = result.stderr.trim() || result.stdout.trim() || `gh ${args.join(' ')} failed (exit ${result.status})`;
+    throw Object.assign(new Error(message), { stderr: result.stderr, stdout: result.stdout, status: result.status });
+  }
+  return result.stdout;
 }
 
 type GhVerifyRun = { status?: string; conclusion?: string | null; head_sha?: string };
 
 function listVerifyRuns(git: (cmd: string) => string, env: NodeJS.ProcessEnv): VerifyRun[] {
   const repo = repoSlug(env, git);
-  const raw = execSync(
-    `gh api "repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30"`,
-    { cwd: root, encoding: 'utf-8' },
-  );
-  const parsed = JSON.parse(raw) as { workflow_runs?: GhVerifyRun[] };
+  const endpoint = `repos/${repo}/actions/workflows/verify.yml/runs?branch=main&event=push&status=completed&per_page=30`;
+  const result = runGhApi('GET', endpoint);
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    throw new Error(result.stderr.trim() || result.stdout.trim() || `gh api ${endpoint} failed (exit ${result.status})`);
+  }
+  const parsed = JSON.parse(result.stdout) as { workflow_runs?: GhVerifyRun[] };
   return (parsed.workflow_runs ?? []).map((r) => ({
     status: r.status ?? '',
     conclusion: r.conclusion ?? null,

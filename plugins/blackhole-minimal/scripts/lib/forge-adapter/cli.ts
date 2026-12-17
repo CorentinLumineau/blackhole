@@ -58,12 +58,13 @@ const withRepoFlag = (args: string[], repo?: string): string[] => (repo && !args
 /** Blocking `gh` spawn, for synchronous call chains; `runGhAsync` is its non-blocking twin. With it, the only `gh` spawn sites (ADR-027, V-FORGE-01). */
 export function runGh(
   args: string[],
-  options?: { repo?: string; input?: string; timeoutMs?: number; env?: Record<string, string> },
+  options?: { repo?: string; input?: string; timeoutMs?: number; env?: Record<string, string>; cwd?: string },
 ): GhSpawnResult {
   const fullArgs = withRepoFlag(args, options?.repo);
   const spawnOptions = {
     encoding: 'utf-8' as const,
     maxBuffer: FORGE_CLI_MAX_BUFFER,
+    ...(options?.cwd === undefined ? {} : { cwd: options.cwd }),
     ...(options?.input === undefined ? {} : { input: options.input }),
     timeout: resolveForgeTimeoutMs(options?.timeoutMs),
     // A credential for one call goes in the child's environment, never in argv (visible in `ps`).
@@ -99,7 +100,7 @@ export function runGhApi(
   method: GhApiMethod,
   endpoint: string,
   body?: unknown,
-  options?: { timeoutMs?: number; env?: Record<string, string> },
+  options?: { timeoutMs?: number; env?: Record<string, string>; cwd?: string },
 ): GhSpawnResult {
   const args = ['api', '-X', method, endpoint];
   if (body === undefined) return runGh(args, options);

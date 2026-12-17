@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags } from './lib/argv-flags.ts';
+import { runGhApi } from './lib/forge-adapter/cli.ts';
 import {
   DEFAULT_GH_BUDGET,
   GH_BUDGET_CONSUMER_TIMEOUT_ENV,
@@ -29,13 +30,6 @@ if (flags['repo-root'] !== undefined && typeof flags['repo-root'] !== 'string') 
 const repoRoot = typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd();
 const thresholds = DEFAULT_GH_BUDGET;
 
-const run = (cmd: string, args: string[]): { stdout: string; error: string | null } => {
-  const r = spawnSync(cmd, args, { encoding: 'utf-8' });
-  if (r.error) return { stdout: '', error: r.error.message };
-  if (r.status !== 0) return { stdout: '', error: `${cmd} exited ${r.status}: ${(r.stderr ?? '').trim().slice(0, 200)}` };
-  return { stdout: r.stdout, error: null };
-};
-
 // A consumer script may signal back-off or stop through its exit code and still print its verdict, so stdout is read first.
 const envTimeout = Number(process.env[GH_BUDGET_CONSUMER_TIMEOUT_ENV]);
 const consumerTimeoutMs = Number.isInteger(envTimeout) && envTimeout > 0 ? envTimeout : GH_BUDGET_CONSUMER_TIMEOUT_MS;
@@ -59,10 +53,15 @@ if (fs.existsSync(consumerScript)) {
     bare?.verdict ??
     unavailableVerdict(`consumer gh-budget.sh gave no verdict: --json call: ${withFlag.failure}; bare call: ${bare?.failure}`, 'consumer');
 } else {
-  const out = run('gh', ['api', 'rate_limit']);
-  verdict = out.error
-    ? unavailableVerdict(out.error, 'gh')
-    : evaluateGhBudget(parseRateLimit(out.stdout), thresholds, 'gh api rate_limit output is not a valid core rate limit');
+  const r = runGhApi('GET', 'rate_limit');
+  const ghError = r.error
+    ? r.error.message
+    : r.status !== 0
+      ? `gh exited ${r.status}: ${r.stderr.trim().slice(0, 200)}`
+      : null;
+  verdict = ghError
+    ? unavailableVerdict(ghError, 'gh')
+    : evaluateGhBudget(parseRateLimit(r.stdout), thresholds, 'gh api rate_limit output is not a valid core rate limit');
 }
 if (verdict.verdict === 'unavailable') console.error(`gh-budget: ${verdict.reason}`);
 console.log(JSON.stringify(verdict));
