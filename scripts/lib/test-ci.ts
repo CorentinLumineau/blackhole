@@ -85,6 +85,10 @@ export const buildParallelCommand = (
   '--timeout',
   String(timeoutMs),
   `--parallel=${workers}`,
+  // `--parallel` implies `--isolate`. On ubuntu (bun 1.4.2) an isolated worker intermittently misses a sync-spawned
+  // child's exit: the child stays a zombie and the worker's main thread spins forever (#2568: 4 stalls in 12 passes
+  // with isolation, none without). Without isolation a worker keeps one global across its files.
+  '--no-isolate',
   ...serialFiles.flatMap((file) => ['--path-ignore-patterns', file]),
 ];
 

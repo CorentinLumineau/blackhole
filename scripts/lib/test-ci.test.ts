@@ -53,13 +53,14 @@ describe('resolveWorkers', () => {
 });
 
 describe('command builders', () => {
-  test('buildParallelCommand sets timeout, --parallel=<N>, and ignores every serial file', () => {
+  test('buildParallelCommand sets timeout, --parallel=<N> without isolation, and ignores every serial file', () => {
     expect(buildParallelCommand(4, ['scripts/a.test.ts', 'scripts/b.test.ts'], 60_000)).toEqual([
       'bun',
       'test',
       '--timeout',
       '60000',
       '--parallel=4',
+      '--no-isolate',
       '--path-ignore-patterns',
       'scripts/a.test.ts',
       '--path-ignore-patterns',
