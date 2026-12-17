@@ -23,7 +23,7 @@ case "$*" in
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
   *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
-  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg r "\${FAKE_BASE_REF:-main}" '{body: $b, base: {ref: $r}}' ;;
+  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
   *default_branch*) echo main ;;
 esac
 `,
@@ -203,9 +203,9 @@ describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
     git('update-ref', 'HEAD', head);
     if (withOriginBase) git('update-ref', 'refs/remotes/origin/main', ahead);
     const log = path.join(dir, 'gh.log');
-    lint(['ready'], { GIT_DIR: repo, GH_LOG: log });
+    const { out } = lint(['ready'], { GIT_DIR: repo, GH_LOG: log });
     const read = fs.readFileSync(log, 'utf8').split('\n').find((line) => line.includes('contents/e2e/coverage-baseline.json'));
-    return { read, fork };
+    return { read, fork, out };
   };
 
   test('the base baseline is read at the merge-base of the checkout and the base branch, not its live tip', () => {
@@ -213,9 +213,10 @@ describe.skipIf(IS_WINDOWS)('pr-lint e2e coverage baseline (V-E2E-01)', () => {
     expect(read).toContain(`coverage-baseline.json?ref=${fork}`);
   });
 
-  test('with no remote-tracking base branch the base baseline is read at the branch name', () => {
-    const { read } = baselineRead(false);
+  test('with no remote-tracking base branch the base baseline is read at the branch name, with a warning', () => {
+    const { read, out } = baselineRead(false);
     expect(read).toContain('coverage-baseline.json?ref=main');
+    expect(out).toContain('::warning::V-E2E-01: no merge-base with origin/main');
   });
 
   test('a 404 on the base ref skips the comparison', () => {
