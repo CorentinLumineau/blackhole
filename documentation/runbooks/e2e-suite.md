@@ -47,19 +47,24 @@ and integers); with no `-X` either makes the method POST, and an `-X GET` sends 
 It maps these porcelain forms onto that subset: `gh auth status` (a logged-in account), `gh issue view <n>` (`--json`;
 title and body otherwise), `gh issue list` (`--state`, `--limit`, `--label`, `--json`; text rows of number, state,
 title, labels and update time otherwise), `gh pr create` (`--title`, `--body` or `--body-file`/`-F <path|->`, `--head`,
-`--base`), `gh pr list` (`--state`, `--json`; text rows of number, title, head, state and creation time otherwise),
+`--base`), `gh pr list` (`--state`, `--head` (`head=<owner>:<branch>` on the REST list), `--json`; text rows of number, title, head, state and creation time otherwise),
 `gh pr view [<n>|<branch>]` (`--json`; text fields and body otherwise), `gh pr edit <n>` (`--title`, `--body`, `--base`;
-prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, and `--delete-branch`, which the
-fake accepts but does not act on; with no method it refuses as non-interactive gh does, and an already merged PR exits
+prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, `--delete-branch`, which the
+fake accepts but does not act on, and `--match-head-commit <sha>`, which refuses a merge whose head moved as GitHub's
+`Head branch was modified` 409 does; with no method it refuses as non-interactive gh does, and an already merged PR exits
 1), `gh pr checks [<n>|<branch>]` (gh's buckets `pass`, `fail`, `cancel`, `skipping`, `pending`; exit 1 on a failed or
 cancelled check, 8 while one is pending, 1 with `no checks reported` when there are none) and `gh pr diff [<n>|<branch>]`
 (`git diff <base>...<head>` read from the checkout's origin when that is a local bare repo, as in a live run;
 unscripted otherwise). With no selector, `pr view`, `pr checks` and `pr diff` read the PR whose head is the checkout's
 current branch, and a branch name selects that branch's PR: the open one, else the newest closed or merged one. Either
-exits 1 (`no pull requests found for branch`) when the branch has none; `--json url` adds the PR's url. A `#<n>` or URL
+exits 1 (`no pull requests found for branch`) when the branch has none, and no selector on a detached HEAD or outside a
+checkout exits 1 with gh's `could not determine current branch`. A `#<n>` or URL
 selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves to the state's repo.
 For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
-the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields.
+the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields; on `pr view` and `pr list` it also carries
+the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), while `state`
+and `labels` keep their REST values. `-q`/`--jq` answers only a plain `.a.b` path on a `view`, printing a string raw;
+any other filter, or one on a `list`, is unscripted. `--help` on a mapped form prints the flags that form honours.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header

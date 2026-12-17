@@ -205,14 +205,53 @@ const REPO_FLAGS = new Set(['-R', '--repo']);
 /** The value flags a porcelain form maps, keyed by every spelling to the flag's long name. */
 const flagSpec = (groups: string[][]): Map<string, string> => new Map(groups.flatMap((g) => g.map((f): [string, string] => [f, g[0]])));
 const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head', '-H'], ['--base', '-B']]);
-const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json']]);
-const ISSUE_VIEW_FLAGS = flagSpec([['--json']]);
-const PR_VIEW_FLAGS = flagSpec([['--json']]);
-const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json']]);
+const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json'], ['--jq', '-q']]);
+const ISSUE_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
+const PR_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
+const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H'], ['--jq', '-q']]);
+const PR_MERGE_FLAGS = flagSpec([['--match-head-commit']]);
 const NO_VALUE_FLAGS = flagSpec([]);
 const PR_EDIT_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--base', '-B']]);
 const MERGE_METHODS = new Map([['--merge', 'merge'], ['--squash', 'squash'], ['--rebase', 'rebase']]);
 const DELETE_BRANCH_FLAGS = new Set(['--delete-branch', '-d']);
+
+/** The flags each mapped porcelain command honours, which its `--help` lists. */
+const PORCELAIN_FLAGS: Record<string, string[]> = {
+  'issue view': [...ISSUE_VIEW_FLAGS.keys()],
+  'issue list': [...ISSUE_LIST_FLAGS.keys()],
+  'pr view': [...PR_VIEW_FLAGS.keys()],
+  'pr list': [...PR_LIST_FLAGS.keys()],
+  'pr merge': [...MERGE_METHODS.keys(), ...DELETE_BRANCH_FLAGS, ...PR_MERGE_FLAGS.keys()],
+  'pr edit': [...PR_EDIT_FLAGS.keys()],
+  'pr create': [...PR_CREATE_FLAGS.keys()],
+  'pr checks': [],
+  'pr diff': [],
+};
+
+/** A REST pull row with the gh `--json` field names the playbooks read added beside it. The colliding names (`state`,
+ *  `labels`) keep their REST values. */
+const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
+  ...row,
+  url,
+  headRefOid: row.head.sha,
+  headRefName: row.head.ref,
+  baseRefName: row.base.ref,
+  mergedAt: row.merged_at,
+  isDraft: row.draft,
+});
+
+const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+
+/** gh's `--jq` for a plain `.a.b` path on one JSON object: a string prints raw, anything else as JSON. Any other filter is
+ *  undefined, so the call stays unscripted instead of being answered by a jq the fake does not have. */
+const jqPath = (filter: string): ((stdout: string) => string) | undefined => {
+  if (!JQ_PATH.test(filter)) return undefined;
+  return (stdout: string): string => {
+    let value: unknown = JSON.parse(stdout);
+    for (const key of filter.slice(1).split('.')) value = value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+    return `${typeof value === 'string' ? value : JSON.stringify(value ?? null)}\n`;
+  };
+};
 
 /** gh's state word for a REST pull row. */
 const prStateWord = (row: { state: string; merged_at: string | null }): string => (row.merged_at ? 'MERGED' : row.state.toUpperCase());
@@ -253,7 +292,7 @@ const prChecks = (state: ForgeState, row: RestPrRow): Porcelain => {
 
 /** Maps the porcelain `gh issue view|issue list|pr create|pr view|pr list` onto the `gh api` argv the REST handlers
  *  already answer, so both entry points share one state transition. Anything else is null (unscripted). */
-const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
+const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const [group, verb, ...rest] = argv;
   if (group !== 'issue' && group !== 'pr') return null;
   const asJson = rest.includes('--json');
@@ -284,31 +323,33 @@ const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcel
     const selector = positionals(rest, PR_VIEW_FLAGS);
     if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
     const url = prUrl(state, Number(selector[0]));
-    const fields = (flagValue(rest, '--json', '--json') ?? '').split(',');
-    const withUrl = (stdout: string): string => `${JSON.stringify({ ...JSON.parse(stdout), url })}\n`;
+    const gh = (stdout: string): string => `${JSON.stringify(ghPrFields(JSON.parse(stdout) as RestPrRow, url))}\n`;
     const text = (stdout: string): string => {
       const row = JSON.parse(stdout) as RestPrRow;
       return `title:\t${row.title}\nstate:\t${prStateWord(row)}\nlabels:\t${labelNames(row).join(', ')}\nnumber:\t${row.number}\nurl:\t${url}\n--\n${row.body ?? ''}\n`;
     };
-    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: !asJson ? text : fields.includes('url') ? withUrl : raw };
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: asJson ? gh : text };
   }
   if (group === 'pr' && verb === 'list') {
     if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
-    const wanted = flagValue(rest, '--state', '-s') ?? 'open';
+    const query = new URLSearchParams({ state: flagValue(rest, '--state', '-s') ?? 'open' });
+    const head = flagValue(rest, '--head', '-H');
+    if (head !== undefined) query.set('head', `${state.repo.split('/')[0]}:${head}`);
     const text = (stdout: string): string =>
       (JSON.parse(stdout) as RestPrRow[]).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
-    return { argv: ['api', '-X', 'GET', `${base}/pulls?state=${encodeURIComponent(wanted)}`], stdin: '', render: asJson ? raw : text };
+    const gh = (stdout: string): string => `${JSON.stringify((JSON.parse(stdout) as RestPrRow[]).map((row) => ghPrFields(row, prUrl(state, row.number))))}\n`;
+    return { argv: ['api', '-X', 'GET', `${base}/pulls?${query}`], stdin: '', render: asJson ? gh : text };
   }
   // `--delete-branch` is accepted and not acted on: branches live in the run's git origin, which the fake does not own.
   if (group === 'pr' && verb === 'merge') {
     const methods = rest.filter((a) => MERGE_METHODS.has(a));
-    const selector = positionals(rest.filter((a) => !MERGE_METHODS.has(a) && !DELETE_BRANCH_FLAGS.has(a)), NO_VALUE_FLAGS);
+    const selector = positionals(rest.filter((a) => !MERGE_METHODS.has(a) && !DELETE_BRANCH_FLAGS.has(a)), PR_MERGE_FLAGS);
     if (selector?.length !== 1 || !/^\d+$/.test(selector[0]) || methods.length > 1) return null;
     if (methods.length === 0) return refuse('--merge, --rebase, or --squash required when not running interactively\n');
     const pr = state.prs.find((p) => p.number === Number(selector[0]));
     if (pr?.merged_at) return refuse(`Pull request ${state.repo}#${selector[0]} was already merged\n`);
     const done = (): string => `✓ Merged pull request ${state.repo}#${selector[0]}\n`;
-    return { argv: ['api', '-X', 'PUT', `${base}/pulls/${selector[0]}/merge`, '--input', '-'], stdin: JSON.stringify({ merge_method: MERGE_METHODS.get(methods[0]) }), render: done };
+    return { argv: ['api', '-X', 'PUT', `${base}/pulls/${selector[0]}/merge`, '--input', '-'], stdin: JSON.stringify({ merge_method: MERGE_METHODS.get(methods[0]), ...withSha(flagValue(rest, '--match-head-commit', '--match-head-commit')) }), render: done };
   }
   if (group === 'pr' && verb === 'edit') {
     const selector = positionals(rest, PR_EDIT_FLAGS);
@@ -345,6 +386,19 @@ const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcel
     return { argv: ['api', '-X', 'POST', `${base}/pulls`, '--input', '-'], stdin: body, render: url };
   }
   return null;
+};
+
+const withSha = (sha: string | undefined): { sha?: string } => (sha === undefined ? {} : { sha });
+
+/** A mapped form with `--jq`/`-q` applied to its JSON: only a `.a.b` path on a single object (`view`) is answered. */
+const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
+  const mapped = porcelainForm(state, argv, ctx);
+  const filter = flagValue(argv, '--jq', '-q');
+  if (!mapped || filter === undefined) return mapped;
+  const jq = jqPath(filter);
+  if (!jq || argv[1] !== 'view' || !argv.includes('--json') || !('render' in mapped)) return null;
+  const render = mapped.render;
+  return { ...mapped, render: (stdout: string): string => jq(render(stdout)) };
 };
 
 /** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view|checks|diff` with no number resolves. */
@@ -384,6 +438,9 @@ const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): 
   const selector = positionals(rest, spec);
   // A URL or `#n` selector is not a branch; the fake does not resolve those, so they stay unscripted.
   const named = selector?.length === 1 && !/^\d+$/.test(selector[0]) && !/^#|:\/\//.test(selector[0]) ? selector[0] : undefined;
+  if (selector?.length === 0 && ctx.branch === undefined) {
+    return { state, status: 1, stdout: '', stderr: 'could not determine current branch: failed to run git: not on any branch\n' };
+  }
   const branch = selector?.length === 0 ? ctx.branch : named;
   if (branch === undefined) return args;
   const onBranch = state.prs.map((p) => prRow(p, state.repo)).filter((row) => row.head.ref === branch);
@@ -397,6 +454,10 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
   const state = followHeads(given, ctx);
   if (argv.length === 2 && argv[0] === 'auth' && argv[1] === 'status') {
     return { state, status: 0, stdout: `github.com\n  ✓ Logged in to github.com account ${state.user?.login ?? 'e2e'} (keyring)\n`, stderr: '' };
+  }
+  const helpFor = argv[0] !== 'api' && argv.includes('--help') ? PORCELAIN_FLAGS[`${argv[0]} ${argv[1]}`] : undefined;
+  if (helpFor) {
+    return { state, status: 0, stdout: `Usage:  gh ${argv[0]} ${argv[1]} [<number> | <branch>] [flags]\n\nFLAGS\n${helpFor.map((f) => `  ${f}\n`).join('')}`, stderr: '' };
   }
   if (argv[0] !== 'api') {
     const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
@@ -435,7 +496,12 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     return issueIndex < 0 ? notFound(state) : ok(state, issueRow(state.issues[issueIndex]));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 4) {
-    const rows = state.prs.map((p) => prRow(p, state.repo)).filter((row) => wantedState(params, row.merged_at ? 'closed' : row.state));
+    // GitHub's `head` filter is `owner:ref`.
+    const head = params.get('head');
+    const rows = state.prs
+      .map((p) => prRow(p, state.repo))
+      .filter((row) => wantedState(params, row.merged_at ? 'closed' : row.state))
+      .filter((row) => head === null || row.head.ref === head.slice(head.indexOf(':') + 1));
     return ok(state, page(rows, params));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 5) {
