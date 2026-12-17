@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { runForgeCall } from './e2e-forge.ts';
+import { spawnSync } from 'child_process';
+import { originDiff, runForgeCall } from './e2e-forge.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 describe('runForgeCall', () => {
@@ -48,6 +49,35 @@ describe('runForgeCall', () => {
       const gh = runForgeCall({ statePath, logPath, argv: ['api', '-X', 'GET', 'repos/a/b/issues?state=open'] });
       expect(gh.stderr).toBe('');
       expect(runForgeCall({ statePath, logPath, tool: 'gt', argv: ['pr', 'list'] }).status).toBe(97);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('originDiff', () => {
+  const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-C', cwd, '-c', 'user.name=e', '-c', 'user.email=e@x.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+
+  test('reads base...head from a local origin, and nothing from a URL origin or a missing ref', () => {
+    const dir = makeTempDir('e2e-forge-diff');
+    try {
+      const bare = path.join(dir, 'origin.git');
+      const work = path.join(dir, 'work');
+      git(dir, 'init', '-q', '--bare', '-b', 'main', bare);
+      git(dir, 'init', '-q', '-b', 'main', work);
+      fs.writeFileSync(path.join(work, 'a.txt'), 'one\n');
+      git(work, 'add', '-A');
+      git(work, 'commit', '-qm', 'seed');
+      git(work, 'remote', 'add', 'origin', bare);
+      git(work, 'push', '-q', 'origin', 'main');
+      git(work, 'switch', '-qc', 'feat');
+      fs.writeFileSync(path.join(work, 'a.txt'), 'two\n');
+      git(work, 'commit', '-qam', 'change');
+      git(work, 'push', '-q', 'origin', 'feat');
+      expect(originDiff(work)('main', 'feat')).toContain('-one\n+two');
+      expect(originDiff(work)('main', 'gone')).toBeUndefined();
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originDiff(work)('main', 'feat')).toBeUndefined();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

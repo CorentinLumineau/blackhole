@@ -99,26 +99,45 @@ export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrR
   mergeable: partial.mergeable ?? null,
 });
 
-type Parsed = { method: string; path: string[]; params: URLSearchParams; input: boolean };
+type Parsed = { method: string; path: string[]; params: URLSearchParams; input: boolean; fields?: Record<string, unknown> };
 
-/** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input -]`, the only shape the adapter spawns; anything else is null. */
+/** gh's `-F` value: `true`, `false`, `null` and integers are typed, anything else is a string. A `@file` value is not
+ *  read, so it makes the argv unscripted. */
+const typedField = (value: string): unknown | null => {
+  if (value.startsWith('@')) return null;
+  if (value === 'true' || value === 'false') return value === 'true';
+  if (value === 'null') return 'null';
+  return /^-?\d+$/.test(value) ? Number(value) : value;
+};
+
+/** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input - | -f/-F key=value...]`; anything else is null.
+ *  As in gh, a field with no `-X` makes the method POST. */
 const parseArgv = (argv: string[]): Parsed | null => {
   if (argv[0] !== 'api') return null;
-  let method = 'GET';
+  let method: string | null = null;
   let endpoint: string | null = null;
   let input = false;
+  let fields: Record<string, unknown> | undefined;
   for (let i = 1; i < argv.length; i++) {
     if (argv[i] === '-X') method = argv[++i] ?? '';
     else if (argv[i] === '--allow-escape-sequences') continue;
     else if (argv[i] === '--input') {
       if (argv[++i] !== '-') return null;
       input = true;
+    } else if (['-f', '--raw-field', '-F', '--field'].includes(argv[i])) {
+      const typed = argv[i] === '-F' || argv[i] === '--field';
+      const pair = argv[++i] ?? '';
+      const at = pair.indexOf('=');
+      if (at <= 0) return null;
+      const value = typed ? typedField(pair.slice(at + 1)) : pair.slice(at + 1);
+      if (value === null) return null;
+      fields = { ...fields, [pair.slice(0, at)]: value === 'null' && typed ? null : value };
     } else if (endpoint === null) endpoint = argv[i];
     else return null;
   }
-  if (endpoint === null) return null;
+  if (endpoint === null || (input && fields)) return null;
   const url = new URL(endpoint, 'http://forge.invalid/');
-  return { method, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input };
+  return { method: method ?? (fields ? 'POST' : 'GET'), path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields };
 };
 
 const ok = (state: ForgeState, body: unknown, write?: ForgeWrite): HandleResult => ({ state, status: 0, stdout: `${JSON.stringify(body)}\n`, stderr: '', write });
@@ -167,7 +186,9 @@ const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
   };
 };
 
-type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string } | { refuse: string };
+/** A porcelain form either maps onto a REST argv, or is answered from the state alone, as gh would answer it. */
+type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string } | { answer: { status: number; stdout: string; stderr: string } };
+const refuse = (stderr: string): Porcelain => ({ answer: { status: 1, stdout: '', stderr } });
 
 const flagValue = (argv: string[], long: string, short: string): string | undefined => {
   const at = argv.findIndex((a) => a === long || a === short);
@@ -183,6 +204,7 @@ const ISSUE_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_VIEW_FLAGS = flagSpec([['--json']]);
 const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json']]);
 const NO_VALUE_FLAGS = flagSpec([]);
+const PR_EDIT_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--base', '-B']]);
 const MERGE_METHODS = new Map([['--merge', 'merge'], ['--squash', 'squash'], ['--rebase', 'rebase']]);
 const DELETE_BRANCH_FLAGS = new Set(['--delete-branch', '-d']);
 
@@ -210,9 +232,22 @@ const positionals = (args: string[], spec: Map<string, string>): string[] | null
 
 const prUrl = (state: ForgeState, number: number): string => `https://github.com/${state.repo}/pull/${number}`;
 
+const CHECK_BUCKET: Record<string, string> = { success: 'pass', failure: 'fail', error: 'fail', cancelled: 'fail', timed_out: 'fail', action_required: 'fail', pending: 'pending', skipped: 'skipping', neutral: 'pass' };
+
+/** `gh pr checks`: one `name<TAB>bucket<TAB>elapsed<TAB>url` line per check run and commit status on the head, exit 1 on a
+ *  failure, 8 while one is pending, and gh's "no checks reported" exit 1 when the head has none. */
+const prChecks = (state: ForgeState, row: RestPrRow): Porcelain => {
+  const runs = (state.checkRuns?.[row.head.sha] ?? []).map((r) => ({ name: r.name, bucket: CHECK_BUCKET[r.conclusion ?? 'pending'] ?? 'pending' }));
+  const statuses = (state.statuses?.[row.head.sha] ?? []).map((st) => ({ name: st.context, bucket: CHECK_BUCKET[st.state] ?? 'pending' }));
+  const checks = [...runs, ...statuses];
+  if (checks.length === 0) return refuse(`no checks reported on the '${row.head.ref}' branch\n`);
+  const status = checks.some((c) => c.bucket === 'fail') ? 1 : checks.some((c) => c.bucket === 'pending') ? 8 : 0;
+  return { answer: { status, stdout: checks.map((c) => `${c.name}\t${c.bucket}\t0\t\n`).join(''), stderr: '' } };
+};
+
 /** Maps the porcelain `gh issue view|issue list|pr create|pr view|pr list` onto the `gh api` argv the REST handlers
  *  already answer, so both entry points share one state transition. Anything else is null (unscripted). */
-const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
+const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const [group, verb, ...rest] = argv;
   if (group !== 'issue' && group !== 'pr') return null;
   const asJson = rest.includes('--json');
@@ -263,11 +298,34 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
     const methods = rest.filter((a) => MERGE_METHODS.has(a));
     const selector = positionals(rest.filter((a) => !MERGE_METHODS.has(a) && !DELETE_BRANCH_FLAGS.has(a)), NO_VALUE_FLAGS);
     if (selector?.length !== 1 || !/^\d+$/.test(selector[0]) || methods.length > 1) return null;
-    if (methods.length === 0) return { refuse: '--merge, --rebase, or --squash required when not running interactively\n' };
+    if (methods.length === 0) return refuse('--merge, --rebase, or --squash required when not running interactively\n');
     const pr = state.prs.find((p) => p.number === Number(selector[0]));
-    if (pr?.merged_at) return { refuse: `Pull request ${state.repo}#${selector[0]} was already merged\n` };
+    if (pr?.merged_at) return refuse(`Pull request ${state.repo}#${selector[0]} was already merged\n`);
     const done = (): string => `✓ Merged pull request ${state.repo}#${selector[0]}\n`;
     return { argv: ['api', '-X', 'PUT', `${base}/pulls/${selector[0]}/merge`, '--input', '-'], stdin: JSON.stringify({ merge_method: MERGE_METHODS.get(methods[0]) }), render: done };
+  }
+  if (group === 'pr' && verb === 'edit') {
+    const selector = positionals(rest, PR_EDIT_FLAGS);
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
+    const patch = Object.fromEntries(
+      ([['title', '--title', '-t'], ['body', '--body', '-b'], ['base', '--base', '-B']] as const).flatMap(([key, long, short]) => {
+        const value = flagValue(rest, long, short);
+        return value === undefined ? [] : [[key, value]];
+      }),
+    );
+    return { argv: ['api', '-X', 'PATCH', `${base}/pulls/${selector[0]}`, '--input', '-'], stdin: JSON.stringify(patch), render: () => `${prUrl(state, Number(selector[0]))}\n` };
+  }
+  if (group === 'pr' && (verb === 'checks' || verb === 'diff')) {
+    const selector = positionals(rest, NO_VALUE_FLAGS);
+    if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
+    const pr = state.prs.find((p) => p.number === Number(selector[0]));
+    if (!pr) return refuse(`could not find pull request #${selector[0]}\n`);
+    const row = prRow(pr, state.repo);
+    if (verb === 'diff') {
+      const diff = ctx.diff?.(row.base.ref, row.head.ref);
+      return diff === undefined ? null : { answer: { status: 0, stdout: diff, stderr: '' } };
+    }
+    return prChecks(state, row);
   }
   if (group === 'pr' && verb === 'create') {
     if (positionals(rest, PR_CREATE_FLAGS)?.length !== 0) return null;
@@ -283,16 +341,27 @@ const porcelain = (state: ForgeState, argv: string[]): Porcelain | null => {
   return null;
 };
 
-/** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view` with no number resolves. */
-export type ForgeContext = { branch?: string };
+/** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view|checks|diff` with no number resolves. */
+export type ForgeContext = {
+  branch?: string;
+  /** `git diff <base>...<head>` read from the run's origin, for `gh pr diff`; undefined when it cannot be read. */
+  diff?: (baseRef: string, headRef: string) => string | undefined;
+};
 
-/** `gh pr view` with no number targets the open PR whose head is the current branch, and exits 1 when there is none. */
+/** `gh pr view|checks|diff` with no number targets the open PR whose head is the current branch, and one given a branch
+ *  name targets that branch's open PR; either exits 1 when there is none. */
 const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): string[] | HandleResult => {
   const [group, verb, ...rest] = args;
-  if (group !== 'pr' || verb !== 'view' || ctx.branch === undefined || positionals(rest, PR_VIEW_FLAGS)?.length !== 0) return args;
-  const pr = state.prs.map((p) => prRow(p, state.repo)).find((row) => row.head.ref === ctx.branch && row.state === 'open');
-  if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${ctx.branch}"\n` };
-  return [group, verb, String(pr.number), ...rest];
+  const spec = verb === 'view' ? PR_VIEW_FLAGS : verb === 'checks' || verb === 'diff' ? NO_VALUE_FLAGS : undefined;
+  if (group !== 'pr' || !spec) return args;
+  const selector = positionals(rest, spec);
+  // A URL or `#n` selector is not a branch; the fake does not resolve those, so they stay unscripted.
+  const named = selector?.length === 1 && !/^\d+$/.test(selector[0]) && !/^#|:\/\//.test(selector[0]) ? selector[0] : undefined;
+  const branch = selector?.length === 0 ? ctx.branch : named;
+  if (branch === undefined) return args;
+  const pr = state.prs.map((p) => prRow(p, state.repo)).find((row) => row.head.ref === branch && row.state === 'open');
+  if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${branch}"\n` };
+  return [group, verb, String(pr.number), ...rest.filter((a) => a !== branch)];
 };
 
 /** Answers one `gh` argv against `state`; a mutating call returns the new state and a `write` for the log. */
@@ -303,9 +372,9 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
   if (argv[0] !== 'api') {
     const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
     if (!Array.isArray(args)) return args;
-    const mapped = porcelain(state, args);
+    const mapped = porcelain(state, args, ctx);
     if (!mapped) return unscripted(state, argv);
-    if ('refuse' in mapped) return { state, status: 1, stdout: '', stderr: mapped.refuse };
+    if ('answer' in mapped) return { state, ...mapped.answer };
     const res = handle(state, mapped.argv, mapped.stdin);
     return res.status === 0 ? { ...res, stdout: mapped.render(res.stdout) } : res;
   }
@@ -315,7 +384,7 @@ export function handle(state: ForgeState, argv: string[], stdin = '', ctx: Forge
   const { method, path, params } = req;
   const repoPath = state.repo.split('/');
   const [head, owner, repo, kind, id, sub, name] = path;
-  const input = (): Record<string, unknown> => (req.input && stdin.trim() ? (JSON.parse(stdin) as Record<string, unknown>) : {});
+  const input = (): Record<string, unknown> => req.fields ?? (req.input && stdin.trim() ? (JSON.parse(stdin) as Record<string, unknown>) : {});
 
   if (method === 'GET' && path.length === 1 && head === 'user') return ok(state, { login: state.user?.login ?? 'e2e' });
   if (method === 'GET' && path.length === 1 && head === 'rate_limit') return ok(state, { resources: { core: RATE_LIMIT }, rate: RATE_LIMIT });

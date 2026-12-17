@@ -26,6 +26,23 @@ const currentBranch = (): string | undefined => {
   return res.status === 0 ? res.stdout.trim() : undefined;
 };
 
+/**
+ * `gh pr diff`'s text: `git diff <base>...<head>` read from the checkout's origin, which in a live run is the run's bare
+ * repo (the github.com URL is rewritten by `insteadOf`). Only an origin that is a local path is read, so the fake never
+ * reaches a real remote; undefined when the origin is not one, or a ref is missing.
+ */
+export const originDiff =
+  (cwd?: string) =>
+  (baseRef: string, headRef: string): string | undefined => {
+    const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
+    const gitDir = url.status === 0 ? url.stdout.trim() : '';
+    if (!gitDir || !fs.existsSync(gitDir)) return undefined;
+    const res = spawnSync('git', ['--git-dir', gitDir, 'diff', `${baseRef}...${headRef}`, '--'], { encoding: 'utf8' });
+    return res.status === 0 ? res.stdout : undefined;
+  };
+
+const PR_CONTEXT_VERBS = new Set(['view', 'checks', 'diff']);
+
 async function main(): Promise<void> {
   const [tool, ...argv] = process.argv.slice(2);
   const statePath = process.env.E2E_FORGE_STATE;
@@ -40,7 +57,8 @@ async function main(): Promise<void> {
     process.exit(UNSCRIPTED_STATUS);
   }
   const stdin = argv.includes('--input') ? fs.readFileSync(0, 'utf8') : '';
-  const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx: tool === 'gh' && argv[0] === 'pr' && argv[1] === 'view' ? { branch: currentBranch() } : {} });
+  const ctx = tool === 'gh' && argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {};
+  const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);
   if (result.stderr) await Bun.write(Bun.stderr, result.stderr);
   process.exit(result.status);

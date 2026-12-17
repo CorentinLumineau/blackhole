@@ -375,7 +375,8 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
     expect(none.write).toBeUndefined();
     expect(handle(created, ['pr', 'view', '--json', 'url'])).toMatchObject({ status: UNSCRIPTED_STATUS });
-    for (const selector of ['other', 'https://github.com/acme/widgets/pull/77']) {
+    expect(handle(created, ['pr', 'view', 'other', '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
+    for (const selector of ['#3', 'https://github.com/acme/widgets/pull/77']) {
       expect(handle(created, ['pr', 'view', selector, '--json', 'url'], '', { branch: 'feat' })).toMatchObject({ status: UNSCRIPTED_STATUS });
     }
   });
@@ -449,6 +450,54 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(handle(merged, ['pr', 'merge', '3', '--squash'])).toMatchObject({ status: 1, state: merged });
     expect(handle(created, ['pr', 'merge', '3', '--squash', '--merge'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(created, ['pr', 'merge', '3', '--squash', '--auto'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('pr view takes a branch name as gh does, and a branch with no open PR exits 1', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    expect(JSON.parse(handle(created, ['pr', 'view', 'feat', '--json', 'url']).stdout)).toMatchObject({ number: 3, url: 'https://github.com/acme/widgets/pull/3' });
+    const none = handle(created, ['pr', 'view', 'main', '--json', 'url']);
+    expect(none).toMatchObject({ status: 1, state: created });
+    expect(none.stderr).toContain('no pull requests found for branch "main"');
+  });
+
+  test('pr edit routes --body, --title and --base to the PATCH handler and prints the PR url', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const edited = handle(created, ['pr', 'edit', '3', '--body', 'Closes #1\n\nMore', '-t', 'T2']);
+    expect(edited).toMatchObject({ status: 0, stdout: 'https://github.com/acme/widgets/pull/3\n', write: { op: 'pr-edit', number: 3 } });
+    expect(edited.state.prs[0]).toMatchObject({ title: 'T2', body: 'Closes #1\n\nMore' });
+    expect(handle(created, ['pr', 'edit', '3', '--add-label', 'x'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('api -f and -F build the request body as gh does, and default the method to POST', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const patched = handle(created, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'body=a=b', '--raw-field', 'title=New']);
+    expect(patched.status).toBe(0);
+    expect(patched.state.prs[0]).toMatchObject({ title: 'New', body: 'a=b' });
+    const review = handle(created, ['api', 'repos/acme/widgets/pulls/3/reviews', '-f', 'event=APPROVE', '-F', 'body=ok']);
+    expect(review).toMatchObject({ status: 0, write: { op: 'pr-review', state: 'APPROVED' } });
+    expect(handle(created, ['api', '-X', 'PATCH', 'repos/acme/widgets/pulls/3', '-f', 'nokey'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('pr checks reports gh\'s "no checks" exit 1 when the head has none, and buckets the ones it has', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const none = handle(created, ['pr', 'checks', '3']);
+    expect(none).toMatchObject({ status: 1, stdout: '' });
+    expect(none.stderr).toContain("no checks reported on the 'feat' branch");
+    const sha = prRow(created.prs[0], created.repo).head.sha;
+    const failing: ForgeState = { ...created, checkRuns: { [sha]: [{ id: 1, name: 'verify', status: 'completed', conclusion: 'failure', started_at: null }] } };
+    expect(handle(failing, ['pr', 'checks', '3'])).toMatchObject({ status: 1, stdout: 'verify\tfail\t0\t\n' });
+    const pending: ForgeState = { ...created, statuses: { [sha]: [{ context: 'lint', state: 'pending' }] } };
+    expect(handle(pending, ['pr', 'checks', '3'])).toMatchObject({ status: 8, stdout: 'lint\tpending\t0\t\n' });
+  });
+
+  test('pr diff prints the diff the context reads from git, and is unscripted without one', () => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
+    const asked: string[][] = [];
+    const ctx = { diff: (base: string, head: string) => { asked.push([base, head]); return 'diff --git a/x b/x\n'; } };
+    expect(handle(created, ['pr', 'diff', '3'], '', ctx)).toMatchObject({ status: 0, stdout: 'diff --git a/x b/x\n' });
+    expect(asked).toEqual([['main', 'feat']]);
+    expect(handle(created, ['pr', 'diff', '3'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(handle(created, ['pr', 'diff', '9'], '', ctx)).toMatchObject({ status: 1 });
   });
 
   test('workflow jobs and raw job logs (with --allow-escape-sequences) are served', () => {
