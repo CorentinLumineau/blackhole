@@ -249,10 +249,16 @@ describe('T5 reviewer-judgment codes', () => {
 });
 
 describe('script tier routes', () => {
-  const routes = { tested: { tier: 'T1', reason: 'unit-tested CLI' }, untested: { tier: 'T1', reason: 'r' }, live: { tier: 'T5', reason: 'live model' } } as const;
+  const routes = {
+    tested: { tier: 'T1', reason: 'unit-tested CLI' },
+    named: { tier: 'T1', reason: 'evidence is a named test', test: 'named.runner.test.ts' },
+    untested: { tier: 'T1', reason: 'r' },
+    live: { tier: 'T5', reason: 'live model' },
+  } as const;
+  const testFiles = ['tested.test.ts', 'named.other.test.ts', 'named.runner.test.ts', 'live.test.ts', 'forge-sync.test.ts', 'untested.extra.test.ts'];
   const routed = buildInventory({
-    scripts: ['forge-sync', 'tested', 'untested', 'live'],
-    testedScripts: ['tested', 'live', 'forge-sync'],
+    scripts: ['forge-sync', 'tested', 'named', 'untested', 'live'],
+    testFiles,
     scriptRoutes: routes,
     vcodes: [],
     hooks: [],
@@ -262,23 +268,39 @@ describe('script tier routes', () => {
 
   test('a routed script moves to its tier row; an unrouted one stays T2 even with a unit test', () => {
     const lines = formatRows(buildRows(routed, [], new Set())).filter((l) => l.startsWith('script'));
-    expect(lines).toEqual(['script      T1  1/2 covered', 'script      T2  0/1 covered', 'script      T5  0/1 covered']);
+    expect(lines).toEqual(['script      T1  2/3 covered', 'script      T2  0/1 covered', 'script      T5  0/1 covered']);
   });
 
-  test('a T1 route is covered by its unit test only; a T5 route needs a live tag', () => {
+  test('a T1 route is covered only by its named test file, never by another file sharing its prefix', () => {
     const rows = buildRows(routed, [], new Set());
     expect(rows.flatMap((r) => r.uncovered).sort()).toEqual(['script:forge-sync', 'script:live', 'script:untested']);
+    const withoutRunner = buildInventory({ scripts: ['named'], testFiles: ['named.other.test.ts'], scriptRoutes: routes, vcodes: [], hooks: [], transitions: [], behaviours: [] });
+    expect(buildRows(withoutRunner, [], new Set()).flatMap((r) => r.uncovered)).toEqual(['script:named']);
+  });
+
+  test('a T5 route is covered by a live-tier eval case tagging it', () => {
+    const live = { id: 'evals/live/c1', tier: 'T5', assert: [{ covers: ['script:live'], golden: 'graders/criteria.md' }] };
+    const { tags, spawned } = collectTags([live]);
+    expect(buildRows(routed, tags, spawned).find((r) => r.kind === 'script' && r.tier === 'T5')?.uncovered).toEqual([]);
   });
 
   test('a route naming no script fails V-E2E-01', () => {
-    const stale = buildInventory({ scripts: ['tested'], testedScripts: ['tested'], scriptRoutes: routes, vcodes: [], hooks: [], transitions: [], behaviours: [] });
+    const stale = buildInventory({ scripts: ['tested'], testFiles, scriptRoutes: routes, vcodes: [], hooks: [], transitions: [], behaviours: [] });
     expect(evaluateCoverage({ inventory: stale, scenarios: [], baseline: { version: 1, uncovered: [] }, scriptRoutes: routes })).toEqual([
       'script route "live" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES',
+      'script route "named" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES',
       'script route "untested" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES',
     ]);
   });
 
-  test('every committed route carries a tier other than T2 and a reason', () => {
+  // Adding a route takes a unit out of T2 without a scenario, so the committed set is pinned here:
+  // a new route is an explicit, reviewed edit of this list, as a baseline entry is of the baseline.
+  test('the committed routes are exactly this set, each off T2 with a reason', () => {
+    expect(Object.keys(SCRIPT_TIER_ROUTES).sort()).toEqual([
+      'analyze-doc06-citations', 'build', 'doctor', 'e2e', 'e2e-forge', 'e2e-inventory', 'eval-live', 'eval-record',
+      'fresh-session-experiment', 'install-verify', 'migrate-doc-index-summaries', 'project-identity', 'recovery-drift',
+      'release', 'release-policy', 'sync-shadcn-skill', 'tree-shape', 'verify',
+    ]);
     for (const [id, route] of Object.entries(SCRIPT_TIER_ROUTES)) {
       expect(route.tier === 'T2' ? id : '').toBe('');
       expect(route.reason.length).toBeGreaterThan(10);

@@ -10,7 +10,6 @@ import {
   SCRIPT_TIER_ROUTES,
   reviewerVcodeIds,
   scriptIds,
-  testedScriptIds,
   type Baseline,
   type ScenarioCoverage,
   type Unit,
@@ -28,10 +27,9 @@ export const loadInventory = (root: string): Unit[] => {
   const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
   const vcodeTable = read('src/references/blackhole-vcodes.md');
   const scriptFiles = fs.readdirSync(path.join(root, 'scripts'));
-  const scripts = scriptIds(scriptFiles);
   return buildInventory({
-    scripts,
-    testedScripts: testedScriptIds(scriptFiles, scripts),
+    scripts: scriptIds(scriptFiles),
+    testFiles: scriptFiles,
     scriptRoutes: SCRIPT_TIER_ROUTES,
     vcodes: expandVcodeIds(vcodeTable),
     reviewerVcodes: reviewerVcodeIds(vcodeTable),

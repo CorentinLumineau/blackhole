@@ -8,7 +8,8 @@
 //
 // A script that no T2 scenario can run meaningfully (the harness itself, live, network, host or
 // credentials, a scanner of this checkout, a library with no CLI) is routed by name to the tier that
-// exercises it (`SCRIPT_TIER_ROUTES`) and keeps its own row: a T1 route is covered by its unit test.
+// exercises it (`SCRIPT_TIER_ROUTES`) and keeps its own row: a T1 route is covered by the unit test file it
+// names (`test`, default `<id>.test.ts`), never by another file that merely shares its prefix.
 
 export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
@@ -17,7 +18,7 @@ export const REVIEWER_TIER = 'T5';
 
 export const SCRIPT_TEST_TIER = 'T1';
 
-export type ScriptRoute = { tier: string; reason: string };
+export type ScriptRoute = { tier: string; reason: string; test?: string };
 
 export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'analyze-doc06-citations': { tier: 'T1', reason: "scans this checkout's documentation, so any golden changes with every commit" },
@@ -36,8 +37,8 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },
   'release-policy': { tier: 'T1', reason: "reads this checkout's git history" },
   'sync-shadcn-skill': { tier: 'T1', reason: 'fetches from the network' },
-  'tree-shape': { tier: 'T1', reason: "measures this checkout's own tree" },
-  verify: { tier: 'T1', reason: 'the T0 check runner itself' },
+  'tree-shape': { tier: 'T1', reason: 'a library module with no CLI to run' },
+  verify: { tier: 'T1', reason: 'the T0 check runner itself', test: 'verify.runner.test.ts' },
 };
 
 export const UNIT_TIER: Record<UnitKind, string> = {
@@ -117,10 +118,6 @@ export const reviewerVcodeIds = (table: string): string[] => [
 export const scriptIds = (fileNames: string[]): string[] =>
   fileNames.filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3)).sort();
 
-// Scripts with a unit test: `scripts/<id>.test.ts` or `scripts/<id>.<suffix>.test.ts`.
-export const testedScriptIds = (fileNames: string[], scripts: string[]): string[] =>
-  scripts.filter((id) => fileNames.some((f) => f === `${id}.test.ts` || (f.startsWith(`${id}.`) && f.endsWith('.test.ts'))));
-
 // Behaviour ids are the first cell of the `| id | ...` rows of e2e/behaviours.md.
 export const behaviourIds = (catalog: string): string[] =>
   catalog
@@ -130,7 +127,8 @@ export const behaviourIds = (catalog: string): string[] =>
 
 export const buildInventory = (src: {
   scripts: string[];
-  testedScripts?: string[];
+  /** File names under `scripts/`; a T1 route is covered when the test file it names is among them. */
+  testFiles?: string[];
   scriptRoutes?: Readonly<Record<string, ScriptRoute>>;
   vcodes: string[];
   reviewerVcodes?: string[];
@@ -140,7 +138,7 @@ export const buildInventory = (src: {
 }): Unit[] => [
   ...src.scripts.map((id) => {
     const route = src.scriptRoutes?.[id];
-    return route ? { kind: 'script' as const, id, tier: route.tier, unitTested: src.testedScripts?.includes(id) ?? false } : { kind: 'script' as const, id };
+    return route ? { kind: 'script' as const, id, tier: route.tier, unitTested: src.testFiles?.includes(route.test ?? `${id}.test.ts`) ?? false } : { kind: 'script' as const, id };
   }),
   ...src.vcodes.map((id) => ({ kind: 'vcode' as const, id, ...(src.reviewerVcodes?.includes(id) ? { tier: REVIEWER_TIER } : {}) })),
   ...src.hooks.map((id) => ({ kind: 'hook' as const, id })),
