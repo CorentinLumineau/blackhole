@@ -18,8 +18,10 @@ export const LIVE_ISOLATION_FLAGS = [
 
 // What a mini-campaign may call by name. `dontAsk` denies every tool not listed here, so the run never
 // needs a bypass permission mode. `Skill` is listed because the campaign starts by loading a plugin skill.
-// Bash is not listed: it runs in Claude Code's native sandbox (`liveSandboxSettings`).
-export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill'] as const;
+// Bare `Bash` is listed because the sandbox's auto-allow still sends a shell variable assignment
+// (`R=x; …`, `export X=…`, `X=1 cmd`) to "ask", which `dontAsk` turns into a deny, and the playbooks use
+// them throughout. Every Bash command still runs confined (`liveSandboxSettings`).
+export const LIVE_CAMPAIGN_TOOLS = ['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash'] as const;
 
 /**
  * The `--settings` of a mini-campaign run (owner decision PD-52, option A). A campaign's bootstrap is

@@ -453,7 +453,7 @@ describe('runLive with a stub claude', () => {
       for (const l of campaign) {
         expect(l).toContain('--no-chrome');
         expect(l).toContain('--permission-mode dontAsk');
-        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill --settings');
+        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill,Bash --settings');
         expect(l).toContain('"autoAllowBashIfSandboxed":true');
         expect(l).toContain(`"allowWrite":["${tmp}/run-`);
         expect(l).not.toMatch(/bypass|dangerously/i);

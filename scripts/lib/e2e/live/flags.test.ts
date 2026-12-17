@@ -43,9 +43,9 @@ describe('mini-campaign permission model', () => {
     expect(args.at(-1)).toBe('hello');
   });
 
-  test('allows the file tools, Agent and Skill by name, and leaves Bash to the sandbox', () => {
-    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill']);
-    expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash'))).toBe(false);
+  test('allows the file tools, Agent, Skill and Bash by name, with no Bash prefix rule that compound shell would miss', () => {
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash']);
+    expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash('))).toBe(false);
   });
 
   test('passes the native sandbox as --settings: Bash auto-allowed, no unsandboxed escape, refusal when the sandbox cannot start', () => {
