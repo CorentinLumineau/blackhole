@@ -2874,12 +2874,12 @@
     },
     "2456": {
       "title": "S7b-4: run the campaign headless in the live sandbox (Bash permission model, forge surface)",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "review",
+      "status": "in-flight",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 2580,
       "migration_slot": false,
       "touch_paths": [
         "src/**",
@@ -2899,12 +2899,12 @@
         "blackhole/backlog",
         "pareto:P3",
         "kind/coverage",
-        "needs-owner"
+        "in-progress:claude"
       ],
       "milestone": null,
       "epic_parent": null,
       "ac_count": 0,
-      "notes": "auto-sync ingest"
+      "notes": "PD-52 option A implemented; 7 measured k=1 runs; reviewer pass on #2580"
     },
     "2465": {
       "title": "e2e: burn down the 106 uncovered scripts (T2 scenarios, batched; needs a machine that runs e2e)",
