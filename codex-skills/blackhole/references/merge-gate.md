@@ -414,7 +414,7 @@ parent's merge (the table above).
 
 Planning is a read over `queue.json`, so a dry run covers every child at once; `--apply` is
 per-child and requires `--child-issue`, because the replay fast-forwards the child branch locally and so
-`--repo-root` must be that child's own worktree (`wt-<child>`), never the main clone.
+`--repo-root` must be that child's own worktree (`wt-<child>`, or under `route.worker_isolation`, the child's isolation worktree (`phase-implement.md` § Blocked worktrees)), never the main clone.
 
 Three things the script refuses rather than guesses, each a case where proceeding would look like
 success:
