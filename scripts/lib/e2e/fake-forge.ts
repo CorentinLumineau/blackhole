@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { RestCheckRun, RestIssueRow, RestPrRow, RestStatus } from '../forge-adapter/github-rest.ts';
+import { ISSUE_FIELDS, PR_FIELDS, jsonFields, prStateWord, project, type GhCommit, type GhFile } from './fake-forge-json.ts';
 
 // A stateful fake of the GitHub REST surface the adapter calls through `gh api` (ADR-053 D1). It is
 // the in-process sibling of `campaign-status/forge-fake.ts`: that one scripts reads for the status
@@ -40,7 +41,8 @@ export type ForgeState = {
   repo: string;
   user?: { login: string };
   issues: Array<Partial<RestIssueRow> & { number: number; title: string; body_pad_bytes?: number }>;
-  prs: Array<Partial<RestPrRow> & { number: number; title: string; body_pad_bytes?: number }>;
+  /** `base_sha_at_merge` is fake-only: the base's commit when the PR merged, from which its files and commits are read. */
+  prs: Array<Partial<RestPrRow> & { number: number; title: string; body_pad_bytes?: number; base_sha_at_merge?: string }>;
   reviews?: Record<string, FakeReview[]>;
   checkRuns?: Record<string, RestCheckRun[]>;
   statuses?: Record<string, RestStatus[]>;
@@ -217,7 +219,7 @@ const REVIEW_STATE_BY_EVENT: Record<string, string> = {
 
 const CLOSED_REF = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
 
-const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
+const markPrMerged = (state: ForgeState, prIndex: number, baseSha?: string): ForgeState => {
   const target = prRow(state.prs[prIndex], state.repo);
   const closedNumbers = new Set<number>();
   if ((target.base?.ref ?? 'main') === 'main') {
@@ -226,13 +228,14 @@ const markPrMerged = (state: ForgeState, prIndex: number): ForgeState => {
   return {
     ...state,
     issues: state.issues.map((i) => (closedNumbers.has(i.number) ? { ...i, state: 'closed' } : i)),
-    prs: state.prs.map((p, n) => (n === prIndex ? { ...p, state: 'closed', merged_at: FIXED_TIME } : p)),
+    prs: state.prs.map((p, n) => (n === prIndex ? { ...p, state: 'closed', merged_at: FIXED_TIME, ...(baseSha ? { base_sha_at_merge: baseSha } : {}) } : p)),
   };
 };
 
-/** A porcelain form either maps onto a REST argv, or is answered from the state alone, as gh would answer it. */
-/** A porcelain form mapped onto a REST argv; `jq` is the `--jq` filter the host jq applies to the rendered JSON. */
-type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string; jq?: string } | { answer: { status: number; stdout: string; stderr: string } };
+/** A porcelain form either maps onto a REST argv, or is answered from the state alone, as gh would answer it. A mapped
+ *  form's `render` turns the REST answer into gh's output, or null when gh's output holds a value the fake cannot
+ *  derive (the call is then unscripted); `jq` is the `--jq` filter the host jq applies to the rendered JSON. */
+type Porcelain = { argv: string[]; stdin: string; render: (stdout: string) => string | null; jq?: string } | { answer: { status: number; stdout: string; stderr: string } };
 const refuse = (stderr: string): Porcelain => ({ answer: { status: 1, stdout: '', stderr } });
 
 const flagValue = (argv: string[], long: string, short: string): string | undefined => {
@@ -277,28 +280,8 @@ const helpText = (argv: string[]): string | undefined => {
   return `Usage:  gh ${argv[0]} ${argv[1]}${form.selector ? ` ${form.selector}` : ''} [flags]\n\nFLAGS\n${flags}`;
 };
 
-/** A REST pull row with the gh `--json` field names the playbooks read added beside it; `state` is gh's word. */
-const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
-  ...row,
-  state: prStateWord(row),
-  url,
-  headRefOid: row.head.sha,
-  headRefName: row.head.ref,
-  baseRefName: row.base.ref,
-  mergedAt: row.merged_at,
-  isDraft: row.draft,
-});
-
 const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const JQ_FLAGS = new Set(['--jq', '-q']);
-
-/** The gh `--json` fields a `--jq` may read: those the fake renders in gh's shape (`labels` items carry only `name`). A
- *  `--json` naming any other field (one gh has and the fake does not model, or a REST name gh rejects) with `--jq`
- *  stays unscripted rather than answering from a row that lacks it. */
-const JQ_FIELDS: Record<string, Set<string>> = {
-  pr: new Set(['number', 'title', 'body', 'state', 'labels', 'url', 'headRefOid', 'headRefName', 'baseRefName', 'mergedAt', 'isDraft']),
-  issue: new Set(['number', 'title', 'body', 'state', 'labels']),
-};
 
 /** gh's `--jq` for a plain `.a.b` path on one JSON object, a string printing raw and anything else as JSON: the fallback
  *  when the host has no jq. Undefined for any other filter, so the call stays unscripted. */
@@ -325,9 +308,6 @@ const applyJq = (res: HandleResult, stdout: string, filter: string, ctx: ForgeCo
 };
 
 const withSha = (sha: string | undefined): { sha?: string } => (sha ? { sha } : {});
-
-/** gh's state word for a REST pull row. */
-const prStateWord = (row: { state: string; merged_at: string | null }): string => (row.merged_at ? 'MERGED' : row.state.toUpperCase());
 
 /** The positional args of a porcelain argv whose flags are all mapped, each at most once and followed by its value; null
  *  when one is not, since `flagValue` reads one value per flag and the handler would otherwise drop a flag or a repeat
@@ -363,13 +343,35 @@ const prChecks = (state: ForgeState, row: RestPrRow): Porcelain => {
   return { answer: { status, stdout: checks.map((c) => `${c.name}\t${c.bucket}\t0\t\n`).join(''), stderr: '' } };
 };
 
+/** What `fake-forge-json.ts` reads to render one PR: its files and commits come from the origin, between the base's
+ *  commit when it merged (or the base branch while open) and its head. */
+const prSource = (state: ForgeState, row: RestPrRow, ctx: ForgeContext) => {
+  const baseRev = state.prs.find((p) => p.number === row.number)?.base_sha_at_merge ?? row.base?.ref ?? 'main';
+  return {
+    row,
+    repo: state.repo,
+    checkRuns: state.checkRuns?.[row.head.sha] ?? [],
+    statuses: state.statuses?.[row.head.sha] ?? [],
+    files: () => ctx.files?.(baseRev, row.head.sha),
+    commits: () => ctx.commits?.(baseRev, row.head.sha),
+  };
+};
+
+/** gh's `--json` output: one object for a view, an array for a list; null when a row holds an unmodeled value. */
+const jsonOut = (rows: Array<Record<string, unknown> | null>, single: boolean): string | null =>
+  rows.some((r) => r === null) ? null : `${JSON.stringify(single ? rows[0] : rows)}\n`;
+
 /** Maps the porcelain `gh issue view|issue list|pr create|pr view|pr list` onto the `gh api` argv the REST handlers
  *  already answer, so both entry points share one state transition. Anything else is null (unscripted). */
 const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const [group, verb, ...rest] = argv;
   if (group !== 'issue' && group !== 'pr') return null;
-  const asJson = rest.includes('--json');
+  const jsonSpec = flagValue(rest, '--json', '--json');
+  const fields = jsonSpec === undefined ? undefined : jsonFields(jsonSpec, group === 'pr' ? PR_FIELDS : ISSUE_FIELDS);
+  if (fields === null) return null;
   const base = `repos/${state.repo}`;
+  const issueJson = (rows: RestIssueRow[]) => rows.map((row) => project(fields ?? [], ISSUE_FIELDS, { row, repo: state.repo }));
+  const prJson = (rows: RestPrRow[]) => rows.map((row) => project(fields ?? [], PR_FIELDS, prSource(state, row, ctx)));
   if (group === 'issue' && verb === 'view') {
     const selector = positionals(rest, ISSUE_VIEW_FLAGS);
     if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
@@ -377,11 +379,8 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
       const row = JSON.parse(stdout) as { title: string; body: string };
       return `${row.title}\n\n${row.body}\n`;
     };
-    const gh = (stdout: string): string => {
-      const row = JSON.parse(stdout) as { state: string };
-      return `${JSON.stringify({ ...row, state: row.state.toUpperCase() })}\n`;
-    };
-    return { argv: ['api', '-X', 'GET', `${base}/issues/${selector[0]}`], stdin: '', render: asJson ? gh : text };
+    const gh = (stdout: string): string | null => jsonOut(issueJson([JSON.parse(stdout) as RestIssueRow]), true);
+    return { argv: ['api', '-X', 'GET', `${base}/issues/${selector[0]}`], stdin: '', render: fields ? gh : text };
   }
   if (group === 'issue' && verb === 'list') {
     if (positionals(rest, ISSUE_LIST_FLAGS)?.length !== 0) return null;
@@ -392,30 +391,32 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
       (JSON.parse(stdout) as RestIssueRow[])
         .map((row) => `${row.number}\t${row.state.toUpperCase()}\t${row.title}\t${labelNames(row).join(', ')}\t${row.updated_at}\n`)
         .join('');
-    const gh = (stdout: string): string => `${JSON.stringify((JSON.parse(stdout) as RestIssueRow[]).map((row) => ({ ...row, state: row.state.toUpperCase() })))}\n`;
-    return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: asJson ? gh : text };
+    const gh = (stdout: string): string | null => jsonOut(issueJson(JSON.parse(stdout) as RestIssueRow[]), false);
+    return { argv: ['api', '-X', 'GET', `${base}/issues?${query}`], stdin: '', render: fields ? gh : text };
   }
   // Without --json, gh prints `pr view` and `pr list` as the tab-separated text it writes when stdout is not a terminal.
   if (group === 'pr' && verb === 'view') {
     const selector = positionals(rest, PR_VIEW_FLAGS);
     if (selector?.length !== 1 || !/^\d+$/.test(selector[0])) return null;
     const url = prUrl(state, Number(selector[0]));
-    const gh = (stdout: string): string => `${JSON.stringify(ghPrFields(JSON.parse(stdout) as RestPrRow, url))}\n`;
+    const gh = (stdout: string): string | null => jsonOut(prJson([JSON.parse(stdout) as RestPrRow]), true);
     const text = (stdout: string): string => {
       const row = JSON.parse(stdout) as RestPrRow;
       return `title:\t${row.title}\nstate:\t${prStateWord(row)}\nlabels:\t${labelNames(row).join(', ')}\nnumber:\t${row.number}\nurl:\t${url}\n--\n${row.body ?? ''}\n`;
     };
-    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: asJson ? gh : text };
+    return { argv: ['api', '-X', 'GET', `${base}/pulls/${selector[0]}`], stdin: '', render: fields ? gh : text };
   }
   if (group === 'pr' && verb === 'list') {
     if (positionals(rest, PR_LIST_FLAGS)?.length !== 0) return null;
-    const query = new URLSearchParams({ state: flagValue(rest, '--state', '-s') ?? 'open' });
+    // gh's `--state merged` has no REST twin: it is the closed PRs that merged.
+    const wanted = flagValue(rest, '--state', '-s') ?? 'open';
+    const query = new URLSearchParams({ state: wanted === 'merged' ? 'closed' : wanted });
     const head = flagValue(rest, '--head', '-H');
     if (head !== undefined) query.set('head', `${state.repo.split('/')[0]}:${head}`);
-    const text = (stdout: string): string =>
-      (JSON.parse(stdout) as RestPrRow[]).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
-    const gh = (stdout: string): string => `${JSON.stringify((JSON.parse(stdout) as RestPrRow[]).map((row) => ghPrFields(row, prUrl(state, row.number))))}\n`;
-    return { argv: ['api', '-X', 'GET', `${base}/pulls?${query}`], stdin: '', render: asJson ? gh : text };
+    const rows = (stdout: string): RestPrRow[] => (JSON.parse(stdout) as RestPrRow[]).filter((row) => wanted !== 'merged' || row.merged_at);
+    const text = (stdout: string): string => rows(stdout).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
+    const gh = (stdout: string): string | null => jsonOut(prJson(rows(stdout)), false);
+    return { argv: ['api', '-X', 'GET', `${base}/pulls?${query}`], stdin: '', render: fields ? gh : text };
   }
   // `--delete-branch` is accepted and not acted on: branches live in the run's git origin, which the fake does not own.
   if (group === 'pr' && verb === 'merge') {
@@ -465,17 +466,15 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
   return null;
 };
 
-/** A mapped form with `--jq`/`-q`: answered only over `--json` fields in `JQ_FIELDS`. With the host jq any filter on a
- *  view or a list runs; without it, only a `.field` path on a view, so the rest stays unscripted. */
+/** A mapped form with `--jq`/`-q` runs the filter over its `--json` projection, as gh does. With the host jq any filter
+ *  on a view or a list runs; without it, only a `.a.b` path on a view, so the rest stays unscripted. */
 const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const mapped = porcelainForm(state, argv, ctx);
   const filter = flagValue(argv, '--jq', '-q');
   if (!mapped || filter === undefined) return mapped;
-  const fields = flagValue(argv, '--json', '--json')?.split(',');
-  if (!('render' in mapped) || !fields?.every((f) => JQ_FIELDS[argv[0]]?.has(f))) return null;
+  if (!('render' in mapped) || !argv.includes('--json')) return null;
   if (ctx.jq) return { ...mapped, jq: filter };
-  const keys = filter.slice(1).split('.');
-  return argv[1] === 'view' && JQ_PATH.test(filter) && keys.length === 1 && JQ_FIELDS[argv[0]].has(keys[0]) ? { ...mapped, jq: filter } : null;
+  return argv[1] === 'view' && JQ_PATH.test(filter) ? { ...mapped, jq: filter } : null;
 };
 
 /** What `gh` reads from the checkout it runs in: `branch` is the current branch, which `gh pr view|checks|diff` with no number resolves. */
@@ -489,6 +488,10 @@ export type ForgeContext = {
    *  call reports, or undefined when there is no origin to write (the merge then stays in the forge, with a synthetic
    *  sha). */
   merge?: (pr: { number: number; title: string; base: string; head: string; method: string }) => { sha: string } | { conflict: true } | { failed: string } | undefined;
+  /** A PR's files and commits between two revisions of the run's origin, as `gh pr view --json files|commits` prints
+   *  them; undefined when they cannot be read (no local origin, or a revision it lacks). */
+  files?: (baseRev: string, headRev: string) => GhFile[] | undefined;
+  commits?: (baseRev: string, headRev: string) => GhCommit[] | undefined;
   /** The host jq run as gh's `--jq` (`jq -r -c <filter>` over the answer); undefined when the host has none. */
   jq?: (filter: string, json: string) => { ok: true; out: string } | { ok: false; err: string };
 };
@@ -544,7 +547,9 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     if ('answer' in mapped) return { state, ...mapped.answer };
     const res = handle(state, mapped.argv, mapped.stdin, ctx);
     if (res.status !== 0) return res;
-    return mapped.jq === undefined ? { ...res, stdout: mapped.render(res.stdout) } : applyJq(res, mapped.render(res.stdout), mapped.jq, ctx);
+    const out = mapped.render(res.stdout);
+    if (out === null) return unscripted(state, argv);
+    return mapped.jq === undefined ? { ...res, stdout: out } : applyJq(res, out, mapped.jq, ctx);
   }
   const apiFilter = flagValue(argv, '--jq', '-q');
   if (apiFilter !== undefined) {
@@ -627,13 +632,14 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
       return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
     }
     const mergeMethod = String(body.merge_method ?? 'merge');
+    const baseSha = ctx.headSha?.(current.base.ref);
     const onOrigin = ctx.merge?.({ number: Number(id), title: current.title, base: current.base.ref, head: current.head.ref, method: mergeMethod });
     if (onOrigin && 'conflict' in onOrigin) return { state, status: 1, stdout: '', stderr: 'gh: Pull Request is not mergeable (HTTP 405)\n' };
     if (onOrigin && 'failed' in onOrigin) {
       return { state, status: 1, stdout: '', stderr: `gh: ${onOrigin.failed} (HTTP 500)\n`, write: { op: 'pr-merge-failed', number: Number(id), reason: onOrigin.failed } };
     }
     const mergeSha = onOrigin?.sha ?? shaOf(`merge-${id}-${current.head.sha}`);
-    const next = markPrMerged(state, prIndex);
+    const next = markPrMerged(state, prIndex, baseSha);
     return ok(next, { sha: mergeSha, merged: true, message: 'Pull Request successfully merged' }, { op: 'pr-merge', number: Number(id), merge_method: mergeMethod, ...(onOrigin ? { base: current.base.ref, merge_sha: mergeSha } : {}) });
   }
   if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'update-branch') {

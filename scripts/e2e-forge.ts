@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
 import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
+import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
 
 // The program the `e2e/bin/gh` and `e2e/bin/gt` shims run: `bun run scripts/e2e-forge.ts gh|gt <argv...>`. It loads the
 // fake forge from `E2E_FORGE_STATE`, answers the argv, saves the new state, and appends every mutating
@@ -70,6 +71,46 @@ export const originDiff =
     if (!gitDir) return undefined;
     const res = originGit(gitDir, ['diff', '--end-of-options', `${baseRef}...${headRef}`, '--']);
     return res.status === 0 ? res.stdout : undefined;
+  };
+
+/** A PR's files as GitHub lists them: `git diff --numstat <base>...<head>` on a local origin, a rename under its new
+ *  path and a binary file as 0/0; undefined when there is no local origin or a revision is missing. */
+export const originFiles =
+  (cwd?: string) =>
+  (baseRev: string, headRev: string): GhFile[] | undefined => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['diff', '--numstat', '-z', '-M', '--end-of-options', `${baseRev}...${headRev}`, '--']);
+    if (res.status !== 0) return undefined;
+    const tokens = res.stdout.split('\0');
+    const files: GhFile[] = [];
+    for (let i = 0; i < tokens.length && tokens[i]; i++) {
+      const [added, deleted, path] = tokens[i].split('\t');
+      // `-z` writes a rename as an empty path followed by the old and the new path.
+      const name = path === '' ? tokens[(i += 2)] : path;
+      files.push({ path: name, additions: Number(added) || 0, deletions: Number(deleted) || 0 });
+    }
+    return files;
+  };
+
+/** A PR's commits as GitHub lists them, oldest first: `git log <base>..<head>` on a local origin; undefined when there
+ *  is no local origin or a revision is missing. */
+export const originCommits =
+  (cwd?: string) =>
+  (baseRev: string, headRev: string): GhCommit[] | undefined => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return undefined;
+    const res = originGit(gitDir, ['log', '--reverse', '--format=%H%x00%an%x00%ae%x00%aI%x00%cI%x00%B%x1e', '--end-of-options', `${baseRev}..${headRev}`, '--']);
+    if (res.status !== 0) return undefined;
+    return res.stdout
+      .split('\x1e')
+      .map((rec) => rec.replace(/^\n/, ''))
+      .filter(Boolean)
+      .map((rec) => {
+        const [oid, name, email, authoredDate, committedDate, message] = rec.split('\0');
+        const [headline, ...body] = message.trim().split('\n');
+        return { oid, messageHeadline: headline, messageBody: body.join('\n').trim(), authoredDate, committedDate, authors: [{ email, id: '', login: '', name }] };
+      });
   };
 
 /** The commit a branch of a local origin points at, as GitHub records a PR's head. */
@@ -146,6 +187,8 @@ async function main(): Promise<void> {
           ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
           headSha: originHeadSha(),
           merge: originMerge(),
+          files: originFiles(),
+          commits: originCommits(),
         };
   const result = runForgeCall({ statePath, logPath, argv, stdin, tool, ctx });
   if (result.stdout) await Bun.write(Bun.stdout, result.stdout);

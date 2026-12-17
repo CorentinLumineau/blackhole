@@ -370,7 +370,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
     const view = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'feat' });
     expect(view.status).toBe(0);
-    expect(JSON.parse(view.stdout)).toMatchObject({ number: 3, url: 'https://github.com/acme/widgets/pull/3' });
+    expect(JSON.parse(view.stdout)).toEqual({ url: 'https://github.com/acme/widgets/pull/3' });
     const none = handle(created, ['pr', 'view', '--json', 'url'], '', { branch: 'other' });
     expect(none).toMatchObject({ status: 1, stderr: 'no pull requests found for branch "other"\n' });
     expect(none.write).toBeUndefined();
@@ -454,12 +454,12 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
 
   test('pr view takes a branch name as gh does, falls back to its merged PR, and a branch with no PR exits 1', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
-    expect(JSON.parse(handle(created, ['pr', 'view', 'feat', '--json', 'url']).stdout)).toMatchObject({ number: 3, url: 'https://github.com/acme/widgets/pull/3' });
+    expect(JSON.parse(handle(created, ['pr', 'view', 'feat', '--json', 'url']).stdout)).toEqual({ url: 'https://github.com/acme/widgets/pull/3' });
     const none = handle(created, ['pr', 'view', 'main', '--json', 'url']);
     expect(none).toMatchObject({ status: 1, state: created });
     expect(none.stderr).toContain('no pull requests found for branch "main"');
     const merged = handle(created, ['pr', 'merge', '3', '--squash']).state;
-    expect(JSON.parse(handle(merged, ['pr', 'view', 'feat', '--json', 'state']).stdout)).toMatchObject({ number: 3, merged_at: '2026-01-01T00:00:00Z' });
+    expect(JSON.parse(handle(merged, ['pr', 'view', 'feat', '--json', 'number,state,mergedAt']).stdout)).toEqual({ mergedAt: '2026-01-01T00:00:00Z', number: 3, state: 'MERGED' });
   });
 
   test('pr edit routes --body, --title and --base to the PATCH handler and prints the PR url', () => {
@@ -514,7 +514,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(created.prs[0].head?.sha).toBe('a'.repeat(40));
     heads.feat = 'b'.repeat(40);
     const view = handle(created, ['pr', 'view', '3', '--json', 'headRefOid'], '', ctx);
-    expect(JSON.parse(view.stdout).head.sha).toBe('b'.repeat(40));
+    expect(JSON.parse(view.stdout).headRefOid).toBe('b'.repeat(40));
     expect(view.state.prs[0].head?.sha).toBe('b'.repeat(40));
     expect(handle(view.state, ['pr', 'view', '3', '--json', 'headRefOid'], '', ctx).state).toBe(view.state);
     const unread = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
@@ -606,12 +606,91 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     expect(statuses).toEqual([0, 0, 1, 0, 0, 0]);
   });
 
-  test('pr view and pr list --json carry the gh field names the playbooks read', () => {
+  test('pr view and pr list --json print only the named fields, keys sorted, in gh\'s shape', () => {
     const state = withPr();
-    const row = prRow(state.prs[0], state.repo);
-    const want = { headRefOid: row.head.sha, headRefName: 'blackhole/issue-1', baseRefName: 'main', mergedAt: null, isDraft: false, url: 'https://github.com/acme/widgets/pull/3' };
-    expect(JSON.parse(handle(state, ['pr', 'view', '3', '--json', 'headRefOid,state,mergeable']).stdout)).toMatchObject(want);
-    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'number,headRefName']).stdout)[0]).toMatchObject(want);
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    const view = handle(state, ['pr', 'view', '3', '--json', 'url,state,headRefOid,number']).stdout;
+    expect(view).toBe(`${JSON.stringify({ headRefOid: sha, number: 3, state: 'OPEN', url: 'https://github.com/acme/widgets/pull/3' })}\n`);
+    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'headRefName,baseRefName,isDraft,mergedAt,isCrossRepository']).stdout)).toEqual([
+      { baseRefName: 'main', headRefName: 'blackhole/issue-1', isCrossRepository: false, isDraft: false, mergedAt: null },
+    ]);
+    const labelled: ForgeState = { ...state, prs: [{ ...state.prs[0], labels: ['bug'] }] };
+    expect(JSON.parse(handle(labelled, ['pr', 'view', '3', '--json', 'labels']).stdout).labels).toEqual([{ id: expect.stringMatching(/^LA_[0-9a-f]{16}$/), name: 'bug', description: '', color: 'ededed' }]);
+  });
+
+  test('a --json field gh does not name, or one the fake does not model, leaves the call unscripted', () => {
+    for (const json of ['head', 'merged_at', 'number,reviews', 'comments', 'assignees']) {
+      expect(handle(withPr(), ['pr', 'view', '3', '--json', json])).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'read' } });
+    }
+    expect(handle(seeded(1), ['issue', 'view', '1', '--json', 'comments'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('mergeable and mergeStateStatus are gh\'s words where the state settles them, and unscripted where branch protection would', () => {
+    const view = (pr: Partial<ForgeState['prs'][number]>, json = 'mergeable,mergeStateStatus') => {
+      const state = withPr();
+      return handle({ ...state, prs: [{ ...state.prs[0], ...pr }] }, ['pr', 'view', '3', '--json', json]);
+    };
+    expect(JSON.parse(view({}).stdout)).toEqual({ mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' });
+    expect(JSON.parse(view({ mergeable: false }).stdout)).toEqual({ mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' });
+    expect(JSON.parse(view({ mergeable: true, draft: true }).stdout)).toEqual({ mergeable: 'MERGEABLE', mergeStateStatus: 'DRAFT' });
+    expect(JSON.parse(view({ mergeable: true }, 'mergeable').stdout)).toEqual({ mergeable: 'MERGEABLE' });
+    expect(view({ mergeable: true })).toMatchObject({ status: UNSCRIPTED_STATUS });
+    expect(view({ state: 'closed', merged_at: '2026-01-02T00:00:00Z' })).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('statusCheckRollup renders the head\'s check runs and commit statuses as gh\'s CheckRun and StatusContext items', () => {
+    const state = withPr();
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    const checked: ForgeState = {
+      ...state,
+      checkRuns: { [sha]: [{ id: 1, name: 'test', status: 'completed', conclusion: 'success', started_at: '2026-01-02T00:00:00Z' }, { id: 2, name: 'lint', status: 'in_progress', conclusion: null }] },
+      statuses: { [sha]: [{ context: 'ci/legacy', state: 'pending' }] },
+    };
+    const rollup = JSON.parse(handle(checked, ['pr', 'view', '3', '--json', 'statusCheckRollup']).stdout).statusCheckRollup;
+    expect(rollup).toEqual([
+      { __typename: 'CheckRun', name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-01-02T00:00:00Z', completedAt: '2026-01-02T00:00:00Z', detailsUrl: '', workflowName: '' },
+      { __typename: 'CheckRun', name: 'lint', status: 'IN_PROGRESS', conclusion: '', startedAt: '0001-01-01T00:00:00Z', completedAt: '0001-01-01T00:00:00Z', detailsUrl: '', workflowName: '' },
+      { __typename: 'StatusContext', context: 'ci/legacy', state: 'PENDING', startedAt: '0001-01-01T00:00:00Z', targetUrl: '' },
+    ]);
+    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'statusCheckRollup']).stdout)).toEqual([{ statusCheckRollup: [] }]);
+  });
+
+  test('files and commits come from the origin between the base and the head, the base frozen at merge, and are unscripted without one', () => {
+    const asked: string[] = [];
+    const ctx: ForgeContext = {
+      headSha: (ref) => (ref === 'main' ? 'base-sha-1' : undefined),
+      files: (base, head) => (asked.push(`files ${base}...${head}`), [{ path: 'a.ts', additions: 2, deletions: 1 }]),
+      commits: (base, head) => (asked.push(`commits ${base}..${head}`), []),
+    };
+    const state = withPr();
+    const sha = prRow(state.prs[0], state.repo).head.sha;
+    expect(JSON.parse(handle(state, ['pr', 'view', '3', '--json', 'files,commits'], '', ctx).stdout)).toEqual({ commits: [], files: [{ path: 'a.ts', additions: 2, deletions: 1 }] });
+    expect(asked).toEqual([`commits main..${sha}`, `files main...${sha}`]);
+    const merged = handle(state, ['pr', 'merge', '3', '--merge'], '', ctx).state;
+    expect(merged.prs[0].base_sha_at_merge).toBe('base-sha-1');
+    asked.length = 0;
+    expect(handle(merged, ['pr', 'list', '--state', 'merged', '--json', 'number,files,mergedAt'], '', ctx).status).toBe(0);
+    expect(asked).toEqual([`files base-sha-1...${sha}`]);
+    expect(handle(state, ['pr', 'view', '3', '--json', 'files'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('pr list --state merged lists only the merged PRs, and --state closed both closed and merged ones', () => {
+    const created = handle(withPr(), ['pr', 'create', '--title', 'U', '--body', 'x', '--head', 'feat-2']).state;
+    const merged = handle(created, ['pr', 'merge', '3', '--squash']).state;
+    const closed: ForgeState = { ...merged, prs: merged.prs.map((p) => (p.number === 4 ? { ...p, state: 'closed' } : p)) };
+    const numbers = (st: string) => (JSON.parse(handle(closed, ['pr', 'list', '--state', st, '--json', 'number']).stdout) as Array<{ number: number }>).map((p) => p.number);
+    expect(numbers('merged')).toEqual([3]);
+    expect(numbers('closed')).toEqual([3, 4]);
+    expect(handle(closed, ['pr', 'list', '--state', 'merged']).stdout).toBe(`3\tT\tblackhole/issue-1\tMERGED\t2026-01-01T00:00:00Z\n`);
+  });
+
+  test('issue view and issue list --json project to gh\'s fields, with gh\'s state word', () => {
+    const milestone = { number: 2, title: 'M2' };
+    const state: ForgeState = { ...seeded(1), issues: [{ ...seeded(1).issues[0], milestone }, seeded(1).issues[1]] };
+    expect(JSON.parse(handle(state, ['issue', 'list', '--state', 'all', '--json', 'number,state']).stdout)).toEqual([{ number: 1, state: 'OPEN' }, { number: 2, state: 'CLOSED' }]);
+    expect(JSON.parse(handle(state, ['issue', 'view', '1', '--json', 'milestone,url']).stdout)).toEqual({ milestone: { number: 2, title: 'M2', description: '', dueOn: null }, url: 'https://github.com/acme/widgets/issues/1' });
+    const titled: ForgeState = { ...state, issues: [{ ...state.issues[0], milestone: { title: 'M2' } }] };
+    expect(handle(titled, ['issue', 'view', '1', '--json', 'milestone'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('-q and --jq print a plain .field path raw, and leave any other filter unscripted', () => {
@@ -627,9 +706,16 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
 
   test('-q on a field gh names but the fake does not model, or on a REST-only name gh rejects, stays unscripted', () => {
     const state = withPr();
-    for (const [json, filter] of [['reviews', '.reviews'], ['mergeStateStatus', '.mergeStateStatus'], ['head', '.head.sha'], ['number', '.constructor']]) {
-      expect(handle(state, ['pr', 'view', '3', '--json', json, '-q', filter])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    for (const [json, filter] of [['reviews', '.reviews'], ['head', '.head.sha'], ['number', '.number'], ['statusCheckRollup', '.statusCheckRollup']]) {
+      expect(handle(state, ['pr', 'view', '3', '--json', json, '-q', filter]).status).toBe(json === 'reviews' || json === 'head' ? UNSCRIPTED_STATUS : 0);
     }
+  });
+
+  test('-q reads only the fields --json named, as gh does, so a field the call forgot to request is null', () => {
+    const state = withPr();
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.state'])).toMatchObject({ status: 0, stdout: 'null\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.constructor'])).toMatchObject({ status: 0, stdout: 'null\n' });
+    expect(handle(state, ['pr', 'view', '3', '-q', '.number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('state is gh\'s word: OPEN, then MERGED once merged, and OPEN on an issue', () => {
@@ -746,7 +832,7 @@ describe('handle: unscripted calls are classed read or write, and --jq runs thro
     expect(issues.stdout).toContain('"state":"OPEN"');
   });
 
-  test('with a host jq, --json naming a field the fake does not model is still an unscripted read', () => {
+  test('with a host jq, --json naming a field the fake cannot derive is still an unscripted read', () => {
     const result = handle(withPr(), ['pr', 'view', '3', '--json', 'files', '-q', '.files[].path'], '', { jq: echoJq });
     expect(result).toMatchObject({ status: UNSCRIPTED_STATUS, write: { op: 'unscripted', kind: 'read' } });
   });
