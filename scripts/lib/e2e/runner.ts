@@ -180,6 +180,12 @@ const unscriptedError = (scenario: Scenario, index: number, logPath: string): Er
   return unscripted ? new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`) : null;
 };
 
+/**
+ * Wall-clock bound on one scenario step. It sits under bun test's 60 s per-test timeout so a step that never exits fails
+ * the scenario by name; a step blocks its test worker synchronously, and bun's own timeout reports only the test.
+ */
+export const STEP_TIMEOUT_MS = 30_000;
+
 /** A step that leaves nothing but a non-zero exit is reported with the argv the fake forge refused, when it refused one. */
 const failure = (scenario: Scenario, index: number, exit: number, stderr: string, logPath: string): Error => {
   return unscriptedError(scenario, index, logPath) ?? new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
@@ -268,9 +274,10 @@ const readOutputs = (scenario: Scenario, repoPath: string): Record<string, unkno
   );
 
 /** `shimDir` is where the `gh` shim lives; a runner whose PATH would reach any other `gh` refuses to start. */
-export async function runScenario(scenarioDir: string, options: { shimDir?: string } = {}): Promise<ScenarioOutput> {
+export async function runScenario(scenarioDir: string, options: { shimDir?: string; stepTimeoutMs?: number } = {}): Promise<ScenarioOutput> {
   const scenario = loadScenario(scenarioDir);
   const shimDir = options.shimDir ?? DEFAULT_SHIM_DIR;
+  const stepTimeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS;
 
   return withTempGitRepo(`e2e-${scenario.id}-`, async (repoPath) => {
     const stateDir = fs.mkdtempSync(path.join(path.dirname(repoPath), 'e2e-forge-'));
@@ -316,7 +323,16 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         }
         const args = step.args ?? [];
         const argv = args.map((arg) => arg.split(REPO_PLACEHOLDER).join(repoPath));
-        const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...argv], { cwd: repoPath, env, encoding: 'utf8' });
+        const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...argv], {
+          cwd: repoPath,
+          env,
+          encoding: 'utf8',
+          timeout: stepTimeoutMs,
+          killSignal: 'SIGKILL',
+        });
+        if ((ran.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+          throw new Error(`e2e scenario ${scenario.id}, step ${index} (${step.run}) did not exit within ${stepTimeoutMs} ms`);
+        }
         const exit = ran.status ?? 1;
         const expectedExit = step.expect_exit ?? 0;
         if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
