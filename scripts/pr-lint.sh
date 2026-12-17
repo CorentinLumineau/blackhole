@@ -103,7 +103,14 @@ fi
 
 # V-E2E-01: the e2e coverage baseline may only shrink. A 404 on the base ref (only true for the PR that
 # adds the baseline) means no comparison; any other failure, or an empty body, is an error.
-if base_out=$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/e2e/coverage-baseline.json?ref=$base" 2>&1); then
+# The base side is read at the commit this checkout forked from, not the base branch's live tip: a checkout
+# that predates a shrink on the base branch (a re-run reuses the event's merge commit) would otherwise be
+# blamed for entries it never added. Without a remote-tracking base branch it falls back to the branch name.
+if ! baseline_ref=$(git merge-base HEAD "origin/$base" 2>/dev/null); then
+  warn "V-E2E-01: no merge-base with origin/$base; reading the base baseline at the branch tip"
+  baseline_ref=$base
+fi
+if base_out=$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/contents/e2e/coverage-baseline.json?ref=$baseline_ref" 2>&1); then
   if [ -z "$base_out" ]; then
     err "V-E2E-01: could not read the base baseline: empty response"
   else
