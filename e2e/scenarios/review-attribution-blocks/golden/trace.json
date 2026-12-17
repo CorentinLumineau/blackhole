@@ -26,7 +26,7 @@
       ".blackhole/pr-body-attributed.md"
     ],
     "exit": 0,
-    "stdout": "{\n  \"status\": \"complete\",\n  \"findings\": [\n    {\n      \"vcode\": \"V-GITATTR-01\",\n      \"severity\": \"BLOCK\",\n      \"file\": \"PR body\",\n      \"line\": 1,\n      \"summary\": \"PR body carries AI attribution: 🤖 Generated with [Claude Code](https://claude.com/claude-code)\",\n      \"issue_ref\": 11,\n      \"pr_ref\": 12\n    }\n  ],\n  \"blockers_count\": 1,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [\n    {\n      \"vcode\": \"V-GITATTR-01\",\n      \"severity\": \"BLOCK\",\n      \"file\": \"PR body\",\n      \"line\": 1,\n      \"summary\": \"PR body carries AI attribution: 🤖 Generated with [Claude Code](https://claude.com/claude-code)\",\n      \"issue_ref\": 11,\n      \"pr_ref\": 12\n    }\n  ],\n  \"blockers_count\": 1,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
   },
   {
     "step": 3,
@@ -47,6 +47,6 @@
       ".blackhole/pr-body-clean.md"
     ],
     "exit": 0,
-    "stdout": "{\n  \"status\": \"complete\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": true,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+    "stdout": "{\n  \"status\": \"approved\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": true,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
   }
 ]
