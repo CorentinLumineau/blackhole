@@ -189,7 +189,7 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   const failClosed = catchup && (sized || b.verdict === 'SKIP');
   const verdictWorkers = catchup ? (failClosed ? 0 : (b.workers_allowed as number)) : (sized ? parallelMax : (b.workers_allowed as number));
   const workers = capWorkersByRoute(verdictWorkers, workerCap).workers;
-  const capped = workers < verdictWorkers ? ' (worktree cap)' : '';
+  const capped = workers < verdictWorkers;
   const head = invalid ? 'usage_budget invalid, unavailable' : !settings.enabled ? 'pacing off' : b.probed ? (b.verdict ?? 'unavailable') : '';
   const usage = b.probed
     ? [
@@ -204,10 +204,10 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
   const workerPart = catchup
     ? failClosed
       ? 'autoscaled: 0 workers (fail-closed)'
-      : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'})${capped}`
+      : `autoscaled: ${plural(workers, 'worker')} now (${catchupCap !== null ? `capped at ${catchupCap} by --parallel-max` : 'smaller gap under lines; resource & gh gates cap'}${capped ? '; worktree cap' : ''})`
     : sized
       ? `${plural(workers, 'worker')} (${capNote ?? 'parallel_max'})`
-      : `${plural(workers, 'worker')} allowed${capped}`;
+      : `${plural(workers, 'worker')} allowed${capped ? ' (worktree cap)' : ''}`;
   const parts = [
     head,
     ...usage,

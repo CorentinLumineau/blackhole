@@ -51,16 +51,21 @@ const USAGE: RateLimits = {
   five_hour: { used_percentage: 40, resets_at: NOW + 4 * HOUR },
   seven_day: { used_percentage: 50, resets_at: NOW + 72 * HOUR },
 };
-const report = buildStatusReport({
-  ...state,
-  config: SAMPLE_CONFIG,
-  forge: online.forge,
-  prSignals: online.pr_signals,
-  paceLine: null,
-  hostNotes: [],
-  generatedAt: NOW_ISO,
-  pluginVersion: '9.9.9',
-});
+const reportWith = (runContext?: unknown) =>
+  buildStatusReport({
+    ...state,
+    config: SAMPLE_CONFIG,
+    forge: online.forge,
+    prSignals: online.pr_signals,
+    paceLine: null,
+    hostNotes: [],
+    generatedAt: NOW_ISO,
+    pluginVersion: '9.9.9',
+    runContext,
+  });
+const report = reportWith();
+// run-context.json as run-context.ts writes it when git worktree add is blocked.
+const CAPPED_RUN_CONTEXT = { route: { pattern: 'C', missing: [], warnings: [], worker_cap: 1 } };
 const PAGE: StatusPageInput = {
   enabled: true,
   publishExpected: true,
@@ -448,6 +453,13 @@ describe('the catchup launch summary', () => {
     return buildLaunchSummary({ report, config, budget: b, statusPage: PAGE, catchup, queue: state.queue });
   };
   const rows = rowsFor(input());
+
+  test('a worktree cap lowers the autoscaled workers inside the one parenthetical', () => {
+    const go: BudgetPanel = { ...NOT_PROBED, probed: true, reason: null, verdict: 'GO', workers_allowed: 3, five_hour_pct: 10, weekly_pct: 10, windows: ['five_hour', 'seven_day'] };
+    const floor = input().budget;
+    expect(budgetRow(go, SAMPLE_CONFIG, floor, 3).value).toContain('autoscaled: 3 workers now (capped at 3 by --parallel-max)');
+    expect(budgetRow(go, SAMPLE_CONFIG, floor, 3, 1).value).toContain('autoscaled: 1 worker now (capped at 3 by --parallel-max; worktree cap)');
+  });
   const pacingOf = (r: LaunchRow[]) => r.find((x) => x.key === 'pacing') as LaunchRow;
 
   test('the run summary is untouched: still the committed run fixture', () => {
@@ -724,6 +736,17 @@ describe('decisionsRow in print-only mode', () => {
   });
 });
 
+describe('the worktree cap through the report and the launch summary', () => {
+  test('buildStatusReport lowers the Concurrency row and buildLaunchSummary the Budget row', () => {
+    const capped = reportWith(CAPPED_RUN_CONTEXT);
+    expect(capped.config_rows.find((r) => r.key === 'Concurrency')?.value).toStartWith('1 worker (worktree cap; parallel_max ');
+    expect(report.config_rows.find((r) => r.key === 'Concurrency')?.value).not.toContain('worktree cap');
+    // Not probed, so the row sizes from parallel_max (3 in the fixture) and the cap lowers it.
+    const rows = buildLaunchSummary({ report: capped, config: SAMPLE_CONFIG, budget: NOT_PROBED, statusPage: PAGE, queue: state.queue });
+    expect(rows.find((r) => r.key === 'budget')?.value).toContain('1 worker (worktree cap; parallel_max 3)');
+  });
+});
+
 describe('the Concurrency config row', () => {
   const concurrency = (cap: number | null) =>
     buildConfigRows({ parallel_max: 4 } as Parameters<typeof buildConfigRows>[0], null, undefined, null, cap).find((r) => r.key === 'Concurrency')?.value;
@@ -731,5 +754,10 @@ describe('the Concurrency config row', () => {
   test('shows parallel_max, and the worktree cap when run-context records one', () => {
     expect(concurrency(null)).toBe('4 workers');
     expect(concurrency(1)).toBe('1 worker (worktree cap; parallel_max 4)');
+  });
+
+  test('names the incident cap, not parallel_max, when incident mode set the count the worktree cap lowered', () => {
+    const rows = buildConfigRows({ parallel_max: 4, incident_mode: { enabled: true, parallel_max_override: 3 } } as Parameters<typeof buildConfigRows>[0], null, undefined, null, 1);
+    expect(rows.find((r) => r.key === 'Concurrency')?.value).toBe('1 worker (worktree cap; incident cap 3)');
   });
 });
