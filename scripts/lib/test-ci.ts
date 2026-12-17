@@ -17,16 +17,20 @@ export const DEFAULT_WORKERS = 4;
 /**
  * Wall-clock bound on each pass. A pass takes 45-70 s on ubuntu and up to about 3 min on the macOS pool.
  * A pass can stall without any test failing (a wedged worker, see `buildParallelCommand`), which bun's
- * per-test `--timeout` never sees; this bound turns that into a fast failure that names the stuck process
- * instead of the 25-minute job timeout.
+ * per-test `--timeout` never sees; this bound fails the pass well inside the 25-minute job timeout, with a dump
+ * that names the stuck process. It sits at about 3x the slowest observed pass, so a slow runner is not mistaken for a stall.
  */
 export const PASS_TIMEOUT_MS = 600_000;
 /** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
 export const PASS_TIMEOUT_EXIT = 124;
 
 /**
- * Test files that mutate the repo checkout tree in-place and must never overlap with parallel
- * workers reading from the checkout:
+ * Test files kept out of the parallel pass. A file that replaces a module with `mock.module` runs here because the
+ * parallel workers do not isolate files (`buildParallelCommand`), so the replacement would last for every later file
+ * the same worker runs; the serial pass confines it to this list:
+ * - `scripts/verify.design-track.test.ts`: swaps `scripts/lib/build/content.ts` for a pass-through.
+ *
+ * The others mutate the repo checkout tree in-place and must never overlap with parallel workers reading from it:
  * - `scripts/build.test.ts`: runs `bun run scripts/build.ts` in-place and writes transient
  *   fixtures under `src/`, `scripts/checks/`, and `.claude/skills/`.
  * - `scripts/verify.runner.test.ts`: spawns `bun run scripts/verify.ts` without `VERIFY_SKIP_BUILD`,
@@ -35,6 +39,7 @@ export const PASS_TIMEOUT_EXIT = 124;
 export const SERIAL_TEST_FILES: readonly string[] = [
   'scripts/build.test.ts',
   'scripts/verify.runner.test.ts',
+  'scripts/verify.design-track.test.ts',
 ];
 
 const KNOWN_FLAGS = ['workers', 'cap-env'];

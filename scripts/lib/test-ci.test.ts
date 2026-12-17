@@ -183,6 +183,19 @@ describe('SERIAL_TEST_FILES repo invariants (#2550)', () => {
     }
   });
 
+  test('every test file that replaces a module with mock.module runs in the serial pass', () => {
+    const glob = new Bun.Glob('**/*.test.ts');
+    const serialSet = new Set(SERIAL_TEST_FILES);
+    const mocksModule = new RegExp(['mock', 'module\\s*\\('].join('\\.'));
+    const missing: string[] = [];
+    for (const rel of glob.scanSync({ cwd: REPO_ROOT })) {
+      const posix = rel.split(path.sep).join('/');
+      if (posix.startsWith('node_modules/') || posix.includes('/node_modules/')) continue;
+      if (mocksModule.test(fs.readFileSync(path.join(REPO_ROOT, posix), 'utf-8')) && !serialSet.has(posix)) missing.push(posix);
+    }
+    expect(missing).toEqual([]);
+  });
+
   test('every test file spawning scripts/build.ts or scripts/verify.ts in-place is isolated in SERIAL_TEST_FILES', () => {
     const glob = new Bun.Glob('**/*.test.ts');
     const serialSet = new Set(SERIAL_TEST_FILES);
