@@ -325,7 +325,8 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
   --base-ref <PR base branch> \
   --repo-dir <PR worktree> \
   --head <PR head ref> \
-  [--pr-body-file <PR description> --plan-file <plan> --group-members <a,b,...>]
+  --pr-body-file <PR description> \
+  [--plan-file <plan> --group-members <a,b,...>]
 ```
 
 `--reviewer-agent` is required: pass the agent type you spawned (`reviewer` or `blackhole:reviewer`,

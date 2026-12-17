@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
@@ -5,6 +6,7 @@ import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { severityRank } from './lib/worker-json/constants.ts';
 import { isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
+import { attributionLines } from './lib/attribution.ts';
 import { ledgerIdKey } from './lib/ledger-id.ts';
 import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
 import { GIT_CAPABLE_REVIEWER_AGENTS, isGitCapableReviewer } from './lib/merge-gate/review-independence.ts';
@@ -439,6 +441,8 @@ export function aggregateReview(input: {
   groupMembers?: number[];
   // Criterion ids the plan's `## Member Criteria` lists per member.
   expectedCriteria?: Record<number, string[]> | null;
+  // The PR body and each commit message, by source label: an AI attribution line in one is a V-GITATTR-01 BLOCK.
+  attributionSources?: Array<{ source: string; text: string }>;
 }): AggregateOutput {
   if (input.reviewer.status === 'error') {
     return {
@@ -505,7 +509,17 @@ export function aggregateReview(input: {
     ),
     input.prRef ?? null,
   );
-  const gated = applyConfidenceGate([...resolvedPrior, ...verified, ...linkageFindings]);
+  const attributionFindings = stampPrRef(
+    stampIssueRef(
+      (input.attributionSources ?? []).flatMap(({ source, text }) => {
+        const lines = attributionLines(text);
+        return lines.length === 0 ? [] : [{ vcode: 'V-GITATTR-01', severity: 'BLOCK', file: source, line: 1, summary: `${source} carries AI attribution: ${lines.join(' | ')}` }];
+      }),
+      input.issueRef,
+    ),
+    input.prRef ?? null,
+  );
+  const gated = applyConfidenceGate([...resolvedPrior, ...verified, ...linkageFindings, ...attributionFindings]);
   const deduped = dedupeFindings(gated);
   const findings = sortFindings(deduped);
   const blockers_count = findings.filter((f) => f.severity === 'BLOCK').length;
@@ -524,6 +538,24 @@ export function aggregateReview(input: {
     ...(memberSet.length >= 2 ? { criteria_gaps: criteriaGaps } : {}),
     ...(input.convergence ? { rechecked, unverified } : {}),
   };
+}
+
+/** Each commit message on `base..head`, labelled `commit <short sha>`; none when the range does not resolve, which the
+ *  slop citation check already warns about. */
+function commitMessages(cwd: string, base: string, head: string): Array<{ source: string; text: string }> {
+  try {
+    const out = execFileSync('git', ['log', '--format=%h%x00%B%x1e', `${base}..${head}`], { cwd, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return out
+      .split('\x1e')
+      .map((entry) => entry.replace(/^\n/, ''))
+      .filter((entry) => entry.includes('\0'))
+      .map((entry) => {
+        const [sha, text] = entry.split('\0');
+        return { source: `commit ${sha}`, text };
+      });
+  } catch {
+    return [];
+  }
 }
 
 function parseArgs(argv: string[]): {
@@ -717,7 +749,12 @@ if (import.meta.main) {
       console.error('warning: --base-ref omitted — V-UX-09/10 BLOCK findings downgrade to WARN (ADR-134)');
     }
 
-    const members = prBodyFile ? closedIssues(fs.readFileSync(prBodyFile, 'utf-8')) : undefined;
+    const prBody = prBodyFile ? fs.readFileSync(prBodyFile, 'utf-8') : undefined;
+    const members = prBody === undefined ? undefined : closedIssues(prBody);
+    const attributionSources = [
+      ...(prBody === undefined ? [] : [{ source: 'PR body', text: prBody }]),
+      ...(baseRef ? commitMessages(repoDir ?? process.cwd(), baseRef, head ?? 'HEAD') : []),
+    ];
     const group = groupMembers?.split(',').filter((m) => m !== '').map(Number);
     if (group?.some((m) => !Number.isInteger(m) || m <= 0)) {
       throw new Error(`--group-members must be comma-separated issue numbers, got: ${groupMembers}`);
@@ -725,6 +762,7 @@ if (import.meta.main) {
     const expectedCriteria = planFile ? parseMemberCriteria(fs.readFileSync(planFile, 'utf-8')) : undefined;
 
     const result = aggregateReview({
+      attributionSources,
       members,
       groupMembers: group,
       expectedCriteria,

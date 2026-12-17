@@ -27,10 +27,7 @@ export const IMPLEMENTER_REQUIRED_MARKERS = [
   'Explicit Git Targeting Gate',
   "Explicit refspec on push, never `-u`, never bare",
   'ls-remote origin refs/heads/<branch>',
-  'Co-Authored-By: Claude',
-  'Claude-Session',
-  'Generated with Claude Code',
-  'commit messages, PR bodies or PR comments',
+  'No AI attribution line in a commit message, PR body (at creation or on any later edit) or PR comment (`V-GITATTR-01`)',
 ];
 
 export const ORCHESTRATOR_DISPATCH_REQUIRED_MARKERS = [

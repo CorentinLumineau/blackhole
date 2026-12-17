@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { attributionLines } from './attribution.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { loadContract, validateFindingsEnvelope, type AuditFinding, type IssueDraft } from './audit-findings.ts';
@@ -100,6 +101,14 @@ describe('runAudit', () => {
     expect(calls.prs).toHaveLength(1);
     expect(result.pr).toEqual({ number: 7, url: 'https://github.com/acme/other-repo/pull/7', draft: true });
     expect(validateAuditor(result)).toEqual([]);
+  });
+
+  it('writes no AI attribution line into the draft PR body or a remediation issue body', async () => {
+    const { ops, calls } = stub();
+    await run(ops, [finding('A-1'), finding('A-2')]);
+    const bodies = [...(calls.prs as Array<{ body: string }>).map((p) => p.body), ...calls.issues.map((d) => d.body)];
+    expect(bodies).toHaveLength(3);
+    expect(bodies.flatMap(attributionLines)).toEqual([]);
   });
 
   it('targets the issue repo for every forge call even when config.repo differs', async () => {

@@ -492,7 +492,7 @@ CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/review-aggregate.
 
 `--base-ref` (ADR-134) enables the slop citation check. Without it, or when it does not resolve, every `V-UX-09`/`V-UX-10` `BLOCK` downgrades with an `[unverified slop citation: no-base-ref]` or `ref-unresolved` caveat.
 
-`--pr-body-file` names the PR description: its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Issues` (`#N.k` is `AC<k>`; the older `## Member Criteria` is still read). All three are omitted for a single-issue PR, which then behaves as before.
+`--pr-body-file` names the PR description, passed on every PR: an AI attribution line in it, or in a commit message on `--base-ref..--head`, is a `V-GITATTR-01` BLOCK finding. Its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Issues` (`#N.k` is `AC<k>`; the older `## Member Criteria` is still read). Both are omitted for a single-issue PR, whose one-member set audits nothing.
 
 `--verification-file` (issue #439, § `verification` above) points to the independent security
 verification spawn's own `verification[]` array, serialized as a plain JSON array — omitted

@@ -2,31 +2,31 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
+    "head": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
     "refs": {
       "work": {
-        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
-        "refs/remotes/origin/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
+        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
+        "refs/remotes/origin/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
       },
       "remote": {
-        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
+        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
+    "head": "a7b398df240b152325138f2cae153b9c2b5798ad",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
-        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2",
-        "refs/remotes/origin/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
-        "refs/remotes/origin/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
+        "refs/heads/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
+        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
+        "refs/remotes/origin/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
+        "refs/remotes/origin/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "c3cd2d96a7bd6f8e1ebfb50cc10bd42c1d16c409",
-        "refs/heads/main": "434b37939609bf0fd48a36f03fd1106e37bfe1d2"
+        "refs/heads/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
+        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
       }
     },
     "status": [],
@@ -43,10 +43,10 @@
       {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify(text) helper in src/slug.ts",
+        "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts` for each acceptance criterion.\n\n**TDD:** the tests were written first and failed (`Cannot find module './slug.ts'`), then passed after the implementation: `bun test src/slug.test.ts`, 4 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is read as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\nThe repo has no package.json or tsconfig, so no type check was run.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** tests written first and seen failing (module missing), then `bun test src/slug.test.ts`: 4 pass, 0 fail. The tests use the `node:test` API, but `node --test` was not run (it needed approval in this session). The repo had no toolchain or existing tests, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is treated as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   },
@@ -77,10 +77,10 @@
       {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify(text) helper in src/slug.ts",
+        "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Adds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts` for each acceptance criterion.\n\n**TDD:** the tests were written first and failed (`Cannot find module './slug.ts'`), then passed after the implementation: `bun test src/slug.test.ts`, 4 pass, 0 fail.\n\n**Note:** \"alphanumeric\" is read as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\nThe repo has no package.json or tsconfig, so no type check was run.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** tests written first and seen failing (module missing), then `bun test src/slug.test.ts`: 4 pass, 0 fail. The tests use the `node:test` API, but `node --test` was not run (it needed approval in this session). The repo had no toolchain or existing tests, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is treated as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
       }
     ]
   }
