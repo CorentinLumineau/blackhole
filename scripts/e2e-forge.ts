@@ -53,7 +53,7 @@ export const originDiff =
     const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
     const gitDir = url.status === 0 ? url.stdout.trim() : '';
     if (!gitDir || !fs.existsSync(gitDir)) return undefined;
-    const res = spawnSync('git', ['--git-dir', gitDir, 'diff', `${baseRef}...${headRef}`, '--'], { encoding: 'utf8' });
+    const res = spawnSync('git', ['--git-dir', gitDir, 'diff', '--end-of-options', `${baseRef}...${headRef}`, '--'], { encoding: 'utf8' });
     return res.status === 0 ? res.stdout : undefined;
   };
 

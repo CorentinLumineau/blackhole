@@ -44,12 +44,13 @@ describe('prepareSandbox', () => {
 });
 
 describe('prepareSandbox write scope', () => {
-  test('names the bare origin, the fake forge dir and the scratch dir as the only writable paths outside the working dir', () => {
+  test('names the working dir, the bare origin, the fake forge dir and the scratch dir as the only writable paths', () => {
     withTempDir('e2e-live-sandbox', (tmp) => {
       const sb = prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin') });
-      expect(sb.writableDirs).toEqual([sb.bareDir, path.join(tmp, 'forge'), sb.scratchDir]);
+      expect(sb.writableDirs).toEqual([sb.workDir, sb.bareDir, path.join(tmp, 'forge'), sb.scratchDir]);
       for (const file of [sb.env.E2E_FORGE_STATE as string, sb.forgeLogPath]) expect(path.dirname(file)).toBe(path.join(tmp, 'forge'));
-      expect(sb.writableDirs.some((d) => sb.workDir.startsWith(d))).toBe(false);
+      expect(sb.writableDirs).not.toContain(tmp);
+      expect(sb.writableDirs).not.toContain(path.dirname(sb.env.GIT_CONFIG_GLOBAL as string));
     });
   });
 
@@ -69,11 +70,11 @@ describe('prepareSandbox write scope', () => {
 describe('prepareSandbox forge isolation', () => {
   const prepare = (tmp: string, baseEnv: NodeJS.ProcessEnv) => prepareSandbox({ sandboxDir: SANDBOX, tmpDir: tmp, shimDir: path.join(CHECKOUT_ROOT, 'e2e', 'bin'), baseEnv });
 
-  test('drops the owner forge tokens and keeps the rest of the environment', () => {
+  test('drops every gh, GitHub, GitLab and Gitea variable and keeps the rest of the environment', () => {
     withTempDir('e2e-live-sandbox', (tmp) => {
-      const sb = prepare(tmp, { ...process.env, GH_TOKEN: 'real-gh', GITHUB_TOKEN: 'real-github', KEEP_ME: 'yes' });
-      expect(sb.env.GH_TOKEN).toBeUndefined();
-      expect(sb.env.GITHUB_TOKEN).toBeUndefined();
+      const forge = { GH_TOKEN: 'real-gh', GITHUB_TOKEN: 'real-github', GH_ENTERPRISE_TOKEN: 'e', GH_HOST: 'ghe.example', GITLAB_TOKEN: 'gl', GLAB_HOST: 'gl.example', GITEA_TOKEN: 'gt' };
+      const sb = prepare(tmp, { ...process.env, ...forge, KEEP_ME: 'yes' });
+      for (const name of Object.keys(forge)) expect(sb.env[name]).toBeUndefined();
       expect(sb.env.KEEP_ME).toBe('yes');
     });
   });

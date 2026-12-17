@@ -33,7 +33,7 @@ describe('live isolation flags', () => {
 });
 
 describe('mini-campaign permission model', () => {
-  const writable = ['/run/origin.git', '/run/forge', '/run/tmp'];
+  const writable = ['/run/work', '/run/origin.git', '/run/forge', '/run/tmp'];
   const args = buildClaudeArgs({ pluginDir: '/p', maxBudgetUsd: 1, model: 'm', prompt: 'hello', sandboxWrite: writable });
   const after = (flag: string) => args[args.indexOf(flag) + 1];
 
@@ -43,15 +43,26 @@ describe('mini-campaign permission model', () => {
     expect(args.at(-1)).toBe('hello');
   });
 
-  test('allows the file tools, Agent, Skill and Bash by name, with no Bash prefix rule that compound shell would miss', () => {
-    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Edit', 'Write', 'Agent', 'Skill', 'Bash']);
+  test('allows the read tools, Agent, Skill and Bash by name, with no Bash prefix rule that compound shell would miss', () => {
+    expect([...LIVE_CAMPAIGN_TOOLS]).toEqual(['Read', 'Glob', 'Grep', 'Agent', 'Skill', 'Bash']);
     expect(LIVE_CAMPAIGN_TOOLS.some((t) => t.startsWith('Bash('))).toBe(false);
   });
 
-  test('passes the native sandbox as --settings: Bash auto-allowed, no unsandboxed escape, refusal when the sandbox cannot start', () => {
+  test('allows Edit and Write, which the sandbox does not confine, only under the directories the run may write', () => {
+    expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Edit');
+    expect(LIVE_CAMPAIGN_TOOLS).not.toContain('Write');
+    expect(liveSandboxSettings(writable).permissions.allow).toEqual(['Edit(//run/work/**)', 'Edit(//run/origin.git/**)', 'Edit(//run/forge/**)', 'Edit(//run/tmp/**)']);
+  });
+
+  test('passes the native sandbox as --settings: Bash auto-allowed, no network, no unsandboxed escape, refusal when the sandbox cannot start', () => {
     expect(JSON.parse(after('--settings'))).toEqual(liveSandboxSettings(writable));
-    expect(liveSandboxSettings(writable)).toEqual({
-      sandbox: { enabled: true, autoAllowBashIfSandboxed: true, failIfUnavailable: true, allowUnsandboxedCommands: false, filesystem: { allowWrite: writable } },
+    expect(liveSandboxSettings(writable).sandbox).toEqual({
+      enabled: true,
+      autoAllowBashIfSandboxed: true,
+      failIfUnavailable: true,
+      allowUnsandboxedCommands: false,
+      filesystem: { allowWrite: writable },
+      network: { allowedDomains: [] },
     });
   });
 

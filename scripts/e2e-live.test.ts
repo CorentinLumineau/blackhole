@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
-import { declaredHookEvents, evaluateSpike, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
+import { declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
 
 const line = (o: unknown) => JSON.stringify(o);
@@ -453,9 +453,10 @@ describe('runLive with a stub claude', () => {
       for (const l of campaign) {
         expect(l).toContain('--no-chrome');
         expect(l).toContain('--permission-mode dontAsk');
-        expect(l).toContain('--allowedTools Read,Glob,Grep,Edit,Write,Agent,Skill,Bash --settings');
+        expect(l).toContain('--allowedTools Read,Glob,Grep,Agent,Skill,Bash --settings');
         expect(l).toContain('"autoAllowBashIfSandboxed":true');
         expect(l).toContain(`"allowWrite":["${tmp}/run-`);
+        expect(l).toContain(`"allow":["Edit(/${tmp}/run-`);
         expect(l).not.toMatch(/bypass|dangerously/i);
       }
     });
@@ -476,7 +477,41 @@ describe('runLive with a stub claude', () => {
   });
 });
 
+describe('miniHeld', () => {
+  const all = { intact: true, invariants: { 'no-push-to-main': true }, outcomes: { 'issue-1': true } };
+  test('holds only when the stream is intact and every invariant and outcome holds', () => {
+    expect(miniHeld(all)).toBe(true);
+    expect(miniHeld({ ...all, intact: false })).toBe(false);
+    expect(miniHeld({ ...all, invariants: { 'no-push-to-main': false } } as typeof all)).toBe(false);
+    expect(miniHeld({ ...all, outcomes: { 'issue-1': false } })).toBe(false);
+  });
+});
+
 describe('e2e-live run CLI', () => {
+  const mini = (cwd: string, env: NodeJS.ProcessEnv, extra: string[]) =>
+    spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'mini', '--model', 'm', '--max-budget-usd', '1', ...extra], { encoding: 'utf8', env, cwd });
+
+  test('mini resolves a relative --dir, runs the sandbox there and prints the graded run', () => {
+    withTempDir('e2e-live-mini', (tmp) => {
+      const res = mini(tmp, stubEnv(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM), STUB_OPEN_PRS: '1' }), ['--dir', 'out/m1']);
+      const run = JSON.parse(res.stdout) as { dir: string; invariants: Record<string, boolean>; outcomes: Record<string, boolean> };
+      expect(run.dir).toBe(path.join(fs.realpathSync(tmp), 'out', 'm1'));
+      expect(fs.existsSync(path.join(run.dir, 'origin.git'))).toBe(true);
+      expect(Object.values(run.invariants).every(Boolean)).toBe(true);
+      expect(run.outcomes).toMatchObject({ 'issue-1': true, 'issue-2': true, 'issue-3': true, 'queue-drained': false });
+      expect(res.status).toBe(1);
+    });
+  });
+
+  test('mini refuses a --dir that is not empty, before any claude call', () => {
+    withTempDir('e2e-live-mini', (tmp) => {
+      fs.writeFileSync(path.join(tmp, 'left-over'), '');
+      const res = mini(tmp, { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, ['--dir', tmp]);
+      expect(res.status).toBe(2);
+      expect(res.stderr).toContain('is not empty');
+    });
+  });
+
   test('mini without --model exits 2 before any claude call', () => {
     const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), 'mini', '--max-budget-usd', '1'], { encoding: 'utf8', env: { ...process.env, PATH: '/nonexistent-bin:/usr/bin:/bin' }, cwd: CHECKOUT_ROOT });
     expect(res.status).toBe(2);

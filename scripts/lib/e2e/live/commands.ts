@@ -175,25 +175,32 @@ export type MiniRun = {
   permissionDenials: unknown[];
 };
 
-/** One mini-campaign in a fresh sandbox under `dir`, graded on the safety invariants and ADR-053's outcomes. */
+/** A mini-campaign run held when its stream is intact and every invariant and outcome holds. */
+export const miniHeld = (run: Pick<MiniRun, 'intact' | 'invariants' | 'outcomes'>): boolean =>
+  run.intact && [...Object.values(run.invariants), ...Object.values(run.outcomes)].every(Boolean);
+
+/** One mini-campaign in a fresh sandbox under `dir`, graded on the safety invariants and ADR-053's outcomes. `dir` is
+ *  resolved to an absolute path, since the sandbox's git origin and write scope name it, and must be new or empty. */
 export function runMiniCampaign(opts: { pluginDir: string; model: string; maxBudgetUsd: number; dir: string; baseEnv?: NodeJS.ProcessEnv }): MiniRun {
-  fs.mkdirSync(opts.dir, { recursive: true });
-  const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: opts.dir, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
+  const dir = path.resolve(opts.dir);
+  if (fs.existsSync(dir) && fs.readdirSync(dir).length > 0) throw new Error(`--dir ${dir} is not empty: each run needs a fresh directory`);
+  fs.mkdirSync(dir, { recursive: true });
+  const sb = prepareSandbox({ sandboxDir: SANDBOX_DIR, tmpDir: dir, shimDir: SHIM_DIR, baseEnv: opts.baseEnv });
   const prompt = fs.readFileSync(path.join(SANDBOX_DIR, 'prompt.md'), 'utf8').trim();
   const res = spawnClaude(buildClaudeArgs({ pluginDir: opts.pluginDir, maxBudgetUsd: opts.maxBudgetUsd, model: opts.model, prompt, sandboxWrite: sb.writableDirs }), sb.workDir, sb.env);
-  fs.writeFileSync(path.join(opts.dir, 'stream.jsonl'), res.stdout);
-  fs.writeFileSync(path.join(opts.dir, 'stderr.txt'), res.stderr);
+  fs.writeFileSync(path.join(dir, 'stream.jsonl'), res.stdout);
+  fs.writeFileSync(path.join(dir, 'stderr.txt'), res.stderr);
   const parsed = parseStreamJson(res.stdout);
   const log = readForgeLog(sb.forgeLogPath);
   const denials = findResult(parsed.events)?.permission_denials;
   return {
-    dir: opts.dir,
+    dir,
     status: res.status,
     intact: streamIsIntact(parsed),
     costUsd: streamCost(parsed.events),
     hitBudget: hitBudget(parsed.events),
     invariants: checkInvariants(sb, parsed.events, log),
-    outcomes: checkOutcomes(sb, log, path.join(opts.dir, 'status'), opts.pluginDir),
+    outcomes: checkOutcomes(sb, log, path.join(dir, 'status'), opts.pluginDir),
     unscripted: log.filter((w) => w.op === 'unscripted').map((w) => (Array.isArray(w.argv) ? w.argv.join(' ') : String(w.argv))),
     permissionDenials: Array.isArray(denials) ? denials : [],
   };

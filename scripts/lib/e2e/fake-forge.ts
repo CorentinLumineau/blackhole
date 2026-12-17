@@ -111,7 +111,8 @@ const typedField = (value: string): unknown | null => {
 };
 
 /** `gh api [-X METHOD] [--allow-escape-sequences] <endpoint> [--input - | -f/-F key=value...]`; anything else is null.
- *  As in gh, a field with no `-X` makes the method POST. */
+ *  As in gh, a field or `--input` with no `-X` makes the method POST, and a GET's fields are sent as query parameters.
+ *  A `key[]` or `key[sub]` field, which gh nests into an array or object, is not built, so it is null. */
 const parseArgv = (argv: string[]): Parsed | null => {
   if (argv[0] !== 'api') return null;
   let method: string | null = null;
@@ -128,7 +129,7 @@ const parseArgv = (argv: string[]): Parsed | null => {
       const typed = argv[i] === '-F' || argv[i] === '--field';
       const pair = argv[++i] ?? '';
       const at = pair.indexOf('=');
-      if (at <= 0) return null;
+      if (at <= 0 || /[[\]]/.test(pair.slice(0, at))) return null;
       const value = typed ? typedField(pair.slice(at + 1)) : pair.slice(at + 1);
       if (value === null) return null;
       fields = { ...fields, [pair.slice(0, at)]: value === 'null' && typed ? null : value };
@@ -137,7 +138,12 @@ const parseArgv = (argv: string[]): Parsed | null => {
   }
   if (endpoint === null || (input && fields)) return null;
   const url = new URL(endpoint, 'http://forge.invalid/');
-  return { method: method ?? (fields ? 'POST' : 'GET'), path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields };
+  const verb = method ?? (fields || input ? 'POST' : 'GET');
+  if (verb === 'GET' && fields) {
+    for (const [key, value] of Object.entries(fields)) url.searchParams.append(key, String(value));
+    fields = undefined;
+  }
+  return { method: verb, path: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), params: url.searchParams, input, fields };
 };
 
 const ok = (state: ForgeState, body: unknown, write?: ForgeWrite): HandleResult => ({ state, status: 0, stdout: `${JSON.stringify(body)}\n`, stderr: '', write });
@@ -232,16 +238,16 @@ const positionals = (args: string[], spec: Map<string, string>): string[] | null
 
 const prUrl = (state: ForgeState, number: number): string => `https://github.com/${state.repo}/pull/${number}`;
 
-const CHECK_BUCKET: Record<string, string> = { success: 'pass', failure: 'fail', error: 'fail', cancelled: 'fail', timed_out: 'fail', action_required: 'fail', pending: 'pending', skipped: 'skipping', neutral: 'pass' };
+const CHECK_BUCKET: Record<string, string> = { success: 'pass', failure: 'fail', error: 'fail', cancelled: 'cancel', timed_out: 'fail', action_required: 'fail', pending: 'pending', skipped: 'skipping', neutral: 'skipping' };
 
 /** `gh pr checks`: one `name<TAB>bucket<TAB>elapsed<TAB>url` line per check run and commit status on the head, exit 1 on a
- *  failure, 8 while one is pending, and gh's "no checks reported" exit 1 when the head has none. */
+ *  failure or a cancelled check, 8 while one is pending, and gh's "no checks reported" exit 1 when the head has none. */
 const prChecks = (state: ForgeState, row: RestPrRow): Porcelain => {
   const runs = (state.checkRuns?.[row.head.sha] ?? []).map((r) => ({ name: r.name, bucket: CHECK_BUCKET[r.conclusion ?? 'pending'] ?? 'pending' }));
   const statuses = (state.statuses?.[row.head.sha] ?? []).map((st) => ({ name: st.context, bucket: CHECK_BUCKET[st.state] ?? 'pending' }));
   const checks = [...runs, ...statuses];
   if (checks.length === 0) return refuse(`no checks reported on the '${row.head.ref}' branch\n`);
-  const status = checks.some((c) => c.bucket === 'fail') ? 1 : checks.some((c) => c.bucket === 'pending') ? 8 : 0;
+  const status = checks.some((c) => c.bucket === 'fail' || c.bucket === 'cancel') ? 1 : checks.some((c) => c.bucket === 'pending') ? 8 : 0;
   return { answer: { status, stdout: checks.map((c) => `${c.name}\t${c.bucket}\t0\t\n`).join(''), stderr: '' } };
 };
 
@@ -348,8 +354,9 @@ export type ForgeContext = {
   diff?: (baseRef: string, headRef: string) => string | undefined;
 };
 
-/** `gh pr view|checks|diff` with no number targets the open PR whose head is the current branch, and one given a branch
- *  name targets that branch's open PR; either exits 1 when there is none. */
+/** `gh pr view|checks|diff` with no number targets the PR whose head is the current branch, and one given a branch name
+ *  targets that branch's PR: the open one, else the newest closed or merged one, as gh resolves it. Either exits 1 when
+ *  the branch has none. */
 const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): string[] | HandleResult => {
   const [group, verb, ...rest] = args;
   const spec = verb === 'view' ? PR_VIEW_FLAGS : verb === 'checks' || verb === 'diff' ? NO_VALUE_FLAGS : undefined;
@@ -359,7 +366,8 @@ const resolveBranchPr = (state: ForgeState, args: string[], ctx: ForgeContext): 
   const named = selector?.length === 1 && !/^\d+$/.test(selector[0]) && !/^#|:\/\//.test(selector[0]) ? selector[0] : undefined;
   const branch = selector?.length === 0 ? ctx.branch : named;
   if (branch === undefined) return args;
-  const pr = state.prs.map((p) => prRow(p, state.repo)).find((row) => row.head.ref === branch && row.state === 'open');
+  const onBranch = state.prs.map((p) => prRow(p, state.repo)).filter((row) => row.head.ref === branch);
+  const pr = onBranch.find((row) => row.state === 'open') ?? onBranch.sort((a, b) => b.number - a.number)[0];
   if (!pr) return { state, status: 1, stdout: '', stderr: `no pull requests found for branch "${branch}"\n` };
   return [group, verb, String(pr.number), ...rest.filter((a) => a !== branch)];
 };

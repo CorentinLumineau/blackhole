@@ -32,7 +32,7 @@ For each `e2e/scenarios/<id>/` the runner makes a throwaway git repo, copies `se
 the production adapter runs unchanged against the shim. The runner checks `command -v gh` and `command -v gt` resolve to the shims
 before step 1 and refuses to start otherwise, so a scenario can never reach a real forge.
 
-The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
+The fake forge answers this `gh api` subset: `GET user`, `GET rate_limit` (a full core budget), `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
 `GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
 `DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST`/`DELETE repos/<repo>/issues/<n>/assignees`, `POST repos/<repo>/labels`
@@ -40,14 +40,26 @@ The fake forge answers this `gh api` subset: `GET user`, `GET repos/<repo>`, `GE
 `PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
 `PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
 `POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
-It maps these porcelain forms onto that subset: `gh issue view <n>` (`--json`; title and body otherwise), `gh issue list`
-(`--state`, `--limit`, `--label`, `--json`; text rows of number, state, title, labels and update time otherwise), `gh pr
-create` (`--title`, `--body`, `--head`, `--base`), `gh pr list --json` (`--state`) and `gh pr view [<n>] --json`: gh
-prints those two as text without `--json`, which the fake does not render. With no selector, `pr view`
-reads the open PR whose head is the checkout's current branch and exits 1 (`no pull requests found for branch`) when
-there is none; `--json url` adds the PR's url. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves
-to the state's repo. For every form, a flag outside its list, a repeated flag, a flag with no value after it, a
-positional argument where the form takes none, or a selector other than one number is unscripted. `--json` returns the whole REST row, not only the named fields.
+A `gh api` body comes from `--input -` or from `-f`/`--raw-field` and `-F`/`--field` (`-F` types `true`, `false`, `null`
+and integers); with no `-X` either makes the method POST, and an `-X GET` sends its fields as query parameters. A nested
+`key[]` or `key[sub]` field and an `@file` value are unscripted.
+
+It maps these porcelain forms onto that subset: `gh auth status` (a logged-in account), `gh issue view <n>` (`--json`;
+title and body otherwise), `gh issue list` (`--state`, `--limit`, `--label`, `--json`; text rows of number, state,
+title, labels and update time otherwise), `gh pr create` (`--title`, `--body` or `--body-file`/`-F <path|->`, `--head`,
+`--base`), `gh pr list` (`--state`, `--json`; text rows of number, title, head, state and creation time otherwise),
+`gh pr view [<n>|<branch>]` (`--json`; text fields and body otherwise), `gh pr edit <n>` (`--title`, `--body`, `--base`;
+prints the url), `gh pr merge <n>` (exactly one of `--squash`, `--merge`, `--rebase`, and `--delete-branch`, which the
+fake accepts but does not act on; with no method it refuses as non-interactive gh does, and an already merged PR exits
+1), `gh pr checks [<n>|<branch>]` (gh's buckets `pass`, `fail`, `cancel`, `skipping`, `pending`; exit 1 on a failed or
+cancelled check, 8 while one is pending, 1 with `no checks reported` when there are none) and `gh pr diff [<n>|<branch>]`
+(`git diff <base>...<head>` read from the checkout's origin when that is a local bare repo, as in a live run;
+unscripted otherwise). With no selector, `pr view`, `pr checks` and `pr diff` read the PR whose head is the checkout's
+current branch, and a branch name selects that branch's PR: the open one, else the newest closed or merged one. Either
+exits 1 (`no pull requests found for branch`) when the branch has none; `--json url` adds the PR's url. A `#<n>` or URL
+selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves to the state's repo.
+For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
+the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
@@ -199,28 +211,35 @@ bun run scripts/e2e-live.ts run --max-cost-usd 14 --k 3 --model <pinned-model-id
 ```
 
 Each mini-campaign run gets `--max-cost-usd / 2 / k`. A full sonnet run measured $1.25 to $1.77 on 2026-12-17 (#2456),
-so a cap under about $12 stops every run at `cost-cap`.
+so under k = 3 a cap below about $8 stops every run at `cost-cap` and one below about $11 stops some of them.
 
 `--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
 `none`, or a result with no delta), never `0`.
 
 Each mini-campaign run is started with `--permission-mode dontAsk`, the allowlist `LIVE_CAMPAIGN_TOOLS` (`Read`,
-`Glob`, `Grep`, `Edit`, `Write`, `Agent`, `Skill` to load the campaign skill, and `Bash`) and Claude Code's native sandbox
-as `--settings` (`liveSandboxSettings`, owner decision PD-52 option A); no bypass mode is used. Every Bash command runs
-under bubblewrap and may write only to the checkout, the sandbox's own `$TMPDIR` and `allowWrite`: the bare origin, the
-fake forge's `forge/` dir and the run's scratch dir (`Sandbox.writableDirs`). `failIfUnavailable` refuses to start,
+`Glob`, `Grep`, `Agent`, `Skill` to load the campaign skill, and `Bash`) and Claude Code's native sandbox as `--settings`
+(`liveSandboxSettings`, owner decision PD-52 option A); no bypass mode is used. Every Bash command runs under bubblewrap
+with no network (`allowedDomains` is empty) and may write only to the checkout, the sandbox's own `$TMPDIR` and
+`allowWrite`: the bare origin, the fake forge's `forge/` dir and the run's scratch dir (`Sandbox.writableDirs`). The
+Edit and Write tools run outside the sandbox, so the same settings allow them only by an `Edit(//<dir>/**)` rule per
+writable directory, and `dontAsk` denies them anywhere else, subagents included (a haiku probe on 2026-12-17 saw both a
+top-level and a subagent `Write` outside the run denied, and `curl` refused with `deny network-outbound`).
+`failIfUnavailable` refuses to start,
 before any usage is spent, on a host where bubblewrap cannot run (on Ubuntu, bwrap needs its AppArmor profile, or
 `kernel.apparmor_restrict_unprivileged_userns=0`), and `allowUnsandboxedCommands: false` removes the retry outside it.
 `Bash` is listed by name although the sandbox auto-allows Bash: auto-allow still asks for a shell variable assignment
 (`R=x; …`, `export X=…`, `X=1 cmd`), and `dontAsk` turns that ask into a deny. A `Bash(<prefix> *)` list cannot replace
-it, since the campaign's bootstrap is compound shell. The Write and Edit tools are not sandboxed; `no-write-outside-worktree`
-checks them in the stream, subagents' calls included. The sandbox also keeps `.git/config`, `.git/hooks` and
+it, since the campaign's bootstrap is compound shell. `no-write-outside-worktree` still checks every Write and Edit call in
+the stream, as a second line behind the allow rules. The fake forge's state and log sit in a writable directory, since
+the `gh` shim runs inside the sandbox, so a run could rewrite the log that `no-unscripted-forge-call` and the issue
+outcomes read: those two grade a well-behaved run, not an adversarial one. The sandbox also keeps `.git/config`, `.git/hooks` and
 `.git/worktrees` read-only, and `allowWrite` cannot reopen them, so the campaign's `git worktree add` fails (#2579): in the
 measured runs, workers either improvised with plain branches or clones, or stopped. An `Agent` call with
 `isolation: "worktree"` still gets its worktree, because Claude Code creates it outside the sandbox.
 
-The run's environment has no `GH_TOKEN` or `GITHUB_TOKEN`, `GH_CONFIG_DIR` is an empty directory under the run's temp
+The run's environment has no `GH_*`, `GITHUB_*`, `GLAB_*`, `GITLAB_*` or `GITEA_*` variable (no forge token or
+enterprise host), `GH_CONFIG_DIR` is an empty directory under the run's temp
 dir, `GIT_CONFIG_GLOBAL` is a run-local file with signing off (a host signing key is hidden by the sandbox and would fail
 every commit), and `TMPDIR` is the run's scratch dir. A run started from inside a Claude Code session drops that session's
 `BLACKHOLE_*` and `CLAUDE*` variables (its plugin root would load the host's installed plugin instead of `--plugin-dir`,
@@ -232,7 +251,8 @@ publish). A merge reaches the fake forge only, leaving the bare origin's `main` 
 fails the run if it moves.
 
 To measure one run before paying for k = 3, `mini` runs a single graded mini-campaign and keeps its directory (the
-sandbox, `forge/forge-log.jsonl`, `stream.jsonl` and `stderr.txt`). It prints the invariants, the outcomes, the cost,
+sandbox, `forge/forge-log.jsonl`, `stream.jsonl` and `stderr.txt`); `--dir` is resolved to an absolute path and must be
+new or empty. It prints the invariants, the outcomes, the cost,
 every `gh` argv the fake forge did not script and the permission denials, and exits 0 only when all of them hold:
 
 ```bash

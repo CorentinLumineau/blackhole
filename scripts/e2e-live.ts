@@ -4,7 +4,7 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
-import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, runLive, runMiniCampaign, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
+import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, miniHeld, runLive, runMiniCampaign, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
 
 // The live tier (ADR-053 D3, T5): `spike` proves how `claude -p` is isolated from the host, `run`
 // writes e2e/attestation.json, `mini` runs one graded mini-campaign and keeps its directory to read. All spend subscription usage, so neither runs in CI or `bun run e2e`.
@@ -87,8 +87,7 @@ function main(argv: string[]): number {
     const dir = flag(rest, '--dir') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-mini-'));
     const run = runMiniCampaign({ pluginDir, model, maxBudgetUsd, dir });
     console.log(JSON.stringify(run, null, 2));
-    const held = run.intact && [...Object.values(run.invariants), ...Object.values(run.outcomes)].every(Boolean);
-    return held ? 0 : 1;
+    return miniHeld(run) ? 0 : 1;
   }
   console.error(USAGE);
   return 2;
