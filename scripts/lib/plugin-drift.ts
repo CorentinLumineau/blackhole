@@ -208,7 +208,7 @@ export const readPluginVersion = (pluginRoot: string): string | null => {
   return null;
 };
 
-export type HarnessName = 'claude' | 'gemini' | 'cursor' | 'codex';
+export type HarnessName = 'claude' | 'gemini' | 'cursor' | 'codex' | 'skills';
 
 export type HarnessDriftStatus = 'match' | 'drift' | 'skip' | 'error';
 
@@ -236,6 +236,7 @@ export type MultiHarnessDriftSources = {
   marketplace?: string;
   readFile?: (p: string) => string | null;
   listDir?: (p: string) => string[];
+  brokenSymlinkTarget?: (p: string) => string | null;
 };
 
 const HARNESS_LABELS: Record<HarnessName, string> = {
@@ -243,6 +244,34 @@ const HARNESS_LABELS: Record<HarnessName, string> = {
   gemini: 'Gemini',
   cursor: 'Cursor',
   codex: 'Codex',
+  skills: 'skills.sh',
+};
+
+/**
+ * Returns the resolved target path when `linkPath` is a broken symlink, or `null` when absent,
+ * not a symlink, or pointing at an existing target.
+ */
+export const brokenSymlinkTargetOrNull = (linkPath: string): string | null => {
+  let stat: fs.Stats;
+  try {
+    stat = fs.lstatSync(linkPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isSymbolicLink()) return null;
+  const target = fs.readlinkSync(linkPath);
+  const resolved = path.isAbsolute(target) ? target : path.resolve(path.dirname(linkPath), target);
+  return fs.existsSync(resolved) ? null : resolved;
+};
+
+const isPresentOrUnreadableOnDisk = (p: string): boolean => {
+  try {
+    fs.lstatSync(p);
+    return true;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
 };
 
 const CODEX_MARKETPLACE = 'blackhole-codex';
@@ -269,9 +298,23 @@ const readSingleManifestVersion = (
   readFile: (p: string) => string | null,
   manifestPath: string,
   label: string,
+  symlinkRoots: string[] = [],
+  brokenSymlinkTarget: (p: string) => string | null = () => null,
+  isUnreadablePresentFile: (p: string) => boolean = () => false,
 ): ManifestReadResult => {
   const raw = readFile(manifestPath);
-  if (raw === null) return { kind: 'absent' };
+  if (raw === null) {
+    for (const candidate of [...symlinkRoots, manifestPath]) {
+      const brokenTarget = brokenSymlinkTarget(candidate);
+      if (brokenTarget !== null) {
+        return { kind: 'error', detail: `broken ${label} plugin symlink ${candidate} → ${brokenTarget}` };
+      }
+    }
+    if (isUnreadablePresentFile(manifestPath)) {
+      return { kind: 'error', detail: `could not read installed ${label} plugin manifest (${manifestPath})` };
+    }
+    return { kind: 'absent' };
+  }
   try {
     const parsed = JSON.parse(raw) as { version?: unknown } | null;
     if (typeof parsed?.version === 'string' && parsed.version.length > 0) {
@@ -420,7 +463,7 @@ const evaluateHarness = (
 
 /**
  * Pure multi-harness plugin drift detector comparing `vendor/blackhole/package.json` against
- * installed Claude, Gemini, Cursor, and Codex plugin manifests.
+ * installed Claude, Gemini, Cursor, Codex, and skills.sh plugin manifests.
  */
 export const detectMultiHarnessDrift = ({
   repoRoot,
@@ -429,6 +472,7 @@ export const detectMultiHarnessDrift = ({
   marketplace = PLUGIN_MARKETPLACE,
   readFile = readFileOrNull,
   listDir = listDirOrEmpty,
+  brokenSymlinkTarget,
 }: MultiHarnessDriftSources): MultiHarnessDriftReport => {
   const vendoredPkgPath = path.join(repoRoot, 'vendor', 'blackhole', 'package.json');
   const rawVendored = readFile(vendoredPkgPath);
@@ -472,18 +516,26 @@ export const detectMultiHarnessDrift = ({
     };
   }
 
+  const isRealFs = readFile === readFileOrNull;
+  const resolveBrokenSymlink = brokenSymlinkTarget ?? (isRealFs ? brokenSymlinkTargetOrNull : () => null);
+  const checkUnreadablePresentFile = isRealFs ? isPresentOrUnreadableOnDisk : () => false;
+
   const claude = evaluateHarness(
     'claude',
     vendoredVersion,
     readClaudeInstalledVersions(readFile, homeDir, repoRoot, pluginName, marketplace),
   );
+  const geminiRoot = path.join(homeDir, '.gemini', 'config', 'plugins', pluginName);
   const gemini = evaluateHarness(
     'gemini',
     vendoredVersion,
     readSingleManifestVersion(
       readFile,
-      path.join(homeDir, '.gemini', 'config', 'plugins', pluginName, 'plugin.json'),
+      path.join(geminiRoot, 'plugin.json'),
       'Gemini',
+      [geminiRoot],
+      resolveBrokenSymlink,
+      checkUnreadablePresentFile,
     ),
   );
   const cursor = evaluateHarness(
@@ -496,8 +548,21 @@ export const detectMultiHarnessDrift = ({
     vendoredVersion,
     readCodexInstalledVersions(readFile, listDir, homeDir, pluginName),
   );
+  const skillsRoot = path.join(homeDir, '.agents', 'skills', pluginName);
+  const skills = evaluateHarness(
+    'skills',
+    vendoredVersion,
+    readSingleManifestVersion(
+      readFile,
+      path.join(skillsRoot, 'package.json'),
+      'skills.sh',
+      [skillsRoot],
+      resolveBrokenSymlink,
+      checkUnreadablePresentFile,
+    ),
+  );
 
-  const harnesses = [claude, gemini, cursor, codex];
+  const harnesses = [claude, gemini, cursor, codex, skills];
   const status: MultiHarnessDriftStatus = harnesses.some((h) => h.status === 'drift')
     ? 'drift'
     : harnesses.some((h) => h.status === 'error')

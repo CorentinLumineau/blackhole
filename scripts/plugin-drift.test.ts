@@ -16,6 +16,7 @@ import {
   readPluginVersionCheck,
 } from './lib/plugin-drift.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { supportsSymlinks } from './lib/test-fixtures.ts';
 
 describe('plugin version check', () => {
   const key = `blackhole@${PLUGIN_MARKETPLACE}`;
@@ -142,13 +143,19 @@ describe('detectMultiHarnessDrift', () => {
   const cursorManifest = path.join(homeDir, '.cursor', 'plugins', 'local', 'blackhole', '.cursor-plugin', 'plugin.json');
   const codexDirectManifest = path.join(homeDir, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json');
   const codexCacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', 'blackhole-codex', 'blackhole');
+  const skillsManifest = path.join(homeDir, '.agents', 'skills', 'blackhole', 'package.json');
 
-  const run = (files: Record<string, string>, dirs: Record<string, string[]> = {}) =>
+  const run = (
+    files: Record<string, string>,
+    dirs: Record<string, string[]> = {},
+    brokenSymlinks: Record<string, string> = {},
+  ) =>
     detectMultiHarnessDrift({
       repoRoot,
       homeDir,
       readFile: (p) => files[p] ?? null,
       listDir: (p) => dirs[p] ?? [],
+      brokenSymlinkTarget: (p) => brokenSymlinks[p] ?? null,
     });
 
   const claudeFile = (rows: unknown[]) =>
@@ -182,13 +189,14 @@ describe('detectMultiHarnessDrift', () => {
     expect(run({ [vendoredPkg]: JSON.stringify({ name: 'blackhole' }) }).status).toBe('error');
   });
 
-  test('matches all four harnesses when versions align', () => {
+  test('matches all five harnesses when versions align', () => {
     const report = run({
       [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
       [claudeManifest]: claudeFile([{ scope: 'user', version: '1.8.1' }]),
       [geminiManifest]: JSON.stringify({ version: '1.8.1' }),
       [cursorManifest]: JSON.stringify({ version: '1.8.1' }),
       [codexDirectManifest]: JSON.stringify({ version: '1.8.1' }),
+      [skillsManifest]: JSON.stringify({ version: '1.8.1' }),
     });
     expect(report.status).toBe('ok');
     expect(report.vendoredVersion).toBe('1.8.1');
@@ -197,6 +205,7 @@ describe('detectMultiHarnessDrift', () => {
       ['gemini', 'match'],
       ['cursor', 'match'],
       ['codex', 'match'],
+      ['skills', 'match'],
     ]);
   });
 
@@ -211,10 +220,11 @@ describe('detectMultiHarnessDrift', () => {
       ['gemini', 'match'],
       ['cursor', 'skip'],
       ['codex', 'skip'],
+      ['skills', 'skip'],
     ]);
   });
 
-  test('detects drift across Claude, Gemini, Cursor, and Codex naming both versions', () => {
+  test('detects drift across Claude, Gemini, Cursor, Codex, and skills.sh naming both versions', () => {
     const report = run({
       [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
       [claudeManifest]: claudeFile([
@@ -224,6 +234,7 @@ describe('detectMultiHarnessDrift', () => {
       [geminiManifest]: JSON.stringify({ version: '1.6.0' }),
       [cursorManifest]: JSON.stringify({ version: '1.5.0' }),
       [codexDirectManifest]: JSON.stringify({ version: '1.4.0' }),
+      [skillsManifest]: JSON.stringify({ version: '1.9.0' }),
     });
     expect(report.status).toBe('drift');
     const byHarness = Object.fromEntries(report.harnesses.map((h) => [h.harness, h]));
@@ -243,6 +254,10 @@ describe('detectMultiHarnessDrift', () => {
     expect(byHarness.codex).toMatchObject({ status: 'drift', mismatchedVersions: ['1.4.0'] });
     expect(byHarness.codex.detail).toContain('1.8.1');
     expect(byHarness.codex.detail).toContain('1.4.0');
+
+    expect(byHarness.skills).toMatchObject({ status: 'drift', mismatchedVersions: ['1.9.0'] });
+    expect(byHarness.skills.detail).toContain('1.8.1');
+    expect(byHarness.skills.detail).toContain('1.9.0');
   });
 
   test('reads Codex plugin version from cached marketplace directory when direct install is absent', () => {
@@ -283,5 +298,82 @@ describe('detectMultiHarnessDrift', () => {
     const cursor = report.harnesses.find((h) => h.harness === 'cursor');
     expect(report.status).toBe('error');
     expect(cursor?.status).toBe('error');
+  });
+
+  test('reports error (not skip) when ~/.gemini/config/plugins/blackhole or ~/.agents/skills/blackhole is a broken symlink', () => {
+    const geminiRoot = path.join(homeDir, '.gemini', 'config', 'plugins', 'blackhole');
+    const skillsRoot = path.join(homeDir, '.agents', 'skills', 'blackhole');
+    const report = run(
+      { [vendoredPkg]: JSON.stringify({ version: '1.10.0' }) },
+      {},
+      {
+        [geminiRoot]: '/missing/blackhole/plugins/blackhole',
+        [skillsRoot]: '/missing/blackhole',
+      },
+    );
+    expect(report.status).toBe('error');
+    const byHarness = Object.fromEntries(report.harnesses.map((h) => [h.harness, h]));
+    expect(byHarness.gemini.status).toBe('error');
+    expect(byHarness.gemini.detail).toContain('broken Gemini plugin symlink');
+    expect(byHarness.gemini.detail).toContain('/missing/blackhole/plugins/blackhole');
+    expect(byHarness.skills.status).toBe('error');
+    expect(byHarness.skills.detail).toContain('broken skills.sh plugin symlink');
+    expect(byHarness.skills.detail).toContain('/missing/blackhole');
+  });
+
+  test.skipIf(!supportsSymlinks())(
+    'detects dangling ~/.gemini/config/plugins/blackhole and ~/.agents/skills/blackhole symlinks on real fs',
+    () => {
+      const repo = makeTempDir('plugin-drift-repo');
+      const home = makeTempDir('plugin-drift-home');
+      try {
+        fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
+        fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.10.0' }));
+
+        const geminiPluginsDir = path.join(home, '.gemini', 'config', 'plugins');
+        fs.mkdirSync(geminiPluginsDir, { recursive: true });
+        const missingGeminiTarget = path.join(home, 'gone-gemini-plugin');
+        fs.symlinkSync(missingGeminiTarget, path.join(geminiPluginsDir, 'blackhole'));
+
+        const skillsDir = path.join(home, '.agents', 'skills');
+        fs.mkdirSync(skillsDir, { recursive: true });
+        const missingSkillsTarget = path.join(home, 'gone-skills-root');
+        fs.symlinkSync(missingSkillsTarget, path.join(skillsDir, 'blackhole'));
+
+        const report = detectMultiHarnessDrift({ repoRoot: repo, homeDir: home });
+        const byHarness = Object.fromEntries(report.harnesses.map((h) => [h.harness, h]));
+        expect(report.status).toBe('error');
+        expect(byHarness.gemini.status).toBe('error');
+        expect(byHarness.gemini.detail).toContain('broken Gemini plugin symlink');
+        expect(byHarness.gemini.detail).toContain(missingGeminiTarget);
+        expect(byHarness.skills.status).toBe('error');
+        expect(byHarness.skills.detail).toContain('broken skills.sh plugin symlink');
+        expect(byHarness.skills.detail).toContain(missingSkillsTarget);
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('reports error when ~/.agents/skills/blackhole/package.json is unreadable or malformed on real fs', () => {
+    const repo = makeTempDir('plugin-drift-unreadable-repo');
+    const home = makeTempDir('plugin-drift-unreadable-home');
+    try {
+      fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.10.0' }));
+
+      // A directory at package.json triggers EISDIR on readFileSync across all platforms/users
+      fs.mkdirSync(path.join(home, '.agents', 'skills', 'blackhole', 'package.json'), { recursive: true });
+
+      const report = detectMultiHarnessDrift({ repoRoot: repo, homeDir: home });
+      const skills = report.harnesses.find((h) => h.harness === 'skills');
+      expect(report.status).toBe('error');
+      expect(skills?.status).toBe('error');
+      expect(skills?.detail).toContain('could not read installed skills.sh plugin manifest');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });
