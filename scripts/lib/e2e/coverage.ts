@@ -5,11 +5,40 @@
 //
 // A V-code whose primary enforcement site is the reviewer agent is judged by a model, not a script,
 // so its unit sits in tier T5 (the live eval tier) and is tagged by an eval case under e2e/evals/.
+//
+// A script that no T2 scenario can run meaningfully (the harness itself, live, network, host or
+// credentials, a scanner of this checkout, a library with no CLI) is routed by name to the tier that
+// exercises it (`SCRIPT_TIER_ROUTES`) and keeps its own row: a T1 route is covered by its unit test.
 
 export const UNIT_KINDS = ['script', 'vcode', 'hook', 'transition', 'behaviour'] as const;
 export type UnitKind = (typeof UNIT_KINDS)[number];
 
 export const REVIEWER_TIER = 'T5';
+
+export const SCRIPT_TEST_TIER = 'T1';
+
+export type ScriptRoute = { tier: string; reason: string };
+
+export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
+  'analyze-doc06-citations': { tier: 'T1', reason: "scans this checkout's documentation, so any golden changes with every commit" },
+  build: { tier: 'T1', reason: 'the build itself; T0 `bun run verify` runs it on every PR' },
+  doctor: { tier: 'T1', reason: "reads this checkout and the host's home directory" },
+  e2e: { tier: 'T1', reason: 'the scenario runner, the harness itself' },
+  'e2e-forge': { tier: 'T1', reason: 'the fake-forge shim the harness installs' },
+  'e2e-inventory': { tier: 'T1', reason: 'the coverage inventory, the harness itself' },
+  'eval-live': { tier: 'T5', reason: 'drives `claude plugin eval` against a live model' },
+  'eval-record': { tier: 'T1', reason: 'its record path reads OAuth credentials, which a scenario must not reach' },
+  'fresh-session-experiment': { tier: 'T1', reason: 'starts live Claude sessions' },
+  'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
+  'migrate-doc-index-summaries': { tier: 'T1', reason: "rewrites this checkout's documentation index" },
+  'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
+  'recovery-drift': { tier: 'T1', reason: 'a library module with no CLI to run' },
+  release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },
+  'release-policy': { tier: 'T1', reason: "reads this checkout's git history" },
+  'sync-shadcn-skill': { tier: 'T1', reason: 'fetches from the network' },
+  'tree-shape': { tier: 'T1', reason: "measures this checkout's own tree" },
+  verify: { tier: 'T1', reason: 'the T0 check runner itself' },
+};
 
 export const UNIT_TIER: Record<UnitKind, string> = {
   script: 'T2',
@@ -26,7 +55,7 @@ const REQUIRED_CASES: Partial<Record<UnitKind, string[]>> = {
   hook: ['deny', 'allow'],
 };
 
-export type Unit = { kind: UnitKind; id: string; tier?: string };
+export type Unit = { kind: UnitKind; id: string; tier?: string; unitTested?: boolean };
 export type Tag = { kind: UnitKind; id: string; case?: string; raw: string; where: string; tier?: string };
 export type Assertion = { covers?: string[]; golden?: string; expect?: unknown };
 export type ScenarioCoverage = {
@@ -88,6 +117,10 @@ export const reviewerVcodeIds = (table: string): string[] => [
 export const scriptIds = (fileNames: string[]): string[] =>
   fileNames.filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts')).map((f) => f.slice(0, -3)).sort();
 
+// Scripts with a unit test: `scripts/<id>.test.ts` or `scripts/<id>.<suffix>.test.ts`.
+export const testedScriptIds = (fileNames: string[], scripts: string[]): string[] =>
+  scripts.filter((id) => fileNames.some((f) => f === `${id}.test.ts` || (f.startsWith(`${id}.`) && f.endsWith('.test.ts'))));
+
 // Behaviour ids are the first cell of the `| id | ...` rows of e2e/behaviours.md.
 export const behaviourIds = (catalog: string): string[] =>
   catalog
@@ -97,13 +130,18 @@ export const behaviourIds = (catalog: string): string[] =>
 
 export const buildInventory = (src: {
   scripts: string[];
+  testedScripts?: string[];
+  scriptRoutes?: Readonly<Record<string, ScriptRoute>>;
   vcodes: string[];
   reviewerVcodes?: string[];
   hooks: string[];
   transitions: readonly (readonly [string, string])[];
   behaviours: string[];
 }): Unit[] => [
-  ...src.scripts.map((id) => ({ kind: 'script' as const, id })),
+  ...src.scripts.map((id) => {
+    const route = src.scriptRoutes?.[id];
+    return route ? { kind: 'script' as const, id, tier: route.tier, unitTested: src.testedScripts?.includes(id) ?? false } : { kind: 'script' as const, id };
+  }),
   ...src.vcodes.map((id) => ({ kind: 'vcode' as const, id, ...(src.reviewerVcodes?.includes(id) ? { tier: REVIEWER_TIER } : {}) })),
   ...src.hooks.map((id) => ({ kind: 'hook' as const, id })),
   ...src.transitions.map(([from, to]) => ({ kind: 'transition' as const, id: edgeId(from, to) })),
@@ -140,6 +178,7 @@ export const collectTags = (scenarios: ScenarioCoverage[]): { tags: Tag[]; spawn
 
 const isCovered = (unit: Unit, tags: Tag[], spawned: Set<string>): boolean => {
   if (unit.kind === 'script' && spawned.has(unit.id)) return true;
+  if (unit.kind === 'script' && unit.tier === SCRIPT_TEST_TIER && unit.unitTested) return true;
   const mine = tags.filter((t) => t.kind === unit.kind && t.id === unit.id);
   const required = REQUIRED_CASES[unit.kind];
   return required ? required.every((c) => mine.some((t) => t.case === c)) : mine.length > 0;
@@ -199,13 +238,19 @@ export const evaluateCoverage = (input: {
   inventory: Unit[];
   scenarios: ScenarioCoverage[];
   baseline: Baseline;
+  scriptRoutes?: Readonly<Record<string, ScriptRoute>>;
 }): string[] => {
   const { inventory, scenarios, baseline } = input;
+  const scripts = new Set(inventory.filter((u) => u.kind === 'script').map((u) => u.id));
+  const staleRoutes = Object.keys(input.scriptRoutes ?? {})
+    .filter((id) => !scripts.has(id))
+    .sort()
+    .map((id) => `script route "${id}" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES`);
   const { tags, spawned, problems } = collectTags(scenarios);
   const rows = buildRows(inventory, tags, spawned);
   const uncovered = new Set(rows.flatMap((r) => r.uncovered));
   const accepted = new Set(baseline.uncovered);
-  const failures = [...problems, ...tagFailures(inventory, tags)];
+  const failures = [...staleRoutes, ...problems, ...tagFailures(inventory, tags)];
   for (const key of [...uncovered].sort()) {
     if (!accepted.has(key)) {
       const [kind, ...rest] = key.split(':');

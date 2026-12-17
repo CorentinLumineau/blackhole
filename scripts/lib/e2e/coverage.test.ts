@@ -11,6 +11,7 @@ import {
   formatRows,
   parseTag,
   reviewerVcodeIds,
+  SCRIPT_TIER_ROUTES,
   scriptIds,
   type Baseline,
   type ScenarioCoverage,
@@ -244,5 +245,43 @@ describe('T5 reviewer-judgment codes', () => {
     ]);
     const bare = evalCase([], { assert: [{ covers: ['vcode:V-BBB-01#trigger'] }] });
     expect(evaluateCoverage({ inventory: t5, scenarios: [bare], baseline })).toEqual(['evals/reviewer/c1 assertion 1: carries covers but no golden or expect, so it cannot fail']);
+  });
+});
+
+describe('script tier routes', () => {
+  const routes = { tested: { tier: 'T1', reason: 'unit-tested CLI' }, untested: { tier: 'T1', reason: 'r' }, live: { tier: 'T5', reason: 'live model' } } as const;
+  const routed = buildInventory({
+    scripts: ['forge-sync', 'tested', 'untested', 'live'],
+    testedScripts: ['tested', 'live', 'forge-sync'],
+    scriptRoutes: routes,
+    vcodes: [],
+    hooks: [],
+    transitions: [],
+    behaviours: [],
+  });
+
+  test('a routed script moves to its tier row; an unrouted one stays T2 even with a unit test', () => {
+    const lines = formatRows(buildRows(routed, [], new Set())).filter((l) => l.startsWith('script'));
+    expect(lines).toEqual(['script      T1  1/2 covered', 'script      T2  0/1 covered', 'script      T5  0/1 covered']);
+  });
+
+  test('a T1 route is covered by its unit test only; a T5 route needs a live tag', () => {
+    const rows = buildRows(routed, [], new Set());
+    expect(rows.flatMap((r) => r.uncovered).sort()).toEqual(['script:forge-sync', 'script:live', 'script:untested']);
+  });
+
+  test('a route naming no script fails V-E2E-01', () => {
+    const stale = buildInventory({ scripts: ['tested'], testedScripts: ['tested'], scriptRoutes: routes, vcodes: [], hooks: [], transitions: [], behaviours: [] });
+    expect(evaluateCoverage({ inventory: stale, scenarios: [], baseline: { version: 1, uncovered: [] }, scriptRoutes: routes })).toEqual([
+      'script route "live" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES',
+      'script route "untested" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES',
+    ]);
+  });
+
+  test('every committed route carries a tier other than T2 and a reason', () => {
+    for (const [id, route] of Object.entries(SCRIPT_TIER_ROUTES)) {
+      expect(route.tier === 'T2' ? id : '').toBe('');
+      expect(route.reason.length).toBeGreaterThan(10);
+    }
   });
 });
