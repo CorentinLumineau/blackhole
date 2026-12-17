@@ -18,7 +18,7 @@ shrinks: cover a unit, then run `bun run scripts/e2e-inventory.ts --write-baseli
 
 | Kind | Source of truth | Tier | Covered when |
 |---|---|---|---|
-| `script` | non-test `scripts/*.ts` | T2 | a scenario step has `"run": "<name>"` (or an assertion tags it) |
+| `script` | non-test `scripts/*.ts` | T2; the tier `SCRIPT_TIER_ROUTES` (`scripts/lib/e2e/coverage.ts`) names, with its reason, for a script no scenario can run meaningfully (the harness itself, live, network, host, credentials, a scanner of this checkout, a library with no CLI) | a scenario step has `"run": "<name>"` (or an assertion tags it); a T1 route: the test file it names exists (`scripts/<name>.test.ts` unless the route names another); a T5 route: an eval case tags it. A route naming no script fails V-E2E-01 |
 | `vcode` | rows of `src/references/blackhole-vcodes.md`, `V-SEC-01/02` expanded | T2; T5 when the row's primary enforcement site is `reviewer.md` | one `#trigger` and one `#near-miss` tag; a T5 code is tagged by an eval case under `e2e/evals/` (`covers.json`, runbook § Live tier) |
 | `hook` | ids in `templates/hooks/pretooluse/patterns/file-patterns.json`, replayed from `e2e/hook-corpus/` by `scripts/e2e-hook-replay.ts` | T3 | one `#deny` and one `#allow` tag |
 | `transition` | `QUEUE_TRANSITIONS` in `scripts/lib/campaign-status/queue.ts` | T2 | one tag per legal edge |
