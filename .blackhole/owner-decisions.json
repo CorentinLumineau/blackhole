@@ -36,6 +36,16 @@
         2584,
         2585
       ]
+    },
+    {
+      "date": "2026-12-17",
+      "text": "#2426: unparked after #2581 merged; k=3 attestation run started on main eaf918fce (claude-sonnet-5-5, with-without, max-cost 14) after a full mini (run 9) held 4/4 invariants and 5/5 outcomes. PC surplus snapshot 109 points at 16:45Z.",
+      "refs": [
+        2426,
+        2456,
+        2580,
+        2581
+      ]
     }
   ]
 }
