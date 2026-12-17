@@ -294,3 +294,18 @@ describe('run panel: mercure drift', () => {
     expect(runRows(buildRunPanel({ config: {}, runContext: withMercure({ installed: '9.18.0', reviewed: '9.16.1', unreviewed: true }), pending: [] })).map((r) => r.key)).toEqual([...RUN_ROW_KEYS]);
   });
 });
+
+describe('run panel: worker cap', () => {
+  test('a route worker_cap is carried on the panel route and named in the Run route row', () => {
+    const capped = { ...RUN_CONTEXT, route: { ...RUN_CONTEXT.route, worker_cap: 1 } };
+    const panel = buildRunPanel({ config: {}, runContext: capped, pending: [] });
+    expect(panel.route?.worker_cap).toBe(1);
+    expect(valueOf(runRows(panel), 'Run route')).toContain('worker cap 1');
+  });
+
+  test('without a worker_cap the route carries null and the row says nothing about it', () => {
+    const panel = buildRunPanel({ config: {}, runContext: RUN_CONTEXT, pending: [] });
+    expect(panel.route?.worker_cap).toBeNull();
+    expect(valueOf(runRows(panel), 'Run route')).not.toContain('worker cap');
+  });
+});

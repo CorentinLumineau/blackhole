@@ -60,7 +60,9 @@ Code's native sandbox write-protects the checkout's `.git`, so the probe fails t
 carries `worker_cap: 1` and a `warn: worktrees: …` line. Workers take turns on `blackhole/issue-N`
 branches in this one checkout instead of each getting its own `wt-<issue>`. The run accepts that
 V-BRANCH-02 deviation, and the line records it. `usage-budget.ts` (every verdict) and `wave-plan.ts`
-read the cap from `run-context.json` and never size a round above it.
+read the cap from `run-context.json` and never size a round above it. The status page shows it in the
+**Run route** row and lowers the **Concurrency** row to it, and the launch summary's **Budget** row
+shows the capped count.
 
 `stack_api` (`available`, `unavailable` or `unknown`, source `probe`): whether GitHub's REST stacked-PR API
 answers on this repo, from one read-only `GET repos/{repo}/stacks?per_page=1` (ADR-078). Only 200 is

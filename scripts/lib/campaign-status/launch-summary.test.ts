@@ -18,6 +18,7 @@ import {
   usageCapsPatch,
   type LaunchRow,
 } from './launch-summary.ts';
+import { buildConfigRows } from './overview.ts';
 import { buildStatusReport } from './report.ts';
 import type { StatusPageInput } from './status-page-row.ts';
 import { loadCampaignState } from './state.ts';
@@ -179,6 +180,14 @@ describe('the Budget row', () => {
       expect(row.consequence.length).toBeLessThanOrEqual(MAX_CONSEQUENCE_CHARS);
     });
   }
+
+  test('a run-context worker cap lowers the workers the row shows, and says why', () => {
+    const off = { parallel_max: 3 };
+    expect(budgetRow(NOT_PROBED, off, undefined, null, 1).value).toContain('1 worker (worktree cap; parallel_max 3)');
+    const go = budgetRow(panel(on(), usage(10, 20)), on(), undefined, null, 1);
+    expect(go.value).toContain('1 worker allowed (worktree cap)');
+    expect(budgetRow(NOT_PROBED, off).value).toContain('3 workers (parallel_max)');
+  });
 
   test('a weekly-only plan drops the 5-hour stop from the GO line and the row', () => {
     const weeklyOnly = panel(on(), { seven_day: { used_percentage: 20, resets_at: NOW + 48 * HOUR } });
@@ -712,5 +721,15 @@ describe('decisionsRow in print-only mode', () => {
     const headless = decisionsRow({}, 0, true).consequence;
     expect(headless).not.toContain('still asks');
     expect(headless).toContain('asks nothing');
+  });
+});
+
+describe('the Concurrency config row', () => {
+  const concurrency = (cap: number | null) =>
+    buildConfigRows({ parallel_max: 4 } as Parameters<typeof buildConfigRows>[0], null, undefined, null, cap).find((r) => r.key === 'Concurrency')?.value;
+
+  test('shows parallel_max, and the worktree cap when run-context records one', () => {
+    expect(concurrency(null)).toBe('4 workers');
+    expect(concurrency(1)).toBe('1 worker (worktree cap; parallel_max 4)');
   });
 });

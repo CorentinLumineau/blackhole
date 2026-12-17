@@ -135,13 +135,19 @@ export const detectWorktreeAdd = (cwd: string): boolean => {
   }
 };
 
-/** `route.worker_cap` from `run-context.json` in `campaignDir`; null when absent, unreadable or not a positive integer. */
+/** `route.worker_cap` of a parsed `run-context.json` record; null when absent or not a positive integer. */
+export const workerCapOf = (record: unknown): number | null => {
+  const route = record !== null && typeof record === 'object' ? (record as { route?: unknown }).route : undefined;
+  const cap = route !== null && typeof route === 'object' ? (route as { worker_cap?: unknown }).worker_cap : undefined;
+  return typeof cap === 'number' && Number.isInteger(cap) && cap >= 1 ? cap : null;
+};
+
+/** `workerCapOf` for `run-context.json` in `campaignDir`; null when the file is absent or unreadable. */
 export const readRecordedWorkerCap = (campaignDir: string): number | null => {
   const file = path.join(campaignDir, 'run-context.json');
   if (!fs.existsSync(file)) return null;
   try {
-    const cap = (readJsonFile(file, file) as { route?: { worker_cap?: unknown } } | null)?.route?.worker_cap;
-    return typeof cap === 'number' && Number.isInteger(cap) && cap >= 1 ? cap : null;
+    return workerCapOf(readJsonFile(file, file));
   } catch {
     return null;
   }

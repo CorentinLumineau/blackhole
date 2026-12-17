@@ -1,6 +1,7 @@
 import type { Manifest } from '../carry-staged-artifacts.ts';
 import { collectDocCarry, dispatchGaps } from '../route-artifacts.ts';
 import { resolveBudgetSettings } from './budget.ts';
+import { workerCapOf } from '../run-context.ts';
 import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
 import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
@@ -128,6 +129,7 @@ function readRoute(runContext: unknown): RunPanel['route'] {
     forge_channel: str(route.forge_channel),
     missing: Array.isArray(route.missing) ? route.missing.filter((m): m is string => typeof m === 'string') : [],
     refreshed_at: str(file?.refreshed_at),
+    worker_cap: workerCapOf(file),
   };
 }
 
@@ -175,6 +177,7 @@ function routeValue(p: RunPanel): string {
   const r = p.route;
   if (!r) return 'not recorded (bun run scripts/run-context.ts writes it)';
   const parts = [`pattern ${r.pattern}`, `host ${r.host ?? 'unknown'}`, `state ${r.state_store ?? 'unknown'}`, `questions ${r.question_channel ?? 'unknown'}`, `forge ${r.forge_channel ?? 'none'}`];
+  if (r.worker_cap !== null) parts.push(`worker cap ${r.worker_cap} (git worktree add blocked)`);
   if (r.missing.length) parts.push(`missing ${r.missing.join(', ')}`);
   if (p.mercure_unreviewed) parts.push(`mercure ${p.mercure_unreviewed.installed} unreviewed (reviewed ${p.mercure_unreviewed.reviewed})`);
   return parts.join(' · ');

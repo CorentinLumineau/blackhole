@@ -637,6 +637,8 @@ export type RunPanel = {
     forge_channel: string | null;
     missing: string[];
     refreshed_at: string | null;
+    /** `route.worker_cap` (`workerCapOf`): the most workers the checkout can host, null when uncapped. */
+    worker_cap: number | null;
   } | null;
   /** `decisions.mode` resolved (`decisionsMode`): `park` unless the config opts into `ask`. */
   decisions_mode: 'park' | 'ask';
