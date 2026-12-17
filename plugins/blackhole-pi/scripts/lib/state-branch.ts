@@ -5,6 +5,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
+import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv } from './git-network.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -388,7 +389,8 @@ export const fetchStateTip = (repoRoot: string, remote = 'origin'): string | nul
   const result = spawnSync('git', ['fetch', '--quiet', remote, `+refs/heads/${STATE_BRANCH}:${ref}`], {
     cwd: repoRoot,
     encoding: 'utf-8',
-    env: cLocaleEnv(),
+    env: gitNoPromptEnv(cLocaleEnv()),
+    timeout: GIT_NETWORK_TIMEOUT_MS,
     maxBuffer: FORGE_CLI_MAX_BUFFER,
   });
   if (result.error) throw new Error(`git fetch ${STATE_BRANCH}: ${result.error.message}`);
@@ -477,7 +479,8 @@ export const pushState = (
     const push = spawnSync('git', ['push', '--quiet', remote, `${commit}:refs/heads/${STATE_BRANCH}`], {
       cwd: repoRoot,
       encoding: 'utf-8',
-      env: cLocaleEnv(),
+      env: gitNoPromptEnv(cLocaleEnv()),
+      timeout: GIT_NETWORK_TIMEOUT_MS,
       maxBuffer: FORGE_CLI_MAX_BUFFER,
     });
     if (push.error) throw new Error(`git push ${STATE_BRANCH}: ${push.error.message}`);

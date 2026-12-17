@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import { gitSpawnGuard } from './git-network.ts';
 
 /** Whether a consumer repo's `.blackhole/` is committed on its target branch (`tracked`) or
  * gitignored (`local`). A different axis from `state_store: local | branch` in run-context.ts,
@@ -13,7 +14,7 @@ export type StateWriteCheck =
 const STATE_PATH = '.blackhole';
 
 const git = (cwd: string, args: string[]): { ok: true; out: string } | { ok: false; error: string } => {
-  const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf-8', ...gitSpawnGuard(args) });
   if (result.error) return { ok: false, error: result.error.message };
   if (result.status !== 0) return { ok: false, error: result.stderr.trim() || `exit ${result.status}` };
   return { ok: true, out: result.stdout.trim() };

@@ -4,6 +4,7 @@ import { spawnSync } from 'child_process';
 import { isCampaignWorkerBranch } from './campaign-branch.ts';
 import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
+import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { assessWorktreeRemoval, type PrLists, type RemovalContext, type RemovalRefusal, type StaleWorktreeReport } from './worktree-removal.ts';
 
 export type GitRun = { ok: boolean; code: number; stdout: string; stderr: string };
@@ -80,12 +81,12 @@ export async function loadPrLists(adapter: Pick<ForgeAdapter, 'prList'>): Promis
 export const defaultGit: GitRunner = (cwd, args) => {
   const env = { ...process.env };
   for (const name of GIT_REPO_ENV_VARS) delete env[name];
-  const res = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', env });
+  const res = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args, env) });
   return {
     ok: res.status === 0,
     code: res.status ?? -1,
     stdout: res.stdout ?? '',
-    stderr: res.stderr ?? '',
+    stderr: gitFailureText(res),
   };
 };
 
