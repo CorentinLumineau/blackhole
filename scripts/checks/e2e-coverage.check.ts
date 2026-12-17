@@ -1,4 +1,4 @@
-import { evaluateCoverage, type Baseline, type ScenarioCoverage, type Unit } from '../lib/e2e/coverage.ts';
+import { evaluateCoverage, SCRIPT_TIER_ROUTES, type Baseline, type ScenarioCoverage, type ScriptRoute, type Unit } from '../lib/e2e/coverage.ts';
 import { loadBaseline, loadInventory, loadScenarios } from '../lib/e2e/coverage-inputs.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
@@ -6,10 +6,10 @@ import { root, type CheckResult } from './check-utils.ts';
 // assertion or listed in the ratchet baseline, and tags are well-formed. Baseline growth needs
 // the PR's base ref, which a shallow verify checkout lacks, so scripts/pr-lint.sh enforces it.
 
-export type E2eCoverageInputs = { inventory: Unit[]; scenarios: ScenarioCoverage[]; baseline: Baseline };
+export type E2eCoverageInputs = { inventory: Unit[]; scenarios: ScenarioCoverage[]; baseline: Baseline; scriptRoutes?: Readonly<Record<string, ScriptRoute>> };
 
 export const checkE2eCoverage = (
-  inputs: E2eCoverageInputs = { inventory: loadInventory(root), scenarios: loadScenarios(root), baseline: loadBaseline(root) },
+  inputs: E2eCoverageInputs = { inventory: loadInventory(root), scenarios: loadScenarios(root), baseline: loadBaseline(root), scriptRoutes: SCRIPT_TIER_ROUTES },
 ): CheckResult => {
   const failures = evaluateCoverage(inputs);
   return failures.length

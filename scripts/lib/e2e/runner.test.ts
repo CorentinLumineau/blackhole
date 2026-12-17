@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, type Scenario } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, STEP_TIMEOUT_MS, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -26,6 +26,20 @@ describe('runScenario', () => {
     expect((out['queue.json'] as { issues: Record<string, { status: string }> }).issues['7'].status).toBe('ready');
     expect(out['forge-writes.jsonl']).toEqual([]);
     expect(out['trace.json']).toMatchObject([{ step: 1, name: 'forge-sync', exit: 0 }]);
+  });
+
+  test('a step that outlives the step bound fails naming the scenario, the step and its script', async () => {
+    // No bun process starts within 1 ms, so the first step always overruns this bound.
+    await expect(runScenario(path.join(SCENARIOS_DIR, 'ingest-new-issue'), { stepTimeoutMs: 1 })).rejects.toThrow(
+      'e2e scenario ingest-new-issue, step 1 (forge-sync) did not exit within 1 ms',
+    );
+  });
+
+  test('the default step bound fires before the per-test timeout the test script sets', () => {
+    const script = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../../../package.json'), 'utf8')).scripts.test as string;
+    const perTest = Number(/--timeout (\d+)/.exec(script)?.[1]);
+    expect(perTest).toBeGreaterThan(0);
+    expect(STEP_TIMEOUT_MS).toBeLessThan(perTest);
   });
 
   test('two runs of one scenario are byte-identical', async () => {
