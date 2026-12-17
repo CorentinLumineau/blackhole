@@ -81,19 +81,20 @@ jobs:
       # mirrors match their sources. A build earlier in this same job would silently regenerate
       # a stale mirror before that assertion runs, turning it into a tautology that passes
       # whether or not the committed output is actually in sync.
-
-      # `bun run test` carries --timeout 60000 (package.json), not bun's 5000ms default. Many
-      # test files here spawn subprocesses and a few shell out to a full build or a full verify
-      # run; those finish well under a second on an idle machine, but were measured crossing
-      # 5000ms while the rest of the suite competes for the same cores. 5000ms was acting as a
-      # performance assertion those tests never meant
-      # to make — 60000ms is a deadlock guard instead. The tradeoff is accepted deliberately: a
-      # genuinely hung test now takes a minute to fail rather than five seconds.
-      # bunfig.toml's [test] timeout key is NOT a substitute — bun 1.4.2 parses it without error
-      # and ignores it, so the CLI flag is the only lever that actually takes effect.
+      #
+      # scripts/lib/test-ci.ts runs the read-only/tmpdir suite in parallel FIRST (`--parallel=4` on
+      # ubuntu-latest, `--parallel=3` bounded by MBA_JOB_WORKERS on macmini) with repo-mutating
+      # test files (`scripts/build.test.ts`, `scripts/verify.runner.test.ts`) excluded via
+      # `--path-ignore-patterns`, then runs those repo-mutating files serially AFTER so neither
+      # concurrent checkout mutation nor premature mirror regeneration can occur (#2550).
+      # It carries --timeout 60000 via CLI flag (bun 1.4.2 ignores bunfig.toml's [test] timeout),
+      # and CI_SKIP_E2E_FALSIFIABLE=1 skips the duplicate --prove-falsifiable pass already covered
+      # by .github/workflows/e2e-falsifiable.yml on e2e-touching PRs.
       - name: Run test suite
         if: ${{ steps.green.outputs.hit != 'true' && runner.os != 'Windows' }}
-        run: bun run test
+        run: bun run scripts/lib/test-ci.ts --workers 4
+        env:
+          CI_SKIP_E2E_FALSIFIABLE: "1"
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
@@ -223,7 +224,9 @@ jobs:
 
       - name: Run test suite
         if: ${{ steps.green.outputs.hit != 'true' }}
-        run: bun run test
+        run: bun run scripts/lib/test-ci.ts --workers 3 --cap-env MBA_JOB_WORKERS
+        env:
+          CI_SKIP_E2E_FALSIFIABLE: "1"
 
       - name: Run build
         if: ${{ steps.green.outputs.hit != 'true' }}

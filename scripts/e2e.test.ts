@@ -103,8 +103,13 @@ describe('bun run e2e', () => {
   });
 });
 
+// Justified conditional skip (#2550): Verify sets CI_SKIP_E2E_FALSIFIABLE=1 because
+// `.github/workflows/e2e-falsifiable.yml` already runs `--prove-falsifiable` on every PR that
+// touches e2e files, while local `bun run test` leaves the env var unset and runs it unchanged.
+const skipE2eFalsifiable = process.env.CI_SKIP_E2E_FALSIFIABLE === '1';
+
 describe('bun run scripts/e2e-inventory.ts --prove-falsifiable', () => {
-  test('every committed tagged assertion fails when its golden is perturbed', async () => {
+  test.skipIf(skipE2eFalsifiable)('every committed tagged assertion fails when its golden is perturbed', async () => {
     const { code, lines } = await captureLog(() => runInventoryCli(['--prove-falsifiable']));
     expect(code).toBe(0);
     expect(lines.join('\n')).toMatch(/^falsifiable: [1-9]\d* assertion\(s\), [1-9]\d* tag\(s\) verified$/);
