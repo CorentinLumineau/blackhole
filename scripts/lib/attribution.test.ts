@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { attributionLines } from './attribution.ts';
+import { attributionLines, attributionLinesOn } from './attribution.ts';
 
 describe('attributionLines', () => {
   test('finds each AI attribution line Claude Code writes, whatever its case or link form', () => {
@@ -45,3 +45,20 @@ describe('attributionLines', () => {
   });
 });
 
+
+describe('attributionLinesOn', () => {
+  test('the harness default, with no file setting it, leaves both lines on', () => {
+    expect(attributionLinesOn([null, {}, { model: 'x' }])).toEqual(['commit', 'pr']);
+  });
+
+  test('the highest file that sets attribution decides both lines, each on unless blank', () => {
+    expect(attributionLinesOn([null, { attribution: { commit: '', pr: '' } }, { attribution: { commit: 'x' } }])).toEqual([]);
+    expect(attributionLinesOn([{ attribution: { commit: '' } }, { attribution: { commit: '', pr: '' } }])).toEqual(['pr']);
+    expect(attributionLinesOn([{ attribution: { pr: 'Made by a bot' } }, null])).toEqual(['commit', 'pr']);
+  });
+
+  test('the deprecated includeCoAuthoredBy: false turns both off only where no higher file sets attribution', () => {
+    expect(attributionLinesOn([null, { includeCoAuthoredBy: false }])).toEqual([]);
+    expect(attributionLinesOn([{ includeCoAuthoredBy: true }, { attribution: { commit: '', pr: '' } }])).toEqual(['commit', 'pr']);
+  });
+});

@@ -24,6 +24,7 @@ import {
 } from './lib/state-protection.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
 import { detectMultiHarnessDrift, type HarnessName } from './lib/plugin-drift.ts';
+import { BLANK_ATTRIBUTION, attributionLinesOn } from './lib/attribution.ts';
 
 const DEFAULT_CONFIG_PATH = '.blackhole/config.json';
 
@@ -410,6 +411,36 @@ export function checkStateProtection(
   };
 }
 
+const readSettings = (file: string): Record<string, unknown> | null => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * `D-ATTRIB-01`: warns when Claude Code's `attribution` setting, read from the repo's local and shared settings and the
+ * user's, still asks for an AI attribution line. The harness then tells every campaign session to add it, the model
+ * follows the harness over agent prose, and `V-GITATTR-01` blocks the PR at review on every fix round. Managed settings
+ * are not read. The doctor only reports: it never writes the consumer's settings.
+ */
+export function checkAttributionSetting(repoRoot: string, homeDir: string): DoctorCheck {
+  const id = 'D-ATTRIB-01';
+  const chain = [path.join(repoRoot, '.claude', 'settings.local.json'), path.join(repoRoot, '.claude', 'settings.json'), path.join(homeDir, '.claude', 'settings.json')].map(readSettings);
+  const on = attributionLinesOn(chain);
+  if (on.length === 0) return { id, severity: 'WARN', ok: true, detail: 'attribution is blank' };
+  return {
+    id,
+    severity: 'WARN',
+    ok: false,
+    detail:
+      `Claude Code's attribution setting leaves the ${on.join(' and ')} line on, so campaign commits and PR bodies carry AI attribution that V-GITATTR-01 blocks at review. ` +
+      `Add ${JSON.stringify(BLANK_ATTRIBUTION)} to .claude/settings.local.json or ~/.claude/settings.json.`,
+  };
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && resolveCheckStatus(c) === 'fail');
   return blockFailed ? 1 : 0;
@@ -668,6 +699,7 @@ export function runDoctorChecks(
   const homeDir = opts.homeDir ?? os.homedir();
   checks.push(checkDispatchWaiver(repoRoot));
   checks.push(checkStateProtection(repoRoot, { homeDir }));
+  checks.push(checkAttributionSetting(repoRoot, homeDir));
 
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
 

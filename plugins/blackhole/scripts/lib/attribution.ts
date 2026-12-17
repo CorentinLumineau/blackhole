@@ -24,3 +24,22 @@ export const attributionLines = (text: string, opts: { skipFences?: boolean } = 
   }
   return fenced ? [...found, ...fenced] : found;
 };
+
+/** The settings a campaign session needs so the harness asks for neither attribution line. */
+export const BLANK_ATTRIBUTION = { attribution: { commit: '', pr: '' } } as const;
+
+/**
+ * The attribution lines Claude Code still asks for under a chain of settings files, highest precedence first (a
+ * missing or unreadable file is null). The first file that sets `attribution` decides both lines, each on unless it is
+ * the empty string; a file setting only the deprecated `includeCoAuthoredBy: false` turns both off. Read this way, a
+ * chain that splits `commit` and `pr` across files reports a line on even if the harness merged them, so the doctor
+ * warns rather than misses.
+ */
+export const attributionLinesOn = (chain: Array<Record<string, unknown> | null>): Array<'commit' | 'pr'> => {
+  const decides = chain.find((s) => s !== null && (s.attribution !== undefined || s.includeCoAuthoredBy !== undefined));
+  if (decides?.attribution !== undefined) {
+    const set = (typeof decides.attribution === 'object' && decides.attribution !== null ? decides.attribution : {}) as Record<string, unknown>;
+    return (['commit', 'pr'] as const).filter((line) => set[line] !== '');
+  }
+  return decides?.includeCoAuthoredBy === false ? [] : ['commit', 'pr'];
+};
