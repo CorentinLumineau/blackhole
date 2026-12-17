@@ -205,33 +205,43 @@ const REPO_FLAGS = new Set(['-R', '--repo']);
 /** The value flags a porcelain form maps, keyed by every spelling to the flag's long name. */
 const flagSpec = (groups: string[][]): Map<string, string> => new Map(groups.flatMap((g) => g.map((f): [string, string] => [f, g[0]])));
 const PR_CREATE_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--head', '-H'], ['--base', '-B']]);
-const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json'], ['--jq', '-q']]);
+const ISSUE_LIST_FLAGS = flagSpec([['--state', '-s'], ['--limit', '-L'], ['--label', '-l'], ['--json']]);
 const ISSUE_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
 const PR_VIEW_FLAGS = flagSpec([['--json'], ['--jq', '-q']]);
-const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H'], ['--jq', '-q']]);
+const PR_LIST_FLAGS = flagSpec([['--state', '-s'], ['--json'], ['--head', '-H']]);
 const PR_MERGE_FLAGS = flagSpec([['--match-head-commit']]);
 const NO_VALUE_FLAGS = flagSpec([]);
 const PR_EDIT_FLAGS = flagSpec([['--title', '-t'], ['--body', '-b'], ['--base', '-B']]);
 const MERGE_METHODS = new Map([['--merge', 'merge'], ['--squash', 'squash'], ['--rebase', 'rebase']]);
 const DELETE_BRANCH_FLAGS = new Set(['--delete-branch', '-d']);
 
-/** The flags each mapped porcelain command honours, which its `--help` lists. */
-const PORCELAIN_FLAGS: Record<string, string[]> = {
-  'issue view': [...ISSUE_VIEW_FLAGS.keys()],
-  'issue list': [...ISSUE_LIST_FLAGS.keys()],
-  'pr view': [...PR_VIEW_FLAGS.keys()],
-  'pr list': [...PR_LIST_FLAGS.keys()],
-  'pr merge': [...MERGE_METHODS.keys(), ...DELETE_BRANCH_FLAGS, ...PR_MERGE_FLAGS.keys()],
-  'pr edit': [...PR_EDIT_FLAGS.keys()],
-  'pr create': [...PR_CREATE_FLAGS.keys()],
-  'pr checks': [],
-  'pr diff': [],
+/** Each mapped porcelain command's selector, value flags and switches, which its `--help` lists. A `--help` right after
+ *  one of its value flags is that flag's value, as cobra reads it, not a help request. */
+const PORCELAIN_FORMS: Record<string, { selector: string; valued: Map<string, string>; switches: string[] }> = {
+  'issue view': { selector: '<number>', valued: ISSUE_VIEW_FLAGS, switches: [] },
+  'issue list': { selector: '', valued: ISSUE_LIST_FLAGS, switches: [] },
+  'pr view': { selector: '[<number> | <branch>]', valued: PR_VIEW_FLAGS, switches: [] },
+  'pr list': { selector: '', valued: PR_LIST_FLAGS, switches: [] },
+  'pr merge': { selector: '<number>', valued: PR_MERGE_FLAGS, switches: [...MERGE_METHODS.keys(), ...DELETE_BRANCH_FLAGS] },
+  'pr edit': { selector: '<number>', valued: PR_EDIT_FLAGS, switches: [] },
+  'pr create': { selector: '', valued: PR_CREATE_FLAGS, switches: [] },
+  'pr checks': { selector: '[<number> | <branch>]', valued: NO_VALUE_FLAGS, switches: [] },
+  'pr diff': { selector: '[<number> | <branch>]', valued: NO_VALUE_FLAGS, switches: [] },
 };
 
-/** A REST pull row with the gh `--json` field names the playbooks read added beside it. The colliding names (`state`,
- *  `labels`) keep their REST values. */
+/** gh's usage for a mapped form asked for `--help`; undefined for any other argv. */
+const helpText = (argv: string[]): string | undefined => {
+  const form = PORCELAIN_FORMS[`${argv[0]} ${argv[1]}`];
+  const at = argv.indexOf('--help');
+  if (!form || at < 2 || form.valued.has(argv[at - 1])) return undefined;
+  const flags = [...form.valued.keys(), ...form.switches].map((f) => `  ${f}\n`).join('');
+  return `Usage:  gh ${argv[0]} ${argv[1]}${form.selector ? ` ${form.selector}` : ''} [flags]\n\nFLAGS\n${flags}`;
+};
+
+/** A REST pull row with the gh `--json` field names the playbooks read added beside it; `state` is gh's word. */
 const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
   ...row,
+  state: prStateWord(row),
   url,
   headRefOid: row.head.sha,
   headRefName: row.head.ref,
@@ -242,16 +252,27 @@ const ghPrFields = (row: RestPrRow, url: string): Record<string, unknown> => ({
 
 const JQ_PATH = /^(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 
-/** gh's `--jq` for a plain `.a.b` path on one JSON object: a string prints raw, anything else as JSON. Any other filter is
- *  undefined, so the call stays unscripted instead of being answered by a jq the fake does not have. */
-const jqPath = (filter: string): ((stdout: string) => string) | undefined => {
+/** The gh `--json` fields a `view`'s `--jq` may read: those the fake renders in gh's shape. Any other field (one gh has
+ *  and the fake does not model, or a REST name gh rejects) stays unscripted rather than answering `null`. */
+const JQ_FIELDS: Record<string, Set<string>> = {
+  pr: new Set(['number', 'title', 'body', 'state', 'url', 'headRefOid', 'headRefName', 'baseRefName', 'mergedAt', 'isDraft']),
+  issue: new Set(['number', 'title', 'body', 'state']),
+};
+
+/** gh's `--jq` for a plain `.field` path on one JSON object, a string printing raw and anything else as JSON; undefined
+ *  for any other filter, so the call stays unscripted instead of being answered by a jq the fake does not have. */
+const jqPath = (group: string, filter: string): ((stdout: string) => string) | undefined => {
   if (!JQ_PATH.test(filter)) return undefined;
+  const keys = filter.slice(1).split('.');
+  if (keys.length !== 1 || !JQ_FIELDS[group]?.has(keys[0])) return undefined;
   return (stdout: string): string => {
-    let value: unknown = JSON.parse(stdout);
-    for (const key of filter.slice(1).split('.')) value = value !== null && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined;
+    const row = JSON.parse(stdout) as Record<string, unknown>;
+    const value = Object.hasOwn(row, keys[0]) ? row[keys[0]] : null;
     return `${typeof value === 'string' ? value : JSON.stringify(value ?? null)}\n`;
   };
 };
+
+const withSha = (sha: string | undefined): { sha?: string } => (sha ? { sha } : {});
 
 /** gh's state word for a REST pull row. */
 const prStateWord = (row: { state: string; merged_at: string | null }): string => (row.merged_at ? 'MERGED' : row.state.toUpperCase());
@@ -305,7 +326,11 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
       const row = JSON.parse(stdout) as { title: string; body: string };
       return `${row.title}\n\n${row.body}\n`;
     };
-    return { argv: ['api', '-X', 'GET', `${base}/issues/${selector[0]}`], stdin: '', render: asJson ? raw : text };
+    const gh = (stdout: string): string => {
+      const row = JSON.parse(stdout) as { state: string };
+      return `${JSON.stringify({ ...row, state: row.state.toUpperCase() })}\n`;
+    };
+    return { argv: ['api', '-X', 'GET', `${base}/issues/${selector[0]}`], stdin: '', render: asJson ? gh : text };
   }
   if (group === 'issue' && verb === 'list') {
     if (positionals(rest, ISSUE_LIST_FLAGS)?.length !== 0) return null;
@@ -388,14 +413,12 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
   return null;
 };
 
-const withSha = (sha: string | undefined): { sha?: string } => (sha === undefined ? {} : { sha });
-
-/** A mapped form with `--jq`/`-q` applied to its JSON: only a `.a.b` path on a single object (`view`) is answered. */
+/** A mapped form with `--jq`/`-q` applied to its JSON: only a `.field` path on a single object (`view`) is answered. */
 const porcelain = (state: ForgeState, argv: string[], ctx: ForgeContext): Porcelain | null => {
   const mapped = porcelainForm(state, argv, ctx);
   const filter = flagValue(argv, '--jq', '-q');
   if (!mapped || filter === undefined) return mapped;
-  const jq = jqPath(filter);
+  const jq = jqPath(argv[0], filter);
   if (!jq || argv[1] !== 'view' || !argv.includes('--json') || !('render' in mapped)) return null;
   const render = mapped.render;
   return { ...mapped, render: (stdout: string): string => jq(render(stdout)) };
@@ -455,10 +478,8 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
   if (argv.length === 2 && argv[0] === 'auth' && argv[1] === 'status') {
     return { state, status: 0, stdout: `github.com\n  ✓ Logged in to github.com account ${state.user?.login ?? 'e2e'} (keyring)\n`, stderr: '' };
   }
-  const helpFor = argv[0] !== 'api' && argv.includes('--help') ? PORCELAIN_FLAGS[`${argv[0]} ${argv[1]}`] : undefined;
-  if (helpFor) {
-    return { state, status: 0, stdout: `Usage:  gh ${argv[0]} ${argv[1]} [<number> | <branch>] [flags]\n\nFLAGS\n${helpFor.map((f) => `  ${f}\n`).join('')}`, stderr: '' };
-  }
+  const help = helpText(argv);
+  if (help !== undefined) return { state, status: 0, stdout: help, stderr: '' };
   if (argv[0] !== 'api') {
     const args = resolveBranchPr(state, argv.filter((a, i, all) => !REPO_FLAGS.has(a) && !REPO_FLAGS.has(all[i - 1])), ctx);
     if (!Array.isArray(args)) return args;
@@ -496,12 +517,14 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     return issueIndex < 0 ? notFound(state) : ok(state, issueRow(state.issues[issueIndex]));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 4) {
-    // GitHub's `head` filter is `owner:ref`.
+    // GitHub's `head` filter is `owner:ref`; the fake does not know what a bare ref matches, so that stays unscripted.
     const head = params.get('head');
+    if (head !== null && !head.includes(':')) return unscripted(state, argv);
+    const [headOwner, headRef] = head === null ? [] : [head.slice(0, head.indexOf(':')), head.slice(head.indexOf(':') + 1)];
     const rows = state.prs
       .map((p) => prRow(p, state.repo))
       .filter((row) => wantedState(params, row.merged_at ? 'closed' : row.state))
-      .filter((row) => head === null || row.head.ref === head.slice(head.indexOf(':') + 1));
+      .filter((row) => head === null || (row.head.ref === headRef && (row.head.repo?.full_name ?? state.repo).split('/')[0] === headOwner));
     return ok(state, page(rows, params));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 5) {

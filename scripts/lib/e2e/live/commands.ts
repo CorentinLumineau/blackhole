@@ -217,9 +217,9 @@ export function runLive(opts: LiveOptions): Attestation {
   const reasons: string[] = [];
   const addReason = (r: string) => { if (!reasons.includes(r)) reasons.push(r); };
   let costUsd = 0;
-  // A failed attestation keeps its run root: the attestation records counts only, so each run's forge log, stream
-  // and RUNS_FILE are the only evidence of why it failed.
-  let keep = false;
+  // Only a passing attestation deletes its run root: the attestation records counts only, so after a failure or a throw
+  // each run's forge log, stream and RUNS_FILE are the only evidence of why.
+  let passed = false;
   const evalWork = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-eval-'));
   try {
     const version = spawnSync('claude', ['--version'], { env, encoding: 'utf8' });
@@ -284,11 +284,11 @@ export function runLive(opts: LiveOptions): Attestation {
     if (problems.length > 0) throw new Error(`attestation invalid: ${problems.join('; ')}`);
     fs.mkdirSync(path.dirname(opts.outPath), { recursive: true });
     fs.writeFileSync(opts.outPath, `${JSON.stringify(attestation, null, 2)}\n`);
-    keep = attestation.verdict === 'fail';
+    passed = attestation.verdict === 'pass';
     return attestation;
   } finally {
     fs.rmSync(evalWork, { recursive: true, force: true });
-    if (!opts.tmpRoot && keep) process.stderr.write(`e2e-live: failed run kept for diagnosis at ${tmp} (${RUNS_FILE} lists each run's unscripted forge calls)\n`);
+    if (!opts.tmpRoot && !passed) process.stderr.write(`e2e-live: failed run kept for diagnosis at ${tmp} (${RUNS_FILE} lists each run's unscripted forge calls)\n`);
     else if (!opts.tmpRoot) fs.rmSync(tmp, { recursive: true, force: true });
   }
 }

@@ -276,7 +276,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
   test('issue view prints the seeded issue as JSON, and -R is ignored', () => {
     const result = handle(seeded(2), ['issue', 'view', '2', '-R', 'acme/widgets', '--json', 'number,title,body,labels,state']);
     expect(result.status).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ number: 2, title: 'Issue 2', state: 'open', labels: [{ name: 'blackhole/backlog' }] });
+    expect(JSON.parse(result.stdout)).toMatchObject({ number: 2, title: 'Issue 2', state: 'OPEN', labels: [{ name: 'blackhole/backlog' }] });
     expect(result.write).toBeUndefined();
   });
 
@@ -601,7 +601,9 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
       ['pr', 'view', '3', '--json', 'headRefOid', '-q', '.headRefOid'],
       ['pr', 'merge', '3', '--squash', '--match-head-commit', sha],
     ];
-    for (const argv of logged) expect(handle(state, argv).status).not.toBe(UNSCRIPTED_STATUS);
+    const statuses = logged.map((argv) => handle(state, argv).status);
+    // The branchless view exits 1 the way gh does on a detached HEAD; every other form succeeds.
+    expect(statuses).toEqual([0, 0, 1, 0, 0, 0]);
   });
 
   test('pr view and pr list --json carry the gh field names the playbooks read', () => {
@@ -616,10 +618,34 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const state = withPr();
     const sha = prRow(state.prs[0], state.repo).head.sha;
     expect(handle(state, ['pr', 'view', '3', '--json', 'headRefOid', '-q', '.headRefOid'])).toMatchObject({ status: 0, stdout: `${sha}\n` });
-    expect(handle(state, ['pr', 'view', '3', '--json', 'number,base', '--jq', '.base.ref'])).toMatchObject({ status: 0, stdout: 'main\n' });
+    expect(handle(state, ['pr', 'view', '3', '--json', 'baseRefName', '--jq', '.baseRefName'])).toMatchObject({ status: 0, stdout: 'main\n' });
+    expect(handle(seeded(1), ['issue', 'view', '1', '--json', 'title', '-q', '.title'])).toMatchObject({ status: 0, stdout: 'Issue 1\n' });
     expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.number'])).toMatchObject({ status: 0, stdout: '3\n' });
     expect(handle(state, ['pr', 'list', '--json', 'number', '-q', '.[].number'])).toMatchObject({ status: UNSCRIPTED_STATUS });
     expect(handle(state, ['pr', 'view', '3', '--json', 'number', '-q', '.number | tostring'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
+  test('-q on a field gh names but the fake does not model, or on a REST-only name gh rejects, stays unscripted', () => {
+    const state = withPr();
+    for (const [json, filter] of [['reviews', '.reviews'], ['mergeStateStatus', '.mergeStateStatus'], ['head', '.head.sha'], ['number', '.constructor']]) {
+      expect(handle(state, ['pr', 'view', '3', '--json', json, '-q', filter])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    }
+  });
+
+  test('state is gh\'s word: OPEN, then MERGED once merged, and OPEN on an issue', () => {
+    const state = withPr();
+    const stateOf = (s: ForgeState) => handle(s, ['pr', 'view', '3', '--json', 'state', '-q', '.state']).stdout;
+    expect(stateOf(state)).toBe('OPEN\n');
+    expect(stateOf(handle(state, ['pr', 'merge', '3', '--squash']).state)).toBe('MERGED\n');
+    expect(JSON.parse(handle(state, ['pr', 'list', '--json', 'state']).stdout)[0].state).toBe('OPEN');
+    expect(handle(state, ['issue', 'view', '1', '--json', 'state', '-q', '.state']).stdout).toBe('OPEN\n');
+  });
+
+  test('the REST head filter matches owner:ref only, and a bare ref is unscripted', () => {
+    const numbers = (q: string) => (JSON.parse(handle(withPr(), ['api', `repos/acme/widgets/pulls?head=${q}`]).stdout) as Array<{ number: number }>).map((p) => p.number);
+    expect(numbers('acme:blackhole/issue-1')).toEqual([3]);
+    expect(numbers('nobody:blackhole/issue-1')).toEqual([]);
+    expect(handle(withPr(), ['api', 'repos/acme/widgets/pulls?head=blackhole/issue-1'])).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
   test('pr list --head keeps only the PRs of that branch', () => {
@@ -639,6 +665,8 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     const merged = handle(state, ['pr', 'merge', '3', '--squash', '--match-head-commit', sha]);
     expect(merged.status).toBe(0);
     expect(merged.write).toMatchObject({ op: 'pr-merge', number: 3, merge_method: 'squash' });
+    // gh treats an empty value as unset, so an unset shell variable merges rather than refusing.
+    expect(handle(state, ['pr', 'merge', '3', '--squash', '--match-head-commit', '']).status).toBe(0);
   });
 
   test('pr view, checks and diff with no number and no current branch fail the way gh does on a detached HEAD', () => {
@@ -657,5 +685,8 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     expect(help.stdout).toContain('--match-head-commit');
     expect(help.write).toBeUndefined();
     expect(handle(state, ['pr', 'frobnicate', '--help'])).toMatchObject({ status: UNSCRIPTED_STATUS });
+    const edit = handle(state, ['pr', 'edit', '3', '--body', '--help']);
+    expect(edit.status).toBe(0);
+    expect(edit.write).toMatchObject({ op: 'pr-edit' });
   });
 });

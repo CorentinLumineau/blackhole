@@ -201,14 +201,14 @@ describe('runLive with a stub claude', () => {
   });
 
   /** Runs `runLive` with no caller-owned root, so it makes its own under `TMPDIR`, and lists what it left there. */
-  const ownRootsLeft = (tmp: string, vars: Record<string, string>): string[] => {
+  const ownRootsLeft = (tmp: string, vars: Record<string, string>, outPath?: string): string[] => {
     const scratch = path.join(tmp, 'scratch');
     fs.mkdirSync(scratch);
     const { opts } = base(tmp, vars);
     const saved = process.env.TMPDIR;
     process.env.TMPDIR = scratch;
     try {
-      runLive({ ...opts, tmpRoot: undefined });
+      runLive({ ...opts, tmpRoot: undefined, ...(outPath ? { outPath } : {}) });
     } finally {
       if (saved === undefined) delete process.env.TMPDIR;
       else process.env.TMPDIR = saved;
@@ -221,6 +221,16 @@ describe('runLive with a stub claude', () => {
       const left = ownRootsLeft(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) });
       expect(left).toHaveLength(1);
       expect(fs.existsSync(path.join(tmp, 'scratch', left[0], RUNS_FILE))).toBe(true);
+    });
+  });
+
+  test('a run that throws keeps its own run root', () => {
+    withTempDir('e2e-live-run', (tmp) => {
+      // The attestation's parent directory is a file, so writing it throws after every run has finished.
+      fs.writeFileSync(path.join(tmp, 'not-a-dir'), '');
+      const scratch = path.join(tmp, 'scratch');
+      expect(() => ownRootsLeft(tmp, { STUB_STREAM: writeStream(tmp, PLUGIN_STREAM) }, path.join(tmp, 'not-a-dir', 'attestation.json'))).toThrow();
+      expect(fs.readdirSync(scratch).filter((name) => name.startsWith('e2e-live-run-'))).toHaveLength(1);
     });
   });
 

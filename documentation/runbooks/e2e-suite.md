@@ -33,7 +33,7 @@ the production adapter runs unchanged against the shim. The runner checks `comma
 before step 1 and refuses to start otherwise, so a scenario can never reach a real forge.
 
 The fake forge answers this `gh api` subset: `GET user`, `GET rate_limit` (a full core budget), `GET repos/<repo>`, `GET repos/<repo>/issues[?state,labels,per_page,page]`,
-`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,per_page,page]`, `GET repos/<repo>/pulls/<n>`,
+`GET repos/<repo>/issues/<n>`, `GET repos/<repo>/issues/<n>/comments[?per_page,page]` (seeded through the state's `comments`), `GET repos/<repo>/pulls[?state,head,per_page,page]` (`head` as `owner:ref`; a bare ref is unscripted), `GET repos/<repo>/pulls/<n>`,
 `POST repos/<repo>/issues/<n>/comments`, `POST repos/<repo>/issues/<n>/labels`,
 `DELETE repos/<repo>/issues/<n>/labels/<name>`, `POST`/`DELETE repos/<repo>/issues/<n>/assignees`, `POST repos/<repo>/labels`
 (every create succeeds; the fake keeps no label registry), `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
@@ -57,14 +57,16 @@ cancelled check, 8 while one is pending, 1 with `no checks reported` when there 
 (`git diff <base>...<head>` read from the checkout's origin when that is a local bare repo, as in a live run;
 unscripted otherwise). With no selector, `pr view`, `pr checks` and `pr diff` read the PR whose head is the checkout's
 current branch, and a branch name selects that branch's PR: the open one, else the newest closed or merged one. Either
-exits 1 (`no pull requests found for branch`) when the branch has none, and no selector on a detached HEAD or outside a
-checkout exits 1 with gh's `could not determine current branch`. A `#<n>` or URL
+exits 1 (`no pull requests found for branch`) when the branch has none, and no selector where the checkout has no current
+branch (a detached HEAD) exits 1 with gh's `could not determine current branch: … not on any branch`. A `#<n>` or URL
 selector is unscripted. `-R`/`--repo` is ignored, and `:owner/:repo` in a `gh api` path resolves to the state's repo.
 For every form, a flag outside its list, a repeated flag, a flag with no value after it, or a positional argument where
 the form takes none is unscripted. `--json` returns the whole REST row, not only the named fields; on `pr view` and `pr list` it also carries
-the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), while `state`
-and `labels` keep their REST values. `-q`/`--jq` answers only a plain `.a.b` path on a `view`, printing a string raw;
-any other filter, or one on a `list`, is unscripted. `--help` on a mapped form prints the flags that form honours.
+the gh names the playbooks read (`url`, `headRefOid`, `headRefName`, `baseRefName`, `mergedAt`, `isDraft`), and `state`
+is gh's word (`OPEN`, `CLOSED`, `MERGED`) on PRs and issues alike; `labels` keeps its REST value. `-q`/`--jq` on `pr view`
+or `issue view` answers only `.<field>` for a field the fake renders in gh's shape (`number`, `title`, `body`, `state`,
+and on a PR the six names above), printing a string raw; any other field or filter, and `-q` on a `list`, is
+unscripted. `--help` on a mapped form prints the flags that form honours, unless it is the value of one of them.
 
 The `gt` shim answers `gt --version` (the Gitea identity text) and `gt api -i -X <METHOD> <endpoint> [--input -]` for the
 endpoints above, by mapping them onto the same state: `limit=` pages like `per_page`, the reply's `X-Total-Count` header
