@@ -154,7 +154,9 @@ describe('originHeadSha and originMerge', () => {
       expect(originFiles(work)('main', 'feat')).toEqual(files);
       const commits = originCommits(work)('main', 'feat');
       expect(commits?.map((c) => [c.messageHeadline, c.messageBody])).toEqual([['add b', ''], ['Rename a', 'so c holds it']]);
-      expect(commits?.[0]).toMatchObject({ oid: expect.stringMatching(/^[0-9a-f]{40}$/), authors: [{ name: 'e', email: 'e@x.invalid', login: '', id: '' }] });
+      // The author is whatever git recorded: a runner's GIT_AUTHOR_* outranks the `-c user.name` the helper passes.
+      const [name, email] = git(work, 'log', '-1', '--format=%an%x00%ae', 'main..feat~1').stdout.trim().split('\0');
+      expect(commits?.[0]).toMatchObject({ oid: expect.stringMatching(/^[0-9a-f]{40}$/), authors: [{ name, email, login: '', id: '' }] });
       expect(Object.keys(commits?.[0] ?? {})).toEqual(['authoredDate', 'authors', 'committedDate', 'messageBody', 'messageHeadline', 'oid']);
       expect(commits?.[0].authoredDate).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
       const baseAtMerge = originHeadSha(work)('main') ?? '';
