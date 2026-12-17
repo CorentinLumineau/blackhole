@@ -35,8 +35,11 @@ describe('runScenario', () => {
     );
   });
 
-  test('the default step bound fires before bun test\'s 60 s per-test timeout', () => {
-    expect(STEP_TIMEOUT_MS).toBeLessThan(60_000);
+  test('the default step bound fires before the per-test timeout the test script sets', () => {
+    const script = JSON.parse(fs.readFileSync(path.join(import.meta.dir, '../../../package.json'), 'utf8')).scripts.test as string;
+    const perTest = Number(/--timeout (\d+)/.exec(script)?.[1]);
+    expect(perTest).toBeGreaterThan(0);
+    expect(STEP_TIMEOUT_MS).toBeLessThan(perTest);
   });
 
   test('two runs of one scenario are byte-identical', async () => {

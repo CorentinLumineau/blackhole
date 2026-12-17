@@ -180,13 +180,13 @@ const unscriptedError = (scenario: Scenario, index: number, logPath: string): Er
   return unscripted ? new Error(`e2e scenario ${scenario.id}, step ${index}: unscripted argv: ${(unscripted.argv as string[]).join(' ')}`) : null;
 };
 
-/** A step that leaves nothing but a non-zero exit is reported with the argv the fake forge refused, when it refused one. */
 /**
  * Wall-clock bound on one scenario step. It sits under bun test's 60 s per-test timeout so a step that never exits fails
  * the scenario by name; a step blocks its test worker synchronously, and bun's own timeout reports only the test.
  */
 export const STEP_TIMEOUT_MS = 30_000;
 
+/** A step that leaves nothing but a non-zero exit is reported with the argv the fake forge refused, when it refused one. */
 const failure = (scenario: Scenario, index: number, exit: number, stderr: string, logPath: string): Error => {
   return unscriptedError(scenario, index, logPath) ?? new Error(`e2e scenario ${scenario.id}, step ${index} exited ${exit}: ${stderr.trim()}`);
 };
