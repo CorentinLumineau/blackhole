@@ -18,6 +18,13 @@ describe('V-E2E-01 e2e coverage check', () => {
     expect(result.detail).toBe('unmapped script orphan: no covering case and not in e2e/coverage-baseline.json');
   });
 
+  test('a tier route naming no script fails the check', () => {
+    const scriptRoutes = { ghost: { tier: 'T1', reason: 'removed script' } };
+    const result = checkE2eCoverage({ inventory, scenarios: [], baseline: { version: 1, uncovered: ['script:orphan'] }, scriptRoutes });
+    expect(result.ok).toBe(false);
+    expect(result.detail).toBe('script route "ghost" names no script in scripts/; remove it from SCRIPT_TIER_ROUTES');
+  });
+
   test('a dangling tag fails the check', () => {
     const scenarios = [{ id: 's1', assert: [{ covers: ['script:ghost'], expect: { exit: 0 } }] }];
     const result = checkE2eCoverage({ inventory, scenarios, baseline: { version: 1, uncovered: ['script:orphan'] } });
