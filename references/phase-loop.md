@@ -201,7 +201,8 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    `services/*`, `packages/*`) are inferred per entry.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
-   files (`gh pr diff <n> --name-status`) and run
+   files with `git diff --name-status origin/<target_branch>...HEAD` (or, for GitHub API without
+   a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`) and run
    `bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
@@ -228,6 +229,8 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    (orchestrator / owner) decides. Do not re-comment while the label is already present.
    Under `merge_mode: leave-open`: skip the merge half (unchanged); still run the hold
    half on exit 1 so Chef sees why a green PR was not merged.
+   Exit 2: **do not merge** — an empty or malformed diff snapshot (or invalid flags/config) fails
+   closed instead of certifying `automerge: true`; fix the snapshot command and retry.
 4.5. **Main-clone freshness refresh (issue #792, mandatory)**: immediately after step 4
    succeeds, run `git fetch origin main && git merge --ff-only origin/main` in the
    orchestrator's own main clone. `.blackhole/` is fully `.gitignore`-excluded
