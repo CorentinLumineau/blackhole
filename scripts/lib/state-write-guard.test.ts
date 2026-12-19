@@ -522,6 +522,92 @@ describe.each(ENTITY_SHAPES)('state-write-guard CLI — $entityKey ($file)', ({ 
   });
 });
 
+const gitIn = (cwd: string, args: string[]) => {
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  const r = spawnSync(
+    'git',
+    ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+    { encoding: 'utf-8', env },
+  );
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${r.stderr || r.stdout}`);
+  return r.stdout;
+};
+
+/** A repo on `main` whose `origin` is a local bare repo already holding the initial commit. */
+const initRepoWithOrigin = (dir: string): string => {
+  const origin = makeTempDir('install-origin-');
+  gitIn(origin, ['init', '-q', '--bare', '-b', 'main']);
+  gitIn(dir, ['init', '-q', '-b', 'main']);
+  gitIn(dir, ['remote', 'add', 'origin', origin]);
+  gitIn(dir, ['commit', '-q', '--allow-empty', '-m', 'init']);
+  gitIn(dir, ['push', '-q', 'origin', 'main']);
+  return origin;
+};
+
+describe('installStateFile — tracked state behind origin', () => {
+  const trackedRepo = () => {
+    const dir = makeTempDir('install-stale-');
+    const origin = initRepoWithOrigin(dir);
+    const stateDir = path.join(dir, '.blackhole');
+    const archiveDir = path.join(stateDir, 'archive');
+    const livePath = path.join(stateDir, 'queue.json');
+    fs.mkdirSync(stateDir);
+    fs.writeFileSync(livePath, JSON.stringify({ issues: { 1: {} } }));
+    gitIn(dir, ['add', '.blackhole']);
+    gitIn(dir, ['commit', '-q', '-m', 'track state']);
+    gitIn(dir, ['push', '-q', 'origin', 'main']);
+    return { dir, origin, archiveDir, livePath };
+  };
+  const content = JSON.stringify({ issues: { 1: {}, 2: {} } });
+
+  test('refuses when origin/main has newer .blackhole commits: live file, archive and tmp untouched', () => {
+    const { dir, origin, archiveDir, livePath } = trackedRepo();
+    const other = makeTempDir('install-other-');
+    try {
+      gitIn(other, ['clone', '-q', origin, '.']);
+      fs.writeFileSync(path.join(other, '.blackhole', 'queue.json'), JSON.stringify({ issues: { 1: {}, 9: {} } }));
+      gitIn(other, ['commit', '-q', '-am', 'advance state']);
+      gitIn(other, ['push', '-q', 'origin', 'main']);
+
+      const before = fs.readFileSync(livePath, 'utf-8');
+      const result = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
+      expect(result.ok).toBe(false);
+      const reason = (result as { reason: string }).reason;
+      expect(reason).toContain('Refusing to write tracked .blackhole state');
+      expect(reason).toContain('behind origin/main');
+      expect(fs.readFileSync(livePath, 'utf-8')).toBe(before);
+      expect(fs.existsSync(archiveDir)).toBe(false);
+      expect(fs.existsSync(`${livePath}.tmp`)).toBe(false);
+    } finally {
+      for (const d of [dir, origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test('installs when the tracked repo is up to date with origin', () => {
+    const { dir, origin, archiveDir, livePath } = trackedRepo();
+    try {
+      expect(installStateFile({ livePath, archiveDir, content, entityKey: 'issues' })).toEqual({ ok: true });
+      expect(fs.readFileSync(livePath, 'utf-8')).toBe(content);
+    } finally {
+      for (const d of [dir, origin]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test('installs unchanged for a .blackhole outside any git repo', () => {
+    const dir = makeTempDir('install-nogit-');
+    try {
+      const stateDir = path.join(dir, '.blackhole');
+      fs.mkdirSync(stateDir);
+      const livePath = path.join(stateDir, 'queue.json');
+      fs.writeFileSync(livePath, JSON.stringify({ issues: { 1: {} } }));
+      expect(installStateFile({ livePath, archiveDir: path.join(stateDir, 'archive'), content, entityKey: 'issues' })).toEqual({ ok: true });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('installStateFile', () => {
   const setup = () => {
     const dir = makeTempDir('install-state-');
@@ -781,7 +867,7 @@ describe('installStateFile — archive snapshot retention', () => {
 
     const initRepo = (prefix: string) => {
       const dir = makeTempDir(prefix);
-      git(dir, ['init', '-q']);
+      initRepoWithOrigin(dir);
       const stateDir = path.join(dir, '.blackhole');
       const archiveDir = path.join(stateDir, 'archive');
       const livePath = path.join(stateDir, 'queue.json');

@@ -652,3 +652,40 @@ describe('forge-sync ledger reconciliation', () => {
     expect(ledgerArchives()).toEqual([]);
   });
 });
+
+describe('forge-sync on tracked state behind origin', () => {
+  const g = (cwd: string, args: string[]) => {
+    const r = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+
+  test('refuses a real write without touching queue.json or archive; dry-run still reads', async () => {
+    const origin = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sync-origin-'));
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sync-other-'));
+    try {
+      g(origin, ['init', '-q', '--bare', '-b', 'main']);
+      g(dir, ['init', '-q', '-b', 'main']);
+      g(dir, ['remote', 'add', 'origin', origin]);
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: {} }));
+      g(dir, ['add', '.blackhole']);
+      g(dir, ['commit', '-q', '-m', 'track']);
+      g(dir, ['push', '-q', 'origin', 'main']);
+      g(other, ['clone', '-q', origin, '.']);
+      fs.writeFileSync(path.join(other, '.blackhole', 'marker.json'), '{}');
+      g(other, ['add', '.blackhole']);
+      g(other, ['commit', '-q', '-m', 'advance']);
+      g(other, ['push', '-q', 'origin', 'main']);
+
+      const adapter = fakeForge({ issues: [issue(1)], prs: { all: [], open: [] } });
+      const before = fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8');
+      await expect(runForgeSync(campaign(), { adapter, now: NOW })).rejects.toThrow('Refusing to write tracked .blackhole state');
+      expect(fs.readFileSync(path.join(campaign(), 'queue.json'), 'utf8')).toBe(before);
+      expect(fs.existsSync(path.join(campaign(), 'archive'))).toBe(false);
+
+      const dry = await runForgeSync(campaign(), { adapter, now: NOW, dryRun: true });
+      expect(dry.added).toEqual([1]);
+    } finally {
+      for (const d of [origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+});

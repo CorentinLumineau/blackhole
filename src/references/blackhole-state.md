@@ -92,7 +92,9 @@ mutation happened not to run in the same incident.
 
 0. **Tracked-state freshness (every campaign, skip nothing)**: run
    `bun run scripts/repo-state-guard.ts check` (§ State kind per repo). On a refusal, stop the write:
-   pull or rebase the repo as the message says, then restart this protocol from step 1.
+   pull or rebase the repo as the message says, then restart this protocol from step 1. Every
+   script that installs state through `installStateFile` is checked there, before the snapshot;
+   the CLI stays for writers that bypass it.
 1. Snapshot the live file to `archive/<file>-<timestamp>.json` before mutating it (queue and
    ledger alike) — recovery must never depend on a scratchpad `.tmp` file surviving by luck.
    `installStateFile` then prunes older snapshots of the same file, keeping the newest 2
