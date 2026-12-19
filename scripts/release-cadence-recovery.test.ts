@@ -54,6 +54,7 @@ function makeDeps(opts: {
   const remoteTags = opts.remoteTags ?? new Set<string>();
   const gitCalls: string[] = [];
   const validated: string[] = [];
+  const validatedRevs: Array<string | undefined> = [];
   const tagged: string[] = [];
   const taggedRevs: Array<string | undefined> = [];
   const pushed: string[] = [];
@@ -91,8 +92,9 @@ function makeDeps(opts: {
     bumpVersionAndBuild: (version) => {
       builtVersions.push(version);
     },
-    validateRelease: (tag) => {
+    validateRelease: (tag, rev) => {
       validated.push(tag);
+      validatedRevs.push(rev);
     },
     tagRelease: (tag, rev) => {
       tagged.push(tag);
@@ -106,7 +108,7 @@ function makeDeps(opts: {
     now: () => new Date('2026-12-03T18:00:00Z'),
   };
 
-  return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
+  return { deps, gitCalls, validated, validatedRevs, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
 }
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
@@ -142,6 +144,7 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
     expect(state.taggedRevs).toEqual([String(11).padStart(40, '0')]);
+    expect(state.validatedRevs).toEqual(state.taggedRevs);
   });
 
   test('resumes a below-threshold prepared release (forced cut) with a PR on top, without --force', async () => {

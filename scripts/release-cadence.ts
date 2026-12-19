@@ -131,7 +131,7 @@ export type ReleaseCadenceDeps = {
   writeNotes: (tag: string, markdown: string) => void;
   notesExist: (tag: string) => boolean;
   bumpVersionAndBuild: (version: string) => void;
-  validateRelease: (tag: string) => void;
+  validateRelease: (tag: string, rev?: string) => void;
   tagRelease: (tag: string, rev?: string) => void;
   pushRelease: (tag: string) => void;
   configureGitIdentity: () => void;
@@ -379,7 +379,7 @@ export function createDefaultReleaseCadenceDeps(
     writeNotes: (tag, markdown) => writeNotesFile(repoRoot, tag, markdown),
     notesExist: (tag) => fs.existsSync(notesPath(repoRoot, tag)),
     bumpVersionAndBuild: (version) => bumpPackageVersionAndBuild(repoRoot, version),
-    validateRelease: (tag) => validateRelease(repoRoot, tag, { allowDirty: true, deps: releaseDeps }),
+    validateRelease: (tag, rev) => validateRelease(repoRoot, tag, { allowDirty: true, deps: releaseDeps, rev }),
     tagRelease: (tag, rev) => tagRelease(repoRoot, tag, releaseDeps, rev),
     pushRelease: (tag) => pushRelease(repoRoot, tag, releaseDeps),
     configureGitIdentity: () => {
@@ -511,7 +511,7 @@ export async function prepareCadenceRelease(
 }
 
 function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
-  deps.validateRelease(tag);
+  deps.validateRelease(tag, rev);
 
   try {
     deps.tagRelease(tag, rev);
