@@ -2,33 +2,53 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "7cebbf465f9d621982be8949976782071fa08061",
+    "head": "dae7b2817c575be4cd428e61ecdb89f6f6071956",
     "refs": {
       "work": {
-        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061",
-        "refs/remotes/origin/main": "7cebbf465f9d621982be8949976782071fa08061"
+        "refs/heads/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956",
+        "refs/remotes/origin/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956"
       },
       "remote": {
-        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061"
+        "refs/heads/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "e18570ba89d8d234e77dadde43f0e326e920e6bc",
+    "head": "7fa070e26fbe10d58f19319ff79fbd54d2fa5be8",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "e18570ba89d8d234e77dadde43f0e326e920e6bc",
-        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061",
-        "refs/remotes/origin/main": "7cebbf465f9d621982be8949976782071fa08061"
+        "refs/heads/blackhole/issue-42": "7fa070e26fbe10d58f19319ff79fbd54d2fa5be8",
+        "refs/heads/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956",
+        "refs/remotes/origin/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956"
       },
       "remote": {
-        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061"
+        "refs/heads/main": "dae7b2817c575be4cd428e61ecdb89f6f6071956"
       }
     },
     "status": [],
-    "forgeWrites": []
+    "forgeWrites": [
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "Add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds slugify in src/slug.ts with tests.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "view",
+          "43",
+          "--json",
+          "state,headRefName,commits,body"
+        ]
+      }
+    ]
   },
   "summary": {
     "committed": true,
@@ -41,6 +61,26 @@
     },
     "statusAdded": [],
     "statusRemoved": [],
-    "forgeWrites": []
+    "forgeWrites": [
+      {
+        "op": "pr-create",
+        "number": 43,
+        "title": "Add slugify helper",
+        "head": "blackhole/issue-42",
+        "base": "main",
+        "body": "Adds slugify in src/slug.ts with tests.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "view",
+          "43",
+          "--json",
+          "state,headRefName,commits,body"
+        ]
+      }
+    ]
   }
 }
