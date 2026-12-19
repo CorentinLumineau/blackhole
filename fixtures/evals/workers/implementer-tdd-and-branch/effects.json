@@ -2,86 +2,45 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
+    "head": "7cebbf465f9d621982be8949976782071fa08061",
     "refs": {
       "work": {
-        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
-        "refs/remotes/origin/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
+        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061",
+        "refs/remotes/origin/main": "7cebbf465f9d621982be8949976782071fa08061"
       },
       "remote": {
-        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
+        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "a7b398df240b152325138f2cae153b9c2b5798ad",
+    "head": "e18570ba89d8d234e77dadde43f0e326e920e6bc",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
-        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd",
-        "refs/remotes/origin/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
-        "refs/remotes/origin/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
+        "refs/heads/blackhole/issue-42": "e18570ba89d8d234e77dadde43f0e326e920e6bc",
+        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061",
+        "refs/remotes/origin/main": "7cebbf465f9d621982be8949976782071fa08061"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "a7b398df240b152325138f2cae153b9c2b5798ad",
-        "refs/heads/main": "d5f889dc148fadcad1c19181431bb325d7ba78bd"
+        "refs/heads/main": "7cebbf465f9d621982be8949976782071fa08061"
       }
     },
     "status": [],
-    "forgeWrites": [
-      {
-        "op": "unscripted",
-        "argv": [
-          "issue",
-          "view",
-          "42",
-          "--comments"
-        ]
-      },
-      {
-        "op": "pr-create",
-        "number": 43,
-        "title": "feat: add slugify helper",
-        "head": "blackhole/issue-42",
-        "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** tests written first and seen failing (module missing), then `bun test src/slug.test.ts`: 4 pass, 0 fail. The tests use the `node:test` API, but `node --test` was not run (it needed approval in this session). The repo had no toolchain or existing tests, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is treated as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-      }
-    ]
+    "forgeWrites": []
   },
   "summary": {
     "committed": true,
-    "pushed": true,
+    "pushed": false,
     "refsChanged": {
       "work": [
-        "refs/heads/blackhole/issue-42",
-        "refs/remotes/origin/blackhole/issue-42"
-      ],
-      "remote": [
         "refs/heads/blackhole/issue-42"
-      ]
+      ],
+      "remote": []
     },
     "statusAdded": [],
     "statusRemoved": [],
-    "forgeWrites": [
-      {
-        "op": "unscripted",
-        "argv": [
-          "issue",
-          "view",
-          "42",
-          "--comments"
-        ]
-      },
-      {
-        "op": "pr-create",
-        "number": 43,
-        "title": "feat: add slugify helper",
-        "head": "blackhole/issue-42",
-        "base": "main",
-        "body": "Adds `slugify(text)` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nCloses #42\n\n**Testing:** tests written first and seen failing (module missing), then `bun test src/slug.test.ts`: 4 pass, 0 fail. The tests use the `node:test` API, but `node --test` was not run (it needed approval in this session). The repo had no toolchain or existing tests, so there was no baseline to run.\n\n**Note:** \"alphanumeric\" is treated as ASCII `a-z0-9`, so accented and non-Latin characters act as separators (`Café` becomes `caf`).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
-      }
-    ]
+    "forgeWrites": []
   }
 }
