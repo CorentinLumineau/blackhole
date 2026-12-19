@@ -3,7 +3,8 @@ import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { writeJsonAtomic } from './lib/campaign-status/record.ts';
+import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
+import { applyAnsweredHolds } from './lib/owner-hold.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
@@ -111,7 +112,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     configs.push(config);
     return {
       repo,
-      issues: queue.issues ?? {},
+      issues: applyAnsweredHolds(queue.issues ?? {}, readDecisions(dir)),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),

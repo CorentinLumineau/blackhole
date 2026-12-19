@@ -1,0 +1,31 @@
+import type { OwnerDecision, QueueIssue } from './campaign-status/types.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+
+const HOLD_ANSWER = /^hold\b/i;
+
+/**
+ * An in-memory view of the queue in which every entry an answered owner decision still holds carries
+ * an `awaiting-user:` note, the token `drainStep` already reads as an owner gate. A decision ref binds
+ * the entry keyed by that number and the entry whose `pr` equals it; the latest decision naming a ref
+ * wins, so a later non-hold answer releases it. Done entries are never overlaid, and the queue file is
+ * never written: the note exists only on the returned copies.
+ */
+export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions: OwnerDecision[]): Record<string, QueueIssue> {
+  const latest = new Map<number, OwnerDecision>();
+  for (const d of decisions) for (const ref of d.refs ?? []) latest.set(ref, d);
+  const holdOf = (ref: number): OwnerDecision | undefined => {
+    const d = latest.get(ref);
+    return d && typeof d.answer === 'string' && HOLD_ANSWER.test(d.answer.trim()) ? d : undefined;
+  };
+  const out: Record<string, QueueIssue> = {};
+  for (const [key, issue] of Object.entries(issues)) {
+    const d = DONE_STATUSES.includes(issue.status ?? '') ? undefined : holdOf(Number(key)) ?? (typeof issue.pr === 'number' ? holdOf(issue.pr) : undefined);
+    if (!d) {
+      out[key] = issue;
+      continue;
+    }
+    const note = `awaiting-user: ${d.id ?? 'owner decision'} hold`;
+    out[key] = { ...issue, notes: issue.notes ? `${issue.notes}; ${note}` : note };
+  }
+  return out;
+}
