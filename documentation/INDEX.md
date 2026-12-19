@@ -697,6 +697,7 @@
 | reviews/review-fix-test-fixtures-stop-git-auto-maintenance-racing-the-worktree-add-failure-fixt.md | Review artifact for issue #1907 (LGTM) | review | current | on file change |
 | reviews/review-fix-tests-isolate-antigravity-and-host-usage-env-in-campaign-status-test-ts-herm.md | Review artifact for issue #2065 (LGTM) | review | current | on file change |
 | reviews/review-fix-usage-probe-name-bun-camelcase-network-codes-bound-the-code-length-test-the.md | Review artifact for issue #2042 (LGTM) | review | current | on file change |
+| reviews/review-fix-wave-plan-hold-entries-an-answered-owner-decision-still-holds.md | Review artifact for issue #2599 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-a-dispatch-stamp-left-on-a-merged-queue-entry-holds-new-work-as-overla.md | Review artifact for issue #2049 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
@@ -706,7 +707,6 @@
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-gate-exit-126-127-is-an-environment-error-not-a-park-2601.md | Review artifact for issue #2601 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
-| reviews/review-fix-wave-plan-hold-entries-an-answered-owner-decision-still-holds.md | Review artifact for issue #2599 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
