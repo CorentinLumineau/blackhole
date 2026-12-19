@@ -44,7 +44,7 @@ Both are read-only: the pareto-order module's drainStep consumes the overlay and
 | Hold carried as a notes token; `OWNER_GATE` matches `awaiting-user` | `scripts/lib/pareto-order.ts:29`, read at 61, 68, 92 | The overlay appends `awaiting-user: <PD-id> hold`; no regex or reason code is added |
 | FOREIGN_HOLD and DELIVERED are `^`-anchored and checked in a fixed order | `pareto-order.ts:26,27,60-69` | Append to existing notes (never prepend) so those anchors keep their meaning; OWNER_GATE is tested before DELIVERED so the hold still wins |
 | `pareto-order.ts` is a pure function of queue JSON, I/O only in CLIs | analysis, Architecture Coherence | Overlay helper is pure (decisions passed in); the file read stays in `loadInput` |
-| Decisions are read with `readDecisions(campaignDir)` (tolerant, `[]` when absent or malformed) | `scripts/lib/campaign-status/record.ts:93` | Reuse; a missing/bad file means no holds, never a throw |
+| Decisions are read with `readDecisions(campaignDir)` (`[]` when absent; wave-plan reads it strictly) | `scripts/lib/campaign-status/record.ts:93` | Reuse; a missing file means no holds; a malformed file: wave-plan fails closed (exit 1 for plan/check-batch, 3 for check) |
 | Key orientation of the structure the AC asserts on: `issues` is keyed by issue number string, value has `.pr` | `scripts/wave-plan.ts:112` (`issues: queue.issues ?? {}`), consumed at `pareto-order.ts:254-257` via `Object.entries` | Match `ref` against `Number(key)` and `entry.pr`, never against `.pr` alone |
 | Imports with `.ts` suffix, bun test, tests in `<name>.test.ts` beside source | `scripts/wave-plan.test.ts:1-20` | Follow; CLI tests spawn `bun scripts/wave-plan.ts` with a temp campaign dir |
 
@@ -58,7 +58,7 @@ Screen (Quick-track STRIDE-lite, `security_review_required=true`): touches authz
 | Threat | Severity | Mitigation status |
 |---|---|---|
 | Spoofing: a forged `owner-decisions.json` row imposes or lifts a hold | Low | Accepted Risk: the file is owner-state under `state-protection.ts`; the helper trusts it exactly as `concept-approval.ts` does |
-| Tampering: a malformed row silently releases a hold | Medium | Mitigated: `readDecisions` drops invalid rows; an answer that does not parse as a hold never creates one, and a missing file yields no overlay rather than an error; test covers malformed file |
+| Tampering: a malformed row silently releases a hold | Medium | Mitigated: `readDecisions` drops invalid rows; an answer that does not parse as a hold never creates one, and a missing file yields no overlay; malformed file: wave-plan fails closed (exit 1 for plan/check-batch, 3 for check); test covers it |
 | Repudiation: nothing records why an entry is held | Low | Mitigated: the overlay note names the PD id, and `held` rows already print in the plan output |
 | Information Disclosure | Low | Mitigated: reads only local campaign files, prints only the PD id and issue numbers |
 | Denial of Service: a hold wrongly freezes an entry | Medium | Mitigated: latest-decision-wins releases it by recording a non-hold answer for the same ref; done entries are never overlaid; no write to queue, so removing the decision restores behaviour |
@@ -67,7 +67,7 @@ Screen (Quick-track STRIDE-lite, `security_review_required=true`): touches authz
 ## Execution Strategy & Stop Conditions
 - If `bun test scripts/lib/pareto-order.test.ts` fails after the change, revert `wave-plan.ts` edits and halt: `pareto-order.ts` must stay unchanged.
 - If the overlay would need to write `queue.json`, stop and halt: the hold must stay an in-memory view, because a persisted note would drift from the decision ledger.
-- If a decision row has a ref that matches no entry key or `pr`, ignore it silently; if the helper throws on any `owner-decisions.json` content, abort the change and make it fail closed to no overlay.
+- If a decision row has a ref that matches no entry key or `pr`, ignore it silently; on a malformed `owner-decisions.json` wave-plan fails closed (exit 1 for plan/check-batch, 3 for check), never scheduling past a possible hold.
 - If the acceptance fixture (PD-53 shape, notes `auto-sync ingest`) does not list #2427, #2454 and #2469 under `held` with reason `owner`, stop and re-read the call site at `pareto-order.ts:254-257` before changing the matching rule.
 - Local verification is one scoped `bun test` of the two new/changed spec files through `with-test-lock`; the full suite runs in CI only.
 

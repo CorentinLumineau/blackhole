@@ -618,4 +618,13 @@ describe('wave-plan plan: answered owner holds', () => {
     expect(r.err).toContain('owner-decisions.json');
     expect(r.out).toBe('');
   });
+
+  test('check --proposal exits 3 (input unreadable, not "proposal violates") on a malformed owner-decisions.json', () => {
+    const dir = campaign(queue);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), '{not json');
+    const r = run('check', '--proposal', JSON.stringify({ units: [] }), '--campaign-dir', dir, ...GATES);
+    expect(r.code).toBe(3);
+    expect(r.err).toContain('owner-decisions.json');
+    expect(r.out).toBe('');
+  });
 });
