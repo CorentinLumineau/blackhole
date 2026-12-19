@@ -44,8 +44,10 @@ export const PLUGIN_ROOT_SHELL_EXPR = `"\${BLACKHOLE_PLUGIN_ROOT:-\${CLAUDE_PLUG
  * that `exit 0` hides. The value is single-quoted with the `'\''` escape so spaces, quotes, `$` and
  * backticks stay inert when bash sources the env file, and the leading newline terminates any
  * newline-less prefix an older version left behind. Silent when the user already pinned the
- * variable; warns on stderr when it cannot export; always exits 0 so it never blocks a session. */
+ * variable; also prepends `${BUN_INSTALL:-~/.bun}/bin` to PATH when bun lives there but is not on PATH (unattended shells); warns on stderr when it cannot export; always exits 0 so it never blocks a session. */
 export const SESSION_START_EXPORT_COMMAND =
+  'if [ -n "$CLAUDE_ENV_FILE" ] && [ -x "${BUN_INSTALL:-$HOME/.bun}/bin/bun" ] && ! command -v bun >/dev/null 2>&1; then ' +
+  'printf "\\nexport PATH=\\"\\${BUN_INSTALL:-\\$HOME/.bun}/bin:\\$PATH\\"\\n" >> "$CLAUDE_ENV_FILE"; fi; ' +
   '[ -z "$BLACKHOLE_PLUGIN_ROOT" ] || exit 0; ' +
   'r=; if [ -n "$CLAUDE_ENV_FILE" ] && [ -n "$CLAUDE_PLUGIN_ROOT" ]; then ' +
   'r=$(printf %s "$CLAUDE_PLUGIN_ROOT" | sed "s/\'/\'\\\\\\\\\'\'/g"); fi; ' +
