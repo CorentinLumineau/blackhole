@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
-import type { QueueJson } from './lib/campaign-status/types.ts';
+import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
 import { applyAnsweredHolds } from './lib/owner-hold.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -48,6 +48,19 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
+/**
+ * The queue entries with answered owner holds overlaid. A present-but-unreadable `owner-decisions.json`
+ * fails closed here (strict read): scheduling past a hold the file may carry is the worse error, while
+ * other `readDecisions` callers keep the lenient read.
+ */
+function heldIssues(dir: string, issues: Record<string, QueueIssue>): Record<string, QueueIssue> {
+  try {
+    return applyAnsweredHolds(issues, readDecisions(dir, true));
+  } catch (error) {
+    return fail(1, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown };
 
 function checkBatchMain(argv: string[]): void {
@@ -64,7 +77,7 @@ function checkBatchMain(argv: string[]): void {
   const queuePath = path.join(dir, 'queue.json');
   if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  const r = checkBatch(queue.issues ?? {}, proposed, lightOnly);
+  const r = checkBatch(heldIssues(dir, queue.issues ?? {}), proposed, lightOnly);
   if (!r.ok) {
     fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
   }
@@ -112,7 +125,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     configs.push(config);
     return {
       repo,
-      issues: applyAnsweredHolds(queue.issues ?? {}, readDecisions(dir)),
+      issues: heldIssues(dir, queue.issues ?? {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),

@@ -599,4 +599,23 @@ describe('wave-plan plan: answered owner holds', () => {
     expect(plan.units.map((u: { issue: number }) => u.issue)).toContain(2427);
     expect(plan.held).toEqual([]);
   });
+
+  test('check-batch agrees with plan: a decision-held drain item is not spawnable', () => {
+    const drain = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+    const dir = campaign(drain);
+    expect(run('check-batch', '1', '--campaign-dir', dir).code).toBe(1);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-18', text: 'hold 5', id: 'PD-5', answer: 'Hold', refs: [5] }] }));
+    const r = run('check-batch', '1', '--campaign-dir', dir);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('[1]');
+  });
+
+  test.each(['plan', 'check-batch'])('%s fails closed on a malformed owner-decisions.json', (mode) => {
+    const dir = campaign(queue);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), '{not json');
+    const r = mode === 'plan' ? run('plan', '--campaign-dir', dir, ...GATES) : run('check-batch', '2427', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('owner-decisions.json');
+    expect(r.out).toBe('');
+  });
 });
