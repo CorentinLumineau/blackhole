@@ -160,6 +160,10 @@ const classify = (route) => {
 const passesGate = (gate) =>
   gate !== null && typeof gate === 'object' && Number.isInteger(gate.exit) && gate.exit === 0
 
+// Exit 126 (not executable) and 127 (command not found) mean the shell could not run the gate command: an
+// environment failure, not a V-AUTO-03 verdict.
+const gateUnrunnable = (gate) => gate !== null && typeof gate === 'object' && (gate.exit === 126 || gate.exit === 127)
+
 const MODULE_FILE_RE = /^[a-z0-9][a-z0-9._-]*\.md$/i
 
 // Validates `required_modules` from the audit-modules helper. Returns the list when every entry is a
@@ -173,6 +177,8 @@ const parseRequiredModules = (audit) => {
 const invalid = (reason) => ({ error: reason })
 
 const failed = (it, reason) => ({ issue: it.issue, outcome: 'error', reason })
+
+const gateUnrunnableError = (it, gate) => failed(it, `gate command could not run (exit ${gate.exit}); check that bun is on PATH`)
 
 const failingChecksOf = (result) =>
   result && Array.isArray(result.failing_checks)
@@ -348,6 +354,7 @@ const decideOne = async (it) => {
   // The planner can report complete while skipping the UI or threat gate; plan-gate.ts reads the plan itself.
   if (route.ui === true || route.security_review_required === true) {
     const gate = await planGateIssue(it, route)
+    if (gateUnrunnable(gate)) return gateUnrunnableError(it, gate)
     if (!passesGate(gate)) {
       const gateExit = gate && Number.isInteger(gate.exit) ? gate.exit : undefined
       return { issue: it.issue, outcome: 'park', route, gate_exit: gateExit, ...withRouter(routed) }
@@ -418,6 +425,7 @@ const dispatchOne = async (it) => {
   // A recorded route keeps its investigate flag after decide ran the investigation, so the flag
   // alone never means "still pending": the V-AUTO-03 gate refuses one whose artifact is missing.
   const gate = await gateIssue(it)
+  if (gateUnrunnable(gate)) return gateUnrunnableError(it, gate)
   const gateExit = gate && Number.isInteger(gate.exit) ? gate.exit : undefined
   if (!passesGate(gate)) {
     const refused = flagged(route, ROUTE_FLAGS_DESIGN) ? 'design-concept' : 'park'

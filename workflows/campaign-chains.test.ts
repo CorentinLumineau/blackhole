@@ -505,6 +505,15 @@ describe('the workflow cannot waive a gate', () => {
     },
   );
 
+  test.each([126, 127])('gate exit %i is an environment error, never a park or design-concept', async (code) => {
+    for (const route of [{}, { needs_design: true }]) {
+      const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route }] }, { agent: answer({ exit: code }) });
+      expect(result.outcomes[0].outcome).toBe('error');
+      expect(String(result.outcomes[0].reason)).toContain(`exit ${code}`);
+      expect(calls.filter((c) => /^(claim|implement|audit|review)/.test(String(c.opts.label)))).toEqual([]);
+    }
+  });
+
   test('a design flag with gate exit 0 is implemented', async () => {
     const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: { needs_brainstorm: true } }] }, { agent: answer({ exit: 0 }) });
     expect(result.outcomes[0].outcome).toBe('implement');
@@ -813,6 +822,11 @@ describe('decide plan gate', () => {
   test('parks a ui:true issue when the gate refuses', async () => {
     const { result } = await decide({ exit: 1 });
     expect(result.outcomes[0]).toMatchObject({ outcome: 'park', gate_exit: 1 });
+  });
+  test.each([126, 127])('gate exit %i is an environment error, not a park', async (code) => {
+    const { result } = await decide({ exit: code });
+    expect(result.outcomes[0].outcome).toBe('error');
+    expect(String(result.outcomes[0].reason)).toContain(`exit ${code}`);
   });
   test('keeps implement when the gate passes', async () => {
     const { result, calls } = await decide({ exit: 0 });
