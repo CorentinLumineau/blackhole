@@ -32,6 +32,14 @@ describe('migrateFindings', () => {
     expect(changed).toBe(1);
   });
 
+  test('legacy deferred_to_issue status rewrites to deferred, keeping the issue number and injecting no reason', () => {
+    const { migrated, changed } = migrateFindings([
+      { id: 'F-d', issue_ref: 1, pr_ref: null, status: 'deferred_to_issue', deferred_to_issue: 42 },
+    ]);
+    expect(migrated[0]).toEqual({ id: 'F-d', issue_ref: 1, pr_ref: null, status: 'deferred', deferred_to_issue: 42 });
+    expect(changed).toBe(1);
+  });
+
   test('string issue_ref coerces to a number, row counted as changed', () => {
     const { migrated, changed } = migrateFindings([
       { id: 'F-1', issue_ref: '715', pr_ref: null },

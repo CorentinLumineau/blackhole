@@ -136,6 +136,7 @@ export const LEGACY_STATUS_ALIASES: Readonly<Record<string, (typeof LEDGER_STATU
   superseded: 'resolved',
   accepted: 'intentional',
   noted: 'not-worth',
+  deferred_to_issue: 'deferred',
 };
 /** True when `status` is an own key of the alias table (not an inherited `toString` etc.). */
 export const isLegacyStatus = (status: unknown): status is string =>
