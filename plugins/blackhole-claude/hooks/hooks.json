@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$BLACKHOLE_PLUGIN_ROOT\" ] || exit 0; r=; if [ -n \"$CLAUDE_ENV_FILE\" ] && [ -n \"$CLAUDE_PLUGIN_ROOT\" ]; then r=$(printf %s \"$CLAUDE_PLUGIN_ROOT\" | sed \"s/'/'\\\\\\\\''/g\"); fi; if [ -n \"$r\" ]; then printf \"\\nexport BLACKHOLE_PLUGIN_ROOT='%s'\\n\" \"$r\" >> \"$CLAUDE_ENV_FILE\"; else echo \"blackhole: cannot export BLACKHOLE_PLUGIN_ROOT (CLAUDE_ENV_FILE or CLAUDE_PLUGIN_ROOT unset); scripts will not resolve\" >&2; fi; exit 0",
+            "command": "if [ -n \"$CLAUDE_ENV_FILE\" ] && [ -x \"$HOME/.bun/bin/bun\" ] && ! command -v bun >/dev/null 2>&1; then printf \"\\nexport PATH=\\\"\\$HOME/.bun/bin:\\$PATH\\\"\\n\" >> \"$CLAUDE_ENV_FILE\"; fi; [ -z \"$BLACKHOLE_PLUGIN_ROOT\" ] || exit 0; r=; if [ -n \"$CLAUDE_ENV_FILE\" ] && [ -n \"$CLAUDE_PLUGIN_ROOT\" ]; then r=$(printf %s \"$CLAUDE_PLUGIN_ROOT\" | sed \"s/'/'\\\\\\\\''/g\"); fi; if [ -n \"$r\" ]; then printf \"\\nexport BLACKHOLE_PLUGIN_ROOT='%s'\\n\" \"$r\" >> \"$CLAUDE_ENV_FILE\"; else echo \"blackhole: cannot export BLACKHOLE_PLUGIN_ROOT (CLAUDE_ENV_FILE or CLAUDE_PLUGIN_ROOT unset); scripts will not resolve\" >&2; fi; exit 0",
             "timeout": 5
           }
         ]
