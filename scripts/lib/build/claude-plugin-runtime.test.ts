@@ -275,6 +275,17 @@ for (const [shell, available] of [['sh', true], ['dash', hasDash]] as const) {
       expect(r.envFile).toBeNull();
     });
   });
+  test('prepends ~/.bun/bin to PATH when bun is installed there but not on PATH', () => {
+    withTempDir('hook-bun', (dir) => {
+      const home = path.join(dir, 'home');
+      fs.mkdirSync(path.join(home, '.bun', 'bin'), { recursive: true });
+      fs.writeFileSync(path.join(home, '.bun', 'bin', 'bun'), '#!/bin/sh\n', { mode: 0o755 });
+      const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path', HOME: home, PATH: '/usr/bin:/bin' });
+      expect(r.status).toBe(0);
+      const out = spawnSync('bash', ['-c', 'set -e; . "$1"; printf %s "$PATH"', 'x', r.file], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf-8' }).stdout;
+      expect(out).toBe(`${home}/.bun/bin:/usr/bin:/bin`);
+    });
+  });
   test('is silent and writes nothing when the variable is already pinned', () => {
     withTempDir('hook-pinned', (dir) => {
       const r = runHook(shell, dir, { CLAUDE_PLUGIN_ROOT: '/real/path', BLACKHOLE_PLUGIN_ROOT: '/pinned' });
