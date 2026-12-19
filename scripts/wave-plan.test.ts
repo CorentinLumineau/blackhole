@@ -574,3 +574,57 @@ describe('wave-plan --gh-budget', () => {
     expect(rowsOf(dir)[0].gh_budget).toBeNull();
   });
 });
+
+describe('wave-plan plan: answered owner holds', () => {
+  const entry = (extra: object = {}) => ({ status: 'ready', phase: 'review', notes: 'auto-sync ingest', pareto: p(8, 5), ...extra });
+  const queue = { issues: { '2427': entry(), '2454': entry({ pr: 2470 }), '2469': entry({ pr: 2471 }) } };
+  const pd53 = { decisions: [{ date: '2026-12-18', text: 'PD-53 answered', id: 'PD-53', answer: 'Hold until the owner returns', refs: [2427, 2455, 2470, 2471] }] };
+
+  test('entries held by an answered decision are held owner and in no unit, queue file untouched', () => {
+    const dir = campaign(queue);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify(pd53));
+    const before = fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8');
+    const r = run('plan', '--campaign-dir', dir, ...GATES);
+    expect(r.code).toBe(0);
+    const plan = JSON.parse(r.out);
+    for (const n of [2427, 2454, 2469]) {
+      expect(plan.held).toContainEqual(expect.objectContaining({ issue: n, reason: 'owner' }));
+      expect(plan.units.map((u: { issue: number }) => u.issue)).not.toContain(n);
+    }
+    expect(fs.readFileSync(path.join(dir, 'queue.json'), 'utf-8')).toBe(before);
+  });
+
+  test('without owner-decisions.json the same entries are scheduled', () => {
+    const plan = JSON.parse(run('plan', '--campaign-dir', campaign(queue), ...GATES).out);
+    expect(plan.units.map((u: { issue: number }) => u.issue)).toContain(2427);
+    expect(plan.held).toEqual([]);
+  });
+
+  test('check-batch agrees with plan: a decision-held drain item is not spawnable', () => {
+    const drain = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+    const dir = campaign(drain);
+    expect(run('check-batch', '1', '--campaign-dir', dir).code).toBe(1);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-18', text: 'hold 5', id: 'PD-5', answer: 'Hold', refs: [5] }] }));
+    const r = run('check-batch', '1', '--campaign-dir', dir);
+    expect(r.code).toBe(0);
+    expect(r.out).toBe('[1]');
+  });
+
+  test.each(['plan', 'check-batch'])('%s fails closed on a malformed owner-decisions.json', (mode) => {
+    const dir = campaign(queue);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), '{not json');
+    const r = mode === 'plan' ? run('plan', '--campaign-dir', dir, ...GATES) : run('check-batch', '2427', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain('owner-decisions.json');
+    expect(r.out).toBe('');
+  });
+
+  test('check --proposal exits 3 (input unreadable, not "proposal violates") on a malformed owner-decisions.json', () => {
+    const dir = campaign(queue);
+    fs.writeFileSync(path.join(dir, 'owner-decisions.json'), '{not json');
+    const r = run('check', '--proposal', JSON.stringify({ units: [] }), '--campaign-dir', dir, ...GATES);
+    expect(r.code).toBe(3);
+    expect(r.err).toContain('owner-decisions.json');
+    expect(r.out).toBe('');
+  });
+});
