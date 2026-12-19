@@ -23,12 +23,14 @@ describe('ledger status SSOT', () => {
     expect(normalizeStatus('superseded')).toBe('resolved');
     expect(normalizeStatus('accepted')).toBe('intentional');
     expect(normalizeStatus('noted')).toBe('not-worth');
+    expect(normalizeStatus('deferred_to_issue')).toBe('deferred');
     expect(normalizeStatus('open')).toBe('open');
     expect(isLegacyStatus('toString')).toBe(false);
     expect(isLegacyStatus('fixed')).toBe(true);
     expect(isLegacyStatus('superseded')).toBe(true);
     expect(isLegacyStatus('accepted')).toBe(true);
     expect(isLegacyStatus('noted')).toBe(true);
+    expect(isLegacyStatus('deferred_to_issue')).toBe(true);
   });
 });
 

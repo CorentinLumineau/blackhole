@@ -361,6 +361,7 @@
 | plans/plan-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Plan for issue 1380: fail-closed unconfigured merge gate - ciVerdict is pending and names merge_ready.required_checks whenever a gating check is SKIPPED; skipped_is_not_green dropped | plan | archived | on file change |
 | plans/plan-merge-risk-reads-release-contract-via-readreleasecontract.md | Plan for #2291: scripts/merge-risk.ts reads release settings only through readReleaseContract, removing a second reader (V-INT-02) | plan | archived | on issue-close #2291 |
 | plans/plan-migrate-ledger-schema-flag.md | Plan: add --ledger <abs path> to migrate-ledger-schema.ts for consumer ledgers | plan | archived | on issue-close #1746 |
+| plans/plan-migrate-ledger-schema-map-legacy-status-deferred-to-issue-to-deferred.md | Map legacy ledger status deferred_to_issue to deferred in LEGACY_STATUS_ALIASES so migrate-ledger-schema.ts fixes V-LEDGER-01 (issue #2598) | plan | archived | on issue-close #2598 |
 | plans/plan-multi-repo-campaign-record-each-repo-s-state-store-kind-and-refuse-a-tracked-sta.md | Plan for issue 1512: record each repo's state kind (tracked or local) and refuse a tracked .blackhole write behind origin/<target_branch>; library, CLI and protocol paragraph | plan | archived | on issue-close #1512 |
 | plans/plan-name-xargs-i-and-find-exec-explicitly-in-the-worktree-guard-s-documented-glob-re.md | Name xargs -I{} and find -exec explicitly in blackhole-protocol.md's worktree-removal-guard residual-limitations list | plan | current | on worktree-removal-guard.js isLiteralPathArg change |
 | plans/plan-narrow-deletes-data-scan.md | Narrow merge-risk's deletes-data keyword scan so docs, tests and the matcher's own source no longer raise it (issue #1343) | plan | current | on file change |
@@ -662,6 +663,7 @@
 | reviews/review-fix-hooks-validate-upstream-branch-identity-before-trusting-u-in-checkunpushedco.md | Review artifact for issue #781 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-prs-open-without-regenerated-plugin-mirrors-failing-v-build-01.md | Review artifact for issue #2054 (LGTM) | review | current | on file change |
 | reviews/review-fix-implementer-refactor-strict-rollback-no-longer-instructs-a-hard-reset.md | Review artifact for issue #2597 (LGTM) | review | current | on file change |
+| reviews/review-fix-ledger-map-legacy-status-deferred-to-issue-to-deferred-2598.md | Review artifact for issue #2598 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-normalize-legacy-statuses-verification-modes-and-issue-refs-in-the-le.md | Review artifact for issue #2261 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-refuse-out-of-enum-finding-status-in-the-write-guard.md | Review artifact for issue #1734 (LGTM) | review | current | on file change |
 | reviews/review-fix-ledger-write-guard-admits-wrong-intentional-not-worth-rows-with-no-reason-so.md | Review artifact for issue #2025 (LGTM) | review | current | on file change |
