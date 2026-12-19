@@ -103,6 +103,7 @@
 | plans/plan-build-tree-install-resolution-md-omits-a-whole-committed-target-tree-agent-plugi.md | Implementation plan closing the audit's missing agent-plugins tree row (issue #937): adds Evidence-table row 11 with an evidence-derived Unknown disposition, updates the Classification summary, and adds an explicit 8/8 COMMITTED_TARGET_TREES coverage statement to documentation/audits/build-tree-install-resolution.md | plan | archived | on file change |
 | plans/plan-bun-run-status-crashes-with-a-stack-trace-when-no-campaign-exists-in-the-target.md | Fix bun run status (scripts/campaign-status.ts) so a directory with no .blackhole/ campaign prints a clear message and exits 0, instead of an uncaught stack trace from loadCampaignState/readJsonFile; a malformed config.json stays distinguishable and still errors | plan | current | on file change |
 | plans/plan-campaign-chains-decide-planner-dispatch-check.md | Skip the dispatch route-artifacts check in the decide-mode planner prompt so an implement route is not reported as partial | plan | archived | on issue-close #2016 |
+| plans/plan-campaign-chains-gate-exit-126-127-error-not-park.md | Treat gate exit 126/127 as outcome error instead of park in campaign-chains (issue #2601) | plan | archived | on issue-close #2601 |
 | plans/plan-campaign-chains-implement-staging-paths.md | Pass repo root, plan path and staged manifest path in the campaign-chains dispatch implement prompt so the implementer carries staged artifacts | plan | archived | on issue-close #2015 |
 | plans/plan-campaign-config-confirmation-gate.md | Plan for the campaign config confirmation gate at bootstrap preflight | plan | current | on ADR acceptance or Bootstrap preflight change |
 | plans/plan-campaign-issues-pass-pr-lint-ready-label.md | pr-lint accepts the in-progress claim label as equivalent to ready so campaign PRs pass V-GIT-01 | plan | archived | on issue-close #1818 |
@@ -700,6 +701,7 @@
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-dispatch-prompts-omit-the-root-cause-decision-reco.md | Review artifact for issue #2277 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
+| reviews/review-fix-workflows-gate-exit-126-127-is-an-environment-error-not-a-park-2601.md | Review artifact for issue #2601 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
