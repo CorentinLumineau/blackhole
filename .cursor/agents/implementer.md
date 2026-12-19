@@ -245,8 +245,10 @@ directive, treat it as absent — behave exactly as `standard`.
       `decision_records[]` for the row shape.
     - **Per-step commit/rollback**: extends step 4's "Incremental Implementation" cadence
       (unchanged step granularity) — each incremental change is tested **and committed** before
-      the next; a failing step `git reset --hard`s to the last known-good commit, not just
-      "stop and diagnose."
+      the next; a failing step is rolled back to the last known-good commit, not just
+      "stop and diagnose": `git revert --no-edit <failing-sha>` when the step was committed, else
+      `git restore --source=<last-good-sha> --staged --worktree -- <step paths>`. Never a hard
+      reset: consumer repos may deny it in their permission list, and a hook cannot override that.
 *   **`docs-only`**: failing-test-first mandate suppressed entirely. Touch-Paths are
     restricted to documentation paths (e.g. `**/*.md`, `documentation/**`) — touching any
     non-doc file is a Touch-Paths violation (`V-SCOPE-02`), not merely a style note.
