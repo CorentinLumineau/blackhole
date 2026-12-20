@@ -36,7 +36,7 @@ const openGroup = (rest: string): { text: string; words: string[] } => {
   return { text: rest, words: [] };
 };
 
-const parseForm = (text: string, multiline: boolean): UsageForm => {
+const parseForm = (text: string): UsageForm => {
   const withoutInterpolation = text.replace(/\$\{[^}]*\}/g, '');
   let rest = withoutInterpolation.replace(FORM_START, '').trim();
   const subcommands: string[] = [];
@@ -60,7 +60,7 @@ const parseForm = (text: string, multiline: boolean): UsageForm => {
     else if (token === ']' || token === ')') depth = Math.max(0, depth - 1);
     else if (/^--[a-z][a-z0-9-]*$/.test(token)) {
       flags.push(token);
-      if (depth === 0 && !multiline) requiredFlags.push(token);
+      if (depth === 0) requiredFlags.push(token);
     }
   }
   return { subcommands, flags, requiredFlags };
@@ -68,10 +68,11 @@ const parseForm = (text: string, multiline: boolean): UsageForm => {
 
 // Every usage form in a script source: the text after `Usage:`/`usage:` and the consecutive lines
 // that follow. A line opening with `bun run`/`<name>.ts` (or `<word> --flag`) starts a form; one
-// opening with `[`, `(` or `--` wraps the previous form. A wrapped form reports no required flags
-// (a wrapped line may list alternatives, not a conjunction).
+// opening with `[`, `(` or `--` wraps the previous form, whose required flags then span the
+// wrapped lines (an alternative is written `(--a | --b)` or `[--a]`, both optional-depth). A
+// `--flag ...  description` line (a column gap before prose) is a mode listing: its own form.
 export const parseScriptUsage = (content: string): UsageForm[] => {
-  const forms: { text: string; multiline: boolean }[] = [];
+  const forms: { text: string }[] = [];
   const lines = content.split('\n');
   for (let i = 0; i < lines.length; i += 1) {
     const match = /\b[Uu]sage:\s*(.*)$/.exec(lines[i]!);
@@ -82,12 +83,12 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
       const start = FORM_START.exec(piece);
       if (start) {
         script = /([a-z0-9-]+\.ts)$/.exec(start[0])![1]!;
-        forms.push({ text: piece, multiline: false });
-      } else if (!first && script && SUBCOMMAND_LINE.test(piece)) forms.push({ text: `${script} ${piece}`, multiline: false });
+        forms.push({ text: piece });
+      } else if (!first && script && SUBCOMMAND_LINE.test(piece)) forms.push({ text: `${script} ${piece}` });
+      else if (!first && script && WRAP_LINE.test(piece) && / {2,}\S/.test(piece)) forms.push({ text: `${script} ${piece.split(/ {2,}/)[0]}` });
       else if (!first && forms.length && WRAP_LINE.test(piece)) {
         const last = forms[forms.length - 1]!;
         last.text += ` ${piece}`;
-        last.multiline = true;
       } else if (!first && piece.startsWith('->')) return true;
       else return first;
       return true;
@@ -96,7 +97,7 @@ export const parseScriptUsage = (content: string): UsageForm[] => {
     for (const extra of match[1]!.replace(/\\n/g, '\n').split('\n').slice(1)) feed(extra, false);
     for (let j = i + 1; j < lines.length && feed(lines[j]!, false); j += 1);
   }
-  return forms.map((f) => parseForm(f.text, f.multiline));
+  return forms.map((f) => parseForm(f.text));
 };
 
 const CALL = /bun run(?: --cwd (?:"[^"]*"|<[^>]*>|\S+))? (?:"[^"]*"|\S)*?scripts\/([a-z0-9-]+)\.ts(?![\w-])(.*)$/;
@@ -121,7 +122,8 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
       rest = `${rest.replace(/\\\s*$/, '')} ${lines[end]!}`;
     }
     const closed = rest.includes('`');
-    const cut = rest.split(/`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
+    const grouped = fenced ? rest.replace(/\([^()]*\)/g, (g) => g.replace(/\|/g, '/')) : rest;
+    const cut = grouped.split(fenced ? /`| \| | && | ; | > | 2>|\s#\s/ : /`| \| | && | ; | > | 2>|\s#\s|\)\s|\(/)[0]!;
     const cleaned = cut.replace(/"[^"]*"|'[^']*'|<[^>]*>/g, ' ');
     const first = cleaned.trim().split(/\s+/)[0] ?? '';
     calls.push({
@@ -165,7 +167,7 @@ export const findScriptCallDrifts = (
       drifts.push(`${where}: unknown flag ${unknown.join(', ')}`);
       continue;
     }
-    if (!call.complete || !call.flags.length) continue;
+    if (!call.complete) continue;
     if (!scoped.some((f) => f.requiredFlags.every((flag) => call.flags.includes(flag)))) {
       const missing = scoped[0]!.requiredFlags.filter((flag) => !call.flags.includes(flag));
       drifts.push(`${where}: missing required flag ${missing.join(', ')}`);

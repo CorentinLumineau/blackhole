@@ -44,7 +44,7 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 
 1. Count the spawn first: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>` (counter and park semantics: `queue-dag.md` § `route` row).
 2. Spawn `router` at the `adoption` checkpoint with `gh pr diff <P> --name-only` as evidence.
-3. Record the return: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts` (the queue entry then carries `route`).
+3. Record the return: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-route.ts --campaign-dir <abs .blackhole> --issue <N> --route-file <path>` (the queue entry then carries `route`).
 4. Any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`) parks the entry through `askOrPark()` (`awaiting-owner-on-return`) instead of reviewing.
 5. Otherwise the next `drainStep` falls through to `review`.
 
@@ -71,7 +71,7 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 - **Docs Currency (`V-DOCSYNC-01`)**: Reviewer must confirm any public-API/schema/config-surface change (`reviewer.md` § 5-Field Contract & Plan Compliance's `V-API-01` surface) ships with a same-PR documentation update (`**/*.md`, `documentation/**`, or inline docstring); missing update is `BLOCK`.
 - **Companion-File Audit (`V-ADA-01/02/03/05/06/07`)**: Reviewer must confirm ARCHITECTURE.md, decisions/INDEX.md currency, AGENTS.md, and conditional DESIGN.md per `reviewer.md` § Companion-File Audit; gated by `docs_governance.enabled`. All WARN.
 - **Visual Evidence Audit (`V-VIS-01/02`, `V-PROOF-01`)**: Reviewer must confirm `visual_evidence[]` presence/declaration on UI-affecting PRs per `reviewer.md` § Visual Evidence Audit; gated by `display_targets`. `V-PROOF-01` (BLOCK, `reviewer.md` § Runtime Proof Audit) is ungated: a user-visible change needs a `## Proof` PR-body section.
-- **Staged Artifact Carry Audit (`V-AUTO-02`, BLOCK)**: Reviewer must independently diff the issue's staged manifest against what the PR actually carried per `reviewer.md` § Staged Artifact Carry Audit; gated by `docs_governance.enabled`. `V-AUTO-03` (BLOCK) runs the same audit module's `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/route-artifacts.ts --phase pr ...` check against the PR's changed-files list (`gh pr diff <P> --name-only`, one path per line; a unified diff exits 2).
+- **Staged Artifact Carry Audit (`V-AUTO-02`, BLOCK)**: Reviewer must independently diff the issue's staged manifest against what the PR actually carried per `reviewer.md` § Staged Artifact Carry Audit; gated by `docs_governance.enabled`. `V-AUTO-03` (BLOCK) runs the same audit module's `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase pr` check against the PR's changed-files list (`gh pr diff <P> --name-only`, one path per line; a unified diff exits 2).
 
 ## Gating
 

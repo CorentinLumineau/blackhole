@@ -30,7 +30,7 @@ step 8), so a long turn keeps its claims live.
 
 **Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
 the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
-proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' ...` with the same gate
+proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` with the same gate
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
@@ -314,7 +314,7 @@ implementer until worktree scope matches a single issue.
    and end the turn without spawning workers again. The coordinator starts a new orchestrator
    session; recovery uses the existing compaction path (read checkpoint → forge sync → validate).
    Render or refresh the comparison table with
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/fresh-session-experiment.ts --comparison-table --write-comparison-table <path>` (full protocol:
    `documentation/runbooks/orchestrator-fresh-session-experiment.md`). Absent config ⇒ skip both
    commands entirely.
 

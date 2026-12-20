@@ -561,6 +561,18 @@
         }
       ]
     },
+    "V-SCRIPTCALL-01": {
+      "tests": [
+        {
+          "path": "scripts/checks/script-call-usage.check.test.ts",
+          "needle": "V-SCRIPTCALL-01",
+          "strength": "row",
+          "kind": "behavioural",
+          "executes": "scripts/checks/script-call-usage.check.ts",
+          "why": "Script-enforced V-code exercised by scripts/checks/script-call-usage.check.test.ts."
+        }
+      ]
+    },
     "V-ADR-01": {
       "tests": [
         {

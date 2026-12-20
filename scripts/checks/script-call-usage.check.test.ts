@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { runChecks } from './script-call-usage.check.ts';
 import { extractScriptCalls, findScriptCallDrifts, parseScriptUsage } from '../lib/script-usage-parse.ts';
 
 const HYGIENE = [
@@ -49,6 +50,35 @@ describe('findScriptCallDrifts', () => {
     expect(findScriptCallDrifts('`bun run scripts/pace-gate.ts --catchup ...`', usage)).toEqual([]);
   });
 
+  test('a bare call to a single-form required-flag script is reported', () => {
+    expect(findScriptCallDrifts('`bun run scripts/pace-gate.ts`', usage)).toEqual([
+      'md:1 scripts/pace-gate.ts: missing required flag --current, --max',
+    ]);
+  });
+
+  test('a bare call to a script whose usage wraps across lines is reported (V-SCRIPTCALL-01)', () => {
+    const wrapped = [
+      '// Usage: bun run scripts/audit-context.ts --repo-dir <dir> --base-ref <ref>',
+      '//   --issue-ref <N> (--plan-file <path> | --no-plan-reason <why>)',
+      '//   --queue-file <q> [--out <file>]',
+    ].join('\n');
+    const forms = parseScriptUsage(wrapped);
+    expect(forms[0]!.requiredFlags).toEqual(['--repo-dir', '--base-ref', '--issue-ref', '--queue-file']);
+    const audit = { 'audit-context': forms };
+    expect(findScriptCallDrifts('`bun run scripts/audit-context.ts`', audit)).toEqual([
+      'md:1 scripts/audit-context.ts: missing required flag --repo-dir, --base-ref, --issue-ref, --queue-file',
+    ]);
+    expect(findScriptCallDrifts('`bun run scripts/audit-context.ts --repo-dir a --base-ref b --issue-ref 1 --queue-file q`', audit)).toEqual([]);
+  });
+
+  test('mode lines with a description column are separate forms, not one conjunction', () => {
+    const modes = parseScriptUsage(
+      ['const USAGE = `usage: exp.ts [--campaign-dir <dir>]', '  --turn-end --turn-id <n>   record a turn', '  --comparison-table [--json]   render`;'].join('\n'),
+    );
+    expect(modes.map((f) => f.requiredFlags)).toEqual([[], ['--turn-end', '--turn-id'], ['--comparison-table']]);
+    expect(findScriptCallDrifts('`bun run scripts/exp.ts --turn-end --turn-id 3`', { exp: modes })).toEqual([]);
+  });
+
   test('a script without usage text is skipped', () => {
     expect(findScriptCallDrifts('`bun run scripts/other.ts --x`', usage)).toEqual([]);
   });
@@ -67,5 +97,11 @@ describe('findScriptCallDrifts', () => {
     expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts release`', peers)).toEqual([]);
     expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts <command> ...`', peers)).toEqual([]);
     expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts purge`', peers)[0]).toContain('unknown subcommand purge');
+  });
+});
+
+describe('runChecks', () => {
+  test('every quoted script call in src/**/*.md matches its usage (V-SCRIPTCALL-01)', () => {
+    expect(runChecks()).toEqual([{ id: 'V-SCRIPTCALL-01', ok: true }]);
   });
 });

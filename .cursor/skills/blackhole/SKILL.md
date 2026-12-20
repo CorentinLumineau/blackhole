@@ -35,7 +35,7 @@ clarify in the foreground. Full flow: [claude-code-native.md](references/claude-
 
 On **Unharnessed** (one Python REPL tool, no subagent tool) the owner starts this skill with
 `/skill:blackhole <mode>`; Pattern C runs with headless child sessions as workers, each started
-from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/unharnessed-worker.ts` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
+from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/unharnessed-worker.ts --role <agent> --prompt-file <path>` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
 
 Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (legacy Pattern A) — still follow all phases below.
 
