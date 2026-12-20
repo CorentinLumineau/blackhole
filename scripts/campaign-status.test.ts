@@ -227,6 +227,12 @@ last_completed_phase: review
     expect(meta.orchestrator_turn_id).toBe(7);
     expect(meta.last_completed_phase).toBe('review');
   });
+
+  test.each(['null', '', 'abc'])('orchestrator_turn_id %p leaves the field undefined, never NaN (#2634)', (raw) => {
+    const meta = parseCheckpointFrontmatter(`---\norchestrator_turn_id: ${raw}\nlast_completed_phase: review\n---\n`);
+    expect(meta.orchestrator_turn_id).toBeUndefined();
+    expect(meta.last_completed_phase).toBe('review');
+  });
 });
 
 describe('groupIssuesByPhase', () => {
