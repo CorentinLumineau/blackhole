@@ -10,7 +10,7 @@ import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { installStateFile } from './lib/state-write-guard.ts';
+import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
@@ -130,8 +130,11 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
  * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
  * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
  */
-function parkLanded(campaignDir: string, result: SyncResult, now: string): void {
+function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, now: string): void {
   if (result.landed.length === 0) return;
+  // pending-decisions.json is exempt from the install guard, so check the queue's freshness first: a stale clone parks nothing.
+  const stale = staleTrackedStateReason(queuePath);
+  if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   let file = readPendingDecisions(campaignDir);
   for (const { issue, pr } of result.landed) {
     ({ file } = addPendingDecision(file, {
@@ -218,7 +221,7 @@ export async function runForgeSync(
   const latest = readQueue(queuePath);
   const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue);
   const archiveDir = path.join(campaignDir, 'archive');
-  parkLanded(campaignDir, result, now);
+  parkLanded(campaignDir, queuePath, result, now);
   install(queuePath, archiveDir, result.queue, 'issues');
   if (!fs.existsSync(ledgerPath)) {
     install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
