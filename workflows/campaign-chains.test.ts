@@ -783,6 +783,14 @@ describe('investigator sub-mode directive', () => {
     expect(inv.map((c) => /Sub-mode: (\w+)/.exec(c.prompt)![1])).toEqual(['research', 'investigate', 'analyze']);
   });
 
+  test('the investigator prompt says the route is not recorded yet so a missing revision is not partial', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_analysis: true } }] }, { agent: answer(null) });
+    const prompt = String(calls.find((c) => roleOf(c) === 'investigator')!.prompt);
+    expect(prompt).toContain('route is not recorded yet');
+    expect(prompt).toContain('do not return partial');
+    expect(prompt).toContain('record-route');
+  });
+
   test('a single flag spawns a single investigator with its sub-mode', async () => {
     const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_investigation: true } }] }, { agent: answer(null) });
     const inv = calls.filter((c) => roleOf(c) === 'investigator');
