@@ -22,6 +22,9 @@ export type RecordRouteInput = {
   now: string;
 };
 
+export const ROUTER_ATTEMPT_LIMIT = 2;
+export const ROUTER_PARK_NOTE = 'awaiting-user: router never recorded a route';
+
 const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
 
 export const planRecordRoute = ({ input, ledger, queue, issue, now }: RecordRouteInput): RecordRoutePlan => {
@@ -44,6 +47,21 @@ export const planRecordRoute = ({ input, ledger, queue, issue, now }: RecordRout
   row.created_at = now;
 
   const nextLedger = { ...base, refreshed_at: now, next_routing_id: next + 1, routing_decisions: [...rows, row] };
-  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: { ...queue.issues[String(issue)], route: routed.route } } };
+  // A recorded route ends the router loop, so the spawn counter goes with it.
+  const { router_attempts: _spawned, ...entry } = queue.issues[String(issue)];
+  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: { ...entry, route: routed.route } } };
   return { ok: true, recorded: true, id, ledger: nextLedger, queue: nextQueue };
+};
+
+export type RouterAttemptInput = { queue: State | null; issue: number; now: string };
+export type RouterAttemptPlan = { ok: false; reason: string } | { ok: true; recorded: true; queue: State };
+
+/** Counts one router spawn for an entry with no route; the spawn that reaches the limit parks it for the owner (`drainStep` reads the note). */
+export const planRouterAttempt = ({ queue, issue, now }: RouterAttemptInput): RouterAttemptPlan => {
+  const entry = queue?.issues?.[String(issue)];
+  if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
+  if (entry.route) return { ok: false, reason: `issue #${issue} already has a recorded route; no router spawn to count` };
+  const attempts = (entry.router_attempts ?? 0) + 1;
+  const next = { ...entry, router_attempts: attempts, ...(attempts >= ROUTER_ATTEMPT_LIMIT ? { notes: ROUTER_PARK_NOTE } : {}) };
+  return { ok: true, recorded: true, queue: { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: next } } };
 };

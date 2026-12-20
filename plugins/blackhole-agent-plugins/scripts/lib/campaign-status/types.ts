@@ -83,6 +83,8 @@ export type QueueIssue = {
    * `stage` walks plan -> carry -> done; `plan_attempts` counts adoption plans that did not come back ready.
    */
   adopted?: { pr: number; head_ref: string; at: string; stage: 'plan' | 'carry' | 'done'; plan_attempts?: number };
+  /** Router spawns counted for an own open PR with no recorded route (`record-route.ts attempt`); cleared when the route records, parks the entry at `ROUTER_ATTEMPT_LIMIT`. */
+  router_attempts?: number;
   milestone_plan_id?: string;
   /** The initiative and the one of its milestones that has claimed this issue (`queue.initiatives`); both or neither. Distinct from the forge `milestone` title and from `milestone_plan_id`. */
   initiative?: string;

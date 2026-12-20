@@ -4,6 +4,7 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
+import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -70,7 +71,7 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (DELIVERED.test(notes)) return held('owner-merge');
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
   // An own PR with no recorded route is routed first: `route-artifacts.ts --phase pr` refuses to merge it (`V-AUTO-03`), and a review spawned before the route runs without `security_review_required` / `plan_mode`.
-  if (!issue.route) return worker('router', 'light');
+  if (!issue.route) return (issue.router_attempts ?? 0) >= ROUTER_ATTEMPT_LIMIT ? held('owner') : worker('router', 'light');
   // An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels.
   const labelVerdict = issue.pr_facts?.verdict ?? null;
   if (labelVerdict === null && issue.last_review?.status === 'rethink') return held('owner');

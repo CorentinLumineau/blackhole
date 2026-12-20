@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { latestRoute } from './route-artifacts.ts';
-import { planRecordRoute } from './record-route.ts';
+import { planRecordRoute, planRouterAttempt, ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
 
 const route = (over: Record<string, unknown> = {}) => ({
   needs_split: false,
@@ -82,5 +82,44 @@ describe('planRecordRoute', () => {
   test('an unknown issue is refused', () => {
     const plan = planRecordRoute({ input: input(), ledger: ledger(), queue: queue(), issue: 99, now });
     expect(plan).toEqual({ ok: false, reason: 'issue #99 is not in queue.json' });
+  });
+});
+
+describe('planRouterAttempt', () => {
+  const prQueue = (entry: Record<string, unknown> = {}) => ({ refreshed_at: 'x', issues: { '7': { status: 'in_review', phase: 'review', pr: 12, ...entry } } });
+
+  test('the limit is two spawns', () => {
+    expect(ROUTER_ATTEMPT_LIMIT).toBe(2);
+  });
+
+  test('the first spawn counts and leaves the notes alone', () => {
+    const plan = planRouterAttempt({ queue: prQueue(), issue: 7, now });
+    if (!plan.ok || !plan.recorded) throw new Error('expected a recorded plan');
+    expect(plan.queue.issues['7'].router_attempts).toBe(1);
+    expect(plan.queue.issues['7'].notes).toBeUndefined();
+    expect(plan.queue.refreshed_at).toBe(now);
+  });
+
+  test('the second spawn parks the entry for the owner', () => {
+    const plan = planRouterAttempt({ queue: prQueue({ router_attempts: 1 }), issue: 7, now });
+    if (!plan.ok || !plan.recorded) throw new Error('expected a recorded plan');
+    expect(plan.queue.issues['7'].router_attempts).toBe(2);
+    expect(plan.queue.issues['7'].notes).toBe('awaiting-user: router never recorded a route');
+  });
+
+  test('an entry that already has a route is refused', () => {
+    const plan = planRouterAttempt({ queue: prQueue({ route: route() }), issue: 7, now });
+    expect(plan).toEqual({ ok: false, reason: 'issue #7 already has a recorded route; no router spawn to count' });
+  });
+
+  test('an unknown issue is refused', () => {
+    expect(planRouterAttempt({ queue: prQueue(), issue: 99, now })).toEqual({ ok: false, reason: 'issue #99 is not in queue.json' });
+  });
+
+  test('recording a route clears the counter', () => {
+    const plan = planRecordRoute({ input: input(), ledger: ledger(), queue: prQueue({ router_attempts: 1 }), issue: 7, now });
+    if (!plan.ok || !plan.recorded) throw new Error('expected a recorded plan');
+    expect(plan.queue.issues['7'].router_attempts).toBeUndefined();
+    expect(plan.queue.issues['7'].route).toEqual(route());
   });
 });
