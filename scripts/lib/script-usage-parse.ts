@@ -1,5 +1,5 @@
 // Pure parser for a script's usage text and for the `bun run scripts/<name>.ts ...` calls the
-// playbooks quote (V-DOC-04). Content-first: no filesystem, so fixture strings drive the tests.
+// playbooks quote (V-SCRIPTCALL-01). Content-first: no filesystem, so fixture strings drive the tests.
 // Deliberately conservative: a shape this parser cannot read is skipped, never reported.
 export type UsageForm = { subcommands: string[]; flags: string[]; requiredFlags: string[] };
 export type ScriptCall = { script: string; subcommand: string | null; flags: string[]; complete: boolean; line: number };

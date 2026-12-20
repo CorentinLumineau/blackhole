@@ -324,7 +324,7 @@ implementer until worktree scope matches a single issue.
    and end the turn without spawning workers again. The coordinator starts a new orchestrator
    session; recovery uses the existing compaction path (read checkpoint → forge sync → validate).
    Render or refresh the comparison table with
-   `bun run scripts/fresh-session-experiment.ts --comparison-table --write-comparison-table <path>` (full protocol:
+   `bun run scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
    `documentation/runbooks/orchestrator-fresh-session-experiment.md`). Absent config ⇒ skip both
    commands entirely.
 
