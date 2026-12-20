@@ -735,6 +735,7 @@
 | reviews/review-release-cadence-cut-is-failing-on-main.md | Review artifact for issue #2102 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
+| reviews/review-route-artifacts-diff-file-unified-diff-input-yields-a-false-v-auto-03-not-in-the.md | Review artifact for issue #2625 (LGTM) | review | current | on file change |
 | reviews/review-run-context-reports-forge-channel-gh-on-a-gitea-repo-where-gh-cannot-reach-the-r.md | Review artifact for issue #2605 (LGTM) | review | current | on file change |
 | reviews/review-seed-behavioural-eval-fixtures-6-reviewer-2-worker-for-the-v-eval-harness.md | Review artifact for issue #2330 (LGTM) | review | current | on file change |
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
