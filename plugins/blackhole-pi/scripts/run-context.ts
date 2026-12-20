@@ -107,7 +107,6 @@ const main = () => {
   const stateStoreFlag = flags['state-store'];
   if (stateStoreFlag !== undefined && !isStateStore(stateStoreFlag)) fail('invalid --state-store (local|branch)');
 
-  const ghAuthenticated = checkForgeAuthSync('github').channel === 'gh';
   // Campaign state belongs to the project the command runs in (working directory).
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const config = readConfig(path.join(campaignDir, 'config.json'));
@@ -119,20 +118,29 @@ const main = () => {
     process.cwd(),
     typeof config.config.forge === 'string' ? config.config.forge : undefined,
   );
+  // The gh/rest channels reach GitHub only: on a Gitea or GitLab repo `gh auth status` still
+  // succeeds for github.com while `gh pr` / `gh issue` cannot resolve the remote.
+  const githubForge = !resolvedForge.ok || resolvedForge.forge === 'github';
+  const ghAuthenticated = githubForge && checkForgeAuthSync('github').channel === 'gh';
+  const restToken = githubForge && Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
   const stackApi = probeStackApi({
     repo: typeof config.config.repo === 'string' ? config.config.repo : null,
     forge: resolvedForge.ok ? resolvedForge.forge : null,
-    forgeChannel: ghAuthenticated ? 'gh' : process.env.GH_TOKEN || process.env.GITHUB_TOKEN ? 'rest' : null,
+    forgeChannel: ghAuthenticated ? 'gh' : restToken ? 'rest' : null,
   });
   const linkedWorktree = detectLinkedWorktree(process.cwd());
   const worktreeAdd = detectWorktreeAdd(process.cwd());
-  const context = detectRunContext(process.env, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
+  const context = detectRunContext(githubForge ? process.env : { ...process.env, GH_TOKEN: undefined, GITHUB_TOKEN: undefined }, { ghAuthenticated, stackApi: stackApi.status, linkedWorktree, worktreeAdd }, tools, {
     host,
     surface,
     persistentDisk: disk === undefined ? undefined : disk === 'yes',
   });
   const budget = usageBudgetEnabled(config);
-  const route = routeRunContext(context, { usageBudgetEnabled: budget.enabled, stateStore });
+  const route = routeRunContext(context, {
+    usageBudgetEnabled: budget.enabled,
+    stateStore,
+    nonGithubForge: !githubForge && resolvedForge.ok ? resolvedForge.forge : undefined,
+  });
   const usage = detectUsage(context.host.value, config.config, path.join(campaignDir, USAGE_HISTORY_FILE));
   const pluginCheck = readPluginVersionCheck({
     running: readPluginVersion(path.join(import.meta.dir, '..')),

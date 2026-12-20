@@ -69,6 +69,23 @@ describe('detectRunContext', () => {
   });
 });
 
+describe('routeRunContext nonGithubForge', () => {
+  const noChannel = () => detectRunContext({ CLAUDECODE: '1' }, { ghAuthenticated: false }, ['agent']);
+
+  test('turns the no-channel case into a warning naming the adapter instead of a missing entry', () => {
+    const routed = routeRunContext(noChannel(), { nonGithubForge: 'gitea' });
+    expect(routed.missing.some((m) => m.startsWith('forge:'))).toBe(false);
+    expect(routed.warnings).toContain(
+      'forge: gitea repo; gh porcelain commands cannot reach it, use the gitea adapter and its forge-channels.md rows',
+    );
+  });
+
+  test('without the option the no-channel case still reports forge missing', () => {
+    const routed = routeRunContext(noChannel());
+    expect(routed.missing).toContain('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
+  });
+});
+
 describe('usage-probe capability', () => {
   const base = { CLAUDECODE: '1' };
   const toolsWith = (extra: AgentTool[]): AgentTool[] => ['agent', 'background-agents', 'ask-user-question', 'github-mcp', ...extra];

@@ -332,6 +332,7 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
       expect(res.status).toBe(0);
       expect(res.stdout).toContain('forge none');
       expect(res.stdout).not.toContain('forge gh');
+      expect(res.stdout).toContain('forge: gitea repo; gh porcelain commands cannot reach it, use the gitea adapter and its forge-channels.md rows');
       expect(ghCalls()).not.toContain('auth status');
     });
   });

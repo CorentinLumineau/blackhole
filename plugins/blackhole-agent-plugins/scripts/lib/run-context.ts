@@ -232,14 +232,16 @@ export const detectRunContext = (
  */
 export const routeRunContext = (
   ctx: RunContext,
-  options: { usageBudgetEnabled?: boolean; stateStore?: StateStore } = {},
+  options: { usageBudgetEnabled?: boolean; stateStore?: StateStore; nonGithubForge?: string } = {},
 ): RunRoute => {
   const missing: string[] = [];
   const warnings: string[] = [];
   if (ctx.host.value === 'unknown') missing.push(`host: pass --host ${HOST_CHOICES_PIPE}`);
   if (ctx.fan_out.value === 'none') missing.push('fan-out: an Agent/Task or Workflow tool to spawn workers');
   const forge = (['gh', 'rest', 'mcp'] as const).find((c) => ctx.forge_channels.value.includes(c)) ?? null;
-  if (!forge) missing.push('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
+  if (!forge && options.nonGithubForge) {
+    warnings.push(`forge: ${options.nonGithubForge} repo; gh porcelain commands cannot reach it, use the ${options.nonGithubForge} adapter and its forge-channels.md rows`);
+  } else if (!forge) missing.push('forge: an authenticated gh, a GitHub token, or GitHub MCP tools');
   if (forge && forge !== 'gh') warnings.push(`forge: gh porcelain commands are unavailable; run each forge step through its ${forge} row in forge-channels.md`);
 
   // C3 (a foreground question channel) is the third precondition; chat counts, nobody does not.
