@@ -330,6 +330,7 @@
 | plans/plan-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Implement issueComments for the Gitea and GitLab adapters so the blocked-entry owner-decision recheck works off GitHub | plan | archived | on issue-close #2124 |
 | plans/plan-forge-sync-stale-owner-decision.md | Bind owner-decision release of a re-parked blocked entry to a comment newer than its recheck_at | plan | archived | on issue-close #2275 |
 | plans/plan-forge-sync-touch-paths-hardening.md | Harden extractRepoTouchPaths and reconcile against prose pairs, line suffixes and stale text stamps | plan | archived | on issue-close #2267 |
+| plans/plan-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Guard every tracked .blackhole state write against a behind-origin clone, once, in installStateFile | plan | archived | on issue-close #2608 |
 | plans/plan-gh-pr-edit-fails-on-this-repo-projects-classic-graphql-deprecation-every-pr-body.md | Documents the `gh pr edit` classic-Projects GraphQL failure and the `gh api -X PATCH` REST workaround at `implementer.md`'s PR-open/edit step (issue #813) | plan | current | on file change |
 | plans/plan-guard-parsing-gaps.md | Issue #1347 plan: close the Bash and Write/Edit guard gaps that let a worker reach the main clone's .blackhole/config.json and hook-events/**, split into three PRs with a head-vs-main no-new-allows differential | plan | archived | on file change |
 | plans/plan-guard-trusted-write-roots.md | One shared trustedWriteRoots(cwd, input) helper for the Write and Bash containment guards: admit the validated harness scratchpad in both tools and the linked worktrees of other blackhole repos listed in permissions.additionalDirectories, never a directory the guard cannot tie to a campaign | plan | archived | on rule update |
@@ -713,6 +714,7 @@
 | reviews/review-fix-workflows-campaign-chains-reads-a-stringified-structuredoutput-status-as-a-f.md | Review artifact for issue #2003 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-gate-exit-126-127-is-an-environment-error-not-a-park-2601.md | Review artifact for issue #2601 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
+| reviews/review-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Review artifact for issue #2608 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |

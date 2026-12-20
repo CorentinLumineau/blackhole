@@ -10,6 +10,7 @@ import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
+import { checkStateWrite } from './repo-state-kind.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -441,6 +442,34 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
   }
 };
 
+/** State files whose writer stays local-first: an owner decision or a parked question is recorded on disk
+ *  even when the clone is behind origin, and `decide-round.ts`'s publish step is the freshness gate (it
+ *  reports `State: refused` with the pull instruction). Exactly `owner-decisions.json` and
+ *  `pending-decisions.json` (a literal: `pending-decisions.ts` imports this module); every other state file
+ *  is guarded. */
+const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.json', 'pending-decisions.json']);
+
+/** Write protocol step 0 for the single install path every state writer shares: a tracked `.blackhole`
+ *  that is behind `origin/<target_branch>` must not be rewritten. A `.blackhole` dir that is not in a
+ *  git repo, or is untracked, passes (`checkStateWrite` reports it `local`). */
+const staleTrackedStateReason = (livePath: string): string | null => {
+  if (LOCAL_FIRST_STATE_FILES.has(path.basename(livePath))) return null;
+  const stateDir = path.dirname(path.resolve(livePath));
+  if (path.basename(stateDir) !== '.blackhole') return null;
+  const repoRoot = path.dirname(stateDir);
+  let targetBranch = 'main';
+  let repo = repoRoot;
+  try {
+    const config = readJsonFile(path.join(stateDir, 'config.json'), 'config.json') as Record<string, unknown>;
+    if (typeof config.target_branch === 'string' && config.target_branch) targetBranch = config.target_branch;
+    if (typeof config.repo === 'string' && config.repo) repo = config.repo;
+  } catch {
+    // Missing or malformed config: the defaults above apply.
+  }
+  const check = checkStateWrite({ repo, path: repoRoot, targetBranch });
+  return check.ok ? null : check.message;
+};
+
 /** Write protocol steps 1-4: snapshot the live file (when one exists) into `archiveDir`, write the candidate to
  *  `<livePath>.tmp`, validate it, then atomically install it. A refused candidate leaves the live
  *  file untouched and the `.tmp` removed. */
@@ -452,6 +481,8 @@ export const installStateFile = ({
   allowShrink,
   now = () => new Date(),
 }: InstallStateFileParams): StateWriteGuardResult => {
+  const stale = staleTrackedStateReason(livePath);
+  if (stale) return { ok: false, reason: stale };
   fs.mkdirSync(archiveDir, { recursive: true });
   const timestamp = now().toISOString().replace(/[:.]/g, '-');
   const base = path.basename(livePath, path.extname(livePath));
