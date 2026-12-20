@@ -605,9 +605,15 @@ export const validateStateWrite = ({
 //   0 — validation passed, safe to install the .tmp file over live state
 //   1 — validation refused; the reason is printed to stderr
 //   2 — malformed CLI usage (missing required flags)
+const CHECK_ENTITY_KEYS: Record<string, string> = {
+  'queue.json': QUEUE_ENTITY_KEY,
+  'findings-ledger.json': LEDGER_ENTITY_KEY,
+};
+
 function parseCliArgs(argv: string[]): {
   tmp?: string;
   live?: string;
+  check?: string;
   entityKey?: string;
   allowShrink: boolean;
 } {
@@ -615,17 +621,24 @@ function parseCliArgs(argv: string[]): {
   return {
     tmp: typeof flags.tmp === 'string' ? flags.tmp : undefined,
     live: typeof flags.live === 'string' ? flags.live : undefined,
+    check: typeof flags.check === 'string' ? flags.check : undefined,
     entityKey: typeof flags['entity-key'] === 'string' ? flags['entity-key'] : undefined,
     allowShrink: flags['allow-shrink'] === true,
   };
 }
 
 function main(): number {
-  const { tmp, live, entityKey, allowShrink } = parseCliArgs(process.argv.slice(2));
+  const args = parseCliArgs(process.argv.slice(2));
+  const { live, allowShrink } = args;
+  // `--check <file>` validates an existing live state file; the entity key follows from its name.
+  const checkKey = args.check ? CHECK_ENTITY_KEYS[path.basename(args.check)] : undefined;
+  const tmp = args.check ?? args.tmp;
+  const entityKey = args.check ? checkKey : args.entityKey;
 
   if (!tmp || !entityKey) {
     console.error(
-      'Usage: bun run scripts/lib/state-write-guard.ts --tmp <path> --entity-key <key> [--live <path>] [--allow-shrink]',
+      'Usage: bun run scripts/lib/state-write-guard.ts --tmp <path> --entity-key <key> [--live <path>] [--allow-shrink]\n' +
+        '       bun run scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>',
     );
     return 2;
   }
