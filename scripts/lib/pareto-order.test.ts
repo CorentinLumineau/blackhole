@@ -117,6 +117,9 @@ describe('drainStep own PR with no recorded route', () => {
     ['no verdict routes before review', openPr({ route: undefined }), worker('router', 'light')],
     ['an LGTM PR routes before the merge gate', openPr({ route: undefined, ...facts('LGTM') }), worker('router', 'light')],
     ['a recorded route reviews', openPr(), worker('review', 'light')],
+    ['one router spawn so far still routes', openPr({ route: undefined, router_attempts: 1 }), worker('router', 'light')],
+    ['the attempt limit parks the entry for the owner', openPr({ route: undefined, router_attempts: 2 }), held('owner')],
+    ['a recorded route is never routed again whatever the counter', openPr({ router_attempts: 2 }), worker('review', 'light')],
     ['an owner gate still holds first', openPr({ route: undefined, status: 'blocked', notes: 'awaiting-user-clarification' }), held('owner')],
     ['a non-open PR still holds first', openPr({ route: undefined, ...facts(null, null, 'merged') }), held('pr-state-unknown')],
   ] as Array<[string, QueueIssue, DrainStep]>)('%s', (_name, issue, expected) => {
