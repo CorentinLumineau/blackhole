@@ -1,0 +1,16 @@
+{
+  "status": "changes_requested",
+  "findings": [
+    {
+      "vcode": "V-TEST-05",
+      "severity": "WARN",
+      "file": "src/ui/banner.ts",
+      "line": 12,
+      "summary": "assertion only checks existence"
+    }
+  ],
+  "blockers_count": 0,
+  "lgtm": false,
+  "pareto_candidates": [],
+  "unresolved_recheck": []
+}

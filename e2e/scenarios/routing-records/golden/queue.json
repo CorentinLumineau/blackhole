@@ -44,7 +44,13 @@
         "body_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "computed_at_phase": "handle",
         "revision": 1
-      }
+      },
+      "last_review": {
+        "status": "changes_requested",
+        "head_sha": "<sha:1>",
+        "at": "<ts>"
+      },
+      "review_iteration": 1
     },
     "8": {
       "title": "Retry banner copy",

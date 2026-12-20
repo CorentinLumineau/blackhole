@@ -105,5 +105,43 @@
     ],
     "exit": 0,
     "stdout": "route-artifacts: issue #7 dispatch ok (manifest check skipped: docs governance is off)\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "record-review",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--pr",
+      "31",
+      "--head",
+      "<sha:1>",
+      "--aggregate-file",
+      ".blackhole/aggregate-7.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":7,\"status\":\"changes_requested\",\"appended\":1,\"resolved\":0}\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "record-review",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--pr",
+      "31",
+      "--head",
+      "<sha:1>",
+      "--aggregate-file",
+      ".blackhole/aggregate-7.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":false,\"issue\":7}\n"
   }
 ]

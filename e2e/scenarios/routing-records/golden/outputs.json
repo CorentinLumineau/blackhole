@@ -1,7 +1,7 @@
 {
   ".blackhole/findings-ledger.json": {
     "refreshed_at": "<ts>",
-    "next_id": 4,
+    "next_id": 5,
     "findings": [
       {
         "id": "F-00001",
@@ -41,6 +41,19 @@
         "created_at": "<ts>",
         "issue_ref": null,
         "pr_ref": null
+      },
+      {
+        "vcode": "V-TEST-05",
+        "severity": "WARN",
+        "file": "src/ui/banner.ts",
+        "line": 12,
+        "summary": "assertion only checks existence",
+        "id": "F-00004",
+        "issue_ref": 7,
+        "pr_ref": 31,
+        "phase": "review",
+        "created_at": "<ts>",
+        "status": "open"
       }
     ],
     "next_routing_id": 2,

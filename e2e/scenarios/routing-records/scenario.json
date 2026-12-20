@@ -81,6 +81,36 @@
         "--phase",
         "dispatch"
       ]
+    },
+    {
+      "run": "record-review",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--pr",
+        "31",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--aggregate-file",
+        ".blackhole/aggregate-7.json"
+      ]
+    },
+    {
+      "run": "record-review",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--pr",
+        "31",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--aggregate-file",
+        ".blackhole/aggregate-7.json"
+      ]
     }
   ],
   "outputs": [
@@ -92,6 +122,7 @@
       "covers": [
         "script:migrate-ledger-schema",
         "script:plan-gate",
+        "script:record-review",
         "script:record-route",
         "script:route-artifacts"
       ]
@@ -100,13 +131,15 @@
       "golden": "outputs.json",
       "covers": [
         "script:migrate-ledger-schema",
-        "script:record-route"
+        "script:record-route",
+        "script:record-review"
       ]
     },
     {
       "golden": "queue.json",
       "covers": [
-        "script:record-route"
+        "script:record-route",
+        "script:record-review"
       ]
     }
   ]

@@ -1,0 +1,151 @@
+import { describe, expect, test } from 'bun:test';
+import { drainStep } from './pareto-order.ts';
+import { findAuthorClosedWithoutRecheck } from './merge-gate/review-independence.ts';
+import { planRecordReview } from './record-review.ts';
+
+const HEAD = 'a'.repeat(40);
+const now = '2026-12-20T10:00:00.000Z';
+const finding = (over: Record<string, unknown> = {}) => ({
+  vcode: 'V-DRY-01', severity: 'WARN', file: 'scripts/a.ts', line: 10, summary: 'dup', issue_ref: 7, pr_ref: 12, ...over,
+});
+const aggregate = (over: Record<string, unknown> = {}) => ({
+  status: 'approved', findings: [], blockers_count: 0, lgtm: true, pareto_candidates: [], unresolved_recheck: [], ...over,
+});
+const queue = (entry: Record<string, unknown> = {}) => ({
+  refreshed_at: 'x',
+  issues: { '7': { status: 'in-flight', phase: 'review', pr: 12, route: { plan_mode: 'quick' }, review_iteration: 0, ...entry } },
+});
+const ledger = (findings: Record<string, unknown>[] = [], nextId = 5) => ({ refreshed_at: 'x', next_id: nextId, findings });
+const plan = (over: Record<string, unknown> = {}) =>
+  planRecordReview({ aggregate: aggregate(), reviewer: null, ledger: ledger(), queue: queue(), issue: 7, pr: 12, head: HEAD, reviewerAgent: 'reviewer', now, ...over } as any);
+const recorded = (over: Record<string, unknown> = {}) => {
+  const p = plan(over);
+  if (!p.ok || !p.recorded) throw new Error(`expected a recorded plan: ${JSON.stringify(p)}`);
+  return p;
+};
+
+describe('planRecordReview queue', () => {
+  test('approved writes last_review with the passed head and keeps review_iteration', () => {
+    const p = recorded({ queue: queue({ review_iteration: 1 }) });
+    expect(p.queue.issues['7'].last_review).toEqual({ status: 'approved', head_sha: HEAD, at: now });
+    expect(p.queue.issues['7'].review_iteration).toBe(1);
+    expect(p.queue.refreshed_at).toBe(now);
+  });
+
+  test('changes_requested increments review_iteration', () => {
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', lgtm: false }), queue: queue({ review_iteration: 1 }) });
+    expect(p.queue.issues['7'].last_review.status).toBe('changes_requested');
+    expect(p.queue.issues['7'].review_iteration).toBe(2);
+  });
+
+  test('changes_requested counts from an absent review_iteration', () => {
+    const q = queue();
+    delete (q.issues['7'] as any).review_iteration;
+    expect(recorded({ aggregate: aggregate({ status: 'changes_requested' }), queue: q }).queue.issues['7'].review_iteration).toBe(1);
+  });
+
+  test('rethink writes last_review and leaves review_iteration', () => {
+    const p = recorded({ aggregate: aggregate({ status: 'rethink', lgtm: false }), queue: queue({ review_iteration: 3 }) });
+    expect(p.queue.issues['7'].last_review).toEqual({ status: 'rethink', head_sha: HEAD, at: now });
+    expect(p.queue.issues['7'].review_iteration).toBe(3);
+  });
+
+  test.each([
+    ['an error aggregate', aggregate({ status: 'error', error: 'boom' })],
+    ['a missing aggregate', null],
+    ['an unknown status', aggregate({ status: 'maybe' })],
+    ['no findings array', { status: 'approved' }],
+  ])('%s is refused with no plan', (_n, bad) => {
+    const p = plan({ aggregate: bad });
+    expect(p.ok).toBe(false);
+    expect('ledger' in p).toBe(false);
+  });
+
+  test('an unknown issue is refused', () => {
+    expect(plan({ issue: 99 })).toEqual({ ok: false, reason: 'issue #99 is not in queue.json' });
+  });
+
+  test('the same verdict on the same head records nothing', () => {
+    const first = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [finding()] }) });
+    const again = plan({ aggregate: aggregate({ status: 'changes_requested', findings: [finding()] }), queue: first.queue, ledger: first.ledger });
+    expect(again).toEqual({ ok: true, recorded: false });
+  });
+
+  test('an approved verdict moves drainStep from review to the merge gate', () => {
+    const before = queue().issues['7'];
+    expect(drainStep(before)).toMatchObject({ kind: 'worker', step: 'review' });
+    expect(drainStep(recorded().queue.issues['7'])).toEqual({ kind: 'action', action: 'merge-gate', weight: 'light' });
+  });
+});
+
+describe('planRecordReview ledger', () => {
+  test('appends findings from next_id as open review rows and advances next_id', () => {
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [finding(), finding({ file: 'b.ts', id: 'tmp-1' })] }) });
+    expect(p.ledger.findings.map((r: any) => r.id)).toEqual(['F-00005', 'F-00006']);
+    expect(p.ledger.findings[0]).toMatchObject({ vcode: 'V-DRY-01', phase: 'review', status: 'open', issue_ref: 7, pr_ref: 12, created_at: now });
+    expect(p.ledger.next_id).toBe(7);
+    expect(p.ledger.refreshed_at).toBe(now);
+  });
+
+  test('a key already open is skipped, a resolved one is not', () => {
+    const l = ledger([
+      { id: 'F-00001', ...finding(), status: 'open' },
+      { id: 'F-00002', ...finding({ file: 'r.ts' }), status: 'resolved' },
+    ]);
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [finding(), finding({ file: 'r.ts' })] }), ledger: l });
+    expect(p.ledger.findings).toHaveLength(3);
+    expect(p.ledger.findings[2]).toMatchObject({ file: 'r.ts', id: 'F-00005', status: 'open' });
+  });
+
+  test('V-ADA-01 dedups on vcode and file under any issue_ref', () => {
+    const l = ledger([{ id: 'F-00001', ...finding({ vcode: 'V-ADA-01', file: 'ARCHITECTURE.md', issue_ref: 3 }), status: 'deferred' }]);
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [finding({ vcode: 'V-ADA-01', file: 'ARCHITECTURE.md', line: 1 })] }), ledger: l });
+    expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  test('a recheck fixed resolves the prior row with reviewer_agent and head before the append', () => {
+    const l = ledger([{ id: 'F-00003', ...finding(), status: 'open' }]);
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'fixed', evidence: 'moved in abc' }] };
+    const p = recorded({ aggregate: aggregate({ findings: [finding()] }), reviewer, ledger: l });
+    expect(p.ledger.findings[0].status).toBe('resolved');
+    expect(p.ledger.findings[0].recheck).toEqual([{ verdict: 'fixed', evidence: 'moved in abc', at: now, reviewer_agent: 'reviewer', head: HEAD }]);
+    expect(p.ledger.findings[1]).toMatchObject({ id: 'F-00005', status: 'open' });
+  });
+
+  test('a recheck not_fixed or naming an unknown id leaves the ledger rows alone', () => {
+    const l = ledger([{ id: 'F-00003', ...finding(), status: 'open' }]);
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'not_fixed', evidence: 'x' }, { finding_id: 'F-09999', verdict: 'fixed', evidence: 'x' }] };
+    expect(recorded({ reviewer, ledger: l }).ledger.findings).toEqual(l.findings);
+  });
+
+  test.each(['wrong', 'intentional', 'not-worth'])('a recheck fixed on a %s row appends the recheck and keeps the terminal status', (status) => {
+    const l = ledger([{ id: 'F-00003', ...finding(), severity: 'BLOCK', status }]);
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'fixed', evidence: 'ruling holds' }] };
+    const p = recorded({ reviewer, ledger: l });
+    expect(p.ledger.findings[0].status).toBe(status);
+    expect(p.ledger.findings[0].recheck).toEqual([{ verdict: 'fixed', evidence: 'ruling holds', at: now, reviewer_agent: 'reviewer', head: HEAD }]);
+    expect(p.resolved).toBe(0);
+    expect(findAuthorClosedWithoutRecheck(p.ledger.findings as any, 12, HEAD)).toEqual([]);
+  });
+
+  test('a finding without issue_ref dedups against the open row the append would have written', () => {
+    const l = ledger([{ id: 'F-00001', ...finding({ issue_ref: 7 }), status: 'open' }]);
+    const { issue_ref: _omit, ...bare } = finding();
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [bare] }), ledger: l });
+    expect(p.appended).toBe(0);
+    expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  test('a finding without issue_ref does not dedup against a row of another issue', () => {
+    const l = ledger([{ id: 'F-00001', ...finding({ issue_ref: 9 }), status: 'open' }]);
+    const { issue_ref: _omit, ...bare } = finding();
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [bare] }), ledger: l });
+    expect(p.appended).toBe(1);
+  });
+
+  test('a null ledger starts a fresh one', () => {
+    const p = recorded({ ledger: null, aggregate: aggregate({ findings: [finding()] }) });
+    expect(p.ledger.findings[0].id).toBe('F-00001');
+    expect(p.ledger.next_id).toBe(2);
+  });
+});
