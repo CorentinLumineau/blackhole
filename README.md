@@ -161,7 +161,7 @@ Both trees are committed, so no local build is needed to install.
 
 **Attribution**: blank Claude Code's `attribution` setting for the repo you run a campaign in, with `{"attribution":{"commit":"","pr":"","sessionUrl":false}}` in its `.claude/settings.local.json` or your `~/.claude/settings.json` (`"attribution": false` does the same on Claude Code v2.1.281 and later; an earlier version skips the whole file that holds it). Under the default, the harness tells every session to add `Co-Authored-By: Claude`, `Generated with Claude Code` and, from a cloud or Remote Control session, a `Claude-Session` link; a plugin cannot turn that off, and the review gate blocks a PR that carries them (`V-GITATTR-01`), so each fix round would re-add the line and be blocked again. `bun run doctor` warns until it is blank (`D-ATTRIB-01`). The campaign never writes your settings to do this: the setting is yours, so the doctor reports and you decide.
 
-**Windows note**: the Claude `SessionStart` hook exports `BLACKHOLE_PLUGIN_ROOT` via `$CLAUDE_ENV_FILE` using POSIX shell syntax; on native Windows without bash, set `BLACKHOLE_PLUGIN_ROOT` in your environment.
+**Windows note**: the Claude `SessionStart` hook exports `BLACKHOLE_PLUGIN_ROOT` (and prepends `${BUN_INSTALL:-$HOME/.bun}/bin` to `PATH` when bun is installed there but missing from `PATH`) via `$CLAUDE_ENV_FILE` using POSIX shell syntax; on native Windows without bash, set `BLACKHOLE_PLUGIN_ROOT` in your environment.
 
 ### skills.sh registry
 ```bash
