@@ -1272,6 +1272,41 @@ describe('validateStateWrite ledger status enum', () => {
     },
   );
 
+  test('a new row with verification_mode "static" is refused with the valid values and --ledger remedy', () => {
+    const result = check([{ id: 'F-1', status: 'open', verification_mode: 'static' }], [{ id: 'F-0', status: 'open' }]);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toContain('F-1');
+    expect(result.reason).toContain('"static"');
+    expect(result.reason).toContain('executed');
+    expect(result.reason).toContain('--ledger');
+  });
+
+  test.each(['executed', 'reasoned'])('verification_mode %s is accepted', (verification_mode) => {
+    expect(check([{ id: 'F-1', status: 'open', verification_mode }], null).ok).toBe(true);
+  });
+
+  test('an absent verification_mode passes', () => {
+    expect(check([{ id: 'F-1', status: 'open' }], null).ok).toBe(true);
+  });
+
+  test('an unchanged legacy "static" verification_mode row passes', () => {
+    const row = { id: 'F-1', status: 'open', verification_mode: 'static' };
+    expect(check([row], [{ ...row }]).ok).toBe(true);
+  });
+
+  test('a changed row moving to an invalid verification_mode is refused', () => {
+    const result = check(
+      [{ id: 'F-1', status: 'open', verification_mode: 'static' }],
+      [{ id: 'F-1', status: 'open', verification_mode: 'executed' }],
+    );
+    expect(result.ok).toBe(false);
+  });
+
+  test('null and non-string verification_mode values are refused', () => {
+    expect(check([{ id: 'F-1', status: 'open', verification_mode: null }], null).ok).toBe(false);
+    expect(check([{ id: 'F-1', status: 'open', verification_mode: 5 }], null).ok).toBe(false);
+  });
+
   test('a new outcome row without a reason is refused, naming the row id', () => {
     const result = check([{ id: 'F-7', status: 'intentional' }], null);
     expect(result.ok).toBe(false);
