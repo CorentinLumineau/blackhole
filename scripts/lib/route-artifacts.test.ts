@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { Manifest } from './carry-staged-artifacts.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, planGateVerdict, promisedRoutes } from './route-artifacts.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import { makeTempDir } from './fs.ts';
+import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -214,5 +217,45 @@ describe('planGateVerdict', () => {
     expect(v.reasons[0]).toContain('threat_screen_passed missing');
     expect(planGateVerdict({ route: sec, size: null, frontmatter: { threat_screen_passed: 'true' } }).ok).toBe(true);
     expect(planGateVerdict({ route: sec, size: null, frontmatter: {}, hasThreatModel: true }).ok).toBe(true);
+  });
+});
+
+describe('looksLikeUnifiedDiff', () => {
+  test('true on a diff --git header', () => {
+    expect(looksLikeUnifiedDiff(['diff --git a/x b/x', 'index 1..2 100644'])).toBe(true);
+  });
+  test('true on a +++ line', () => {
+    expect(looksLikeUnifiedDiff(['--- a/x', '+++ b/x'])).toBe(true);
+  });
+  test('false on a plain path list', () => {
+    expect(looksLikeUnifiedDiff(['src/a.ts', 'documentation/plans/p.md', ''])).toBe(false);
+  });
+  test('false on a path that merely contains diff', () => {
+    expect(looksLikeUnifiedDiff(['scripts/lib/diff-file.ts', 'docs/diff --git-notes.md'])).toBe(false);
+  });
+});
+
+describe('route-artifacts CLI refuses unified-diff --diff-file', () => {
+  test('exits 2 naming --name-only, never V-AUTO-03', async () => {
+    const dir = makeTempDir('route-artifacts-udiff');
+    try {
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ docs_governance: { enabled: true } }));
+      fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: {} }] }));
+      fs.mkdirSync(path.join(dir, 'staged/7'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'staged/7/manifest.json'), JSON.stringify({
+        issue: 7, updated_at: 'x',
+        entries: [{ route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: '.blackhole/staged/7/plan.md', target_path: 'documentation/plans/p.md', target_kind: 'new_file' }],
+      }));
+      const diff = path.join(dir, 'diff.txt');
+      fs.writeFileSync(diff, 'diff --git a/documentation/plans/p.md b/documentation/plans/p.md\n+++ b/documentation/plans/p.md\n');
+      const script = path.resolve(import.meta.dirname, '..', 'route-artifacts.ts');
+      const proc = Bun.spawn(['bun', 'run', script, '--issue', '7', '--campaign-dir', dir, '--phase', 'pr', '--diff-file', diff], { stdout: 'pipe', stderr: 'pipe' });
+      const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+      expect(code).toBe(2);
+      expect(stderr).toContain('--name-only');
+      expect(stderr).not.toContain('V-AUTO-03');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

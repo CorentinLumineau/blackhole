@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { checkRouteArtifacts, evaluateCampaignDispatch } from './lib/route-artifacts.ts';
+import { checkRouteArtifacts, evaluateCampaignDispatch, looksLikeUnifiedDiff } from './lib/route-artifacts.ts';
 
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
@@ -12,7 +12,7 @@ import { checkRouteArtifacts, evaluateCampaignDispatch } from './lib/route-artif
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root, as for carry-staged-artifacts.ts.
 const usage = (): never => {
   console.error(
-    'Usage: bun run --cwd <plugin root> scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase dispatch|pr [--diff-file <path>]',
+    'Usage: bun run --cwd <plugin root> scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase dispatch|pr [--diff-file <path: one changed path per line, as `gh pr diff <P> --name-only` prints>]',
   );
   return process.exit(2);
 };
@@ -40,6 +40,10 @@ try {
   const reasons = [...verdictReasons];
   if (docsGovernance && phase === 'pr' && route !== null) {
     const diff = fs.readFileSync(diffFile as string, 'utf-8').split('\n');
+    if (looksLikeUnifiedDiff(diff)) {
+      console.error(`route-artifacts: --diff-file must list one changed path per line (gh pr diff <P> --name-only), not a unified diff: ${diffFile}`);
+      process.exit(2);
+    }
     reasons.push(...checkRouteArtifacts(manifest, diff).map((t) => `staged target ${t} is not in the PR diff`));
   }
 
