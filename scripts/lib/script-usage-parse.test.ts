@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import * as parseModule from './script-usage-parse.ts';
-import { root } from '../checks/check-utils.ts';
 import {
   UNPARSEABLE_USAGE_SCRIPTS,
   parseScriptUsage,
@@ -14,6 +13,8 @@ const MODES = [
   '  --turn-end --turn-id <n>   record a turn',
   '  --other   do the other thing`;',
 ].join('\n');
+
+const root = path.resolve(import.meta.dir, '..', '..');
 
 describe('mode-listing forms require their own mode flag', () => {
   const exp = { exp: parseScriptUsage(MODES) };
