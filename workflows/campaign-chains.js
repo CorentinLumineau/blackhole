@@ -247,6 +247,9 @@ const routeFlags = (route) => {
     : ` Route flags: ${set.join(', ')}. Apply the threat-screen and UI-gate paths these flags call for.`
 }
 
+const INVESTIGATOR_UNRECORDED_ROUTE =
+  'The route is not recorded yet (the orchestrator runs record-route after you return), so a missing route block or route.revision in queue.json is expected, not a gap: do not return partial for it, skip the route-artifacts.ts --phase dispatch check, and return complete once your evidence is gathered.'
+
 // Every planner invocation must stamp plan_base_commit from origin/<target_branch>, never from an arbitrary local HEAD (issue #2362).
 const PLAN_BASE_COMMIT_DIRECTIVE =
   'Stamp `plan_base_commit` from `origin/<target_branch>` after `git fetch origin <target_branch>` ' +
@@ -338,7 +341,7 @@ const decideOne = async (it) => {
     for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
       const subMode = SUB_MODE_BY_FLAG[flag]
       const note = unwrapStatus(await agent(
-        `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract.`,
+        `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract. ${INVESTIGATOR_UNRECORDED_ROUTE}`,
         { agentType: role('investigator'), model: 'haiku', label: `investigate #${it.issue} ${subMode}`, phase: 'Decide', schema: DONE_SCHEMA },
       ))
       if (!note || note.status !== 'complete') return failed(it, `investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
