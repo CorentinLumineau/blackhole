@@ -6,7 +6,7 @@ import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
-import { isOutcomeReasonMissing, LEDGER_STATUSES } from './worker-json/constants.ts';
+import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
@@ -53,7 +53,8 @@ const countEntities = (parsed: unknown, entityKey: string): number | null => {
 
 // queue.json's entity key. Its entries carry the `status`/`phase` enums of `QUEUE_STATUSES` /
 // `QUEUE_PHASES`; the ledger's `findings` carry the `LEDGER_STATUSES` status enum, checked by
-// `ledgerEnumError`.
+// `ledgerEnumError`, and a `verification_mode` in `VERIFICATION_MODES`, checked by
+// `ledgerVerificationModeError`.
 const QUEUE_ENTITY_KEY = 'issues';
 const LEDGER_ENTITY_KEY = 'findings';
 
@@ -238,6 +239,23 @@ const ledgerEnumError = (candidate: unknown, live: unknown): string | null => {
     const prev = liveRows.get(id);
     if (prev && Object.is(prev.status, status)) continue;
     return `ledger entry ${String(id)} has status ${JSON.stringify(status)} — valid values: ${LEDGER_STATUSES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
+  }
+  return null;
+};
+
+/** The first ledger row whose `verification_mode` is present, outside `VERIFICATION_MODES` and new or
+ *  changed against the live row with the same `id`, as a refusal reason. An absent key never drifts
+ *  and an unchanged legacy value passes, so the ledger stays writable and migratable. */
+const ledgerVerificationModeError = (candidate: unknown, live: unknown): string | null => {
+  if (!Array.isArray(candidate)) return null;
+  const liveRows = liveRowsById(live);
+  for (const row of candidate) {
+    if (typeof row !== 'object' || row === null || !('verification_mode' in row)) continue;
+    const { id, verification_mode: mode } = row as Record<string, unknown>;
+    if (typeof mode === 'string' && (VERIFICATION_MODES as readonly string[]).includes(mode)) continue;
+    const prev = liveRows.get(id);
+    if (prev && Object.is(prev.verification_mode, mode)) continue;
+    return `ledger entry ${String(id)} has verification_mode ${JSON.stringify(mode)} — valid values: ${VERIFICATION_MODES.join(', ')}. ${LEDGER_MIGRATE_REMEDY}`;
   }
   return null;
 };
@@ -546,6 +564,8 @@ export const validateStateWrite = ({
     const liveRows = (liveParsed as Record<string, unknown> | null)?.[entityKey];
     const statusError = ledgerEnumError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (statusError) return { ok: false, reason: statusError };
+    const modeError = ledgerVerificationModeError((parsed as Record<string, unknown>)[entityKey], liveRows);
+    if (modeError) return { ok: false, reason: modeError };
     const reasonError = ledgerReasonError((parsed as Record<string, unknown>)[entityKey], liveRows);
     if (reasonError) return { ok: false, reason: reasonError };
     const idError = liveExists ? ledgerIdError(parsed, liveParsed) : null;
