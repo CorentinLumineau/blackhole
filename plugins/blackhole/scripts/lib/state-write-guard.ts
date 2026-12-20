@@ -442,10 +442,12 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
   }
 };
 
-/** State files whose writer stays local-first: the owner decision is recorded on disk even when the clone
- *  is behind origin, and `decide-round.ts`'s publish step is its freshness gate (it reports `State: refused`
- *  with the pull instruction). Exactly `owner-decisions.json`; every other state file is guarded. */
-const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.json']);
+/** State files whose writer stays local-first: an owner decision or a parked question is recorded on disk
+ *  even when the clone is behind origin, and `decide-round.ts`'s publish step is the freshness gate (it
+ *  reports `State: refused` with the pull instruction). Exactly `owner-decisions.json` and
+ *  `pending-decisions.json` (a literal: `pending-decisions.ts` imports this module); every other state file
+ *  is guarded. */
+const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.json', 'pending-decisions.json']);
 
 /** Write protocol step 0 for the single install path every state writer shares: a tracked `.blackhole`
  *  that is behind `origin/<target_branch>` must not be rewritten. A `.blackhole` dir that is not in a

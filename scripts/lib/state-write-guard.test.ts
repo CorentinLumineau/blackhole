@@ -618,6 +618,19 @@ describe('installStateFile — tracked state behind origin', () => {
     }
   });
 
+  test('pending-decisions.json stays local-first while behind origin', () => {
+    const { dir, origin, archiveDir } = trackedRepo();
+    const other = advanceOrigin(origin);
+    try {
+      const livePath = path.join(dir, '.blackhole', 'pending-decisions.json');
+      const pending = JSON.stringify({ decisions: [] });
+      expect(installStateFile({ livePath, archiveDir, content: pending, entityKey: 'decisions' })).toEqual({ ok: true });
+      expect(fs.readFileSync(livePath, 'utf-8')).toBe(pending);
+    } finally {
+      for (const d of [dir, origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   test('config target_branch overrides the default branch and a malformed config falls back to main', () => {
     const { dir, origin, archiveDir, livePath } = trackedRepo();
     const other = advanceOrigin(origin);
@@ -631,6 +644,7 @@ describe('installStateFile — tracked state behind origin', () => {
       const overridden = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
       expect(overridden.ok).toBe(false);
       expect((overridden as { reason: string }).reason).not.toContain('behind origin/main');
+      expect((overridden as { reason: string }).reason).toContain('cannot verify it against');
     } finally {
       for (const d of [dir, origin, other]) fs.rmSync(d, { recursive: true, force: true });
     }
