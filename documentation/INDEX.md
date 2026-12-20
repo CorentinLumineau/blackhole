@@ -737,6 +737,7 @@
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
 | reviews/review-run-context-reports-forge-channel-gh-on-a-gitea-repo-where-gh-cannot-reach-the-r.md | Review artifact for issue #2605 (LGTM) | review | current | on file change |
 | reviews/review-seed-behavioural-eval-fixtures-6-reviewer-2-worker-for-the-v-eval-harness.md | Review artifact for issue #2330 (LGTM) | review | current | on file change |
+| reviews/review-skill-md-bootstrap-step-4-state-write-guard-ts-invocation-only-prints-usage-vali.md | Review artifact for issue #2618 (LGTM) | review | current | on file change |
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
 | reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
