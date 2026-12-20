@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { latestRoute } from './route-artifacts.ts';
+import { drainStep } from './pareto-order.ts';
 import { planRecordRoute, planRouterAttempt, ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
 
 const route = (over: Record<string, unknown> = {}) => ({
@@ -114,6 +115,24 @@ describe('planRouterAttempt', () => {
 
   test('an unknown issue is refused', () => {
     expect(planRouterAttempt({ queue: prQueue(), issue: 99, now })).toEqual({ ok: false, reason: 'issue #99 is not in queue.json' });
+  });
+
+  test('a route recorded after the park note releases the entry from the owner hold', () => {
+    const first = planRouterAttempt({ queue: prQueue(), issue: 7, now });
+    if (!first.ok) throw new Error('expected a plan');
+    const second = planRouterAttempt({ queue: first.queue, issue: 7, now });
+    if (!second.ok) throw new Error('expected a plan');
+    expect(drainStep(second.queue.issues['7'])).toEqual({ kind: 'held', reason: 'owner', weight: null });
+    const plan = planRecordRoute({ input: input(), ledger: ledger(), queue: second.queue, issue: 7, now });
+    if (!plan.ok || !plan.recorded) throw new Error('expected a recorded plan');
+    expect(plan.queue.issues['7'].notes).toBeUndefined();
+    expect(drainStep(plan.queue.issues['7'])).not.toEqual({ kind: 'held', reason: 'owner', weight: null });
+  });
+
+  test('recording a route keeps a note that is not the park note', () => {
+    const plan = planRecordRoute({ input: input(), ledger: ledger(), queue: prQueue({ notes: 'CI red: lint' }), issue: 7, now });
+    if (!plan.ok || !plan.recorded) throw new Error('expected a recorded plan');
+    expect(plan.queue.issues['7'].notes).toBe('CI red: lint');
   });
 
   test('recording a route clears the counter', () => {

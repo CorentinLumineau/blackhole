@@ -48,7 +48,10 @@ export const planRecordRoute = ({ input, ledger, queue, issue, now }: RecordRout
 
   const nextLedger = { ...base, refreshed_at: now, next_routing_id: next + 1, routing_decisions: [...rows, row] };
   // A recorded route ends the router loop, so the spawn counter goes with it.
-  const { router_attempts: _spawned, ...entry } = queue.issues[String(issue)];
+  // The park note `planRouterAttempt` wrote goes with it, or `drainStep` would keep holding the entry for the owner.
+  const { router_attempts: _spawned, ...kept } = queue.issues[String(issue)];
+  const { notes, ...rest } = kept;
+  const entry = notes === ROUTER_PARK_NOTE ? rest : kept;
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: { ...entry, route: routed.route } } };
   return { ok: true, recorded: true, id, ledger: nextLedger, queue: nextQueue };
 };
