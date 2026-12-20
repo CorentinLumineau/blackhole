@@ -89,7 +89,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    companions is `implementer.md` § Companion-file Sync (`companion-file-sync.md`) — no
    duplicate scaffold logic in this step.
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
-4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/state-write-guard.ts` on both JSON files (never `jq empty`
+4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/state-write-guard.ts --check <file>` on `queue.json` and `findings-ledger.json` (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
 5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER

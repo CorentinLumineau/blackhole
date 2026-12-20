@@ -522,6 +522,40 @@ describe.each(ENTITY_SHAPES)('state-write-guard CLI — $entityKey ($file)', ({ 
   });
 });
 
+describe('state-write-guard CLI — --check <file> validates an existing state file', () => {
+  const check = async (name: string, content: string) => {
+    const dir = makeTempDir('state-guard-check-');
+    try {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, content);
+      return await runStateWriteGuardCli(['--check', file]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('queue.json: exit 0 when valid, non-zero when empty or malformed', async () => {
+    expect((await check('queue.json', JSON.stringify({ issues: {} }))).exitCode).toBe(0);
+    const empty = await check('queue.json', '');
+    expect(empty.exitCode).toBe(1);
+    expect(empty.stderr).toMatch(/0 bytes/);
+    expect((await check('queue.json', '{')).exitCode).toBe(1);
+  });
+
+  test('findings-ledger.json: exit 0 when valid, non-zero when the findings key is missing', async () => {
+    expect((await check('findings-ledger.json', JSON.stringify({ findings: [] }))).exitCode).toBe(0);
+    const noKey = await check('findings-ledger.json', '{}');
+    expect(noKey.exitCode).toBe(1);
+    expect(noKey.stderr).toContain('"findings" key');
+  });
+
+  test('exit 2 on a file name that is neither queue.json nor findings-ledger.json', async () => {
+    const r = await check('other.json', '{}');
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr).toMatch(/Usage/);
+  });
+});
+
 const gitIn = (cwd: string, args: string[]) => {
   const env = { ...process.env };
   for (const name of GIT_REPO_ENV_VARS) delete env[name];

@@ -107,6 +107,10 @@ mutation happened not to run in the same incident.
    bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/state-write-guard.ts --tmp <file>.tmp --live <file> --entity-key <key> [--allow-shrink]
    ```
 
+   To validate an existing live file in place (bootstrap, `SKILL.md` Phase 0 step 4), use
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>`: same
+   validator, entity key inferred from the file name, exit 1 on invalid.
+
    **Consumer-repo invocation** (issue #796): `scripts/lib/state-write-guard.ts` does not
    resolve from a consumer repo's root — it lives inside the vendored plugin, not the consumer's
    own `scripts/` tree. Resolve the plugin root the same way
