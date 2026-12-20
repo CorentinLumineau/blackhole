@@ -248,8 +248,8 @@ const routeFlags = (route) => {
 }
 
 // The one wording for "no route yet": planner and investigator prompts both embed it, so the two cannot drift.
-const ROUTE_NOT_RECORDED = 'The route is not recorded yet (the orchestrator runs record-route after you return)';
-const SKIP_DISPATCH_CHECK = 'skip the route-artifacts.ts --phase dispatch check';
+const ROUTE_NOT_RECORDED = 'The route is not recorded yet (the orchestrator runs record-route after you return)'
+const SKIP_DISPATCH_CHECK = 'skip the route-artifacts.ts --phase dispatch check'
 const INVESTIGATOR_UNRECORDED_ROUTE =
   `${ROUTE_NOT_RECORDED}, so a missing route block or route.revision in queue.json is expected, not a gap: do not return partial for it, ${SKIP_DISPATCH_CHECK}, and return complete once your evidence is gathered. With no route.revision to copy, stamp computed_at_revision as the number 0 (the validator requires a number, never null or a guess).`
 
