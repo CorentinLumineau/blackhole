@@ -334,7 +334,7 @@ Analyze sub-mode example:
 | `note_path` | string | when `complete` or `blocked` |
 | `sub_mode` | `research` \| `investigate` \| `analyze` | when `complete` or `blocked` |
 | `confidence` | number 0-100 | when `complete` or `blocked` |
-| `computed_at_revision` | number (= `route.revision` at spawn time) | when `complete` or `blocked` |
+| `computed_at_revision` | number (= `route.revision` at spawn time; `0` = route not yet recorded, decide-mode) | when `complete` or `blocked` |
 | `escalation_trigger` | `hypotheses_exhausted` | when `blocked` (`investigate` sub-mode's only blocked path) |
 | `error` | string | when `status: error` |
 

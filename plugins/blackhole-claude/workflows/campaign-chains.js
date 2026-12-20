@@ -247,8 +247,11 @@ const routeFlags = (route) => {
     : ` Route flags: ${set.join(', ')}. Apply the threat-screen and UI-gate paths these flags call for.`
 }
 
+// The one wording for "no route yet": planner and investigator prompts both embed it, so the two cannot drift.
+const ROUTE_NOT_RECORDED = 'The route is not recorded yet (the orchestrator runs record-route after you return)'
+const SKIP_DISPATCH_CHECK = 'skip the route-artifacts.ts --phase dispatch check'
 const INVESTIGATOR_UNRECORDED_ROUTE =
-  'The route is not recorded yet (the orchestrator runs record-route after you return), so a missing route block or route.revision in queue.json is expected, not a gap: do not return partial for it, skip the route-artifacts.ts --phase dispatch check, and return complete once your evidence is gathered.'
+  `${ROUTE_NOT_RECORDED}, so a missing route block or route.revision in queue.json is expected, not a gap: do not return partial for it, ${SKIP_DISPATCH_CHECK}, and return complete once your evidence is gathered. With no route.revision to copy, stamp computed_at_revision as the number 0 (the validator requires a number, never null or a guess).`
 
 // Every planner invocation must stamp plan_base_commit from origin/<target_branch>, never from an arbitrary local HEAD (issue #2362).
 const PLAN_BASE_COMMIT_DIRECTIVE =
@@ -259,7 +262,7 @@ const PLAN_BASE_COMMIT_DIRECTIVE =
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. The route is not recorded yet (the orchestrator runs record-route after you return), so skip the route-artifacts.ts --phase dispatch check; the orchestrator runs it once the route is recorded.`,
+    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. ${ROUTE_NOT_RECORDED}, so ${SKIP_DISPATCH_CHECK}; the orchestrator runs it once the route is recorded.`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : plannerFailed(it, 'planner', plan)

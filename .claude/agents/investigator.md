@@ -162,7 +162,7 @@ Fixed frontmatter, all sub-modes:
 issue: <Issue Number>
 sub_mode: research | investigate | analyze
 confidence: <0-100>
-computed_at_revision: <route.revision read at spawn time>
+computed_at_revision: <route.revision read at spawn time; 0 when absent (decide-mode), see worker-schemas.md>
 ---
 ```
 
