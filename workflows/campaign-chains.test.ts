@@ -789,6 +789,17 @@ describe('investigator sub-mode directive', () => {
     expect(prompt).toContain('route is not recorded yet');
     expect(prompt).toContain('do not return partial');
     expect(prompt).toContain('record-route');
+    expect(prompt).toContain('stamp computed_at_revision as the number 0');
+  });
+
+  test('the planner and investigator prompts share one route-not-recorded sentence', async () => {
+    const route = { plan_mode: 'quick', needs_analysis: true };
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route }] }, { agent: answer(null) });
+    const sentence = 'The route is not recorded yet (the orchestrator runs record-route after you return)';
+    for (const role of ['planner', 'investigator']) {
+      const prompt = String(calls.find((c) => roleOf(c) === role)!.prompt);
+      expect(prompt.split(sentence)).toHaveLength(2);
+    }
   });
 
   test('a single flag spawns a single investigator with its sub-mode', async () => {
