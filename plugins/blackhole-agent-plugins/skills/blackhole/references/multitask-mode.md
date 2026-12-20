@@ -36,7 +36,7 @@ Orchestrator: five-phase loop, spawns workers, ends turns
 User message → Coordinator resumes orchestrator (interrupt: false) with user text
 ```
 
-Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
+Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal ...` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
 Spawn prompt text, model/effort policy, and mis-spawn hazard detail: `campaign-prompt.md` § Coordinator usage; `model-routing.md`.
 
 ## Coordinator MUST NOT
