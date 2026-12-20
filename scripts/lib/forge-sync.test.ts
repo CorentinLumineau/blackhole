@@ -1555,7 +1555,7 @@ describe('syncQueue — needs-chef PR label hold', () => {
   test('removing the needs-chef label on the forge clears a bare sync-written needs-chef note and resumes drainStep', () => {
     const queue = {
       issues: {
-        '10': { title: 't', phase: 'review', status: 'ready', pr: 100, notes: 'needs-chef' },
+        '10': { title: 't', phase: 'review', status: 'ready', pr: 100, route: {}, notes: 'needs-chef' },
         '11': { title: 't', phase: 'review', status: 'in-flight', pr: 101, notes: 'needs-chef: github-workflows' },
         '12': { title: 't', phase: 'review', status: 'ready', pr: 102, notes: 'needs-chef' },
       },

@@ -2,12 +2,13 @@
 // A worker step is spawned for an own open PR; an action is a script the orchestrator runs itself.
 // A chain step is one step of a new issue's route (`ROUTE_CHAINS`); it shares the weight table.
 
-export type DrainWorkerStep = 'plan' | 'review' | 'fix-round' | 'ci-fix' | 'rebase' | 'promote-artifact';
+export type DrainWorkerStep = 'router' | 'plan' | 'review' | 'fix-round' | 'ci-fix' | 'rebase' | 'promote-artifact';
 export type DrainAction = 'merge-gate' | 'fix-metadata';
 export type ChainStep = 'brainstorm' | 'design' | 'investigate' | 'research' | 'plan' | 'implement' | 'implement-docs' | 'review';
 
 /** Light steps are cheap to run beside others; heavy steps rewrite the branch or rerun CI. */
 export const STEP_WEIGHT: Record<DrainWorkerStep | DrainAction | ChainStep, 'light' | 'heavy'> = {
+  router: 'light',
   review: 'light',
   'promote-artifact': 'light',
   'merge-gate': 'light',

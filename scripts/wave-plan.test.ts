@@ -161,7 +161,7 @@ describe('wave-plan plan', () => {
 });
 
 describe('wave-plan check-batch', () => {
-  const queue = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+  const queue = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
   test('exits 1 naming the new issue and the skipped drain item', () => {
     const r = run('check-batch', '1', '--campaign-dir', campaign(queue));
     expect(r.code).toBe(1);
@@ -181,7 +181,7 @@ describe('wave-plan check-batch', () => {
 
 describe('wave-plan check', () => {
   const drain = { issues: {
-    '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
+    '1': { status: 'in-flight', phase: 'review', pr: 11, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
     '2': { status: 'ready', pareto: p(9, 2) },
   } };
   const proposal = (units: unknown[]) => ['--proposal', JSON.stringify({ units })];
@@ -462,7 +462,7 @@ describe('wave-plan catchup autoscaling', () => {
 
 describe('wave-plan check automatic pace-log.jsonl writes', () => {
   const drain = { issues: {
-    '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
+    '1': { status: 'in-flight', phase: 'review', pr: 11, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } },
   } };
   const fixRound = { id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] };
 
@@ -557,7 +557,7 @@ describe('wave-plan --gh-budget', () => {
     expect(run('plan', '--campaign-dir', campaign(light), '--gh-budget', '{nope').code).toBe(2);
   });
 
-  const drain = { issues: { '1': { status: 'in-flight', phase: 'review', pr: 11, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } } } };
+  const drain = { issues: { '1': { status: 'in-flight', phase: 'review', pr: 11, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } } } };
   const proposal = JSON.stringify({ units: [{ id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] }] });
   const rowsOf = (dir: string) => fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
 
@@ -601,7 +601,7 @@ describe('wave-plan plan: answered owner holds', () => {
   });
 
   test('check-batch agrees with plan: a decision-held drain item is not spawnable', () => {
-    const drain = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
+    const drain = { issues: { '1': { status: 'ready', pareto: p(8, 5) }, '5': { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } } } };
     const dir = campaign(drain);
     expect(run('check-batch', '1', '--campaign-dir', dir).code).toBe(1);
     fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-18', text: 'hold 5', id: 'PD-5', answer: 'Hold', refs: [5] }] }));

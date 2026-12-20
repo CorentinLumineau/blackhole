@@ -134,8 +134,8 @@ describe('drain rows', () => {
     queue({
       '1': { title: 'Wave zero', status: 'ready', pareto: p(10, 1, 'quick') },
       '2': { title: 'Blocker', status: 'in-flight' },
-      '3': { title: 'Stacked PR', status: 'in-flight', phase: 'review', pr: 30, depends_on: [2], pr_facts: prFacts('LGTM'), pareto: p(2, 9) },
-      '4': { title: 'Reviewed PR', status: 'in-flight', phase: 'review', pr: 40, pr_facts: prFacts(null), pareto: p(3, 9, 'needs a look') },
+      '3': { title: 'Stacked PR', status: 'in-flight', phase: 'review', pr: 30, route: {}, depends_on: [2], pr_facts: prFacts('LGTM'), pareto: p(2, 9) },
+      '4': { title: 'Reviewed PR', status: 'in-flight', phase: 'review', pr: 40, route: {}, pr_facts: prFacts(null), pareto: p(3, 9, 'needs a look') },
       '5': { title: 'Delivered', status: 'in-flight', pr: 50, notes: 'delivered-at-LGTM (leave-open)', pr_facts: prFacts('LGTM') },
     });
 
