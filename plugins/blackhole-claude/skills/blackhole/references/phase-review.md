@@ -42,10 +42,11 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 
 `drainStep` returns the worker step `router` for an own open PR whose queue entry has no `route`, ahead of `review` and the merge gate (`route-artifacts.ts --phase pr` exits 1 on `V-AUTO-03: no route recorded`, unwaivable, and a review spawned first lacks `security_review_required` / `plan_mode`). Recovery:
 
-1. Spawn `router` at the `adoption` checkpoint with `gh pr diff <P> --name-only` as evidence.
-2. Record the return: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts` (the queue entry then carries `route`).
-3. Any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`) parks the entry through `askOrPark()` (`awaiting-owner-on-return`) instead of reviewing.
-4. Otherwise the next `drainStep` falls through to `review`.
+1. Count the spawn first: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>` (counter and park semantics: `queue-dag.md` § `route` row).
+2. Spawn `router` at the `adoption` checkpoint with `gh pr diff <P> --name-only` as evidence.
+3. Record the return: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts` (the queue entry then carries `route`).
+4. Any park or thinking flag (`needs_split`, `needs_clarification`, `needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`) parks the entry through `askOrPark()` (`awaiting-owner-on-return`) instead of reviewing.
+5. Otherwise the next `drainStep` falls through to `review`.
 
 ## Reviewer prompt must include
 
