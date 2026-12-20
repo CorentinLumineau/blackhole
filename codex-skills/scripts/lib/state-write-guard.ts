@@ -443,8 +443,9 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
 };
 
 /** State files whose writer stays local-first: an owner decision or a parked question is recorded on disk
- *  even when the clone is behind origin, and `decide-round.ts`'s publish step is the freshness gate (it
- *  reports `State: refused` with the pull instruction). Exactly `owner-decisions.json` and
+ *  even when the clone is behind origin. Only `decide-round.ts`'s `decide_publish: "direct"` opt-in gates
+ *  freshness for them (its publish step reports `State: refused` with the pull instruction); by default a
+ *  stale tracked clone writes both ungated. Exactly `owner-decisions.json` and
  *  `pending-decisions.json` (a literal: `pending-decisions.ts` imports this module); every other state file
  *  is guarded. */
 const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.json', 'pending-decisions.json']);
@@ -452,7 +453,7 @@ const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.j
 /** Write protocol step 0 for the single install path every state writer shares: a tracked `.blackhole`
  *  that is behind `origin/<target_branch>` must not be rewritten. A `.blackhole` dir that is not in a
  *  git repo, or is untracked, passes (`checkStateWrite` reports it `local`). */
-const staleTrackedStateReason = (livePath: string): string | null => {
+export const staleTrackedStateReason = (livePath: string): string | null => {
   if (LOCAL_FIRST_STATE_FILES.has(path.basename(livePath))) return null;
   const stateDir = path.dirname(path.resolve(livePath));
   if (path.basename(stateDir) !== '.blackhole') return null;

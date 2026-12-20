@@ -88,7 +88,7 @@ mutation happened not to run in the same incident.
    pull or rebase the repo as the message says, then restart this protocol from step 1. Every
    script that installs state through `installStateFile` is checked there, before the snapshot;
    the CLI stays for writers that bypass it. The exemptions are `owner-decisions.json` and
-   `pending-decisions.json`: their writers stay local-first and `decide-round`'s publish step is the freshness gate.
+   `pending-decisions.json`: their writers stay local-first, and only `decide-round`'s `decide_publish: "direct"` opt-in gates their freshness (by default a stale tracked clone writes both ungated). `forge-sync` parks a landed-PR decision only after the same freshness check as its queue install.
 1. Snapshot the live file to `archive/<file>-<timestamp>.json` before mutating it (queue and
    ledger alike) — recovery must never depend on a scratchpad `.tmp` file surviving by luck.
    `installStateFile` then prunes older snapshots of the same file, keeping the newest 2

@@ -688,4 +688,30 @@ describe('forge-sync on tracked state behind origin', () => {
       for (const d of [origin, other]) fs.rmSync(d, { recursive: true, force: true });
     }
   });
+  test('a landed entry on a stale clone parks no owner decision before the refused queue install', async () => {
+    const origin = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sync-origin-'));
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-sync-other-'));
+    try {
+      g(origin, ['init', '-q', '--bare', '-b', 'main']);
+      g(dir, ['init', '-q', '-b', 'main']);
+      g(dir, ['remote', 'add', 'origin', origin]);
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 5825, notes: null } } }));
+      g(dir, ['add', '.blackhole']);
+      g(dir, ['commit', '-q', '-m', 'track']);
+      g(dir, ['push', '-q', 'origin', 'main']);
+      g(other, ['clone', '-q', origin, '.']);
+      fs.writeFileSync(path.join(other, '.blackhole', 'marker.json'), '{}');
+      g(other, ['add', '.blackhole']);
+      g(other, ['commit', '-q', '-m', 'advance']);
+      g(other, ['push', '-q', 'origin', 'main']);
+
+      const adapter = fakeForge({ issues: [issue(42)], prs: { all: [] } });
+      const readLanding = () => ({ state: 'merged', mergedAt: '2026-11-17T10:00:00Z', mergeCommitSha: null }) as PrLanding;
+      await expect(runForgeSync(campaign(), { adapter, now: NOW, readLanding })).rejects.toThrow('Refusing to write tracked .blackhole state');
+      expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
+      expect(fs.existsSync(path.join(campaign(), 'archive'))).toBe(false);
+    } finally {
+      for (const d of [origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
 });
