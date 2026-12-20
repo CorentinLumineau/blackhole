@@ -754,6 +754,7 @@
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-network-error-hides-tls-chain-failures-bun-ca-store-vs-co.md | Review artifact for issue #2031 (LGTM) | review | current | on file change |
 | reviews/review-usage-ts-pace-floor-ts-usage-reject-the-ccd-get-usage-payload-that-usage-probe-f.md | Review artifact for issue #1361 (LGTM) | review | current | on file change |
+| reviews/review-wave-plan-own-lane-pr-with-no-recorded-route-is-never-routed-so-v-auto-03-blocks.md | Review artifact for issue #2617 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
 | runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |
