@@ -39,7 +39,7 @@ export type QueueIssues = Record<string, { status?: string; title?: string }>;
 export type FetchedIssue = { state: 'OPEN' | 'CLOSED'; title?: string; body?: string };
 
 export type ClosureInfo =
-  | { kind: 'tracked'; closed: boolean; title?: string }
+  | { kind: 'tracked'; closed: boolean; merged: boolean; title?: string }
   | { kind: 'untracked'; closed: boolean; title?: string; body?: string }
   | { kind: 'unreachable' };
 
@@ -54,7 +54,7 @@ export const resolveClosureInfo = (
 ): ClosureInfo => {
   const entry = queueIssues[String(target)];
   if (entry !== undefined) {
-    return { kind: 'tracked', closed: isClosedQueueStatus(entry.status), title: entry.title };
+    return { kind: 'tracked', closed: isClosedQueueStatus(entry.status), merged: entry.status === 'merged', title: entry.title };
   }
   const fetched = fetchUntracked(target);
   if (fetched === null) return { kind: 'unreachable' };
@@ -64,7 +64,7 @@ export const resolveClosureInfo = (
 export type ClassificationOutcome =
   | { outcome: 'still-open' }
   | { outcome: 'unreachable' }
-  | { outcome: 'resolved'; rule: 'closed-pr-title-match' | 'closed-pr-body-match' }
+  | { outcome: 'resolved'; rule: 'closed-pr-title-match' | 'closed-pr-body-match' | 'merged-deferral-target' }
   | { outcome: 'reopen'; rule: 'manual-triage' };
 
 const mentionsFinding = (text: string | undefined, f: LedgerFinding): boolean => {
@@ -85,6 +85,10 @@ const mentionsFinding = (text: string | undefined, f: LedgerFinding): boolean =>
 // the finding) flagged `manual-triage` for human confirmation, per this plan's Stop Condition on
 // false-shipped risk: an unmatched title/body is not proof the work didn't ship, only that this
 // heuristic can't confirm it did, so it defers to a human rather than guessing "resolved".
+// Exception: a tracked target with queue status `merged` is a `deferred_to_issue` the finding was
+// deferred into, so a landed PR means the deferral shipped whatever the title says. A plain
+// `closed` target (e.g. wontfix) still needs the title match. `reconcileOpenFindings` passes
+// `merged: false`: its `issue_ref` is where the finding was found, not a fix target.
 export const classifyDeferredFinding = (f: LedgerFinding, closure: ClosureInfo): ClassificationOutcome => {
   if (closure.kind === 'unreachable') return { outcome: 'unreachable' };
   if (!closure.closed) return { outcome: 'still-open' };
@@ -92,6 +96,7 @@ export const classifyDeferredFinding = (f: LedgerFinding, closure: ClosureInfo):
   if (closure.kind === 'untracked' && mentionsFinding(closure.body, f)) {
     return { outcome: 'resolved', rule: 'closed-pr-body-match' };
   }
+  if (closure.kind === 'tracked' && closure.merged) return { outcome: 'resolved', rule: 'merged-deferral-target' };
   return { outcome: 'reopen', rule: 'manual-triage' };
 };
 
@@ -192,7 +197,7 @@ export const reconcileOpenFindings = (
     }
 
     summary.examined++;
-    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, title: entry.title });
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry.title });
     if (classification.outcome === 'resolved') {
       summary.resolved++;
       out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule });
@@ -243,7 +248,7 @@ export const reconcileLedgerFromQueue = (
     if (!isClosedQueueStatus(entry.status)) return f;
 
     deferredExamined++;
-    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, title: entry.title });
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: entry.status === 'merged', title: entry.title });
     if (classification.outcome === 'resolved') {
       deferredResolved++;
       return { ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule };

@@ -36,6 +36,7 @@ describe('resolveClosureInfo (pure)', () => {
     expect(resolveClosureInfo(545, queueIssues, () => null)).toEqual({
       kind: 'tracked',
       closed: true,
+      merged: true,
       title: 'Fix ceiling exhaustion',
     });
   });
@@ -47,7 +48,7 @@ describe('resolveClosureInfo (pure)', () => {
       called = true;
       return null;
     });
-    expect(result).toEqual({ kind: 'tracked', closed: false, title: undefined });
+    expect(result).toEqual({ kind: 'tracked', closed: false, merged: false, title: undefined });
     expect(called).toBe(false);
   });
 
@@ -89,6 +90,38 @@ describe('classifyDeferredFinding (pure)', () => {
   test('closed target with no title/body reference to vcode or file reopens as manual-triage', () => {
     const closure = { kind: 'tracked' as const, closed: true, title: 'Totally unrelated fix' };
     expect(classifyDeferredFinding(finding({}), closure)).toEqual({ outcome: 'reopen', rule: 'manual-triage' });
+  });
+
+  test('tracked merged deferral target with a title naming neither vcode nor file resolves as merged-deferral-target', () => {
+    const f = finding({ vcode: 'V-HUNT-09', file: 'workflows/campaign-chains.js' });
+    const closure = {
+      kind: 'tracked' as const,
+      closed: true,
+      merged: true,
+      title: 'campaign-chains decide-mode investigator prompt omits computed_at_revision',
+    };
+    expect(classifyDeferredFinding(f, closure)).toEqual({ outcome: 'resolved', rule: 'merged-deferral-target' });
+  });
+
+  test('tracked merged target resolves for an extension-less module title (state-write-guard vs state-write-guard.ts)', () => {
+    const f = finding({ vcode: 'V-STATE-04', file: 'scripts/lib/state-write-guard.ts' });
+    const closure = {
+      kind: 'tracked' as const,
+      closed: true,
+      merged: true,
+      title: 'state-write-guard: decide-round freshness wording',
+    };
+    expect(classifyDeferredFinding(f, closure)).toEqual({ outcome: 'resolved', rule: 'merged-deferral-target' });
+  });
+
+  test('tracked closed-but-not-merged target with an unmatched title still reopens as manual-triage', () => {
+    const closure = { kind: 'tracked' as const, closed: true, merged: false, title: 'wontfix: unrelated' };
+    expect(classifyDeferredFinding(finding({}), closure)).toEqual({ outcome: 'reopen', rule: 'manual-triage' });
+  });
+
+  test('a title match on a merged target keeps the closed-pr-title-match rule', () => {
+    const closure = { kind: 'tracked' as const, closed: true, merged: true, title: 'V-CONTENTGATE-01 fix' };
+    expect(classifyDeferredFinding(finding({}), closure)).toEqual({ outcome: 'resolved', rule: 'closed-pr-title-match' });
   });
 
   // Direct AC3-shaped requirement, mirrored here for the triage script: proves the classifier is
@@ -436,5 +469,24 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
     expect(second.summary.changed).toBe(0);
     expect(second.summary.deferredUntracked).toBe(1);
     expect(second.findings).toEqual(first.findings);
+  });
+
+  test('resolves a deferred row whose target merged with an unmatched title, while an open row with a merged unmatched issue_ref still stamps manual-triage', () => {
+    const findings: LedgerFinding[] = [
+      finding({ id: 'F-00030', status: 'deferred', severity: 'WARN', vcode: 'V-STATE-04', file: 'scripts/lib/state-write-guard.ts', deferred_to_issue: 700, issue_ref: 100 }),
+      finding({ id: 'F-00031', status: 'deferred', severity: 'WARN', vcode: 'V-STATE-04', file: 'scripts/lib/state-write-guard.ts', deferred_to_issue: 701, issue_ref: 100 }),
+      finding({ id: 'F-00032', status: 'open', severity: 'WARN', vcode: 'V-STATE-04', file: 'scripts/lib/state-write-guard.ts', issue_ref: 700, deferred_to_issue: null }),
+    ];
+    const queueIssues: QueueIssues = {
+      '700': { status: 'merged', title: 'state-write-guard: decide-round freshness wording' },
+      '701': { status: 'closed', title: 'state-write-guard: decide-round freshness wording' },
+    };
+
+    const result = reconcileLedgerFromQueue(findings, queueIssues, NOW);
+    const byId = Object.fromEntries(result.findings.map((f) => [f.id, f]));
+    expect(byId['F-00030']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'merged-deferral-target' });
+    expect(byId['F-00031']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
+    expect(byId['F-00032']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
+    expect(findLedgerSchemaDrift(result.findings)).toEqual([]);
   });
 });
