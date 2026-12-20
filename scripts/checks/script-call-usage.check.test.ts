@@ -3,7 +3,7 @@ import { MIN_CHECKED_CALLS, runChecks, scanTree } from './script-call-usage.chec
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../lib/test-fixtures.ts';
-import { extractScriptCalls, findScriptCallDrifts, parseScriptUsage } from '../lib/script-usage-parse.ts';
+import { extractScriptCalls, parseScriptUsage, scanScriptCalls, type UsageForm } from '../lib/script-usage-parse.ts';
 
 const HYGIENE = [
   'const USAGE = [',
@@ -14,6 +14,7 @@ const HYGIENE = [
 const PACE = [
   '// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--usage-file <path>] [--catchup]',
 ].join('\n');
+const drifts = (md: string, u: Record<string, UsageForm[]>): string[] => scanScriptCalls(md, u).drifts;
 const usage = { 'backlog-hygiene': parseScriptUsage(HYGIENE), 'pace-gate': parseScriptUsage(PACE) };
 
 describe('parseScriptUsage', () => {
@@ -30,31 +31,31 @@ describe('parseScriptUsage', () => {
   });
 });
 
-describe('findScriptCallDrifts', () => {
+describe('scanScriptCalls', () => {
   test('a call matching the usage passes', () => {
-    expect(findScriptCallDrifts('Run `bun run scripts/backlog-hygiene.ts run --dry-run` now.', usage)).toEqual([]);
+    expect(drifts('Run `bun run scripts/backlog-hygiene.ts run --dry-run` now.', usage)).toEqual([]);
   });
 
   test('a missing subcommand is reported', () => {
-    expect(findScriptCallDrifts('`bun run scripts/backlog-hygiene.ts`', usage)).toEqual([
+    expect(drifts('`bun run scripts/backlog-hygiene.ts`', usage)).toEqual([
       'md:1 scripts/backlog-hygiene.ts: no subcommand given',
     ]);
   });
 
   test('an unknown subcommand and an unknown flag are reported', () => {
-    expect(findScriptCallDrifts('`bun run scripts/backlog-hygiene.ts nuke`', usage)[0]).toContain('unknown subcommand nuke');
-    expect(findScriptCallDrifts('`bun run scripts/backlog-hygiene.ts run --bogus`', usage)[0]).toContain('unknown flag --bogus');
+    expect(drifts('`bun run scripts/backlog-hygiene.ts nuke`', usage)[0]).toContain('unknown subcommand nuke');
+    expect(drifts('`bun run scripts/backlog-hygiene.ts run --bogus`', usage)[0]).toContain('unknown flag --bogus');
   });
 
   test('a missing required flag is reported, a truncated call is exempt', () => {
-    expect(findScriptCallDrifts('`bun run scripts/pace-gate.ts --catchup`', usage)).toEqual([
+    expect(drifts('`bun run scripts/pace-gate.ts --catchup`', usage)).toEqual([
       'md:1 scripts/pace-gate.ts: missing required flag --current, --max',
     ]);
-    expect(findScriptCallDrifts('`bun run scripts/pace-gate.ts --catchup ...`', usage)).toEqual([]);
+    expect(drifts('`bun run scripts/pace-gate.ts --catchup ...`', usage)).toEqual([]);
   });
 
   test('a bare call to a single-form required-flag script is reported', () => {
-    expect(findScriptCallDrifts('`bun run scripts/pace-gate.ts`', usage)).toEqual([
+    expect(drifts('`bun run scripts/pace-gate.ts`', usage)).toEqual([
       'md:1 scripts/pace-gate.ts: missing required flag --current, --max',
     ]);
   });
@@ -68,10 +69,10 @@ describe('findScriptCallDrifts', () => {
     const forms = parseScriptUsage(wrapped);
     expect(forms[0]!.requiredFlags).toEqual(['--repo-dir', '--base-ref', '--issue-ref', '--queue-file']);
     const audit = { 'audit-context': forms };
-    expect(findScriptCallDrifts('`bun run scripts/audit-context.ts`', audit)).toEqual([
+    expect(drifts('`bun run scripts/audit-context.ts`', audit)).toEqual([
       'md:1 scripts/audit-context.ts: missing required flag --repo-dir, --base-ref, --issue-ref, --queue-file',
     ]);
-    expect(findScriptCallDrifts('`bun run scripts/audit-context.ts --repo-dir a --base-ref b --issue-ref 1 --queue-file q`', audit)).toEqual([]);
+    expect(drifts('`bun run scripts/audit-context.ts --repo-dir a --base-ref b --issue-ref 1 --queue-file q`', audit)).toEqual([]);
   });
 
   test('mode lines with a description column are separate forms, not one conjunction', () => {
@@ -79,17 +80,17 @@ describe('findScriptCallDrifts', () => {
       ['const USAGE = `usage: exp.ts [--campaign-dir <dir>]', '  --turn-end --turn-id <n>   record a turn', '  --comparison-table [--json]   render`;'].join('\n'),
     );
     expect(modes.map((f) => f.requiredFlags)).toEqual([[], ['--turn-end', '--turn-id'], ['--comparison-table']]);
-    expect(findScriptCallDrifts('`bun run scripts/exp.ts --turn-end --turn-id 3`', { exp: modes })).toEqual([]);
+    expect(drifts('`bun run scripts/exp.ts --turn-end --turn-id 3`', { exp: modes })).toEqual([]);
   });
 
   test('a script without usage text is skipped', () => {
-    expect(findScriptCallDrifts('`bun run scripts/other.ts --x`', usage)).toEqual([]);
+    expect(drifts('`bun run scripts/other.ts --x`', usage)).toEqual([]);
   });
 
   test('--cwd, placeholders and a backslash continuation are read as one call', () => {
     const md = 'bun run --cwd <plugin root> scripts/pace-gate.ts \\\n  --current <n> --max <n> --catchup\n';
     expect(extractScriptCalls(md)[0]).toMatchObject({ script: 'pace-gate', flags: ['--current', '--max', '--catchup'] });
-    expect(findScriptCallDrifts(md, usage)).toEqual([]);
+    expect(drifts(md, usage)).toEqual([]);
   });
 
   test('an alternation group and a <command> placeholder are read as subcommands', () => {
@@ -97,9 +98,9 @@ describe('findScriptCallDrifts', () => {
       'peer-campaigns': parseScriptUsage("'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> | detect | release> [--campaign-dir <dir>]'"),
     };
     expect(peers['peer-campaigns']![0]!.subcommands).toEqual(['heartbeat', 'detect', 'release']);
-    expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts release`', peers)).toEqual([]);
-    expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts <command> ...`', peers)).toEqual([]);
-    expect(findScriptCallDrifts('`bun run scripts/peer-campaigns.ts purge`', peers)[0]).toContain('unknown subcommand purge');
+    expect(drifts('`bun run scripts/peer-campaigns.ts release`', peers)).toEqual([]);
+    expect(drifts('`bun run scripts/peer-campaigns.ts <command> ...`', peers)).toEqual([]);
+    expect(drifts('`bun run scripts/peer-campaigns.ts purge`', peers)[0]).toContain('unknown subcommand purge');
   });
 });
 
@@ -131,9 +132,24 @@ describe('positive control', () => {
     withFixture(() => {}, (paths) => {
       const [result] = runChecks(paths);
       expect(result!.ok).toBe(false);
-      expect(result!.detail).toContain(`checked 0 calls, below the floor of ${MIN_CHECKED_CALLS}`);
-      expect(result!.detail).toContain('skipped 2');
+      expect(result!.detail).toContain(`checked 0 calls in full, below the floor of ${MIN_CHECKED_CALLS}`);
+      expect(result!.detail).toContain('partial 0, skipped 2');
     });
+  });
+
+  test('a tree of only incomplete calls fails the floor and reports both counts', () => {
+    withFixture(
+      ({ src, scripts }) => {
+        fs.writeFileSync(path.join(scripts, 'tool.ts'), "// Usage: bun run scripts/tool.ts --a <n>\n");
+        fs.writeFileSync(path.join(src, 'c.md'), '`bun run scripts/tool.ts --a ...`\n'.repeat(MIN_CHECKED_CALLS + 5));
+      },
+      (paths) => {
+        const [result] = runChecks(paths);
+        expect(result!.ok).toBe(false);
+        expect(result!.detail).toContain(`checked 0 calls in full, below the floor of ${MIN_CHECKED_CALLS}`);
+        expect(result!.detail).toContain(`partial ${MIN_CHECKED_CALLS + 5}`);
+      },
+    );
   });
 
   test('a script with no parseable usage outside the exemption map fails naming the script', () => {

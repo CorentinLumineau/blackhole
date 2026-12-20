@@ -34,8 +34,19 @@ describe('mode-listing forms require their own mode flag', () => {
   });
 
   test('a flag that belongs only to another mode form does not satisfy this one', () => {
-    expect(scan('--turn-id 3')).toEqual([]);
+    expect(scan('--turn-id 3')).toEqual(['md:1 scripts/exp.ts: missing required flag --turn-end']);
     expect(scan('--turn-end --campaign-dir x')).toEqual(['md:1 scripts/exp.ts: missing required flag --turn-id']);
+  });
+});
+
+describe('a usage text of only mode-listing lines', () => {
+  const only = { tool: parseScriptUsage(['// Usage: tool.ts --alpha <n>', '//   --beta   do beta'].join('\n')) };
+  const scan = (call: string) => scanScriptCalls(`\`bun run scripts/tool.ts ${call}\``, only).drifts;
+
+  test('a call with no mode flag is reported, a call with its own mode flag passes', () => {
+    expect(scan('')).toEqual(['md:1 scripts/tool.ts: missing required flag --alpha']);
+    expect(scan('--beta')).toEqual([]);
+    expect(scan('--alpha 1')).toEqual([]);
   });
 });
 
@@ -51,7 +62,7 @@ describe('scanScriptCalls counts', () => {
 
   test('a named exemption is skipped without a drift', () => {
     const result = scanScriptCalls('`bun run scripts/doctor.ts`', { doctor: [] });
-    expect(result).toEqual({ drifts: [], checked: 0, skipped: 1 });
+    expect(result).toEqual({ drifts: [], checked: 0, partial: 0, skipped: 1 });
   });
 });
 
@@ -59,7 +70,6 @@ describe('UNPARSEABLE_USAGE_SCRIPTS', () => {
   test('names exactly the scripts with no readable usage text, each with a reason', () => {
     expect([...UNPARSEABLE_USAGE_SCRIPTS.keys()].sort()).toEqual(
       [
-        'campaign-record',
         'compute-body-hash',
         'doc-health-signal',
         'doctor',
@@ -101,5 +111,21 @@ describe('campaign-status usage', () => {
     for (const flag of ['--summary', '--stale-check', '--record-refresh', '--html', '--data', '--db-batch']) {
       expect(required.has(flag)).toBe(true);
     }
+  });
+});
+
+describe('campaign-status header against the dispatcher', () => {
+  const source = fs.readFileSync(path.join(root, 'scripts', 'campaign-status.ts'), 'utf-8');
+  const forms = parseScriptUsage(source);
+
+  test('every subcommand and mode main() dispatches is declared in the Usage block', () => {
+    const subcommands = [...source.matchAll(/process\.argv\[2\] === '([a-z-]+)'/g)].map((m) => m[1]!);
+    const modes = [...source.matchAll(/\bmode === '([a-z-]+)'/g)].map((m) => m[1]!).filter((m) => m !== 'dashboard');
+    expect(subcommands.length).toBeGreaterThanOrEqual(3);
+    expect(modes.length).toBeGreaterThanOrEqual(4);
+    const declaredSubcommands = new Set(forms.flatMap((f) => f.subcommands));
+    const declaredFlags = new Set(forms.flatMap((f) => f.flags));
+    for (const sub of subcommands) expect(declaredSubcommands.has(sub)).toBe(true);
+    for (const mode of modes) expect(declaredSubcommands.has(mode) || declaredFlags.has(`--${mode}`)).toBe(true);
   });
 });

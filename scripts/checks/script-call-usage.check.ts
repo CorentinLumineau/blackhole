@@ -22,9 +22,9 @@ export const MIN_CHECKED_CALLS = 100;
 export type ScriptCallPaths = { src: string; scripts: string };
 const LIVE_PATHS: ScriptCallPaths = { src: path.join(root, 'src'), scripts: path.join(root, 'scripts') };
 
-export const scanTree = ({ src, scripts }: ScriptCallPaths = LIVE_PATHS): { drifts: string[]; checked: number; skipped: number } => {
+export const scanTree = ({ src, scripts }: ScriptCallPaths = LIVE_PATHS): { drifts: string[]; checked: number; partial: number; skipped: number } => {
   const usageByScript: Record<string, UsageForm[]> = {};
-  const total = { drifts: [] as string[], checked: 0, skipped: 0 };
+  const total = { drifts: [] as string[], checked: 0, partial: 0, skipped: 0 };
   for (const file of walkMarkdown(src)) {
     const md = fs.readFileSync(file, 'utf-8');
     for (const { script } of extractScriptCalls(md)) {
@@ -35,16 +35,17 @@ export const scanTree = ({ src, scripts }: ScriptCallPaths = LIVE_PATHS): { drif
     const scan = scanScriptCalls(md, usageByScript, path.relative(path.dirname(src), file));
     total.drifts.push(...scan.drifts);
     total.checked += scan.checked;
+    total.partial += scan.partial;
     total.skipped += scan.skipped;
   }
   return total;
 };
 
 const checkScriptCallUsage = (paths: ScriptCallPaths): CheckResult => {
-  const { drifts, checked, skipped } = scanTree(paths);
+  const { drifts, checked, partial, skipped } = scanTree(paths);
   const problems = [...drifts];
   if (checked < MIN_CHECKED_CALLS) {
-    problems.push(`checked ${checked} calls, below the floor of ${MIN_CHECKED_CALLS} (skipped ${skipped})`);
+    problems.push(`checked ${checked} calls in full, below the floor of ${MIN_CHECKED_CALLS} (partial ${partial}, skipped ${skipped})`);
   }
   if (problems.length) return { id: 'V-SCRIPTCALL-01', ok: false, detail: problems.join('; ') };
   return { id: 'V-SCRIPTCALL-01', ok: true };
