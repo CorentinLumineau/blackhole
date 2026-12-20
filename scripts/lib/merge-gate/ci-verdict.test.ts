@@ -135,9 +135,10 @@ describe('ciVerdict drops only a non-passing run a newer run of the same PR work
     expect(verdictOf(failedThenPassed, runs)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
   });
 
-  test('matrix row 10: two push runs of one workflow never replace each other', () => {
+  test('matrix row 10: a push run replaces an older CANCELLED run of its workflow, never an older FAILURE', () => {
     const runs = [workflowRun(11, 5, { event: 'push', prs: [] }), workflowRun(12, 5, { event: 'push', prs: [] })];
-    expect(verdictOf(cancelledThenPassed, runs)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+    expect(verdictOf(cancelledThenPassed, runs)).toMatchObject({ verdict: 'green', failing: [] });
+    expect(verdictOf(failedThenPassed, runs)).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
   });
 
   test('matrix row 11: same-suite siblings with a tied start are never replaced, whatever their run ids', () => {
@@ -256,6 +257,24 @@ describe('ciVerdict drops only a non-passing run a newer run of the same PR work
     const n2 = run('SUCCESS', { startedAt: T1, runId: 3, suiteId: 13 });
     expect(ciVerdict([c1, run('CANCELLED', { runId: 2, suiteId: 12 }), n2])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
     expect(ciVerdict([c1, run('CANCELLED', { startedAt: '0001-01-01T00:00:00Z', runId: 2, suiteId: 12 }), n2])).toMatchObject({ verdict: 'red', failing: ['pr-lint'] });
+  });
+
+  test('a target-tip push run: a newer pending or SUCCESS run of the same workflow replaces a CANCELLED one, never a FAILURE', () => {
+    const PUSH = 'actions:5:push:main';
+    const tip = (conclusion: ForgeCheck['conclusion'], runId: number, status: ForgeCheck['status'] = 'COMPLETED'): ForgeCheck =>
+      ({ name: 'verify main', status, conclusion, producer: PUSH, runId, suiteId: runId + 10 });
+    expect(ciVerdict([tip('CANCELLED', 1), tip(null, 2, 'QUEUED')])).toMatchObject({ verdict: 'pending', pending: ['verify main'], failing: [] });
+    expect(ciVerdict([tip('CANCELLED', 1), tip('SUCCESS', 2)])).toEqual({ verdict: 'green', failing: [], pending: [], ignored: [] });
+    expect(ciVerdict([tip('FAILURE', 1), tip('SUCCESS', 2)])).toMatchObject({ verdict: 'red', failing: ['verify main'] });
+    expect(ciVerdict([tip('CANCELLED', 1), tip('FAILURE', 2)])).toMatchObject({ verdict: 'red', failing: ['verify main'] });
+    expect(ciVerdict([tip('CANCELLED', 1), { ...tip('SUCCESS', 2), producer: 'actions:6:push:main' }]).verdict).toBe('red');
+  });
+
+  test('a target-tip push run is joined end to end from the runs payload', () => {
+    const rows = [suiteRun(1, 11, 'cancelled', T1, 'verify main'), suiteRun(2, 12, 'success', T2, 'verify main')];
+    const push = (suite: number) => workflowRun(suite, 5, { event: 'push', branch: 'main', prs: [] });
+    expect(verdictOf(rows, [push(11), push(12)])).toMatchObject({ verdict: 'green', failing: [] });
+    expect(verdictOf(rows, [push(11), { ...push(12), workflow_id: 6 }])).toMatchObject({ verdict: 'red', failing: ['verify main'] });
   });
 
   test('withoutSupersededRuns keeps every entry but the replaced CANCELLED, in input order', () => {

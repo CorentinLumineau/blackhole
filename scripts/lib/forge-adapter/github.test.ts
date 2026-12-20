@@ -668,8 +668,14 @@ describe('check producer fields', () => {
     expect(suiteProducers({ workflow_runs: [wf(5, 10, 'pull_request_target', 'feat', [])] }).size).toBe(0);
   });
 
+  test('suiteProducers keys a push run listing no PR by workflow, event and branch', () => {
+    const map = suiteProducers({ workflow_runs: [wf(1, 10, 'push', 'main', []), wf(2, 10, 'push', 'main', []), wf(3, 11, 'push', 'main', [])] });
+    expect(map.get(1)).toBe('actions:10:push:main');
+    expect(map.get(2)).toBe(map.get(1));
+    expect(map.get(3)).toBe('actions:11:push:main');
+  });
+
   test.each([
-    ['a push run', wf(1, 10, 'push', 'feat', [])],
     ['a push run that lists a PR', wf(1, 10, 'push')],
     ['a workflow_dispatch run', wf(1, 10, 'workflow_dispatch', 'feat', [])],
     ['a repository_dispatch run', wf(1, 10, 'repository_dispatch', 'feat', [])],
