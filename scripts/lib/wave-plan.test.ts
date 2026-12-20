@@ -11,6 +11,7 @@ const openPr = (n: number, verdict: string | null, extra: QueueIssue = {}): Queu
   status: 'in-flight',
   phase: 'review',
   pr: 100 + n,
+  route: {},
   pr_facts: { state: 'open', verdict, mergeable: true, read_at: '2026-12-03T00:00:00.000Z' },
   ...extra,
 });

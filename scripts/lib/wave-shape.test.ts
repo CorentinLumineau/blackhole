@@ -4,6 +4,7 @@ import { chainFor, DEFAULT_CHAIN, ROUTE_CHAINS, STEP_WEIGHT, stepAfterPhase } fr
 describe('STEP_WEIGHT', () => {
   test('weighs every worker step, action and chain step', () => {
     expect(STEP_WEIGHT).toEqual({
+      router: 'light',
       review: 'light',
       'promote-artifact': 'light',
       'merge-gate': 'light',

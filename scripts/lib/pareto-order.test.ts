@@ -78,7 +78,7 @@ describe('orderIssues', () => {
   });
 });
 
-const openPr = (extra: QueueIssue = {}): QueueIssue => ({ status: 'in-flight', phase: 'review', pr: 10, ...extra });
+const openPr = (extra: QueueIssue = {}): QueueIssue => ({ status: 'in-flight', phase: 'review', pr: 10, route: {}, ...extra });
 const facts = (verdict: string | null, mergeable: boolean | null = true, state: 'open' | 'merged' | 'closed-unmerged' | 'unknown' = 'open') =>
   ({ pr_facts: { state, verdict, mergeable, read_at: '2026-12-02T00:00:00.000Z' } }) as QueueIssue;
 const worker = (step: string, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight }) as DrainStep;
@@ -109,6 +109,24 @@ describe('drainStep adopted entry (#2141)', () => {
     ['a live dispatch stamp still wins', adoptedPr('plan', { dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } }), held('running')],
   ] as Array<[string, QueueIssue, DrainStep]>)('%s', (_name, issue, expected) => {
     expect(drainStep(issue)).toEqual(expected);
+  });
+});
+
+describe('drainStep own PR with no recorded route', () => {
+  test.each([
+    ['no verdict routes before review', openPr({ route: undefined }), worker('router', 'light')],
+    ['an LGTM PR routes before the merge gate', openPr({ route: undefined, ...facts('LGTM') }), worker('router', 'light')],
+    ['a recorded route reviews', openPr(), worker('review', 'light')],
+    ['an owner gate still holds first', openPr({ route: undefined, status: 'blocked', notes: 'awaiting-user-clarification' }), held('owner')],
+    ['a non-open PR still holds first', openPr({ route: undefined, ...facts(null, null, 'merged') }), held('pr-state-unknown')],
+  ] as Array<[string, QueueIssue, DrainStep]>)('%s', (_name, issue, expected) => {
+    expect(drainStep(issue)).toEqual(expected);
+  });
+
+  test('wave planning spawns the router step for it, ahead of a new ready issue', () => {
+    const issues = { '1': ready({ pareto: p(10, 1) }), '2': openPr({ route: undefined }) };
+    const { units } = planWave({ campaigns: [{ repo: 'r', issues, userQueueOrder: [] }], parallelMax: 2 });
+    expect(units.map((u) => [u.issue, u.kind === 'drain' ? u.step : null])).toEqual([[2, 'router'], [1, null]]);
   });
 });
 
@@ -145,7 +163,7 @@ describe('drainStep', () => {
   });
 
   test('an unstamped in-flight PR at phase review with no pr_facts reads as review', () => {
-    expect(drainStep({ status: 'in-flight', phase: 'review', pr: 12 })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'in-flight', phase: 'review', pr: 12, route: {} })).toEqual(worker('review', 'light'));
   });
 
   test('a stamped entry with no PR is held running; a done entry or one with neither PR nor stamp is not drain work', () => {
@@ -157,11 +175,11 @@ describe('drainStep', () => {
   });
 
   test('foreign and delivered notes match only at the start; owner-gate tokens match as a substring', () => {
-    expect(drainStep({ status: 'blocked', pr: 24, notes: 'overlap with #9; another lane: later' })).toEqual(worker('review', 'light'));
-    expect(drainStep({ status: 'in-flight', pr: 25, notes: 'review then needs-chef' })).toEqual(worker('review', 'light'));
-    expect(drainStep({ status: 'in-flight', pr: 28, notes: 'review then needs-owner' })).toEqual(worker('review', 'light'));
-    expect(drainStep({ status: 'blocked', pr: 26, notes: 'open PR without colon' })).toEqual(worker('review', 'light'));
-    expect(drainStep({ status: 'blocked', pr: 27, notes: 'blocked; awaiting-plan later' })).toEqual(held('owner'));
+    expect(drainStep({ status: 'blocked', pr: 24, route: {}, notes: 'overlap with #9; another lane: later' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'in-flight', pr: 25, route: {}, notes: 'review then needs-chef' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'in-flight', pr: 28, route: {}, notes: 'review then needs-owner' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'blocked', pr: 26, route: {}, notes: 'open PR without colon' })).toEqual(worker('review', 'light'));
+    expect(drainStep({ status: 'blocked', pr: 27, route: {}, notes: 'blocked; awaiting-plan later' })).toEqual(held('owner'));
   });
 
   test('a linked PR that landed while the issue stays open is held and never selected', () => {
@@ -575,7 +593,7 @@ describe('drainStep last_review fallback', () => {
 });
 
 describe('checkBatch', () => {
-  const open = (verdict: string, extra: object = {}) => ({ status: 'in-flight', pr: 9, pr_facts: { state: 'open', verdict, mergeable: true }, ...extra });
+  const open = (verdict: string, extra: object = {}) => ({ status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict, mergeable: true }, ...extra });
   const issues = (drain: object) => ({ '1': { status: 'ready' }, '2': { status: 'ready' }, '5': drain }) as never;
 
   test('refuses a new issue while a spawnable drain item is left out, naming both', () => {
@@ -587,7 +605,7 @@ describe('checkBatch', () => {
   });
   test('light-only: a heavy drain step does not count, a light one does', () => {
     expect(checkBatch(issues(open('NEEDS_CHANGES')), [1], true).ok).toBe(true);
-    expect(checkBatch(issues({ status: 'in-flight', pr: 9 }), [1], true)).toEqual({ ok: false, offenders: [1], skipped: [5] });
+    expect(checkBatch(issues({ status: 'in-flight', pr: 9, route: {} }), [1], true)).toEqual({ ok: false, offenders: [1], skipped: [5] });
   });
   test('an entry whose PR merged or closed is not a drain item after sync', () => {
     expect(checkBatch(issues(open('NEEDS_CHANGES', { pr_facts: { state: 'merged', verdict: 'NEEDS_CHANGES' } })), [1]).ok).toBe(true);

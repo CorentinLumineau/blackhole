@@ -13,6 +13,7 @@ export const RECEIPT_FILE = 'wave-receipt.json';
 
 /** The worker roles each step may be spawned as. A step outside this table is held by no role. */
 const STEP_ROLES: Record<ChainStep | DrainWorkerStep, readonly string[]> = {
+  router: ['router'],
   brainstorm: ['planner', 'implementer'],
   design: ['planner'],
   investigate: ['investigator'],

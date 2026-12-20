@@ -456,6 +456,7 @@
 | plans/plan-v-jsonread-01-matches-raw-text-comments-and-string-literals-produce-false-blocks.md | Fix V-JSONREAD-01 false BLOCKs from raw-text matching inside comments and string literals in read-json-file.check.ts | plan | current | on merge of the PR implementing this plan |
 | plans/plan-v-sec-01-reject-a-dash-leading-branch-or-remote-before-git-fetch-in-stack-repair.md | Refuse a dash-leading branch before git fetch in stack-repair.ts and merge-base-guard.ts (V-SEC-01) | plan | archived | on issue-close #1692 |
 | plans/plan-vcodes-doc-gov-02-required-keys.md | Plan: V-DOC-GOV-02 row cites lifecycle.required_keys instead of listing keys (issue #1940) | plan | archived | on issue-close #1940 |
+| plans/plan-wave-plan-own-lane-pr-with-no-recorded-route-is-never-routed-so-v-auto-03-blocks.md | Retroactive plan for #2617: wave-plan schedules a router step for an own-lane PR with no recorded route, ahead of review and the merge gate, with the recovery documented once | plan | archived | on issue-close #2617 |
 | plans/plan-wave-plan-schedules-review-of-prs-an-answered-owner-hold-pd-53-still-holds.md | Hold entries whose issue or PR an answered owner hold decision names, in wave-plan, via a pure overlay at the loadInput boundary | plan | archived | on issue-close #2599 |
 | plans/plan-wire-github-budget-verdict-into-spawn-round-gates-and-pace-log.md | Wire the gh-budget verdict into the spawn-round gates and the pace log | plan | archived | on issue-close #1871 |
 | plans/plan-worker-json-validatefinding-errors-omit-the-findings-i-path-prefix.md | Prefix validateFinding required-field errors with the finding path | plan | archived | on issue-close #1848 |
@@ -755,6 +756,7 @@
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-network-error-hides-tls-chain-failures-bun-ca-store-vs-co.md | Review artifact for issue #2031 (LGTM) | review | current | on file change |
 | reviews/review-usage-ts-pace-floor-ts-usage-reject-the-ccd-get-usage-payload-that-usage-probe-f.md | Review artifact for issue #1361 (LGTM) | review | current | on file change |
+| reviews/review-wave-plan-own-lane-pr-with-no-recorded-route-is-never-routed-so-v-auto-03-blocks.md | Review artifact for issue #2617 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
 | runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |

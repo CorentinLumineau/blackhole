@@ -107,8 +107,8 @@ describe('roadmapRow', () => {
   test('names a merge action and a worker step by what they do, ahead of new issues', () => {
     const q = queue({
       '1': scored(90, 1, BEFORE),
-      '12': { status: 'in-flight', pr: 120, pr_facts: prFacts('LGTM') },
-      '13': { status: 'in-flight', pr: 130, pr_facts: prFacts(null) },
+      '12': { status: 'in-flight', pr: 120, route: {}, pr_facts: prFacts('LGTM') },
+      '13': { status: 'in-flight', pr: 130, route: {}, pr_facts: prFacts(null) },
     });
     expect(roadmapRow(q).value).toBe('#12 merge-gate · #13 review · #1 P90 · 0 re-scored this run');
   });
@@ -117,7 +117,7 @@ describe('roadmapRow', () => {
     const q = queue({
       '1': scored(90, 1, BEFORE),
       '2': { status: 'in-flight' },
-      '3': { status: 'in-flight', pr: 30, depends_on: [2], pr_facts: prFacts('NEEDS_CHANGES') },
+      '3': { status: 'in-flight', pr: 30, route: {}, depends_on: [2], pr_facts: prFacts('NEEDS_CHANGES') },
     });
     expect(roadmapRow(q).value).toBe('#3 fix-round · #1 P90 · 0 re-scored this run');
   });
