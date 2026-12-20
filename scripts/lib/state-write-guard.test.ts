@@ -594,6 +594,48 @@ describe('installStateFile — tracked state behind origin', () => {
     }
   });
 
+  const advanceOrigin = (origin: string) => {
+    const other = makeTempDir('install-other-');
+    gitIn(other, ['clone', '-q', origin, '.']);
+    fs.writeFileSync(path.join(other, '.blackhole', 'queue.json'), JSON.stringify({ issues: { 1: {}, 9: {} } }));
+    gitIn(other, ['commit', '-q', '-am', 'advance state']);
+    gitIn(other, ['push', '-q', 'origin', 'main']);
+    return other;
+  };
+
+  test('owner-decisions.json stays local-first while behind origin; other files stay refused', () => {
+    const { dir, origin, archiveDir } = trackedRepo();
+    const other = advanceOrigin(origin);
+    try {
+      const livePath = path.join(dir, '.blackhole', 'owner-decisions.json');
+      const decisions = JSON.stringify({ decisions: [] });
+      expect(installStateFile({ livePath, archiveDir, content: decisions, entityKey: 'decisions' })).toEqual({ ok: true });
+      expect(fs.readFileSync(livePath, 'utf-8')).toBe(decisions);
+      const queue = installStateFile({ livePath: path.join(dir, '.blackhole', 'queue.json'), archiveDir, content, entityKey: 'issues' });
+      expect(queue.ok).toBe(false);
+    } finally {
+      for (const d of [dir, origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
+  test('config target_branch overrides the default branch and a malformed config falls back to main', () => {
+    const { dir, origin, archiveDir, livePath } = trackedRepo();
+    const other = advanceOrigin(origin);
+    try {
+      const cfg = path.join(dir, '.blackhole', 'config.json');
+      fs.writeFileSync(cfg, '{not json');
+      const malformed = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
+      expect(malformed.ok).toBe(false);
+      expect((malformed as { reason: string }).reason).toContain('behind origin/main');
+      fs.writeFileSync(cfg, JSON.stringify({ target_branch: 'release-x' }));
+      const overridden = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
+      expect(overridden.ok).toBe(false);
+      expect((overridden as { reason: string }).reason).not.toContain('behind origin/main');
+    } finally {
+      for (const d of [dir, origin, other]) fs.rmSync(d, { recursive: true, force: true });
+    }
+  });
+
   test('installs unchanged for a .blackhole outside any git repo', () => {
     const dir = makeTempDir('install-nogit-');
     try {

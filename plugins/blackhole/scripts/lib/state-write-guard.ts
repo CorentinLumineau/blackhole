@@ -442,17 +442,23 @@ const pruneArchiveSnapshots = (archiveDir: string, base: string, keep: number, n
   }
 };
 
+/** State files whose writer stays local-first: the owner decision is recorded on disk even when the clone
+ *  is behind origin, and `decide-round.ts`'s publish step is its freshness gate (it reports `State: refused`
+ *  with the pull instruction). Exactly `owner-decisions.json`; every other state file is guarded. */
+const LOCAL_FIRST_STATE_FILES: ReadonlySet<string> = new Set(['owner-decisions.json']);
+
 /** Write protocol step 0 for the single install path every state writer shares: a tracked `.blackhole`
  *  that is behind `origin/<target_branch>` must not be rewritten. A `.blackhole` dir that is not in a
  *  git repo, or is untracked, passes (`checkStateWrite` reports it `local`). */
 const staleTrackedStateReason = (livePath: string): string | null => {
+  if (LOCAL_FIRST_STATE_FILES.has(path.basename(livePath))) return null;
   const stateDir = path.dirname(path.resolve(livePath));
   if (path.basename(stateDir) !== '.blackhole') return null;
   const repoRoot = path.dirname(stateDir);
   let targetBranch = 'main';
   let repo = repoRoot;
   try {
-    const config = JSON.parse(fs.readFileSync(path.join(stateDir, 'config.json'), 'utf-8')) as Record<string, unknown>;
+    const config = readJsonFile(path.join(stateDir, 'config.json'), 'config.json') as Record<string, unknown>;
     if (typeof config.target_branch === 'string' && config.target_branch) targetBranch = config.target_branch;
     if (typeof config.repo === 'string' && config.repo) repo = config.repo;
   } catch {
