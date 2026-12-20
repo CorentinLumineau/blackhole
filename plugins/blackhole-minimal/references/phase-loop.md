@@ -221,7 +221,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    blackhole itself performed the merge and must not be used for attribution).
    Exit 1: **do not merge**. Ensure label `needs-chef` exists (`gh label create needs-chef
    --color E4A820 --description "Awaiting Chef (orchestrator) merge decision"` — ignore
-   already-exists), `gh pr edit <n> --add-label needs-chef`, and if no existing comment starts
+   already-exists), `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=needs-chef'`, and if no existing comment starts
    with `needs-chef:`, `gh pr comment <n>` with the script's `comment` field. Set `queue.json`
    `notes` to `needs-chef: <categories>` and **STOP** this issue's merge for the turn — Chef
    (orchestrator / owner) decides. Do not re-comment while the label is already present.

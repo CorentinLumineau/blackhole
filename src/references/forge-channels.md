@@ -48,7 +48,9 @@ to an issue in the PR's own repo.
 | List PRs | `gh pr list --state open --json …` | `GET repos/{repo}/pulls?state=open&per_page=100` | `list_pull_requests` |
 | View PR | `gh pr view N --json state,mergedAt,headRefOid,…` | `GET repos/{repo}/pulls/N` (`merged_at` set means MERGED; head sha is `head.sha`) | `pull_request_read` (`get`) |
 | Create PR | `gh pr create --title … --body … --head … --base …` | `POST repos/{repo}/pulls` `{title, body, head, base}` | `create_pull_request` |
-| Change PR base | `gh pr edit N --base B` | `PATCH repos/{repo}/pulls/N` `{base}`, then `GET` and compare `base.ref`: the PATCH exit status is not evidence | `update_pull_request` (`base`) |
+| Change PR base | `gh api -X PATCH repos/{repo}/pulls/N -f base=B` | `PATCH repos/{repo}/pulls/N` `{base}`, then `GET` and compare `base.ref`: the PATCH exit status is not evidence | `update_pull_request` (`base`) |
+| Add a PR label | `gh api -X POST repos/{repo}/issues/N/labels -f 'labels[]=L'` | `POST repos/{repo}/issues/N/labels` `{labels}` | `issue_write` (`update`, full label set) |
+| Replace a PR body | `gh api -X PATCH repos/{repo}/pulls/N -F body=@file` | `PATCH repos/{repo}/pulls/N` `{body}` | `update_pull_request` (`body`) |
 | PR changed files | `gh pr diff N --name-only` | `GET repos/{repo}/pulls/N/files?per_page=100&page=N` until a short page (a rename lists `filename` and `previous_filename`; 3000 files is the cap) | `pull_request_read` (`get_files`) |
 | PR head as a git ref | `git fetch origin +refs/pull/N/head:refs/blackhole/pr/N` | same: git, no API call. One fetch serves every open PR, so the open-PR snapshot (`queue-dag.md` Step 3b) reads files locally | same: git |
 | List stacks | `gh api repos/{repo}/stacks` | `GET repos/{repo}/stacks?per_page=100&page=N` until a short page (`open: true` stacks, `state: open` members; GitHub only, read when the recorded `stack_api` is `available`) | none, use rest |
