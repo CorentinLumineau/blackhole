@@ -51,6 +51,10 @@ export const dispatchGaps = (promised: string[], manifest: Manifest | null): str
   return promised.filter((route) => !staged.has(route));
 };
 
+/** True when `--diff-file` holds a unified diff (`diff --git ` or `+++ ` line) instead of one path per line. */
+export const looksLikeUnifiedDiff = (lines: string[]): boolean =>
+  lines.some((l) => l.startsWith('diff --git ') || l.startsWith('+++ '));
+
 /** `pr` phase: staged `new_file` targets absent from the PR's changed-files list. */
 export const checkRouteArtifacts = (manifest: Manifest | null, diffFiles: string[]): string[] => {
   const changed = new Set(diffFiles.map((f) => f.trim()).filter(Boolean));
