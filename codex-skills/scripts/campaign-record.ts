@@ -77,9 +77,9 @@ import { resolveUsageBudget } from './lib/usage-budget.ts';
 
 const USAGE =
   'Usage: bun scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text <text> ' +
-  '[--reason <text>] [--refs 1,2] [--filter] [--date YYYY-MM-DD] | decision --text <text> [--refs 1,2] [--date YYYY-MM-DD] ' +
-  '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] | park --json-in <file|-> ' +
-  '| ask [--owner-gated] | decide | keep-awake --workers <n> [--wake-armed] | rearm | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] | resolve --json-in <file|-> [--campaign-dir <dir>]';
+  '[--reason <text>] [--refs 1,2] [--filter] [--date YYYY-MM-DD] [--campaign-dir <dir>] | decision --text <text> [--refs 1,2] [--date YYYY-MM-DD] [--campaign-dir <dir>] ' +
+  '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] [--campaign-dir <dir>] | park --json-in <file|-> [--campaign-dir <dir>] ' +
+  '| ask [--owner-gated] [--campaign-dir <dir>] | decide [--campaign-dir <dir>] | keep-awake --workers <n> [--wake-armed] [--campaign-dir <dir>] | rearm [--campaign-dir <dir>] | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] [--campaign-dir <dir>] | resolve --json-in <file|-> [--campaign-dir <dir>]';
 
 type Flags = {
   kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; ownerGated: boolean; campaignDir: string; workers?: string;

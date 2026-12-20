@@ -129,3 +129,42 @@ describe('campaign-status header against the dispatcher', () => {
     for (const mode of modes) expect(declaredSubcommands.has(mode) || declaredFlags.has(`--${mode}`)).toBe(true);
   });
 });
+
+describe('usage alternation and continuation rules', () => {
+  test('a top-level `a --p <v> | b --q <v>` splits into two subcommand forms', () => {
+    const forms = parseScriptUsage("// Usage: bun run scripts/x.ts a --p <v> | b --q <v>");
+    expect(forms).toEqual([
+      { subcommands: ['a'], flags: ['--p'], requiredFlags: ['--p'] },
+      { subcommands: ['b'], flags: ['--q'], requiredFlags: ['--q'] },
+    ]);
+  });
+
+  test('alternation inside [], <> and () does not split', () => {
+    for (const group of ['[--a | --b]', '[a | b]', '(a | b)', '<a | b>']) {
+      const forms = parseScriptUsage(`// Usage: bun run scripts/x.ts ${group} --p <v>`);
+      expect(forms.length).toBe(1);
+      expect(forms[0]!.flags).toContain('--p');
+    }
+    expect(parseScriptUsage('// Usage: bun run scripts/x.ts <a --p | b>')[0]!.subcommands).toEqual(['a', 'b']);
+  });
+
+  test('a `|`-led continuation line wraps onto the previous form', () => {
+    const forms = parseScriptUsage(["const U =", "  'Usage: bun run scripts/x.ts a --p <v> ' +", "  '| b --q <v>';"].join('\n'));
+    expect(forms.map((f) => f.subcommands)).toEqual([['a'], ['b']]);
+    expect(forms[1]!.requiredFlags).toEqual(['--q']);
+  });
+
+  test('a `bun scripts/x.ts` usage without `run` parses', () => {
+    expect(parseScriptUsage('// Usage: bun scripts/x.ts a --p <v>')).toEqual([{ subcommands: ['a'], flags: ['--p'], requiredFlags: ['--p'] }]);
+  });
+});
+
+describe('campaign-record usage', () => {
+  const forms = parseScriptUsage(fs.readFileSync(path.join(root, 'scripts', 'campaign-record.ts'), 'utf-8'));
+
+  test('--campaign-dir is valid on every subcommand form', () => {
+    expect(forms.length).toBeGreaterThan(5);
+    for (const form of forms) expect(form.flags).toContain('--campaign-dir');
+    expect(scanScriptCalls('`bun run scripts/campaign-record.ts ask --campaign-dir x`', { 'campaign-record': forms }).drifts).toEqual([]);
+  });
+});
