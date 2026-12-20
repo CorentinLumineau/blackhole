@@ -35,7 +35,7 @@ clarify in the foreground. Full flow: [claude-code-native.md](references/claude-
 
 On **Unharnessed** (one Python REPL tool, no subagent tool) the owner starts this skill with
 `/skill:blackhole <mode>`; Pattern C runs with headless child sessions as workers, each started
-from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/unharnessed-worker.ts` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
+from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/unharnessed-worker.ts --role <agent> --prompt-file <path>` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
 
 Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (legacy Pattern A) — still follow all phases below.
 
@@ -91,7 +91,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
 4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/lib/state-write-guard.ts --check <file>` on `queue.json` and `findings-ledger.json` (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
-5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/backlog-hygiene.ts`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
+5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/backlog-hygiene.ts run`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
 7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the

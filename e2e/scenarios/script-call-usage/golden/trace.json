@@ -1,0 +1,33 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "script-call-usage",
+    "args": [
+      "--script",
+      "pace-gate",
+      "--usage-file",
+      ".blackhole/pace-gate.ts",
+      "--md-file",
+      ".blackhole/doc-bare.md"
+    ],
+    "exit": 1,
+    "stdout": ".blackhole/doc-bare.md:1 scripts/pace-gate.ts: missing required flag --current, --max\n",
+    "stderr": ""
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "script-call-usage",
+    "args": [
+      "--script",
+      "pace-gate",
+      "--usage-file",
+      ".blackhole/pace-gate.ts",
+      "--md-file",
+      ".blackhole/doc-complete.md"
+    ],
+    "exit": 0,
+    "stdout": ""
+  }
+]

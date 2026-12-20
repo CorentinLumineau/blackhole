@@ -77,7 +77,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
    workflow (§ Claude Code below): the script slices nothing (the Workflow runtime still queues `agent()` calls) and honours only the `defer` verdict of
    `resource-gate.ts`; the usage stop stays with the orchestrator.
-   Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>'` on the batch itself
+   Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` on the batch itself
    (V-WAVE-01): no fan-out without its receipt, refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity

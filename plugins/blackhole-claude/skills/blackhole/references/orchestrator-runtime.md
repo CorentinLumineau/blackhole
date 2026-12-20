@@ -30,7 +30,7 @@ step 8), so a long turn keeps its claims live.
 
 **Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
 the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
-proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check --proposal '<json|file>'` with the same gate
+proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` with the same gate
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the

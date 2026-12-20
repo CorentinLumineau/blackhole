@@ -1,0 +1,39 @@
+{
+  "id": "script-call-usage",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "script-call-usage",
+      "args": [
+        "--script",
+        "pace-gate",
+        "--usage-file",
+        ".blackhole/pace-gate.ts",
+        "--md-file",
+        ".blackhole/doc-bare.md"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "script-call-usage",
+      "args": [
+        "--script",
+        "pace-gate",
+        "--usage-file",
+        ".blackhole/pace-gate.ts",
+        "--md-file",
+        ".blackhole/doc-complete.md"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "vcode:V-SCRIPTCALL-01#trigger",
+        "vcode:V-SCRIPTCALL-01#near-miss"
+      ]
+    }
+  ]
+}

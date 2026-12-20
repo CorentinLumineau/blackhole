@@ -287,7 +287,7 @@ planner (background `orchestrator` spawning workers) and an unharnessed worker (
 tells it "You cannot spawn subagents") do not have it, so `design-aggregate.ts` would see an empty critic list and
 fail safe to `blocked`. The orchestrator therefore owns the fan-out for one `needs_design` issue, the same sequence
 the `campaign-chains` workflow runs (`workflows/campaign-chains.js` `designOne`). On Pattern B each step is
-an `Agent`/`Task` spawn; unharnessed, each is one `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/unharnessed-worker.ts` child.
+an `Agent`/`Task` spawn; unharnessed, each is one `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/unharnessed-worker.ts --role <agent> --prompt-file <path>` child.
 
 1. Spawn `planner` with `track: design`, `design_stage: draft` and the absolute paths for the design note, the options
    brief and the primary scoring JSON (`planner-tracks/04-design-track.md` § Caller-orchestrated critics).
