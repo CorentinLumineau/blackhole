@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { drainStep } from './pareto-order.ts';
+import { findAuthorClosedWithoutRecheck } from './merge-gate/review-independence.ts';
 import { planRecordReview } from './record-review.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -115,6 +116,31 @@ describe('planRecordReview ledger', () => {
     const l = ledger([{ id: 'F-00003', ...finding(), status: 'open' }]);
     const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'not_fixed', evidence: 'x' }, { finding_id: 'F-09999', verdict: 'fixed', evidence: 'x' }] };
     expect(recorded({ reviewer, ledger: l }).ledger.findings).toEqual(l.findings);
+  });
+
+  test.each(['wrong', 'intentional', 'not-worth'])('a recheck fixed on a %s row appends the recheck and keeps the terminal status', (status) => {
+    const l = ledger([{ id: 'F-00003', ...finding(), severity: 'BLOCK', status }]);
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'fixed', evidence: 'ruling holds' }] };
+    const p = recorded({ reviewer, ledger: l });
+    expect(p.ledger.findings[0].status).toBe(status);
+    expect(p.ledger.findings[0].recheck).toEqual([{ verdict: 'fixed', evidence: 'ruling holds', at: now, reviewer_agent: 'reviewer', head: HEAD }]);
+    expect(p.resolved).toBe(0);
+    expect(findAuthorClosedWithoutRecheck(p.ledger.findings as any, 12, HEAD)).toEqual([]);
+  });
+
+  test('a finding without issue_ref dedups against the open row the append would have written', () => {
+    const l = ledger([{ id: 'F-00001', ...finding({ issue_ref: 7 }), status: 'open' }]);
+    const { issue_ref: _omit, ...bare } = finding();
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [bare] }), ledger: l });
+    expect(p.appended).toBe(0);
+    expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  test('a finding without issue_ref does not dedup against a row of another issue', () => {
+    const l = ledger([{ id: 'F-00001', ...finding({ issue_ref: 9 }), status: 'open' }]);
+    const { issue_ref: _omit, ...bare } = finding();
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested', findings: [bare] }), ledger: l });
+    expect(p.appended).toBe(1);
   });
 
   test('a null ledger starts a fresh one', () => {

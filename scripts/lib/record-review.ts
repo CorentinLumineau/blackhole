@@ -25,12 +25,16 @@ export type RecordReviewInput = {
 
 const VERDICTS = ['approved', 'changes_requested', 'rethink'];
 const LIVE = ['open', 'deferred'];
+const AUTHOR_CLOSED = ['wrong', 'intentional', 'not-worth'];
 // Structural-presence checks dedup on (vcode, file) under any issue_ref (findings-ledger.md § Write protocol step 3).
 const FILE_SCOPED = ['V-ADA-01', 'V-ADA-05'];
 
 const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
-const sameKey = (a: State, b: State): boolean =>
-  a.vcode === b.vcode && a.file === b.file && (FILE_SCOPED.includes(a.vcode) || (a.line === b.line && a.issue_ref === b.issue_ref));
+// `issue` is the fallback the append applies, so a finding without an issue_ref compares as the row it would become.
+const sameKey = (a: State, b: State, issue: number): boolean =>
+  a.vcode === b.vcode &&
+  a.file === b.file &&
+  (FILE_SCOPED.includes(a.vcode) || (a.line === b.line && (a.issue_ref ?? issue) === (b.issue_ref ?? issue)));
 
 export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr, head, reviewerAgent, now }: RecordReviewInput): RecordReviewPlan => {
   const agg = aggregate as State | null;
@@ -51,17 +55,20 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   for (const check of rechecks) {
     if (check?.verdict !== 'fixed') continue;
     const key = ledgerIdKey(check.finding_id);
-    const row = rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key && LIVE.includes(r.status));
+    const row = rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key && (LIVE.includes(r.status) || AUTHOR_CLOSED.includes(r.status)));
     if (!row) continue;
-    row.status = 'resolved';
     row.recheck = [...(row.recheck ?? []), { verdict: 'fixed', evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
-    resolved += 1;
+    // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
+    if (LIVE.includes(row.status)) {
+      row.status = 'resolved';
+      resolved += 1;
+    }
   }
 
   let next = Math.max(Number(base.next_id) || 1, ...rows.map((r) => idNumber(r.id) + 1));
   let appended = 0;
   for (const finding of agg.findings as State[]) {
-    if (rows.some((r) => LIVE.includes(r.status) && sameKey(r, finding))) continue;
+    if (rows.some((r) => LIVE.includes(r.status) && sameKey(r, finding, issue))) continue;
     const { id: _temp, status: _prior, ...rest } = finding;
     rows.push({ ...rest, id: `F-${String(next).padStart(5, '0')}`, issue_ref: finding.issue_ref ?? issue, pr_ref: finding.pr_ref ?? pr, phase: 'review', created_at: now, status: 'open' });
     next += 1;

@@ -59,6 +59,71 @@ describe('record-review CLI', () => {
     expect(read('findings-ledger.json')).toBe(l);
   });
 
+  test('an abbreviated head exits 2', async () => {
+    const r = await run(['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', 'abc1234', '--aggregate-file', aggFile({ status: 'approved', findings: [] })]);
+    expect(r.code).toBe(2);
+    expect(r.stderr).toContain('40-hex');
+  });
+
+  test('--reviewer-file and --reviewer-agent resolve a fixed recheck with that agent and head', async () => {
+    fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ refreshed_at: 'x', next_id: 2, findings: [{ id: 'F-00001', ...finding, status: 'open' }] }));
+    const reviewer = path.join(dir, 'reviewer.json');
+    fs.writeFileSync(reviewer, JSON.stringify({ status: 'complete', findings: [], recheck: [{ finding_id: 'F-00001', verdict: 'fixed', evidence: 'gone' }] }));
+    const r = await record(aggFile({ status: 'approved', findings: [] }), ['--reviewer-file', reviewer, '--reviewer-agent', 'blackhole:reviewer']);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ recorded: true, resolved: 1 });
+    const row = JSON.parse(read('findings-ledger.json')).findings[0];
+    expect(row.status).toBe('resolved');
+    expect(row.recheck[0]).toMatchObject({ verdict: 'fixed', reviewer_agent: 'blackhole:reviewer', head: HEAD });
+  });
+
+  test('a second identical record exits 0 with recorded:false and writes nothing', async () => {
+    const file = aggFile({ status: 'changes_requested', findings: [finding] });
+    await record(file);
+    const q = read('queue.json');
+    const l = read('findings-ledger.json');
+    const r = await record(file);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ recorded: false, issue: 7 });
+    expect(read('queue.json')).toBe(q);
+    expect(read('findings-ledger.json')).toBe(l);
+  });
+
+  test('an unreadable aggregate file exits 1 and leaves both files byte-identical', async () => {
+    const q = read('queue.json');
+    const l = read('findings-ledger.json');
+    const r = await record(path.join(dir, 'missing.json'));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('record-review:');
+    expect(read('queue.json')).toBe(q);
+    expect(read('findings-ledger.json')).toBe(l);
+  });
+
+  const refuseQueue = () =>
+    fs.writeFileSync(
+      path.join(dir, 'queue.json'),
+      JSON.stringify({ refreshed_at: 'x', issues: { '7': { status: 'in-flight', phase: 'review', pr: 12 }, '8': { status: 'bogus', phase: 'handle' } } }),
+    );
+
+  test('a refused queue install restores the ledger byte-identical', async () => {
+    refuseQueue();
+    const q = read('queue.json');
+    const l = read('findings-ledger.json');
+    const r = await record(aggFile({ status: 'changes_requested', findings: [finding] }));
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('queue write refused (ledger restored)');
+    expect(read('queue.json')).toBe(q);
+    expect(read('findings-ledger.json')).toBe(l);
+  });
+
+  test('an absent ledger is removed again when the queue install is refused', async () => {
+    fs.rmSync(path.join(dir, 'findings-ledger.json'));
+    refuseQueue();
+    const r = await record(aggFile({ status: 'changes_requested', findings: [finding] }));
+    expect(r.code).toBe(1);
+    expect(fs.existsSync(path.join(dir, 'findings-ledger.json'))).toBe(false);
+  });
+
   test('exit 2 on a missing flag', async () => {
     const r = await run(['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--aggregate-file', aggFile({})]);
     expect(r.code).toBe(2);

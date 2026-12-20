@@ -28,7 +28,7 @@ const pr = positive(flags.pr);
 const { 'campaign-dir': campaignDir, head, 'aggregate-file': aggregateFile, 'reviewer-file': reviewerFile, 'reviewer-agent': reviewerAgent } = flags;
 if (!issue) usage('--issue needs a positive issue number');
 if (!pr) usage('--pr needs a positive PR number');
-if (typeof head !== 'string' || !/^[0-9a-f]{7,64}$/i.test(head)) usage('--head needs a commit sha');
+if (typeof head !== 'string' || !/^[0-9a-f]{40}$/i.test(head)) usage('--head needs a full 40-hex commit sha');
 if (typeof aggregateFile !== 'string') usage('--aggregate-file needs a path');
 if (typeof campaignDir !== 'string' || !path.isAbsolute(campaignDir)) usage('--campaign-dir needs an absolute directory');
 
