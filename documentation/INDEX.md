@@ -738,6 +738,7 @@
 | reviews/review-run-context-reports-forge-channel-gh-on-a-gitea-repo-where-gh-cannot-reach-the-r.md | Review artifact for issue #2605 (LGTM) | review | current | on file change |
 | reviews/review-seed-behavioural-eval-fixtures-6-reviewer-2-worker-for-the-v-eval-harness.md | Review artifact for issue #2330 (LGTM) | review | current | on file change |
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
+| reviews/review-state-write-guard-exemption-rationale-misstates-decide-round-freshness-gate-park.md | Review artifact for issue #2619 (LGTM) | review | current | on file change |
 | reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
