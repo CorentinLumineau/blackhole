@@ -700,6 +700,7 @@
 | reviews/review-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Review artifact for issue #2033 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Review artifact for issue #2115 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-no-script-writes-last-review-so-an-approved-pr-is-re-reviewed.md | Review artifact for issue #2628 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-v-test-09-unmeasurable-for-hooks-reporting-accuracy.md | Review artifact for issue #787 (LGTM) | review | current | on file change |
 | reviews/review-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Review artifact for issue #2078 (LGTM) | review | current | on file change |
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
