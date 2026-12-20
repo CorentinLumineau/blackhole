@@ -323,6 +323,20 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
     });
   });
 
+  test('reports no gh forge channel on a Gitea repo even when gh is logged in to github.com', () => {
+    withTempDir('run-context-stack', (dir) => {
+      fs.rmSync(ghStubLog, { force: true });
+      fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ repo: 'org/repo', forge: 'gitea' }));
+      const res = run(['--tools', 'agent,background-agents,ask-decision', '--no-write'], dir, { ...ENV, GH_TOKEN: 'x' });
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain('forge none');
+      expect(res.stdout).not.toContain('forge gh');
+      expect(res.stdout).toContain('forge: gitea repo; gh porcelain commands cannot reach it, use the gitea adapter and its forge-channels.md rows');
+      expect(ghCalls()).not.toContain('auth status');
+    });
+  });
+
   test('records stack_api unknown when no repo is configured', () => {
     withTempDir('run-context-stack', (dir) => {
       const res = run(['--tools', TOOLS], dir, ENV);
