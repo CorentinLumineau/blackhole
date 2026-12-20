@@ -1,3 +1,15 @@
+// Usage: campaign-status.ts [--campaign-dir <dir>] [--no-gh] [--include-security-text]
+//   config-summary [--campaign-dir <dir>]  print the resolved campaign config
+//   --json   StatusReport JSON on stdout
+//   --html [--out <path>]   self-contained page
+//   --data <dir>   row files for the data dashboard
+//   --db-batch <dir> [--versions <dir>]   the one batch of writes for the data dashboard
+//   --stale-check   exit 1 and print the refresh command when state is newer than the last refresh
+//   --record-refresh <file>   record the file mtime as the last refresh
+//   --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [--usage-file <path>] [--floor <pct>] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--lane <name>] [--stop-workers-at <pct>] [--parallel-max <n>] [--merge-mode <immediate|gated-batch|leave-open>] [--scope-milestone <name>] [--scope-labels <a,b>] [--usage-budget <on|off>] [--kaizen <on|off>] [--staging <on|off>]   the launch summary
+//   target [--stated <repo>] [--json]   resolve the target repository
+//   usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]
+//   release-contract --answer <confirm|edit|keep> [--release-json <json>]
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';

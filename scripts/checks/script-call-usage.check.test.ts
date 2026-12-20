@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { runChecks } from './script-call-usage.check.ts';
+import { MIN_CHECKED_CALLS, runChecks, scanTree } from './script-call-usage.check.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import { withTempDir } from '../lib/test-fixtures.ts';
 import { extractScriptCalls, findScriptCallDrifts, parseScriptUsage } from '../lib/script-usage-parse.ts';
 
 const HYGIENE = [
@@ -103,5 +106,43 @@ describe('findScriptCallDrifts', () => {
 describe('runChecks', () => {
   test('every quoted script call in src/**/*.md matches its usage (V-SCRIPTCALL-01)', () => {
     expect(runChecks()).toEqual([{ id: 'V-SCRIPTCALL-01', ok: true }]);
+  });
+
+  test('the live tree checks at least the regression floor of calls', () => {
+    const { checked } = scanTree();
+    expect(checked).toBeGreaterThanOrEqual(MIN_CHECKED_CALLS);
+    expect(MIN_CHECKED_CALLS).toBeGreaterThanOrEqual(100);
+  });
+});
+
+describe('positive control', () => {
+  const withFixture = (extra: (p: { src: string; scripts: string }) => void, run: (p: { src: string; scripts: string }) => void): void =>
+    withTempDir('script-call-', (dir) => {
+      const paths = { src: path.join(dir, 'src'), scripts: path.join(dir, 'scripts') };
+      fs.mkdirSync(paths.src);
+      fs.mkdirSync(paths.scripts);
+      fs.writeFileSync(path.join(paths.src, 'a.md'), '`bun run scripts/doctor.ts`\n`bun run scripts/doctor.ts --x`\n');
+      fs.writeFileSync(path.join(paths.scripts, 'doctor.ts'), 'const x = 1;\n');
+      extra(paths);
+      run(paths);
+    });
+
+  test('a tree whose calls are all skipped fails, naming the checked count and the floor', () => {
+    withFixture(() => {}, (paths) => {
+      const [result] = runChecks(paths);
+      expect(result!.ok).toBe(false);
+      expect(result!.detail).toContain(`checked 0 calls, below the floor of ${MIN_CHECKED_CALLS}`);
+      expect(result!.detail).toContain('skipped 2');
+    });
+  });
+
+  test('a script with no parseable usage outside the exemption map fails naming the script', () => {
+    withFixture(
+      ({ src, scripts }) => {
+        fs.writeFileSync(path.join(src, 'b.md'), '`bun run scripts/mystery.ts`\n');
+        fs.writeFileSync(path.join(scripts, 'mystery.ts'), 'const x = 1;\n');
+      },
+      (paths) => expect(runChecks(paths)[0]!.detail).toContain('scripts/mystery.ts: no parseable usage text'),
+    );
   });
 });

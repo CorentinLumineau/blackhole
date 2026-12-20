@@ -4,9 +4,20 @@
 export type UsageForm = { subcommands: string[]; flags: string[]; requiredFlags: string[] };
 export type ScriptCall = { script: string; subcommand: string | null; flags: string[]; complete: boolean; line: number };
 
-// Scripts whose usage text names only some of their modes (campaign-status.ts dispatches further
-// subcommands and a default mode its usage constants omit): their calls are not checked.
-export const PARTIAL_USAGE_SCRIPTS: ReadonlySet<string> = new Set(['campaign-status']);
+// Scripts whose source carries no usage text this parser can read (argv handled ad hoc, or the
+// text is not shaped `Usage: bun run scripts/<name>.ts ...`): script -> why. A call to one of them
+// is counted as skipped. A script outside this map that yields no usage forms fails the check, so
+// the set cannot grow silently.
+export const UNPARSEABLE_USAGE_SCRIPTS: ReadonlyMap<string, string> = new Map([
+  ['stack-parent', 'argv handled ad hoc, no usage string'],
+  ['generate-doc-index', 'argv handled ad hoc, no usage string'],
+  ['doctor', 'argv handled ad hoc, no usage string'],
+  ['release-trailers', 'argv handled ad hoc, no usage string'],
+  ['doc-health-signal', 'argv handled ad hoc, no usage string'],
+  ['plugin-update-signal', 'argv handled ad hoc, no usage string'],
+  ['compute-body-hash', 'argv handled ad hoc, no usage string'],
+  ['campaign-record', 'usage string is written `bun scripts/...` without `run`, which the form start does not accept'],
+]);
 
 const FLAG = /--[a-z][a-z0-9-]*/g;
 const FORM_START = /^(?:bun run\b.*?scripts\/[a-z0-9-]+\.ts|[a-z0-9-]+\.ts)(?![\w-])/;
@@ -137,18 +148,32 @@ export const extractScriptCalls = (md: string): ScriptCall[] => {
   return calls;
 };
 
-// Drift messages for the calls of one markdown file against each script's usage forms. A script
-// absent from `usageByScript` (no parseable usage) is skipped.
-export const findScriptCallDrifts = (
+export type ScanResult = { drifts: string[]; checked: number; skipped: number };
+
+// Drift messages for the calls of one markdown file against each script's usage forms, with the
+// number of calls compared (`checked`) and not compared (`skipped`). A script absent from
+// `usageByScript` is not known to the caller and is skipped; a script present with no forms is
+// skipped only when named in UNPARSEABLE_USAGE_SCRIPTS, otherwise it is a drift.
+export const scanScriptCalls = (
   mdContent: string,
   usageByScript: Record<string, UsageForm[]>,
   label = 'md',
-): string[] => {
+): ScanResult => {
   const drifts: string[] = [];
+  let checked = 0;
+  let skipped = 0;
   for (const call of extractScriptCalls(mdContent)) {
     const forms = usageByScript[call.script];
-    if (!forms?.length || PARTIAL_USAGE_SCRIPTS.has(call.script)) continue;
     const where = `${label}:${call.line} scripts/${call.script}.ts`;
+    if (!forms || UNPARSEABLE_USAGE_SCRIPTS.has(call.script)) {
+      skipped += 1;
+      continue;
+    }
+    if (!forms.length) {
+      drifts.push(`${where}: no parseable usage text and not in UNPARSEABLE_USAGE_SCRIPTS`);
+      continue;
+    }
+    checked += 1;
     const declared = new Set(forms.flatMap((f) => f.subcommands));
     const anySubcommand = declared.has('*');
     const matching = forms.filter((f) =>
@@ -168,10 +193,20 @@ export const findScriptCallDrifts = (
       continue;
     }
     if (!call.complete) continue;
-    if (!scoped.some((f) => f.requiredFlags.every((flag) => call.flags.includes(flag)))) {
-      const missing = scoped[0]!.requiredFlags.filter((flag) => !call.flags.includes(flag));
+    // A form's leading required flag selects it: a call naming it is held to that form, so an
+    // optional-only base form cannot absolve a call that names a mode but omits the mode's flags.
+    const claimed = scoped.filter((f) => f.requiredFlags[0] !== undefined && call.flags.includes(f.requiredFlags[0]));
+    const candidates = claimed.length ? claimed : scoped;
+    if (!candidates.some((f) => f.requiredFlags.every((flag) => call.flags.includes(flag)))) {
+      const missing = candidates[0]!.requiredFlags.filter((flag) => !call.flags.includes(flag));
       drifts.push(`${where}: missing required flag ${missing.join(', ')}`);
     }
   }
-  return drifts;
+  return { drifts, checked, skipped };
 };
+
+export const findScriptCallDrifts = (
+  mdContent: string,
+  usageByScript: Record<string, UsageForm[]>,
+  label = 'md',
+): string[] => scanScriptCalls(mdContent, usageByScript, label).drifts;
