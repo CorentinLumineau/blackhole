@@ -1,0 +1,170 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { describe, expect, test } from 'bun:test';
+import * as parseModule from './script-usage-parse.ts';
+import {
+  UNPARSEABLE_USAGE_SCRIPTS,
+  parseScriptUsage,
+  scanScriptCalls,
+} from './script-usage-parse.ts';
+
+const MODES = [
+  'const USAGE = `usage: exp.ts [--campaign-dir <dir>]',
+  '  --turn-end --turn-id <n>   record a turn',
+  '  --other   do the other thing`;',
+].join('\n');
+
+const root = path.resolve(import.meta.dir, '..', '..');
+
+describe('mode-listing forms require their own mode flag', () => {
+  const exp = { exp: parseScriptUsage(MODES) };
+  const scan = (call: string) => scanScriptCalls(`\`bun run scripts/exp.ts ${call}\``, exp).drifts;
+
+  test('a call carrying its own mode flag and that form flags passes', () => {
+    expect(scan('--turn-end --turn-id 3')).toEqual([]);
+    expect(scan('--other')).toEqual([]);
+  });
+
+  test('a call with no mode flag matches only the optional base form', () => {
+    expect(scan('--campaign-dir x')).toEqual([]);
+  });
+
+  test('a mode flag without the form required companion flag is reported', () => {
+    expect(scan('--turn-end')).toEqual(['md:1 scripts/exp.ts: missing required flag --turn-id']);
+  });
+
+  test('a flag that belongs only to another mode form does not satisfy this one', () => {
+    expect(scan('--turn-id 3')).toEqual(['md:1 scripts/exp.ts: missing required flag --turn-end']);
+    expect(scan('--turn-end --campaign-dir x')).toEqual(['md:1 scripts/exp.ts: missing required flag --turn-id']);
+  });
+});
+
+describe('a usage text of only mode-listing lines', () => {
+  const only = { tool: parseScriptUsage(['// Usage: tool.ts --alpha <n>', '//   --beta   do beta'].join('\n')) };
+  const scan = (call: string) => scanScriptCalls(`\`bun run scripts/tool.ts ${call}\``, only).drifts;
+
+  test('a call with no mode flag is reported, a call with its own mode flag passes', () => {
+    expect(scan('')).toEqual(['md:1 scripts/tool.ts: missing required flag --alpha']);
+    expect(scan('--beta')).toEqual([]);
+    expect(scan('--alpha 1')).toEqual([]);
+  });
+});
+
+describe('scanScriptCalls counts', () => {
+  test('counts compared calls and skipped calls separately', () => {
+    const usage = { exp: parseScriptUsage(MODES), blank: [], other: [] };
+    const md = ['`bun run scripts/exp.ts --other`', '`bun run scripts/other.ts`', '`bun run scripts/unknown.ts`'].join('\n');
+    const result = scanScriptCalls(md, usage);
+    expect(result.checked).toBe(1);
+    expect(result.skipped).toBe(1);
+    expect(result.drifts).toEqual(['md:2 scripts/other.ts: no parseable usage text and not in UNPARSEABLE_USAGE_SCRIPTS']);
+  });
+
+  test('a named exemption is skipped without a drift', () => {
+    const result = scanScriptCalls('`bun run scripts/doctor.ts`', { doctor: [] });
+    expect(result).toEqual({ drifts: [], checked: 0, partial: 0, skipped: 1 });
+  });
+});
+
+describe('UNPARSEABLE_USAGE_SCRIPTS', () => {
+  test('names exactly the scripts with no readable usage text, each with a reason', () => {
+    expect([...UNPARSEABLE_USAGE_SCRIPTS.keys()].sort()).toEqual(
+      [
+        'compute-body-hash',
+        'doc-health-signal',
+        'doctor',
+        'generate-doc-index',
+        'plugin-update-signal',
+        'release-trailers',
+        'stack-parent',
+      ],
+    );
+    for (const reason of UNPARSEABLE_USAGE_SCRIPTS.values()) expect(reason.trim().length).toBeGreaterThan(0);
+  });
+
+  test('every exempted script still has no parseable usage (a stale exemption fails)', () => {
+    for (const script of UNPARSEABLE_USAGE_SCRIPTS.keys()) {
+      const source = fs.readFileSync(path.join(root, 'scripts', `${script}.ts`), 'utf-8');
+      expect(parseScriptUsage(source)).toEqual([]);
+    }
+  });
+});
+
+describe('campaign-status usage', () => {
+  const forms = parseScriptUsage(fs.readFileSync(path.join(root, 'scripts', 'campaign-status.ts'), 'utf-8'));
+
+  test('is no longer a blanket-skipped script', () => {
+    expect('PARTIAL_USAGE_SCRIPTS' in parseModule).toBe(false);
+  });
+
+  test('declares every mode the dispatcher handles', () => {
+    const subcommands = new Set(forms.flatMap((f) => f.subcommands));
+    const flags = new Set(forms.flatMap((f) => f.flags));
+    for (const sub of ['config-summary', 'target', 'usage-caps', 'release-contract']) expect(subcommands.has(sub)).toBe(true);
+    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--json', '--html', '--data', '--db-batch']) {
+      expect(flags.has(flag)).toBe(true);
+    }
+  });
+
+  test('each flag mode is its own form that requires that flag', () => {
+    const required = new Set(forms.flatMap((f) => f.requiredFlags));
+    for (const flag of ['--summary', '--stale-check', '--record-refresh', '--html', '--data', '--db-batch']) {
+      expect(required.has(flag)).toBe(true);
+    }
+  });
+});
+
+describe('campaign-status header against the dispatcher', () => {
+  const source = fs.readFileSync(path.join(root, 'scripts', 'campaign-status.ts'), 'utf-8');
+  const forms = parseScriptUsage(source);
+
+  test('every subcommand and mode main() dispatches is declared in the Usage block', () => {
+    const subcommands = [...source.matchAll(/process\.argv\[2\] === '([a-z-]+)'/g)].map((m) => m[1]!);
+    const modes = [...source.matchAll(/\bmode === '([a-z-]+)'/g)].map((m) => m[1]!).filter((m) => m !== 'dashboard');
+    expect(subcommands.length).toBeGreaterThanOrEqual(3);
+    expect(modes.length).toBeGreaterThanOrEqual(4);
+    const declaredSubcommands = new Set(forms.flatMap((f) => f.subcommands));
+    const declaredFlags = new Set(forms.flatMap((f) => f.flags));
+    for (const sub of subcommands) expect(declaredSubcommands.has(sub)).toBe(true);
+    for (const mode of modes) expect(declaredSubcommands.has(mode) || declaredFlags.has(`--${mode}`)).toBe(true);
+  });
+});
+
+describe('usage alternation and continuation rules', () => {
+  test('a top-level `a --p <v> | b --q <v>` splits into two subcommand forms', () => {
+    const forms = parseScriptUsage("// Usage: bun run scripts/x.ts a --p <v> | b --q <v>");
+    expect(forms).toEqual([
+      { subcommands: ['a'], flags: ['--p'], requiredFlags: ['--p'] },
+      { subcommands: ['b'], flags: ['--q'], requiredFlags: ['--q'] },
+    ]);
+  });
+
+  test('alternation inside [], <> and () does not split', () => {
+    for (const group of ['[--a | --b]', '[a | b]', '(a | b)', '<a | b>']) {
+      const forms = parseScriptUsage(`// Usage: bun run scripts/x.ts ${group} --p <v>`);
+      expect(forms.length).toBe(1);
+      expect(forms[0]!.flags).toContain('--p');
+    }
+    expect(parseScriptUsage('// Usage: bun run scripts/x.ts <a --p | b>')[0]!.subcommands).toEqual(['a', 'b']);
+  });
+
+  test('a `|`-led continuation line wraps onto the previous form', () => {
+    const forms = parseScriptUsage(["const U =", "  'Usage: bun run scripts/x.ts a --p <v> ' +", "  '| b --q <v>';"].join('\n'));
+    expect(forms.map((f) => f.subcommands)).toEqual([['a'], ['b']]);
+    expect(forms[1]!.requiredFlags).toEqual(['--q']);
+  });
+
+  test('a `bun scripts/x.ts` usage without `run` parses', () => {
+    expect(parseScriptUsage('// Usage: bun scripts/x.ts a --p <v>')).toEqual([{ subcommands: ['a'], flags: ['--p'], requiredFlags: ['--p'] }]);
+  });
+});
+
+describe('campaign-record usage', () => {
+  const forms = parseScriptUsage(fs.readFileSync(path.join(root, 'scripts', 'campaign-record.ts'), 'utf-8'));
+
+  test('--campaign-dir is valid on every subcommand form', () => {
+    expect(forms.length).toBeGreaterThan(5);
+    for (const form of forms) expect(form.flags).toContain('--campaign-dir');
+    expect(scanScriptCalls('`bun run scripts/campaign-record.ts ask --campaign-dir x`', { 'campaign-record': forms }).drifts).toEqual([]);
+  });
+});
