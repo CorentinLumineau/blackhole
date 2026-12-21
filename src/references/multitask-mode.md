@@ -182,6 +182,12 @@ since this session's first heartbeat. A record whose host process is alive is al
 token-mode session sees a live host-scoped one; two token-mode sessions on one directory still
 share one id and stay unseen.
 
+`heartbeat` is the explicit path. A host-scoped session that runs `record-route.ts`, `record-review.ts`
+or `campaign-record.ts` (`scope`, `decision`, `park`, `resolve`; never `ask`, `decide`, `rearm` or `keep-awake`) is also registered after the write succeeds (turn 0 when it has no record,
+its turn kept when it has one), so a session that skipped `heartbeat` is still visible to a peer's
+`detect`. A token-mode session is never registered this way. Such an implicit record is never
+released and lapses at the 40-minute lease, so a finished session stays visible for up to one lease.
+
 `detect` prints `{verdict, reach: "clone", unreadable, unreadable_files, peers[]}`. It is read-only and only reaches
 this clone: a campaign in another clone or on another machine is not seen. `detect --issue <N>` adds a forge leg
 for that one issue: it runs the claim guard's probe (`scripts/claim.ts` `probeIssue`, no write), and an open PR
