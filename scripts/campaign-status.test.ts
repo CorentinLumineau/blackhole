@@ -1031,6 +1031,18 @@ describe('status --summary (the launch summary)', () => {
     expect(question.options.map((o: { label: string }) => o.label)).toEqual(['Stop', 'Take over after drain']);
   });
 
+  test('two accounts in usage-history.jsonl within the peer lease, no lane: Peers carries the second-account note', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-accounts-'));
+    tempDirs.push(dir);
+    fs.cpSync(FULL, dir, { recursive: true });
+    const now = 1_900_000_000;
+    const reading = (observed_at: number, resets_at: number) => JSON.stringify({ observed_at, used_percentage: 10, resets_at });
+    fs.writeFileSync(path.join(dir, 'usage-history.jsonl'), `${reading(now - 600, now + 86_400)}\n${reading(now - 60, now + 300_000)}\n`);
+    const peersAt = (at: number) => JSON.parse(summary('--campaign-dir', dir, '--now', String(at), '--json').stdout.toString()).rows.find((r: { key: string }) => r.key === 'peers').value;
+    expect(peersAt(now)).toBe('solo; 2 accounts read usage with no lane set: set catchup.lane per account');
+    expect(peersAt(now + 41 * 60)).toBe('solo');
+  });
+
   test('parses --summary with --usage, --now and --json', () => {
     const parsed = parseStatusArgs(['--summary', '--usage', '{"five_hour":{}}', '--now', '1700000000', '--json']);
     expect(parsed).toMatchObject({ mode: 'summary', usage: '{"five_hour":{}}', now: 1700000000, summaryJson: true });

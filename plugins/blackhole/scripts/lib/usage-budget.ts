@@ -305,7 +305,7 @@ export const PACE_RATE_WINDOW_HOURS = 3;
 /** Recent rate within this fraction of the required rate is `on track`. */
 const PACE_TOLERANCE = 0.15;
 /** Readings whose reset is within this of the newest one belong to the same weekly window. */
-const SAME_WINDOW_SECONDS = HOUR;
+export const SAME_WINDOW_SECONDS = HOUR;
 
 /**
  * Whether the run spends too fast or too slow to land on `target` at the weekly reset: the slope

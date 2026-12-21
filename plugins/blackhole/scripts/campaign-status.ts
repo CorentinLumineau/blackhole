@@ -57,7 +57,7 @@ import { proposedReleaseBlock, releaseContractPatch, type ReleaseContractAnswer 
 import { readReleaseDiscovery, type ReleaseDiscovery } from './lib/release-discovery.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { resolveLaunchTarget, statedTargetMatches, targetCard, targetLine, type LaunchTarget } from './lib/campaign-status/launch-target.ts';
-import type { DetectResult } from './lib/peer-campaigns.ts';
+import { PEER_LEASE_MINUTES, type DetectResult } from './lib/peer-campaigns.ts';
 import { readLaunchPeers } from './lib/campaign-status/launch-peers.ts';
 import type { StatusArtifact, StatusPageInput } from './lib/campaign-status/status-page-row.ts';
 import type { RateLimits } from './lib/rate-limit-cache.ts';
@@ -70,7 +70,7 @@ import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { isForgeType, readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { formatPaceLine, readLatestPaceRecord } from './lib/pace-log.ts';
-import { USAGE_HISTORY_FILE } from './lib/usage-history.ts';
+import { liveAccountWindows, readUsageHistory, USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import { forgeDeclaredCrossRepo } from './lib/pr-dependencies.ts';
 import type { CatchupArgs, LaunchOverrides, StatusReport } from './lib/campaign-status/types.ts';
 import { applyLaunchOverrides, effectiveConfig, launchRefusal, renderEffectiveConfig, type EffectiveConfig } from './lib/campaign-status/launch-overrides.ts';
@@ -554,6 +554,7 @@ async function printLaunchSummary(
     queue: collected.state.queue,
     release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
     printOnly: printOnlyState.printOnly,
+    accountWindows: liveAccountWindows(readUsageHistory(path.join(campaignDir, USAGE_HISTORY_FILE)), nowS, PEER_LEASE_MINUTES * 60).length,
   });
   const versionWarning = pluginVersionWarning(
     readPluginVersionCheck({ running: readPluginVersion(PLUGIN_ROOT), homeDir: os.homedir(), pluginName: projectIdentity.name }),

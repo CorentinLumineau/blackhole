@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { appendUsageReading, readUsageHistory } from './usage-history.ts';
+import { appendUsageReading, liveAccountWindows, readUsageHistory } from './usage-history.ts';
 
 const R = (observed_at: number, used_percentage = 10) => ({ observed_at, used_percentage, resets_at: 2_000_000_000 });
 
@@ -40,5 +40,28 @@ describe('usage-history.jsonl', () => {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, `${JSON.stringify(R(100))}\n{"observed_at":"x"}\nnot json\n${JSON.stringify(R(200))}\n`);
     expect(readUsageHistory(file)).toEqual([R(100), R(200)]);
+  });
+});
+
+describe('liveAccountWindows', () => {
+  const NOW = 1_900_000_000;
+  const LEASE = 40 * 60;
+  const W = (observed_at: number, resets_at: number) => ({ observed_at, used_percentage: 10, resets_at });
+
+  test('one account reading several times in the lease is one window', () => {
+    expect(liveAccountWindows([W(NOW - 600, NOW + 86_400), W(NOW - 60, NOW + 86_400 + 30)], NOW, LEASE)).toEqual([NOW + 86_400]);
+  });
+
+  test('two unexpired weekly resets read within the lease are two windows', () => {
+    expect(liveAccountWindows([W(NOW - 600, NOW + 86_400), W(NOW - 60, NOW + 300_000)], NOW, LEASE)).toEqual([NOW + 86_400, NOW + 300_000]);
+  });
+
+  test('a reading older than the lease and a reading whose window has reset are ignored', () => {
+    const readings = [W(NOW - LEASE - 1, NOW + 300_000), W(NOW - 120, NOW - 1), W(NOW - 60, NOW + 86_400)];
+    expect(liveAccountWindows(readings, NOW, LEASE)).toEqual([NOW + 86_400]);
+  });
+
+  test('no history is no window', () => {
+    expect(liveAccountWindows([], NOW, LEASE)).toEqual([]);
   });
 });
