@@ -1,12 +1,14 @@
 ---
-issue: 2653
-track: quick
-task_type: bugfix
-plan_base_commit: 4d3357c80e9028249c929eb7d83305e70e08869d
-threat_screen_passed: true
+type: plan
+summary: "record-route.ts accepts the router adoption trigger: add adoption to TRIGGERS (issue #2653)"
+status: archived
+outcome: implemented
+review_trigger: "on issue-close #2653"
+created: 2026-12-21
+last_updated: 2026-12-21
 ---
 
-# Plan: issue #2653 — record-route.ts rejects router `trigger: "adoption"`
+# Plan - Issue #2653: record-route.ts rejects router `trigger: "adoption"`
 
 ## Objective
 `record-route.ts` accepts a router result carrying `trigger: "adoption"` (checkpoint defined at `src/agents/router.md:61`, ADR-084), so adoption and no-route recovery paths stop forcing a hand-rewritten `initial`. Pareto: gain=5 effort=2 priority=45.
@@ -19,10 +21,10 @@ threat_screen_passed: true
 - `src/references/worker-schemas.md` (line 282 trigger enum row)
 - `src/references/findings-ledger.md` (line 281 trigger enum row; fix "four re-route checkpoints" wording only if it now miscounts)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
-- `documentation/`: no file lists the trigger enum (`rg analysis-landed documentation` hits only archived milestone/ADR-010/audit prose, historical, not enum lists). Nothing to touch; no staging obligation.
+- `documentation/plans/plan-record-route-accepts-the-router-adoption-trigger.md` (this plan, carried from the staged manifest)
 
 ## Documentation Impact
-`worker-schemas.md` and `findings-ledger.md` (src) list the enum and are touched. `documentation/`: None, no live doc lists route triggers.
+`worker-schemas.md` and `findings-ledger.md` (src) list the enum and are touched. `documentation/`: no live doc lists route triggers; only this plan is added.
 
 ## Task Steps
 1. Test first (red): in `scripts/record-route.test.ts` add `records a router adoption-trigger route`: `record(routeFile({status:'routed', trigger:'adoption', route:{...route(), revision:2}}))` expects code 0, stdout `{recorded:true,id:'R-00001',issue:7}`, and `routing_decisions[0].trigger === 'adoption'` in `findings-ledger.json`. Confirm it fails with the enum error.
@@ -39,7 +41,7 @@ threat_screen_passed: true
 
 ## Notes
 - Data-structure citation: `TRIGGERS` is consumed as an enum membership list by the worker-json validator (value strings only, `as const` array of trigger names); the new test goes through the real CLI so no orientation assumption is made.
-- Staging of the durable plan to `.blackhole/staged/2653/` was not performed: caller scoped this run read-only except this plan file. The orchestrator/planner re-spawn should stage it if `docs_governance.enabled`.
+- The plan was staged to `.blackhole/staged/2653/` and carried into the PR by `scripts/carry-staged-artifacts.ts`.
 
 ## Quality Gate Results (Quick)
 - touch_paths_declared: PASS
