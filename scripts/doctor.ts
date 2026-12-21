@@ -9,6 +9,7 @@ import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-config-registry.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
+import { listInvokedScripts } from './lib/script-invocations.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
@@ -443,6 +444,35 @@ export function checkAttributionSetting(repoRoot: string, homeDir: string, env: 
   };
 }
 
+/** Playbook trees a session in this repo loads ahead of the installed plugin's own copies. */
+const PROJECT_PLAYBOOK_DIRS = [path.join('.claude', 'skills', 'blackhole'), path.join('.claude', 'agents')];
+
+/**
+ * `D-SCRIPTS-01`: every script the project-local playbooks run must exist under `$BLACKHOLE_PLUGIN_ROOT`. The plugin
+ * cache is version-keyed, so playbooks newer than the installed version call scripts it never shipped and the run
+ * fails with `Module not found`. Uses the collector the build ships scripts by, so a prose citation never counts.
+ */
+export function checkPluginRootScripts(repoRoot: string, env: NodeJS.ProcessEnv = {}): DoctorCheck {
+  const id = 'D-SCRIPTS-01';
+  const pluginRoot = env.BLACKHOLE_PLUGIN_ROOT;
+  if (!pluginRoot) return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (BLACKHOLE_PLUGIN_ROOT unset)' };
+  const dirs = PROJECT_PLAYBOOK_DIRS.map((rel) => path.join(repoRoot, rel)).filter((dir) => fs.existsSync(dir));
+  if (dirs.length === 0) {
+    return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local playbooks)' };
+  }
+  const invoked = [...new Set(dirs.flatMap((dir) => listInvokedScripts(dir)))].sort();
+  const missing = invoked.filter((rel) => !fs.existsSync(path.join(pluginRoot, rel)));
+  if (missing.length === 0) return { id, severity: 'WARN', ok: true, detail: `${invoked.length} invoked scripts present` };
+  return {
+    id,
+    severity: 'WARN',
+    ok: false,
+    detail:
+      `${missing.length} script(s) the project-local playbooks run are missing from BLACKHOLE_PLUGIN_ROOT (${pluginRoot}): ${missing.join(', ')}. ` +
+      'Refresh the installed plugin (blackhole-protocol.md § Installed plugin cache refresh).',
+  };
+}
+
 export function exitCodeFromChecks(checks: DoctorCheck[]): number {
   const blockFailed = checks.some((c) => c.severity === 'BLOCK' && resolveCheckStatus(c) === 'fail');
   return blockFailed ? 1 : 0;
@@ -702,6 +732,7 @@ export function runDoctorChecks(
   checks.push(checkDispatchWaiver(repoRoot));
   checks.push(checkStateProtection(repoRoot, { homeDir }));
   checks.push(checkAttributionSetting(repoRoot, homeDir, opts.homeDir === undefined ? process.env : {}));
+  checks.push(checkPluginRootScripts(repoRoot, opts.homeDir === undefined ? process.env : {}));
 
   if (inCheckout) checks.push(checkCursorAgents(repoRoot));
 

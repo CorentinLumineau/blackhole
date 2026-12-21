@@ -3,6 +3,7 @@ import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { REWRITABLE_EXTENSIONS, isRewritableFile, missingBundledTemplateErrors, rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 import { root, srcDir } from './paths.ts';
+import { INVOCATION_RE, SHELL_INVOCATION_RE, listInvokedScripts } from '../script-invocations.ts';
 import { copySensitiveFilePatterns, copyTemplatesDir } from './trees.ts';
 
 export { REWRITABLE_EXTENSIONS, isRewritableFile };
@@ -35,30 +36,12 @@ export const AGENT_PLUGINS_ROOT_NOTE =
   'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` ' +
   'command resolves to the bundled scripts there.\n';
 
-// `bun scripts/x.ts`, `bun run scripts/x.ts`, or `bun run --cwd <dir> scripts/x.ts`. The `--cwd`
-// pin names the tree the script operates on (cwd-pin-guard.check.ts) and is kept as written; only
-// the script path moves to the plugin root. `<dir>` takes the same shapes cwd-pin-guard.check.ts accepts.
-export const INVOCATION_RE =
-  /\bbun(\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?\s+scripts\/([\w./-]+\.ts)/g;
-
-// `bash scripts/x.sh`: the shell-script form of the same invocation. Only this exact form counts, so
-// a bare citation of a script and a consumer-owned `./scripts/setup.sh` are never shipped or rewritten.
-export const SHELL_INVOCATION_RE = /\bbash(\s+)scripts\/([\w./-]+\.sh)\b/g;
+export { INVOCATION_RE, SHELL_INVOCATION_RE };
 
 const RELATIVE_IMPORT_RE = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g;
 
 /** Repo-relative script paths that compiled prose tells an agent to run with bun or bash. */
-export const listRuntimeScriptEntrypoints = (sourceRoot: string = srcDir): string[] => {
-  const found = new Set<string>();
-  for (const file of walkFilesAbs(sourceRoot)) {
-    if (!file.endsWith('.md')) continue;
-    const text = fs.readFileSync(file, 'utf-8');
-    for (const match of [...text.matchAll(INVOCATION_RE), ...text.matchAll(SHELL_INVOCATION_RE)]) {
-      found.add(`scripts/${match[2]}`);
-    }
-  }
-  return [...found].sort();
-};
+export const listRuntimeScriptEntrypoints = (sourceRoot: string = srcDir): string[] => listInvokedScripts(sourceRoot);
 
 const resolveImport = (fromFile: string, spec: string): string | null => {
   const base = path.join(path.dirname(fromFile), spec);

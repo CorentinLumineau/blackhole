@@ -18,6 +18,7 @@ import {
   checkStateKind,
   checkStateProtection,
   checkAttributionSetting,
+  checkPluginRootScripts,
   exitCodeFromChecks,
   formatCheckLine,
   formatDoctorSummary,
@@ -1001,8 +1002,12 @@ describe('checkout mode and multi-harness drift integration', () => {
       expect(drift).toBeDefined();
       expect(resolveCheckStatus(drift as DoctorCheck)).toBe('skip');
 
+      // A homeDir override reads no process env, so D-SCRIPTS-01 has no plugin root to compare against.
+      const scripts = checks.find((c) => c.id === 'D-SCRIPTS-01');
+      expect(resolveCheckStatus(scripts as DoctorCheck)).toBe('skip');
+
       expect(formatDoctorSummary(checks)).toContain('0 BLOCK failed');
-      expect(formatDoctorSummary(checks)).toContain('2 skipped');
+      expect(formatDoctorSummary(checks)).toContain('3 skipped');
       expect(exitCodeFromChecks(checks)).toBe(0);
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
@@ -1220,5 +1225,66 @@ describe('checkAttributionSetting (D-ATTRIB-01)', () => {
       fs.mkdirSync(repo, { recursive: true });
       expect(runDoctorChecks(repo, { homeDir: home }).map((c) => c.id)).toContain('D-ATTRIB-01');
     });
+  });
+});
+
+describe('checkPluginRootScripts (D-SCRIPTS-01)', () => {
+  const withTree = (files: Record<string, string>, fn: (repo: string, pluginRoot: string) => void) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-scripts-'));
+    try {
+      for (const [rel, content] of Object.entries(files)) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), content);
+      }
+      fn(path.join(dir, 'repo'), path.join(dir, 'plugin'));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const playbook = 'Run `bun run scripts/record-review.ts --issue N` then `bun scripts/ci-verdict.ts`. See `scripts/build.ts`.';
+
+  test('skips when BLACKHOLE_PLUGIN_ROOT is unset', () => {
+    withTree({ 'repo/.claude/skills/blackhole/references/phase-review.md': playbook }, (repo) => {
+      expect(checkPluginRootScripts(repo, {})).toMatchObject({ id: 'D-SCRIPTS-01', severity: 'WARN', ok: true, status: 'skip' });
+    });
+  });
+
+  test('skips when the repo has no project-local playbooks', () => {
+    withTree({ 'plugin/scripts/record-review.ts': '' }, (repo, plugin) => {
+      expect(checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: plugin })).toMatchObject({ ok: true, status: 'skip' });
+    });
+  });
+
+  test('passes when every invoked script exists under the plugin root, ignoring prose citations', () => {
+    withTree(
+      {
+        'repo/.claude/skills/blackhole/references/phase-review.md': playbook,
+        'plugin/scripts/record-review.ts': '',
+        'plugin/scripts/ci-verdict.ts': '',
+      },
+      (repo, plugin) => {
+        const check = checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: plugin });
+        expect(check).toMatchObject({ id: 'D-SCRIPTS-01', ok: true });
+        expect(check.status).toBeUndefined();
+      },
+    );
+  });
+
+  test('warns naming each missing script, from skills and agents alike, and the plugin root', () => {
+    withTree(
+      {
+        'repo/.claude/skills/blackhole/references/phase-review.md': playbook,
+        'repo/.claude/agents/reviewer.md': 'Then `bun run --cwd <wt> scripts/audit-context.ts`.',
+        'plugin/scripts/ci-verdict.ts': '',
+      },
+      (repo, plugin) => {
+        const check = checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: plugin });
+        expect(check).toMatchObject({ id: 'D-SCRIPTS-01', severity: 'WARN', ok: false });
+        expect(check.detail).toContain('scripts/audit-context.ts, scripts/record-review.ts');
+        expect(check.detail).toContain(plugin);
+        expect(check.detail).not.toContain('scripts/build.ts');
+        expect(exitCodeFromChecks([check])).toBe(0);
+      },
+    );
   });
 });
