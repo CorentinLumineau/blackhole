@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { readJsonl, writeJsonlCapped } from './fs.ts';
 import { MAX_LINES } from './pace-log.ts';
-import type { WeeklyReading } from './usage-budget.ts';
+import { SAME_WINDOW_SECONDS, type WeeklyReading } from './usage-budget.ts';
 
 // Weekly usage readings over time (.blackhole/usage-history.jsonl, blackhole-state.md § Paths):
 // usage-probe.ts appends each normalized reading, one per `observed_at`, newest MAX_LINES kept,
@@ -24,4 +24,14 @@ export const readUsageHistory = (filePath: string): WeeklyReading[] => readJsonl
 export const appendUsageReading = (filePath: string, reading: WeeklyReading): void => {
   const kept = readUsageHistory(filePath).filter((r) => r.observed_at !== reading.observed_at);
   writeJsonlCapped(filePath, [...kept, reading].sort((a, b) => a.observed_at - b.observed_at), MAX_LINES);
+};
+
+/**
+ * The weekly windows of the readings observed within `leaseSeconds` of `now` whose reset is still
+ * ahead, one `resets_at` per window, ascending. Resets within `SAME_WINDOW_SECONDS` are one window
+ * (one account's reset jitters between probes), so two entries mean two accounts read usage here.
+ */
+export const liveAccountWindows = (readings: WeeklyReading[], now: number, leaseSeconds: number): number[] => {
+  const live = readings.filter((r) => r.observed_at >= now - leaseSeconds && r.resets_at > now).map((r) => r.resets_at).sort((a, b) => a - b);
+  return live.reduce<number[]>((windows, reset) => (windows.length && reset - windows[windows.length - 1] < SAME_WINDOW_SECONDS ? windows : [...windows, reset]), []);
 };

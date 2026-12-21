@@ -454,6 +454,13 @@ describe('the catchup launch summary', () => {
   };
   const rows = rowsFor(input());
 
+  test('a --lane override on the catchup preset suppresses the second-account note', () => {
+    const peersOf = (catchup: CatchupInput) =>
+      buildLaunchSummary({ report, config: SAMPLE_CONFIG, budget: { ...NOT_PROBED, reason: 'no usage' }, statusPage: PAGE, catchup, accountWindows: 2 }).find((r) => r.key === 'peers')?.value;
+    expect(peersOf(input())).toContain('no lane set');
+    expect(peersOf(input({ overrides: { lane: 'kgi' } }))).not.toContain('no lane set');
+  });
+
   test('a worktree cap lowers the autoscaled workers inside the one parenthetical', () => {
     const go: BudgetPanel = { ...NOT_PROBED, probed: true, reason: null, verdict: 'GO', workers_allowed: 3, five_hour_pct: 10, weekly_pct: 10, windows: ['five_hour', 'seven_day'] };
     const floor = input().budget;
@@ -724,6 +731,30 @@ describe('Peers row with peer detection', () => {
     const files = ['a.json', 'b.json', 'c.json', 'd.json'];
     const row = rowFor({ verdict: 'unknown', reach: 'clone', unreadable: 4, unreadable_files: files, peers: [] });
     expect(row.value).toBe('unknown (4 unreadable: a.json, b.json, c.json, …)');
+  });
+});
+
+describe('Peers row second-account note', () => {
+  const NOTE = '2 accounts read usage with no lane set: set catchup.lane per account';
+  const rowWith = (accountWindows: number | undefined, config: Record<string, unknown> = SAMPLE_CONFIG) =>
+    buildLaunchSummary({ report, config, budget: panel(config, USAGE), statusPage: PAGE, accountWindows }).find((r) => r.key === 'peers') as LaunchRow;
+  const without = rowWith(undefined);
+
+  test('two live account windows and no lane append the note to the value only', () => {
+    const row = rowWith(2);
+    expect(row.value).toBe(`solo; ${NOTE}`);
+    expect(row.consequence).toBe(without.consequence);
+    expect(row.adjustable).toBe(without.adjustable);
+    expect(row.options).toEqual(without.options);
+  });
+
+  test('one account window adds nothing', () => {
+    expect(rowWith(1)).toEqual(without);
+  });
+
+  test('a configured lane adds nothing', () => {
+    const laned = { ...SAMPLE_CONFIG, catchup: { lane: 'kgi' } };
+    expect(rowWith(2, laned)).toEqual(rowWith(undefined, laned));
   });
 });
 

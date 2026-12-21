@@ -2,6 +2,7 @@ import { readScope } from '../../forge-scope.ts';
 import { adjustPacing, type CatchupConfig, type Pacing } from '../catchup.ts';
 import { KAIZEN_LOOP_INTERVAL } from '../config-defaults.ts';
 import { joinTarget, type DetectedPeer, type DetectResult } from '../peer-campaigns.ts';
+import { readLaneConfig } from '../lane.ts';
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { MERGE_MODES, type StackMergeMode } from '../stack-lifecycle.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
@@ -47,6 +48,8 @@ export type LaunchSummaryInput = {
   release?: ReleaseDiscovery;
   /** Print-only mode (`launch-gate.md`): the Decisions row says nothing is asked at launch. */
   printOnly?: boolean;
+  /** `liveAccountWindows(...).length` over `usage-history.jsonl`; absent: no history read. Two or more with no lane: the Peers row notes it. */
+  accountWindows?: number;
 };
 
 /** The catchup launch inputs (ADR-054 C2): the effective preset after the invocation's overrides, the
@@ -347,6 +350,16 @@ function peersRow(config: Record<string, unknown>, detected: DetectResult | unde
   return detected.reach === 'clone+forge' ? forgeLegRow(row, detected) : { ...row, value: `${row.value} (no live peer in this clone)` };
 }
 
+/**
+ * Display only: two accounts reading usage for one campaign with no lane share the legacy claim
+ * labels, so neither sees the other's claims as foreign. The note never changes the row's verdict,
+ * options or consequence; `catchup.lane` (or `--lane`) per account is the fix it names.
+ */
+function withAccountNote(row: LaunchRow, accountWindows: number | undefined, lane: string | null): LaunchRow {
+  if (lane !== null || accountWindows === undefined || accountWindows < 2) return row;
+  return { ...row, value: `${row.value}; ${accountWindows} accounts read usage with no lane set: set catchup.lane per account` };
+}
+
 const issueList = (nums: number[]): string => nums.map((n) => `#${n}`).join(', ');
 
 /**
@@ -400,16 +413,17 @@ export function decisionsRow(config: Record<string, unknown>, waiting: number | 
 }
 
 /** The 14 rows in `LAUNCH_ROW_KEYS` order (15 with the Release contract row, shown only while `release` is undeclared); a catchup swaps in its own Pacing row. */
-export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release, printOnly }: LaunchSummaryInput): LaunchRow[] {
+export function buildLaunchSummary({ report, config, budget, statusPage, catchup, peers, queue, release, printOnly, accountWindows }: LaunchSummaryInput): LaunchRow[] {
   const floorBudget = catchup && !('invalid' in catchup) ? catchup.budget : undefined;
   const catchupCap = catchup && !('invalid' in catchup) ? (catchup.parallelMax ?? null) : null;
+  const lane = (catchup && !('invalid' in catchup) ? catchup.preset.lane : null) ?? readLaneConfig(config).lane;
   return [
     scopeRow(report, config), orderRow(), roadmapRow(queue, config), mergeRow(config.merge_mode),
     catchup ? pacingRow(catchup) : runPacingRow(config, budget),
     budgetRow(budget, config, floorBudget, catchupCap, report.run?.route?.worker_cap ?? null), statusPageRow(statusPage), kaizenRow(config),
     ...[releaseContractRow(config, release ?? null)].filter((r): r is LaunchRow => r !== null),
     autonomyRow(config), resourcePolicyRow(), waveSchedulingRow(config),
-    peersRow(config, peers), decisionsRow(config, report.run ? report.run.parked : 0, printOnly), otherConfigRow(config),
+    withAccountNote(peersRow(config, peers), accountWindows, lane), decisionsRow(config, report.run ? report.run.parked : 0, printOnly), otherConfigRow(config),
   ];
 }
 
