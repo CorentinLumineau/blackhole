@@ -82,6 +82,9 @@ const USAGE =
   '| park --question <text> --options "A: consequence|B" --recommended <label> [--evidence <text>] [--refs 1,2] [--gate <name>] [--campaign-dir <dir>] | park --json-in <file|-> [--campaign-dir <dir>] ' +
   '| ask [--owner-gated] [--campaign-dir <dir>] | decide [--campaign-dir <dir>] | keep-awake --workers <n> [--wake-armed] [--campaign-dir <dir>] | rearm [--campaign-dir <dir>] | resolve --id PD-<n> --answer <text> [--date YYYY-MM-DD] [--campaign-dir <dir>] | resolve --json-in <file|-> [--campaign-dir <dir>]';
 
+/** The subcommands whose successful run registers the session as a peer (`ensureHeartbeatForCampaign`). */
+const REGISTERING_SUBCOMMANDS = ['scope', 'decision', 'park', 'resolve'];
+
 type Flags = {
   kind?: string; text?: string; reason?: string; refs?: string; date?: string; filter: boolean; wakeArmed: boolean; ownerGated: boolean; campaignDir: string; workers?: string;
   question?: string; options?: string; recommended?: string; evidence?: string; gate?: string; id?: string; answer?: string; jsonIn?: string;
@@ -419,8 +422,8 @@ if (import.meta.main) {
   try {
     const argv = process.argv.slice(2);
     const output = runRecord(argv);
-    // Any campaign-state subcommand marks this host-scoped session as a peer; best-effort, never fails the write.
-    ensureHeartbeatForCampaign(path.resolve(parseFlags(argv.slice(1)).campaignDir));
+    // Only subcommands recording this session's campaign work register it: keep-awake runs after `release` at stop, and ask/decide/rearm only read or re-arm.
+    if (REGISTERING_SUBCOMMANDS.includes(argv[0] ?? '')) ensureHeartbeatForCampaign(path.resolve(parseFlags(argv.slice(1)).campaignDir));
     console.log(output);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

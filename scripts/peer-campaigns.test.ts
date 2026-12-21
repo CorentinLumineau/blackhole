@@ -846,6 +846,16 @@ describe('ensureHeartbeatForCampaign', () => {
 
 describe('state writers register a host-scoped session as a peer', () => {
   const HEAD = 'c'.repeat(40);
+  const routeReturn = () => ({
+    status: 'routed', trigger: 'initial',
+    route: {
+      needs_split: false, needs_clarification: false, needs_research: false, needs_investigation: false,
+      needs_design: false, needs_brainstorm: false, needs_analysis: false,
+      task_type: 'feature', plan_mode: 'quick', security_review_required: false, docs_impact: false, ui: false,
+      confidence: { split: 90, design: 90, plan_mode: 90, security: 90, docs: 90, brainstorm: 90, analysis: 90, ui: 90 },
+      body_hash: 'a'.repeat(64), computed_at_phase: 'handle', revision: 1,
+    },
+  });
   const scripts = path.resolve(import.meta.dirname);
   const writer = (script: string, args: string[], hostSession: string) => {
     const env: Record<string, string | undefined> = { ...process.env, [HOST_ENV]: hostSession, [PID_ENV]: String(process.pid) };
@@ -856,12 +866,12 @@ describe('state writers register a host-scoped session as a peer', () => {
   const dirA = () => campaign(wt2);
   const reset = () => {
     fs.rmSync(registry, { recursive: true, force: true });
-    for (const f of ['queue.json', 'findings-ledger.json', 'aggregate.json']) fs.rmSync(path.join(dirA(), f), { force: true });
+    for (const f of ['queue.json', 'findings-ledger.json', 'aggregate.json', 'route.json']) fs.rmSync(path.join(dirA(), f), { force: true });
   };
   beforeEach(() => {
     reset();
     writeJson(path.join(dirA(), 'queue.json'), { refreshed_at: 'x', issues: { '7': { status: 'in-flight', phase: 'review', pr: 12, review_iteration: 0 }, '12': { status: 'ready', phase: 'handle' } } });
-    writeJson(path.join(dirA(), 'findings-ledger.json'), { refreshed_at: 'x', next_id: 1, findings: [] });
+    writeJson(path.join(dirA(), 'findings-ledger.json'), { refreshed_at: 'x', next_id: 1, findings: [], next_routing_id: 1, routing_decisions: [] });
   });
   afterEach(reset);
 
@@ -896,6 +906,40 @@ describe('state writers register a host-scoped session as a peer', () => {
     const r = writer('campaign-record.ts', ['decision', '--text', 'registers the writer', '--campaign-dir', dirA()], 'writer_a');
     expect(r.code).toBe(0);
     expect(observe().verdict).not.toBe('solo');
+  });
+
+  test('record-route on the --route-file path makes the session visible', () => {
+    writeJson(path.join(dirA(), 'route.json'), routeReturn());
+    const r = writer('record-route.ts', ['--campaign-dir', dirA(), '--issue', '12', '--route-file', path.join(dirA(), 'route.json')], 'writer_a');
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ recorded: true });
+    expect(observe().verdict).not.toBe('solo');
+  });
+
+  test('an already-recorded record-route (recorded:false) leaves the registry empty', () => {
+    const args = ['--campaign-dir', dirA(), '--issue', '12', '--route-file', path.join(dirA(), 'route.json')];
+    writeJson(path.join(dirA(), 'route.json'), routeReturn());
+    expect(writer('record-route.ts', args, 'writer_a').code).toBe(0);
+    fs.rmSync(registry, { recursive: true, force: true });
+    const again = writer('record-route.ts', args, 'writer_a');
+    expect(JSON.parse(again.stdout)).toMatchObject({ recorded: false });
+    expect(registryFiles()).toEqual([]);
+  });
+
+  test('an already-recorded record-review (recorded:false) leaves the registry empty', () => {
+    writeJson(path.join(dirA(), 'aggregate.json'), { status: 'approved', findings: [], lgtm: true, blockers_count: 0, pareto_candidates: [], unresolved_recheck: [] });
+    const args = ['--campaign-dir', dirA(), '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', path.join(dirA(), 'aggregate.json')];
+    expect(writer('record-review.ts', args, 'writer_a').code).toBe(0);
+    fs.rmSync(registry, { recursive: true, force: true });
+    const again = writer('record-review.ts', args, 'writer_a');
+    expect(JSON.parse(again.stdout)).toMatchObject({ recorded: false });
+    expect(registryFiles()).toEqual([]);
+  });
+
+  test.each([['keep-awake', ['--workers', '0']], ['ask', []], ['rearm', []]])('campaign-record %s does not register the session', (sub, extra) => {
+    const r = writer('campaign-record.ts', [sub, ...extra, '--campaign-dir', dirA()], 'writer_a');
+    expect(registryFiles()).toEqual([]);
+    expect(r.stderr).not.toContain('Unknown subcommand');
   });
 
   test('a failed campaign-record leaves the registry empty', () => {

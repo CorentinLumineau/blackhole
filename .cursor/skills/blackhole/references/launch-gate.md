@@ -29,7 +29,8 @@ Bootstrap order, every `run` start:
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/peer-campaigns.ts heartbeat --turn 0` (add `--host-session <id>` on a host
    with a cross-session transport), so a peer bootstrapping at the same moment sees this one.
    The heartbeat stays the required bootstrap step: the state writers (`record-route`, `record-review`,
-   `campaign-record`) also register a host-scoped session after a write, as a safety net only.
+   and `campaign-record` `scope`, `decision`, `park`, `resolve`) also register a host-scoped session after
+   a write, as a safety net only. Such an implicit record is never released and lapses at the 40-minute lease.
    The summary's Peers row then reads `detect` itself. A non-zero exit means no record was
    written, so a peer could not see this session: restate its stderr line and stop the bootstrap
    before any spawn. Exit 1 is an unresolvable git common dir, a worktree path or host a peer

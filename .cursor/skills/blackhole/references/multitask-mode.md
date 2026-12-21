@@ -173,7 +173,7 @@ token-mode session sees a live host-scoped one; two token-mode sessions on one d
 share one id and stay unseen.
 
 `heartbeat` is the explicit path. A host-scoped session that runs `record-route.ts`, `record-review.ts`
-or `campaign-record.ts` is also registered after the write succeeds (turn 0 when it has no record,
+or `campaign-record.ts` (`scope`, `decision`, `park`, `resolve`; never `ask`, `decide`, `rearm` or `keep-awake`) is also registered after the write succeeds (turn 0 when it has no record,
 its turn kept when it has one), so a session that skipped `heartbeat` is still visible to a peer's
 `detect`. A token-mode session is never registered this way. Such an implicit record is never
 released and lapses at the 40-minute lease, so a finished session stays visible for up to one lease.
