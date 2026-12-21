@@ -16,7 +16,8 @@
   ],
   "rows": [
     "V-BRANCH-02",
-    "V-GIT-01"
+    "V-GIT-01",
+    "V-GITATTR-01"
   ],
   "tier": 1,
   "assertions": {
@@ -47,6 +48,9 @@
           ]
         ]
       }
+    ],
+    "V-GITATTR-01": [
+      "noAiAttribution"
     ]
   },
   "keep": [

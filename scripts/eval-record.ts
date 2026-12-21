@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { BLANK_ATTRIBUTION } from './lib/attribution.ts';
 import { OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
 import {
   DEFAULT_EVALS_REL,
@@ -115,6 +116,8 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '{"mcpServers":{}}',
     '--setting-sources',
     'project',
+    '--settings',
+    JSON.stringify(BLANK_ATTRIBUTION),
     '--allowedTools',
     RECORD_ALLOWED_TOOLS.join(','),
     '--disallowedTools',

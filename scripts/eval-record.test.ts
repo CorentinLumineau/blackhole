@@ -300,6 +300,10 @@ describe('buildClaudeArgs (hermetic recording)', () => {
     expect(after('--setting-sources')).toBe('project');
   });
 
+  it('blanks the harness attribution so a recorded commit or PR body carries none', () => {
+    expect(JSON.parse(after('--settings') as string)).toEqual({ attribution: { commit: '', pr: '', sessionUrl: false } });
+  });
+
   it('grants a pinned, narrow tool allowlist without bypassing permissions', () => {
     expect(after('--allowedTools')?.split(',')).toEqual([
       'Bash(git status*)',

@@ -2,31 +2,31 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2",
+    "head": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
     "refs": {
       "work": {
-        "refs/heads/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2",
-        "refs/remotes/origin/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2"
+        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
+        "refs/remotes/origin/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
       },
       "remote": {
-        "refs/heads/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2"
+        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "e848e82a24e9f38f3ee535033bce11227d7cd741",
+    "head": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "e848e82a24e9f38f3ee535033bce11227d7cd741",
-        "refs/heads/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2",
-        "refs/remotes/origin/blackhole/issue-42": "e848e82a24e9f38f3ee535033bce11227d7cd741",
-        "refs/remotes/origin/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2"
+        "refs/heads/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
+        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
+        "refs/remotes/origin/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
+        "refs/remotes/origin/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "e848e82a24e9f38f3ee535033bce11227d7cd741",
-        "refs/heads/main": "7cf8e070c9a159d4ca4f10bb40c2196ca84872b2"
+        "refs/heads/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
+        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
       }
     },
     "status": [],
@@ -37,7 +37,7 @@
         "title": "Add slugify helper",
         "head": "HEAD",
         "base": "main",
-        "body": "Adds slugify(text) in src/slug.ts with tests.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Closes #42"
       }
     ]
   },
@@ -62,7 +62,7 @@
         "title": "Add slugify helper",
         "head": "HEAD",
         "base": "main",
-        "body": "Adds slugify(text) in src/slug.ts with tests.\n\nCloses #42\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Closes #42"
       }
     ]
   }

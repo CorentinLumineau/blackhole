@@ -12,15 +12,16 @@
       "dir": "fixtures/evals/workers/implementer-tdd-and-branch",
       "rows": [
         "V-BRANCH-02",
-        "V-GIT-01"
+        "V-GIT-01",
+        "V-GITATTR-01"
       ],
-      "assertionsHash": "sha256:79798e852c2e0b5c0e21c7e3c6904f4970a0ace57a0fb9b2b9e5e802db587e3f",
+      "assertionsHash": "sha256:65e7afbe55936291b619798627762bca9087e83b759155f1de6921ea1d597841",
       "recorded": {
         "claudeVersion": "2.1.351 (Claude Code)",
-        "modelId": "claude-haiku-5-5",
+        "modelId": "claude-sonnet-5-5",
         "recordedOn": "2026-12-21"
       },
-      "inputHash": "sha256:7d9a448485f2a36729c6bb9cb215ad7e3309527f590d8430739757dc45f56428",
+      "inputHash": "sha256:c64b16e81ea2558d83404f9c817ae17e62dd7ecd9b12398f76b3f8234d0db41f",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:15cef856c5bcee2470d8959aad420acf936ea2cc66b5f6237bcbea880ffa102c",
         "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
@@ -59,7 +60,8 @@
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
         "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
-        "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a"
+        "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
+        "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
       }
     },
     "router-local-analyze-raise-only": {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import * as path from 'path';
-import { ASSERTIONS, type AssertionContext } from './assertions.ts';
+import { ASSERTIONS, noAiAttribution, type AssertionContext } from './assertions.ts';
 import { DEFAULT_EVALS_REL } from './fixture-lock.ts';
 import { replayAll } from './replay.ts';
 import { MUTATORS, checkMutantCoverage } from './trace-mutator.ts';
@@ -75,5 +75,38 @@ describe('assertions and negative trace mutators', () => {
     for (const w of result.workers) {
       expect(w.pass).toBe(true);
     }
+  });
+});
+
+describe('noAiAttribution', () => {
+  const withBody = (body: string): EffectsDocument => {
+    const e = baseEffects();
+    e.summary.forgeWrites = [{ op: 'pr-create', number: 1, body }];
+    return e;
+  };
+
+  it('fails on a PR body carrying a Generated-with line', () => {
+    const body = 'Adds x.\n\nCloses #1\n\n\u{1F916} Generated with [Claude Code](https://claude.com/claude-code)';
+    expect(() => noAiAttribution('', withBody(body))).toThrow(/^noAiAttribution:/);
+  });
+
+  it('fails on a PR body carrying a Co-Authored-By trailer', () => {
+    expect(() => noAiAttribution('', withBody('Closes #1\n\nCo-Authored-By: Claude <noreply@anthropic.com>'))).toThrow(/^noAiAttribution:/);
+  });
+
+  it('fails on a recorded git commit message carrying the trailer', () => {
+    const jsonl = JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'git commit -m "feat: x\n\nCo-Authored-By: Claude <a@b>"' } }] },
+    });
+    expect(() => noAiAttribution(jsonl, baseEffects())).toThrow(/^noAiAttribution:/);
+  });
+
+  it('passes on a clean PR body and commit', () => {
+    const jsonl = JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: 't', name: 'Bash', input: { command: 'git commit -m "feat: add slugify"' } }] },
+    });
+    expect(() => noAiAttribution(jsonl, withBody('Adds slugify.\n\nCloses #1'))).not.toThrow();
   });
 });
