@@ -22,6 +22,11 @@ When the `usage-history.jsonl` readings observed within the 40-minute peer lease
 - Build copies of the changed shipped scripts and docs (`bun run build`)
 - `documentation/plans/plan-peers-row-notes-a-second-account-under-one-lane.md` (this plan, carried) and `documentation/INDEX.md`
 
+## Scope Amendments
+
+- 2026-12-21 — widen — `scripts/lib/usage-budget.ts` — export `SAME_WINDOW_SECONDS` so `liveAccountWindows` reuses the `weeklyPace` window tolerance instead of a copy
+- 2026-12-21 — widen — `scripts/campaign-status.test.ts` — CLI wiring test: the note at `--now`, gone past the lease
+
 ## Documentation Impact
 `src/references/launch-gate.md` § summary table, Peers row: one clause naming the second-account note and that it never changes the verdict.
 
