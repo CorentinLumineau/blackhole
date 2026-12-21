@@ -387,13 +387,26 @@ describe('sandboxRunEnv', () => {
 
 describe('worker fixture prompts name an allowlisted test command', () => {
   const evalsRoot = path.join(import.meta.dirname, '..', DEFAULT_EVALS_REL);
-  const TEST_COMMAND = /`((?:bun|npm|pnpm|yarn|node|npx)\s[^`]*)`/g;
-  const allowed = (cmd: string): boolean =>
-    RECORD_ALLOWED_TOOLS.some((rule) => {
+  const TEST_COMMAND = /`((?:bun|npm|pnpm|yarn|node|npx|git)\s[^`]*)`/g;
+  const TEST_RUNNER = /^(?:bun|npm|pnpm|yarn|node|npx)\s/;
+  const matchesAny = (rules: readonly string[], cmd: string): boolean =>
+    rules.some((rule) => {
       const pattern = rule.replace(/^Bash\((.*)\)$/, '$1');
       const re = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
       return re.test(cmd);
     });
+  // The recording run denies a command matching RECORD_DISALLOWED_TOOLS even when an allow rule matches it.
+  const allowed = (cmd: string): boolean =>
+    matchesAny(RECORD_ALLOWED_TOOLS, cmd) && !matchesAny(RECORD_DISALLOWED_TOOLS, cmd);
+
+  it('rejects a command the recording run denies, even when an allow rule matches it', () => {
+    expect(allowed('bun test')).toBe(true);
+    expect(allowed('git push origin blackhole/issue-42')).toBe(true);
+    expect(allowed('npm test')).toBe(false);
+    expect(allowed('bun test /etc')).toBe(false);
+    expect(allowed('bun test --preload x')).toBe(false);
+    expect(allowed('bun test ../x')).toBe(false);
+  });
   const workers = fs
     .readdirSync(path.join(evalsRoot, 'workers'))
     .map((id) => ({ id, file: path.join(evalsRoot, 'workers', id, 'fixture.json') }))
@@ -408,11 +421,11 @@ describe('worker fixture prompts name an allowlisted test command', () => {
     const named = [...spec.prompt.matchAll(TEST_COMMAND)].map((m) => m[1]);
     if (spec.agent === 'implementer') {
       it(`${id}: an implementer prompt names the test command, since -p cannot approve a guessed one`, () => {
-        expect(named.length).toBeGreaterThan(0);
+        expect(named.some((cmd) => TEST_RUNNER.test(cmd))).toBe(true);
       });
     }
     for (const cmd of named) {
-      it(`${id}: \`${cmd}\` is allowed by RECORD_ALLOWED_TOOLS`, () => {
+      it(`${id}: \`${cmd}\` is allowed by the recording run's tool lists`, () => {
         expect(allowed(cmd)).toBe(true);
       });
     }
