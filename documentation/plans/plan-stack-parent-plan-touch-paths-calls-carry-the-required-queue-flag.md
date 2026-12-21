@@ -1,12 +1,14 @@
 ---
-issue: 2652
-track: quick
-task_type: docs
-plan_base_commit: 4d3357c80e9028249c929eb7d83305e70e08869d
-threat_screen_passed: true
+type: plan
+summary: "Prompts call stack-parent.ts --plan-touch-paths with the required --queue flag (issue #2652)"
+status: archived
+outcome: implemented
+review_trigger: "on issue-close #2652"
+created: 2026-12-21
+last_updated: 2026-12-21
 ---
 
-# Plan: issue #2652 — stack-parent.ts --plan-touch-paths calls omit the required --queue
+# Plan - Issue #2652: stack-parent.ts --plan-touch-paths calls omit the required --queue
 
 ## Objective
 Every prompt that gives the effective Touch-Paths command uses the form that exits 0: `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>` (`scripts/stack-parent.ts:35` requires `--queue`; `src/references/phase-plan.md:20` already uses this form). Pareto: gain=4 effort=1 priority=40.
@@ -19,7 +21,7 @@ Every prompt that gives the effective Touch-Paths command uses the form that exi
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 ## Documentation Impact
-The three src prompts are the documentation. `documentation/`: none, no live doc carries the command.
+The three src prompts are the documentation. `documentation/`: no live doc carries the command; only this plan is added (carried from `.blackhole/staged/2652/`).
 
 ## Task Steps
 1. Insert `--queue <abs queue.json> ` before `--plan-touch-paths <N>` at the three src sites.
