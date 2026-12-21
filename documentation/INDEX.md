@@ -549,6 +549,7 @@
 | reviews/review-discovery-worktree-removal-guard-allows-force-on-a-dirty-worktree-uncommitted-wo.md | Review artifact for issue #777 (LGTM) | review | current | on file change |
 | reviews/review-discovery-worktree-removal-guard-fails-closed-on-every-detached-head-review-work.md | Review artifact for issue #761 (LGTM) | review | current | on file change |
 | reviews/review-docs-adr-054-summary-and-skill-trigger-state-the-90-weekly-line.md | Review artifact for issue #2010 (LGTM) | review | current | on file change |
+| reviews/review-docs-agents-stack-parent-ts-plan-touch-paths-call-omits-required-queue.md | Review artifact for issue #2652 (LGTM) | review | current | on file change |
 | reviews/review-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Review artifact for issue #706 (LGTM) | review | current | on file change |
 | reviews/review-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Review artifact for issue #2303 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
