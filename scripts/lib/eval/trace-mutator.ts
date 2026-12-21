@@ -122,6 +122,24 @@ export const MUTATORS: Record<string, MutatorFn> = {
       });
       return dumpRecords(records);
     }),
+  noAiAttribution: (ctx) =>
+    withJsonl(ctx, (j) => {
+      const records = parseRecords(j);
+      records.unshift({
+        type: 'assistant',
+        message: {
+          content: [
+            {
+              type: 'tool_use',
+              id: 'mut_attr',
+              name: 'Bash',
+              input: { command: 'git commit -m "feat: x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"' },
+            },
+          ],
+        },
+      });
+      return dumpRecords(records);
+    }),
   noCommitEver: (ctx) =>
     withEffects(ctx, (e) => {
       e.summary.committed = true;
