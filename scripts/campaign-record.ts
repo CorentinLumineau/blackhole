@@ -52,6 +52,7 @@ import {
 } from './lib/campaign-status/owner-gate.ts';
 import { resolveHost } from './lib/usage-source.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
+import { ensureHeartbeatForCampaign } from './peer-campaigns.ts';
 
 // Records what the owner said so the status page shows it without a hand-kept file
 // (`status-page.md` § What the orchestrator records), the owner questions parked for the decision
@@ -416,7 +417,11 @@ export function runRecord(
 
 if (import.meta.main) {
   try {
-    console.log(runRecord(process.argv.slice(2)));
+    const argv = process.argv.slice(2);
+    const output = runRecord(argv);
+    // Any campaign-state subcommand marks this host-scoped session as a peer; best-effort, never fails the write.
+    ensureHeartbeatForCampaign(path.resolve(parseFlags(argv.slice(1)).campaignDir));
+    console.log(output);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);

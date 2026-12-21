@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -7,6 +7,7 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { IS_WINDOWS, supportsSymlinks } from './lib/test-fixtures.ts';
 import {
   detectForCampaign,
+  ensureHeartbeatForCampaign,
   readRegistry,
   realDeps,
   recordedWorktree,
@@ -779,5 +780,127 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
   test('--issue needs a positive whole number', async () => {
     const r = await detect(['--issue', 'abc'], adapterReturning({ verdict: 'CLEAR' }));
     expect(r.code).toBe(2);
+  });
+});
+
+describe('ensureHeartbeatForCampaign', () => {
+  const hostDeps = (id: string | null, nowMs?: number): RegistryDeps => ({ ...realDeps, hostSessionId: () => id, hostPid: () => process.pid, ...(nowMs === undefined ? {} : { nowMs: () => nowMs }) });
+  const recordFile = (session: string) => path.join(registry, `${session}.json`);
+  const readRecord = (session: string) => JSON.parse(fs.readFileSync(recordFile(session), 'utf-8')) as { turn: number; heartbeat_at: string; started_at: string };
+  const tokenFile = () => path.join(campaign(wt2), '.tmp', 'campaign-session.json');
+  const reset = () => {
+    fs.rmSync(registry, { recursive: true, force: true });
+    fs.rmSync(tokenFile(), { force: true });
+  };
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('a host-scoped session with no record gets one at turn 0', () => {
+    expect(ensureHeartbeatForCampaign(campaign(wt1), hostDeps('ens_new'))).toBe(true);
+    expect(readRecord('ens_new').turn).toBe(0);
+    expect(registryFiles()).toEqual(['ens_new.json']);
+  });
+
+  test('an existing record keeps its turn and started_at and only moves heartbeat_at', () => {
+    const t0 = Date.parse('2026-12-21T10:00:00.000Z');
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '7'], hostDeps('ens_old', t0)).code).toBe(0);
+    expect(ensureHeartbeatForCampaign(campaign(wt1), hostDeps('ens_old', t0 + 60_000))).toBe(true);
+    expect(readRecord('ens_old')).toMatchObject({ turn: 7, started_at: new Date(t0).toISOString(), heartbeat_at: new Date(t0 + 60_000).toISOString() });
+  });
+
+  test('token mode writes nothing and mints no session token', () => {
+    expect(ensureHeartbeatForCampaign(campaign(wt2), hostDeps(null))).toBe(false);
+    expect(registryFiles()).toEqual([]);
+    expect(fs.existsSync(tokenFile())).toBe(false);
+  });
+
+  test('an unusable host session id is token mode too', () => {
+    expect(ensureHeartbeatForCampaign(campaign(wt2), hostDeps('bad id!'))).toBe(false);
+    expect(registryFiles()).toEqual([]);
+  });
+
+  test('outside a git repo returns false', () => {
+    const outside = makeTempDir('peer-ensure-nogit');
+    try {
+      expect(ensureHeartbeatForCampaign(path.join(outside, '.blackhole'), hostDeps('ens_nogit'))).toBe(false);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test('a registry that cannot be created returns false without throwing', () => {
+    const parent = path.dirname(registry);
+    fs.rmSync(parent, { recursive: true, force: true });
+    fs.writeFileSync(parent, 'not a directory');
+    try {
+      expect(ensureHeartbeatForCampaign(campaign(wt1), hostDeps('ens_blocked'))).toBe(false);
+    } finally {
+      fs.rmSync(parent, { force: true });
+    }
+  });
+
+  test('propagates non-filesystem errors', () => {
+    expect(() => ensureHeartbeatForCampaign(campaign(wt1), { ...hostDeps('ens_boom'), hostname: () => { throw new TypeError('unexpected'); } })).toThrow('unexpected');
+  });
+});
+
+describe('state writers register a host-scoped session as a peer', () => {
+  const HEAD = 'c'.repeat(40);
+  const scripts = path.resolve(import.meta.dirname);
+  const writer = (script: string, args: string[], hostSession: string) => {
+    const env: Record<string, string | undefined> = { ...process.env, [HOST_ENV]: hostSession, [PID_ENV]: String(process.pid) };
+    const r = spawnSync('bun', ['run', path.join(scripts, script), ...args], { cwd: root, encoding: 'utf-8', env });
+    return { code: r.status, stdout: r.stdout, stderr: r.stderr };
+  };
+  const observe = () => JSON.parse(cli(['detect', '--campaign-dir', campaign(wt1)], 'observer_b', process.pid).stdout) as { verdict: string; peers: { worktree: string; turn: number }[] };
+  const dirA = () => campaign(wt2);
+  const reset = () => {
+    fs.rmSync(registry, { recursive: true, force: true });
+    for (const f of ['queue.json', 'findings-ledger.json', 'aggregate.json']) fs.rmSync(path.join(dirA(), f), { force: true });
+  };
+  beforeEach(() => {
+    reset();
+    writeJson(path.join(dirA(), 'queue.json'), { refreshed_at: 'x', issues: { '7': { status: 'in-flight', phase: 'review', pr: 12, review_iteration: 0 }, '12': { status: 'ready', phase: 'handle' } } });
+    writeJson(path.join(dirA(), 'findings-ledger.json'), { refreshed_at: 'x', next_id: 1, findings: [] });
+  });
+  afterEach(reset);
+
+  test('control: with no writer run, the other session sees no peer', () => {
+    expect(observe().verdict).toBe('solo');
+  });
+
+  test('record-route, never having run heartbeat, makes session A visible to session B', () => {
+    const r = writer('record-route.ts', ['attempt', '--campaign-dir', dirA(), '--issue', '12'], 'writer_a');
+    expect(r.code).toBe(0);
+    const seen = observe();
+    expect(seen.verdict).not.toBe('solo');
+    expect(seen.peers).toHaveLength(1);
+    expect(seen.peers[0]).toMatchObject({ worktree: fs.realpathSync(wt2), turn: 0 });
+  });
+
+  test('record-review makes the session visible after a recorded verdict', () => {
+    writeJson(path.join(dirA(), 'aggregate.json'), { status: 'approved', findings: [], lgtm: true, blockers_count: 0, pareto_candidates: [], unresolved_recheck: [] });
+    const r = writer('record-review.ts', ['--campaign-dir', dirA(), '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', path.join(dirA(), 'aggregate.json')], 'writer_a');
+    expect(r.code).toBe(0);
+    expect(observe().verdict).not.toBe('solo');
+  });
+
+  test('a refused record-review leaves the registry empty', () => {
+    writeJson(path.join(dirA(), 'aggregate.json'), { status: 'error', findings: [], error: 'boom' });
+    const r = writer('record-review.ts', ['--campaign-dir', dirA(), '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', path.join(dirA(), 'aggregate.json')], 'writer_a');
+    expect(r.code).toBe(1);
+    expect(registryFiles()).toEqual([]);
+  });
+
+  test('campaign-record makes the session visible after a successful write', () => {
+    const r = writer('campaign-record.ts', ['decision', '--text', 'registers the writer', '--campaign-dir', dirA()], 'writer_a');
+    expect(r.code).toBe(0);
+    expect(observe().verdict).not.toBe('solo');
+  });
+
+  test('a failed campaign-record leaves the registry empty', () => {
+    const r = writer('campaign-record.ts', ['bogus', '--campaign-dir', dirA()], 'writer_a');
+    expect(r.code).toBe(1);
+    expect(registryFiles()).toEqual([]);
   });
 });

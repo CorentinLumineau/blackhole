@@ -5,12 +5,13 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { planRecordReview } from './lib/record-review.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
+import { ensureHeartbeatForCampaign } from './peer-campaigns.ts';
 
 // Records one review verdict: the queue entry's `last_review` (and `review_iteration` on
 // changes_requested) plus the aggregate's findings as ledger rows, so an approved PR leaves the
 // `review` drain step. `review-aggregate.ts` stays a pure printer; this is the only writer.
 // Exit 0 recorded or already recorded (nothing written), 1 refused (stderr, both files untouched),
-// 2 bad usage. A consumer-repo caller pins Bun's `--cwd` to the plugin root.
+// 2 bad usage. A recorded write also registers a host-scoped session as a peer (best-effort). A consumer-repo caller pins Bun's `--cwd` to the plugin root.
 const USAGE =
   'usage: bun run --cwd <plugin root> scripts/record-review.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --aggregate-file <path> [--reviewer-file <path>] [--reviewer-agent <type>]';
 
@@ -71,6 +72,7 @@ try {
       }
       fail(`queue write refused (ledger restored): ${queueInstall.reason}`);
     }
+    ensureHeartbeatForCampaign(dir);
     console.log(JSON.stringify({ recorded: true, issue, status: plan.status, appended: plan.appended, resolved: plan.resolved }));
   }
 } catch (error) {
