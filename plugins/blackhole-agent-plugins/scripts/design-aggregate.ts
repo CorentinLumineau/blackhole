@@ -45,10 +45,15 @@ export type PrimaryDesignInput = {
   adr_citations?: AdrCitation[];
 };
 
+/** The finding tags and severities `isDesignFinding` accepts; `workflows/campaign-chains.js`
+ *  `CRITIC_SCHEMA` repeats them so a critic cannot return a shape this script refuses (a parity test pins them). */
+export const DESIGN_FINDING_TAGS = ['discriminating', 'domain-inherent'] as const;
+export const DESIGN_FINDING_SEVERITIES = ['CRITICAL', 'NOTABLE', 'MINOR'] as const;
+
 export type DesignFinding = {
   option: string;
-  tag: 'discriminating' | 'domain-inherent';
-  severity: 'CRITICAL' | 'NOTABLE' | 'MINOR';
+  tag: (typeof DESIGN_FINDING_TAGS)[number];
+  severity: (typeof DESIGN_FINDING_SEVERITIES)[number];
   note: string;
 };
 
@@ -134,8 +139,8 @@ function isDesignFinding(value: unknown): value is DesignFinding {
   const obj = value as Record<string, unknown>;
   return (
     typeof obj.option === 'string' &&
-    (obj.tag === 'discriminating' || obj.tag === 'domain-inherent') &&
-    (obj.severity === 'CRITICAL' || obj.severity === 'NOTABLE' || obj.severity === 'MINOR') &&
+    (DESIGN_FINDING_TAGS as readonly unknown[]).includes(obj.tag) &&
+    (DESIGN_FINDING_SEVERITIES as readonly unknown[]).includes(obj.severity) &&
     typeof obj.note === 'string'
   );
 }

@@ -713,6 +713,22 @@ describe('design-track fan-out', () => {
     expect(empty.reasons).toContain('malformed-input');
   });
 
+  test('the critic schema requires what design-aggregate.ts accepts: numeric scores, enum-tagged findings', async () => {
+    const { DESIGN_FINDING_SEVERITIES, DESIGN_FINDING_TAGS, aggregateDesign } = await import('../scripts/design-aggregate.ts');
+    const { calls } = await decide(complete());
+    const schema = calls[1].opts.schema;
+    expect(schema.properties.per_option_scores.additionalProperties).toEqual({ type: 'object', additionalProperties: { type: 'number' } });
+    const finding = schema.properties.findings.items;
+    expect(finding.required).toEqual(['option', 'tag', 'severity', 'note']);
+    expect(finding.properties.tag.enum).toEqual([...DESIGN_FINDING_TAGS]);
+    expect(finding.properties.severity.enum).toEqual([...DESIGN_FINDING_SEVERITIES]);
+    expect(schema.properties.adr_citations.items.required).toEqual(['adr', 'option', 'amendment_acknowledged']);
+    // A critic built from the schema's own enums passes the real validator.
+    const critic = { ...CRITIC, findings: [{ option: 'B', tag: finding.properties.tag.enum[0], severity: finding.properties.severity.enum.at(-1), note: 'n' }] };
+    const primary = { per_option_scores: CRITIC.per_option_scores, refactoring_impact: [] };
+    expect(aggregateDesign({ weights: { fit: 100 }, primary, critics: [critic, critic] } as any).reasons).not.toContain('malformed-input');
+  });
+
   test.each([['nothing', null], ['no scores', { findings: [] }], ['no findings', { per_option_scores: {} }]])(
     'a critic returning %s is an error and the aggregate never runs',
     async (_n, bad) => {
