@@ -132,4 +132,4 @@ with a dry wave.
 ready issues are sorted by Priority descending
 ([blackhole-vcodes.md](../blackhole-vcodes.md), `V-PARETO-02`). This is the **only** scoring
 formula for the `perf` kind — no alternate or per-kind formula is introduced. Findings scoring
-below 30 are archived in the ledger and never filed, per the same rule every other kind follows.
+below 30 stay `status: open` in the ledger and never filed, per the same rule every other kind follows.

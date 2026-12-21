@@ -45,7 +45,7 @@ than a heuristic judgment call:
 | P1 | 9–10 | 3–6 | Auth login-validation function at 62% coverage (external-service mocking needed) → gain 10, effort 4 → Priority 10 × (11 − 4) = 10 × 7 = 70 (strong candidate) |
 | P2 | 7–8 | 2–5 | Order-total calculation logic at 68% coverage → gain 8, effort 3 → Priority 8 × (11 − 3) = 8 × 8 = 64 (strong candidate) |
 | P3 | 4–6 | 2–4 | Date-formatting utility at 55% coverage → gain 5, effort 2 → Priority 5 × (11 − 2) = 5 × 9 = 45 (moderate) |
-| P4 | 1–3 | 1–3 | CLI help-text formatter at 40% coverage → gain 2, effort 1 → Priority 2 × (11 − 1) = 2 × 10 = 20 (below the floor — archived, never filed; low-criticality gaps often do not clear `V-PARETO-02`) |
+| P4 | 1–3 | 1–3 | CLI help-text formatter at 40% coverage → gain 2, effort 1 → Priority 2 × (11 − 1) = 2 × 10 = 20 (below the floor — stays `status: open` in the ledger, never filed; low-criticality gaps often do not clear `V-PARETO-02`) |
 
 `effort` still reflects the actual work to close the gap (mocking depth, fixture setup,
 number of branches to cover) within the band's range — it is not band-derived like `gain`.

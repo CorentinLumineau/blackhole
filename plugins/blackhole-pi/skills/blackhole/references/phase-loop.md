@@ -330,7 +330,7 @@ file or schedule discoveries until incident mode exits.
      - Map the ledger's `deferred_to_issue` field to the new issue ID.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
-     - Set status in findings ledger to `archived` (marked as low-value). Do not file a GitHub issue to keep the backlog clean and noise-free.
+     - Leave the findings ledger row `status: open` (low-value, below the floor). Do not file a GitHub issue to keep the backlog clean and noise-free.
 - **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
   - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
@@ -437,8 +437,8 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
      is written `V-HUNT-<KIND-UPPERCASE>` (e.g. `V-HUNT-QUICKWINS`, `V-HUNT-BUG` — distinct
      from the process codes `V-HUNT-01`/`V-HUNT-02`); `issue_ref` stays `null` (no "issue
      being worked" the way reactive discoveries have one).
-   - Findings **below** the gate (Priority < 30 and not a bug-severity-floor override) are
-     set `status: archived` in the ledger — never filed, per the identical below-floor rule
+   - Findings **below** the gate (Priority < 30 and not a bug-severity-floor override)
+     stay `status: open` in the ledger — never filed, per the identical below-floor rule
      § Continuous Discovery of Improvements already applies.
    - **Backlog low-info enrichment pass** (`kind: backlog` only, after the step-3 filing loop
      above completes for this wave, before step 4): for each `CONFIRMED` low-information finding
@@ -454,7 +454,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,
    above-floor findings stay `status: open` in the ledger — never dropped, never
-   silently archived — to be filed in a future wave once the cap resets.
+   silently moved to a terminal status — to be filed in a future wave once the cap resets.
 5. **Watermark.** Update `hunt_state.kinds.<kind>` atomically in the same write: merge this
    wave's `territory.bands_scanned` into `bands_done`, increment `waves`, set
    `last_wave_at` to now. Same atomic write protocol as every other `hunt_state`/ledger
