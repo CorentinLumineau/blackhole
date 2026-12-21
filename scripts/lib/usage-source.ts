@@ -8,7 +8,8 @@ import { RATE_WINDOW_NAMES, readRateLimits, resolveRateLimitCachePath, type Rate
 import { detectHost, type Host } from './run-context.ts';
 import { UsageFileError, normalizeUsagePayload, type ExtraUsage, type PlanName, type ReportWindow } from './usage-normalize.ts';
 import { resolveUsageWindows, USAGE_WINDOWS, type UsageWindow } from './usage-budget.ts';
-import { appendUsageReading, readUsageHistory } from './usage-history.ts';
+import { appendUsageReading, readingsFor, readUsageHistory } from './usage-history.ts';
+import { accountKey } from './worker-slots.ts';
 import { defaultAgyUsageRunner, parseAgyUsage, resolveAgyUsageGroup, type AgyUsageRunner } from './agy-usage.ts';
 
 // The usage source for a host, routed through HostAdapter (`scripts/lib/host-adapter.ts`):
@@ -89,7 +90,7 @@ const emptyReport = (reason: string): UsageReport => ({
   reason,
 });
 
-const fileProvider = (usageFile: string, maxAgeSeconds: number, historyPath: string | null): Provider => ({
+const fileProvider = (usageFile: string, maxAgeSeconds: number, historyPath: string | null, env: NodeJS.ProcessEnv): Provider => ({
   source: 'usage-file',
   run: (now) => {
     let raw: string;
@@ -117,7 +118,7 @@ const fileProvider = (usageFile: string, maxAgeSeconds: number, historyPath: str
     const weekly = windows.find((w) => w.name === 'seven_day');
     if (historyPath && weekly) {
       try {
-        appendUsageReading(historyPath, { observed_at: readAt, used_percentage: weekly.used_pct, resets_at: weekly.resets_at });
+        appendUsageReading(historyPath, { observed_at: readAt, used_percentage: weekly.used_pct, resets_at: weekly.resets_at, account: accountKey(env) });
       } catch (error) {
         console.error(`usage-source: cannot append usage history at ${historyPath}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -127,9 +128,9 @@ const fileProvider = (usageFile: string, maxAgeSeconds: number, historyPath: str
 });
 
 /** Why the cache cannot be this campaign's reading, or null when it can (or nothing anchors it). */
-export const foreignCacheReason = (limits: RateLimits, historyPath: string | null, now: number): string | null => {
+export const foreignCacheReason = (limits: RateLimits, historyPath: string | null, now: number, account: string = accountKey()): string | null => {
   if (!historyPath) return null;
-  const history = readUsageHistory(historyPath);
+  const history = readingsFor(readUsageHistory(historyPath), account);
   const last = history.reduce<(typeof history)[number] | null>((a, b) => (a === null || b.observed_at >= a.observed_at ? b : a), null);
   if (!last || last.resets_at <= now) return null;
   const cached = limits.seven_day?.resets_at;
@@ -138,12 +139,12 @@ export const foreignCacheReason = (limits: RateLimits, historyPath: string | nul
   return `rate-limit cache carries ${seen}, but this campaign last probed weekly resets_at ${last.resets_at}: another account may have written it; probe again or pass this account's own reading as a usage file (--usage-file; usage.ts: --usage)`;
 };
 
-const cacheProvider = (cachePath: string, maxAgeSeconds: number, historyPath: string | null): Provider => ({
+const cacheProvider = (cachePath: string, maxAgeSeconds: number, historyPath: string | null, account: string): Provider => ({
   source: 'rate-limit-cache',
   run: (now) => {
     const { limits, reason, observedAt, origin } = readRateLimits(cachePath, now, maxAgeSeconds);
     if (!limits) return fail(reason as string);
-    const foreign = foreignCacheReason(limits, historyPath, now);
+    const foreign = foreignCacheReason(limits, historyPath, now, account);
     if (foreign) return { ok: false, reason: foreign, final: true };
     const windows: ReportWindow[] = RATE_WINDOW_NAMES.flatMap((name) => {
       const w = limits[name];
@@ -215,10 +216,11 @@ export const usageSourceFor = (host: Host, config: Record<string, unknown>, opti
   const only = resolveUsageWindows(config);
   const cachePath = options.cachePath || resolveRateLimitCachePath(config);
   const usageSpec = getHostAdapter(host)?.usage ?? UNKNOWN_HOST_USAGE;
-  const resolvedAgyGroup = options.agyGroup !== undefined ? options.agyGroup : resolveAgyUsageGroup(options.env ?? process.env);
+  const env = options.env ?? process.env;
+  const resolvedAgyGroup = options.agyGroup !== undefined ? options.agyGroup : resolveAgyUsageGroup(env);
   const chain: Provider[] = [];
-  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge, options.recordHistory === false ? null : options.historyPath));
-  if (usageSpec.kind === 'rate-limit-cache') chain.push(cacheProvider(cachePath, maxAge, options.historyPath));
+  if (options.usageFile) chain.push(fileProvider(options.usageFile, maxAge, options.recordHistory === false ? null : options.historyPath, env));
+  if (usageSpec.kind === 'rate-limit-cache') chain.push(cacheProvider(cachePath, maxAge, options.historyPath, accountKey(env)));
   else if (usageSpec.kind === 'antigravity-cli') chain.push(antigravityProvider(options.agyRunner ?? defaultAgyUsageRunner, resolvedAgyGroup));
   else chain.push(unavailableProvider(usageSpec.unavailableReason ?? `${host}: no readable usage source, usage-aware pacing not applied`));
   const name = chain[0].source;

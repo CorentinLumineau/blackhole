@@ -441,6 +441,54 @@ describe('usageSourceFor provider chain', () => {
         expect(usageSourceFor('claude', cfg(writeCache(dir, other)), { historyPath: path.join(dir, 'none.jsonl') }).report(NOW).source).toBe('rate-limit-cache');
       });
     });
+
+    describe('rows keyed by account', () => {
+      const envA = { BLACKHOLE_ACCOUNT: 'acct-a' };
+      const rowA = { observed_at: NOW - 3000, used_percentage: 30, resets_at: NOW + 90 * HOUR, account: 'acct-a' };
+      const rowB = { observed_at: NOW - 60, used_percentage: 26, resets_at: NOW + 109 * HOUR, account: 'acct-b' };
+      const weekAtA = (resetsAt: number) => ({ seven_day: { used_percentage: 30, resets_at: resetsAt } });
+      const readAs = (dir: string, rows: unknown[], cache: unknown) =>
+        usageSourceFor('claude', cfg(writeCache(dir, cache)), { historyPath: writeHistory(dir, rows), env: envA }).report(NOW);
+
+      test('the other account newest row does not refuse this account own cache', () => {
+        withTempDir('usage-source', (dir) => {
+          expect(readAs(dir, [rowA, rowB], weekAtA(rowA.resets_at))).toMatchObject({ source: 'rate-limit-cache', reason: null });
+        });
+      });
+
+      test('the other account cache is refused for this account even when its row is newest', () => {
+        withTempDir('usage-source', (dir) => {
+          const report = readAs(dir, [rowA, rowB], weekAtA(rowB.resets_at));
+          expect(report).toMatchObject({ source: 'none', windows: [] });
+          expect(report.reason).toContain('another account');
+        });
+      });
+
+      test('an own row suppresses a newer unkeyed row', () => {
+        withTempDir('usage-source', (dir) => {
+          const unkeyed = { observed_at: NOW - 30, used_percentage: 20, resets_at: NOW + 109 * HOUR };
+          expect(readAs(dir, [rowA, unkeyed], weekAtA(rowA.resets_at)).source).toBe('rate-limit-cache');
+          expect(readAs(dir, [rowA, unkeyed], weekAtA(unkeyed.resets_at)).source).toBe('none');
+        });
+      });
+
+      test('unkeyed rows alone anchor as before, and another key rows never do', () => {
+        withTempDir('usage-source', (dir) => {
+          const unkeyed = { observed_at: NOW - 600, used_percentage: 34, resets_at: NOW + 90 * HOUR };
+          expect(readAs(dir, [unkeyed], weekAtA(unkeyed.resets_at)).source).toBe('rate-limit-cache');
+          expect(readAs(dir, [unkeyed], weekAtA(NOW + 109 * HOUR)).source).toBe('none');
+          // Only account B has probed: nothing anchors this session, so the cache is read unchecked.
+          expect(readAs(dir, [rowB], weekAtA(NOW + 90 * HOUR)).source).toBe('rate-limit-cache');
+        });
+      });
+
+      test('an own newest row past its reset leaves the cache unchecked', () => {
+        withTempDir('usage-source', (dir) => {
+          const expired = { ...rowA, observed_at: NOW - 9000, resets_at: NOW - HOUR };
+          expect(readAs(dir, [expired, rowB], weekAtA(NOW + 50 * HOUR)).source).toBe('rate-limit-cache');
+        });
+      });
+    });
   });
 });
 
@@ -597,12 +645,13 @@ describe('fileProvider usage-history.jsonl recording', () => {
     withTempDir('usage-source-hist', (dir) => {
       const historyPath = path.join(dir, 'usage-history.jsonl');
       const usageFile = writeUsageFile(dir, { windows: fileWindows, read_at: NOW - 15 });
-      const first = usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW);
+      const env = { BLACKHOLE_ACCOUNT: 'acct-a' };
+      const first = usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath, env }).read(NOW);
       expect(first.source).toBe('usage-file');
       // Reading again with the same observed_at replaces instead of duplicating.
-      usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath }).read(NOW + 5);
+      usageSourceFor('claude', cfg('/none.json'), { usageFile, historyPath, env }).read(NOW + 5);
       const lines = fs.readFileSync(historyPath, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
-      expect(lines).toEqual([{ observed_at: NOW - 15, used_percentage: 30, resets_at: NOW + 90 * HOUR }]);
+      expect(lines).toEqual([{ observed_at: NOW - 15, used_percentage: 30, resets_at: NOW + 90 * HOUR, account: 'acct-a' }]);
     });
   });
 

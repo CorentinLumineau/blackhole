@@ -307,6 +307,7 @@ co-located `*.test.ts`.
 ---
 
 ## Active Constraints
+- Anchor every usage-pace or rate-limit-cache decision on the session's own account-keyed rows in `.blackhole/usage-history.jsonl`, using unkeyed rows only when the session has none of its own; never on another account's reading (ADR-137)
 - Record a PR adoption only through `scripts/record-adoption.ts`; an adopted PR is reviewed only after its retroactive plan is carried onto its branch, and the `adopted` queue marker is the one adoption marker every reader (drainStep, forge-sync) consults (ADR-084)
 - Keep the `owner-decisions.json` readable shape (`decisions[]` rows with `date`, `text` and an optional `concept_approval`) that `scripts/lib/concept-approval.ts` reads for the V-AUTO-03 dispatch gate; a change to that shape must migrate the gate under a test in the same PR (analyze: issue #2046)
 - A campaign decision record keeps its one home, the store its writer already owns; the decision journal is a read-time projection of those stores through the shared `decision_record` doc-contract section, never a second written store (ADR-083)

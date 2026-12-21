@@ -5,6 +5,7 @@ import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { ccdRowsToWindows } from './lib/usage-normalize.ts';
 import { resolveRateLimitCachePath, type RateLimits } from './lib/rate-limit-cache.ts';
 import { appendUsageReading, usageHistoryPathFor } from './lib/usage-history.ts';
+import { accountKey } from './lib/worker-slots.ts';
 import { fetchOAuthUsage, type KeychainReader, OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
 
 // Usage: bun run scripts/usage-probe.ts (--from-events <file|-> | --from-ccd-usage <file|-> | --from-oauth) [--cache <path>] [--config <path>] [--now <epoch s>]
@@ -145,7 +146,7 @@ const oneLine = (error: unknown): string => (error instanceof Error ? error.mess
 
 // The one cache + weekly-history writer all three sources share. The cache's mtime is set to the
 // reading's own time so the readers' max-age check measures its age.
-const writeReading = (cachePath: string, historyPath: string, source: string, { limits, observedAt }: Reading): void => {
+const writeReading = (cachePath: string, historyPath: string, source: string, { limits, observedAt }: Reading, env: NodeJS.ProcessEnv): void => {
   try {
     writeJsonAtomic(
       cachePath,
@@ -157,7 +158,7 @@ const writeReading = (cachePath: string, historyPath: string, source: string, { 
     throw new ProbeWriteError(`cannot write rate-limit cache at ${cachePath}: ${oneLine(error)}`);
   }
   try {
-    if (limits.seven_day) appendUsageReading(historyPath, { observed_at: observedAt, ...limits.seven_day });
+    if (limits.seven_day) appendUsageReading(historyPath, { observed_at: observedAt, ...limits.seven_day, account: accountKey(env) });
   } catch (error) {
     throw new ProbeWriteError(`cannot append usage history at ${historyPath}: ${oneLine(error)}`);
   }
@@ -174,7 +175,7 @@ export const runOAuthProbe = async (options: {
 }): Promise<Reading> => {
   const token = readOAuthCredentials(options.now, options.env, { platform: options.platform, readKeychain: options.readKeychain });
   const reading = oauthUsageToRateLimits(await fetchOAuthUsage(token, { fetchImpl: options.fetchImpl }), options.now);
-  writeReading(options.cachePath, options.historyPath, 'oauth_usage', reading);
+  writeReading(options.cachePath, options.historyPath, 'oauth_usage', reading, options.env);
   return reading;
 };
 
@@ -219,7 +220,7 @@ const main = async (): Promise<void> => {
       reading = await runOAuthProbe({ env: process.env, now, cachePath, historyPath });
     } else {
       reading = ccdUsage !== undefined ? ccdUsageToRateLimits(raw, now) : eventsToRateLimits(raw, now);
-      writeReading(cachePath, historyPath, ccdUsage !== undefined ? 'ccd_get_usage' : 'rate_limit_event', reading);
+      writeReading(cachePath, historyPath, ccdUsage !== undefined ? 'ccd_get_usage' : 'rate_limit_event', reading, process.env);
     }
   } catch (error) {
     const code = probeExitCode(error);

@@ -288,8 +288,8 @@ export const forecastWeekly = (
   };
 };
 
-/** One weekly reading as `.blackhole/usage-history.jsonl` keeps it (`usage-history.ts`); times in epoch seconds. */
-export type WeeklyReading = { observed_at: number; used_percentage: number; resets_at: number };
+/** One weekly reading as `.blackhole/usage-history.jsonl` keeps it (`usage-history.ts`); times in epoch seconds. `account` is the writer's `accountKey`; a row from before the key was stamped omits it. */
+export type WeeklyReading = { observed_at: number; used_percentage: number; resets_at: number; account?: string };
 export type PaceVerdictName = 'accelerate' | 'on track' | 'decelerate' | 'unknown';
 export type WeeklyPace = {
   verdict: PaceVerdictName;

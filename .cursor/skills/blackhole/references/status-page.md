@@ -217,7 +217,7 @@ the line from 0% at the window start to `target_at_reset` at the reset stands no
 treats a stale cache as not probed. Times are UTC, so every host prints the same page.
 
 **Pace** is on every Budget panel, probed, stale or not probed. `weeklyPace()` (`usage-budget.ts`)
-reads `.blackhole/usage-history.jsonl` (the weekly readings `usage-probe.ts` appends) plus the
+reads this session's own rows of `.blackhole/usage-history.jsonl` (the weekly readings `usage-probe.ts` appends, keyed by account; another account's rows are not used) plus the
 reading on hand, keeps the readings of the current weekly window, and compares the slope over the
 last `PACE_RATE_WINDOW_HOURS` (3) hours (the two newest readings when fewer) with the rate needed
 to land on `target_at_reset` at the reset, `(target - used) / hours to reset`: `ACCELERATE` below
