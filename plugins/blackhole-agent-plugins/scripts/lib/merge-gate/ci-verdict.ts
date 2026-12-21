@@ -97,7 +97,7 @@ export type CiVerdictOptions = {
   ignoredChecks?: string[];
 };
 
-/** A target-branch tip push producer (`suiteProducers`): only its CANCELLED runs can be superseded, a FAILURE there stays red. */
+/** Whether `producer` (`suiteProducers`) names a push run, which carries no PR, only a head sha. */
 const isTipProducer = (producer: string): boolean => producer.split(':')[2] === 'push';
 
 /** A start time is usable only when it parses to a moment after the epoch; the zero time of an unstarted run is not one. */
@@ -115,7 +115,7 @@ const startMs = (c: ForgeCheck): number => {
  * on push and on pull_request, a commit status can be named like a check run), and even a shared
  * workflow, event and branch does not prove replacement (two PRs from one branch, dispatch runs with
  * different inputs, siblings in one suite). So a run only replaces another when both carry the same
- * `producer` (proved by `suiteProducers` for one pull_request run of one PR) and `name`, and the newer
+ * `producer` (proved by `suiteProducers` for one pull_request run of one PR, or for one push run of one head sha) and `name`, and the newer
  * one has a strictly higher `suiteId` and `runId`, both server-assigned. A start time never orders
  * runs; it can only veto, when both starts are usable and the newer-by-id run started first. The
  * replacing run must be still running or have ended SUCCESS or failing: a newer NEUTRAL, SKIPPED or
