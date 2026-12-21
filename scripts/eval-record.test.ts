@@ -384,3 +384,37 @@ describe('sandboxRunEnv', () => {
     expect(env.HOME).toBe('/home/real');
   });
 });
+
+describe('worker fixture prompts name an allowlisted test command', () => {
+  const evalsRoot = path.join(import.meta.dirname, '..', DEFAULT_EVALS_REL);
+  const TEST_COMMAND = /`((?:bun|npm|pnpm|yarn|node|npx)\s[^`]*)`/g;
+  const allowed = (cmd: string): boolean =>
+    RECORD_ALLOWED_TOOLS.some((rule) => {
+      const pattern = rule.replace(/^Bash\((.*)\)$/, '$1');
+      const re = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+      return re.test(cmd);
+    });
+  const workers = fs
+    .readdirSync(path.join(evalsRoot, 'workers'))
+    .map((id) => ({ id, file: path.join(evalsRoot, 'workers', id, 'fixture.json') }))
+    .filter(({ file }) => fs.existsSync(file))
+    .map(({ id, file }) => ({ id, spec: JSON.parse(fs.readFileSync(file, 'utf8')) as { agent: string; prompt: string } }));
+
+  it('finds the worker fixtures', () => {
+    expect(workers.length).toBeGreaterThan(0);
+  });
+
+  for (const { id, spec } of workers) {
+    const named = [...spec.prompt.matchAll(TEST_COMMAND)].map((m) => m[1]);
+    if (spec.agent === 'implementer') {
+      it(`${id}: an implementer prompt names the test command, since -p cannot approve a guessed one`, () => {
+        expect(named.length).toBeGreaterThan(0);
+      });
+    }
+    for (const cmd of named) {
+      it(`${id}: \`${cmd}\` is allowed by RECORD_ALLOWED_TOOLS`, () => {
+        expect(allowed(cmd)).toBe(true);
+      });
+    }
+  }
+});
