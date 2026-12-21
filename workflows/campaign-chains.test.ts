@@ -937,6 +937,17 @@ describe('dispatch implementer prompt requirements', () => {
     expect(prompt).toContain('detached HEAD');
     expect(prompt).toContain('push origin <branch>:<branch>');
   });
+
+  test('the implementer creates its own worktree off the repo root and never branches in the orchestrator checkouts', async () => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 15, route: {} }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    const prompt = String(byRole(calls, 'implementer')[0].prompt);
+    expect(prompt).toContain('git -C /r worktree add --no-track <scratchpad>/wt-15 -b <branch> origin/<target_branch>');
+    expect(prompt).toContain('git -C <worktree>');
+    expect(prompt).toContain('Never check out, switch or create a branch in your starting cwd, the repo root (/r) or the plugin root (/p)');
+  });
 });
 
 describe('dispatch reviewer required audit modules', () => {

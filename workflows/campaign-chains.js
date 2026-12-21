@@ -411,6 +411,10 @@ const bugfixRequirement = (it, route) =>
 
 const implementPrompt = (it, route) =>
   `Implement ${context(it)} in its own worktree and open the pull request. ${implementPaths(it)} ` +
+  // The agent starts in the orchestrator's checkout (often the plugin root): a branch made there moves the orchestrator.
+  `Create the worktree with \`git -C ${repoRoot} worktree add --no-track <scratchpad>/wt-${it.issue} -b <branch> origin/<target_branch>\` ` +
+  '(phase-implement.md worktree step) and run every git command as `git -C <worktree>`. ' +
+  `Never check out, switch or create a branch in your starting cwd, the repo root (${repoRoot}) or the plugin root (${pluginRoot}). ` +
   'Keep the worktree on its named branch (never leave it on a detached HEAD; push with explicit refspec `git -C <worktree> push origin <branch>:<branch>` and report `branch`).' +
   `${bugfixRequirement(it, route)} Follow the implementer role contract.`
 
