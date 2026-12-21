@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
+import { ensureHeartbeatForCampaign, realDeps, type RegistryDeps } from './peer-campaigns.ts';
 
 const SCRIPT = path.join(import.meta.dir, 'wave-plan.ts');
 const dirs: string[] = [];
@@ -626,5 +628,94 @@ describe('wave-plan plan: answered owner holds', () => {
     expect(r.code).toBe(3);
     expect(r.err).toContain('owner-decisions.json');
     expect(r.out).toBe('');
+  });
+});
+
+describe('wave-plan with live peer sessions (ADR-057)', () => {
+  const OWN = 'sess_own';
+  const PEER = 'sess_peer';
+  let repo: string;
+  let registry: string;
+  const git = (...args: string[]) => {
+    const r = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf-8' });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+  const dirOf = () => path.join(repo, '.blackhole');
+  const deps = (id: string, pid: number): RegistryDeps => ({ ...realDeps, hostSessionId: () => id, hostPid: () => pid });
+  const runAs = (...args: string[]) => {
+    const r = Bun.spawnSync(['bun', SCRIPT, ...args], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: OWN, CLAUDE_PID: String(process.pid) } });
+    return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
+  };
+  const recordClaims = (session: string): number[] => JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8')).claims;
+  const plan = () => JSON.parse(runAs('plan', '--campaign-dir', dirOf(), ...GATES).out);
+  const proposal = (...ids: number[]) => ['--proposal', JSON.stringify({ units: ids.map((n) => ({ id: `o/a#${n}`, step: 'plan', chain: ['plan', 'implement', 'review'] })) })];
+
+  beforeEach(() => {
+    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-plan-peers-'));
+    dirs.push(repo);
+    git('init', '-q', '-b', 'main');
+    git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
+    fs.mkdirSync(dirOf());
+    fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4 }));
+    fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify({ issues: { '1': { status: 'ready', pareto: p(9, 2) }, '2': { status: 'ready', pareto: p(8, 2) }, '3': { status: 'ready', pareto: p(7, 2) } } }));
+    registry = path.join(repo, '.git', 'blackhole', 'campaigns');
+  });
+
+  test('a unit a same-dir live peer claims is held peer-claim, and a unit this session claims is offered', () => {
+    expect(ensureHeartbeatForCampaign(dirOf(), deps(PEER, process.ppid), { claim: 1 })).toBe(true);
+    expect(ensureHeartbeatForCampaign(dirOf(), deps(OWN, process.pid), { claim: 2 })).toBe(true);
+    const r = runAs('plan', '--campaign-dir', dirOf());
+    expect(r.code).toBe(0);
+    const out = JSON.parse(r.out);
+    expect(out.units.map((u: { issue: number }) => u.issue)).toEqual([2, 3]);
+    expect(out.held).toContainEqual({ id: 'o/a#1', issue: 1, reason: 'peer-claim', detail: [PEER] });
+    expect(r.err).toContain(`held o/a#1: peer-claim (${PEER})`);
+  });
+
+  test('a peer record without campaign_dir (an older plugin) changes nothing', () => {
+    ensureHeartbeatForCampaign(dirOf(), deps(PEER, process.ppid), { claim: 1 });
+    const file = path.join(registry, `${PEER}.json`);
+    const record = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    delete record.campaign_dir;
+    fs.writeFileSync(file, JSON.stringify(record));
+    expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
+  });
+
+  test('a peer on another campaign dir changes nothing', () => {
+    ensureHeartbeatForCampaign(dirOf(), deps(PEER, process.ppid), { claim: 1 });
+    const file = path.join(registry, `${PEER}.json`);
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf-8')), campaign_dir: path.join(repo, 'elsewhere', '.blackhole') }));
+    expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
+  });
+
+  test('an another-session note naming this session does not hold its own unit', () => {
+    const queue = JSON.parse(fs.readFileSync(path.join(dirOf(), 'queue.json'), 'utf-8'));
+    queue.issues['1'] = { status: 'blocked', pr: 11, route: {}, notes: `another session: ${OWN}`, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } };
+    fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
+    ensureHeartbeatForCampaign(dirOf(), deps(OWN, process.pid));
+    expect(plan().units.map((u: { id: string; step: string }) => [u.id, u.step])).toContainEqual(['o/a#1', 'fix-round']);
+  });
+
+  test('an accepted check claims each unit in this session record', () => {
+    const r = runAs('check', '--campaign-dir', dirOf(), ...GATES, ...proposal(1, 2));
+    expect(r.code).toBe(0);
+    expect(recordClaims(OWN)).toEqual([1, 2]);
+  });
+
+  test('an accepted check claims every member of a group unit', () => {
+    const milestone = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
+    fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify(milestone));
+    const member = (paths: string[]) => ({ status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' }, ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: paths });
+    fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify({ issues: { '1': member(['scripts/a/**']), '2': member(['src/b/**']) } }));
+    const lead = plan().units[0];
+    const r = runAs('check', '--campaign-dir', dirOf(), ...GATES, '--proposal', JSON.stringify({ units: [{ id: lead.id, step: lead.step, chain: lead.chain }] }));
+    expect(r.code).toBe(0);
+    expect(recordClaims(OWN)).toEqual([1, 2]);
+  });
+
+  test('a rejected check claims nothing', () => {
+    const r = runAs('check', '--campaign-dir', dirOf(), ...GATES, ...proposal(3));
+    expect(r.code).toBe(1);
+    expect(fs.existsSync(path.join(registry, `${OWN}.json`))).toBe(false);
   });
 });

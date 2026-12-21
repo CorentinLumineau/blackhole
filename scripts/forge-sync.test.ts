@@ -218,6 +218,32 @@ describe('forge-sync peer holds (ADR-057)', () => {
     expect(r.linked).toEqual([]);
   });
 
+  describe('a peer on this same campaign dir (wave-plan holds its claims, so no note is written)', () => {
+    const onDir = (claims: number[], campaign_dir: string): DetectedPeer => ({ ...peer(claims), campaign_dir });
+
+    test('a same-dir peer claiming issue 1 writes no note and leaves the entry ready, its PR linked', async () => {
+      const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [onDir([1], campaign())] }) });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'ready', pr: 10 });
+      expect(String(r.queue.issues['1'].notes)).not.toContain('another session');
+    });
+
+    test('a peer on another campaign dir still holds issue 1', async () => {
+      const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [onDir([1], path.join(dir, 'elsewhere', '.blackhole'))] }) });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${PEER}`, pr: null });
+    });
+
+    test('a peer with no campaign_dir (an older plugin) keeps today note', async () => {
+      const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: `another session: ${PEER}` });
+    });
+
+    test('an existing note naming a same-dir peer is released to ready on the next sync', async () => {
+      await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
+      const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [onDir([1], campaign())] }) });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'ready', notes: null, pr: 10 });
+    });
+  });
+
   test('unreadable peer records keep an existing hold (fail closed)', async () => {
     await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ peers: [peer([1])] }) });
     const r = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, peers: detected({ verdict: 'unknown', unreadable: 1, unreadable_files: ['x.json'] }) });

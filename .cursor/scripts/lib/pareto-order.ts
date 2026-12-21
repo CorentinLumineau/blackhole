@@ -37,6 +37,24 @@ const ARTIFACT_UNPROMOTED = /\bartifact-unpromoted\b/;
 const LABEL_MISSING = /\blabel-missing\b/;
 const CAMPAIGN_VERDICT = { approved: 'LGTM', changes_requested: 'NEEDS_CHANGES', rethink: null } as const;
 
+/**
+ * A copy of `issues` with the `another session: <id>` note cleared where `<id>` is one of `own`
+ * (this session or one it supersedes): a hold this session wrote about itself is not a peer's.
+ * Other notes, and the input, are untouched.
+ */
+export function releaseOwnSessionHolds(issues: Issues, own: readonly string[]): Issues {
+  if (!own.length) return issues;
+  const out: Issues = {};
+  for (const [key, issue] of Object.entries(issues)) {
+    const id = /^another session: (\S+)/.exec(issue.notes ?? '')?.[1];
+    if (id !== undefined && own.includes(id)) {
+      const { notes: _released, ...rest } = issue;
+      out[key] = rest as QueueIssue;
+    } else out[key] = issue;
+  }
+  return out;
+}
+
 export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
 export type DrainStep =
   | { kind: 'worker'; step: DrainWorkerStep; weight: 'light' | 'heavy' }
@@ -191,7 +209,9 @@ export const orderReady = (
 
 export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
-  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative> }>;
+  campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative>;
+    /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
+    peerClaims?: Record<string, string> }>;
   parallelMax: number;
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
@@ -259,6 +279,11 @@ export function planWave(input: WaveInput): WavePlan {
     for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
     for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
       if (skipped.has(ref(n).id)) continue;
+      const peer = c.peerClaims?.[String(n)];
+      if (peer) {
+        hold(n, 'peer-claim', [peer]);
+        continue;
+      }
       const issue = c.issues[String(n)];
       const step = drainStep(issue);
       if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });

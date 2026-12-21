@@ -15,6 +15,8 @@ import {
   run,
   runAsync,
   MAX_FORGE_ISSUES,
+  ownSessionsForCampaign,
+  sameCampaignDir,
   sessionIdentity,
   type RegistryDeps,
 } from './peer-campaigns.ts';
@@ -1011,5 +1013,37 @@ describe('state writers register a host-scoped session as a peer', () => {
     const r = writer('campaign-record.ts', ['bogus', '--campaign-dir', dirA()], 'writer_a');
     expect(r.code).toBe(1);
     expect(registryFiles()).toEqual([]);
+  });
+});
+
+describe('sameCampaignDir', () => {
+  test('equal and path.resolve-equal dirs match; another dir, an absent value and a traversal string do not', () => {
+    expect(sameCampaignDir({ campaign_dir: '/repo/.blackhole' }, '/repo/.blackhole')).toBe(true);
+    expect(sameCampaignDir({ campaign_dir: '/repo/x/../.blackhole' }, '/repo/.blackhole')).toBe(true);
+    expect(sameCampaignDir({ campaign_dir: '/other/.blackhole' }, '/repo/.blackhole')).toBe(false);
+    expect(sameCampaignDir({}, '/repo/.blackhole')).toBe(false);
+    expect(sameCampaignDir({ campaign_dir: '/repo/../../etc' }, '/repo/.blackhole')).toBe(false);
+  });
+});
+
+describe('ownSessionsForCampaign', () => {
+  const T0 = Date.parse('2026-12-21T10:00:00.000Z');
+  const depsFor = (id: string | null, pid: number): RegistryDeps => ({ ...realDeps, hostSessionId: () => id, hostPid: () => pid, nowMs: () => T0 });
+  const reset = () => fs.rmSync(registry, { recursive: true, force: true });
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('lists this session and the earlier sessions of this campaign it supersedes', () => {
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('own_pred', deadPid()), { claim: 10 });
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], depsFor('own_succ', process.pid)).code).toBe(0);
+    expect(ownSessionsForCampaign(campaign(wt1), depsFor('own_succ', process.pid))).toEqual(['own_succ']);
+    // A record left by a gone predecessor that the successor has not yet replaced is superseded, not a peer.
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('own_pred2', deadPid()), { claim: 11 });
+    expect(ownSessionsForCampaign(campaign(wt1), depsFor('own_succ', process.pid))).toEqual(['own_succ', 'own_pred2']);
+  });
+
+  test('is empty outside a git repo and when the session has no id', () => {
+    expect(ownSessionsForCampaign(path.join(root, '..', 'no-such-repo-dir', '.blackhole'), depsFor('x_1', 1))).toEqual([]);
+    expect(ownSessionsForCampaign(path.join(campaign(wt2), 'missing'), depsFor(null, 1))).toEqual([]);
   });
 });

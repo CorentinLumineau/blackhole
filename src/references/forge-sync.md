@@ -63,7 +63,9 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   applies;
 - holds every issue a live peer campaign in this clone claims (ADR-057: the peer's `in-flight`
   entries and its entries carrying a `pr`, read with `scripts/peer-campaigns.ts detect`,
-  coordinated peers included) the same way, with `another session: <session id>`. A lane label
+  coordinated peers included) the same way, with `another session: <session id>`; a peer whose
+  `campaign_dir` is this campaign dir is skipped (`wave-plan` holds its claims as `peer-claim`),
+  while a peer on another dir or with no `campaign_dir` still gets the note. A lane label
   note wins over it. An `in-flight` entry keeps its status, and a claimed issue's open PR is never
   linked, whatever its status or note. The hold goes back to `ready` once the claim is gone, but
   not while `detect` reports unreadable records (fail closed). An entry held this way is not
