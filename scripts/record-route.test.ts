@@ -59,6 +59,13 @@ describe('record-route CLI', () => {
     expect(after.code).toBe(0);
   });
 
+  test('records a router adoption-trigger route', async () => {
+    const r = await record(routeFile({ status: 'routed', trigger: 'adoption', route: { ...route(), revision: 2 } }));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ recorded: true, id: 'R-00001', issue: 7 });
+    expect(JSON.parse(read('findings-ledger.json')).routing_decisions[0].trigger).toBe('adoption');
+  });
+
   test('a second identical run leaves both files byte-identical and exits 0', async () => {
     const file = good();
     await record(file);
