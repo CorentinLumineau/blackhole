@@ -115,8 +115,8 @@ The shipped `campaign-chains` workflow (`workflows/campaign-chains.js`, installe
 is the fan-out for a wave. To load it, Read `workflows/campaign-chains.js`, then pass its text as `script`
 and the wave as `args`. `scriptPath` is accepted only for a path the `Workflow` tool returned or this
 session can already read, and the plugin cache is often outside the session's readable directories.
-After one refused load, switch to the inline `script`; if that is refused too, take the `Agent`
-fallback above. Never retry a refused `scriptPath`. The orchestrator hands the workflow one wave as
+After one refused load, switch to the inline `script`; if the Read fails or that is refused too,
+take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchestrator hands the workflow one wave as
 `computeWaves` cut it, with no re-sorting and no slicing, in two modes:
 
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked

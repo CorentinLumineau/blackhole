@@ -19,6 +19,6 @@ describe('campaign-chains load step (claude-code-native.md § Claude Code)', () 
   test.each(COPIES)('%s stops after one refused load and never retries the same `scriptPath`', (rel) => {
     const text = readFileSync(path.join(root, rel), 'utf-8');
     expect(text).toContain('Never retry a refused `scriptPath`');
-    expect(text).toMatch(/After one refused load[^.]*; if that is refused too, take the `Agent`\s+fallback/);
+    expect(text).toMatch(/After one refused load[^.]*; if the Read fails or that is refused too,\s+take the `Agent` fallback/);
   });
 });
