@@ -35,7 +35,7 @@ The launch gate runs `heartbeat` and then `detect`:
 - **Join option**: offered only when the peer recorded a `host_session`, which requires a host with a cross-session message tool.
 - **Sleep or print-only mode**: it parks the question and refuses to start.
 
-forge-sync holds every live peer's claimed issue with `another session: <session>` when that peer runs on another campaign dir. The issue leaves the ready set, and the own-PR link skips it. A peer on the same campaign dir gets no note in the shared queue; `wave-plan` holds its claimed units as `peer-claim` instead (amended by #2666). The Peers row states reach `clone`.
+forge-sync holds every live peer's claimed issue with `another session: <session>` when that peer runs on another campaign dir. The issue leaves the ready set, and the own-PR link skips it. Once slice B of #2666 lands (#2674), a peer on the same campaign dir gets no note in the shared queue and `wave-plan` holds its claimed units as `peer-claim` instead; until then forge-sync notes every live peer as above. The Peers row states reach `clone`.
 ## Requirements Framing
 
 Route (ledger routing decision for #1267): needs_investigation, needs_analysis, needs_design, needs_clarification; plan_mode full; size l; task_type feature. The clarification is resolved by the issue body itself: on detection the session offers **stop**, **join as `peer`** (shared usage budget) or **take over after the other drains**, and it never starts silently as `solo`. That policy is an input here, not a design choice.
@@ -250,9 +250,9 @@ Disclosures:
   dir computed `claims[]` with `claimsOf` over the shared `queue.json`, so both heartbeats published
   the same set and each read the other as working every unit, its own included.
   - **Claim list in the session's own record**: the per-issue scripts the session already runs
-    (`record-review.ts`, `claim-labels.ts`, and `wave-plan.ts check` for the units of an
-    accepted receipt; routing alone claims nothing, so a routed but undispatched unit is never
-    published) add the issue to the session's record through
+    (`record-review.ts` and `claim-labels.ts`; `wave-plan.ts check` for the units of an accepted
+    receipt joins them with slice B, #2674; routing alone claims nothing, so a routed but
+    undispatched unit is never published) add the issue to the session's record through
     `ensureHeartbeatForCampaign`, with the best-effort contract unchanged. Each heartbeat keeps only
     units that are not done and not held for a live peer. The record stays `version: 1` and gains
     an optional `campaign_dir`; `queue.json` gains no field.
@@ -263,7 +263,7 @@ Disclosures:
     `started_at`, then session id. A unit no live record claims is published by no session, so
     `claims[]` holds only dispatched or PR-held units; the first session whose per-issue script
     touches it claims it.
-  - **Scheduling**: `wave-plan` `plan` and `check` read live peers and hold a peer-claimed unit as
+  - **Scheduling** (slice B, #2674; not yet shipped by slice A): `wave-plan` `plan` and `check` read live peers and hold a peer-claimed unit as
     `peer-claim`; an `another session:` note naming this session or a session it supersedes does
     not hold the entry for this session. forge-sync writes no `another session:` note for a peer
     whose record names the same campaign dir.
