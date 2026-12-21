@@ -284,6 +284,59 @@ describe('the pace row (issue #1261)', () => {
   });
 });
 
+describe('the pace row reads this account own history', () => {
+  const RESET_A = 1_795_291_200;
+  const RESET_B = RESET_A + 19 * HOUR;
+  const T1 = Date.parse('2026-11-17T05:54:00Z') / 1000;
+  const T2 = Date.parse('2026-11-17T10:14:00Z') / 1000;
+  const env = { BLACKHOLE_ACCOUNT: 'acct-a' };
+  const config = { resource_policy: { pace: { cache_path: '' } }, usage_budget: { weekly: { target_at_reset: 100 } } };
+  const rowsA = [
+    { observed_at: T1, used_percentage: 21, resets_at: RESET_A, account: 'acct-a' },
+    { observed_at: T2 - 600, used_percentage: 34, resets_at: RESET_A, account: 'acct-a' },
+  ];
+  const rowsB = [
+    { observed_at: T2 - 3000, used_percentage: 40, resets_at: RESET_B, account: 'acct-b' },
+    { observed_at: T2 - 60, used_percentage: 52, resets_at: RESET_B, account: 'acct-b' },
+  ];
+  let runs = 0;
+  const paceLine = (dir: string, rows: Array<(typeof rowsA)[number]>, cacheReading: unknown): string | undefined => {
+    const cache = path.join(dir, 'rate-limits.json');
+    fs.writeFileSync(cache, JSON.stringify({ rate_limits: cacheReading }));
+    fs.utimesSync(cache, T2 - 60, T2 - 60);
+    const historyPath = path.join(dir, `usage-history-${++runs}.jsonl`);
+    for (const r of rows) appendUsageReading(historyPath, r);
+    const cfg = { ...config, resource_policy: { pace: { cache_path: cache } } };
+    const panel = readBudgetPanel(cfg, 'claude', T2, historyPath, undefined, env);
+    expect(panel.probed).toBe(false);
+    return lines(panel).find((l) => l.startsWith('Pace:'));
+  };
+
+  it('with the other account cache refused, the pace is computed from this account rows only', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'budget-own-pace-'));
+    try {
+      const otherCache = { seven_day: { used_percentage: 52, resets_at: RESET_B } };
+      const own = paceLine(dir, rowsA, otherCache);
+      expect(own).not.toContain('unknown');
+      const mixed = paceLine(dir, [...rowsA, ...rowsB], otherCache);
+      expect(mixed).toBe(own);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('an unkeyed-only history still gives the same pace', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'budget-own-pace-'));
+    try {
+      const otherCache = { seven_day: { used_percentage: 52, resets_at: RESET_B } };
+      const unkeyed = rowsA.map(({ account: _account, ...row }) => row);
+      expect(paceLine(dir, unkeyed as typeof rowsA, otherCache)).toBe(paceLine(dir, rowsA, otherCache));
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('parallelMaxOf', () => {
   it('defaults to 4 and honours parallel_max', () => {
     expect(parallelMaxOf({})).toBe(4);

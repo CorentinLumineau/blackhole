@@ -4,7 +4,8 @@ import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import { capWorkersByRoute, type Host } from '../run-context.ts';
 import { DEFAULT_USAGE_BUDGET, forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
-import { readUsageHistory } from '../usage-history.ts';
+import { readingsFor, readUsageHistory } from '../usage-history.ts';
+import { accountKey } from '../worker-slots.ts';
 import { foreignCacheReason, restrictWindows, usageSourceFor, type UsageSourceName } from '../usage-source.ts';
 import type { BudgetPanel } from './types.ts';
 
@@ -191,11 +192,12 @@ export function buildBudgetPanel(input: {
 }
 
 /** Reads `host`'s usage source (`usage-source.ts`): the rate-limit cache the config names on Claude, none elsewhere; `historyPath` is the campaign's `usage-history.jsonl`, `budget` the catchup's floor budget. */
-export function readBudgetPanel(config: Record<string, unknown>, host: Host, now: number = Math.floor(Date.now() / 1000), historyPath: string | null = null, budget?: UsageBudgetConfig): BudgetPanel {
+export function readBudgetPanel(config: Record<string, unknown>, host: Host, now: number = Math.floor(Date.now() / 1000), historyPath: string | null = null, budget?: UsageBudgetConfig, env: NodeJS.ProcessEnv = process.env): BudgetPanel {
+  const account = accountKey(env);
   let reading;
   let cachePath: string | null = null;
   try {
-    const source = usageSourceFor(host, config, { historyPath });
+    const source = usageSourceFor(host, config, { historyPath, env });
     reading = source.read(now);
     cachePath = source.cachePath;
   } catch (error) {
@@ -212,11 +214,11 @@ export function readBudgetPanel(config: Record<string, unknown>, host: Host, now
   if (!reading.limits && cachePath && ageSeconds !== null && ageSeconds > DEFAULT_PACE_GATE.maxAgeSeconds) {
     const last = readRateLimits(cachePath, now, Number.POSITIVE_INFINITY).limits;
     // Another account's last reading is not this campaign's, stale or not.
-    const ours = last && !foreignCacheReason(last, historyPath, now) ? last : null;
+    const ours = last && !foreignCacheReason(last, historyPath, now, account) ? last : null;
     const kept = ours ? restrictWindows(ours, resolveUsageWindows(config)).limits : null;
     if (kept) stale = { limits: kept, ageSeconds };
   }
-  const history = historyPath ? readUsageHistory(historyPath) : [];
+  const history = historyPath ? readingsFor(readUsageHistory(historyPath), account) : [];
   return buildBudgetPanel({ limits: reading.limits, reason: reading.reason, ageSeconds, now, config, source: reading.source, budget, stale, history });
 }
 

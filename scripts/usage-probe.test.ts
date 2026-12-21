@@ -10,6 +10,7 @@ import { readRateLimits } from './lib/rate-limit-cache.ts';
 import { usageSourceFor } from './lib/usage-source.ts';
 import { OAuthUsageError } from './lib/claude-oauth-usage.ts';
 import { readUsageHistory } from './lib/usage-history.ts';
+import { accountKey } from './lib/worker-slots.ts';
 
 const probe = path.join(root, 'scripts', 'usage-probe.ts');
 const budget = path.join(root, 'scripts', 'usage-budget.ts');
@@ -40,7 +41,7 @@ const runProbe = (dir: string, input: string, extra: string[] = []) => {
     encoding: 'utf-8',
     // In the temp dir, so the default .blackhole/usage-history.jsonl lands there, not in the repo.
     cwd: dir,
-    env: { PATH: process.env.PATH ?? '' },
+    env: { PATH: process.env.PATH ?? '', BLACKHOLE_ACCOUNT: 'acct-a' },
   });
   return { code: r.status, out: r.stdout.trim(), err: r.stderr };
 };
@@ -236,8 +237,8 @@ describe('usage-probe CLI', () => {
       expect(runProbe(dir, JSON.stringify(event(week(0.36), NOW - 60)), ['--config', configPath]).code).toBe(0);
       expect(runProbe(dir, JSON.stringify(event(week(0.36), NOW - 60)), ['--config', configPath]).code).toBe(0);
       expect(readUsageHistory(path.join(dir, 'state', 'usage-history.jsonl'))).toEqual([
-        { observed_at: NOW - 600, used_percentage: 21, resets_at: NOW + 3 * DAY },
-        { observed_at: NOW - 60, used_percentage: 36, resets_at: NOW + 3 * DAY },
+        { observed_at: NOW - 600, used_percentage: 21, resets_at: NOW + 3 * DAY, account: 'acct-a' },
+        { observed_at: NOW - 60, used_percentage: 36, resets_at: NOW + 3 * DAY, account: 'acct-a' },
       ]);
     });
   });
@@ -493,9 +494,9 @@ describe('usage-probe --from-oauth', () => {
       expect(written.observed_at).toBe(OAUTH_NOW);
       expect(Math.floor(fs.statSync(cachePath).mtimeMs / 1000)).toBe(OAUTH_NOW);
       expect(fs.readFileSync(cachePath, 'utf-8')).not.toContain(SENTINEL);
-      expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET }]);
+      expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET, account: accountKey({ CLAUDE_CONFIG_DIR: dir }) }]);
       expect(readRateLimits(cachePath, OAUTH_NOW, 600)).toMatchObject({ origin: 'probe', observedAt: OAUTH_NOW });
-      const reading = usageSourceFor('claude', { usage_budget: { enabled: true } }, { historyPath, cachePath }).report(OAUTH_NOW);
+      const reading = usageSourceFor('claude', { usage_budget: { enabled: true } }, { historyPath, cachePath, env: { CLAUDE_CONFIG_DIR: dir } }).report(OAUTH_NOW);
       expect(reading).toMatchObject({ source: 'rate-limit-cache', provider: 'probe' });
       expect(reading.windows.map((w) => w.name)).toEqual(['five_hour', 'seven_day']);
     });
@@ -573,7 +574,7 @@ describe('usage-probe --from-oauth', () => {
         expect(seen).toEqual([`Bearer ${SENTINEL}`]);
         expect(result.limits.seven_day?.used_percentage).toBe(4);
         expect(JSON.parse(fs.readFileSync(cachePath, 'utf-8')).source).toBe('oauth_usage');
-        expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET }]);
+        expect(readUsageHistory(historyPath)).toEqual([{ observed_at: OAUTH_NOW, used_percentage: 4, resets_at: OAUTH_WEEK_RESET, account: accountKey({ CLAUDE_CONFIG_DIR: dir }) }]);
         expect(leaks(fs.readFileSync(cachePath, 'utf-8'))).toBe(false);
         expect(leaks(fs.readFileSync(historyPath, 'utf-8'))).toBe(false);
         expect(leaks(output)).toBe(false);

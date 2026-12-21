@@ -479,7 +479,7 @@ describe('pace-gate CLI --usage-file', () => {
     const historyFile = path.join(dir, 'usage-history.jsonl');
     expect(fs.existsSync(historyFile)).toBe(true);
     const rows = fs.readFileSync(historyFile, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
-    expect(rows).toEqual([{ observed_at: NOW - 20, used_percentage: 40, resets_at: NOW + 4 * DAY }]);
+    expect(rows).toEqual([{ observed_at: NOW - 20, used_percentage: 40, resets_at: NOW + 4 * DAY, account: expect.any(String) }]);
   });
 
   test('a stale --usage-file returns unavailable without falling back to the cache or writing usage-history.jsonl', () => {
