@@ -97,6 +97,9 @@ export type CiVerdictOptions = {
   ignoredChecks?: string[];
 };
 
+/** Whether `producer` (`suiteProducers`) names a push run, which carries no PR, only a head sha. */
+const isTipProducer = (producer: string): boolean => producer.split(':')[2] === 'push';
+
 /** A start time is usable only when it parses to a moment after the epoch; the zero time of an unstarted run is not one. */
 const startMs = (c: ForgeCheck): number => {
   const ms = c.startedAt ? Date.parse(c.startedAt) : NaN;
@@ -112,13 +115,15 @@ const startMs = (c: ForgeCheck): number => {
  * on push and on pull_request, a commit status can be named like a check run), and even a shared
  * workflow, event and branch does not prove replacement (two PRs from one branch, dispatch runs with
  * different inputs, siblings in one suite). So a run only replaces another when both carry the same
- * `producer` (proved by `suiteProducers` for one pull_request run of one PR) and `name`, and the newer
+ * `producer` (proved by `suiteProducers` for one pull_request run of one PR, or for one push run of one head sha) and `name`, and the newer
  * one has a strictly higher `suiteId` and `runId`, both server-assigned. A start time never orders
  * runs; it can only veto, when both starts are usable and the newer-by-id run started first. The
  * replacing run must be still running or have ended SUCCESS or failing: a newer NEUTRAL, SKIPPED or
  * CANCELLED run leaves the older run in place, so the verdict stays red (fail closed). A newer SUCCESS
  * from a different suite of the same proved producer supersedes an older FAILURE; that is the case
- * this exists for.
+ * this exists for. A target-branch tip's push-run producer (no PR, one head sha) supersedes only an
+ * older CANCELLED run, never a FAILURE: a push run cancelled by the next push is not a verdict, while
+ * a failed tip stays red.
  *
  * Replacement is judged pairwise, not transitively against the original run. A failing run can itself
  * be replaced, so a chain is dropped link by link, and the start veto applies only to a link whose two
@@ -135,6 +140,7 @@ export const withoutSupersededRuns = (checks: ForgeCheck[]): ForgeCheck[] => {
     if (c.status !== 'COMPLETED' || PASSING.has(c.conclusion ?? '')) return false;
     const { producer, suiteId, runId } = c;
     if (typeof producer !== 'string' || typeof suiteId !== 'number' || typeof runId !== 'number') return false;
+    if (isTipProducer(producer) && c.conclusion !== 'CANCELLED') return false;
     return checks.some((n) =>
       n !== c &&
       canReplace(n) &&

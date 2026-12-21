@@ -66,11 +66,12 @@ export type RestWorkflowRuns = {
 };
 
 /**
- * Producer key of each check suite, by suite id, for `withoutSupersededRuns`. Only a `pull_request` or
+ * Producer key of each check suite, by suite id, for `withoutSupersededRuns`. A `pull_request` or
  * `pull_request_target` run listing exactly one PR yields a key (workflow id, event, branch, PR number,
- * base ref); any other event,
- * a missing field, or a `pull_requests` list that is empty, longer or malformed yields none, and a suite
- * claimed by two different keys is dropped.
+ * base ref); so does a `push` run listing no PR (workflow id, event, branch), the target-branch tip,
+ * whose runs share one head sha because the runs payload is read by sha. Any other event, a missing
+ * field, or a `pull_requests` list that is longer or malformed yields none, and a suite claimed by two
+ * different keys is dropped.
  */
 export const suiteProducers = (payload: unknown): Map<number, string> => {
   const runs = (payload as RestWorkflowRuns | null)?.workflow_runs;
@@ -78,7 +79,14 @@ export const suiteProducers = (payload: unknown): Map<number, string> => {
   const producers = new Map<number, string>();
   const ambiguous = new Set<number>();
   for (const { check_suite_id: suite, workflow_id: workflow, event, head_branch: branch, pull_requests: prs } of runs) {
-    if (typeof suite !== 'number' || typeof workflow !== 'number' || (event !== 'pull_request' && event !== 'pull_request_target') || typeof branch !== 'string') continue;
+    if (typeof suite !== 'number' || typeof workflow !== 'number' || typeof branch !== 'string') continue;
+    if (event === 'push' && Array.isArray(prs) && prs.length === 0) {
+      const tipKey = `actions:${workflow}:push:${branch}`;
+      if (producers.has(suite) && producers.get(suite) !== tipKey) ambiguous.add(suite);
+      producers.set(suite, tipKey);
+      continue;
+    }
+    if (event !== 'pull_request' && event !== 'pull_request_target') continue;
     if (!Array.isArray(prs) || prs.length !== 1) continue;
     const number = prs[0]?.number;
     const base = prs[0]?.base?.ref;
