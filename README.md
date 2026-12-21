@@ -74,7 +74,10 @@ silently targeting a Gitea-hosted repo.
 
 Run `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/doctor.ts` from the campaign repo to verify the
 configured backend's CLI is installed and authenticated (`bun run doctor` works in a blackhole
-checkout only).
+checkout only). In a checkout whose `.claude/` playbooks are newer than the installed plugin, it
+also warns about every script those playbooks run that `$BLACKHOLE_PLUGIN_ROOT` lacks
+(`D-SCRIPTS-01`): the plugin cache is version-keyed, so refresh the installed plugin before the
+run hits `Module not found`.
 
 ---
 
