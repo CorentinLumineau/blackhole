@@ -279,7 +279,7 @@ below).
 |-------|--------|----------|
 | `status` | `routed` \| `error` | yes |
 | `route` | object | when `routed` (`null` when `error`) |
-| `trigger` | `initial` \| `clarify-resolved` \| `research-landed` \| `investigation-landed` \| `analysis-landed` | when `routed` |
+| `trigger` | `initial` \| `clarify-resolved` \| `research-landed` \| `investigation-landed` \| `analysis-landed` \| `adoption` | when `routed` |
 | `local_analyze` | object \| `null` | when `routed` (`null` when `error`, or when the confidence-boost mechanism did not trigger) |
 | `rationale` | string (≤500 chars, non-empty when present) | no — when any `route.confidence.<flag>` is below its threshold; orchestrator copies verbatim into `routing_decisions` |
 | `error` | string | when `status: error` |
