@@ -51,10 +51,35 @@ const PLANNER_SCHEMA = {
     },
   },
 }
-// One blind design critic's return (worker-schemas.md § Design Track Critic): the two fields design-aggregate.ts requires.
+// One blind design critic's return (worker-schemas.md § Design Track Critic), as strict as
+// design-aggregate.ts `isCriticScore`: a looser schema lets a critic return a shape the aggregate
+// refuses as malformed-input. The enums repeat DESIGN_FINDING_TAGS / DESIGN_FINDING_SEVERITIES (a parity test pins them).
 const CRITIC_SCHEMA = {
   type: 'object',
-  properties: { per_option_scores: OBJECT, findings: { type: 'array' }, adr_citations: { type: 'array' } },
+  properties: {
+    per_option_scores: { type: 'object', additionalProperties: { type: 'object', additionalProperties: { type: 'number' } } },
+    findings: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          option: { type: 'string' },
+          tag: { type: 'string', enum: ['discriminating', 'domain-inherent'] },
+          severity: { type: 'string', enum: ['CRITICAL', 'NOTABLE', 'MINOR'] },
+          note: { type: 'string' },
+        },
+        required: ['option', 'tag', 'severity', 'note'],
+      },
+    },
+    adr_citations: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { adr: { type: 'string' }, option: { type: 'string' }, amendment_acknowledged: { type: 'boolean' }, has_amendment: { type: 'boolean' } },
+        required: ['adr', 'option', 'amendment_acknowledged'],
+      },
+    },
+  },
   required: ['per_option_scores', 'findings'],
 }
 // The design-aggregate.ts verdict (DesignAggregateOutput); `detail` is set only for a malformed-input refusal.
