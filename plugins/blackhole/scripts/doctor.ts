@@ -444,8 +444,10 @@ export function checkAttributionSetting(repoRoot: string, homeDir: string, env: 
   };
 }
 
-/** Playbook trees a session in this repo loads ahead of the installed plugin's own copies. */
-const PROJECT_PLAYBOOK_DIRS = [path.join('.claude', 'skills', 'blackhole'), path.join('.claude', 'agents')];
+/** Playbook trees a session in this repo loads ahead of the installed plugin's own copies. The skill directory gates
+ * the check: `.claude/agents` alone is any repo's own agents, whose scripts are not the plugin's to ship. */
+const PROJECT_SKILL_DIR = path.join('.claude', 'skills', 'blackhole');
+const PROJECT_AGENTS_DIR = path.join('.claude', 'agents');
 
 /**
  * `D-SCRIPTS-01`: every script the project-local playbooks run must exist under `$BLACKHOLE_PLUGIN_ROOT`. The plugin
@@ -456,10 +458,10 @@ export function checkPluginRootScripts(repoRoot: string, env: NodeJS.ProcessEnv 
   const id = 'D-SCRIPTS-01';
   const pluginRoot = env.BLACKHOLE_PLUGIN_ROOT;
   if (!pluginRoot) return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (BLACKHOLE_PLUGIN_ROOT unset)' };
-  const dirs = PROJECT_PLAYBOOK_DIRS.map((rel) => path.join(repoRoot, rel)).filter((dir) => fs.existsSync(dir));
-  if (dirs.length === 0) {
-    return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local playbooks)' };
+  if (!fs.existsSync(path.join(repoRoot, PROJECT_SKILL_DIR))) {
+    return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local blackhole skill)' };
   }
+  const dirs = [PROJECT_SKILL_DIR, PROJECT_AGENTS_DIR].map((rel) => path.join(repoRoot, rel)).filter((dir) => fs.existsSync(dir));
   const invoked = [...new Set(dirs.flatMap((dir) => listInvokedScripts(dir)))].sort();
   const missing = invoked.filter((rel) => !fs.existsSync(path.join(pluginRoot, rel)));
   if (missing.length === 0) return { id, severity: 'WARN', ok: true, detail: `${invoked.length} invoked scripts present` };

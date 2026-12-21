@@ -1255,6 +1255,15 @@ describe('checkPluginRootScripts (D-SCRIPTS-01)', () => {
     });
   });
 
+  test("skips a consumer repo whose own .claude/agents run its own scripts, without the blackhole skill", () => {
+    withTree(
+      { 'repo/.claude/agents/deployer.md': 'Run `bun run scripts/deploy.ts`.', 'plugin/scripts/record-review.ts': '' },
+      (repo, plugin) => {
+        expect(checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: plugin })).toMatchObject({ ok: true, status: 'skip' });
+      },
+    );
+  });
+
   test('passes when every invoked script exists under the plugin root, ignoring prose citations', () => {
     withTree(
       {
