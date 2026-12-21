@@ -454,7 +454,7 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,
    above-floor findings stay `status: open` in the ledger — never dropped, never
-   silently closed — to be filed in a future wave once the cap resets.
+   silently moved to a terminal status — to be filed in a future wave once the cap resets.
 5. **Watermark.** Update `hunt_state.kinds.<kind>` atomically in the same write: merge this
    wave's `territory.bands_scanned` into `bands_done`, increment `waves`, set
    `last_wave_at` to now. Same atomic write protocol as every other `hunt_state`/ledger

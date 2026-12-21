@@ -52,7 +52,7 @@ issue body fenced, and redact secrets and personal data first.
 | 60–79 | strong candidate |
 | 40–59 | moderate |
 | 30–39 | borderline (filed, lowest rank) |
-| < 30 | archived, never filed |
+| < 30 | stays `status: open` in the ledger, never filed |
 
 These bands are a communication convention (wave notes, dashboard rows, ready-set sorting
 labels) layered on top of the one scoring formula — they do not change the `>= 30` filing
@@ -66,4 +66,4 @@ sort by Priority descending (`scripts/checks/pareto-filing-gate.check.ts`). This
 scoring formula used by any hunt kind that files through this template — no alternate or per-kind
 formula is introduced (ADR-006 § Scoring model verdict: "the formula is sound and stays unchanged
 as the single SSOT... mercure's mechanisms as input rules under the one formula, not as parallel
-formulas"). Findings scoring below 30 are archived in the ledger and never reach this template.
+formulas"). Findings scoring below 30 stay `status: open` in the ledger and never reach this template.
