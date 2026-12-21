@@ -15,6 +15,8 @@ import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   claimsOf,
   detectPeers,
+  livePeers,
+  sessionClaims,
   withForgeLeg,
   type ForgePeer,
   isHostSession,
@@ -287,15 +289,17 @@ export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryD
  * has one), so a session that writes campaign state is visible to `detect` without a separate
  * `heartbeat` step. Token mode writes nothing: the token is shared by every session on one campaign
  * dir, and a state write must not mint it. Same false-on-failure contract as `refreshHeartbeatForCampaign`.
+ * `claim` adds that issue to this session's own claims (the capture points: `claim-labels.ts` at
+ * dispatch, `record-review.ts` when it holds a PR); routing alone claims nothing.
  */
-export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): boolean {
+export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps, opts: { claim?: number } = {}): boolean {
   return bestEffort(() => {
     const clone = resolveClone(campaignDir, deps);
     if (!clone) return false;
     const { session, hostScoped } = sessionIdentity(campaignDir, deps);
     if (!session || !hostScoped) return false;
     const own = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries).find((r) => r.session === session);
-    heartbeat(campaignDir, clone, own?.turn ?? 0, null, deps);
+    heartbeat(campaignDir, clone, own?.turn ?? 0, null, deps, opts.claim === undefined ? [] : [opts.claim]);
     return true;
   });
 }
@@ -308,9 +312,9 @@ function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): Detect
 /** A heartbeat whose record would not parse back: nothing is written. */
 class HeartbeatRefused extends Error {}
 
-function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps): string {
+function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps, captured: number[] = []): string {
   const host = deps.hostname();
-  const probe = { version: 1, session: 'probe', worktree: clone.worktree, host, host_session: hostSession, host_pid: null, role: 'solo', manager_session: null, turn, started_at: new Date(0).toISOString(), heartbeat_at: new Date(0).toISOString(), claims: [] };
+  const probe = { version: 1, session: 'probe', worktree: clone.worktree, host, host_session: hostSession, host_pid: null, role: 'solo', manager_session: null, turn, started_at: new Date(0).toISOString(), heartbeat_at: new Date(0).toISOString(), claims: [], campaign_dir: path.resolve(campaignDir) };
   if (!parseRecord(JSON.stringify(probe))) {
     throw new HeartbeatRefused(
       `worktree ${JSON.stringify(clone.worktree)}, host ${JSON.stringify(host)} or --host-session cannot be recorded: peers would read the record as unreadable (no ", $, backtick, \\ or control characters)`,
@@ -334,9 +338,17 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps),
   };
   const own = records.find((r) => r.session === session);
+  const nowMs = deps.nowMs();
+  const now = new Date(nowMs).toISOString();
+  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as QueueJson | null;
+  const startedAt = own?.started_at ?? now;
+  // Read before the loop below deletes a predecessor's file: its claims move into this record.
+  const inherited = records.filter((r) => r.session !== session && isSelf(r, self)).flatMap((r) => r.claims);
+  const claims = id.hostScoped
+    ? sessionClaims({ queue, recorded: own?.claims ?? [], inherited, captured, liveRecords: livePeers(records, self, nowMs), self: { session, started_at: startedAt } })
+    : claimsOf(queue);
   // An earlier session of this campaign in this worktree (a lost token, or a host-scoped predecessor) is replaced.
   for (const r of records) if (r.session !== session && isSelf(r, self)) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
-  const now = new Date(deps.nowMs()).toISOString();
   const record: PeerRecord = {
     version: 1,
     session,
@@ -346,9 +358,10 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     host_pid: deps.hostPid(),
     ...readCoordination(campaignDir),
     turn,
-    started_at: own?.started_at ?? now,
+    started_at: startedAt,
     heartbeat_at: now,
-    claims: claimsOf(readOptionalJson(path.join(campaignDir, 'queue.json')) as QueueJson | null),
+    claims,
+    campaign_dir: path.resolve(campaignDir),
   };
   writeJsonAtomic(path.join(clone.registry, `${session}.json`), record);
   // A host-scoped session records itself as this campaign dir's last session, for the next one's predecessor check.

@@ -4,7 +4,7 @@ summary: "A live peer campaign on the same clone is detected at bootstrap throug
 status: accepted
 review_trigger: "on a change to bootstrap peer detection, the campaign registry format, or the ready-set hold notes"
 created: 2026-11-18
-last_updated: 2026-12-11
+last_updated: 2026-12-21
 related:
   - documentation/decisions/ADR-054-catchup-mode-quota-pacing.md
   - documentation/reference/product-principles.md
@@ -24,7 +24,7 @@ Two `run` campaigns on one clone and one account ran at once without either noti
 
 Option B. Each campaign session keeps one heartbeat record under `$(git rev-parse --git-common-dir)/blackhole/campaigns/<session>.json`:
 
-- **Contents**: `session`, `worktree`, `host`, `host_session`, `role`, `turn`, `heartbeat_at` and `claims[]`. The claims are every non-done queue entry that is `in-flight` or carries an open `pr`.
+- **Contents**: `session`, `worktree`, `host`, `host_session`, `role`, `turn`, `heartbeat_at`, `claims[]` and an optional `campaign_dir`. The claims are this session's own units: the non-done queue entries it dispatched or holds a PR for, kept in its own record (amended by #2666; originally every non-done queue entry that is `in-flight` or carries an open `pr`, which two sessions on one campaign dir published identically).
 - **Refresh**: at each orchestrator turn start (every wake included), at each spawn round and at triage. Nothing refreshes it between turns, so a campaign idle or paused for longer than the lease is invisible to peers until its next turn.
 - **Removal**: on stop and on campaign complete.
 - **Liveness**: a record is live within a 40-minute lease, the grant lease in `multitask-mode.md`.
@@ -35,7 +35,7 @@ The launch gate runs `heartbeat` and then `detect`:
 - **Join option**: offered only when the peer recorded a `host_session`, which requires a host with a cross-session message tool.
 - **Sleep or print-only mode**: it parks the question and refuses to start.
 
-forge-sync holds every live peer's claimed issue with `another session: <session>`. The issue leaves the ready set, and the own-PR link skips it. The Peers row states reach `clone`.
+forge-sync holds every live peer's claimed issue with `another session: <session>` when that peer runs on another campaign dir. The issue leaves the ready set, and the own-PR link skips it. A peer on the same campaign dir gets no note in the shared queue; `wave-plan` holds its claimed units as `peer-claim` instead (amended by #2666). The Peers row states reach `clone`.
 ## Requirements Framing
 
 Route (ledger routing decision for #1267): needs_investigation, needs_analysis, needs_design, needs_clarification; plan_mode full; size l; task_type feature. The clarification is resolved by the issue body itself: on detection the session offers **stop**, **join as `peer`** (shared usage budget) or **take over after the other drains**, and it never starts silently as `solo`. That policy is an input here, not a design choice.
@@ -245,3 +245,39 @@ Disclosures:
   (`catchup.lane`, else the legacy pair) or a recent `<lane>/issue-N` branch of another lane turns `solo` into `peers` and is listed in `forge_peers[]`. A forge failure gives `unknown`, never
   `solo`. Without `--issue` the output is unchanged (`reach: "clone"`). The heartbeat stays event-written,
   never on a timer.
+
+- 2026-12-21 (issue #2666): `claims[]` is per session. Two sessions on one `.blackhole/` campaign
+  dir computed `claims[]` with `claimsOf` over the shared `queue.json`, so both heartbeats published
+  the same set and each read the other as working every unit, its own included.
+  - **Claim list in the session's own record**: the per-issue scripts the session already runs
+    (`record-review.ts`, `claim-labels.ts`, and `wave-plan.ts check` for the units of an
+    accepted receipt; routing alone claims nothing, so a routed but undispatched unit is never
+    published) add the issue to the session's record through
+    `ensureHeartbeatForCampaign`, with the best-effort contract unchanged. Each heartbeat keeps only
+    units that are not done and not held for a live peer. The record stays `version: 1` and gains
+    an optional `campaign_dir`; `queue.json` gains no field.
+  - **Succession**: `heartbeat` reads the claims of the records `supersededSessions` names before
+    removing them, so a successor inherits its predecessor's units and this ADR's discriminating
+    CRITICAL stays closed (a state-lost session must not read its own claims as a peer's).
+  - **Conflicts and orphans**: a unit two live records claim goes to the oldest live session by
+    `started_at`, then session id. A unit no live record claims is published by no session, so
+    `claims[]` holds only dispatched or PR-held units; the first session whose per-issue script
+    touches it claims it.
+  - **Scheduling**: `wave-plan` `plan` and `check` read live peers and hold a peer-claimed unit as
+    `peer-claim`; an `another session:` note naming this session or a session it supersedes does
+    not hold the entry for this session. forge-sync writes no `another session:` note for a peer
+    whose record names the same campaign dir.
+  - **Unchanged**: `claimsOf(queue)` keeps its queue-wide meaning for the claimable predicate and
+    worktree protection (`merged-branch-cleanup.ts`). Token mode keeps one id and one record per
+    campaign dir and publishes the queue-wide set, as before. A peer on an older plugin keeps
+    publishing the queue-wide set until it upgrades, which is the behaviour before this amendment.
+  - **Gate**: `design-aggregate.ts` returned `blocked` (dominance, disagreement; primary B, critic A
+    C, critic B B). Campaign decision PD-63 approved Option B (per-session claim list in the
+    registry record) under `autonomy.mode: full`, superseding PD-62's pre-analysis pick of a
+    queue-entry `dispatch.session` stamp. Rejected: an owner-session field on the queue entry (two
+    orchestrators write one shared field, and session succession orphans it) and one lane per
+    session (the default single lane keeps the bug, and it departs from ADR-054 C4's lane per
+    account).
+  - **Residuals**: losing the registry dir drops every claim until the next capture; a unit no
+    per-issue script touches stays unclaimed, so attribution is exact only where a capture point
+    ran.

@@ -11,6 +11,7 @@ import {
   withForgeLeg,
   PEER_LEASE_MINUTES,
   peerClaims,
+  sessionClaims,
   type DetectedPeer,
   type PeerRecord,
   type RegistryEntry,
@@ -95,6 +96,68 @@ describe('parseRecord', () => {
   test("ordinary path punctuation is accepted: /home/x/R&D/wt it's", () => {
     expect(parseRecord(JSON.stringify(record({ worktree: "/home/x/R&D/wt it's" })))?.worktree).toBe("/home/x/R&D/wt it's");
     expect(parseRecord(JSON.stringify(record({ worktree: 'C:/work/repo' })))).not.toBeNull();
+  });
+});
+
+describe('parseRecord campaign_dir', () => {
+  test('a record with campaign_dir round-trips and one without reads as absent', () => {
+    expect(parseRecord(JSON.stringify(record({ campaign_dir: '/repo/.blackhole' })))?.campaign_dir).toBe('/repo/.blackhole');
+    expect(parseRecord(JSON.stringify(record()))?.campaign_dir).toBeUndefined();
+  });
+
+  test('a campaign_dir carrying a double quote, a non-string or a relative path makes the record unreadable', () => {
+    for (const bad of ['/repo/"x', '/repo/$x', 'rel/.blackhole', 7, null]) {
+      expect(parseRecord(JSON.stringify({ ...record(), campaign_dir: bad }))).toBeNull();
+    }
+  });
+
+  test('detectPeers carries campaign_dir to the peer and omits it when the record has none', () => {
+    const withDir = record({ session: 'with-dir', campaign_dir: '/other/.blackhole' });
+    const without = record({ session: 'no-dir' });
+    const peers = detectPeers([entry(withDir), entry(without)], self, NOW).peers;
+    expect(peers.find((p) => p.session === 'with-dir')?.campaign_dir).toBe('/other/.blackhole');
+    expect('campaign_dir' in (peers.find((p) => p.session === 'no-dir') as object)).toBe(false);
+  });
+});
+
+describe('sessionClaims', () => {
+  const queue = (issues: Record<string, { status?: string; pr?: number | null; notes?: string | null }>) => ({ issues }) as never;
+  const q = queue({
+    '10': { status: 'in-flight', pr: null },
+    '11': { status: 'blocked', pr: 90 },
+    '12': { status: 'ready', pr: null },
+    '13': { status: 'merged', pr: 91 },
+    '14': { status: 'in-flight', pr: null, notes: `${ANOTHER_SESSION} peer-x` },
+    '15': { status: 'in-flight', pr: null },
+  });
+  const me = { session: 'mine', started_at: minutesAgo(60) };
+  const base = { queue: q, recorded: [], inherited: [], captured: [], liveRecords: [], self: me };
+
+  test('keeps captured, recorded and inherited units, sorted and deduplicated', () => {
+    expect(sessionClaims({ ...base, recorded: [11, 10], inherited: [15], captured: [10] })).toEqual([10, 11, 15]);
+  });
+
+  test('publishes no unclaimed in-flight unit (orphans are not published)', () => {
+    expect(sessionClaims({ ...base, captured: [10] })).toEqual([10]);
+    expect(sessionClaims(base)).toEqual([]);
+  });
+
+  test('drops a unit whose queue entry is missing, done or held for a peer', () => {
+    expect(sessionClaims({ ...base, captured: [10, 13, 14, 99] })).toEqual([10]);
+  });
+
+  test('a unit a live older record also claims goes to the older session only', () => {
+    const older = record({ session: 'older', started_at: minutesAgo(120), claims: [10] });
+    expect(sessionClaims({ ...base, captured: [10, 15], liveRecords: [older] })).toEqual([15]);
+    const youngerPeer = record({ session: 'younger', started_at: minutesAgo(5), claims: [10] });
+    expect(sessionClaims({ ...base, captured: [10], liveRecords: [youngerPeer] })).toEqual([10]);
+  });
+
+  test('equal started_at breaks the tie by session id', () => {
+    const peer = record({ session: 'aaa', started_at: me.started_at, claims: [10] });
+    expect(sessionClaims({ ...base, captured: [10], liveRecords: [peer] })).toEqual([]);
+    const later = record({ session: 'zzz', started_at: me.started_at, claims: [10] });
+    expect(sessionClaims({ ...base, captured: [10], liveRecords: [later] })).toEqual([10]);
   });
 });
 

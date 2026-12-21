@@ -844,6 +844,71 @@ describe('ensureHeartbeatForCampaign', () => {
   });
 });
 
+describe('per-session claims', () => {
+  const T0 = Date.parse('2026-12-21T10:00:00.000Z');
+  const depsFor = (id: string, pid: number, nowMs = T0): RegistryDeps => ({ ...realDeps, hostSessionId: () => id, hostPid: () => pid, nowMs: () => nowMs });
+  const readRecord = (session: string) => JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8')) as { claims: number[]; campaign_dir?: string };
+  const reset = () => fs.rmSync(registry, { recursive: true, force: true });
+  beforeEach(reset);
+  afterEach(reset);
+
+  test('two host-scoped sessions on one campaign dir publish only the units each captured', () => {
+    expect(ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_a', process.pid), { claim: 10 })).toBe(true);
+    expect(ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_b', process.ppid), { claim: 11 })).toBe(true);
+    expect(readRecord('sess_a').claims).toEqual([10]);
+    expect(readRecord('sess_b').claims).toEqual([11]);
+    expect(readRecord('sess_a').campaign_dir).toBe(campaign(wt1));
+    // A plain heartbeat keeps what the session already recorded; routing alone claims nothing.
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], depsFor('sess_a', process.pid)).code).toBe(0);
+    expect(readRecord('sess_a').claims).toEqual([10]);
+    expect(ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_c', 1))).toBe(true);
+    expect(readRecord('sess_c').claims).toEqual([]);
+  });
+
+  test('a unit two live sessions both captured stays with the older one', () => {
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_old', process.pid, T0), { claim: 10 });
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_new', process.ppid, T0 + 1000), { claim: 10 });
+    expect(readRecord('sess_old').claims).toEqual([10]);
+    expect(readRecord('sess_new').claims).toEqual([]);
+  });
+
+  test('a successor inherits its superseded predecessor claims and the predecessor file is removed', () => {
+    const gone = deadPid();
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_pred', gone, T0), { claim: 10 });
+    expect(readRecord('sess_pred').claims).toEqual([10]);
+    expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], depsFor('sess_succ', process.pid, T0 + 60_000)).code).toBe(0);
+    expect(readRecord('sess_succ').claims).toEqual([10]);
+    expect(registryFiles()).toEqual(['sess_succ.json']);
+  });
+
+  test('a token-mode heartbeat still publishes every non-done queue unit', () => {
+    const tokenDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => process.pid };
+    const token = path.join(campaign(wt2), '.tmp', 'campaign-session.json');
+    fs.mkdirSync(path.dirname(token), { recursive: true });
+    fs.writeFileSync(path.join(campaign(wt2), 'queue.json'), fs.readFileSync(path.join(campaign(wt1), 'queue.json')));
+    try {
+      expect(ensureHeartbeatForCampaign(campaign(wt2), tokenDeps, { claim: 12 })).toBe(false);
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '1'], tokenDeps).code).toBe(0);
+      const [file] = registryFiles();
+      expect(JSON.parse(fs.readFileSync(path.join(registry, file as string), 'utf-8')).claims).toEqual([10, 11]);
+    } finally {
+      fs.rmSync(path.join(campaign(wt2), 'queue.json'), { force: true });
+      fs.rmSync(token, { force: true });
+    }
+  });
+
+  test('a claim on an unwritable registry returns false without throwing', () => {
+    const parent = path.dirname(registry);
+    fs.rmSync(parent, { recursive: true, force: true });
+    fs.writeFileSync(parent, 'not a directory');
+    try {
+      expect(ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_blocked', process.pid), { claim: 10 })).toBe(false);
+    } finally {
+      fs.rmSync(parent, { force: true });
+    }
+  });
+});
+
 describe('state writers register a host-scoped session as a peer', () => {
   const HEAD = 'c'.repeat(40);
   const routeReturn = () => ({

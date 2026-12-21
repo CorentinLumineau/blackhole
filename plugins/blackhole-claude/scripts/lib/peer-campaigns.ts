@@ -35,7 +35,10 @@ export type PeerRecord = {
   turn: number;
   started_at: string;
   heartbeat_at: string;
+  /** The units this session itself holds (`sessionClaims`); in token mode, the queue-wide `claimsOf`. */
   claims: number[];
+  /** The resolved campaign dir this record was written for; absent in a record an older plugin wrote. */
+  campaign_dir?: string;
 };
 
 /** One `*.json` file of the registry dir: its name, its text (null when it could not be read) and its mtime. */
@@ -54,7 +57,7 @@ export type SelfIdentity = {
 
 export type DetectedPeer = Pick<
   PeerRecord,
-  'session' | 'worktree' | 'host' | 'host_session' | 'role' | 'manager_session' | 'turn' | 'heartbeat_at' | 'claims'
+  'session' | 'worktree' | 'host' | 'host_session' | 'role' | 'manager_session' | 'turn' | 'heartbeat_at' | 'claims' | 'campaign_dir'
 > & {
   heartbeat_age_minutes: number;
   /** The peer runs as `peer` of this session (its `manager_session` is my `host_session`). */
@@ -142,7 +145,8 @@ export function parseRecord(text: string): PeerRecord | null {
     isIso(r.started_at) &&
     isIso(r.heartbeat_at) &&
     Array.isArray(r.claims) &&
-    r.claims.every(isIssueNumber);
+    r.claims.every(isIssueNumber) &&
+    (r.campaign_dir === undefined || (typeof r.campaign_dir === 'string' && WORKTREE.test(r.campaign_dir)));
   if (!valid) return null;
   return {
     version: 1,
@@ -157,6 +161,7 @@ export function parseRecord(text: string): PeerRecord | null {
     started_at: r.started_at as string,
     heartbeat_at: r.heartbeat_at as string,
     claims: r.claims as number[],
+    ...(r.campaign_dir === undefined ? {} : { campaign_dir: r.campaign_dir as string }),
   };
 }
 
@@ -234,6 +239,37 @@ export function claimsOf(queue: QueueJson | null): number[] {
     .sort((a, b) => a - b);
 }
 
+/** True when record `a` started before `b`: `started_at` first, then session id, so two sessions never both win. */
+const startedBefore = (a: Pick<PeerRecord, 'session' | 'started_at'>, b: Pick<PeerRecord, 'session' | 'started_at'>): boolean => {
+  const delta = Date.parse(a.started_at) - Date.parse(b.started_at);
+  return delta !== 0 ? delta < 0 : a.session < b.session;
+};
+
+/**
+ * The units a host-scoped session publishes as its own: what it recorded, inherited from a
+ * superseded predecessor or just captured, kept only while the queue entry exists, is not done and is
+ * not held for a peer, minus a unit a live older record also claims. A unit no live record claims is
+ * published by no session (orphans stay unpublished, ADR-057).
+ */
+export function sessionClaims(input: {
+  queue: QueueJson | null;
+  recorded: number[];
+  inherited: number[];
+  captured: number[];
+  liveRecords: PeerRecord[];
+  self: Pick<PeerRecord, 'session' | 'started_at'>;
+}): number[] {
+  const entries = input.queue?.issues ?? {};
+  const older = input.liveRecords.filter((r) => startedBefore(r, input.self));
+  const own = new Set([...input.recorded, ...input.inherited, ...input.captured]);
+  return [...own]
+    .filter((n) => {
+      const e = entries[String(n)];
+      return e !== undefined && !DONE_STATUSES.includes(e.status ?? '') && !isPeerHold(e.notes) && !older.some((r) => r.claims.includes(n));
+    })
+    .sort((a, b) => a - b);
+}
+
 /** Within one lease of now, either way: an mtime further ahead is as untrusted as one further back. */
 const fresh = (mtimeMs: number, nowMs: number): boolean => Math.abs(nowMs - mtimeMs) <= PEER_LEASE_MS;
 
@@ -275,6 +311,7 @@ export function detectPeers(entries: RegistryEntry[], self: SelfIdentity, nowMs:
       heartbeat_at: r.heartbeat_at,
       heartbeat_age_minutes: Math.max(0, Math.round((nowMs - Date.parse(r.heartbeat_at)) / 60_000)),
       claims: r.claims,
+      ...(r.campaign_dir === undefined ? {} : { campaign_dir: r.campaign_dir }),
       names_me,
       coordinated: names_me || joined || sibling,
     };
