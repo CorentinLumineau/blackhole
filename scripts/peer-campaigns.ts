@@ -251,13 +251,25 @@ export function detectForCampaign(campaignDir: string, deps: RegistryDeps = real
   return detectIn(campaignDir, clone, deps);
 }
 
+/** Runs a best-effort registry write: false when it was refused or hit a filesystem error, anything else rethrown. */
+function bestEffort(write: () => boolean): boolean {
+  try {
+    return write();
+  } catch (error) {
+    if (error instanceof HeartbeatRefused) return false;
+    const { code } = error as NodeJS.ErrnoException;
+    if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return false;
+    throw error;
+  }
+}
+
 /**
  * Refreshes this session's existing peer heartbeat in process without changing its turn number.
  * Returns false (and writes nothing) outside a git repo, when no session is registered, when the
  * session has no active record, or when the heartbeat cannot be written (refused or errno).
  */
 export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): boolean {
-  try {
+  return bestEffort(() => {
     const clone = resolveClone(campaignDir, deps);
     if (!clone) return false;
     const { session } = sessionIdentity(campaignDir, deps);
@@ -267,12 +279,25 @@ export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryD
     if (!own) return false;
     heartbeat(campaignDir, clone, own.turn, null, deps);
     return true;
-  } catch (error) {
-    if (error instanceof HeartbeatRefused) return false;
-    const { code } = error as NodeJS.ErrnoException;
-    if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return false;
-    throw error;
-  }
+  });
+}
+
+/**
+ * Registers this host-scoped session as a peer (turn 0 when it has no record, its turn kept when it
+ * has one), so a session that writes campaign state is visible to `detect` without a separate
+ * `heartbeat` step. Token mode writes nothing: the token is shared by every session on one campaign
+ * dir, and a state write must not mint it. Same false-on-failure contract as `refreshHeartbeatForCampaign`.
+ */
+export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): boolean {
+  return bestEffort(() => {
+    const clone = resolveClone(campaignDir, deps);
+    if (!clone) return false;
+    const { session, hostScoped } = sessionIdentity(campaignDir, deps);
+    if (!session || !hostScoped) return false;
+    const own = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries).find((r) => r.session === session);
+    heartbeat(campaignDir, clone, own?.turn ?? 0, null, deps);
+    return true;
+  });
 }
 
 function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): DetectResult {

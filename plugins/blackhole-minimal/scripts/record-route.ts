@@ -5,12 +5,13 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { planRecordRoute, planRouterAttempt } from './lib/record-route.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
+import { ensureHeartbeatForCampaign } from './peer-campaigns.ts';
 
 // Records the route a router workflow returned, before dispatch: one `routing_decisions` ledger row
 // plus the queue entry's `route`, so `route-artifacts.ts --phase dispatch` reads it. The orchestrator
 // stays the only writer of both files (a workflow returns the JSON, this script writes it).
 // Exit 0 recorded or already recorded (nothing written), 1 refused (stderr, both files untouched),
-// 2 bad usage. A consumer-repo caller pins Bun's `--cwd` to the plugin root.
+// 2 bad usage. A recorded write also registers a host-scoped session as a peer (best-effort). A consumer-repo caller pins Bun's `--cwd` to the plugin root.
 const USAGE = [
   'usage: bun run --cwd <plugin root> scripts/record-route.ts --campaign-dir <abs .blackhole> --issue <N> --route-file <path>',
   '       bun run --cwd <plugin root> scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>',
@@ -49,6 +50,7 @@ const attempt = (): void => {
   if (!plan.ok) return fail(plan.reason);
   const install = installStateFile({ livePath: queuePath, archiveDir, content: `${JSON.stringify(plan.queue, null, 2)}\n`, entityKey: 'issues' });
   if (!install.ok) return fail(`queue write refused: ${install.reason}`);
+  ensureHeartbeatForCampaign(dir);
   console.log(JSON.stringify({ recorded: true, issue, router_attempts: plan.queue.issues[String(issue)].router_attempts }));
 };
 
@@ -84,6 +86,7 @@ if (attemptMode) {
       }
       fail(`queue write refused (ledger restored): ${queueInstall.reason}`);
     }
+    ensureHeartbeatForCampaign(dir);
     console.log(JSON.stringify({ recorded: true, id: plan.id, issue }));
   }
 } catch (error) {
