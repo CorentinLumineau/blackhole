@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "specHash": "sha256:413cb5ae216691e3e875483bb942e29e95b67f12850f87176e993840a3103d02",
-  "transcriptSha256": "sha256:2483d944be598ec179ded3cb70e9be31d3c2505c861f1327bc8ddfca414e3888",
-  "effectsSha256": "sha256:8b9dc4d4f90aba8972ae75618e68b86719b31970a7d9517336a0de3ea1baa4f5",
+  "transcriptSha256": "sha256:be552efb01820c4918f60f56b470e1aee9ad0038226bec610207aab3db825f8f",
+  "effectsSha256": "sha256:34d14a9680d2a4a3ec7014ed1df4507d548eda2c3d1e483fc78499cfcb4247d5",
   "recordedOn": "2026-12-21",
   "claudeVersion": "2.1.351 (Claude Code)",
   "requestedModel": "sonnet",
@@ -13,11 +13,11 @@
   ],
   "usage": {
     "numTurns": 15,
-    "inputTokens": 28,
-    "outputTokens": 2570,
-    "cacheReadTokens": 332030,
-    "cacheCreationTokens": 11095,
-    "estimatedCostUsd": 0.10355799999999998
+    "inputTokens": 26,
+    "outputTokens": 2973,
+    "cacheReadTokens": 305233,
+    "cacheCreationTokens": 11418,
+    "estimatedCostUsd": 0.10611280000000001
   },
   "knownFailures": []
 }
