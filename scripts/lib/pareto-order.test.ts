@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
-import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
+import { checkProposal } from './wave-plan.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -742,5 +743,72 @@ describe('milestone units', () => {
     const out = plan(issues, ini);
     expect(out.milestoneDrops).toBeUndefined();
     expect(out.units).toEqual([]);
+  });
+});
+
+describe('releaseOwnSessionHolds', () => {
+  const noted = (notes: string): Record<string, QueueIssue> => ({ '1': { status: 'blocked', pr: 11, notes } });
+
+  test('an own-session note on an entry with a pr no longer holds it foreign', () => {
+    const issues = noted('another session: sess_me');
+    expect(drainStep(issues['1'])).toEqual({ kind: 'held', reason: 'foreign', weight: null });
+    const released = releaseOwnSessionHolds(issues, ['sess_old', 'sess_me']);
+    expect(released['1'].notes).toBeUndefined();
+    expect(drainStep(released['1'])).not.toMatchObject({ kind: 'held', reason: 'foreign' });
+    expect(issues['1'].notes).toBe('another session: sess_me');
+  });
+
+  test('a note naming another session still holds', () => {
+    const released = releaseOwnSessionHolds(noted('another session: sess_peer'), ['sess_me']);
+    expect(drainStep(released['1'])).toEqual({ kind: 'held', reason: 'foreign', weight: null });
+  });
+
+  test.each([[undefined], [[]]])('an absent or empty own list returns issues deep-equal to the input (%p)', (own) => {
+    const issues = noted('another session: sess_me');
+    expect(releaseOwnSessionHolds(issues, own ?? [])).toEqual(issues);
+  });
+});
+
+describe('planWave peer-claim hold', () => {
+  const issues = (): Record<string, QueueIssue> => ({ '5': ready({ pareto: p(9, 2) }), '6': ready({ pareto: p(8, 2) }) });
+  const plan = (peerClaims?: Record<string, string>, skip?: string[]) =>
+    planWave({ campaigns: [{ repo: 'r', issues: issues(), ...(peerClaims ? { peerClaims } : {}) }], parallelMax: 4, ...(skip ? { skip } : {}) });
+
+  test('a unit a peer claims is held peer-claim with the session as detail and is not a unit; an unclaimed one still is', () => {
+    const r = plan({ '5': 'sess_peer' });
+    expect(r.held).toContainEqual({ id: 'r#5', issue: 5, reason: 'peer-claim', detail: ['sess_peer'] });
+    expect(r.units.map((u) => u.issue)).toEqual([6]);
+  });
+
+  test('a unit also in the declared skips is taken out by the skip first, so it gets no peer-claim row', () => {
+    const r = plan({ '5': 'sess_peer' }, ['r#5']);
+    expect(r.held.filter((h) => h.id === 'r#5')).toEqual([]);
+  });
+
+  test('a peer-claimed merge-gate action is dropped from actions', () => {
+    const open = { '7': { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true } } as QueueIssue };
+    const base = { campaigns: [{ repo: 'r', issues: open }], parallelMax: 4 };
+    expect(planWave(base).actions.map((a) => a.issue)).toEqual([7]);
+    const held = planWave({ campaigns: [{ ...base.campaigns[0], peerClaims: { '7': 'sess_peer' } }], parallelMax: 4 });
+    expect(held.actions).toEqual([]);
+    expect(held.held).toContainEqual({ id: 'r#7', issue: 7, reason: 'peer-claim', detail: ['sess_peer'] });
+  });
+
+  test('peerClaims omitted or empty reproduces today plan', () => {
+    expect(plan({})).toEqual(plan());
+  });
+
+  test('two campaign entries keep their own peerClaims for the same issue number', () => {
+    const r = planWave({ campaigns: [{ repo: 'a', issues: issues(), peerClaims: { '5': 'sess_peer' } }, { repo: 'b', issues: issues() }], parallelMax: 4 });
+    expect(r.held.map((h) => h.id)).toEqual(['a#5']);
+    expect(r.units.map((u) => u.id)).toContain('b#5');
+  });
+
+  test('checkProposal reports R1 for a proposed peer-claim-held unit and ok without the claim', () => {
+    const proposal = { units: [{ id: 'r#5', step: 'plan', chain: ['plan', 'implement', 'review'] }, { id: 'r#6', step: 'plan', chain: ['plan', 'implement', 'review'] }] };
+    const input = (peerClaims?: Record<string, string>) => ({ campaigns: [{ repo: 'r', issues: issues(), ...(peerClaims ? { peerClaims } : {}) }], parallelMax: 4 });
+    expect(checkProposal(input(), proposal).ok).toBe(true);
+    const r = checkProposal(input({ '5': 'sess_peer' }), proposal);
+    expect(r.violations.filter((v) => v.rule === 'R1').map((v) => v.message)).toEqual(['r#5 cannot run now: held (peer-claim)']);
   });
 });

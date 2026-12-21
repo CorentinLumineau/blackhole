@@ -315,7 +315,9 @@ An issue is **ready** when ALL hold:
    `audit_scope_labels` is always in scope)
 6. No live peer campaign in this clone claims it (ADR-057, `multitask-mode.md` § Peer campaign
    registry). Forge sync holds a claimed entry `blocked` with `notes: another session: <session
-   id>` and never links its PR; the hold lifts in forge sync once the claim is gone, and stays
+   id>` and never links its PR, except for a peer on this same campaign dir, which `wave-plan`
+   holds as `peer-claim` instead (and an `another session:` note naming this session or one it
+   supersedes holds nothing); the hold lifts in forge sync once the claim is gone, and stays
    while peer records are unreadable ([forge-sync.md](forge-sync.md) § Queue builder script)
 
 A cross-repo `Depends on owner/repo#N` line does **not** gate this ready set: it lives only in the

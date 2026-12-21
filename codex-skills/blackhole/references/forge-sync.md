@@ -48,17 +48,17 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
   `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
   applies;
-- holds every issue a live peer campaign in this clone claims (ADR-057: the peer's `in-flight`
-  entries and its entries carrying a `pr`, read with `scripts/peer-campaigns.ts detect`,
-  coordinated peers included) the same way, with `another session: <session id>`. A lane label
-  note wins over it. An `in-flight` entry keeps its status, and a claimed issue's open PR is never
-  linked, whatever its status or note. The hold goes back to `ready` once the claim is gone, but
-  not while `detect` reports unreadable records (fail closed). An entry held this way is not
-  claimed back in this session's own heartbeat, so a peer's claim is never mirrored. When two
-  sessions hold one issue for each other, the lower session id reclaims it once the claim is gone
-  and the higher keeps its hold while that peer is live, so one session claims it. The higher id
-  cannot see why the peer dropped its claim: if the peer keeps heartbeating without claiming the
-  issue, nobody claims it until that peer's record lapses (one lease);
+- holds every issue a live peer campaign in this clone claims (ADR-057: the peer's `in-flight` and
+  `pr`-carrying entries, read with `scripts/peer-campaigns.ts detect`, coordinated peers included)
+  the same way, with `another session: <session id>`, except a peer sharing this `campaign_dir`
+  (`wave-plan` holds its claims as `peer-claim`). A lane label note wins over it. An `in-flight`
+  entry keeps its status, and a claimed issue's open PR is never linked, whatever its status or
+  note. The hold returns to `ready` once the claim is gone, but not while `detect` reports
+  unreadable records (fail closed). A held entry is not claimed back in this session's heartbeat, so
+  a peer's claim is never mirrored. When two sessions hold one issue for each other, the lower
+  session id reclaims it once the claim is gone and the higher keeps its hold while that peer is
+  live. The higher id cannot see why the peer dropped its claim: if the peer keeps heartbeating
+  without claiming the issue, nobody claims it until that peer's record lapses (one lease);
 - links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set);
 - marks an issue `merged` only for a merged PR whose body closes it (`Closes`/`Fixes`/`Resolves
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.

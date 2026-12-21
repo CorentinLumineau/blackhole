@@ -9,9 +9,11 @@ import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { appendPaceLog, buildPaceRecord, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
-import { checkBatch, planWave, type WaveInput } from './lib/pareto-order.ts';
+import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { capWorkersByRoute, readRecordedWorkerCap } from './lib/run-context.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
+import { peerClaims } from './lib/peer-campaigns.ts';
+import { detectForCampaign, ensureHeartbeatForCampaign, ownSessionsForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
@@ -95,6 +97,21 @@ function sizingOf(config: Config): PrSizing {
   }
 }
 
+/**
+ * The live peers' claims on this campaign dir, and this session's own ids. A peer record with no
+ * `campaign_dir` (an older plugin) publishes the queue-wide set, own units included, so it is not read.
+ * The registry never fails the plan: an unreadable one adds no claim and says so on stderr.
+ */
+function peerView(dir: string): { claims: Record<string, string>; own: string[] } {
+  try {
+    const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
+    return { claims: peerClaims(peers), own: ownSessionsForCampaign(dir) };
+  } catch (error) {
+    console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
+    return { claims: {}, own: [] };
+  }
+}
+
 /** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
@@ -123,9 +140,11 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
+    const peer = peerView(dir);
     return {
       repo,
-      issues: heldIssues(dir, queue.issues ?? {}, noQueueCode),
+      issues: releaseOwnSessionHolds(heldIssues(dir, queue.issues ?? {}, noQueueCode), peer.own),
+      ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),
@@ -198,6 +217,11 @@ function checkMain(argv: string[]): void {
   const now = new Date();
   const receipt = buildReceipt(input, proposal!, result.expected, now.toISOString());
   for (const dir of dirs) writeJsonAtomic(path.join(dir, 'wave-receipt.json'), receipt);
+  // Capture point: an accepted unit is this session's, so a peer's `wave-plan` holds it. Best effort, after the receipt.
+  for (const u of receipt.units) {
+    const dir = dirOf.get(u.id.slice(0, u.id.lastIndexOf('#')));
+    if (dir) for (const n of u.members ?? [Number(u.id.slice(u.id.lastIndexOf('#') + 1))]) ensureHeartbeatForCampaign(dir, undefined, { claim: n });
+  }
   if (flags['no-pace-log'] !== true && isPaceVerdict(input.pace)) {
     const record = buildPaceRecord(
       Math.floor(now.getTime() / 1000),

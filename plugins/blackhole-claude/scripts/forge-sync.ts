@@ -17,7 +17,7 @@ import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
-import { detectForCampaign, sessionIdentity } from './peer-campaigns.ts';
+import { detectForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
 import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummary } from './triage-deferred-findings.ts';
 
 // Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
@@ -197,11 +197,13 @@ export async function runForgeSync(
   const laneConfig = readLaneConfig(config);
   const lane = opts.lane ?? laneConfig.lane;
   const detected = opts.peers === undefined ? detectForCampaign(campaignDir) : opts.peers;
+  // A peer on this same campaign dir shares this queue: it is held out of the queue by `wave-plan`, so no note is written for it.
+  const otherPeers = (detected?.peers ?? []).filter((p) => !sameCampaignDir(p, campaignDir));
   const peers = {
-    peerClaims: peerClaims(detected?.peers ?? []),
+    peerClaims: peerClaims(otherPeers),
     peersUnreadable: (detected?.unreadable ?? 0) > 0,
     selfSession: sessionIdentity(campaignDir).session ?? undefined,
-    livePeerSessions: (detected?.peers ?? []).map((p) => p.session),
+    livePeerSessions: otherPeers.map((p) => p.session),
   };
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;

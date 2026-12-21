@@ -34,9 +34,11 @@ proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts che
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
-reason `clarify-pending`, `owner-instruction` or `peer-claim`. Exit 0 writes
-`.blackhole/wave-receipt.json`, the approved set, into every campaign dir: spawn that set and
-nothing else; the same call appends the round's `pace-log.jsonl` row (`--no-pace-log` skips it; step 3). Exit 1 prints the
+reason `clarify-pending`, `owner-instruction` or `peer-claim`. `wave-plan` itself holds as
+`peer-claim` a unit a live peer on the same campaign dir claims (a peer record with no
+`campaign_dir` is not read), so that skip needs no hand-written row. Exit 0 writes
+`.blackhole/wave-receipt.json`, the approved set, into every campaign dir and claims each unit of
+it in this session's registry record (best effort): spawn that set and nothing else; the same call appends the round's `pace-log.jsonl` row (`--no-pace-log` skips it; step 3). Exit 1 prints the
 violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
 R5 chain) and the expected plan: spawn that plan, or fix the proposal and check again. Exit 3
 cannot check (queue or gate unread) and is never read as clear. A batch never reaches the spawn
@@ -281,7 +283,7 @@ after reading checkpoint and forge sync:
    and an uncoordinated peer or an `unknown` verdict mid-campaign is handled this turn:
    - report it to the owner in the turn's status line, naming the peer worktrees or the unreadable
      files `detect` lists;
-   - dispatch no issue in a live peer's `claims[]`; with `unknown`, whose claims cannot be read,
+   - dispatch no issue in a live peer's `claims[]` (`wave-plan` holds it as `peer-claim`); with `unknown`, whose claims cannot be read,
      spawn no new worker this turn (in-flight workers finish) and check again next turn, since a
      corrupt, non-regular or read-denied entry that still has an mtime lapses one lease after it. An entry the registry listed but whose `lstat` was refused
      (EACCES) has no mtime and stays `unknown` until its permissions are corrected or the file is
