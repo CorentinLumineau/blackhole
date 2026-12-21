@@ -35,6 +35,33 @@ const run = async (args: string[]) => {
 const record = (file: string, extra: string[] = []) =>
   run(['--campaign-dir', dir, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', file, ...extra]);
 
+describe('record-review peer registry capture', () => {
+  test('a host-scoped session lists the reviewed issue in its own record; stdout is the unchanged recorded line', async () => {
+    const repo = makeTempDir('record-review-repo');
+    try {
+      Bun.spawnSync(['git', '-C', repo, 'init', '-q']);
+      const campaign = path.join(repo, '.blackhole');
+      fs.mkdirSync(campaign);
+      for (const name of ['config.json', 'queue.json', 'findings-ledger.json']) fs.copyFileSync(path.join(dir, name), path.join(campaign, name));
+      const agg = path.join(campaign, 'aggregate.json');
+      fs.writeFileSync(agg, JSON.stringify({ status: 'approved', findings: [], lgtm: true, blockers_count: 0, pareto_candidates: [], unresolved_recheck: [] }));
+      const proc = Bun.spawn(['bun', 'run', script, '--campaign-dir', campaign, '--issue', '7', '--pr', '12', '--head', HEAD, '--aggregate-file', agg], {
+        cwd: root,
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: { ...process.env, CLAUDE_CODE_SESSION_ID: 'review_sess', CLAUDE_PID: String(process.pid) },
+      });
+      const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout)).toMatchObject({ recorded: true, issue: 7 });
+      const rec = JSON.parse(fs.readFileSync(path.join(repo, '.git', 'blackhole', 'campaigns', 'review_sess.json'), 'utf-8'));
+      expect(rec.claims).toEqual([7]);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('record-review CLI', () => {
   test('exit 0 writes last_review and the ledger rows through the guard', async () => {
     const r = await record(aggFile({ status: 'changes_requested', findings: [finding], lgtm: false, blockers_count: 0, pareto_candidates: [], unresolved_recheck: [] }));

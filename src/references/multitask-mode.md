@@ -165,9 +165,14 @@ acts as manager for that peer: it answers the peer's messages below as a `manage
 ADR-057. Each campaign session keeps one record at
 `<git common dir>/blackhole/campaigns/<session>.json`, shared by every worktree of the clone,
 written by `bun run scripts/peer-campaigns.ts heartbeat --turn <n>` and removed by `release`. A
-record names the worktree, host, role, `manager_session`, turn and `claims[]`: every non-done
-queue entry that is `in-flight`, or carries a `pr` and is not held for a peer
-(`another session:`, [forge-sync.md](forge-sync.md) § Queue builder script). It stays live for 40 minutes after its last
+record names the worktree, host, role, `manager_session`, turn, `claims[]` and, optionally, the `campaign_dir` it was
+written for (absent in an older plugin's record). For a host-scoped session `claims[]` holds only the units that
+session itself holds: the issues it captured (`claim-labels.ts` at dispatch, `record-review.ts` when it holds a PR;
+`record-route.ts` claims nothing), plus those it inherits from a superseded predecessor's record, kept while the queue
+entry exists, is not done and is not held for a peer (`another session:`, [forge-sync.md](forge-sync.md) § Queue builder script).
+A unit no live record claims is published by none, and a unit two live records claim stays with the older one
+(`started_at`, then session id). A token-mode session publishes every non-done queue entry that is `in-flight`, or carries a `pr`
+and is not held for a peer, and an older plugin's record does the same, so a mixed-version peer is never narrower than before. It stays live for 40 minutes after its last
 heartbeat, the same lease as § Grant lease. This session's own id is the host session id
 (the host-provided session id) where the host sets one, so two sessions running one campaign directory
 keep two records and each sees the other as a peer. Every record carries the host process id

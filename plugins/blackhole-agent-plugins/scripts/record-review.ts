@@ -72,7 +72,7 @@ try {
       }
       fail(`queue write refused (ledger restored): ${queueInstall.reason}`);
     }
-    ensureHeartbeatForCampaign(dir);
+    ensureHeartbeatForCampaign(dir, undefined, { claim: issue });
     console.log(JSON.stringify({ recorded: true, issue, status: plan.status, appended: plan.appended, resolved: plan.resolved }));
   }
 } catch (error) {

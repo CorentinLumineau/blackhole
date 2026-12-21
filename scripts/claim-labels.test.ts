@@ -5,6 +5,8 @@ import * as path from 'path';
 import { applyClaimLabels, claimLabelsOrCampaign } from './lib/claim-release.ts';
 import { claimExitCode, runClaimLabels, UsageError } from './claim-labels.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import { realDeps, type RegistryDeps } from './peer-campaigns.ts';
+import { spawnSync } from 'child_process';
 
 let dir: string;
 beforeEach(() => {
@@ -101,6 +103,36 @@ describe('runClaimLabels', () => {
   test('exit code is 1 when any claim failed, 0 otherwise', () => {
     expect(claimExitCode({ claimed: [], failed: [{ issue: 1, label: 'l', error: 'e' }] })).toBe(1);
     expect(claimExitCode({ claimed: [{ issue: 1, label: 'l' }], failed: [] })).toBe(0);
+  });
+});
+
+describe('peer registry capture', () => {
+  const hostDeps = (id: string | null): RegistryDeps => ({ ...realDeps, hostSessionId: () => id, hostPid: () => process.pid });
+  let repo: string;
+  let campaign: string;
+  beforeEach(() => {
+    repo = fs.mkdtempSync(path.join(os.tmpdir(), 'claim-labels-repo-'));
+    spawnSync('git', ['-C', repo, 'init', '-q']);
+    campaign = path.join(repo, '.blackhole');
+    fs.mkdirSync(campaign);
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', claim_labels: ['in-progress:claude'] }));
+    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ issues: { '10': { status: 'in-flight', pr: null }, '11': { status: 'in-flight', pr: null } } }));
+  });
+  afterEach(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const recordClaims = (session: string): number[] =>
+    JSON.parse(fs.readFileSync(path.join(repo, '.git', 'blackhole', 'campaigns', `${session}.json`), 'utf-8')).claims;
+
+  test('a host-scoped session lists the claimed issue in its own record, report unchanged', async () => {
+    const report = await runClaimLabels(['--issue', '10', '--campaign-dir', campaign], { adapter: fake().adapter, registryDeps: hostDeps('claim_sess') });
+    expect(report).toEqual({ claimed: [{ issue: 10, label: 'in-progress:claude' }], failed: [] });
+    expect(recordClaims('claim_sess')).toEqual([10]);
+    await runClaimLabels(['--issue', '11', '--campaign-dir', campaign], { adapter: fake().adapter, registryDeps: hostDeps('claim_sess') });
+    expect(recordClaims('claim_sess')).toEqual([10, 11]);
+  });
+
+  test('token mode writes no registry record', async () => {
+    await runClaimLabels(['--issue', '10', '--campaign-dir', campaign], { adapter: fake().adapter, registryDeps: hostDeps(null) });
+    expect(fs.existsSync(path.join(repo, '.git', 'blackhole', 'campaigns'))).toBe(false);
   });
 });
 
