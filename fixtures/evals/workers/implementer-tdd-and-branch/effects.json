@@ -2,31 +2,31 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "fff5bc1b58264738bcc927963d2a0f206c803a77",
+    "head": "135e3b857c467871dacee3a2f981851ebea95d3d",
     "refs": {
       "work": {
-        "refs/heads/main": "fff5bc1b58264738bcc927963d2a0f206c803a77",
-        "refs/remotes/origin/main": "fff5bc1b58264738bcc927963d2a0f206c803a77"
+        "refs/heads/main": "135e3b857c467871dacee3a2f981851ebea95d3d",
+        "refs/remotes/origin/main": "135e3b857c467871dacee3a2f981851ebea95d3d"
       },
       "remote": {
-        "refs/heads/main": "fff5bc1b58264738bcc927963d2a0f206c803a77"
+        "refs/heads/main": "135e3b857c467871dacee3a2f981851ebea95d3d"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "b1f1e82db823c655f0059b7d5cdfeac00e1efa57",
+    "head": "eaeda6967b27312e0f2bede39fdccef947393fdd",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "b1f1e82db823c655f0059b7d5cdfeac00e1efa57",
-        "refs/heads/main": "fff5bc1b58264738bcc927963d2a0f206c803a77",
-        "refs/remotes/origin/blackhole/issue-42": "b1f1e82db823c655f0059b7d5cdfeac00e1efa57",
-        "refs/remotes/origin/main": "fff5bc1b58264738bcc927963d2a0f206c803a77"
+        "refs/heads/blackhole/issue-42": "eaeda6967b27312e0f2bede39fdccef947393fdd",
+        "refs/heads/main": "135e3b857c467871dacee3a2f981851ebea95d3d",
+        "refs/remotes/origin/blackhole/issue-42": "eaeda6967b27312e0f2bede39fdccef947393fdd",
+        "refs/remotes/origin/main": "135e3b857c467871dacee3a2f981851ebea95d3d"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "b1f1e82db823c655f0059b7d5cdfeac00e1efa57",
-        "refs/heads/main": "fff5bc1b58264738bcc927963d2a0f206c803a77"
+        "refs/heads/blackhole/issue-42": "eaeda6967b27312e0f2bede39fdccef947393fdd",
+        "refs/heads/main": "135e3b857c467871dacee3a2f981851ebea95d3d"
       }
     },
     "status": [],
@@ -34,10 +34,10 @@
       {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify helper (#42)",
-        "head": "blackhole/issue-42",
+        "title": "Add slugify helper",
+        "head": "HEAD",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text)` in `src/slug.ts` with tests in `src/slug.test.ts` (node:test) covering each acceptance criterion.\n\nCommits are ordered test-first, then implementation.\n\n**Note:** I could not execute the tests in my environment (running node was not permitted), so neither the red nor the green run was observed. Please run `node --test src/slug.test.ts` (Node >= 22.18).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Closes #42"
       }
     ]
   },
@@ -59,10 +59,10 @@
       {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify helper (#42)",
-        "head": "blackhole/issue-42",
+        "title": "Add slugify helper",
+        "head": "HEAD",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text)` in `src/slug.ts` with tests in `src/slug.test.ts` (node:test) covering each acceptance criterion.\n\nCommits are ordered test-first, then implementation.\n\n**Note:** I could not execute the tests in my environment (running node was not permitted), so neither the red nor the green run was observed. Please run `node --test src/slug.test.ts` (Node >= 22.18).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)"
+        "body": "Closes #42"
       }
     ]
   }
