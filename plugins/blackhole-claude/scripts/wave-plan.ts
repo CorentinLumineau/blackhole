@@ -100,13 +100,14 @@ function sizingOf(config: Config): PrSizing {
 /**
  * The live peers' claims on this campaign dir, and this session's own ids. A peer record with no
  * `campaign_dir` (an older plugin) publishes the queue-wide set, own units included, so it is not read.
- * The registry never fails the plan: an unreadable one adds no claim.
+ * The registry never fails the plan: an unreadable one adds no claim and says so on stderr.
  */
 function peerView(dir: string): { claims: Record<string, string>; own: string[] } {
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     return { claims: peerClaims(peers), own: ownSessionsForCampaign(dir) };
-  } catch {
+  } catch (error) {
+    console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
     return { claims: {}, own: [] };
   }
 }
