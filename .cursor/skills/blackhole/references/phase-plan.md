@@ -107,7 +107,8 @@ Set `notes: awaiting-plan-approval` until user confirms.
 
 ## Initiative milestone claim (ADR-085 § Claim timing)
 
-When the issue's queue entry carries `initiative` and `milestone_id`, the first issue of its milestone to
+When the wave plan offers the issue as a member of a milestone unit (`wave-plan.ts plan`, `milestoneUnits`; the
+entry gains `initiative` and `milestone_id` only from the claim itself), the first issue of its milestone to
 enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
 An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each

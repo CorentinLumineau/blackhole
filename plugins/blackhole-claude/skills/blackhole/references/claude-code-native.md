@@ -119,6 +119,12 @@ After one refused load, switch to the inline `script`; if the Read fails or that
 take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchestrator hands the workflow one wave as
 `computeWaves` cut it, with no re-sorting and no slicing, in two modes:
 
+0. Before `decide`, the orchestrator claims every initiative milestone unit in the wave, serially, in the
+   foreground: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir <abs repo-root>/.blackhole`
+   (`phase-plan.md` § Initiative milestone claim), once per milestone. It passes on only the issues the output
+   lists as `claimed`, each with `milestone: {initiative, milestone}` in `args.issues[]`, so the planner plans
+   the milestone as one unit; a `dropped` issue leaves the wave, and exit 1 holds the whole milestone for the
+   next turn. The workflow never claims, since the claim writes `queue.json`.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
    or a design concept, so an `implement` outcome carries a staged plan. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only

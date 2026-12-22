@@ -9,7 +9,8 @@ export const meta = {
   ],
 }
 
-// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?}]}.
+// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?}]}.
+// `milestone` ({initiative, milestone}) marks an issue initiative-claim.ts listed as `claimed` (ADR-085).
 // `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
 // `blackhole:router`, `blackhole:investigator` and so on. `general-purpose` is built in and never prefixed.
 // `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
@@ -235,6 +236,9 @@ const validate = (input) => {
   if (input.agentPrefix !== undefined && typeof input.agentPrefix !== 'string') return 'agentPrefix must be a string'
   const bad = input.issues.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
   if (bad !== undefined) return 'every issue needs a positive integer issue number'
+  const nonEmpty = (v) => typeof v === 'string' && v !== ''
+  const badMilestone = input.issues.find((it) => it.milestone !== undefined && !(it.milestone && nonEmpty(it.milestone.initiative) && nonEmpty(it.milestone.milestone)))
+  if (badMilestone !== undefined) return 'milestone must be {initiative, milestone} with non-empty strings'
   return null
 }
 
@@ -283,11 +287,18 @@ const PLAN_BASE_COMMIT_DIRECTIVE =
   'Stamp `plan_base_commit` from `origin/<target_branch>` after `git fetch origin <target_branch>` ' +
   '(reading `target_branch` from `config.json`, default `main`), never from local `HEAD`.'
 
+// The orchestrator claimed the milestone with initiative-claim.ts before decide; the planner reads its claimed
+// members and their `reuse` artifacts from the queue so it plans one unit, not an isolated issue.
+const milestoneContext = (it) =>
+  it.milestone
+    ? ` This issue is a claimed member of initiative ${it.milestone.initiative} milestone ${it.milestone.milestone}: read the milestone in ${stateDir}/queue.json and plan it as one unit with its other claimed members, extending any existing plan, design note or staged manifest instead of starting over.`
+    : ''
+
 // Returns a failed outcome, or null once the planner has staged the plan.
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. ${ROUTE_NOT_RECORDED}, so ${SKIP_DISPATCH_CHECK}; the orchestrator runs it once the route is recorded.`,
+    `Write the plan for ${context(it)}${source}.${mode}${milestoneContext(it)}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. ${ROUTE_NOT_RECORDED}, so ${SKIP_DISPATCH_CHECK}; the orchestrator runs it once the route is recorded.`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : plannerFailed(it, 'planner', plan)
