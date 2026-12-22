@@ -251,7 +251,7 @@ export interface ForgeAdapter {
   prView(number: number): Promise<ForgePr>;
   prCreate(params: PrCreateParams): Promise<ForgePr>;
   prComment(number: number, body: string): Promise<void>;
-  /** The comments of a pull request / merge request, oldest first, one page of up to 100. */
+  /** Every comment of a pull request / merge request, oldest first. */
   prComments?(number: number): Promise<IssueComment[]>;
   /** Closes an open pull request without deleting its branch. */
   prClose?(number: number): Promise<void>;
