@@ -278,8 +278,8 @@ export function planWave(input: WaveInput): WavePlan {
     const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
     for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
-    const waiting = waitingOnMilestones(c.issues, c.initiatives ?? {});
-    const urgent = new Set(trunkFixIssues(c.issues));
+    const p0 = Object.keys(c.issues).map(Number).filter((n) => c.issues[String(n)].labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
+    const waiting = waitingOnMilestones(c.issues, c.initiatives ?? {}, [...trunkFixIssues(c.issues), ...p0]);
     for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
       if (skipped.has(ref(n).id)) continue;
       const peer = c.peerClaims?.[String(n)];
@@ -300,7 +300,7 @@ export function planWave(input: WaveInput): WavePlan {
         else if (!issue.pareto) hold(n, 'unscored');
         else if (!next) hold(n, 'no-next-step');
         else if (kind === 'new' && noNewStarts) hold(n, 'no-new-starts');
-        else if (kind === 'new' && waiting.has(n) && !urgent.has(n) && !issue.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL)) hold(n, 'milestone-dependency', waiting.get(n));
+        else if (kind === 'new' && waiting.has(n)) hold(n, 'milestone-dependency', waiting.get(n));
         else cands.push({ unit: { ...ref(n), kind, step: next, weight: STEP_WEIGHT[next], chain: chain.steps }, issue, hot: c.hotFiles ?? [] });
       }
     }

@@ -134,7 +134,8 @@ else `claude`) and writes nothing.
 - 2026-12-22 (#2713): point 7's `depends_on` opens when the parent milestone is over: `merged`, `closed`, or every issue it
   lists done or moved away. No script writes `merged`, so a parent that delivered everything ended `closed` and blocked its
   dependents for good. Until then an unstarted issue of the waiting milestone is held `milestone-dependency`, except a
-  `priority:P0` issue, the fix of a red trunk, and an issue the parent itself lists or depends on. `blocked_by` in point 9 follows the same rule.
+  `priority:P0` issue, the fix of a red trunk, an issue that a milestone free to plan lists, and whatever one of these depends on.
+  `blocked_by` in point 9 follows the same rule. A re-design drops an ended parent that never started and its id from the milestones it keeps.
 - 2026-12-22 (#2709): an initiative accepts `stop_rules` (`max_consecutive_failures`, `min_kpi_delta`) and the status
   `paused`. Example: with `{ "max_consecutive_failures": 2 }`, pull requests #310 and #314 of `cashflow-v3` are closed
   unmerged. The next forge sync records `paused` with "max_consecutive_failures 2: 2 in a row, last: pull request #314

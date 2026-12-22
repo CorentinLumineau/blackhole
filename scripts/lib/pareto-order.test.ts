@@ -744,6 +744,16 @@ describe('milestone units', () => {
       expect(out.units.map((u) => u.issue)).toEqual([4]);
     });
 
+    test.each([
+      ['the fix a red trunk waits for', {}, { '8': { status: 'in-flight', phase: 'merge', pr: 80, notes: 'waiting-on-trunk-fix #9' } }],
+      ['a P0 issue', { labels: ['priority:P0'] }, {}],
+    ])('does not hold what %s depends on', (_, over, extra) => {
+      const issues = { '2': item(), '3': item(), '4': item(), '9': item({ depends_on: [3], ...over }), ...extra } as Record<string, QueueIssue>;
+      const out = plan(issues, waiting(), undefined, 9);
+      expect(out.held.filter((h) => h.issue !== 8).map((h) => [h.issue, h.reason]).sort()).toEqual([[4, 'milestone-dependency'], [9, 'unmet-dependency']]);
+      expect(out.units.map((u) => u.issue).sort()).toEqual([2, 3]);
+    });
+
     test('a parent whose issue now works for another milestone is over', () => {
       const issues = { '2': item({ initiative: 'ini', milestone_id: 'B' }), '3': item() };
       const ini = waiting();

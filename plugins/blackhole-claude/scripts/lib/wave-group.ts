@@ -110,11 +110,12 @@ export function openParents(id: string, ini: Initiative, m: InitiativeMilestone,
 
 /**
  * Issue → the open milestones it waits on, for the issues of each milestone of an active initiative that has any. An issue that a
- * milestone free to plan lists too is not held, nor one that an issue of an open parent depends on: holding either blocks the parent.
+ * milestone free to plan lists is not held, nor an `urgent` one, nor what either reaches through `depends_on`: holding those would
+ * block the work that opens the milestone.
  */
-export function waitingOnMilestones(issues: Issues, initiatives: Record<string, Initiative>): Map<number, string[]> {
+export function waitingOnMilestones(issues: Issues, initiatives: Record<string, Initiative>, urgent: Iterable<number> = []): Map<number, string[]> {
   const waiting = new Map<number, string[]>();
-  const needed = new Set<number>();
+  const needed = new Set(urgent);
   for (const [id, ini] of Object.entries(initiatives)) {
     if (ini.status !== 'active') continue;
     for (const m of ini.milestones.filter(canPlan)) {
