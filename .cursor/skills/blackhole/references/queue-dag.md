@@ -96,6 +96,8 @@ must be a positive issue number.
 
 ## Field rules
 
+The published JSON Schema is `schemas/queue.json` at the plugin root. A field added here is added there in the same PR.
+
 **Root-level fields** (siblings of `refreshed_at`/`campaign_started_at`, not per-issue):
 
 | Field | Values | Notes |
