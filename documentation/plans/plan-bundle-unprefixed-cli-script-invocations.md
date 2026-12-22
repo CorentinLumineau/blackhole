@@ -32,7 +32,7 @@ Pareto: gain 8, effort 2, priority 72 (issue body).
 - `documentation/reference/check-utils-blast-radius.md`
 - `documentation/reference/enforcement-inventory.json`
 - `fixtures/evals/fixtures.lock.json`
-- `fixtures/evals/implementer-tdd-and-branch/`
+- `fixtures/evals/workers/implementer-tdd-and-branch/`
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 ## Documentation Impact
