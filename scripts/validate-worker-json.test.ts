@@ -793,6 +793,23 @@ describe('extractWorkerJson', () => {
     const text = 'Example: {"status":"complete","pr":1}\nMy return:\n{"pr":42,"branch":"x"}';
     expect(extractWorkerJson(text)).toEqual({ pr: 42, branch: 'x' });
   });
+
+  const fence = (body: string) => `\`\`\`json\n${body}\n\`\`\``;
+  const example = fence('{"status":"complete","findings":[]}');
+  const real = { status: 'complete', findings: [{ vcode: 'V-SCOPE-02' }] };
+
+  test('the last fenced block is the return, not an example quoted before it', () => {
+    expect(extractWorkerJson(`The contract is:\n${example}\nMy return:\n${fence(JSON.stringify(real))}`)).toEqual(real);
+  });
+
+  test('an empty fenced object after the return is skipped', () => {
+    expect(extractWorkerJson(`${fence(JSON.stringify(real))}\nNo extra data:\n${fence('{}')}`)).toEqual(real);
+  });
+
+  test('a last fenced block that does not parse never yields the example before it', () => {
+    const broken = '{"status":"complete","findings":[{"vcode":"V-SCOPE-02"},]}';
+    expect(extractWorkerJson(`${example}\nMy return:\n${fence(broken)}`)).not.toEqual({ status: 'complete', findings: [] });
+  });
 });
 
 describe('resolveRole', () => {
