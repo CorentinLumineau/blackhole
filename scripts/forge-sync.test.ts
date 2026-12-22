@@ -179,13 +179,14 @@ describe('forge-sync owner-decision recheck', () => {
     const queue = read('queue.json') as { issues: Record<string, Record<string, unknown>> };
     for (const n of ['1', '2']) Object.assign(queue.issues[n]!, { status: 'blocked', notes: 'awaiting-user: which option' });
     fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queue));
-    const adapter = fakeForge({ issues, prs, comments: { 2: [] } });
+    const adapter = fakeForge({ issues, prs, comments: { 1: [] } });
     const errors = spyOn(console, 'error').mockImplementation(() => {});
     try {
       await runForgeSync(campaign(), { adapter, now: '2026-11-17T13:00:00.000Z' });
       const lines = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('comments of'));
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatch(/^forge-sync: comments of #1 not read, so it stays blocked until the next sync: .*issueComments 1/);
+      expect(lines[0]).toMatch(/^forge-sync: comments of #2 not read, so it stays blocked until the next sync: .*issueComments 2/);
+      expect(adapter.calls.filter((call) => call.startsWith('issueComments'))).toEqual(['issueComments:2', 'issueComments:1']);
     } finally {
       errors.mockRestore();
     }
