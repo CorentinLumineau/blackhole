@@ -41,6 +41,7 @@
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
 | audits/mercure-sync.md | Mercure sync audit tracking upstream skill/agent drift | analysis | current | on mercure release |
 | audits/mercure-vcode-parity.md | Bidirectional V-code parity triage for Mercure-only rules and shared-ID divergences | reference | current | on release |
+| audits/model-releases.md | Per-release log of the Claude model-release routine: model ids, effort, prompt and harness findings, and what was fixed or filed | audit | current | on Claude model release |
 | audits/platform-build-verification.md | Platform build verification audit for generated distribution targets | audit | current | on release |
 | audits/work-environment-audit.md | Seven-day Claude token concentration on the campaign host — orchestrator long sessions dominate cache-read volume; fresh-context A/B signal insufficient | audit | current | on file change |
 | brainstorms/decision-journal.md | Problem statement, three storage options and open owner questions for a searchable decision journal shared by mercure and blackhole; the decision is in ADR-083 | brainstorm | current | on ADR acceptance |
