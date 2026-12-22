@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import type { ForgeIssue } from '../forge-adapter/types.ts';
 import { fakeForge, prRow } from './forge-fake.ts';
 import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, MERGED_PR_LIMIT, readOpenIssues } from './forge.ts';
@@ -66,7 +66,17 @@ describe('fetchMergedPrs', () => {
   });
 
   test('a failed read is null ("not read"), never an empty list', async () => {
-    expect(await fetchMergedPrs(fakeForge())).toBeNull();
+    const forge = fakeForge();
+    forge.prList = async () => {
+      throw new Error('HTTP 502');
+    };
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await fetchMergedPrs(forge)).toBeNull();
+      expect(stderr.mock.calls).toEqual([['status: merged PRs not read, the report leaves them out: HTTP 502']]);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });
 

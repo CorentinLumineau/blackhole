@@ -712,8 +712,8 @@ describe('fold transition on native stacks', () => {
         stillMember: () => {
           throw new Error('stacks unreadable');
         },
-      }).dissolved,
-    ).toBe(false);
+      }),
+    ).toMatchObject({ dissolved: false, reason: 'native stack #5: membership of PR #11 could not be re-read after the DELETE: stacks unreadable' });
 
     const forbidden = dissolveNativeStack({
       repo: 'o/r',

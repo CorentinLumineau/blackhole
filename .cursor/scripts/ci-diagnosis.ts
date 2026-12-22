@@ -1,6 +1,7 @@
 import { createGitHubAdapter } from './lib/forge-adapter/index.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import * as fs from 'fs';
+import { errorLine } from './lib/error-line.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { ignoredChecksFromConfig, isIgnoredCheck } from './lib/merge-gate/ci-verdict.ts';
 import { failingPaths, fingerprintLog, isPassingTestLine, stripLogPrefix, type TrunkRedFailure } from './lib/trunk-red.ts';
@@ -188,18 +189,19 @@ async function fetchStepLog(
   const failedStep = pickFailedStep(job.steps ?? []);
   const stepName = failedStep?.name ?? job.name;
 
+  let cause = 'the job log has no lines for the failed step';
   try {
     const fullLog = await runner.getJobLog(job.id, repo);
     const isolated = isolateStepLog(fullLog, { name: stepName, completed_at: failedStep?.completed_at });
     if (isolated) {
       return { jobId: job.id, jobName: job.name, stepName, log: isolated };
     }
-  } catch {
-    // fall through to run-level failed log
+  } catch (error) {
+    cause = `the job log was not read: ${errorLine(error)}`;
   }
 
   notes.push(
-    `step-log fallback: using gh run view --log-failed for job ${job.id} (${job.name})`,
+    `step-log fallback: using gh run view --log-failed for job ${job.id} (${job.name}), ${cause}`,
   );
   const fallbackLog = await runner.getFailedRunLog(job.run_id, repo);
   const lines = fallbackLog.split('\n').slice(-LOG_TAIL);

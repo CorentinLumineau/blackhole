@@ -37,11 +37,14 @@ describe('readRepoMergeSettings', () => {
     expect(readRepoMergeSettings('gitlab', 'acme/widgets')).toBeNull();
   });
 
-  test('returns null when REST call throws', () => {
+  test('returns null when REST call throws, and names the error on stderr', () => {
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    spies.push(stderr);
     const spy = spyOn(cli, 'runGhApiRestJson').mockImplementation(() => {
       throw new Error('HTTP 500');
     });
     spies.push(spy);
     expect(readRepoMergeSettings('github', 'acme/widgets')).toBeNull();
+    expect(stderr.mock.calls).toEqual([['merge settings of acme/widgets not read: HTTP 500']]);
   });
 });

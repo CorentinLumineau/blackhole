@@ -45,7 +45,8 @@ export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedPr[] 
     return (await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }))
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
-  } catch {
+  } catch (error) {
+    console.error(`status: merged PRs not read, the report leaves them out: ${errorText(error)}`);
     return null;
   }
 }
