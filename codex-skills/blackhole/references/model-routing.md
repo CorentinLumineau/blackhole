@@ -29,7 +29,6 @@ Before every worker spawn:
    and `Rationale` columns for that tier row in § Harness tier ladders. No second pass, no
    separate bump table. Apply harness-native effort control surfaces per ladder notes (slug
    suffix, spawn field, or session inheritance where no override exists).
-
 **Escalation rule:** when a worker returns `status: blocked` with `escalation_trigger`, the
 *next* spawn for the same issue and role bumps one tier (`economy → standard → premium`). Cap
 at `premium`; do not escalate past harness top tier. Effort follows the bumped tier automatically.
@@ -139,10 +138,7 @@ On a harness fan-out via a native deterministic orchestration primitive (Pattern
 — see [claude-code-native.md](claude-code-native.md)), every `agent()` call in the fan-out script
 **MUST** pin both `agentType` and `model` explicitly, and **effort where the harness exposes it**
 on the spawn surface. Background execution does not inherit the session model — an unpinned call
-silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code, pin the
-model family only and record the logical effort in the footer: the agent file sets the effort
-(§ Claude Code).
-
+silently defaults away from the cheapest-capable tier this doc specifies.
 Per-agentType pin table — maps the **existing** tiers from § Task-tier matrix above, no new tier
 and no alternate formula:
 
@@ -167,8 +163,7 @@ harness other than Claude Code, its native effort when exposed) on the `agent()`
 ```
 - [ ] Resolve task tier from role + track + route{} + escalation bumps
 - [ ] Pick cheapest slug in harness ladder for that tier
-- [ ] Apply tier-folded default effort from same ladder row (cost-optimized effort policy)
-- [ ] Classification agents (router, investigator) → economy / low unless escalated
+- [ ] Apply tier-folded default effort from same ladder row (cost-optimized effort policy)- [ ] Classification agents (router, investigator) → economy / low unless escalated
 - [ ] Design planner → premium / high; skip planner → economy / low; implementer → standard / medium (+ bumps)
 - [ ] Log MODEL_TIER footer with slug and logical effort on one line
 ```
