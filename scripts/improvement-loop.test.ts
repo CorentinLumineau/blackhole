@@ -82,6 +82,12 @@ describe('improvement-loop attempt', () => {
       expect(r).toMatchObject({ code: 1, out: { verdict: 'discarded', reasons: ['assertion-removed in a.test.ts: 1 assertion line(s) removed'] } });
     }));
 
+  test('reads a lost assertion even when the change marks the file as binary', () =>
+    withLoop({}, (repo) => {
+      const r = iterate(repo, () => { write(repo, 'debt.txt', debt(5)); write(repo, 'a.test.ts', '\n'); write(repo, '.gitattributes', '*.ts -diff\n'); });
+      expect(r).toMatchObject({ code: 1, out: { verdict: 'discarded', reasons: ['assertion-removed in a.test.ts: 1 assertion line(s) removed'] } });
+    }));
+
   test('records a change that breaks the metric, and a run with nothing left to try, as discarded', () =>
     withLoop({}, (repo) => {
       const broken = iterate(repo, () => fs.rmSync(path.join(repo, 'debt.txt')));
