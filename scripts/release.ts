@@ -83,8 +83,8 @@ export function findManifestVersionMismatches(
   return mismatches;
 }
 
-/** True when `tag` exists locally; rethrows on a git failure, like `remoteTagExists`. */
-export function tagExists(git: (cmd: string) => string, tag: string): boolean {
+function tagExists(git: (cmd: string) => string, tag: string): boolean {
+  // Empty output means absent; a git failure throws, as in `remoteTagExists`.
   return git(`git tag -l ${tag}`).trim().length > 0;
 }
 
