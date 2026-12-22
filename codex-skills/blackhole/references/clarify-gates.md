@@ -153,7 +153,7 @@ silently pick a branch.
 5. If a durable owner statement (chat message, issue comment, or clarify-gate answer) reads as a
    ruling rather than a one-off task (per the classification fork above) → append it to
    `documentation/reference/product-principles.md` in the same turn:
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source <chat | issue #N comment | clarify-gate answer> --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source "<chat, issue #N comment or clarify-gate answer>" --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.
    `--surface` (repeatable) names the files the ruling constrains, `--keywords` the terms in a diff
    that hint it applies. The script assigns the id, raises `rulings_revision` and takes the entry
    layout from the active mercure's template, else the bundled one; never write an entry by hand.
