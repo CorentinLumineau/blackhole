@@ -61,5 +61,5 @@ issue's labels on the forge before you start work on it.
 ## Drift
 
 `scripts/state-schemas.test.ts` fails when a status, phase, severity, role or trigger list differs
-from its constant in the code, when a documented queue or finding field is missing from its schema,
+from its constant in the code, when a documented queue, initiative, milestone or finding field is missing from its schema,
 or when an example fixture stops validating. Other fields are not checked: update their schema by hand.

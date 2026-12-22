@@ -95,6 +95,16 @@ describe('published state schemas', () => {
     expect(perIssue.length).toBeGreaterThan(30);
     expect(missing(perIssue, queue.$defs.issue.properties)).toEqual([]);
     expect(missing(tableFields('src/references/queue-dag.md', '**Root-level fields**'), queue.properties)).toEqual([]);
+    const doc = fs.readFileSync(path.join(root, 'src/references/queue-dag.md'), 'utf-8');
+    for (const [def, shape] of [
+      ['initiative', /\{<initiative id>: \{([^{}]*)\}\}/],
+      ['milestone', /Each milestone is `\{([^`]*)\}`/],
+    ] as const) {
+      const flat = (shape.exec(doc)?.[1] ?? '').replace(/\{[^{}]*\}/g, '');
+      const fields = [...flat.matchAll(/(?:^|, )([a-z_]+)/g)].map((m) => m[1]);
+      expect(fields.length).toBeGreaterThan(5);
+      expect(missing(fields, queue.$defs[def].properties)).toEqual([]);
+    }
     expect(missing(tableFields('src/references/findings-ledger.md', '### Field rules'), ledger.$defs.finding.properties)).toEqual([]);
   });
 

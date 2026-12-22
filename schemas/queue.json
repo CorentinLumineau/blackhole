@@ -40,7 +40,24 @@
       "required": ["topic", "status", "milestones"],
       "properties": {
         "topic": { "type": "string", "minLength": 1 },
-        "status": { "enum": ["proposed", "active", "done"] },
+        "status": { "enum": ["proposed", "active", "paused", "done"] },
+        "stop_rules": {
+          "type": "object",
+          "properties": {
+            "max_consecutive_failures": { "type": "number" },
+            "min_kpi_delta": { "type": "number" }
+          }
+        },
+        "pause_reason": { "type": "string", "description": "Set exactly while status is paused." },
+        "resumed_at": { "type": "string" },
+        "failed_prs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pr", "at"],
+            "properties": { "pr": { "$ref": "#/$defs/issueNumber" }, "at": { "type": "string" } }
+          }
+        },
         "brief": {
           "type": "object",
           "properties": {
