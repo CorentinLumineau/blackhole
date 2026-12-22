@@ -61,7 +61,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
+(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `usage-stale-aborts.jsonl`, `status-refresh.json`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`) stay local.
 
 ### Durable vs scratch
 

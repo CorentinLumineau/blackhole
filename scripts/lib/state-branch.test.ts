@@ -23,6 +23,8 @@ const MACHINE_ONLY: Record<string, string> = {
   '.blackhole/plugin-update.json': '{}',
   '.blackhole/pace-log.jsonl': '{}',
   '.blackhole/usage-history.jsonl': '{}',
+  '.blackhole/usage-stale-aborts.jsonl': '{}',
+  '.blackhole/status-refresh.json': '{}',
   '.blackhole/worker-context.json': '{}',
   '.blackhole/wave-plan.json': '{}',
   '.blackhole/wave-receipt.json': '{}',
