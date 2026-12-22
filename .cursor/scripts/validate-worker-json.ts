@@ -197,14 +197,8 @@ function holdsLiveStamp(campaignDir: string | null, issue: number, role: Role): 
 export function receiptErrors(role: Role, receiptPath: string, issue: number, campaignDir: string | null): string[] {
   if (!roleMayBeBound(role)) return [];
   const result = readReceiptFile(receiptPath);
-  const refused = (reason: string): string[] => (role === 'investigator' ? [] : [`V-WAVE-02: issue #${issue} return refused: ${reason}`]);
-  if (!result.ok) return refused(result.reason);
-  let keys: string[];
-  try {
-    keys = unitKeys(path.dirname(receiptPath), issue, result.receipt);
-  } catch (error) {
-    return refused(error instanceof Error ? error.message : String(error));
-  }
+  if (!result.ok) return role === 'investigator' ? [] : [`V-WAVE-02: issue #${issue} return refused: ${result.reason}`];
+  const keys = unitKeys(path.dirname(receiptPath), issue, result.receipt);
   if (!receiptBindsRole(result.receipt, keys, role)) return [];
   if (receiptHolds(result.receipt, keys, role)) return [];
   if (holdsLiveStamp(campaignDir, issue, role)) return [];

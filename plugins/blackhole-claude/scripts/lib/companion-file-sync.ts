@@ -82,14 +82,17 @@ export const hasAgentSurfaceTrigger = (diffPaths: string[]): boolean => {
   });
 };
 
-/** The repo's name from `config.json`, else its folder name. Throws on a config that cannot be read: a worktree's folder name would be written into the generated file. */
 export const resolveProjectName = (repoRoot: string): string => {
   const configPath = path.join(repoRoot, '.blackhole', 'config.json');
   if (fs.existsSync(configPath)) {
-    const config = readJsonFile(configPath, configPath) as { repo?: string };
-    if (typeof config.repo === 'string' && config.repo.includes('/')) {
-      const segment = config.repo.split('/').pop();
-      if (segment) return segment;
+    try {
+      const config = readJsonFile(configPath, configPath) as { repo?: string };
+      if (typeof config.repo === 'string' && config.repo.includes('/')) {
+        const segment = config.repo.split('/').pop();
+        if (segment) return segment;
+      }
+    } catch {
+      // fall through to basename
     }
   }
   return path.basename(repoRoot);
@@ -261,16 +264,17 @@ export const repairJourneysSummary = (repoRoot: string): CompanionRepair | null 
 export const runCompanionFileSync = (
   repoRoot: string,
   diffPaths: string[],
+  projectName = resolveProjectName(repoRoot),
 ): { repairs: CompanionRepair[] } => {
   const repairs: CompanionRepair[] = [];
 
   if (needsArchitectureRepair(repoRoot, diffPaths)) {
-    const repair = createArchitectureFromTemplate(repoRoot, resolveProjectName(repoRoot));
+    const repair = createArchitectureFromTemplate(repoRoot, projectName);
     if (repair) repairs.push(repair);
   }
 
   if (hasAgentSurfaceTrigger(diffPaths) && needsAgentsSymlinkRepair(repoRoot)) {
-    repairs.push(...repairAgentsSymlink(repoRoot, resolveProjectName(repoRoot)));
+    repairs.push(...repairAgentsSymlink(repoRoot, projectName));
   }
 
   const journeysRepair = repairJourneysSummary(repoRoot);

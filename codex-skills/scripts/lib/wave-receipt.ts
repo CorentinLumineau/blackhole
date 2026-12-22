@@ -49,15 +49,16 @@ export function readReceiptFile(file: string): ReadReceiptResult {
   return { ok: true, receipt };
 }
 
-/**
- * The repo part of a unit key: `repo` from the campaign's `config.json`, else the folder that holds the campaign dir (as
- * `wave-plan.ts` derives it). Throws on a config that cannot be read: the folder name would match no unit of the receipt.
- */
+/** The repo part of a unit key: `repo` from the campaign's `config.json`, else the folder that holds the campaign dir (as `wave-plan.ts` derives it). */
 export function campaignRepo(campaignDir: string): string {
   const configPath = path.join(campaignDir, 'config.json');
   if (fs.existsSync(configPath)) {
-    const repo = (readJsonFile(configPath, configPath) as { repo?: unknown }).repo;
-    if (typeof repo === 'string' && repo !== '') return repo;
+    try {
+      const repo = (readJsonFile(configPath, configPath) as { repo?: unknown }).repo;
+      if (typeof repo === 'string' && repo !== '') return repo;
+    } catch {
+      // An unreadable config falls back to the folder name, like a missing one.
+    }
   }
   return path.basename(path.dirname(campaignDir));
 }

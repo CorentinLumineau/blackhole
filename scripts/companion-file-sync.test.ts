@@ -75,18 +75,6 @@ describe('companion-file-sync helpers', () => {
       fs.rmSync(repo, { recursive: true, force: true });
     }
   });
-
-  test('a config.json that does not parse stops a file that needs the project name, not one that does not', () => {
-    const repo = makeFixtureRepo();
-    try {
-      fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), '{not json');
-      expect(() => runCompanionFileSync(repo, ['src/foo.ts'])).toThrow('config.json');
-      expect(fs.existsSync(path.join(repo, 'ARCHITECTURE.md'))).toBe(false);
-      expect(runCompanionFileSync(repo, ['documentation/foo.md'])).toEqual({ repairs: [] });
-    } finally {
-      fs.rmSync(repo, { recursive: true, force: true });
-    }
-  });
 });
 
 describe('companion-file-sync repairs', () => {

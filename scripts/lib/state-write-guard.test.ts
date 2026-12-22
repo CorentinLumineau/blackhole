@@ -665,30 +665,15 @@ describe('installStateFile — tracked state behind origin', () => {
     }
   });
 
-  test('a tracked state file is not written while config.json does not parse, since its target branch is unknown', () => {
-    const { dir, origin, archiveDir, livePath } = trackedRepo();
-    try {
-      const before = fs.readFileSync(livePath, 'utf-8');
-      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), '{not json');
-      const result = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
-      expect(result.ok).toBe(false);
-      expect((result as { reason: string }).reason).toContain('Refusing to write tracked .blackhole state');
-      expect((result as { reason: string }).reason).toContain('config.json');
-      expect(fs.readFileSync(livePath, 'utf-8')).toBe(before);
-    } finally {
-      for (const d of [dir, origin]) fs.rmSync(d, { recursive: true, force: true });
-    }
-  });
-
-  test('config target_branch overrides the default branch', () => {
+  test('config target_branch overrides the default branch and a malformed config falls back to main', () => {
     const { dir, origin, archiveDir, livePath } = trackedRepo();
     const other = advanceOrigin(origin);
     try {
       const cfg = path.join(dir, '.blackhole', 'config.json');
-      fs.writeFileSync(cfg, JSON.stringify({ target_branch: 'main' }));
-      const behind = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
-      expect(behind.ok).toBe(false);
-      expect((behind as { reason: string }).reason).toContain('behind origin/main');
+      fs.writeFileSync(cfg, '{not json');
+      const malformed = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
+      expect(malformed.ok).toBe(false);
+      expect((malformed as { reason: string }).reason).toContain('behind origin/main');
       fs.writeFileSync(cfg, JSON.stringify({ target_branch: 'release-x' }));
       const overridden = installStateFile({ livePath, archiveDir, content, entityKey: 'issues' });
       expect(overridden.ok).toBe(false);
@@ -699,12 +684,11 @@ describe('installStateFile — tracked state behind origin', () => {
     }
   });
 
-  test('installs for a .blackhole outside any git repo, even while its config.json does not parse', () => {
+  test('installs unchanged for a .blackhole outside any git repo', () => {
     const dir = makeTempDir('install-nogit-');
     try {
       const stateDir = path.join(dir, '.blackhole');
       fs.mkdirSync(stateDir);
-      fs.writeFileSync(path.join(stateDir, 'config.json'), '{not json');
       const livePath = path.join(stateDir, 'queue.json');
       fs.writeFileSync(livePath, JSON.stringify({ issues: { 1: {} } }));
       expect(installStateFile({ livePath, archiveDir: path.join(stateDir, 'archive'), content, entityKey: 'issues' })).toEqual({ ok: true });

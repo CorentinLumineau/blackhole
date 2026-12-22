@@ -7,8 +7,7 @@ Mercure-parity reference for the implementer's **Companion-file Sync** gate (`im
 Templates are read from `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/{name}.template` (never inlined in agent
 prompts). Substitution rules match `${BLACKHOLE_PLUGIN_ROOT:-.}/templates/companion-files/README.md` and `src/SKILL.md`
 Phase 0 step 2: `{project-name}` from `.blackhole/config.json` `repo` (`owner/repo-name` →
-`repo-name`), or `basename(repoRoot)` when `repo` is absent or has no `/`. A `config.json`
-that does not parse stops a repair that needs the name, and nothing is written.
+`repo-name`), or `basename(repoRoot)` when `repo` is absent or has no `/`.
 
 ## Config gate
 

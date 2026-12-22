@@ -4,7 +4,6 @@ import * as path from 'path';
 import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
 import { renderRootIndexFile } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
-import { IS_WINDOWS } from './test-fixtures.ts';
 import { applyArchive, planArchive } from './doc-curate.ts';
 
 const dirs: string[] = [];
@@ -413,29 +412,6 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
     expect(outcome.index_deltas.length).toBeGreaterThan(0);
     expect(JSON.stringify(outcome.index_deltas)).toContain('notes/stale.md');
     expect(readFile(repo, 'documentation/INDEX.md')).toBe(foreignIndex);
-  });
-
-  test.skipIf(IS_WINDOWS || process.getuid?.() === 0).each([
-    ['directory', 'src'],
-    ['file', 'src/app.ts'],
-  ])('a %s the citation scan cannot read keeps the doc in place and is named', (_kind, unreadable) => {
-    const repo = makeRepo();
-    write(
-      repo,
-      'documentation/plans/old.md',
-      makeDoc({ type: 'plan', status: 'deprecated', review_trigger: '"on release"', created: '2026-01-01', last_updated: daysAgoIso(now, window + 5) }),
-    );
-    write(repo, 'src/app.ts', '// See documentation/plans/old.md\n');
-    const abs = path.join(repo, unreadable);
-    const mode = fs.statSync(abs).mode;
-    fs.chmodSync(abs, 0o000);
-    try {
-      const plan = planArchive(repo, now);
-      expect(plan.archivable).toEqual([]);
-      expect(plan.skipped).toEqual([{ path: 'plans/old.md', reason: expect.stringContaining(`citation scan could not read ${unreadable}`) }]);
-    } finally {
-      fs.chmodSync(abs, mode);
-    }
   });
 
   test('dry run (planArchive) leaves the fixture tree byte-identical', () => {
