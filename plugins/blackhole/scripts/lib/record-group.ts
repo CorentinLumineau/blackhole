@@ -1,28 +1,64 @@
 import { isDeepStrictEqual } from 'node:util';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 
 // Pure planning for scripts/record-group.ts: an accepted wave receipt plus the parsed queue give the
 // candidate queue with `group_id`, `group_lead` and `group_members` on every member of each group
 // unit, or a refusal reason. The unit's key names the lead and `members` the whole group.
+// A unit whose members changed since an earlier wave dissolves the old group: whoever is not in the unit
+// loses the three fields, because the write guard refuses a group its members disagree on.
 
 type State = Record<string, any>;
 
 export type RecordGroupPlan =
   | { ok: false; reason: string }
-  | { ok: true; written: boolean; grouped: Array<{ lead: number; members: number[] }>; queue: State };
+  | { ok: true; written: boolean; grouped: Array<{ lead: number; members: number[] }>; changed: GroupChange[]; queue: State };
+/** A unit that carried another group before: a plan written for `was` no longer fits `members`. */
+export type GroupChange = { lead: number; members: number[]; was: number[] };
 
 export type RecordGroupInput = { queue: State; receipt: Receipt; campaignDir: string; now: string };
 
+const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
+
+const withoutGroup = (entry: State): State => {
+  const cleared: State = { ...entry };
+  for (const key of GROUP_FIELDS) delete cleared[key];
+  return cleared;
+};
+
+const isLive = (entry: State | undefined): boolean => !DONE_STATUSES.includes(entry?.status) && (typeof entry?.pr === 'number' || Boolean(entry?.dispatch));
+
+const ascending = (ids: number[]): number[] => [...new Set(ids)].sort((a, b) => a - b);
+
 export const planRecordGroup = ({ queue, receipt, campaignDir, now }: RecordGroupInput): RecordGroupPlan => {
-  const next: State = { ...queue, issues: { ...(queue.issues ?? {}) } };
+  const issues: State = queue.issues ?? {};
+  const next: State = { ...queue, issues: { ...issues } };
   const grouped: Array<{ lead: number; members: number[] }> = [];
-  let written = false;
+  const changed: GroupChange[] = [];
+  const keyed = (id: string, lead: number): boolean => unitKeys(campaignDir, lead, receipt).includes(id);
+  const recorded = Object.values(issues).map((e) => e.group_members).filter((g): g is number[] => Array.isArray(g));
+
+  // Dissolve first, all against the queue as it was read, so the order of the units decides nothing.
+  for (const unit of receipt.units) {
+    const members = ascending(unit.members?.length ? unit.members : [Number(unit.id.slice(unit.id.lastIndexOf('#') + 1))]);
+    const lead = members[0];
+    const was = ascending(recorded.filter((g) => g.some((n) => members.includes(n)) && !isDeepStrictEqual(g, members)).flat());
+    if (!was.length || !keyed(unit.id, lead)) continue;
+    const busy = was.find((n) => isLive(issues[String(n)]));
+    // A receipt lists the lead of a group at work alone, with no members: that group stays.
+    if (busy !== undefined && members.length < 2) continue;
+    if (busy !== undefined) return { ok: false, reason: `receipt unit ${unit.id} breaks up a group in flight: #${busy} has a pull request or a dispatch` };
+    for (const n of was) if (issues[String(n)]) next.issues[String(n)] = withoutGroup(issues[String(n)]);
+    changed.push({ lead, members, was });
+  }
+
+  let written = changed.length > 0;
   for (const unit of receipt.units) {
     if (!Array.isArray(unit.members) || unit.members.length < 2) continue;
-    const members = [...new Set(unit.members)].sort((a, b) => a - b);
+    const members = ascending(unit.members);
     const lead = members[0];
-    if (!unitKeys(campaignDir, lead, receipt).includes(unit.id)) return { ok: false, reason: `receipt unit ${unit.id} is not keyed on its lead #${lead}` };
+    if (!keyed(unit.id, lead)) return { ok: false, reason: `receipt unit ${unit.id} is not keyed on its lead #${lead}` };
     const fields = { group_id: `grp-${lead}`, group_lead: lead, group_members: members };
     for (const member of members) {
       const entry = next.issues[String(member)];
@@ -35,7 +71,7 @@ export const planRecordGroup = ({ queue, receipt, campaignDir, now }: RecordGrou
     }
     grouped.push({ lead, members });
   }
-  return { ok: true, written, grouped, queue: written ? { ...next, refreshed_at: now } : next };
+  return { ok: true, written, grouped, changed, queue: written ? { ...next, refreshed_at: now } : next };
 };
 
 export type DemoteGroupPlan =
@@ -43,8 +79,6 @@ export type DemoteGroupPlan =
   | { ok: true; written: boolean; demoted: { lead: number; members: number[] }; queue: State };
 
 export type DemoteGroupInput = { queue: State; lead: number; now: string };
-
-const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
 
 const isIssueList = (value: unknown): value is number[] => Array.isArray(value) && value.every((n) => Number.isInteger(n) && n > 0);
 
@@ -68,9 +102,7 @@ export const planDemoteGroup = ({ queue, lead, now }: DemoteGroupInput): DemoteG
     if (member !== lead && memberEntry.group_lead !== lead) {
       return { ok: false, reason: `group #${lead} names member #${member}, which carries group_lead ${JSON.stringify(memberEntry.group_lead ?? null)}` };
     }
-    const cleared: State = { ...memberEntry, group_demoted: true };
-    for (const key of GROUP_FIELDS) delete cleared[key];
-    next.issues[String(member)] = cleared;
+    next.issues[String(member)] = { ...withoutGroup(memberEntry), group_demoted: true };
   }
   return { ok: true, written: true, demoted: { lead, members }, queue: { ...next, refreshed_at: now } };
 };

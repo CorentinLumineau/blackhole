@@ -737,6 +737,11 @@ describe('milestone units', () => {
     expect(out.milestoneDrops).toBeUndefined();
   });
 
+  test('a demoted member is planned alone, and the rest stay one unit', () => {
+    const out = plan({ ...three(), '4': item({ group_demoted: true }) }, initiatives());
+    expect(out.units.map((u) => [u.id, u.members])).toEqual([['r#3', [3, 5]], ['r#4', undefined]]);
+  });
+
   test('recorded drops are not reported again, and a milestone with every issue gone takes no slot', () => {
     const ini = initiatives();
     ini.ini.milestones[0].dropped = [3, 4, 5].map((issue) => ({ issue, reason: 'closed', at: 't' }));

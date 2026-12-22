@@ -131,6 +131,9 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2707): a milestone member with `group_demoted` is planned alone, one issue and one pull request, and the
+  other members stay one unit. Point 7 still holds for wave planning, which never splits a milestone to fit a budget: only
+  the over-budget demotion after a plan does (`phase-plan.md` § Checklist).
 - 2026-12-22 (#2692): `scripts/initiative-design.ts --apply --activate --initiative <id>` installs the approved proposal as
   `initiatives.<id>` through `installStateFile`, replacing hand-written queue edits; see § Design step.
 - 2026-12-14 (#2353): `scripts/initiative-claim.ts` takes `--lane <name>`; labels of the host lane (`catchup.lane`,

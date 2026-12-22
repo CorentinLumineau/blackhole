@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
 import { planDemoteGroup, planRecordGroup } from './record-group.ts';
+import { validateStateWrite } from './state-write-guard.ts';
 import { receiptId, type Receipt } from './wave-plan.ts';
 
 let campaignDir: string;
@@ -69,6 +70,53 @@ describe('planRecordGroup', () => {
     const plan = planRecordGroup({ queue, receipt: receiptOf([pair]), campaignDir, now });
     expect(plan.ok && plan.written).toBe(true);
     expect(plan.ok && plan.queue.issues['12']).toEqual({ ...ready, ...grouped });
+  });
+});
+
+describe('planRecordGroup on a unit whose members changed', () => {
+  const trio = { group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+  const recorded = (extra: Record<string, object> = {}) => ({
+    refreshed_at: 'x',
+    issues: Object.fromEntries(['11', '12', '13'].map((n) => [n, { ...ready, ...trio, ...extra[n] }])) as Record<string, Record<string, unknown>>,
+  });
+  const record = (queue: ReturnType<typeof recorded>, ...units: Unit[]) => planRecordGroup({ queue, receipt: receiptOf(units), campaignDir, now });
+  const groupOf = (e: Record<string, unknown>) => e.group_members;
+
+  test.each([
+    ['a member left', [11, 12], 13],
+    ['the lead left', [12, 13], 11],
+  ])('%s: the rest are one group, it carries none, and the write guard takes the queue', (_, members, gone) => {
+    const plan = record(recorded({ [gone]: { status: 'closed', pr: 7 } }), { id: `acme#${members[0]}`, members });
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(members.map((n) => plan.queue.issues[String(n)])).toEqual(members.map(() => ({ ...ready, group_id: `grp-${members[0]}`, group_lead: members[0], group_members: members })));
+    expect(plan.queue.issues[String(gone)]).toEqual({ ...ready, status: 'closed', pr: 7 });
+    expect(plan.changed).toEqual([{ lead: members[0], members, was: [11, 12, 13] }]);
+    const tmpPath = path.join(campaignDir, 'queue.json.tmp');
+    fs.writeFileSync(tmpPath, JSON.stringify(plan.queue));
+    expect(validateStateWrite({ tmpPath, livePath: path.join(campaignDir, 'queue.json'), entityKey: 'issues' })).toMatchObject({ ok: true });
+  });
+
+  test('the last member left is a singleton again', () => {
+    const plan = record(recorded(), { id: 'acme#12' });
+    expect(plan.ok && Object.values(plan.queue.issues as object).map(groupOf)).toEqual([undefined, undefined, undefined]);
+    expect(plan).toMatchObject({ written: true, grouped: [], changed: [{ lead: 12, members: [12], was: [11, 12, 13] }] });
+  });
+
+  test('a group split over two units of one receipt gives the same queue in either order', () => {
+    const [two, one]: Unit[] = [{ id: 'acme#11', members: [11, 12] }, { id: 'acme#13' }];
+    const plan = record(recorded(), two, one);
+    expect(plan.ok && Object.values(plan.queue.issues as object).map(groupOf)).toEqual([[11, 12], [11, 12], undefined]);
+    expect(record(recorded(), one, two)).toMatchObject({ queue: plan.ok && plan.queue });
+  });
+
+  test('a group with a pull request or a dispatch is never dissolved', () => {
+    const lead = { '11': { pr: 7 } };
+    expect(record(recorded(lead), { id: 'acme#11', step: 'review' })).toMatchObject({ ok: true, written: false, changed: [] });
+    expect(record(recorded({ '13': { dispatch: { at: now } } }), { id: 'acme#11', members: [11, 12] })).toMatchObject({ ok: false, reason: expect.stringContaining('#13') });
+  });
+
+  test('an unchanged group reports no change', () => {
+    expect(record(recorded(), { id: 'acme#11', members: [11, 12, 13] })).toMatchObject({ ok: true, written: false, changed: [] });
   });
 });
 
