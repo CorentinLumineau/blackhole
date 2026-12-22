@@ -27,6 +27,7 @@ describe('declaredTouchPaths', () => {
     ['a listed exclusion ends at the next paragraph', 'Not touched:\n- `src/b.ts`\n\nAlso `src/a.ts`'],
     ['a CRLF blank line ends it', 'Not touched: `src/b.ts`\r\n\r\n`src/a.ts` (new)'],
     ['a label without a colon ends with its sentence', '- No change to the default in `src/b.ts`. `src/a.ts` gets the test.'],
+    ['a label without a colon ends at a semicolon', '- No change to `src/b.ts`; add `src/a.ts`.'],
     ['a wrapped line is no label', '- the lexer is\n  not touched here, but `src/a.ts` gets the test'],
   ])('%s', (_, section) => {
     expect(declaredTouchPaths(section)).toEqual(['src/a.ts']);

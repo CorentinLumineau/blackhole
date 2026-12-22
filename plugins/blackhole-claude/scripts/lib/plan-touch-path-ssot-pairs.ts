@@ -30,7 +30,7 @@ const withoutExclusions = (block: string): { text: string; opensList: boolean } 
   const rest = block.slice(label.index + label[0].length);
   const colon = LABEL_COLON.exec(rest);
   if (colon) return { text: before, opensList: /^[*\s]*$/.test(rest.slice(colon[0].length)) };
-  const end = /[.!?](?=\s)/.exec(rest);
+  const end = /[.!?;](?=\s)/.exec(rest);
   if (!end) return { text: before, opensList: false };
   const tail = withoutExclusions(rest.slice(end.index));
   return { text: before + tail.text, opensList: tail.opensList };
@@ -39,7 +39,7 @@ const withoutExclusions = (block: string): { text: string; opensList: boolean } 
 /**
  * The paths a `## Touch-Paths` section declares, without the files it names only to leave them alone
  * (plan-template.md § Touch-Paths). A label with a colon excludes the rest of its paragraph or list
- * item, or the list below it when nothing follows the colon; without one it excludes its sentence.
+ * item, or the list below it when nothing follows the colon; without one it excludes up to the end of its sentence or a semicolon.
  */
 export const declaredTouchPaths = (touchPathsSection: string): string[] => {
   const paths: string[] = [];
