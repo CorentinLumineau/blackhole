@@ -24,8 +24,8 @@ export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
   'auditor.md': ['Delete'],
 };
 
-/** Claude Code agent frontmatter: every agent has a row and declares `effort` (no spawn surface
- * sets it, so an unset agent runs at the host default — model-routing.md § Agent effort). `model`
+/** Claude Code agent frontmatter: every agent has a row and declares `effort` (campaign spawns pass
+ * none, so this is the value it runs at — model-routing.md § Agent effort). `model`
  * pins the context window of a plugin agent type — a spawn-time `agent({ model })` override changes
  * the model but not that window (model-routing.md § Context window), so agents that load a consumer
  * repo's base context plus whole files or diffs run on `opus[1m]`; an absent `model` must stay

@@ -62,6 +62,13 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
     expect(content).toMatch(/not portable|per-harness|harness-native/i);
   });
 
+  test('Claude Code spawns keep the frontmatter effort and never pass the Agent tool parameter', () => {
+    const claude = content.match(/\*\*Agent effort\.\*\*[\s\S]*?\n\n/)?.[0] ?? '';
+    expect(claude).toContain('AGENT_FRONTMATTER_POLICY');
+    expect(claude).toMatch(/`Agent` tool takes an `effort` parameter[\s\S]*\*\*never pass it\*\*/);
+    expect(content).not.toMatch(/No Claude Code spawn surface sets effort/i);
+  });
+
   test('documents skills.sh/generic effort policy as inherit, backed by a live build.test.ts citation (issue #746)', () => {
     const skillsBlock = content.match(/\{\{#skills\}\}([\s\S]*?)\{\{\/skills\}\}/)?.[1] ?? '';
     expect(skillsBlock).toMatch(/inherit/i);

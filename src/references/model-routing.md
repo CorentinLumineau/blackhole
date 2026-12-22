@@ -130,12 +130,13 @@ Use harness-native identifiers; prefer latest version in each family. Opus and S
 think, and effort is their only depth control; both default to `medium`, so a role that needs
 `high` gets it only from an explicit setting.
 
-**Agent effort.** No Claude Code spawn surface sets effort, so the agent frontmatter `effort` is
-the value a subagent actually runs at; an agent without one runs at the host default. Every agent
-therefore declares one, set in `scripts/checks/agents.check.ts` `AGENT_FRONTMATTER_POLICY` (an
-agent with no row there fails `V-AGENT-01`). On Claude Code the frontmatter value wins: the
-tier-folded effort above is advisory and only recorded in the spawn footer, even where it differs
-(for example a `track: design` planner).
+**Agent effort.** The agent frontmatter `effort` is the one source: every agent declares it, set in
+`scripts/checks/agents.check.ts` `AGENT_FRONTMATTER_POLICY` (an agent with no row there fails
+`V-AGENT-01`). The `Agent` tool takes an `effort` parameter (since 2.1.292) that overrides the
+frontmatter: **never pass it** on a campaign spawn. A Workflow `agent()` call has no such option, so
+passing it would run one role at two depths, by spawn surface. The tier-folded effort above is
+therefore advisory and only recorded in the spawn footer, even where it differs (for example a
+`track: design` planner). `CLAUDE_CODE_EFFORT_LEVEL` on the host overrides both.
 
 **Context window.** A plugin agent type's context window comes from its frontmatter `model`,
 never from the spawn. A Workflow `agent({ model })` override (or an `Agent` `model` parameter)
