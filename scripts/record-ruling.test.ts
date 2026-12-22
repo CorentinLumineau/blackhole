@@ -13,7 +13,7 @@ const write = (abs: string, text: string): string => {
   fs.writeFileSync(abs, text);
   return abs;
 };
-const BUNDLED = templatePath(root, 'product-principles.md', { mercureRoot: null });
+const BUNDLED = templatePath(root, 'product-principles.md', { mercureRoot: null, env: {} });
 const layout = parseRulingLayout(read(BUNDLED))!;
 const input = (over: Partial<RulingInput> = {}): RulingInput => ({
   slug: 'no-popups', date: '2026-02-03', source: 'chat', verbatim: 'never show\na popup', interpretation: 'No modal\nopens by itself.',
@@ -160,7 +160,7 @@ describe('recordRuling', () => {
       expect(order).toEqual([...order].sort((a, b) => a - b));
       expect(order).not.toContain(-1);
       expect(text).not.toContain('Mood');
-      expect(text).toContain('last_updated: "2026-02-03"'.replaceAll('"', ''));
+      expect(text).toContain('last_updated: 2026-02-03');
     });
   });
 
@@ -169,6 +169,21 @@ describe('recordRuling', () => {
       const mercureRoot = foreignMercure(dir, FOREIGN.replace(/- \*\*Keywords.*\n/, ''));
       expect(recordRuling(path.join(dir, 'repo'), input(), { mercureRoot }).template).toBe(BUNDLED);
     });
+  });
+});
+
+test('a plugin-root variable that names an older install does not decide the layout', () => {
+  withTempDir('ruling', (dir) => {
+    const old = path.join(dir, 'old');
+    write(path.join(old, 'templates', 'companion-files', 'product-principles.md.template'), '# Product Principles\n');
+    const saved = process.env.BLACKHOLE_PLUGIN_ROOT;
+    process.env.BLACKHOLE_PLUGIN_ROOT = old;
+    try {
+      expect(recordRuling(path.join(dir, 'repo'), input(), { mercureRoot: null }).template).toBe(BUNDLED);
+    } finally {
+      if (saved === undefined) delete process.env.BLACKHOLE_PLUGIN_ROOT;
+      else process.env.BLACKHOLE_PLUGIN_ROOT = saved;
+    }
   });
 });
 

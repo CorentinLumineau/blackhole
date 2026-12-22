@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { resolveProjectName, templatePath } from './lib/companion-file-sync.ts';
+import { activeMercureRoot } from './lib/mercure-install.ts';
 import { appendRuling, parseRulingLayout, RULINGS_LEDGER_PATH, type RulingInput, type RulingLayout } from './lib/rulings-ledger.ts';
 
 const USAGE =
@@ -17,7 +18,9 @@ export type RecordedRuling = { id: string; slug: string; path: string; rulings_r
  * missing ledger is created from the same template.
  */
 export const recordRuling = (repoRoot: string, input: RulingInput, options: { mercureRoot?: string | null } = {}): RecordedRuling => {
-  const candidates = [templatePath(repoRoot, LEDGER_TEMPLATE, options), templatePath(repoRoot, LEDGER_TEMPLATE, { ...options, mercureRoot: null })];
+  const mercureRoot = options.mercureRoot === undefined ? activeMercureRoot(repoRoot) : options.mercureRoot;
+  // `env: {}`: a plugin-root variable can name an older install, whose template has no readable layout.
+  const candidates = [...new Set([mercureRoot, null])].map((root) => templatePath(repoRoot, LEDGER_TEMPLATE, { mercureRoot: root, env: {} }));
   let found: { file: string; template: string; layout: RulingLayout } | null = null;
   for (const file of candidates) {
     const template = fs.readFileSync(file, 'utf-8');
