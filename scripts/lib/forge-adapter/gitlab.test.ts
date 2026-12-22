@@ -65,7 +65,7 @@ describe('GitLabForgeAdapter', () => {
       if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
         return [{ id: 55 }];
       }
-      if (endpoint === 'projects/group%2Fproject/pipelines/55/jobs') {
+      if (endpoint === 'projects/group%2Fproject/pipelines/55/jobs?per_page=100&page=1') {
         return [
           { name: 'lint', status: 'success' },
           { name: 'test', status: 'failed' },
@@ -90,7 +90,7 @@ describe('GitLabForgeAdapter', () => {
         // regression would request pipeline 55's jobs instead and hit the throw below.
         return [{ id: 55 }, { id: 90 }];
       }
-      if (endpoint === 'projects/group%2Fproject/pipelines/90/jobs') {
+      if (endpoint === 'projects/group%2Fproject/pipelines/90/jobs?per_page=100&page=1') {
         return [{ name: 'build', status: 'running' }];
       }
       throw new Error('unexpected glab api call: ' + args.join(' '));
@@ -118,7 +118,7 @@ describe('GitLabForgeAdapter', () => {
         if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
           return [{ id: 1 }];
         }
-        if (endpoint === 'projects/group%2Fproject/pipelines/1/jobs') {
+        if (endpoint === 'projects/group%2Fproject/pipelines/1/jobs?per_page=100&page=1') {
           return [{ name: 'job', status: jobStatus }];
         }
         throw new Error('unexpected glab api call: ' + args.join(' '));
@@ -130,6 +130,30 @@ describe('GitLabForgeAdapter', () => {
       ]);
     },
   );
+
+  const jobPages = (pageOf: (page: number) => unknown[]) => (args: string[]) => {
+    const endpoint = args[1] ?? '';
+    if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') return [{ id: 1 }];
+    const page = /^projects\/group%2Fproject\/pipelines\/1\/jobs\?per_page=100&page=(\d+)$/.exec(endpoint)?.[1];
+    if (!page) throw new Error('unexpected glab api call: ' + args.join(' '));
+    return pageOf(Number(page));
+  };
+  const fullPage = Array.from({ length: 100 }, (_, i) => ({ name: `job-${i}`, status: 'success' }));
+
+  test('prChecks reports a failed job that is on the second page', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation(
+      jobPages((page) => (page === 1 ? fullPage : [{ name: 'late', status: 'failed' }])),
+    );
+    const checks = await new GitLabForgeAdapter('group/project').prChecks(9);
+    expect(checks).toHaveLength(101);
+    expect(checks.at(-1)).toEqual({ name: 'late', status: 'COMPLETED', conclusion: 'FAILURE' });
+    expect(runGlabJsonSpy).toHaveBeenCalledTimes(3);
+  });
+
+  test('prChecks throws when the job list never ends, rather than reporting part of it', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation(jobPages(() => fullPage));
+    await expect(new GitLabForgeAdapter('group/project').prChecks(9)).rejects.toThrow('pipeline 1 job list passed 50 pages');
+  });
 
   test('prChecks returns an empty list when the MR has no pipeline yet', async () => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {

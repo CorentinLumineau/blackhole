@@ -79,6 +79,23 @@ const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
   return (text.trim() ? JSON.parse(text) : null) as T;
 };
 
+// GitLab's largest page; a shorter one is the last.
+const API_PAGE = 100;
+const MAX_JOB_PAGES = 50;
+
+type GlabJobRow = { name: string; status: string };
+
+/** Every job of one pipeline. Throws past the page cap: a partial list would read as a passing pipeline. */
+const listPipelineJobs = (project: string, pipelineId: number): GlabJobRow[] => {
+  const jobs: GlabJobRow[] = [];
+  for (let page = 1; page <= MAX_JOB_PAGES; page++) {
+    const rows = runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${pipelineId}/jobs?per_page=${API_PAGE}&page=${page}`]);
+    jobs.push(...rows);
+    if (rows.length < API_PAGE) return jobs;
+  }
+  throw new Error(`pipeline ${pipelineId} job list passed ${MAX_JOB_PAGES} pages`);
+};
+
 function issueNumber(row: GlabIssueRow): number {
   return row.iid ?? row.number ?? 0;
 }
@@ -499,11 +516,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     ]);
     if (pipelines.length === 0) return [];
     const latest = pipelines.slice().sort((a, b) => b.id - a.id)[0];
-    const jobs = runGlabJson<Array<{ name: string; status: string }>>([
-      'api',
-      `projects/${project}/pipelines/${latest.id}/jobs`,
-    ]);
-    return jobs.map((job) => ({
+    return listPipelineJobs(project, latest.id).map((job) => ({
       name: job.name,
       status:
         job.status === 'running'
