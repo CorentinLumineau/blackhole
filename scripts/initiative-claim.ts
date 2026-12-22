@@ -20,7 +20,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // label from the milestone's entries and writes nothing. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
 // it reads the queue alone, so a later round can have the text without a second claim.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
-const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release] | --brief --initiative <id> [--campaign-dir <dir>]';
+const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
 
 type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]> };
 
