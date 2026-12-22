@@ -357,6 +357,46 @@ describe('state branch store (ADR-049)', () => {
     expect(Object.keys(mergeQueueJson(base, base, added).issues as object)).toEqual(['1', '2', '3', '4']);
   });
 
+  describe('initiatives', () => {
+    const plan = (status: string, m1: string, over: object = {}, issues = [1]) => ({ topic: 't', status, milestones: [{ id: 'M1', issues, status: m1 }], ...over });
+    const merge = (base: object | null, local: object, remote: object) => {
+      const queue = (a: object) => ({ issues: { '1': { status: 'ready' } }, initiatives: { a } });
+      return (mergeQueueJson(base && queue(base), queue(local), queue(remote)).initiatives as Record<string, { status: string; pause_reason?: string; brief?: object; milestones: Array<{ status: string }> }>).a;
+    };
+    const both = (a: ReturnType<typeof merge>) => [a.status, a.milestones[0].status];
+
+    test('what one copy ended stays ended while the other changed something else, with or without a base', () => {
+      const base = plan('active', 'in-flight');
+      const edited = plan('active', 'in-flight', { brief: { problem: 'p' } });
+      const ended = plan('done', 'merged');
+      for (const b of [base, null]) {
+        expect(both(merge(b, edited, ended))).toEqual(['done', 'merged']);
+        expect(both(merge(b, ended, edited))).toEqual(['done', 'merged']);
+      }
+      expect(merge(base, edited, ended).brief).toEqual({ problem: 'p' });
+    });
+
+    test('a milestone id that now lists other issues is another plan', () => {
+      expect(both(merge(plan('active', 'pending'), plan('active', 'pending', {}, [2]), plan('active', 'closed')))).toEqual(['active', 'pending']);
+    });
+
+    test('a pause holds with its reason, until the owner resumes it', () => {
+      const paused = plan('paused', 'in-flight', { pause_reason: 'rule' });
+      const edited = plan('active', 'in-flight', { brief: { problem: 'p' } });
+      for (const a of [merge(plan('active', 'in-flight'), edited, paused), merge(plan('active', 'in-flight'), paused, edited)]) expect(a).toMatchObject({ status: 'paused', pause_reason: 'rule' });
+      const resumed = merge(paused, plan('active', 'in-flight', { resumed_at: '2026-12-01T00:00:00Z' }), paused);
+      expect(resumed.status).toBe('active');
+      expect(resumed.pause_reason).toBeUndefined();
+    });
+
+    test('one that only one copy has is kept, unless the other removed it', () => {
+      const queue = (initiatives: object) => ({ issues: { '1': { status: 'ready' } }, initiatives });
+      const a = plan('active', 'pending');
+      expect(mergeQueueJson(queue({}), queue({}), queue({ a })).initiatives).toEqual({ a });
+      expect(mergeQueueJson(queue({ a }), queue({}), queue({ a })).initiatives).toEqual({});
+    });
+  });
+
   test('an issue one side finished stays finished, whichever side it is and with no base to compare', () => {
     const at = (entry: Record<string, unknown>) => ({ issues: { '1': { title: 't', ...entry } } });
     const base = at({ status: 'in-flight', phase: 'review' });

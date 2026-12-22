@@ -80,7 +80,7 @@ export function applyClaim(args: Pick<ClaimArgs, 'issues' | 'initiatives' | 'ini
     }
   }
   const drops = outcome.dropped.map((d) => ({ initiative, milestone, ...d }));
-  return { issues, initiatives: applyMilestoneDrops(flown, drops, at) };
+  return { issues, initiatives: applyMilestoneDrops(flown, drops, at, issues) };
 }
 
 /** The earlier plan, design note and staged manifest of `issue` that exist in the campaign dir, else its plan under `documentation/plans/`, for the milestone planner to read. */

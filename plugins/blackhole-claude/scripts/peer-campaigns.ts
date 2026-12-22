@@ -23,6 +23,7 @@ import {
   isPid,
   isSelf,
   isSessionId,
+  ownerGoneAt,
   parseRecord,
   supersededSessions,
   PEER_ROLES,
@@ -270,6 +271,13 @@ export function detectForCampaign(campaignDir: string, deps: RegistryDeps = real
 /** True when the peer's recorded `campaign_dir` is `dir` (`path.resolve` equality; false when absent). Compared only, never opened. */
 export const sameCampaignDir = (peer: { campaign_dir?: string }, dir: string): boolean =>
   peer.campaign_dir !== undefined && path.resolve(peer.campaign_dir) === path.resolve(dir);
+
+/** `ownerGoneAt` over the sessions recorded for this campaign dir; nothing is proven outside a git repo. */
+export function ownerGoneForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): (at: number) => boolean {
+  const clone = resolveClone(campaignDir, deps);
+  const records = clone ? recordsOf(readRegistry(clone.registry, deps.nowMs()).entries).filter((r) => sameCampaignDir(r, campaignDir)) : [];
+  return ownerGoneAt(records, deps.hostname(), deps.pidAlive);
+}
 
 /**
  * This session's id and the earlier sessions of this campaign it supersedes, and the issues their

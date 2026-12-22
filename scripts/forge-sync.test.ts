@@ -958,3 +958,48 @@ describe('forge-sync on tracked state behind origin', () => {
     }
   });
 });
+
+describe('forge-sync repairs what its worker or its issues left behind', () => {
+  const stamp = (hoursAgo: number) => ({ receipt_id: 'r', role: 'implementer', step: 'implement', at: new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString() });
+  const signs = { activityAt: () => null };
+  const seed = (issues: object, initiatives?: object) => fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues, ...(initiatives ? { initiatives } : {}) }));
+  const entry = (n: number) => (read('queue.json').issues as Record<string, Record<string, unknown>>)[String(n)];
+  const forge = (issues = [issue(1), issue(2)], all: ReturnType<typeof prRow>[] = []) => fakeForge({ issues, prs: { all, open: all.filter((p) => p.state === 'OPEN') } });
+
+  test('a crashed worker is freed once, and a second sync changes nothing', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(3) }, '2': { title: 'Issue 2', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(1) } });
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs });
+    expect(summaryLine(r, {})).toContain('1 lost worker (#1)');
+    expect(entry(1)).toMatchObject({ status: 'ready', phase: 'implement' });
+    expect(entry(2)).toMatchObject({ status: 'in-flight', dispatch: stamp(1) });
+    expect((await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs })).orphans).toBeUndefined();
+  });
+
+  test('a pull request a person closed, or merged with its issue left open, takes the worker stamp with it', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(1) }, '2': { title: 'Issue 2', status: 'in-flight', phase: 'review', pr: 11, dispatch: stamp(1) } });
+    const adapter = forge(undefined, [prRow(10, { state: 'CLOSED', body: 'Closes #1' }), prRow(11, { state: 'MERGED', body: 'Part of #2', mergedAt: NOW })]);
+    await runForgeSync(campaign(), { adapter, now: NOW, signs });
+    expect(entry(1)).toMatchObject({ status: 'ready', phase: 'handle', pr: null });
+    expect(entry(2)).toMatchObject({ status: 'blocked', pr: 11 });
+    for (const n of [1, 2]) expect(entry(n).dispatch).toBeUndefined();
+  });
+
+  test('an issue a person opens again is reported and stays finished', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'closed', phase: 'done' }, '2': { title: 'Issue 2', status: 'merged', phase: 'done', pr: 11 } });
+    const merged = (mergedAt: string) => forge(undefined, [prRow(11, { state: 'MERGED', body: 'Closes #2', mergedAt })]);
+    expect((await runForgeSync(campaign(), { adapter: merged('2026-11-17T11:50:00.000Z'), now: NOW, signs })).reopened).toEqual([1]);
+    const r = await runForgeSync(campaign(), { adapter: merged('2026-11-16T12:00:00.000Z'), now: NOW, signs });
+    expect(summaryLine(r, {})).toContain('reopened on the forge, still finished here (#1, #2)');
+    expect([entry(1).status, entry(2).status]).toEqual(['closed', 'merged']);
+  });
+
+  test('the last merge closes the milestone and finishes the initiative; a perpetual one asks for its next design', async () => {
+    const queue = (over = {}) => [{ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, initiative: 'a', milestone_id: 'M1' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } }, { a: { topic: 'T', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }], ...over } }] as const;
+    const adapter = () => forge([issue(1, { state: 'CLOSED' }), issue(2)], [prRow(10, { state: 'MERGED', body: 'Closes #1', mergedAt: NOW })]);
+    seed(...queue());
+    expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a done');
+    seed(...queue({ perpetual: true }));
+    expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a needs a new design');
+    expect((read('queue.json').initiatives as Record<string, { status: string }>).a).toMatchObject({ status: 'active', perpetual: true });
+  });
+});

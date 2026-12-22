@@ -9,6 +9,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
+import { releaseMilestone } from './lib/lifecycle-repair.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
@@ -16,8 +17,9 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` removes that `in-progress:<lane>`
-// label from the milestone's entries and writes nothing. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
+// `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` gives the milestone back: it removes that
+// `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
+// an issue with a worker or an open pull request is listed under `kept` and holds the milestone. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
 // it reads the queue alone, so a later round can have the text without a second claim.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
 const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
@@ -59,14 +61,16 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const adapter = claimAdapter(campaignDir, config, configPath, 'written', deps.adapter);
   const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const claimLane = resolveInitiativeLane(hostLane);
+  const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
+    const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
+    return written.ok ? null : written.reason;
+  };
   if (flags.release === true) {
-    const released: number[] = [];
-    for (const [n, e] of Object.entries(queue.issues ?? {})) {
-      if (e.initiative !== initiative || e.milestone_id !== milestone) continue;
-      await adapter.release(Number(n), claimLane);
-      released.push(Number(n));
-    }
-    return { initiative, milestone, released };
+    const { released, kept, ...sections } = releaseMilestone(queue.issues ?? {}, queue.initiatives ?? {}, initiative, milestone);
+    for (const n of released) await adapter.release(n, claimLane);
+    const refused = install(sections, new Date().toISOString());
+    if (refused) throw new Error(`queue write refused: ${refused}; released ${JSON.stringify(released)}`);
+    return { initiative, milestone, released, ...(kept.length ? { kept } : {}) };
   }
 
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
@@ -76,9 +80,8 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     { ...args, user, hostLane },
   );
   const at = new Date().toISOString();
-  const next = { ...queue, refreshed_at: at, ...applyClaim(args, outcome, at) };
-  const result = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
-  if (!result.ok) throw new Error(`queue write refused: ${result.reason}; claimed ${JSON.stringify(outcome.claimed)}`);
+  const refused = install(applyClaim(args, outcome, at), at);
+  if (refused) throw new Error(`queue write refused: ${refused}; claimed ${JSON.stringify(outcome.claimed)}`);
   const reuse = Object.fromEntries(outcome.claimed.map((n) => [String(n), reusableArtifacts(campaignDir, n)]));
   return { initiative, milestone, ...outcome, reuse, ...(ini.brief ? { brief: renderBrief(ini.brief) } : {}) };
 }

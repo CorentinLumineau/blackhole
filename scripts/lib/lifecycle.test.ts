@@ -98,6 +98,14 @@ describe('queueRefusals', () => {
     expect(reasons(queue({ '7': entry('ready', 'done') }), queue({ '7': { ...entry('ready', 'done'), title: 'x' } }))).toEqual([]);
   });
 
+  test('a split parent cannot be released in phase done, and a finished status cannot be removed', () => {
+    expect(reasons(queue({ '7': entry('blocked', 'done') }), queue({ '7': entry('ready', 'done') }))).toEqual([
+      'queue entry #7: phase done needs a finished or blocked entry, but its status is ready',
+    ]);
+    expect(reasons(queue({ '7': entry('blocked', 'done') }), queue({ '7': entry('ready', 'handle') }))).toEqual([]);
+    expect(reasons(queue({ '7': entry('merged', 'done') }), queue({ '7': { phase: 'done' } }))).toEqual(['queue entry #7: status merged is final and cannot be removed']);
+  });
+
   const initiative = (status: string, milestones: Array<[string, string]>) => ({ I: { status, milestones: milestones.map(([id, s]) => ({ id, status: s, issues: [1] })) } });
 
   test('refuses an undeclared milestone and initiative edge', () => {

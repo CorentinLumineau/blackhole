@@ -151,7 +151,7 @@ git -C <scratchpad>/wt-11 log @{u}..HEAD
 git worktree remove <scratchpad>/wt-11
 ```
 
-Prune branch; set queue `#11` `phase: done`.
+Prune branch; the forge sync sets queue `#11` to `merged`, `phase: done`.
 
 ### (d) Research/investigation artifact missing
 

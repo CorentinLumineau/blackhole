@@ -377,6 +377,7 @@
           "trigger": "last issue finished outside the flow",
           "guard": "every issue is terminal, one merged",
           "by": [
+            "orchestrator",
             "forge-sync"
           ]
         },
@@ -394,7 +395,7 @@
           "from": "in-flight",
           "to": "pending",
           "trigger": "released, or its claim expired",
-          "guard": "no issue of it is in flight or has an open pull request",
+          "guard": "no issue of it is in flight, has an open pull request or carries a claim",
           "by": [
             "claim",
             "forge-sync"
@@ -406,6 +407,8 @@
           "trigger": "last issue finished",
           "guard": "every issue is terminal, one merged",
           "by": [
+            "claim",
+            "orchestrator",
             "forge-sync"
           ]
         },
@@ -415,6 +418,7 @@
           "trigger": "last issue closed or dropped",
           "guard": "no issue is left and none merged",
           "by": [
+            "claim",
             "orchestrator",
             "forge-sync"
           ]
@@ -502,7 +506,7 @@
           "from": "active",
           "to": "done",
           "trigger": "last milestone finished",
-          "guard": "every milestone is terminal and it is not perpetual",
+          "guard": "every milestone is terminal, it is not perpetual and no improvement loop of it runs",
           "by": [
             "forge-sync"
           ]
@@ -510,11 +514,10 @@
         {
           "from": "paused",
           "to": "done",
-          "trigger": "ended by the owner, or last milestone finished",
-          "guard": "it is not perpetual",
+          "trigger": "ended by the owner",
+          "guard": "none",
           "by": [
-            "owner",
-            "forge-sync"
+            "owner"
           ]
         }
       ]

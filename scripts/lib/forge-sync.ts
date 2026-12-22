@@ -79,6 +79,8 @@ export type SyncResult = {
   released: Array<{ issue: number; pr: number }>;
   /** Blocked entries released to `ready` because their owner decision was answered or their blockers landed. */
   rechecked: Array<{ issue: number; reason: 'owner-decision' | 'blocker-landed'; ref: string }>;
+  /** Finished entries whose issue is open again on the forge. They stay finished: what is left to do is in a person's words. */
+  reopened: number[];
 };
 
 /** The notes this sync writes on a ready entry held elsewhere (with `ANOTHER_SESSION` for a peer campaign); only these exact notes are cleared again. */
@@ -359,7 +361,8 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 }
 
 /** A `blocked` entry the recheck may look at: no lane or peer hold and none of the notes that carry their own decision. */
-const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
+/** A `blocked` entry in phase `done` is a split parent: it only tracks its children, so there is nothing to release. */
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
 const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
@@ -391,6 +394,13 @@ function blockersOf(key: string, e: SyncedEntry): number[] {
   return [...new Set([...(e.depends_on ?? []), ...named])].filter((n) => !own.has(n)).sort((a, b) => a - b);
 }
 
+/** How long a forge may take to close the issues of a merged pull request. */
+const CLOSE_LAG_MS = 60 * 60_000;
+
+/** Whether a finished entry's open issue was opened again, and is not one the forge has yet to close or that its pull request left open on purpose. */
+const isReopened = (entry: SyncedEntry, issue: number, closing: ForgePr | undefined, now: number): boolean =>
+  entry.status === 'closed' || (closing !== undefined && closedIssues(closing.body ?? '').includes(issue) && now - Date.parse(closing.mergedAt ?? '') > CLOSE_LAG_MS);
+
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
   const byLabel = readTouchPathsByLabel(input.config);
@@ -403,6 +413,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   const released: Array<{ issue: number; pr: number }> = [];
   const closures: Array<{ issue: number; pr: number; at: string }> = [];
   const rechecked: SyncResult['rechecked'] = [];
+  const reopened: number[] = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
 
@@ -450,9 +461,12 @@ export function syncQueue(input: SyncInput): SyncResult {
     : undefined;
   const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
   for (const [key, entry] of Object.entries(issues)) {
-    if (DONE_STATUSES.includes(entry.status ?? '')) continue;
     const n = Number(key);
     const state = forgeState.get(key);
+    if (DONE_STATUSES.includes(entry.status ?? '')) {
+      if (state === 'OPEN' && isReopened(entry, n, merged.get(n), nowMs)) reopened.push(n);
+      continue;
+    }
     const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
     if (mergedPr || state === 'CLOSED' || unlisted) {
@@ -470,11 +484,12 @@ export function syncQueue(input: SyncInput): SyncResult {
       if (facts.state === 'merged' && !closesIt) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
         if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
-        issues[key] = { ...entry, status: 'blocked', notes: note, pr_facts: facts };
+        const { dispatch: _stamp, ...rest } = entry;
+        issues[key] = { ...rest, status: 'blocked', notes: note, pr_facts: facts };
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, dispatch: _stamp, ...rest } = entry;
         current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
         released.push({ issue: n, pr: entry.pr });
         closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
@@ -569,5 +584,6 @@ export function syncQueue(input: SyncInput): SyncResult {
     landed,
     released,
     rechecked,
+    reopened,
   };
 }

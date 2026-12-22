@@ -114,6 +114,42 @@ const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown
   return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
 };
 
+/** The milestones of `winner`, each one the other copy saw end ended too; a milestone that lists other issues there is another plan. */
+const keepEndedMilestones = (winner: unknown, other: unknown): unknown => {
+  if (!Array.isArray(winner) || !Array.isArray(other)) return winner;
+  return winner.map((m) => {
+    const twin = isPlainObject(m) && !terminalOf('milestone').includes(String(m.status)) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
+    return twin && terminalOf('milestone').includes(String(twin.status)) ? { ...m, status: twin.status } : m;
+  });
+};
+
+/**
+ * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
+ * designs is no plan. What ended in either copy stays ended, and a pause only one copy knows holds until its owner resumes it.
+ */
+const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
+  if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;
+  const [winner, other] = isDeepStrictEqual(l, b) ? [r, l] : [l, r];
+  const milestones = keepEndedMilestones(winner.milestones, other.milestones);
+  const baseStatus = isPlainObject(b) ? b.status : undefined;
+  const isNews = other.status !== baseStatus && other.status !== winner.status;
+  const statusOf = [winner, other].find((side) => terminalOf('initiative').includes(String(side.status))) ?? (isNews && (other.status === 'paused' || winner.status === baseStatus) ? other : winner);
+  const { pause_reason: _reason, ...rest } = winner;
+  return { ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) };
+};
+
+const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
+  if (!isPlainObject(l) || !isPlainObject(r)) return undefined;
+  const base = isPlainObject(b) ? b : {};
+  const out: Record<string, unknown> = {};
+  for (const id of new Set([...Object.keys(r), ...Object.keys(l)])) {
+    const kept = l[id] ?? r[id];
+    if ((l[id] === undefined || r[id] === undefined) && id in base && isDeepStrictEqual(kept, base[id])) continue;
+    out[id] = mergeInitiative(base[id], l[id], r[id]);
+  }
+  return out;
+};
+
 /** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/queue.json`. */
 export const mergeQueueJson = (
   base: unknown,
@@ -134,6 +170,8 @@ export const mergeQueueJson = (
   const mergedTop = mergeRecord3Way(baseObj, local, remote);
   const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
   if (refreshed !== undefined) mergedTop.refreshed_at = refreshed;
+  const initiatives = mergeInitiatives(baseObj?.initiatives, local.initiatives, remote.initiatives);
+  if (initiatives !== undefined) mergedTop.initiatives = initiatives;
 
   const allKeys = Array.from(new Set([...Object.keys(remoteIssues), ...Object.keys(localIssues)])).sort(compareIssueKeys);
   const mergedIssues: Record<string, unknown> = {};

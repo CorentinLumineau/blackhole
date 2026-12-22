@@ -102,11 +102,11 @@ PR links the issue.
 | From | To | When | Only if | Who |
 |------|----|------|---------|-----|
 | `pending` | `in-flight` | milestone claimed | every `depends_on` milestone is terminal and the initiative is active | claim |
-| `pending` | `merged` | last issue finished outside the flow | every issue is terminal, one merged | forge-sync |
+| `pending` | `merged` | last issue finished outside the flow | every issue is terminal, one merged | orchestrator, forge-sync |
 | `pending` | `closed` | last issue closed or dropped | no issue is left and none merged | orchestrator, forge-sync |
-| `in-flight` | `pending` | released, or its claim expired | no issue of it is in flight or has an open pull request | claim, forge-sync |
-| `in-flight` | `merged` | last issue finished | every issue is terminal, one merged | forge-sync |
-| `in-flight` | `closed` | last issue closed or dropped | no issue is left and none merged | orchestrator, forge-sync |
+| `in-flight` | `pending` | released, or its claim expired | no issue of it is in flight, has an open pull request or carries a claim | claim, forge-sync |
+| `in-flight` | `merged` | last issue finished | every issue is terminal, one merged | claim, orchestrator, forge-sync |
+| `in-flight` | `closed` | last issue closed or dropped | no issue is left and none merged | claim, orchestrator, forge-sync |
 
 ### Initiative
 
@@ -117,8 +117,8 @@ PR links the issue.
 | `active` | `paused` | owner request or stop rule | `pause_reason` is set | owner, forge-sync |
 | `paused` | `active` | resumed | `resumed_at` is set | owner |
 | `active` | `active` | planned again | it is perpetual and every milestone is terminal | orchestrator |
-| `active` | `done` | last milestone finished | every milestone is terminal and it is not perpetual | forge-sync |
-| `paused` | `done` | ended by the owner, or last milestone finished | it is not perpetual | owner, forge-sync |
+| `active` | `done` | last milestone finished | every milestone is terminal, it is not perpetual and no improvement loop of it runs | forge-sync |
+| `paused` | `done` | ended by the owner | none | owner |
 
 ### Claim
 

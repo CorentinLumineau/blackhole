@@ -95,11 +95,11 @@ const milestone: Machine = {
   terminal: ['merged', 'closed'],
   edges: [
     edge('pending', 'in-flight', ['claim'], 'milestone claimed', 'every `depends_on` milestone is terminal and the initiative is active'),
-    edge('pending', 'merged', ['forge-sync'], 'last issue finished outside the flow', 'every issue is terminal, one merged'),
+    edge('pending', 'merged', ['orchestrator', 'forge-sync'], 'last issue finished outside the flow', 'every issue is terminal, one merged'),
     edge('pending', 'closed', ['orchestrator', 'forge-sync'], 'last issue closed or dropped', 'no issue is left and none merged'),
-    edge('in-flight', 'pending', ['claim', 'forge-sync'], 'released, or its claim expired', 'no issue of it is in flight or has an open pull request'),
-    edge('in-flight', 'merged', ['forge-sync'], 'last issue finished', 'every issue is terminal, one merged'),
-    edge('in-flight', 'closed', ['orchestrator', 'forge-sync'], 'last issue closed or dropped', 'no issue is left and none merged'),
+    edge('in-flight', 'pending', ['claim', 'forge-sync'], 'released, or its claim expired', 'no issue of it is in flight, has an open pull request or carries a claim'),
+    edge('in-flight', 'merged', ['claim', 'orchestrator', 'forge-sync'], 'last issue finished', 'every issue is terminal, one merged'),
+    edge('in-flight', 'closed', ['claim', 'orchestrator', 'forge-sync'], 'last issue closed or dropped', 'no issue is left and none merged'),
   ],
 };
 
@@ -121,8 +121,8 @@ const initiative: Machine = {
     edge('active', 'paused', ['owner', 'forge-sync'], 'owner request or stop rule', '`pause_reason` is set'),
     edge('paused', 'active', ['owner'], 'resumed', '`resumed_at` is set'),
     edge('active', 'active', ['orchestrator'], 'planned again', 'it is perpetual and every milestone is terminal'),
-    edge('active', 'done', ['forge-sync'], 'last milestone finished', 'every milestone is terminal and it is not perpetual'),
-    edge('paused', 'done', ['owner', 'forge-sync'], 'ended by the owner, or last milestone finished', 'it is not perpetual'),
+    edge('active', 'done', ['forge-sync'], 'last milestone finished', 'every milestone is terminal, it is not perpetual and no improvement loop of it runs'),
+    edge('paused', 'done', ['owner'], 'ended by the owner', 'none'),
   ],
 };
 
@@ -240,8 +240,12 @@ export function queueRefusals(before: unknown, after: unknown): Refusal[] {
     const now = asObject(raw);
     const at = `queue entry #${n}:`;
     if (add(refusalOf('issue', `#${n}`, `${at} status`, old.status, now.status, [Number(n)]))) continue;
+    if (terminalOf('issue').includes(String(old.status)) && now.status === undefined) {
+      out.push({ machine: 'issue', id: `#${n}`, from: String(old.status), to: '(none)', issues: [Number(n)], reason: `${at} status ${old.status} is final and cannot be removed` });
+      continue;
+    }
     if (terminalOf('issue').includes(String(old.status))) add(refusalOf('phase', `#${n}`, `${at} phase`, old.phase, now.phase, [Number(n)]));
-    if (now.phase === 'done' && old.phase !== 'done' && (now.status === 'ready' || now.status === 'in-flight')) {
+    if (now.phase === 'done' && (old.phase !== 'done' || old.status !== now.status) && (now.status === 'ready' || now.status === 'in-flight')) {
       out.push({ machine: 'phase', id: `#${n}`, from: String(old.phase), to: 'done', issues: [Number(n)], reason: `${at} phase done needs a finished or blocked entry, but its status is ${now.status}` });
     }
   }

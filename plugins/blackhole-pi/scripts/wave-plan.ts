@@ -274,7 +274,7 @@ function recordMilestones(drops: NonNullable<ReturnType<typeof planWave>['milest
     if (!mine.length) continue;
     const livePath = path.join(dir, 'queue.json');
     const queue = readJsonFile(livePath, livePath) as QueueJson;
-    const next = { ...queue, refreshed_at: at, initiatives: applyMilestoneDrops(queue.initiatives ?? {}, mine, at) };
+    const next = { ...queue, refreshed_at: at, initiatives: applyMilestoneDrops(queue.initiatives ?? {}, mine, at, queue.issues ?? {}) };
     const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
     if (!result.ok) fail(1, `wave-plan: queue write refused: ${result.reason}`);
   }

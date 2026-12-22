@@ -117,7 +117,7 @@ stateDiagram-v2
     active --> paused: owner pauses
     paused --> active: owner resumes
     active --> done: every milestone terminal, not perpetual
-    paused --> done: owner ends it, or last milestone finished
+    paused --> done: owner ends it
     active --> active: perpetual, re-planned
     done --> [*]
 ```
@@ -179,7 +179,7 @@ stateDiagram-v2
 |---|-----------|-------------|
 | I1 | A changed entry follows a declared edge | refused at write |
 | I2 | A finished entry stays in phase `done`; an entry that is `ready` or `in-flight` never enters it. A `blocked` one may: a split parent only tracks its children | refused at write |
-| I3 | An `in-flight` entry has a live worker, a pull request, or a stamp younger than its lease | repaired by forge sync, reported by the check |
+| I3 | An `in-flight` entry has a live worker, a pull request, or a stamp younger than its lease | repaired by forge sync; an entry nothing dates is reported |
 | I4 | One holder per issue and per milestone | the claim ref |
 | I5 | An entry with a pull request number names a pull request that links the issue | reported |
 | I6 | A milestone is terminal exactly when all its issues are | written by forge sync |
@@ -213,7 +213,7 @@ Each new behaviour was compared with doing nothing and at least one other way. C
 | Perpetual initiative re-plans | A finished one stays `active` with nothing to do, and an agent must remember the prose | A scheduled job creates a new initiative each time: new ids, lost history | **A `perpetual` field.** When every milestone is terminal, forge sync asks for a re-plan; the initiative never becomes `done` |
 | Milestone `in-flight` to `pending` | A released milestone stays taken forever | Delete the entry and re-create it: loses its issues and design link | **Edge back to `pending`,** written by release and by orphan repair |
 | Issue `in-flight` to `ready` on a lost worker | The entry holds a slot forever | Mark it `blocked` for a person: safe, but every crash needs a person | **Edge to `ready`, keeping branch, PR and phase,** so the next worker continues |
-| Orphan signal | None | A timer per worker: a second heartbeat to keep alive | **Latest of the stamp, the owner session's heartbeat and the worktree's git activity.** All three exist already |
+| Orphan signal | None | A timer per worker: a second heartbeat to keep alive. The session's heartbeat: it stays fresh when only the worker died | **Latest of the stamp, the issue's worktree and its pull request,** quiet for 2 hours. Ten minutes are enough when the session's process is gone, since a subagent does not outlive it. All of it exists already |
 | Stale pull request adopted | Hygiene closes it, and the work is redone | Leave it open: it fills the open-PR cap | **Adopt when its issue is still queued;** close only when it is not, and never when it waits on a person |
 | Superseded pull request closed | It stays open and is reviewed again | Close at once from sync: a wrong match closes live work | **Report first, close through the hygiene pass** that already has the guards |
 | Claim expiry with a grace | 24 hours from last activity, with no owner: a crash blocks the issue for a day | Expire at once: a paused campaign loses its work | **Lease, then grace** |
@@ -225,6 +225,7 @@ Dropped from the first draft:
 
 - **Queue status `pending` and `deferred`.** `blocked` with a note already means both, and the ledger already holds deferrals.
 - **A stored state for pull request, claim and session.** See § Decision 1.
+- **A paused initiative that finishes by itself.** Its milestones close, but it stays paused: the owner was asked whether to resume it, and may want other work in it.
 - **An edge from `merged` or `closed` back to `ready`.** A reopened issue is reported instead. A silent restart would redo finished work, and the reason for a reopen is usually in a comment a person wrote.
 
 ## Decisions this record changes
@@ -245,6 +246,7 @@ Dropped from the first draft:
 ## Consequences
 
 - An agent that skips a step, for example `blocked` straight to `in-flight`, is now refused and told to write `ready` first.
+- An initiative without `perpetual` now becomes `done` with its last milestone. One that relied on the earlier prose needs the field, set with `initiative-design.ts --apply --activate --perpetual`.
 - A crash costs at most the lease, not a day and not a person.
 - Claims need push rights on `refs/blackhole/*`. A token without them runs with labels only, as before.
 - Every claim adds one small ref to the remote. Release leaves a "free" commit rather than deleting the ref, so a late renewal from the old holder is still refused.

@@ -26,11 +26,12 @@ import { resumed, stopRulesError } from './lib/stop-rules.ts';
 // `--stop-rules <json file>` does the same for its `{max_consecutive_failures, min_kpi_delta}` (`stop-rules.ts`).
 // `--drain <json file>` adds drain milestones, `[{id: "D<n>", issues, drain: {prs?, stale_hours?}, touch_paths?}]` (`pr-drain.ts`): every designed
 // milestone of the initiative depends on each one still open, now and on later runs. Exit 2 for an id the initiative already has.
+// `--perpetual` marks the initiative as one that never becomes `done`: once its milestones are over the forge sync asks for a new design.
 // `--resume --initiative <id>` is the owner's override of a pause: it sets a `paused` initiative active again, with new rules or a new
 // brief when given, and leaves its milestones as they are. Exit 1 and nothing written when it is not paused; `--apply` refuses a paused one.
 
 const USAGE = `Usage: bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
-       bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
+       bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--perpetual] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
        bun run scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]`;
 
 /** The issues with each member of another initiative's milestone marked as that initiative's, so the design never proposes it twice. */
@@ -51,7 +52,7 @@ const fail = (message: string): never => {
   return process.exit(2);
 };
 
-type Settings = Pick<Initiative, 'brief' | 'stop_rules'>;
+type Settings = Pick<Initiative, 'brief' | 'stop_rules' | 'perpetual'>;
 
 /** The initiative fields the `--brief` and `--stop-rules` files set, and the milestones of the `--drain` file; a missing or malformed file is a usage error. */
 function filesFrom(flags: ReturnType<typeof parseFlags>): { settings: Settings; drains: InitiativeMilestone[] } {
@@ -82,14 +83,14 @@ function install(dir: string, livePath: string, next: QueueJson): void {
 
 if (import.meta.main) {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume', 'perpetual']);
   if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
   try {
     const apply = flags.apply === true;
     const resume = flags.resume === true;
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
-    if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
-      fail(`--apply and --activate go together, --topic and --drain need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
+    if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain', 'perpetual')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
+      fail(`--apply and --activate go together, --topic, --drain and --perpetual need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
     }
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
     const queuePath = path.join(dir, 'queue.json');
@@ -99,7 +100,9 @@ if (import.meta.main) {
     const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
     if ((apply || resume) && selected === null) fail(`${apply ? '--apply --activate' : '--resume'} needs --initiative <id>. ${USAGE}`);
     if (apply && flags.topic !== undefined && (typeof flags.topic !== 'string' || !flags.topic.trim())) fail(`--topic needs a value. ${USAGE}`);
-    const { settings, drains } = filesFrom(flags);
+    if (flags.perpetual !== undefined && flags.perpetual !== true) fail(`--perpetual takes no value. ${USAGE}`);
+    const { settings: files, drains } = filesFrom(flags);
+    const settings: Settings = { ...files, ...(flags.perpetual ? { perpetual: true } : {}) };
     if (!apply && selected !== null && !queue.initiatives?.[selected]) fail(`unknown initiative ${selected}`);
     const current = selected !== null ? queue.initiatives?.[selected] : undefined;
     if (apply && current && typeof flags.topic === 'string' && flags.topic !== current.topic) fail(`initiative ${selected} already has topic ${JSON.stringify(current.topic)}; --topic names a new initiative only`);
@@ -129,7 +132,7 @@ if (import.meta.main) {
       console.error('initiative-design: the proposal has a dependency cycle or an over-budget milestone; nothing applied');
       process.exit(1);
     }
-    if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied`);
+    if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied. Design under a new id, with --perpetual when it takes whatever becomes ready later`);
     if (current?.status === 'paused') refuse(`initiative ${id} is paused (${current.pause_reason}); nothing applied. --resume sets it active again`);
     if (proposal.milestones.length === 0 && !settingsOnly && !drains.length) refuse('nothing to apply: no ready issue is free to cluster');
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
