@@ -291,8 +291,8 @@ describe('findTouchPathSsotGaps', () => {
 });
 
 describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
-  test('carries exactly the seven documented markers', () => {
-    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(7);
+  test('carries exactly the eight documented markers', () => {
+    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(8);
   });
 
   const FIXED = `
@@ -301,6 +301,7 @@ describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
    * **Mitigation concreteness** (\`mitigation_concrete\`): scan against the word list.
    * **Sweep/retain overlap** (\`ac_sweep_conflict\`): advisory, never blocking.
    * **Unscoped sweep** (\`ac_sweep_scope\`): advisory, never blocking.
+   * **Frozen count** (\`ac_facts_literal_bump\`): advisory, never blocking.
    * **Touch-Paths SSOT gaps** (\`touch_paths_ssot_gap\`): advisory, never blocking.
    * **Member criteria** (\`member_ac_mapping\`): only on a plan carrying \`## Member Criteria\`.
    * **Plan budget** (\`plan_over_budget\`): advisory, never blocking.
