@@ -100,6 +100,9 @@ describe('argument contract', () => {
     [{ mode: 'decide', campaignDir: '/c', issues: [] }],
     [{ mode: 'decide', ...BASE, issues: 'x' }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 'one' }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: 'M1' }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a' } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: '', milestone: 'M1' } }] }],
   ])('refuses %j and spawns nothing', async (args) => {
     const { result, calls } = await run(args);
     expect(typeof result.error).toBe('string');
@@ -139,6 +142,20 @@ describe('decide mode', () => {
     expect(calls[0].opts.label).toBe('plan #5');
     expect(String(calls[0].prompt)).toContain('Plan mode: quick');
     expect(result.outcomes[0]).toEqual({ issue: 5, outcome: 'implement', route });
+  });
+
+  test('a claimed milestone member is planned as part of its milestone', async () => {
+    const issues = [{ issue: 5, route: {}, milestone: { initiative: 'drain', milestone: 'M2' } }];
+    const { calls, result } = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    const prompt = String(calls[0].prompt);
+    expect(prompt).toContain('initiative drain milestone M2');
+    expect(prompt).toContain('/r/.blackhole/queue.json');
+    expect(result.outcomes[0].outcome).toBe('implement');
+  });
+
+  test('an issue outside any milestone gets no milestone wording', async () => {
+    const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: answer(null) });
+    expect(String(calls[0].prompt)).not.toContain('milestone');
   });
 
   test('the plan prompt skips the dispatch check because the route is not recorded yet', async () => {
