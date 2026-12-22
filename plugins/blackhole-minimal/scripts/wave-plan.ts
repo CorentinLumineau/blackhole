@@ -148,11 +148,12 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    const held = heldQueue(dir, queue, noQueueCode);
     const peer = peerView(dir, queue.issues ?? {}, config);
+    // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
+    const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
     return {
       repo,
-      issues: releaseOwnSessionHolds(held.issues ?? {}, peer.own),
+      issues: held.issues ?? {},
       ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],

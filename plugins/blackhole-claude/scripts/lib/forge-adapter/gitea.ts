@@ -60,6 +60,7 @@ type GiteaApiPrRow = {
   state?: string;
   merged?: boolean;
   merged_at?: string | null;
+  closed_at?: string | null;
   draft?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
@@ -126,6 +127,7 @@ export const mapGiteaApiPr = (row: GiteaApiPrRow): ForgePr => {
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     state: merged ? 'MERGED' : (row.state ?? 'open').toLowerCase() === 'closed' ? 'CLOSED' : 'OPEN',
     mergedAt: row.merged_at ?? null,
+    ...(row.closed_at ? { closedAt: row.closed_at } : {}),
     labels: row.labels?.map((l) => l.name),
     mergeable: row.mergeable,
     ...sizeFacts(row.additions, row.deletions, row.changed_files),

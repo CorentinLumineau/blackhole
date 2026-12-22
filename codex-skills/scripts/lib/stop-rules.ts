@@ -1,4 +1,4 @@
-import type { Initiative, QueueIssue, StopRules } from './campaign-status/types.ts';
+import type { Initiative, StopRules } from './campaign-status/types.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
 
 // The limits an initiative sets on itself. One that reaches a limit is `paused`: it gets no worker until the
@@ -43,10 +43,10 @@ export function brokenRule(id: string, ini: Initiative, loops: Loop[]): string |
   }
   if (minDelta !== undefined) {
     for (const { loop, attempts } of mine) {
-      const delta = attempts.at(-1)?.delta;
+      const delta = attempts.findLast((e) => e.delta !== null)?.delta;
       if (delta === undefined || delta === null) continue;
       const gain = loop.direction === 'lower' ? -delta : delta;
-      if (gain < minDelta) return `min_kpi_delta ${minDelta}: the last attempt on loop ${loop.id} gained ${Number(gain.toPrecision(12))}`;
+      if (gain < minDelta) return `min_kpi_delta ${minDelta}: the last measured attempt on loop ${loop.id} gained ${Number(gain.toPrecision(12))}`;
     }
   }
   return null;
@@ -72,26 +72,26 @@ export function resumed(ini: Initiative, at: string): Initiative {
 }
 
 /**
- * Records what a forge sync saw: a merged pull request ends the run of failures before it, one closed unmerged extends it.
- * `merged` holds every merge in view, not only new ones: the campaign marks its own merges before the sync sees them.
+ * Records what a forge sync saw, by the forge's own times: a pull request closed unmerged extends the run of failures, a merged one
+ * ends the run before it. `merged` holds every merge in view, not only new ones: the campaign marks its own before the sync sees them.
  */
-export function recordPrOutcomes(initiatives: Initiatives, issues: Record<string, QueueIssue>, seen: { merged: Array<{ issue: number; at: string }>; released: Array<{ issue: number; pr: number }> }, at: string): Initiatives {
+export function recordPrOutcomes(initiatives: Initiatives, members: ReadonlyMap<string, string>, seen: { merged: Array<{ issue: number; at: string }>; closed: Array<{ issue: number; pr: number; at: string }> }): Initiatives {
   const out = { ...initiatives };
   const of = (n: number): string | undefined => {
-    const id = issues[String(n)]?.initiative;
+    const id = members.get(String(n));
     return id !== undefined && out[id] ? id : undefined;
   };
+  for (const { issue, pr, at } of seen.closed) {
+    const id = of(issue);
+    const known = id ? (out[id].failed_prs ?? []) : [];
+    if (id && !known.some((f) => f.pr === pr)) out[id] = { ...out[id], failed_prs: [...known, { pr, at }] };
+  }
   for (const merge of seen.merged) {
     const id = of(merge.issue);
     if (!id || !out[id].failed_prs) continue;
     const { failed_prs, ...rest } = out[id];
     const later = failed_prs.filter((f) => Date.parse(f.at) > Date.parse(merge.at));
     out[id] = later.length ? { ...rest, failed_prs: later } : rest;
-  }
-  for (const { issue, pr } of seen.released) {
-    const id = of(issue);
-    const known = id ? (out[id].failed_prs ?? []) : [];
-    if (id && !known.some((f) => f.pr === pr)) out[id] = { ...out[id], failed_prs: [...known, { pr, at }] };
   }
   return out;
 }

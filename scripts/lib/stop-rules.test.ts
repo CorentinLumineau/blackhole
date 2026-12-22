@@ -52,7 +52,7 @@ describe('min_kpi_delta', () => {
 
   test('reads the gain in the direction of the loop', () => {
     expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 8)])])).toBeNull();
-    expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 9)])])).toBe('min_kpi_delta 2: the last attempt on loop debt gained 1');
+    expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 9)])])).toBe('min_kpi_delta 2: the last measured attempt on loop debt gained 1');
     expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 13)], { direction: 'higher' })])).toBeNull();
     expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 13)])])).toContain('gained -3');
   });
@@ -63,9 +63,10 @@ describe('min_kpi_delta', () => {
     expect(brokenRule('kpi', ini({ stop_rules: { max_consecutive_failures: 1 } }), [loop([closing])])).toBeNull();
   });
 
-  test('says nothing without an attempt or without a number', () => {
+  test('says nothing without an attempt, and looks past one without a number', () => {
     expect(brokenRule('kpi', ini({ stop_rules: rules }), [])).toBeNull();
     expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, null)])])).toBeNull();
+    expect(brokenRule('kpi', ini({ stop_rules: rules }), [loop([moved(10, 9), moved(9, null, 4)])])).toContain('gained 1');
   });
 });
 
@@ -94,18 +95,19 @@ describe('pauseBroken', () => {
 });
 
 describe('recordPrOutcomes', () => {
-  const issues = { '1': { status: 'ready', initiative: 'a' }, '2': { status: 'ready', initiative: 'a' }, '3': { status: 'ready' } };
+  const members = new Map([['1', 'a'], ['2', 'a'], ['9', 'gone']]);
 
-  test('records a pull request of the initiative once, however many issues it carried', () => {
-    const seen = { merged: [], released: [{ issue: 1, pr: 7 }, { issue: 2, pr: 7 }, { issue: 3, pr: 8 }] };
-    expect(recordPrOutcomes({ a: ini() }, issues, seen, day(5)).a.failed_prs).toEqual([{ pr: 7, at: day(5) }]);
+  test('records a pull request of the initiative once, at its own time, however many issues it carried', () => {
+    const closed = [{ issue: 1, pr: 7, at: day(5) }, { issue: 2, pr: 7, at: day(5) }, { issue: 3, pr: 8, at: day(5) }, { issue: 9, pr: 8, at: day(5) }];
+    expect(recordPrOutcomes({ a: ini() }, members, { merged: [], closed })).toEqual({ a: ini({ failed_prs: [{ pr: 7, at: day(5) }] }) });
   });
 
-  test('a merged pull request ends the run before it; a failure after it, or seen in the same sync, stays', () => {
-    const merged = [{ issue: 1, at: day(5) }];
+  test('a merged pull request ends the run before it, also for a close first seen after the merge', () => {
     const before = { a: ini({ failed_prs: failed(3, 4) }), b: ini({ failed_prs: failed(3) }) };
-    expect(recordPrOutcomes(before, issues, { merged, released: [] }, day(5))).toEqual({ a: ini(), b: before.b });
-    expect(recordPrOutcomes(before, issues, { merged: [{ issue: 1, at: day(3) }], released: [] }, day(5)).a.failed_prs).toEqual(failed(4));
-    expect(recordPrOutcomes(before, issues, { merged, released: [{ issue: 2, pr: 9 }] }, day(5)).a.failed_prs).toEqual([{ pr: 9, at: day(5) }]);
+    const merged = (d: number) => [{ issue: 1, at: day(d) }];
+    expect(recordPrOutcomes(before, members, { merged: merged(5), closed: [] })).toEqual({ a: ini(), b: before.b });
+    expect(recordPrOutcomes(before, members, { merged: merged(3), closed: [] }).a.failed_prs).toEqual(failed(4));
+    expect(recordPrOutcomes({ a: ini() }, members, { merged: merged(5), closed: [{ issue: 2, pr: 4, at: day(4) }] }).a).toEqual(ini());
+    expect(recordPrOutcomes(before, members, { merged: merged(5), closed: [{ issue: 2, pr: 9, at: day(9) }] }).a.failed_prs).toEqual(failed(9));
   });
 });

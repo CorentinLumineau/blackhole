@@ -144,11 +144,13 @@ An initiative may set limits on itself, in a JSON file passed as `--stop-rules` 
 
 | Rule | The initiative is paused when |
 |------|-------------------------------|
-| `max_consecutive_failures` | That many failures came in a row: a pull request of its issues closed unmerged, or an attempt discarded on one of its improvement loops. A merged pull request clears the closed ones; a kept attempt ends the run |
-| `min_kpi_delta` | The last attempt on one of its improvement loops gained less than this, in the unit of the loop's metric. An attempt without a number does not count |
+| `max_consecutive_failures` | That many failures came in a row: a pull request of its issues closed unmerged, or an attempt discarded on one of its improvement loops. A merged pull request clears the closed ones before it; a kept attempt ends the run |
+| `min_kpi_delta` | The last measured attempt on one of its improvement loops gained less than this, in the unit of the loop's metric. An attempt without a number does not count |
+
+An attempt counts once its ledger line is merged and in the campaign's checkout. Rules set on an existing initiative also judge its earlier failures, back to its last resume.
 
 - **Pause**: the forge sync of every turn evaluates the rules, writes `status: paused` with its `pause_reason` and parks one owner decision. `wave-plan.ts plan` and `check` evaluate them too, so an initiative that broke one gets no unit even before the next sync. Its issues, and the issue of any of its improvement loops, read as held for the owner; a pull request that only waits for its merge still merges, and work already running finishes. Every other initiative and issue goes on.
-- **Resume**: the parked decision names the `pause_reason` and offers to leave the initiative paused, to resume, or to resume with other rules or another brief. When the owner chooses to resume, record the answer and run the `--resume` command above. Failures from before the resume no longer count. Never resume without that answer.
+- **Resume**: the parked decision names the `pause_reason` and offers to leave the initiative paused, to resume, or to resume with other rules or another brief. When the owner chooses to resume, record the answer (`campaign-record.ts resolve`, `decision-parking.md`) and run the `--resume` command above. Failures from before the resume no longer count. Never resume without that answer.
 
 ## Phase label
 

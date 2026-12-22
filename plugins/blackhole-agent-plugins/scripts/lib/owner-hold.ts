@@ -1,9 +1,8 @@
 import type { OwnerDecision, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import { loopIssueTitle } from './improvement-loop/next.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
+import { initiativeMembers } from './initiative-members.ts';
 import { drainStep } from './pareto-order.ts';
-import { droppedSets } from './wave-group.ts';
 
 const HOLD_ANSWER = /^hold\b/i;
 
@@ -36,24 +35,15 @@ export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions
 
 /**
  * An in-memory view in which the issues of a paused initiative carry an `awaiting-user:` note, the token `drainStep`
- * reads as an owner gate. The issue of a paused initiative's loop is one of them, though no milestone may list it yet.
- * A merge needs no worker, so an issue whose next step is a merge action keeps it.
+ * reads as an owner gate. A merge needs no worker, so an issue whose next step is a merge action keeps it.
  */
 export function holdPaused(issues: Record<string, QueueIssue>, initiatives: QueueJson['initiatives'], loops: Loop[] = []): Record<string, QueueIssue> {
-  const pausedBy = new Map<string, string>();
-  const loopTitles = new Map(loops.filter((l) => initiatives?.[l.manifest.initiative.id]?.status === 'paused').map((l) => [loopIssueTitle(l.manifest.id), l.manifest.initiative.id]));
-  for (const [id, ini] of Object.entries(initiatives ?? {})) {
-    if (ini.status !== 'paused') continue;
-    for (const m of ini.milestones) {
-      const { permanent } = droppedSets(m.dropped);
-      for (const n of m.issues) if (!permanent.has(n)) pausedBy.set(String(n), id);
-    }
-  }
-  if (!pausedBy.size && !loopTitles.size) return issues;
+  if (!Object.values(initiatives ?? {}).some((i) => i.status === 'paused')) return issues;
+  const members = initiativeMembers(issues, initiatives, loops);
   return Object.fromEntries(
     Object.entries(issues).map(([key, issue]) => {
-      const id = pausedBy.get(key) ?? loopTitles.get(issue.title ?? '');
-      const free = id === undefined || (issue.initiative !== undefined && issue.initiative !== id) || DONE_STATUSES.includes(issue.status ?? '') || drainStep(issue)?.kind === 'action';
+      const id = members.get(key);
+      const free = id === undefined || initiatives?.[id]?.status !== 'paused' || DONE_STATUSES.includes(issue.status ?? '') || drainStep(issue)?.kind === 'action';
       if (free) return [key, issue];
       const note = `awaiting-user: initiative ${id} paused`;
       return [key, { ...issue, notes: issue.notes ? `${issue.notes}; ${note}` : note }];

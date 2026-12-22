@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { manifestOf } from './improvement-loop/fixture.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
@@ -605,6 +606,12 @@ describe('syncQueue — linked PR reconcile', () => {
     expect('pr_facts' in r.queue.issues['42']).toBe(false);
     expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
     expect(r.landed).toEqual([]);
+  });
+
+  test('a close counts from the time the forge gives, for the issue of a loop too', () => {
+    const own = { issues: { '42': { ...queue().issues['42'], title: '[Kaizen] loop debt' } }, initiatives: { kpi: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [50], status: 'pending' }] } } };
+    const r = sync({ queue: own, issues: [issue(42, { title: '[Kaizen] loop debt' })], prs: [{ ...closedUnmerged, closedAt: '2026-11-17T08:00:00Z' }], loops: [{ manifest: manifestOf(), entries: [] }] });
+    expect(r.queue.initiatives?.kpi.failed_prs).toEqual([{ pr: 5825, at: '2026-11-17T08:00:00Z' }]);
   });
 
   test('a merge the campaign recorded itself clears the count too, one from before the failure does not', () => {
