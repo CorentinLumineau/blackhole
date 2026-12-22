@@ -2,6 +2,66 @@ import { describe, expect, spyOn, test, afterEach } from 'bun:test';
 import * as glabCli from './glab-cli.ts';
 import { GitLabForgeAdapter } from './gitlab.ts';
 
+// GitLab answers at most 100 rows for any page size, as its API does.
+const servedPage = <T>(rows: T[], perPage: number, page: number): T[] => {
+  const size = Math.min(perPage, 100);
+  return rows.slice((page - 1) * size, page * size);
+};
+const flagOf = (args: string[], flag: string, fallback: number): number =>
+  args.includes(flag) ? Number(args[args.indexOf(flag) + 1]) : fallback;
+const numbered = (count: number) => Array.from({ length: count }, (_, i) => ({ iid: i + 1, title: `row ${i + 1}` }));
+
+describe('GitLab lists longer than one page', () => {
+  let spy: { mockRestore: () => void };
+  afterEach(() => spy.mockRestore());
+
+  const serveLists = (rowsFor: (args: string[]) => unknown[]) => {
+    spy = spyOn(glabCli, 'runGlabJson').mockImplementation(((args: string[]) =>
+      servedPage(rowsFor(args), flagOf(args, '--per-page', 30), flagOf(args, '--page', 1))) as typeof glabCli.runGlabJson);
+  };
+  const serveApi = (rows: unknown[]) => {
+    spy = spyOn(glabCli, 'runGlabText').mockImplementation((args: string[]) => {
+      const url = new URL(args[1]!, 'https://gitlab.invalid');
+      if (/\/members\//.test(url.pathname)) return '{"access_level":30}';
+      return JSON.stringify(servedPage(rows, Number(url.searchParams.get('per_page') ?? 20), Number(url.searchParams.get('page') ?? 1)));
+    });
+  };
+
+  test.each([
+    [250, 200, 200],
+    [250, 1000, 250],
+    [250, 250, 250],
+    [250, 40, 40],
+  ])('issueList over %i issues with limit %i returns %i', async (total, limit, expected) => {
+    serveLists(() => numbered(total));
+    const issues = await new GitLabForgeAdapter('group/project').issueList({ limit });
+    expect(issues.map((i) => i.number)).toEqual(numbered(expected).map((r) => r.iid));
+  });
+
+  test('prList reads merged and closed requests past their first page', async () => {
+    serveLists((args) => numbered(args.includes('--merged') ? 130 : 110));
+    expect(await new GitLabForgeAdapter('group/project').prList({ state: 'closed', limit: 400 })).toHaveLength(240);
+  });
+
+  test.each(['issue', 'pr'] as const)('%s comments include the ones after the first hundred', async (type) => {
+    serveApi(Array.from({ length: 103 }, (_, i) => ({ id: i + 1, body: `note ${i + 1}`, system: false, author: { id: 5 } })));
+    const adapter = new GitLabForgeAdapter('group/project');
+    const comments = type === 'issue' ? await adapter.issueComments(3) : await adapter.prComments(3);
+    expect(comments).toHaveLength(103);
+  });
+
+  test('dependencies include the blockers after the first page', async () => {
+    serveApi(Array.from({ length: 101 }, (_, i) => ({ id: i + 1, blocking_merge_request: { iid: i + 1 } })));
+    const view = spyOn(glabCli, 'runGlabJson').mockReturnValue({ iid: 9, title: 'mr', description: '' });
+    try {
+      const { blockedBy } = await new GitLabForgeAdapter('group/project').getDependencies({ issue: null, pr: 9 });
+      expect(blockedBy).toHaveLength(101);
+    } finally {
+      view.mockRestore();
+    }
+  });
+});
+
 describe('GitLabForgeAdapter', () => {
   let runGlabJsonSpy: ReturnType<typeof spyOn<typeof glabCli, 'runGlabJson'>>;
 
@@ -568,7 +628,7 @@ describe('GitLabForgeAdapter claim and release', () => {
         { id: 5, body: 'joined', createdAt: '2026-11-15T00:00:00Z', authorAssociation: null },
         { id: 6, body: 'text', createdAt: '2026-11-16T00:00:00Z', authorAssociation: null },
       ]);
-      expect(textCalls[0][1]).toBe(`${issueEndpoint}/notes?per_page=100&sort=asc&order_by=created_at`);
+      expect(textCalls[0][1]).toBe(`${issueEndpoint}/notes?per_page=100&page=1&sort=asc&order_by=created_at`);
     });
 
     test('asks once per distinct author and never for a system or author-less note', async () => {

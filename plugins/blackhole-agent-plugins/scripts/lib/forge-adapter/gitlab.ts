@@ -79,22 +79,32 @@ const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
   return (text.trim() ? JSON.parse(text) : null) as T;
 };
 
-// GitLab's largest page; a shorter one is the last.
+// GitLab answers at most this many rows, whatever page size is asked for.
 const API_PAGE = 100;
-const MAX_JOB_PAGES = 50;
+const MAX_PAGES = 50;
 
-type GlabJobRow = { name: string; status: string };
-
-/** Every job of one pipeline. Throws past the page cap: a partial list would read as a passing pipeline. */
-const listPipelineJobs = (project: string, pipelineId: number): GlabJobRow[] => {
-  const jobs: GlabJobRow[] = [];
-  for (let page = 1; page <= MAX_JOB_PAGES; page++) {
-    const rows = runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${pipelineId}/jobs?per_page=${API_PAGE}&page=${page}`]);
-    jobs.push(...rows);
-    if (rows.length < API_PAGE) return jobs;
+/** Up to `limit` rows of a list, read page by page until one is short. */
+const readRows = <T>(limit: number, readPage: (page: number, perPage: number) => T[]): T[] => {
+  // The page size stays the same for the whole walk: a change would shift the later pages.
+  const perPage = Math.min(limit, API_PAGE);
+  const rows: T[] = [];
+  for (let page = 1; rows.length < limit; page++) {
+    const got = readPage(page, perPage);
+    rows.push(...got);
+    if (got.length < perPage) break;
   }
-  throw new Error(`pipeline ${pipelineId} job list passed ${MAX_JOB_PAGES} pages`);
+  return rows.slice(0, limit);
 };
+
+/** A whole list. Throws past the page cap, because callers read what they get as complete. */
+const readAllRows = <T>(what: string, readPage: (page: number, perPage: number) => T[]): T[] =>
+  readRows(Infinity, (page, perPage) => {
+    if (page > MAX_PAGES) throw new Error(`${what} passed ${MAX_PAGES} pages`);
+    return readPage(page, perPage);
+  });
+
+const listCli = <T>(args: string[], limit: number): T[] =>
+  readRows(limit, (page, perPage) => runGlabJson<T[]>([...args, '--per-page', String(perPage), '--page', String(page)]));
 
 function issueNumber(row: GlabIssueRow): number {
   return row.iid ?? row.number ?? 0;
@@ -210,7 +220,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         if (pr == null) return [];
         let rows: GlabBlockRow[];
         try {
-          rows = glabApiJson<GlabBlockRow[]>(blocks(pr)) ?? [];
+          rows = readAllRows(`!${pr} blocker list`, (page, perPage) => glabApiJson<GlabBlockRow[]>(`${blocks(pr)}?per_page=${perPage}&page=${page}`) ?? []);
         } catch (error) {
           if (isUnavailable(String(error))) return null;
           throw error;
@@ -250,12 +260,11 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async issueList(filter: IssueListFilter = {}): Promise<ForgeIssue[]> {
-    const args = ['issue', 'list', ...this.repoFlag(), '--per-page', String(filter.limit ?? 200)];
+    const args = ['issue', 'list', ...this.repoFlag()];
     if (filter.state === 'closed') args.push('--closed');
     if (filter.state === 'open') args.push('--opened');
     if (filter.labels?.length) args.push('--label', filter.labels.join(','));
-    const rows = runGlabJson<GlabIssueRow[]>(args);
-    return rows.map(mapIssue);
+    return listCli<GlabIssueRow>(args, filter.limit ?? 200).map(mapIssue);
   }
 
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
@@ -291,18 +300,19 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}): Promise<ForgePr[]> {
-    const base = ['mr', 'list', ...this.repoFlag(), '--per-page', String(filter.limit ?? 100)];
+    const base = ['mr', 'list', ...this.repoFlag()];
+    const limit = filter.limit ?? 100;
     // `glab mr list --closed` excludes merged merge requests, but a closed list is every non-open one
-    // on the other forges, so read merged and closed separately (a full page of either grows the
+    // on the other forges, so read merged and closed separately (a full list of either grows the
     // caller's limit, keeping the truncation check honest).
     if (filter.state === 'closed') {
-      return [...runGlabJson<GlabMrRow[]>([...base, '--merged']), ...runGlabJson<GlabMrRow[]>([...base, '--closed'])].map(mapMr);
+      return [...listCli<GlabMrRow>([...base, '--merged'], limit), ...listCli<GlabMrRow>([...base, '--closed'], limit)].map(mapMr);
     }
     const args = [...base];
     if (filter.state === 'open') args.push('--opened');
     // `glab mr list` shows opened merge requests only unless told otherwise; merged ones need --all.
     if (filter.state === 'all') args.push('--all');
-    return runGlabJson<GlabMrRow[]>(args).map(mapMr);
+    return listCli<GlabMrRow>(args, limit).map(mapMr);
   }
 
   async prView(number: number): Promise<ForgePr> {
@@ -383,12 +393,18 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   private listNotesRaw(issue: number): GlabNote[] {
-    return glabApiJson<GlabNote[]>(`${this.notesEndpoint(issue)}?per_page=100&sort=asc&order_by=created_at`) ?? [];
+    return this.readNotes(this.notesEndpoint(issue));
   }
 
   private listMrNotesRaw(mr: number): GlabNote[] {
-    const base = `projects/${encodeURIComponent(this.repo)}/merge_requests/${mr}/notes`;
-    return glabApiJson<GlabNote[]>(`${base}?per_page=100&sort=asc&order_by=created_at`) ?? [];
+    return this.readNotes(`projects/${encodeURIComponent(this.repo)}/merge_requests/${mr}/notes`);
+  }
+
+  private readNotes(endpoint: string): GlabNote[] {
+    return readAllRows(
+      'note list',
+      (page, perPage) => glabApiJson<GlabNote[]>(`${endpoint}?per_page=${perPage}&page=${page}&sort=asc&order_by=created_at`) ?? [],
+    );
   }
 
   private notesEndpoint(issue: number): string {
@@ -516,7 +532,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     ]);
     if (pipelines.length === 0) return [];
     const latest = pipelines.slice().sort((a, b) => b.id - a.id)[0];
-    return listPipelineJobs(project, latest.id).map((job) => ({
+    const jobs = readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
+      runGlabJson<Array<{ name: string; status: string }>>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
+    );
+    return jobs.map((job) => ({
       name: job.name,
       status:
         job.status === 'running'
