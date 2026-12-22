@@ -183,6 +183,14 @@ describe('prLinksIssue', () => {
     expect(branchNamesIssue('claude/v2-12-foo', 12)).toBe(true);
     expect(branchNamesIssue('claude/v2-112-foo', 12)).toBe(false);
   });
+
+  test.each(['release/v1.12.0', 'release/12.4.0', 'release/v1.4.12', 'chore/zod-3.12.4', 'renovate/typescript-12.x', 'renovate/major-12-react', 'dependabot/npm_and_yarn/zod-12'])('a version in %p names no issue', (branch) => {
+    expect(branchNamesIssue(branch, 12)).toBe(false);
+  });
+
+  test.each(['issue-12', '12-login', 'fix/12-login', 'fix/login-12', 'fix/v1.4-login-12', 'surplus2/issue-12-verify'])('the issue number in %p names it', (branch) => {
+    expect(branchNamesIssue(branch, 12)).toBe(true);
+  });
 });
 
 describe('readClaimLabels', () => {
