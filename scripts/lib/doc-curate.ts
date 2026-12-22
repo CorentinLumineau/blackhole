@@ -40,6 +40,15 @@ export type ArchiveOutcome = ArchivePlan & {
   index_deltas: IndexDelta[];
 };
 
+/** How the `skipped` reason of a doc starts when the citation scan was incomplete. */
+const SCAN_UNREAD_REASON = 'citation scan could not read';
+
+/** The stderr line for docs that stay only because the scan was incomplete, which `--check` alone reports as nothing to do; null when there are none. */
+export const unreadNotice = (plan: ArchivePlan): string | null => {
+  const unread = plan.skipped.filter((doc) => doc.reason.startsWith(SCAN_UNREAD_REASON));
+  return unread.length > 0 ? `doc-curate: ${unread.length} doc(s) past the window not archived: ${unread[0].reason}` : null;
+};
+
 const MAX_SCAN_FILE_BYTES = 1_048_576;
 const FRONTMATTER_RE = /^(---\r?\n)([\s\S]*?)(\r?\n---)/;
 
@@ -149,7 +158,7 @@ export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePl
       skipped.push({ path: relPath, reason: `cited outside documentation/ by ${citingFile}` });
     } else if (readErrors.length > 0) {
       const more = readErrors.length > 1 ? ` and ${readErrors.length - 1} more` : '';
-      skipped.push({ path: relPath, reason: `citation scan could not read ${readErrors[0]}${more}` });
+      skipped.push({ path: relPath, reason: `${SCAN_UNREAD_REASON} ${readErrors[0]}${more}` });
     } else {
       archivable.push({
         path: relPath,

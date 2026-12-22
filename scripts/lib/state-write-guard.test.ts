@@ -1497,6 +1497,15 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(exitCode).toBe(1);
   });
 
+  test('a config.json that does not parse refuses a bound transition by name instead of throwing', () => {
+    const result = withQueue({ live: ready, candidate: flying, receipt: receiptOf([IMPLEMENT]) }, ({ tmpPath, livePath }) => {
+      fs.writeFileSync(path.join(path.dirname(livePath), 'config.json'), '{not json');
+      return validateStateWrite({ tmpPath, livePath, entityKey: 'issues' });
+    });
+    expect(result.ok).toBe(false);
+    expect((result as { reason: string }).reason).toContain('config.json');
+  });
+
   test('turning in-flight is accepted when the receipt holds the unit, and refused when it holds another', () => {
     expect(verdict({ live: ready, candidate: flying, receipt: receiptOf([IMPLEMENT]) })).toEqual({ ok: true });
     expect(reasonOf({ live: ready, candidate: flying, receipt: receiptOf([REVIEW_77]) })).toContain('holds no unit acme#42');

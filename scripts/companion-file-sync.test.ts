@@ -83,6 +83,12 @@ describe('companion-file-sync helpers', () => {
       expect(() => runCompanionFileSync(repo, ['src/foo.ts'])).toThrow('config.json');
       expect(fs.existsSync(path.join(repo, 'ARCHITECTURE.md'))).toBe(false);
       expect(runCompanionFileSync(repo, ['documentation/foo.md'])).toEqual({ repairs: [] });
+
+      const journeys = path.join(repo, 'documentation', 'reference', 'journeys.md');
+      fs.mkdirSync(path.dirname(journeys), { recursive: true });
+      fs.writeFileSync(journeys, '---\ntype: reference\nstatus: current\n---\n\n# Journeys\n');
+      expect(() => runCompanionFileSync(repo, ['src/foo.ts'])).toThrow('config.json');
+      expect(fs.readFileSync(journeys, 'utf-8')).toContain('summary:');
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
@@ -178,6 +184,11 @@ describe('companion-file-sync repairs', () => {
       expect(stat.isSymbolicLink()).toBe(true);
       expect(fs.readlinkSync(path.join(repo, 'AGENTS.md'))).toBe('CLAUDE.md');
       expect(fs.existsSync(path.join(repo, 'CLAUDE.md'))).toBe(true);
+
+      // With CLAUDE.md in place only the link is repaired, which needs no project name.
+      fs.unlinkSync(path.join(repo, 'AGENTS.md'));
+      fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), '{not json');
+      expect(runCompanionFileSync(repo, ['CLAUDE.md']).repairs.map((r) => r.file)).toEqual(['AGENTS.md']);
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }

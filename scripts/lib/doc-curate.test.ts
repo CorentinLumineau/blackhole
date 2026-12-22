@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
 import { renderRootIndexFile } from './doc-index-generate.ts';
-import { makeTempDir } from './fs.ts';import { applyArchive, planArchive } from './doc-curate.ts';
+import { makeTempDir } from './fs.ts';
+import { applyArchive, planArchive, unreadNotice } from './doc-curate.ts';
 
 const dirs: string[] = [];
 const makeRepo = (): string => {
@@ -434,6 +435,8 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
       const plan = planArchive(repo, now);
       expect(plan.archivable).toEqual([]);
       expect(plan.skipped).toEqual([{ path: 'plans/old.md', reason: `citation scan could not read ${unreadable} (EACCES)` }]);
+      expect(unreadNotice(plan)).toBe(`doc-curate: 1 doc(s) past the window not archived: citation scan could not read ${unreadable} (EACCES)`);
+      expect(unreadNotice({ archivable: [], skipped: [] })).toBeNull();
     } finally {
       denied.mockRestore();
     }

@@ -387,7 +387,12 @@ const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: stri
     const holds = (role?: string, step?: string): string | null => {
       const r = load();
       if (!r.ok) return r.reason;
-      const keys = unitKeys(receiptDir, num, r.receipt);
+      let keys: string[];
+      try {
+        keys = unitKeys(receiptDir, num, r.receipt);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
       if (receiptHolds(r.receipt, keys, role, step)) return null;
       if (role === undefined && holdsAsGroupMember(r.receipt, receiptDir, num, cur)) return null;
       return `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
