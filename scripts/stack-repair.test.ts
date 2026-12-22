@@ -1580,3 +1580,104 @@ describe('folded-into parent skips destructive replay', () => {
     }
   });
 });
+
+describe('restack --apply against a parent head that moved', () => {
+  const parentBranch = childBranchFor(1);
+  const childBranch = childBranchFor(2);
+
+  // The child is cut at the parent's tip, then `move` changes the parent, which is pushed again.
+  const restackAfter = (move: (work: string, git: (...args: string[]) => string) => void) => {
+    const root = makeTempDir('blackhole-restack-moved');
+    const work = `${root}/work`;
+    const queuePath = `${root}/queue.json`;
+    const run = (cwd: string, ...args: string[]) => {
+      const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const git = (...args: string[]) => run(work, ...args);
+    const commit = (files: Record<string, string>, message: string) => {
+      for (const [name, content] of Object.entries(files)) fs.writeFileSync(`${work}/${name}`, content);
+      git('add', '-A');
+      git('commit', '-qm', message);
+    };
+    const logs: string[] = [];
+    const spies = [
+      spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+      spyOn(console, 'error').mockImplementation((m: string) => void logs.push(m)),
+      spyOn(ghCli, 'runGhApi').mockImplementation(() => ({
+        status: 0,
+        stdout: JSON.stringify({ number: 42, state: 'open', head: { ref: childBranch, sha: 'abc' }, base: { ref: parentBranch } }),
+        stderr: '',
+        error: null,
+      })),
+    ];
+    try {
+      run(root, 'init', '-q', '--bare', '-b', 'main', `${root}/origin.git`);
+      run(root, 'init', '-q', '-b', 'main', work);
+      git('config', 'user.email', 'campaign@example.invalid');
+      git('config', 'user.name', 'campaign');
+      git('remote', 'add', 'origin', `${root}/origin.git`);
+      commit({ 'shared.txt': 'base\n' }, 'base');
+      git('checkout', '-qb', parentBranch);
+      commit({ 'kept.txt': 'p\n', 'dropped.txt': 'p\n' }, 'parent work');
+      const oldTip = git('rev-parse', 'HEAD');
+      git('checkout', '-qb', childBranch);
+      commit({ 'child.txt': 'c\n', 'shared.txt': 'from the child\n' }, 'child work');
+      git('push', '-q', 'origin', 'main', parentBranch, childBranch);
+      git('checkout', '-q', parentBranch);
+      move(work, git);
+      git('push', '-qf', 'origin', parentBranch);
+      const newTip = git('rev-parse', 'HEAD');
+      git('checkout', '-q', childBranch);
+
+      const queueBefore = JSON.stringify({ issues: { '1': { status: 'in-flight', pr: 41 }, '2': { status: 'ready', pr: 42, stacked_on: 1, parent_tip_sha: oldTip } } });
+      fs.writeFileSync(queuePath, queueBefore);
+      const childBefore = git('ls-remote', 'origin', childBranch).slice(0, 40);
+      const code = main(
+        ['restack', '--queue', queuePath, '--repo-root', work, '--repo-slug', 'o/r', '--child-issue', '2', '--parent-branch', parentBranch, '--apply'],
+        () => null,
+      );
+      const childAfter = git('ls-remote', 'origin', childBranch).slice(0, 40);
+      return {
+        code,
+        newTip,
+        childBefore,
+        childAfter,
+        childFiles: git('ls-tree', '--name-only', childAfter).split('\n'),
+        ownFiles: git('diff', '--name-only', newTip, childAfter).split('\n'),
+        firstParent: git('rev-parse', `${childAfter}^1`),
+        queueBefore,
+        queue: fs.readFileSync(queuePath, 'utf-8'),
+        output: logs.join('\n'),
+      };
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  test('a rewritten parent takes its old commit out of the child, which keeps only its own files', () => {
+    const r = restackAfter((work, git) => {
+      fs.rmSync(`${work}/dropped.txt`);
+      git('add', '-A');
+      git('commit', '-q', '--amend', '-m', 'parent work, rewritten');
+    });
+    expect(r.code).toBe(0);
+    expect(r.childFiles).toEqual(['child.txt', 'kept.txt', 'shared.txt']);
+    expect(r.ownFiles).toEqual(['child.txt', 'shared.txt']);
+    expect(r.firstParent).toBe(r.childBefore);
+    expect(JSON.parse(r.queue).issues['2'].parent_tip_sha).toBe(r.newTip);
+  });
+
+  test('a parent that conflicts with the child exits 1 with nothing pushed and the queue unchanged', () => {
+    const r = restackAfter((work, git) => {
+      fs.writeFileSync(`${work}/shared.txt`, 'from the parent\n');
+      git('commit', '-qam', 'more parent work');
+    });
+    expect(r.code).toBe(1);
+    expect(r.output).toContain('restack conflict in: shared.txt — nothing pushed');
+    expect(r.childAfter).toBe(r.childBefore);
+    expect(r.queue).toBe(r.queueBefore);
+  });
+});
