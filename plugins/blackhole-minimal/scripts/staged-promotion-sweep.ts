@@ -97,6 +97,7 @@ function main(): void {
   process.stdout.write(`${JSON.stringify(rows)}\n`);
   if (checkMode) {
     const gate = evaluatePreMergeStagedGate(rows);
+    for (const notice of gate.notices) console.error(`staged-promotion-sweep: ${notice}`);
     if (!gate.ok) {
       for (const message of gate.messages) {
         console.error(`staged-promotion-sweep: ${message}`);

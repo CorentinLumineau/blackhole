@@ -1,6 +1,14 @@
 import { loadManifest, validateEntries, type Manifest } from './carry-staged-artifacts.ts';
 import { writeJsonAtomic } from './fs.ts';
 
+const assertIssue = (manifest: Manifest, manifestPath: string, issue: number): void => {
+  if (manifest.issue !== issue) throw new Error(`${manifestPath}: manifest is for issue ${String(manifest.issue)}, not ${issue}`);
+};
+
+/** The recorded reason an entry is not carried; `undefined` when absent or blank. */
+export const waiverReasonOf = (raw: unknown): string | undefined =>
+  typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
+
 /**
  * Append one validated entry to `.blackhole/staged/<issue>/manifest.json` via `.tmp` + rename,
  * creating the manifest when absent. Rationale: blackhole-state.md § Staging.
@@ -16,9 +24,7 @@ export const appendManifestEntry = (manifestPath: string, issue: number, entry: 
   // An existing zero-byte or unparseable manifest throws here: overwriting it would drop the
   // entries prior producers staged.
   const existing = loadManifest(manifestPath);
-  if (existing !== null && existing.issue !== issue) {
-    throw new Error(`${manifestPath}: manifest is for issue ${String(existing.issue)}, not ${issue}`);
-  }
+  if (existing !== null) assertIssue(existing, manifestPath, issue);
 
   const next: Manifest = {
     issue,
@@ -27,4 +33,24 @@ export const appendManifestEntry = (manifestPath: string, issue: number, entry: 
   };
   writeJsonAtomic(manifestPath, next, { ensureDir: true, cleanupTmpOnError: true });
   return next;
+};
+
+/**
+ * Record why the staged documents of `issue` will not be carried, on every entry with no reason yet.
+ * Returns how many entries changed.
+ *
+ * @throws when there is no readable manifest, when it belongs to a different issue, or on a blank reason.
+ */
+export const waiveManifestEntries = (manifestPath: string, issue: number, reason: string): { waived: number; entries: number } => {
+  const waiver_reason = waiverReasonOf(reason);
+  if (!waiver_reason) throw new Error(`${manifestPath}: a waiver needs a reason`);
+  const existing = loadManifest(manifestPath);
+  if (existing === null) throw new Error(`${manifestPath}: no manifest, so nothing is staged to waive`);
+  assertIssue(existing, manifestPath, issue);
+  const waived = existing.entries.filter((e) => !waiverReasonOf(e.waiver_reason)).length;
+  if (waived > 0) {
+    const entries = existing.entries.map((e) => (waiverReasonOf(e.waiver_reason) ? e : { ...e, waiver_reason }));
+    writeJsonAtomic(manifestPath, { ...existing, updated_at: new Date().toISOString(), entries }, { cleanupTmpOnError: true });
+  }
+  return { waived, entries: existing.entries.length };
 };

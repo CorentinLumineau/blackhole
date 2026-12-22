@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { carryManifest, loadManifest } from './lib/carry-staged-artifacts.ts';
-import { landedPlan, stagedPlanIsStale } from './lib/stage-document.ts';
+import { landedPlan, planBody, stagedPlanIsStale } from './lib/stage-document.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { runStageDocument } from './stage-document.ts';
 
@@ -80,6 +80,18 @@ describe('stage-document plan', () => {
     withRepo({ '.blackhole/plans/issue-7.md': PLAN, '.blackhole/plans/issue-8.md': PLAN }, ({ stage }) => {
       stage('plan', '--issue', '7');
       expect(stage('plan', '--issue', '8', '--title', TITLE).target_path).toBe(`${name}-8.md`);
+    });
+  });
+
+  test('a member of a group plan finds it, and its own plan first', () => {
+    const doc = (issue: number, body: string): string => `---\nissue: "#${issue}"\n---\n${body}`;
+    const group = doc(7, '\n## Issues\n\n### #7\n- #7.1: a - test: `a.test.ts`\n\n### #8\n- #8.1: b - test: `b.test.ts`\n\n### #9\n- #9.1: c - test: `c.test.ts`\n\n## Notes\n\n### #10\n');
+    withRepo({ 'documentation/plans/plan-a-group.md': group, 'documentation/plans/plan-b-own.md': doc(9, '# Own\n') }, ({ root }) => {
+      const found = [7, 8, 9, 10].map((n) => landedPlan(root, n)?.replace(`${root}${path.sep}documentation${path.sep}plans${path.sep}`, '') ?? null);
+      expect(found).toEqual(['plan-a-group.md', 'plan-a-group.md', 'plan-b-own.md', null]);
+      fs.writeFileSync(path.join(root, 'documentation/plans/plan-a-group.md'), group.replaceAll('\n', '\r\n'));
+      expect(landedPlan(root, 8)).toBe(path.join(root, 'documentation/plans/plan-a-group.md'));
+      expect(planBody(group.replaceAll('\n', '\r\n'))).toBe(planBody(group));
     });
   });
 

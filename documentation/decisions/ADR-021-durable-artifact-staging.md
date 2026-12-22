@@ -434,6 +434,20 @@ plan time.
 dispatch refusal names the command for each issue. Every path, and the state that stays in
 `.blackhole/`: `src/references/document-locations.md`.
 
+### Waivers and plans staged after the carry (2026-12-22)
+
+- **A script writes the waiver.** An issue closed without a pull request needs a `waiver_reason` on
+  each manifest entry, and only a hand edit could add it. `scripts/stage-manifest.ts waive` now does,
+  so that file stays the one writer of a manifest.
+- **A plan staged again after the carry is reported.** The carry step keeps a file the pull request
+  already changed, so a later version of the plan stayed behind while the sweep said `carried`. For an
+  issue that is not merged, the sweep now says `carried_out_of_date` when the two texts differ.
+
+**Alternative rejected**: let `carried_out_of_date` block the merge. The script cannot tell a missed
+update from an edit the pull request made on purpose, and the second kind could never be cleared.
+Only plans are compared: an investigation can be merged into an existing document, and an ADR is
+edited in review.
+
 ## References
 
 - `documentation/audits/documentation-framework-alignment.md` — source audit, §3.1 root cause

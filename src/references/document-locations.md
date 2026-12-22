@@ -30,7 +30,7 @@ the new one ends in `-<issue>`.
 
 **Reading**: the dispatch gates and the planner read the draft, because it exists before the pull
 request does. The review audit and the milestone planner fall back to the committed plan when the
-draft is gone (`landedPlan`, `scripts/lib/stage-document.ts`). A draft from before this layout stays
+draft is gone (`landedPlan`, `scripts/lib/stage-document.ts`); a member of a group finds the group's plan. A draft from before this layout stays
 readable in place; staging copies it.
 
 ## Why drafts start in `.blackhole/`
@@ -41,7 +41,7 @@ campaigns see the issue as claimed, and writing to the main checkout would leave
 commits it into `documentation/` in the issue's pull request.
 
 Three cases never reach `documentation/`: the documents of an issue closed without a pull
-request, whose manifest entries get a `waiver_reason`; the working notes of a design or brainstorm, whose content becomes the ADR or
+request, whose manifest entries get a `waiver_reason` (`scripts/stage-manifest.ts waive`); the working notes of a design or brainstorm, whose content becomes the ADR or
 brainstorm document; and a hunt wave that files no issue, whose findings stay in the ledger. With
 `docs_governance.enabled: false` no draft is carried at all.
 

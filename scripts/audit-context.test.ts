@@ -122,6 +122,8 @@ describe('buildAuditContext', () => {
     put('documentation/plans/plan-a.md', '---\nissue: "#7"\ntrack: quick\n---\ncommitted\n');
     expect(buildAuditContext({ ...input, planFile: path.join(dir, '.blackhole/plans/issue-7.md') }).planText).toContain('track: quick');
     expect(() => buildAuditContext({ ...noPlan, noPlanReason: 'skip' })).toThrow('plan artifact(s) exist for issue 7');
+    put('documentation/plans/plan-a.md', '---\nissue: "#6"\n---\n\n## Issues\n\n### #6\n- #6.1: a\n\n### #7\n- #7.1: b\n');
+    expect(() => buildAuditContext({ ...noPlan, noPlanReason: 'skip' })).toThrow('plan artifact(s) exist for issue 7');
     fs.rmSync(path.join(dir, 'documentation/plans'), { recursive: true });
   });
 

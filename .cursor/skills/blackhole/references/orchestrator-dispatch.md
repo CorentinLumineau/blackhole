@@ -89,7 +89,9 @@ Fixed ordering — do not reorder these steps; closing the issue or filing child
 artifact PR merges breaks the audit trail (see the milestone plan's Threat Model, Repudiation
 row).
 
-On `planner` returning `status: ready, track: brainstorm`:
+On `planner` returning `status: ready, track: brainstorm`, run every step when `docs_governance.enabled` resolves `true`. When it is
+`false`, no document is committed (ADR-010 D5): skip steps 1-3, and in step 5 post the draft's requirements and options in the closing
+comment in place of the PR number, because the draft stays in the gitignored `.blackhole/plans/`.
 
 1. Spawn `implementer` with `execution_mode: docs-only`, Touch-Paths restricted to
    `documentation/brainstorms/{slug}.md`, Objective "commit the working draft from
@@ -322,7 +324,9 @@ one `unharnessed-worker.ts` child.
 5. Write `{"audits": [{"critic_status": "completed", "findings": [...]}]}` to a file (in a `campaign-chains` run, `outcomes[].plan_critic` as it is)
    and run `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts record --campaign-dir <abs .blackhole> --issue <N> --critic-file <file>`.
    It writes `## Plan Critic Results` in the plan and one `phase: plan` ledger row per finding, and resolves the rows an earlier record left
-   `open` that a completed audit no longer reports.
+   `open` that a completed audit no longer reports. That edit makes the staged plan older than its working copy, which refuses the dispatch: when
+   `docs_governance.enabled` resolves `true`, run
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
 
 A critic that failed or returned no list is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
 never read as a clean audit.

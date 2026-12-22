@@ -79,3 +79,35 @@ describe('stage-manifest CLI append', () => {
     expect(fs.existsSync(manifest)).toBe(false);
   });
 });
+
+describe('stage-manifest CLI waive', () => {
+  const waive = (...args: string[]) => out(run(['waive', '--manifest', manifest, ...args]));
+  const stage = (over: Record<string, unknown>[]) => fs.writeFileSync(manifest, JSON.stringify({ issue: 7, updated_at: 'x', entries: over.map((o) => JSON.parse(entryJson(o))) }));
+  const reasons = () => JSON.parse(fs.readFileSync(manifest, 'utf-8')).entries.map((e: { waiver_reason?: string }) => e.waiver_reason);
+
+  test('writes the reason on every entry that has none and keeps an earlier one', async () => {
+    stage([{}, { waiver_reason: 'superseded by #99' }, { waiver_reason: ' ' }]);
+    const [code, stdout] = await waive('--issue', '7', '--reason', 'closed without a pull request');
+    expect(code).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ issue: 7, waived: 2, entries: 3 });
+    expect(reasons()).toEqual(['closed without a pull request', 'superseded by #99', 'closed without a pull request']);
+  });
+
+  test('a missing manifest, another issue and a blank reason are refused and write nothing', async () => {
+    const [absent, , message] = await waive('--issue', '7', '--reason', 'r');
+    expect(absent).toBe(1);
+    expect(message).toContain(manifest);
+    expect(fs.existsSync(manifest)).toBe(false);
+    stage([{}]);
+    const before = fs.readFileSync(manifest, 'utf-8');
+    expect((await waive('--issue', '8', '--reason', 'r'))[0]).toBe(1);
+    expect((await waive('--issue', '7', '--reason', '  '))[0]).toBe(1);
+    expect(fs.readFileSync(manifest, 'utf-8')).toBe(before);
+  });
+
+  test('a missing reason and a flag of append are usage errors', async () => {
+    stage([{}]);
+    expect((await waive('--issue', '7'))[0]).toBe(2);
+    expect((await waive('--issue', '7', '--reason', 'r', '--entry-json', '{}'))[0]).toBe(2);
+  });
+});
