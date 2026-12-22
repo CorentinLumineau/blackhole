@@ -1,11 +1,7 @@
-/** Ops surfaces that should stage/patch a runbook (issue #689). */
-export const OPS_TOUCH_PATH_GLOBS = [
-  '.github/workflows/**',
-  '.devlocal/**',
-  'scripts/ci-*.sh',
-  '**/e2e/**/*runner*',
-] as const;
-
+/**
+ * True when a touch-path is an ops surface, whose change should stage or patch a runbook: a CI
+ * workflow, `.devlocal`, a `scripts/ci-*` file, or an e2e runner.
+ */
 export function touchPathsHitOpsSurface(touchPaths: string[]): boolean {
   const normalized = touchPaths.map((p) => p.replace(/\\/g, '/'));
   return normalized.some((path) => {
