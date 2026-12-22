@@ -43,6 +43,36 @@ describe('improvement-loop-verify CLI', () => {
       expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
     }));
 
+  const envelope = (over: Record<string, unknown>) =>
+    `echo '${JSON.stringify({ metric_id: 'debt', commit_sha: 'f'.repeat(40), method_version: '1.0.0', value: 7, ...over })}'`;
+  test.each([
+    ['reports another commit', envelope({}), `metric_cmd measured ${'f'.repeat(40)} on base`],
+    ['has no metric_id', envelope({ metric_id: undefined }), 'metric_cmd envelope on base needs metric_id'],
+    ['prints a bare number', 'echo 7', 'metric_cmd envelope on base needs metric_id'],
+    ['prints text', 'echo seven', 'metric_cmd printed no JSON envelope on base'],
+    ['has a value that is not a number', envelope({ value: '7' }), 'metric_cmd envelope on base needs metric_id'],
+  ])('fails a claim whose metric %s', (_name, metric, reason) =>
+    withClaim({}, 7, (repo, base, head) => {
+      const { code, result } = verify(repo, '--base', base, '--head', head);
+      expect(result.errors.join('\n')).toContain(reason);
+      expect(result.rows).toEqual([]);
+      expect(code).toBe(1);
+    }, { 'metric.sh': metric }));
+
+  test('fails a claim whose setup_cmd fails, and says why', () =>
+    withClaim({ setup_cmd: 'echo "no lockfile" >&2; exit 3' }, 7, (repo, base, head) => {
+      const { code, result } = verify(repo, '--base', base, '--head', head);
+      expect(result.errors.join('\n')).toContain('setup_cmd failed on base: no lockfile');
+      expect(code).toBe(1);
+    }));
+
+  test('a guard that is killed, and so has no exit status, is red', () =>
+    withClaim({ guard_cmds: ['kill -9 $$'] }, 7, (repo, base, head) => {
+      const { code, result } = verify(repo, '--base', base, '--head', head);
+      expect(result.errors.join('\n')).toContain('debt: guard `kill -9 $$` exited');
+      expect(code).toBe(1);
+    }));
+
   test('reads a gamed change from the real diff, renames and quoted paths included', () =>
     withClaim({}, 7, (repo, base) => {
       runGit(repo, ['mv', 'é.test.ts', 'moved.test.ts']);
