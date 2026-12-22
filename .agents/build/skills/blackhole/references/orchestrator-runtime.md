@@ -300,8 +300,8 @@ after reading checkpoint and forge sync:
    next turn starts more than 40 minutes after its last heartbeat (a usage pause, an idle wait,
    a host with no wake scheduled inside the lease) lapses and is invisible to peers until that
    turn. A stopped campaign releases its record (`phase-stop.md`) and is invisible until it is
-   resumed. A non-zero exit is logged and the turn proceeds. Registry: `multitask-mode.md` §
-   Peer campaign registry.
+   resumed. A non-zero `heartbeat` exit is logged and the turn proceeds; a non-zero `detect` exit
+   gives no verdict and is handled as `unknown`. Registry: `multitask-mode.md` § Peer campaign registry.
 
 **MUST** complete `recovery-protocol.md` §5 orchestrator checklist before spawning
 `implementer` when any in-flight issue has a dirty worktree or recovery stash. Do not spawn

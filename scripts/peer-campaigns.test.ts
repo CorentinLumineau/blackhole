@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -384,13 +384,56 @@ describe('peer-campaigns: a campaign file that does not parse', () => {
     }
   };
 
-  test.each(['queue.json', 'config.json'])('%s: the heartbeat is refused and the last record keeps its claims', (file) => {
+  test.each(['queue.json', 'config.json'])('%s: the heartbeat exits 1 naming the file and renews the record with its claims', (file) => {
     withBroken(file, () => {
       const r = run(['heartbeat', '--turn', '2', '--campaign-dir', dir()]);
       expect(r.code).toBe(1);
       expect(r.err).toContain(file);
-      expect(refreshHeartbeatForCampaign(dir())).toBe(false);
-      expect(ownRecord()).toMatchObject({ turn: 1, claims: [7] });
+      expect(r.out).toContain('turn 2, 1 claim.');
+      expect(ownRecord()).toMatchObject({ turn: 2, claims: [7] });
+    });
+  });
+
+  test.each(['queue.json', 'config.json'])('%s: a refresh past the first lease keeps the claims visible to a peer', (file) => {
+    withBroken(file, () => {
+      const later = { ...realDeps, nowMs: () => Date.now() + 60 * 60_000 };
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(refreshHeartbeatForCampaign(dir(), { ...realDeps, nowMs: () => Date.now() + 30 * 60_000 })).toBe(true);
+        expect(errors.mock.calls.flat().join('\n')).toContain(file);
+      } finally {
+        errors.mockRestore();
+      }
+      expect(detectForCampaign(campaign(wt2), later)?.peers.map((p) => p.claims)).toEqual([[7]]);
+    });
+  });
+
+  test('config.json: the renewed record keeps its role and manager', () => {
+    const config = path.join(dir(), 'config.json');
+    withBroken('config.json', () => {
+      const coordination = { role: 'peer', manager_session: 'manager-1' };
+      writeJson(config, { usage_budget: { coordination } });
+      expect(run(['heartbeat', '--turn', '2', '--campaign-dir', dir()]).code).toBe(0);
+      expect(ownRecord()).toMatchObject(coordination);
+      fs.writeFileSync(config, '{not json');
+      expect(run(['heartbeat', '--turn', '3', '--campaign-dir', dir()]).code).toBe(1);
+      expect(ownRecord()).toMatchObject({ turn: 3, ...coordination });
+    });
+  });
+
+  test('queue.json: a host-scoped session still captures a new claim', () => {
+    withBroken('queue.json', () => {
+      const deps = { ...realDeps, hostSessionId: () => 'host-capture' };
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(ensureHeartbeatForCampaign(dir(), deps, { claim: 9 })).toBe(true);
+        const record = JSON.parse(fs.readFileSync(path.join(registry, 'host-capture.json'), 'utf-8'));
+        expect(record.claims).toContain(9);
+      } finally {
+        errors.mockRestore();
+        run(['release', '--campaign-dir', dir()], deps);
+        fs.rmSync(path.join(dir(), '.tmp', 'campaign-last-session.json'), { force: true });
+      }
     });
   });
 

@@ -31,10 +31,11 @@ Bootstrap order, every `run` start:
    The heartbeat stays the required bootstrap step: the state writers (`record-route`, `record-review`,
    and `campaign-record` `scope`, `decision`, `park`, `resolve`) also register a host-scoped session after
    a write, as a safety net only. Such an implicit record is never released and lapses at the 40-minute lease.
-   The summary's Peers row then reads `detect` itself. A non-zero exit means no record was
-   written, so a peer could not see this session: restate its stderr line and stop the bootstrap
-   before any spawn. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
-   could not read, or a record that could not be written (one line naming the errno code and the registry directory); exit 2 is a usage error.
+   The summary's Peers row then reads `detect` itself. On a non-zero exit, restate its stderr
+   line and stop the bootstrap before any spawn: a peer could not see this session, or would see
+   incomplete claims. Exit 1 is an unresolvable git common dir, a worktree path or host a peer
+   could not read, a record that could not be written (one line naming the errno code and the registry directory),
+   or a `queue.json` or `config.json` that could not be read (one line naming it; the record is still written); exit 2 is a usage error.
 4. The 6-step form when a `coordinator.md` trigger condition holds.
 5. Migrate the config (§ Config migration), when `.blackhole/config.json` exists.
 6. The summary and the status-page probe (§ Probe procedure). A headless `run --unattended` takes its

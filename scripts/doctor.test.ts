@@ -725,6 +725,7 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
       expect(check).toMatchObject({ id: 'D-SANDBOX-01', severity: 'WARN', ok: false });
       expect(check.detail).toContain('peer campaigns not checked');
       expect(check.detail).toContain('config.json');
+      expect(check.detail).toContain('detect-only');
       expect(exitCodeFromChecks([check])).toBe(0);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

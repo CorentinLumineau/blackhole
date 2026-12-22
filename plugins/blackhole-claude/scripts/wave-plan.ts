@@ -26,12 +26,13 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
 // An active initiative that broke one of its `stop_rules` is planned as `paused`: its issues get no worker. The next forge sync records it.
 // `--record-milestones` appends the plan's initiative-milestone drops to each queue's `initiatives` through the
-// state write guard; exit 1 when the guard refuses and the queue stays as it was.
+// state write guard; exit 1 when the guard refuses and the queue stays as it was, or when `plan` cannot read
+// the queue or the recorded worker cap (`run-context.json`).
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 // `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
 // `wave-receipt.json` into every covered campaign dir, exit 1 prints the expected plan, exit 3 means
-// the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
+// the queue, the recorded worker cap or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
   'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';

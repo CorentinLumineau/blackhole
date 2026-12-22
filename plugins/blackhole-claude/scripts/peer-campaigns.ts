@@ -49,8 +49,10 @@ import {
 // host-scoped session writes `.tmp/campaign-last-session.json` instead, and a record left in this
 // worktree by an earlier session of this campaign is superseded (`supersededSessions`), not a peer.
 // Exit 0 on success; 1 when the git common dir cannot be resolved, or when heartbeat refuses a
-// worktree, host or host session its peers could not read (nothing is written), or when the record
-// cannot be written (one line with the errno code); 2 on a usage error.
+// worktree, host or host session its peers could not read (nothing is written), when the record
+// cannot be written (one line with the errno code), or when a campaign file cannot be read (one line
+// naming it: heartbeat on `queue.json` or `config.json` still renews the record with its last claims
+// or role and prints its usual line, detect on `config.json` prints no verdict); 2 on a usage error.
 
 const USAGE =
   'Usage: bun run scripts/peer-campaigns.ts <heartbeat --turn <n> [--host-session <id>] | detect [--issue <n> | --issues <a,b,c>] | release> [--campaign-dir <dir>]';
@@ -292,7 +294,7 @@ function bestEffort(write: () => boolean): boolean {
   try {
     return write();
   } catch (error) {
-    if (error instanceof HeartbeatRefused || error instanceof CampaignFileUnreadable) return false;
+    if (error instanceof HeartbeatRefused) return false;
     const { code } = error as NodeJS.ErrnoException;
     if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return false;
     throw error;
@@ -302,7 +304,8 @@ function bestEffort(write: () => boolean): boolean {
 /**
  * Refreshes this session's existing peer heartbeat in process without changing its turn number.
  * Returns false (and writes nothing) outside a git repo, when no session is registered, when the
- * session has no active record, or when the heartbeat cannot be written (refused or errno).
+ * session has no active record, or when the heartbeat cannot be written (refused or errno). A
+ * campaign file that cannot be read is named on stderr; the record is still renewed (`heartbeat`).
  */
 export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): boolean {
   return bestEffort(() => {
@@ -313,7 +316,7 @@ export function refreshHeartbeatForCampaign(campaignDir: string, deps: RegistryD
     const records = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries);
     const own = records.find((r) => r.session === session);
     if (!own) return false;
-    heartbeat(campaignDir, clone, own.turn, null, deps);
+    warnUnreadable(heartbeat(campaignDir, clone, own.turn, null, deps));
     return true;
   });
 }
@@ -333,7 +336,7 @@ export function ensureHeartbeatForCampaign(campaignDir: string, deps: RegistryDe
     const { session, hostScoped } = sessionIdentity(campaignDir, deps);
     if (!session || !hostScoped) return false;
     const own = recordsOf(readRegistry(clone.registry, deps.nowMs()).entries).find((r) => r.session === session);
-    heartbeat(campaignDir, clone, own?.turn ?? 0, null, deps, opts.claim === undefined ? [] : [opts.claim]);
+    warnUnreadable(heartbeat(campaignDir, clone, own?.turn ?? 0, null, deps, opts.claim === undefined ? [] : [opts.claim]));
     return true;
   });
 }
@@ -346,7 +349,21 @@ function detectIn(campaignDir: string, clone: Clone, deps: RegistryDeps): Detect
 /** A heartbeat whose record would not parse back: nothing is written. */
 class HeartbeatRefused extends Error {}
 
-function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps, captured: number[] = []): string {
+/** A written heartbeat: its stdout line, and one message per campaign file that could not be read. */
+type HeartbeatResult = { line: string; unreadable: string[] };
+
+const unreadableText = (unreadable: string[]): string => unreadable.map((message) => `peer-campaigns: ${message}`).join('\n');
+
+const warnUnreadable = ({ unreadable }: HeartbeatResult): void => {
+  if (unreadable.length) console.error(unreadableText(unreadable));
+};
+
+/**
+ * Writes this session's record. A campaign file that cannot be read never stops the write, since a
+ * record left to lapse shows peers no session and no claims: the record then keeps the claims
+ * (`queue.json`) or the role and manager (`config.json`) it already had, and the result names the file.
+ */
+function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps, captured: number[] = []): HeartbeatResult {
   const host = deps.hostname();
   const probe = { version: 1, session: 'probe', worktree: clone.worktree, host, host_session: hostSession, host_pid: null, role: 'solo', manager_session: null, turn, started_at: new Date(0).toISOString(), heartbeat_at: new Date(0).toISOString(), claims: [], campaign_dir: path.resolve(campaignDir) };
   if (!parseRecord(JSON.stringify(probe))) {
@@ -354,9 +371,19 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
       `worktree ${JSON.stringify(clone.worktree)}, host ${JSON.stringify(host)} or --host-session cannot be recorded: peers would read the record as unreadable (no ", $, backtick, \\ or control characters)`,
     );
   }
-  // Read before the first write, so a refusal leaves the last record and its claims as they were.
-  const queue = readCampaignFile(campaignDir, 'queue.json') as QueueJson | null;
-  const coordination = readCoordination(campaignDir);
+  const unreadable: string[] = [];
+  /** The value read, or undefined when the file cannot be read (null means there is no such file). */
+  const readable = <T>(read: () => T): T | undefined => {
+    try {
+      return read();
+    } catch (error) {
+      if (!(error instanceof CampaignFileUnreadable)) throw error;
+      unreadable.push(error.message);
+      return undefined;
+    }
+  };
+  const queue = readable(() => readCampaignFile(campaignDir, 'queue.json') as QueueJson | null);
+  const coordination = readable(() => readCoordination(campaignDir));
   const id = sessionIdentity(campaignDir, deps);
   let session = id.session;
   if (!session) {
@@ -380,9 +407,12 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   const startedAt = own?.started_at ?? now;
   // Read before the loop below deletes a predecessor's file: its claims move into this record.
   const inherited = records.filter((r) => r.session !== session && isSelf(r, self)).flatMap((r) => r.claims);
-  const claims = id.hostScoped
-    ? sessionClaims({ queue, recorded: own?.claims ?? [], inherited, captured, liveRecords: livePeers(records, self, nowMs), self: { session, started_at: startedAt } })
-    : claimsOf(queue);
+  const recorded = own?.claims ?? [];
+  const claimsFrom = (q: QueueJson | null): number[] =>
+    id.hostScoped
+      ? sessionClaims({ queue: q, recorded, inherited, captured, liveRecords: livePeers(records, self, nowMs), self: { session, started_at: startedAt } })
+      : claimsOf(q);
+  const claims = queue === undefined ? [...new Set([...recorded, ...inherited, ...captured])].sort((a, b) => a - b) : claimsFrom(queue);
   // An earlier session of this campaign in this worktree (a lost token, or a host-scoped predecessor) is replaced.
   for (const r of records) if (r.session !== session && isSelf(r, self)) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
   const record: PeerRecord = {
@@ -392,7 +422,8 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     host,
     host_session: hostSession ?? own?.host_session ?? null,
     host_pid: deps.hostPid(),
-    ...coordination,
+    role: (coordination ?? own)?.role ?? 'solo',
+    manager_session: (coordination ?? own)?.manager_session ?? null,
     turn,
     started_at: startedAt,
     heartbeat_at: now,
@@ -405,7 +436,7 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     fs.mkdirSync(path.join(campaignDir, '.tmp'), { recursive: true });
     writeJsonAtomic(path.join(campaignDir, LAST_SESSION_FILE), { session });
   }
-  return `Heartbeat: session ${session}, turn ${turn}, ${record.claims.length} claim${record.claims.length === 1 ? '' : 's'}.`;
+  return { line: `Heartbeat: session ${session}, turn ${turn}, ${record.claims.length} claim${record.claims.length === 1 ? '' : 's'}.`, unreadable };
 }
 
 function release(campaignDir: string, clone: Clone, deps: RegistryDeps): string {
@@ -439,7 +470,10 @@ export function run(argv: string[], deps: RegistryDeps = realDeps): { code: numb
 
 function runIn(sub: string, campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps): { code: number; out?: string; err?: string } {
   try {
-    if (sub === 'heartbeat') return { code: 0, out: heartbeat(campaignDir, clone, turn, hostSession, deps) };
+    if (sub === 'heartbeat') {
+      const { line, unreadable } = heartbeat(campaignDir, clone, turn, hostSession, deps);
+      return unreadable.length ? { code: 1, out: line, err: unreadableText(unreadable) } : { code: 0, out: line };
+    }
     if (sub === 'release') return { code: 0, out: release(campaignDir, clone, deps) };
     return { code: 0, out: JSON.stringify(detectIn(campaignDir, clone, deps), null, 2) };
   } catch (error) {
