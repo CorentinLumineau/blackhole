@@ -676,6 +676,7 @@ describe('milestone units', () => {
       { id: 'r#5', issue: 5, reason: 'grouped', detail: ['r#3'] },
     ]);
     expect(out.held.some((h) => h.reason === 'no-slot')).toBe(false);
+    expect(plan(three(), initiatives({}, [5, 3, 4]), undefined, 1).units).toEqual(out.units);
   });
 
   test('the unit forms in issue mode and in milestone mode, which pulls no outside issue into it', () => {

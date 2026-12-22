@@ -322,7 +322,7 @@ export function planWave(input: WaveInput): WavePlan {
     };
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
-      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined);
+      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined).sort((a, b) => a.unit.issue - b.unit.issue);
       if (mine.length < 2) continue;
       const lead = mine[0];
       const same = (x: Cand) => x.unit.kind === lead.unit.kind && x.unit.step === lead.unit.step && x.unit.chain.join() === lead.unit.chain.join();

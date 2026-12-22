@@ -119,12 +119,19 @@ After one refused load, switch to the inline `script`; if the Read fails or that
 take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchestrator hands the workflow one wave as
 `computeWaves` cut it, with no re-sorting and no slicing, in two modes:
 
-0. Before `decide`, the orchestrator claims every initiative milestone unit in the wave, serially, in the
-   foreground: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir <abs repo-root>/.blackhole`
-   (`phase-plan.md` § Initiative milestone claim), once per milestone. It passes on only the issues the output
-   lists as `claimed`, each with `milestone: {initiative, milestone}` in `args.issues[]`, so the planner plans
-   the milestone as one unit; a `dropped` issue leaves the wave, and exit 1 holds the whole milestone for the
-   next turn. The workflow never claims, since the claim writes `queue.json`.
+0. A wave with an initiative milestone unit is claimed between `wave-plan.ts plan` and `check`, serially, in the
+   foreground, once per milestone: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir <abs repo-root>/.blackhole`
+   (`phase-plan.md` § Initiative milestone claim). The workflow never claims, since the claim writes `queue.json`.
+   - Propose the unit to `check` with a `peer-claim` row in `skips` for each of its members the output does
+     not list as `claimed`, and for all of them on exit 1; the lowest member left is the lead. The receipt then
+     holds only what was claimed. A claimed issue outside the unit stays claimed for a later wave.
+   - After `check`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-group.ts --campaign-dir <abs repo-root>/.blackhole` once.
+   - In both modes pass only the lead in `args.issues[]`, with `milestone: {initiative, milestone, members}`,
+     where `members` is the receipt unit's `members`, or the lead alone when it has none. One planner plans all
+     members and one pull request closes them. Leave `route` out of `decide` unless every member has one
+     recorded with the same flags, so the router judges the unit as a whole.
+   - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
+     design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
    or a design concept, so an `implement` outcome carries a staged plan. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
