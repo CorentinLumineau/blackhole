@@ -1,3 +1,7 @@
+import { inParetoScale } from '../pareto.ts';
+
+export const GAIN_EFFORT_EXPECTED = 'integer (1-10)';
+
 export function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -27,7 +31,7 @@ export function isNonEmptyString(value: unknown): value is string {
 }
 
 export function isGainEffortScore(value: unknown): value is number {
-  return isNumber(value) && value >= 1 && value <= 10;
+  return isNumber(value) && inParetoScale(value);
 }
 
 export function isEvidence(value: unknown): value is { command: string; result: string } {

@@ -117,6 +117,12 @@ describe('classifyStepLogs', () => {
     expect(classifyStepLogs(logs)).toBe('genuine');
   });
 
+  test('a passing test that names a network error does not make a failure environmental', () => {
+    const log = '2026-08-12T10:00:03.1234567Z (pass) probe > returns null on ETIMEDOUT [0.20ms]\n2026-08-12T10:00:03.2234567Z (fail) login > keeps the session [2.10ms]';
+    expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log }])).toBe('genuine');
+    expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log: 'connect ETIMEDOUT 10.0.0.1:443' }])).toBe('environment');
+  });
+
   test('classifies environment network timeout', () => {
     const logs: StepLog[] = [
       {

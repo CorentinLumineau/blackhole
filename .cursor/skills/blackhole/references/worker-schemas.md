@@ -136,8 +136,8 @@ When `status: blocked`, `failing_checks` lists failed items:
 | `acceptance_criteria` | non-empty string[] | yes |
 | `size_estimate` | `xs` \| `s` \| `m` \| `l` \| `xl` | yes |
 | `suggested_route` | object `{ task_type, plan_mode }` — values from the existing `TASK_TYPES`/`PLAN_MODES` enums | yes |
-| `gain` | number 1-10 | yes |
-| `effort` | number 1-10 | yes |
+| `gain` | integer 1-10 | yes |
+| `effort` | integer 1-10 | yes |
 
 ```json
 {
@@ -468,15 +468,15 @@ signaled through this field's presence or absence.
 | `summary` | string | yes |
 | `evidence_snippet` | string | yes — verbatim excerpt proving the finding is real, not hypothetical |
 | `rationale` | string | yes |
-| `gain` | number 1-10, per the kind's calibration table | yes |
-| `effort` | number 1-10, per the kind's calibration table | yes |
+| `gain` | integer 1-10, per the kind's calibration table | yes |
+| `effort` | integer 1-10, per the kind's calibration table | yes |
 | `severity` | `LOW` \| `MEDIUM` \| `HIGH` \| `BLOCK` | yes |
 | `verification` | `CONFIRMED` \| `STALE` | yes |
 
 The hunter runs its verification pass unconditionally before returning: only `CONFIRMED`
 findings may be filed as issues — filing an unverified finding is `V-HUNT-01` (BLOCK).
 `STALE` findings (evidence no longer matches current source) are dropped, never filed.
-`gain`/`effort` are 1-10, anchored by the kind's calibration table (`src/references/hunt/`,
+`gain`/`effort` are integers 1-10, anchored by the kind's calibration table (`src/references/hunt/`,
 issue #198) — the hunter itself does not compute `Priority`; the orchestrator computes
 `Priority = Gain * (11 - Effort)` and gates filing against the fixed `30` priority floor and `10`-issue wave cap — a wave that files
 more than `10` issues, or below `30`, is `V-HUNT-02` (WARN). One wave per spawn: the hunter never loops

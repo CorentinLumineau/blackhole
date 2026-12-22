@@ -213,6 +213,17 @@ describe('applyLifecycle', () => {
     expect(expected).toMatch(/plans\/a\.md \|[^\n]*\| archived \|/);
   });
 
+  test('a regenerated INDEX leaves out the archive folder the doc contract names', () => {
+    const repo = fixture();
+    write(repo, 'documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
+    write(repo, 'documentation/plans/_old/dead.md', plan(99, 'archived'));
+    write(repo, 'documentation/INDEX.md', renderRootIndexFile(null, path.join(repo, 'documentation')));
+    applyLifecycle(repo, { pager: pagerOf(forge) });
+    const index = read(repo, 'documentation/INDEX.md');
+    expect(index).toMatch(/plans\/a\.md \|[^\n]*\| archived \|/);
+    expect(index).not.toContain('_old/dead.md');
+  });
+
   test('no INDEX is created when none existed', () => {
     const repo = fixture();
     const result = applyLifecycle(repo, { pager: pagerOf(forge) });

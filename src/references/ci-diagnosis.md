@@ -79,8 +79,9 @@ output.
 ## Trunk-red
 
 A genuine failure that is not the PR's own. `failing_checks[]` in the diagnosis JSON carries
-`{ check, fingerprint, failingPaths }` per failing step (`fingerprint` = the first error line with
-digits, hashes and timestamps removed). After diagnosing every red PR in the queue, the
+`{ check, fingerprint, failingPaths }` per failing step (`fingerprint` = the first line that marks a
+failure, such as `(fail) …`, else the first error line that is not about a passing test, with digits,
+hashes and timestamps removed). After diagnosing every red PR in the queue, the
 orchestrator writes one `{ pr, failingChecks, touchedFiles }` entry per red PR (its
 `failing_checks[]` plus its changed files) to a JSON file and runs
 `bun run scripts/trunk-red.ts --prs <file>` — exit 0 `per-pr`, 1 `trunk-red` (result JSON with

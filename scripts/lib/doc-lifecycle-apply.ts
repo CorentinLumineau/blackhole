@@ -6,6 +6,7 @@ import {
   renderRootIndexFile,
   setIndexStatusCell,
 } from './doc-index-generate.ts';
+import { resolveDocContract } from './doc-contract.ts';
 import { sweepDocLifecycle, type StaleCurrentEntry } from './doc-lifecycle-sweep.ts';
 import { archiveDocInContent, type TerminalOutcome } from './doc-status-vocabulary.ts';
 
@@ -124,7 +125,7 @@ export const applyLifecycle = (
   if (indexRaw !== null && index.mode !== 'foreign') {
     index.mode = 'regenerated';
     if (docs.length > 0) {
-      const regenerated = renderRootIndexFile(indexRaw, docsDir);
+      const regenerated = renderRootIndexFile(indexRaw, docsDir, resolveDocContract(repoRoot).contract.archive);
       if (regenerated !== indexRaw) {
         writeAtomic(indexFile, regenerated);
         index.changed = true;

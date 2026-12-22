@@ -391,6 +391,40 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(comments[0]![1]).toContain('src/widget.ts:12');
     expect(closed).toEqual([[10, 'completed']]);
   });
+
+  describe('two proposals that name each other as the duplicate', () => {
+    const duplicate = (number: number, duplicate_of: number): CloseProposal => ({ ...validDone(), number, verdict: 'duplicate', evidence: { note: 'same work', duplicate_of } });
+    const apply = async (opts: { dryRun?: boolean; failOn?: number } = {}) => {
+      const closed: number[] = [];
+      const report = await applyCloseProposals(
+        {
+          issueList: async ({ state }) => (state === 'open' ? [makeIssue(5), makeIssue(7)] : []),
+          prView: async () => mergedPr,
+          issueComment: async () => {},
+          issueClose: async (n) => {
+            if (n === opts.failOn) throw new Error('forge down');
+            closed.push(n);
+          },
+        },
+        [duplicate(5, 7), duplicate(7, 5)],
+        { queue: null, dryRun: opts.dryRun },
+      );
+      return { closed, report };
+    };
+
+    test.each([false, true])('close only the first (dry run %p)', async (dryRun) => {
+      const { closed, report } = await apply({ dryRun });
+      expect(closed).toEqual(dryRun ? [] : [5]);
+      expect(report.closed.map((c) => c.number)).toEqual([5]);
+      expect(report.rejected).toEqual([{ number: 7, reason: 'duplicate target #5 is closed' }]);
+    });
+
+    test('a close that failed leaves its issue open for the second', async () => {
+      const { closed, report } = await apply({ failOn: 5 });
+      expect(report.failed.map((f) => f.number)).toEqual([5]);
+      expect(closed).toEqual([7]);
+    });
+  });
 });
 
 describe('deriveAppLabel, deriveKindLabel, readAppLabelMap', () => {

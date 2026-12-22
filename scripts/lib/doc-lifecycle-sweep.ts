@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { walkMdFilesAbs } from './check-common.ts';
-import { isArchivedDocPath } from './doc-index-generate.ts';
+import { isArchivedDocPath, resolveDocContract, type ArchiveRule } from './doc-contract.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { isAdrPath, isNonEnumStatus, STATUS_ALIASES, unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
@@ -106,11 +106,11 @@ const resolvePlanIssue = (fm: Record<string, string>, body: string): IssueResolu
   return { kind: 'resolved', issue: allIssues[0], source: tiers[0].source };
 };
 
-const isExcludedDocPath = (relPath: string): boolean =>
+const isExcludedDocPath = (relPath: string, rule: ArchiveRule): boolean =>
   path.basename(relPath) === 'INDEX.md' ||
   relPath.startsWith('decisions/') ||
   isAdrPath(relPath) ||
-  isArchivedDocPath(relPath);
+  isArchivedDocPath(relPath, rule);
 
 const isPlanOrDesign = (relPath: string, docType: string): boolean =>
   docType === 'plan' || docType === 'design' || relPath.startsWith('plans/') || relPath.startsWith('designs/');
@@ -152,9 +152,10 @@ export const sweepDocLifecycle = (
   const ambiguous: AmbiguousIssueEntry[] = [];
   let candidates = 0;
 
+  const archiveRule = resolveDocContract(repoRoot).contract.archive;
   const relPaths = walkMdFilesAbs(docsDir)
     .map((abs) => path.relative(docsDir, abs).split(path.sep).join('/'))
-    .filter((rel) => !isExcludedDocPath(rel))
+    .filter((rel) => !isExcludedDocPath(rel, archiveRule))
     .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
   for (const relPath of relPaths) {

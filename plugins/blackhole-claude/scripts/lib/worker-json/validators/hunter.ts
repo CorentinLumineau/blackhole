@@ -5,6 +5,7 @@ import {
 } from '../constants.ts';
 import {
   isBoolean,
+  GAIN_EFFORT_EXPECTED,
   isGainEffortScore,
   isNonEmptyString,
   isNumber,
@@ -30,8 +31,8 @@ function validateHunterFinding(finding: unknown, path: string): string[] {
   requireField(errors, finding, 'summary', isString, 'string');
   requireField(errors, finding, 'evidence_snippet', isString, 'string');
   requireField(errors, finding, 'rationale', isString, 'string');
-  requireField(errors, finding, 'gain', isGainEffortScore, 'number (1-10)');
-  requireField(errors, finding, 'effort', isGainEffortScore, 'number (1-10)');
+  requireField(errors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+  requireField(errors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
   requireField(errors, finding, 'severity', isString, 'string');
   if (isString(finding.severity)) {
     pushEnumError(errors, `${path}.severity`, finding.severity, HUNTER_SEVERITIES);
