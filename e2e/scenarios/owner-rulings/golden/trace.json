@@ -1,0 +1,65 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "record-ruling",
+    "args": [
+      "--repo-root",
+      "<repo>/.blackhole/rulings-repo",
+      "--slug",
+      "no-popups",
+      "--source",
+      "issue #12 comment",
+      "--verbatim",
+      "never show a popup",
+      "--interpretation",
+      "No modal opens by itself",
+      "--surface",
+      "web/**",
+      "--keywords",
+      "modal,popup",
+      "--date",
+      "2026-02-03"
+    ],
+    "exit": 0,
+    "stdout": "{\"id\":\"R-005\",\"slug\":\"no-popups\",\"path\":\"documentation/reference/product-principles.md\",\"rulings_revision\":5}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "record-ruling",
+    "args": [
+      "--repo-root",
+      "<repo>/.blackhole/rulings-repo",
+      "--slug",
+      "plain-errors",
+      "--source",
+      "issue #12 comment",
+      "--verbatim",
+      "never show a popup",
+      "--interpretation",
+      "No modal opens by itself",
+      "--surface",
+      "web/**",
+      "--keywords",
+      "modal,popup",
+      "--date",
+      "2026-02-03"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "record-ruling: ruling \"plain-errors\" already exists\nUsage: bun run --cwd <plugin root> scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source <where> --verbatim <exact words> --interpretation <constraint> --surface <glob> [--surface <glob>...] --keywords <term,term> [--related <refs>] [--date YYYY-MM-DD]\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "record-ruling",
+    "args": [
+      "--slug",
+      "no-root"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "Usage: bun run --cwd <plugin root> scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source <where> --verbatim <exact words> --interpretation <constraint> --surface <glob> [--surface <glob>...] --keywords <term,term> [--related <refs>] [--date YYYY-MM-DD]\n"
+  }
+]

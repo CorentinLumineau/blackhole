@@ -70,7 +70,10 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    § `docs_governance` resolution — no scaffold). For
    `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
-   `templates/companion-files/{name}.template` **only if it does not already exist**,
+   `templates/companion-files/{name}.template` **only if it does not already exist**
+   (for `product-principles.md` and `DESIGN.md`, from the path that
+   `bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --template-path <name>` prints:
+   the active mercure's template, else the bundled one),
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
    `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**

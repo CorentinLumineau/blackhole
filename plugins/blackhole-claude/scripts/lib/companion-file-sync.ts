@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
+import { activeMercureRoot } from './mercure-install.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 
 export type CompanionRepair = {
@@ -105,7 +106,12 @@ const SCRIPT_INSTALL_ROOT = path.resolve(import.meta.dirname, '../..');
 export type TemplateLookupOptions = {
   env?: Record<string, string | undefined>;
   installRoot?: string;
+  /** Install root of the active mercure; looked up when omitted, `null` for the bundled template only. */
+  mercureRoot?: string | null;
 };
+
+/** Files both plugins write in one format: the active mercure's template wins over the bundled one. */
+export const SHARED_FORMAT_TEMPLATES: readonly string[] = ['product-principles.md', 'DESIGN.md'];
 
 export const templatePath = (
   repoRoot: string,
@@ -115,7 +121,9 @@ export const templatePath = (
   const env = options.env ?? process.env;
   const installRoot = options.installRoot ?? SCRIPT_INSTALL_ROOT;
   const rel = path.join('templates', 'companion-files', `${name}.template`);
+  const mercureRoot = SHARED_FORMAT_TEMPLATES.includes(name) ? (options.mercureRoot === undefined ? activeMercureRoot(repoRoot, env as NodeJS.ProcessEnv) : options.mercureRoot) : null;
   const roots = [
+    mercureRoot,
     env.BLACKHOLE_PLUGIN_ROOT?.trim(),
     env.CLAUDE_PLUGIN_ROOT?.trim(),
     installRoot,
@@ -290,24 +298,33 @@ export const readDiffFile = (diffFilePath: string): string[] =>
 // change to the invocation form only needs one edit.
 const USAGE =
   'Usage: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --diff-file <paths.txt>\n' +
-  '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary';
+  '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary\n' +
+  '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --template-path <name.md>';
 
-function parseCliArgs(argv: string[]): { repoRoot: string | null; diffFile: string | null; backfillJourneysSummary: boolean } {
+function parseCliArgs(argv: string[]): { repoRoot: string | null; diffFile: string | null; backfillJourneysSummary: boolean; template: string | null } {
   const flags = parseFlags(argv);
   return {
     repoRoot: typeof flags['repo-root'] === 'string' ? flags['repo-root'] : null,
     diffFile: typeof flags['diff-file'] === 'string' ? flags['diff-file'] : null,
     backfillJourneysSummary: flags['backfill-journeys-summary'] === true,
+    template: typeof flags['template-path'] === 'string' ? flags['template-path'] : null,
   };
 }
 
 if (import.meta.main) {
-  const { repoRoot, diffFile, backfillJourneysSummary } = parseCliArgs(process.argv.slice(2));
+  const { repoRoot, diffFile, backfillJourneysSummary, template } = parseCliArgs(process.argv.slice(2));
   if (!repoRoot) {
     console.error(USAGE);
     process.exit(2);
   }
-  if (backfillJourneysSummary) {
+  if (template) {
+    const file = templatePath(path.resolve(repoRoot), template);
+    if (!fs.existsSync(file)) {
+      console.error(`no companion template named ${template}`);
+      process.exit(1);
+    }
+    console.log(file);
+  } else if (backfillJourneysSummary) {
     // Bootstrap-time path (src/SKILL.md Phase 0 step 2, issue #728): repo-root only, no
     // --diff-file — this repair is unconditional (see runCompanionFileSync), so it needs no
     // diff-path predicate to decide whether to fire.
