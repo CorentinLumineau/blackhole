@@ -160,7 +160,7 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    design flag is set, and no implementer is spawned.
 
 An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park.
-An `implement` outcome carries a pull request; one whose `review` is `null` or has `status: "error"` still needs its review.
+From `dispatch`, an `implement` outcome carries a pull request; one whose `review` is `null` or has `status: "error"` still needs its review.
 
 An implementer that did not finish is a `park` with a `reason`, its whole return in `implementer` and, when it
 opened one, its `pr_number`. Record its `new_findings` and `filed_issues` and link the open pull request to the
