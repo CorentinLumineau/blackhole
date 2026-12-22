@@ -119,7 +119,7 @@ Agents read the resolved contract from `doc_contract` (`source`, `path`) in `.bl
 | `archive.segment`, `archive.legacy_prefixes`, or `archive_dir` | A path is archived when any segment equals `segment` or it starts with a legacy prefix (defaults `_archive`, `milestones/_archived/`) |
 | `index.root_columns`, `index.adr_columns`, or `index.root.columns`, `index.decisions.columns` | Declared for the contract's schema; the bundled default is pinned by test and `scripts/detect-doc-schema.sh` keeps its own hard-coded headers, so nothing reads a consumer override yet |
 
-`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health, carry step, roadmap sync, own-tree root-index generator CLI without installed-mercure candidates); the lifecycle sweep still uses the bundled default.
+`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health, carry step, roadmap sync, lifecycle sweep and apply, own-tree root-index generator CLI without installed-mercure candidates).
 The contract decides what doc-health reports. What the campaign writes stays code-owned
 (`LIFECYCLE_STATUSES`, `STATUS_ALIASES`, `ADR_STATUS_ENUM`); decision record in ADR-077.
 
