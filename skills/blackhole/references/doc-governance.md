@@ -102,8 +102,8 @@ interactive tool for a human.
 The lifecycle keys, doc types, statuses, health thresholds, the archive terminus and the index columns are data, not prose:
 `scripts/lib/doc-contract.ts` (`resolveDocContract`) resolves one contract per campaign. The
 first valid file wins, in this order: the consumer's own `documentation/schema/doc-contract.json`,
-the installed mercure's `schemas/doc-contract.json` under its plugin root (located through
-`scripts/lib/plugin-drift.ts` and the host config directory), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
+the active mercure's `schemas/doc-contract.json` under its plugin root (located by
+`scripts/lib/mercure-install.ts`), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
 valid JSON, carries a wrong type, an unsupported `schema_version` or an absolute or `..` archive
 prefix is rejected with a reason and the next candidate is tried; it never fails the run. Unknown
 keys are ignored, and a section a file omits takes the bundled value. Falling back is drift: the reason
@@ -112,7 +112,7 @@ installed but has no contract file. The optional
 `decision_record` section declares the decision record's fields, kinds, per-kind outcomes and
 decision-log columns that `scripts/decision-journal.ts` checks each projected row against.
 
-Agents read the resolved contract from `doc_contract` (`source`, `path`) in `.blackhole/doc-health.json`; the file it names is the SSOT for `lifecycle.required_keys`. A `null` path, or an absent file or field, means the bundled `scripts/lib/doc-contract.default.json`.
+Agents read the resolved contract from `doc_contract` (`source`, `path`) in `.blackhole/doc-health.json`; the file it names is the SSOT for the required keys: `lifecycle.required_keys`, or `frontmatter.required` in a mercure file. A `null` path, or an absent file or field, means the bundled `scripts/lib/doc-contract.default.json`.
 
 | Field | Meaning |
 |---|---|

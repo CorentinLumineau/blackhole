@@ -3,8 +3,8 @@
 | path | summary | type | status | review_trigger |
 |------|---------|------|--------|----------------|
 | architecture.md | Architecture entry point pointing to the durable ARCHITECTURE.md narrative | reference | current | on build target change |
-| architecture/adaptive-routing.md | Adaptive phase routing architecture — router-agent flag contract and re-route checkpoints | architecture | current | on ADR-004 amendment |
-| architecture/retrospective-blackhole.md | Architectural retrospective of blackhole (v0.21.0) — governance measured in lines while the system accretes in concerns; 14-metric dashboard, verified findings, remediation blueprint | retrospective | current | on major version release |
+| architecture/adaptive-routing.md | Adaptive phase routing architecture — router-agent flag contract and re-route checkpoints | reference | current | on ADR-004 amendment |
+| architecture/retrospective-blackhole.md | Architectural retrospective of blackhole (v0.21.0) — governance measured in lines while the system accretes in concerns; 14-metric dashboard, verified findings, remediation blueprint | reference | current | on major version release |
 | audits/analysis-blackhole-adaptive-phase-routing.md | Comparative analysis of blackhole's fixed pipeline against mercure's x-auto router | analysis | current | on ADR acceptance |
 | audits/analysis-blackhole-mercure-synergy.md | Synergy analysis identifying mercure parity gaps blackhole should close | analysis | current | on ADR acceptance |
 | audits/analysis-blackhole-routing-reuse-visibility.md | Routing visibility and Reuse Check gate analysis feeding ADR-008 | analysis | current | on ADR acceptance |

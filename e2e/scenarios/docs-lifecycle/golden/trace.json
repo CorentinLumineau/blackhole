@@ -8,7 +8,7 @@
       ".blackhole/docs-repo"
     ],
     "exit": 0,
-    "stdout": "doc_debt=yes detail=deprecated past 90-day window: runbooks/legacy-sync.md; status outside current|deprecated|archived (see doc-governance.md § Status Vocabulary and Transitions): plans/plan-33-cli-flags.md (wip) decision_log_silent_prs=0 lifecycle_debt=3 doc_contract=consumer doc_contract_hash=2fd625268e66\n"
+    "stdout": "doc_debt=yes detail=deprecated past 90-day window: runbooks/legacy-sync.md; status outside current|deprecated|archived (see doc-governance.md § Status Vocabulary and Transitions): plans/plan-33-cli-flags.md (wip) decision_log_silent_prs=0 lifecycle_debt=3 doc_contract=consumer doc_contract_hash=8732a4a50815\n"
   },
   {
     "step": 2,

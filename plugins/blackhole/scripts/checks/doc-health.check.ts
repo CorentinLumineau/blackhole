@@ -144,10 +144,7 @@ export const evaluateDocTreeHealth = (docsDir: string, contract: DocContract = B
   const files = collectDocFiles(docsDir);
   const details: string[] = [];
 
-  const oversized = findOversizedDocs(
-    files.map((f) => ({ relPath: f.relPath, lineCount: f.content.split('\n').length })),
-    thresholds.single_doc_lines
-  );
+  const oversized = findOversizedDocs(files.map((f) => ({ relPath: f.relPath, lineCount: f.content.split('\n').length })), thresholds.single_doc_lines);
   if (oversized.length) details.push(`over ${thresholds.single_doc_lines}-line ceiling: ${oversized.join(', ')}`);
 
   const indexAbs = path.join(docsDir, 'INDEX.md');
