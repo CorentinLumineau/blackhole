@@ -35,6 +35,7 @@ The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. 
 | Field | Values | Notes |
 |-------|--------|-------|
 | `id` | `F-NNNNN` | Zero-padded from `next_id`; increment after append. The write guard (`--live`) refuses a reused id or a new id not below `next_id` |
+| `renumbered_from` | `F-NNNNN` \| absent | The id this row had before a state-branch merge found another machine's row under it (`state-branch.md` § Merge and retry). Notes and reviewer rechecks written before the merge cite this one |
 | `vcode` | `V-*` | Required on every row |
 | `severity` | `BLOCK` \| `WARN` \| `INFO` | Matches vcodes rule and the reviewer return (`SEVERITIES`); a plan-critic row keeps the critic's own (`worker-schemas.md` § Plan Critic). A legacy `NOTE` row reads as `INFO`, and a mercure-style `CRITICAL`/`HIGH` as `BLOCK`, `MEDIUM`/`LOW` as `WARN`; `scripts/migrate-ledger-schema.ts` rewrites them and `V-LEDGER-01` reports them |
 | `phase` | `handle` \| `plan` \| `implement` \| `review` \| `hunt` | When discovered |

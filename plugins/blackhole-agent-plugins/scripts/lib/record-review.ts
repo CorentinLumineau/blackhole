@@ -55,7 +55,10 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   for (const check of rechecks) {
     if (check?.verdict !== 'fixed') continue;
     const key = ledgerIdKey(check.finding_id);
-    const row = rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key && (LIVE.includes(r.status) || AUTHOR_CLOSED.includes(r.status)));
+    const answerable = rows.filter((r) => key !== undefined && (LIVE.includes(r.status) || AUTHOR_CLOSED.includes(r.status)));
+    // The reviewer may have been given the id a state merge has since handed to another finding.
+    const row =
+      answerable.find((r) => r.issue_ref === issue && ledgerIdKey(r.renumbered_from) === key) ?? answerable.find((r) => ledgerIdKey(r.id) === key);
     if (!row) continue;
     row.recheck = [...(row.recheck ?? []), { verdict: 'fixed', evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
