@@ -233,7 +233,8 @@ describe('command line', () => {
       const args = ['--repo-root', repo, '--slug', 'cli', '--source', 'chat', '--verbatim', 'v', '--interpretation', 'i', '--surface', 'a/**', '--surface', 'b.md', '--keywords', 'k, l'];
       const r = run('record-ruling.ts', args, { CLAUDE_CONFIG_DIR: config });
       expect(r.code).toBe(0);
-      expect(JSON.parse(r.out)).toMatchObject({ id: 'R-001', template: path.join(mercureRoot, 'templates', 'companion-files', 'product-principles.md.template') });
+      expect(JSON.parse(r.out)).toEqual({ id: 'R-001', slug: 'cli', path: RULINGS_LEDGER_PATH, rulings_revision: 1 });
+      expect(read(path.join(repo, RULINGS_LEDGER_PATH))).toContain('# Rules of repo\n');
       expect(read(path.join(repo, RULINGS_LEDGER_PATH))).toContain('- **Surface**: `a/**`, `b.md`\n- **Keywords**: `k, l`');
       expect(run('record-ruling.ts', args, { CLAUDE_CONFIG_DIR: config }).code).toBe(1);
       expect(run('record-ruling.ts', ['--slug', 'x'], {}).code).toBe(2);

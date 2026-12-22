@@ -50,12 +50,14 @@ if (import.meta.main) {
     process.exit(2);
   }
   try {
-    console.log(JSON.stringify(recordRuling(path.resolve(str('repo-root')), {
+    // The template's path differs per machine and is of no use to the caller.
+    const { template: _template, ...recorded } = recordRuling(path.resolve(str('repo-root')), {
       slug: str('slug'), source: str('source'), verbatim: str('verbatim'), interpretation: str('interpretation'),
       surface: flagValues(process.argv.slice(2), 'surface').map((s) => s.trim()).filter(Boolean),
       keywords: str('keywords').split(',').map((s) => s.trim()).filter(Boolean), related: str('related') || undefined,
       date: str('date') || new Date().toISOString().slice(0, 10),
-    })));
+    });
+    console.log(JSON.stringify(recorded));
   } catch (err) {
     console.error(`record-ruling: ${(err as Error).message}\n${USAGE}`);
     process.exit(1);

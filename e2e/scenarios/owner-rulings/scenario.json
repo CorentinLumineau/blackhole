@@ -1,0 +1,66 @@
+{
+  "id": "owner-rulings",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "record-ruling",
+      "args": [
+        "--repo-root",
+        "<repo>/.blackhole/rulings-repo",
+        "--slug",
+        "no-popups",
+        "--source",
+        "issue #12 comment",
+        "--verbatim",
+        "never show a popup",
+        "--interpretation",
+        "No modal opens by itself",
+        "--surface",
+        "web/**",
+        "--keywords",
+        "modal,popup",
+        "--date",
+        "2026-02-03"
+      ]
+    },
+    {
+      "run": "record-ruling",
+      "args": [
+        "--repo-root",
+        "<repo>/.blackhole/rulings-repo",
+        "--slug",
+        "plain-errors",
+        "--source",
+        "issue #12 comment",
+        "--verbatim",
+        "never show a popup",
+        "--interpretation",
+        "No modal opens by itself",
+        "--surface",
+        "web/**",
+        "--keywords",
+        "modal,popup",
+        "--date",
+        "2026-02-03"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "record-ruling",
+      "args": [
+        "--slug",
+        "no-root"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:record-ruling"
+      ]
+    }
+  ]
+}
