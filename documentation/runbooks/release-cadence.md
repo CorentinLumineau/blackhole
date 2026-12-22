@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-07
+last_updated: 2026-12-22
 ---
 
 # Release cadence
@@ -120,7 +120,8 @@ A `force=true` dispatch queued behind a running cut can be replaced by a later c
 ## Failures
 
 A persistently-failing cut files or comments on a `blackhole/backlog` issue titled
-`release-cadence cut is failing on main`. The next successful cut closes it.
+`release-cadence cut is failing on main`. The next run that pushes a tag closes it; a run that
+cuts nothing (below the threshold, or skipped) leaves it open.
 
 A cut that starts after `main` moved past the SHA it was created on skips with a notice
 (exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). `pushRelease` pushes `main` and the tag atomically

@@ -570,6 +570,12 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     expect(notice).not.toContain('workflow_run');
   });
 
+  test('the failing-cut issue is closed only by a run that pushed a tag', () => {
+    const cut = jobBlock('cut');
+    const step = cut.slice(cut.indexOf('- name: Close the failing-cut issue')).split('\n        uses:')[0] ?? '';
+    expect(step.split('\n').slice(1).map((line) => line.trim())).toEqual(["if: steps.cut.outputs.tag != ''"]);
+  });
+
   test('no checkout sets ref', () => {
     expect(yaml).not.toMatch(/^\s*(?:- )?ref:/m);
   });
