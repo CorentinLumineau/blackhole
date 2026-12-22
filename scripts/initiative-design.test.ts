@@ -229,6 +229,60 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--apply --activate writes the ids --initiative prints when the initiative has a pending milestone', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const started = { id: 'M1', issues: [1], status: 'in-flight', depends_on: [], touch_paths: [], pr: null };
+      const stale = { id: 'M2', issues: [2], status: 'pending', depends_on: [], touch_paths: [], pr: null };
+      const issues = { '1': ready({ milestone_id: 'M1', initiative: 'a' }), '2': ready({ epic_parent: 9 }), '3': ready({ epic_parent: 9 }) };
+      fs.writeFileSync(file, JSON.stringify({ issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [started, stale] } } }));
+      const printed = JSON.parse(run(['--campaign-dir', dir, '--initiative', 'a']).out).milestones.map((m: { id: string }) => m.id);
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      expect(readQueue(file).initiatives.a.milestones.map((m: { id: string }) => m.id)).toEqual(['M1', ...printed]);
+      expect(printed).toEqual(['M2']);
+    });
+  });
+
+  test('--apply --activate never proposes a member of another initiative\'s milestone', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const other = { id: 'M1', issues: [1, 2], status: 'pending', depends_on: [], touch_paths: [], pr: null };
+      fs.writeFileSync(file, JSON.stringify({ issues: epic(), initiatives: { y: { topic: 'Y', status: 'active', milestones: [other] } } }));
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'z']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('nothing to apply');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('an empty --topic, or one renaming an existing initiative, exits 2 and writes nothing', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      fs.writeFileSync(file, JSON.stringify({ issues: epic(), initiatives: { a: { topic: 'T', status: 'active', milestones: [] } } }));
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'b', '--topic', '']).code).toBe(2);
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--topic', 'Other']).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(snapshots(dir)).toEqual([]);
+    });
+  });
+
+  test('a re-run over the same initiative written with another key order writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      const q = readQueue(file);
+      const [m] = q.initiatives.a.milestones;
+      q.initiatives.a = { milestones: [{ status: m.status, pr: m.pr, depends_on: m.depends_on, touch_paths: m.touch_paths, issues: m.issues, id: m.id }], status: 'active', topic: 'a' };
+      fs.writeFileSync(file, JSON.stringify(q));
+      const reordered = fs.readFileSync(file);
+      const snapsBefore = snapshots(dir);
+      expect(JSON.parse(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).out).applied).toBe(false);
+      expect(fs.readFileSync(file).equals(reordered)).toBe(true);
+      expect(snapshots(dir)).toEqual(snapsBefore);
+    });
+  });
+
   test('--apply --activate with nothing left to propose exits 1 and writes nothing', () => {
     withTempDir('initiative-design-cli-', (dir) => {
       const file = path.join(dir, 'queue.json');

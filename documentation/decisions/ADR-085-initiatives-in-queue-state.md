@@ -64,10 +64,11 @@ None names an initiative above the per-issue route.
 propose milestones for the issues that carry no initiative. The design step never claims (§ Claim timing). The CLI is read-only
 unless called as `--apply --activate --initiative <id> [--topic <t>]`, the sanctioned write after owner sign-off: it installs
 `initiatives.<id>` (`status: active`, milestones `pending`, issues unclaimed) through `installStateFile` (snapshot, prune,
-guard). Started milestones of an existing initiative stay verbatim and new ids continue after the highest `M<k>`; a re-run
-over an unchanged queue writes nothing. Exit 1 for a cycle, an over-budget milestone, nothing to propose, a `done`
-initiative or a refused write; exit 2 for `--apply` without `--activate` (or the reverse), without `--initiative`, or
-`--topic` without them. The CLI holds no sign-off logic.
+guard). It writes exactly the proposal `--initiative <id>` prints: started milestones of an existing initiative stay
+verbatim, pending ones are replaced, and a member of another initiative's milestone is never proposed; a re-run over an
+unchanged queue writes nothing. Exit 1 for a cycle, an over-budget milestone, nothing to propose, a `done` initiative or
+a refused write; exit 2 for `--apply` without `--activate` (or the reverse), without `--initiative`, `--topic` without
+them, an empty `--topic`, or a `--topic` that renames an existing initiative. The CLI holds no sign-off logic.
 
 - **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
   `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
@@ -85,7 +86,8 @@ initiative or a refused write; exit 2 for `--apply` without `--activate` (or the
   budget finding, 2 on a usage error or unreadable queue.
 
 A milestone that is not `pending`, or whose issues already carry its `milestone_id`, is started: a re-run
-never proposes its issues again (`started-milestone`) and new ids continue after the highest existing one.
+never proposes its issues again (`started-milestone`) and new ids continue after the highest started one; a pending
+milestone is re-designed, so its id is reused.
 `scripts/initiative-design.ts --initiative <id>` reads that initiative's milestones; without the flag it reads every initiative's.
 
 ### Claim timing

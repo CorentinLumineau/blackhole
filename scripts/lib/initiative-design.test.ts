@@ -350,6 +350,10 @@ describe('started milestones', () => {
     expect(p.milestones[0].id).toBe('M5');
     expect(existing).toEqual(before);
   });
+  test('a pending milestone is re-designed: its id is reused and new ids continue after the highest started one', () => {
+    const existing = [{ id: 'M1', issues: [9], status: 'in-flight' }, pending([1], { id: 'M2' })];
+    expect(designInitiative(q(), sizing, existing).milestones[0].id).toBe('M2');
+  });
   test('without existing the output equals the plain design, and a pending untouched milestone changes nothing', () => {
     expect(designInitiative(q(), sizing, [])).toEqual(designInitiative(q(), sizing));
     expect(ids(designInitiative(q(), sizing, [pending([1, 2])]))).toEqual(ids(designInitiative(q(), sizing)));
@@ -396,9 +400,7 @@ describe('applyInitiative', () => {
     const stale = { id: 'M1', issues: [1], status: 'pending', depends_on: [], touch_paths: [], pr: null };
     const q = { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [stale] } } };
     const out = applyInitiative(q, 'a', 'T', proposalOf(issues, [stale]));
-    const m = out.initiatives!.a.milestones;
-    expect(m.find((x) => x.id === 'M1')).toBeUndefined();
-    expect(m.flatMap((x) => x.issues).sort()).toEqual([1, 2]);
+    expect(out.initiatives!.a.milestones).toEqual([{ id: 'M1', issues: [1, 2], touch_paths: [], depends_on: [], pr: null, status: 'pending' }]);
   });
 
   test('applyInitiative does not mutate its input or add initiative/milestone_id to issues', () => {
