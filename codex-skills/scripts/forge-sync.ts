@@ -16,6 +16,7 @@ import { readLaneConfig } from './lib/lane.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
+import { withoutStaleNotices } from './lib/open-pr-cap.ts';
 import { MAX_OPEN_PRS } from './lib/open-pr-snapshot.ts';
 import { openDrainIds, prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
 import { pauseBroken } from './lib/stop-rules.ts';
@@ -170,10 +171,10 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
  * window of the newest ones, and an old open pull request outside it is the very thing a drain looks for. A list at its
  * limit may be cut short, so it judges nothing.
  */
-async function readOpenPrs(adapter: ForgeAdapter, queue: QueueJson | null): Promise<ForgePr[] | null> {
+async function readOpenPrs(adapter: ForgeAdapter, queue: QueueJson | null, now: string, lane: string | null | undefined): Promise<ForgePr[] | null> {
   if (!Object.values(queue?.initiatives ?? {}).some((i) => i.status === 'active' && openDrainIds(i.milestones).length > 0)) return null;
   const open = await adapter.prList({ state: 'open', limit: MAX_OPEN_PRS });
-  if (open.length < MAX_OPEN_PRS) return open;
+  if (open.length < MAX_OPEN_PRS) return withoutStaleNotices(adapter, open, { now: Date.parse(now), lane });
   console.error(`forge-sync: ${MAX_OPEN_PRS} or more open pull requests; no drain milestone is judged`);
   return null;
 }
@@ -263,7 +264,7 @@ export async function runForgeSync(
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
-  const openPrs = await readOpenPrs(adapter, first.queue);
+  const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const sync = (queue: QueueJson | null): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
     const synced = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, ...peers });

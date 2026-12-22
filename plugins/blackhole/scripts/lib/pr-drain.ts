@@ -1,9 +1,9 @@
-import { ownerGateLabelOf } from './campaign-status/blocked-classes.ts';
+import { ownerGateLabelOf, waitReason } from './campaign-status/blocked-classes.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue } from './campaign-status/types.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
 import { isClaimStale } from './lane.ts';
 import { isAgentPr, readOwnerApprovedLabels } from './open-pr-cap.ts';
-import { applyAnsweredHolds } from './owner-hold.ts';
+import { answeredHolds } from './owner-hold.ts';
 import { drainStep } from './pareto-order.ts';
 import { isMilestoneOpen, openParents } from './wave-group.ts';
 
@@ -61,7 +61,7 @@ export const openDrainIds = (milestones: InitiativeMilestone[]): string[] => mil
 
 /** What one forge sync knows about the open pull requests. */
 export type DrainView = {
-  /** Every open pull request of the repo: one that is not listed is merged or closed. */
+  /** Every open pull request of the repo, its times read through `withoutStaleNotices`: one that is not listed is merged or closed. */
   open: ForgePr[];
   ownerHeld: ReadonlySet<number>;
   /** With a worker running on it. */
@@ -74,15 +74,24 @@ export type DrainView = {
 export function prHolds(issues: Record<string, QueueIssue>, decisions: OwnerDecision[], open: ForgePr[], config: { decisions?: unknown }): Pick<DrainView, 'ownerHeld' | 'running'> {
   const ownerHeld = new Set<number>();
   const running = new Set<number>();
-  for (const issue of Object.values(applyAnsweredHolds(issues, decisions))) {
-    const step = typeof issue.pr === 'number' ? drainStep(issue) : null;
-    if (step?.kind !== 'held') continue;
-    if (step.reason === 'owner') ownerHeld.add(issue.pr as number);
-    if (step.reason === 'running') running.add(issue.pr as number);
+  const linked = new Map<number, number[]>();
+  for (const [key, issue] of Object.entries(issues)) {
+    if (typeof issue.pr !== 'number') continue;
+    linked.set(issue.pr, [...(linked.get(issue.pr) ?? []), Number(key)]);
+    const step = drainStep(issue);
+    if (!step) continue;
+    const reason = step.kind === 'held' ? step.reason : null;
+    if (reason === 'running') running.add(issue.pr);
+    else if (reason === 'owner' || reason === 'owner-merge' || waitReason(issue, issues, null).owner) ownerHeld.add(issue.pr);
   }
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
-  for (const p of open) if (p.labels?.includes(pending) && !p.labels.some((l) => approved.has(l))) ownerHeld.add(p.number);
+  const holdOf = answeredHolds(decisions);
+  for (const p of open) {
+    const gated = p.labels?.includes(pending) && !p.labels.some((l) => approved.has(l));
+    // Read per pull request, not per queue entry: one with no live entry, or one another lane holds, can wait on the owner too.
+    if (gated || holdOf(p.number, ...(linked.get(p.number) ?? []))) ownerHeld.add(p.number);
+  }
   return { ownerHeld, running };
 }
 

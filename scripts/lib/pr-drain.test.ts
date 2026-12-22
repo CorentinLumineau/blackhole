@@ -155,4 +155,21 @@ describe('prHolds', () => {
     const open = [pr(1, { labels: ['ask-me'] }), pr(2, { labels: ['ask-me', 'go'] }), pr(3, { labels: ['needs-owner'] })];
     expect([...prHolds({}, [], open, config).ownerHeld]).toEqual([1]);
   });
+
+  test.each(['needs-chef: security', 'delivered-at-LGTM (leave-open)', 'needs-owner: merge', 'awaiting-ruling-recheck', 'blocked-escalated:Permanent:x'])('a pull request noted %s waits on the owner', (notes) => {
+    expect([...prHolds({ '7': { status: 'blocked', pr: 70, notes } }, [], [pr(70)], {}).ownerHeld]).toEqual([70]);
+  });
+
+  test.each(['another lane: cursor', 'waiting-on-trunk-fix', 'ci-red'])('one noted %s does not', (notes) => {
+    expect(prHolds({ '7': { status: 'ready', pr: 70, notes } }, [], [pr(70)], {}).ownerHeld.size).toBe(0);
+  });
+
+  test.each<[string, Record<string, QueueIssue>, number[]]>([
+    ['of no queue entry', {}, [70]],
+    ['of a done entry', { '7': { status: 'closed', pr: 70 } }, [70]],
+    ['of an entry another lane holds', { '7': { status: 'ready', pr: 70, notes: 'another lane: cursor' } }, [70]],
+    ['named by its issue', { '7': { status: 'closed', pr: 70 } }, [7]],
+  ])('an answered hold counts for a pull request %s', (_name, entries, refs) => {
+    expect([...prHolds(entries, [{ ...decision, refs }], [pr(70)], {}).ownerHeld]).toEqual([70]);
+  });
 });

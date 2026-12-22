@@ -30,6 +30,8 @@ describe('decisionEvents', () => {
     const [one, two] = [1, 2].map((issue) => ({ issue, reason: 'moved', at: AT }));
     expect(events(at({}), at({ dropped: [one] }))).toMatchObject([{ action: 'replan', reason: 'milestone M1: left: #1 moved', refs: { issues: [1], milestone: 'M1' } }]);
     expect(events(at({ dropped: [one] }), at({ dropped: [one, two], status: 'closed' }))).toMatchObject([{ action: 'replan', reason: 'milestone M1: left: #2 moved; closed, no issue left' }]);
+    const drain = { prs: [70] };
+    expect(events(at({ drain }), at({ drain, status: 'closed' }))).toMatchObject([{ action: 'replan', reason: 'milestone M1: closed, no pull request blocks it any more' }]);
     expect(events(at({ dropped: [one] }), at({ dropped: [one] }))).toEqual([]);
     const running = (issues: Record<string, QueueIssue>, dropped: object[] = []) => at({ status: 'in-flight', dropped }, issues);
     expect(events(running({ '1': own(), '2': { status: 'ready' } }), running({ '1': own(), '2': own() }))).toMatchObject([{ action: 'claim', reason: 'milestone M1 takes more issues', refs: { issues: [2] } }]);

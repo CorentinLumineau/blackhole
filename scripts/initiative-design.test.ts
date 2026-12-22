@@ -363,12 +363,47 @@ describe('initiative-design CLI --apply --activate', () => {
 
     test('without --apply, or with a malformed file, exits 2 and writes nothing', () => {
       withQueue(issues(), (dir, file) => {
-        const before = fs.readFileSync(file);
         const bad = apply(dir, [{ ...drainOf('M1', 7) }]);
         expect(bad.code).toBe(2);
         expect(bad.err).toContain('is not D<number>');
-        expect(run(['--campaign-dir', dir, '--initiative', 'a', '--drain', path.join(dir, 'drain.json')]).code).toBe(2);
+        expect(readQueue(file).initiatives).toBeUndefined();
+
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const before = fs.readFileSync(file);
+        fs.writeFileSync(path.join(dir, 'drain.json'), JSON.stringify([drainOf('D2', 8)]));
+        const alone = run(['--campaign-dir', dir, '--initiative', 'a', '--drain', path.join(dir, 'drain.json')]);
+        expect(alone.code).toBe(2);
+        expect(alone.err).toContain('--topic and --drain need them');
         expect(fs.readFileSync(file).equals(before)).toBe(true);
+      });
+    });
+
+    test('with no issue free to cluster, the pending milestones stay and wait on the new drain', () => {
+      const dispatch = { receipt_id: 'r', role: 'router', step: 'router', at: '2026-12-22T00:00:00Z' };
+      withQueue(issues(), (dir, file) => {
+        expect(apply(dir).code).toBe(0);
+        const q = readQueue(file);
+        const busy = { '1': ready({ dispatch }), '2': ready({ dispatch }) };
+        fs.writeFileSync(file, JSON.stringify({ ...q, issues: { ...q.issues, ...busy } }));
+        expect(JSON.parse(apply(dir, [drainOf('D1', 7)]).out).milestones).toEqual(['D1', 'M1', 'M2']);
+        expect(shape(file)).toEqual([['D1', []], ['M1', ['D1']], ['M2', ['D1', 'M1']]]);
+        expect(readQueue(file).initiatives.a.milestones[1].issues).toEqual([1]);
+      });
+    });
+
+    test('an issue a finished drain leaves unfinished joins a later milestone, of this initiative or another', () => {
+      withQueue({ '7': ready({ pr: 70 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const q = readQueue(file);
+        const proposed = (initiative: string) => JSON.parse(run(['--campaign-dir', dir, '--initiative', initiative]).out);
+        const other = { topic: 'B', status: 'active', milestones: [{ id: 'M1', issues: [99], status: 'merged' }] };
+        const write = (status: string) => fs.writeFileSync(file, JSON.stringify({ ...q, issues: { '7': ready({ pr: null }) }, initiatives: { a: { ...q.initiatives.a, milestones: [{ ...q.initiatives.a.milestones[0], status }] }, b: other } }));
+        write('pending');
+        expect(proposed('a').excluded).toEqual([{ issue: 7, reason: 'started-milestone' }]);
+        expect(proposed('b').excluded).toEqual([{ issue: 7, reason: 'has-initiative' }]);
+        write('closed');
+        expect(proposed('a').candidates).toEqual([7]);
+        expect(proposed('b').candidates).toEqual([7]);
       });
     });
   });

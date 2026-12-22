@@ -51,4 +51,4 @@ The release-gate stack (#2455, #2470, #2471) waits on the owner by decision PD-5
 | Open pull requests pile up again | the same, with `--drain <json file>` and the next free `D` number |
 | It paused and the owner resumes it | `bun run scripts/initiative-design.ts --resume --initiative ready-backlog` |
 
-An issue that another lane holds, that waits on the owner or that already has a pull request joins no `M` milestone; the command lists each one under `excluded` with the reason when it runs without `--apply`.
+An issue that another lane holds, that waits on the owner or that already has a pull request joins no `M` milestone. Run the command without `--apply --activate` to see why: `excluded` lists each such issue whose status is `ready`, with the reason. A `blocked` or `in-flight` one is not listed; its `notes` in the queue say what it waits for.

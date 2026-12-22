@@ -80,6 +80,15 @@
         "touch_paths": { "$ref": "#/$defs/strings" },
         "depends_on": { "$ref": "#/$defs/strings", "description": "Ids of milestones of the same initiative that must merge first." },
         "pr": { "$ref": "#/$defs/nullableNumber" },
+        "drain": {
+          "type": "object",
+          "description": "Exit condition of a milestone that finishes open pull requests. The milestone is over only by its status, which the forge sync sets to closed once this holds.",
+          "minProperties": 1,
+          "properties": {
+            "prs": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/issueNumber" }, "description": "Pull requests that must be merged, closed or waiting on the owner." },
+            "stale_hours": { "type": "number", "exclusiveMinimum": 0, "description": "No open agent pull request may be without activity for longer, unless a worker is on it or it waits on the owner." }
+          }
+        },
         "dropped": {
           "type": "array",
           "items": {

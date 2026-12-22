@@ -6,7 +6,7 @@ import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { briefError } from './lib/initiative-brief.ts';
 import { campaignLoops, currentPauses } from './lib/initiative-pauses.ts';
-import { applyInitiative, designInitiative } from './lib/initiative-design.ts';
+import { applyInitiative, designInitiative, reservedIssues } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
 import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
@@ -38,7 +38,7 @@ const withoutOtherInitiatives = (queue: QueueJson, selected: string): QueueJson[
   const issues = { ...(queue.issues ?? {}) };
   for (const [other, initiative] of Object.entries(queue.initiatives ?? {})) {
     if (other === selected) continue;
-    for (const n of initiative.milestones.flatMap((m) => m.issues)) {
+    for (const n of initiative.milestones.flatMap((m) => (m.drain ? reservedIssues(m) : m.issues))) {
       const entry = issues[String(n)];
       if (entry && entry.initiative === undefined) issues[String(n)] = { ...entry, initiative: other };
     }
