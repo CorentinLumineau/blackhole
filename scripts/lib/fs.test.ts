@@ -1,7 +1,7 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile, readJsonl, writeJsonAtomic } from './fs.ts';
+import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile, readJsonl, writeJsonAtomic, writeJsonlCapped } from './fs.ts';
 import { supportsSymlinks } from './test-fixtures.ts';
 
 // #216 regression: a subdirectory entry must never reach fs.readFileSync()/be misread as a
@@ -314,16 +314,34 @@ describe('writeJsonAtomic', () => {
   });
 });
 
-describe('readJsonl', () => {
-  test('a missing log has no lines, one that cannot be read throws instead of reading as empty', () => {
-    const dir = makeTempDir('fs-readjsonl');
-    const isAny = (v: unknown): v is unknown => v !== undefined;
-    try {
-      expect(readJsonl(path.join(dir, 'absent.jsonl'), isAny)).toEqual([]);
-      fs.mkdirSync(path.join(dir, 'log.jsonl'));
-      expect(() => readJsonl(path.join(dir, 'log.jsonl'), isAny)).toThrow();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
+describe('JSON-lines logs', () => {
+  const isAny = (v: unknown): v is unknown => v !== undefined;
+  let dir: string;
+  let warn: ReturnType<typeof spyOn>;
+  beforeEach(() => {
+    dir = makeTempDir('fs-jsonl');
+    warn = spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    warn.mockRestore();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('a missing log has no lines and no warning; one that cannot be read says so', () => {
+    expect(readJsonl(path.join(dir, 'absent.jsonl'), isAny)).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+    const log = path.join(dir, 'log.jsonl');
+    fs.mkdirSync(log);
+    expect(readJsonl(log, isAny)).toEqual([]);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(log);
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a log that cannot be read is never replaced', () => {
+    const log = path.join(dir, 'log.jsonl');
+    writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], 10);
+    fs.chmodSync(log, 0o000);
+    expect(() => writeJsonlCapped(log, [{ n: 3 }], 10)).toThrow();
+    fs.chmodSync(log, 0o600);
+    expect(readJsonl(log, isAny)).toEqual([{ n: 1 }, { n: 2 }]);
   });
 });

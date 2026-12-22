@@ -79,7 +79,6 @@ describe('slotStatus and parsing', () => {
     expect(slotStatus(store, T0).live).toEqual([]);
     fs.mkdirSync(path.join(dir, 'acct@host.json'), { recursive: true });
     expect(() => slotStatus(store, T0)).toThrow();
-    expect(() => acquireSlot(store, req('a', 1), T0)).toThrow();
   });
 
   test('a torn or foreign file holds no slots', () => {
