@@ -455,6 +455,75 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  describe('files with no merge of their own, when another clone pushed in between', () => {
+    const queue = (at: string) => `${JSON.stringify({ refreshed_at: at, issues: { '1': { status: 'ready' } } }, null, 2)}\n`;
+    const plan = '.blackhole/plans/issue-1.md';
+    const read = (repo: string, rel: string) => (fs.existsSync(path.join(repo, rel)) ? fs.readFileSync(path.join(repo, rel), 'utf-8') : null);
+
+    /** `a` and `b` share the base `shared`; `a` then pushes `fromA`, and `b` applies `fromB` and pushes twice. */
+    const twoPushes = (shared: Record<string, string>, fromA: (a: string) => void, fromB: (b: string) => void, check: (branch: string, b: string) => void) =>
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z'), ...shared });
+        pushState(a, 'init');
+        pullState(b);
+        fromA(a);
+        expect(pushState(a, 'a').status).toBe('pushed');
+        fromB(b);
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:02:00Z') });
+        expect(pushState(b, 'b first').status).toBe('pushed');
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:03:00Z') });
+        expect(pushState(b, 'b second').status).toBe('pushed');
+        const branch = clone('verify');
+        pullState(branch);
+        check(branch, b);
+      });
+
+    test('a file only the other clone has survives two pushes, and reaches this disk', () => {
+      const added = '.blackhole/plans/issue-10 é.md';
+      twoPushes({}, (a) => write(a, { [added]: 'plan of a\n' }), () => {}, (branch, b) => {
+        expect(read(branch, added)).toBe('plan of a\n');
+        expect(read(b, added)).toBe('plan of a\n');
+      });
+    });
+
+    test('a file only the other clone changed takes its version', () => {
+      twoPushes({ [plan]: 'v1\n' }, (a) => write(a, { [plan]: 'v2 of a\n' }), () => {}, (branch) => expect(read(branch, plan)).toBe('v2 of a\n'));
+    });
+
+    test('a file both clones changed keeps the local version', () => {
+      twoPushes({ [plan]: 'v1\n' }, (a) => write(a, { [plan]: 'v2 of a\n' }), (b) => write(b, { [plan]: 'v2 of b\n' }), (branch) =>
+        expect(read(branch, plan)).toBe('v2 of b\n'));
+    });
+
+    test('a file this clone deleted stays deleted, unless the other clone changed it', () => {
+      const other = '.blackhole/plans/issue-2.md';
+      twoPushes(
+        { [plan]: 'v1\n', [other]: 'v1\n' },
+        (a) => write(a, { [other]: 'v2 of a\n' }),
+        (b) => [plan, other].forEach((rel) => fs.rmSync(path.join(b, rel))),
+        (branch) => {
+          expect(read(branch, plan)).toBeNull();
+          expect(read(branch, other)).toBe('v2 of a\n');
+        },
+      );
+    });
+
+    test('a machine-local file an older build left on the branch is not written to this disk', () => {
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z'), '.blackhole/run-context.json': '{"machine":"a"}' });
+        runGit(a, ['switch', '--quiet', '--orphan', STATE_BRANCH]);
+        runGit(a, ['add', '--force', '.blackhole']);
+        runGit(a, ['commit', '--quiet', '-m', 'old build']);
+        runGit(a, ['push', '--quiet', 'origin', STATE_BRANCH]);
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
+        expect(pushState(b, 'b').status).toBe('pushed');
+        expect(read(b, '.blackhole/run-context.json')).toBeNull();
+      });
+    });
+  });
+
   test('two append-only logs merge to every line once, in time order', () => {
     const line = (ts: string, action: string) => `${JSON.stringify({ ts, action })}\n`;
     const [a, b, c] = [line('2026-12-20T10:00:00.000Z', 'claim'), line('2026-12-21T10:00:00.000Z', 'pause'), line('2026-12-22T10:00:00.000Z', 'merge')];

@@ -33,7 +33,9 @@ before committing, then retries, at most 3 times. Entities that only the remote 
 a field changed on one side wins, and an entity deleted on one side (an issue removed with
 `--allow-shrink`, findings rotated to `archive/`) stays deleted unless the other side edited it.
 With no base, the merge is two-way and cannot see deletions, so remote-only entities are kept.
-`decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Other files are taken from the local copy, and remote-only files are preserved.
+`decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
+keeps the local copy, and one deleted here stays deleted unless the remote changed it. What the push takes from the remote is
+also written to the local `.blackhole/`. With no base, only files missing here are taken.
 The merged result must pass `state-write-guard.ts`; a refusal stops the push with its reason.
 Stop and report it after the retries are spent.
 
