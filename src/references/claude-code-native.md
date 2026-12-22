@@ -160,9 +160,14 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    design flag is set, and no implementer is spawned.
 
 An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park;
-only `implement` carries a pull request. A chain whose agent threw, returned nothing or returned a
+only `implement` carries a reviewed pull request. An implementer that did not finish is a `park` with a
+`reason`, its whole return in `implementer` and, when it opened one, its `pr_number`: record its
+`new_findings` and `filed_issues` and link that open pull request to the issue before parking it. A `park` whose
+`reason` is `implementer returned nothing` is an agent that died, not a blocker it reported. A chain whose agent threw, returned nothing or returned a
 non-`complete` investigator or planner status comes back as `{issue, outcome: "error", reason}`, never
-absent; the orchestrator treats it as a blocked issue. Campaign roles spawn under the plugin namespace
+absent; the orchestrator treats it as a blocked issue. When the audit-modules or reviewer agent throws, the
+`error` outcome keeps `pr_number` and `implementer`: the pull request is open and still needs its review.
+Campaign roles spawn under the plugin namespace
 (`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
 overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
 `needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`

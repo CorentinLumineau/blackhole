@@ -590,6 +590,33 @@ const reviewPrompt = (it, prNumber, requiredModules) =>
   auditModuleDirective(requiredModules) +
   briefOf(it)
 
+/** The fields that keep an implementer's return, and the pull request it opened, in any outcome. */
+const implementerFields = (done) => ({
+  ...(Number.isInteger(done.pr_number) ? { pr_number: done.pr_number } : {}),
+  implementer: done,
+})
+
+const unfinished = (it, route, done) => {
+  const parked = { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
+  if (!done) return { ...parked, reason: 'implementer returned nothing' }
+  const reason =
+    done.status === 'complete'
+      ? 'implementer returned complete without a pull request number'
+      : `implementer returned ${done.status}`
+  return { ...parked, reason, ...implementerFields(done) }
+}
+
+const reviewOne = async (it, done) => {
+  const requiredModules = parseRequiredModules(await auditModulesFor(it, done.pr_number))
+  if (requiredModules === null) {
+    log(`audit modules #${it.issue}: helper returned no valid module list; falling back to reviewer self-selection`)
+  }
+  return agent(
+    reviewPrompt(it, done.pr_number, requiredModules),
+    { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
+  )
+}
+
 const dispatchOne = async (it) => {
   const route = it.route
   const branch = classify(route)
@@ -612,17 +639,14 @@ const dispatchOne = async (it) => {
     { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
-    return { issue: it.issue, outcome: 'park', route, gate_exit: 0 }
+    return unfinished(it, route, done)
   }
-  const requiredModules = parseRequiredModules(await auditModulesFor(it, done.pr_number))
-  if (requiredModules === null) {
-    log(`audit modules #${it.issue}: helper returned no valid module list; falling back to reviewer self-selection`)
+  try {
+    const review = await reviewOne(it, done)
+    return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, review, ...implementerFields(done) }
+  } catch (err) {
+    return { ...failed(it, messageOf(err)), ...implementerFields(done) }
   }
-  const review = await agent(
-    reviewPrompt(it, done.pr_number, requiredModules),
-    { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
-  )
-  return { issue: it.issue, outcome: 'implement', route, gate_exit: 0, pr_number: done.pr_number, review, implementer: done }
 }
 
 if (mode === 'decide') {
