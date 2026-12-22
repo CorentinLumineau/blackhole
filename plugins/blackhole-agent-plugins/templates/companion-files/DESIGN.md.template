@@ -14,6 +14,21 @@ rounded:
 spacing:
   sm: 8px
   md: 16px
+display_targets:
+  phone:
+    width: 390px
+  tablet:
+    width: 820px
+  desktop:
+    width: 1440px
+grid:
+  columns:
+    phone: 4
+    tablet: 8
+    desktop: 12
+  measure: "70ch"
+# Optional: list every colour scheme the project ships, for example [light, dark].
+# themes: []
 ---
 
 > Visual design system / token registry for this project.
@@ -33,3 +48,15 @@ spacing:
 ## Typography
 
 {Document typeface choices and scale.}
+
+## Display Targets
+
+{List the screens this project is designed for. Every layout is checked at each `display_targets` width.}
+
+## Grid
+
+{State the column count per display target, the gutters, and the longest line of text (`measure`).}
+
+## Themes
+
+{Name each colour scheme and how it is selected. Write "Single theme" when there is only one.}

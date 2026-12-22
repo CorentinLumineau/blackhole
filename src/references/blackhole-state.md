@@ -256,8 +256,8 @@ writing agent (`planner`, `investigator`), not left to individual judgment.
       "sub_mode": "analyze",
       "produced_by": "investigator",
       "declared_at": "2026-08-06T17:40:00.000Z",
-      "staged_path": ".blackhole/staged/465/analysis-issue-465.md",
-      "target_path": "documentation/audits/analysis-issue-465.md",
+      "staged_path": ".blackhole/staged/465/analysis-durable-artifact-staging.md",
+      "target_path": "documentation/audits/analysis-durable-artifact-staging.md",
       "target_kind": "new_file",
       "summary": "Evidence pass for issue #465's durable artifact staging design"
     },

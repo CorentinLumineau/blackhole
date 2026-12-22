@@ -160,7 +160,7 @@ describe('recordRuling', () => {
       expect(order).toEqual([...order].sort((a, b) => a - b));
       expect(order).not.toContain(-1);
       expect(text).not.toContain('Mood');
-      expect(text).toContain('last_updated: "2026-02-03"'.replaceAll('"', ''));
+      expect(text).toContain('last_updated: 2026-02-03');
     });
   });
 

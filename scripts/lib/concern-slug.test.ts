@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'bun:test';
-import { deriveConcernSlug, planTargetPath, reviewTargetPath } from './concern-slug.ts';
+import * as fs from 'fs';
+import * as path from 'path';
+import { analysisTargetPath, deriveConcernSlug, planTargetPath, reviewTargetPath } from './concern-slug.ts';
+import { withTempDir } from './test-fixtures.ts';
 
 describe('deriveConcernSlug', () => {
   test('strips size/priority labels and kebab-cases the title', () => {
@@ -39,5 +42,24 @@ describe('reviewTargetPath', () => {
     expect(reviewTargetPath('Campaign config confirmation gate', 100)).toBe(
       'documentation/reviews/review-campaign-config-confirmation-gate.md',
     );
+  });
+});
+
+describe('analysisTargetPath', () => {
+  test('names a new report after the concern, not the issue number', () => {
+    withTempDir('analysis-path-', (root) => {
+      expect(analysisTargetPath(root, '[size:s] Cache eviction order', 31)).toBe('documentation/audits/analysis-cache-eviction-order.md');
+      expect(analysisTargetPath(root, 'Analysis: cache eviction order', 31)).toBe('documentation/audits/analysis-cache-eviction-order.md');
+      expect(analysisTargetPath(root, '!!!', 31)).toBe('documentation/audits/analysis-issue-31.md');
+    });
+  });
+
+  test('keeps the name of a report written for the same issue under the numbered name', () => {
+    withTempDir('analysis-path-', (root) => {
+      fs.mkdirSync(path.join(root, 'documentation', 'audits'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'documentation', 'audits', 'analysis-issue-31.md'), '# old');
+      expect(analysisTargetPath(root, 'Cache eviction order', 31)).toBe('documentation/audits/analysis-issue-31.md');
+      expect(analysisTargetPath(root, 'Cache eviction order', 3)).toBe('documentation/audits/analysis-cache-eviction-order.md');
+    });
   });
 });

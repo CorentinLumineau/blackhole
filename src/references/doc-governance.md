@@ -19,7 +19,7 @@ concern. If a match exists, update it in place — do not create a new file (`V-
 ## Canonical Naming
 
 One file per concern, named `{concern-slug}.md` — never date-stamped. Slug derivation SSOT:
-`scripts/lib/concern-slug.ts` (`deriveConcernSlug`, `planTargetPath`, `reviewTargetPath`). Two
+`scripts/lib/concern-slug.ts` (`deriveConcernSlug`, `planTargetPath`, `reviewTargetPath`, `analysisTargetPath`). Two
 exemptions keep a filename prefix ahead of `{concern-slug}.md`: ADR files, which keep their
 sequential identifier (`ADR-{NNN}-{slug}.md`), and durable research notes under
 `documentation/investigations/`, which keep the `research-` prefix
