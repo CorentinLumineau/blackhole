@@ -10,7 +10,7 @@
     },
     {
       "id": "env-suffixed",
-      "pattern": "(^|/)\\.env\\.[^/]+$",
+      "pattern": "(^|/)\\.env\\.(?!(example|sample|template)$)[^/]+$",
       "flags": "i",
       "reason": "Environment file variant — may hold credentials"
     },
