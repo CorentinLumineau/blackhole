@@ -18,8 +18,9 @@ import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
 import { withoutStaleNotices } from './lib/open-pr-cap.ts';
 import { MAX_OPEN_PRS } from './lib/open-pr-snapshot.ts';
-import { openDrainIds, prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
+import { prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
 import { pauseBroken } from './lib/stop-rules.ts';
+import { isMilestoneOpen } from './lib/wave-group.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -172,11 +173,15 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
  * limit may be cut short, so it judges nothing.
  */
 async function readOpenPrs(adapter: ForgeAdapter, queue: QueueJson | null, now: string, lane: string | null | undefined): Promise<ForgePr[] | null> {
-  if (!Object.values(queue?.initiatives ?? {}).some((i) => i.status === 'active' && openDrainIds(i.milestones).length > 0)) return null;
+  const drains = Object.values(queue?.initiatives ?? {}).flatMap((i) => (i.status === 'active' ? i.milestones.filter((m) => m.drain && isMilestoneOpen(m)) : []));
+  if (!drains.length) return null;
   const open = await adapter.prList({ state: 'open', limit: MAX_OPEN_PRS });
-  if (open.length < MAX_OPEN_PRS) return withoutStaleNotices(adapter, open, { now: Date.parse(now), lane });
-  console.error(`forge-sync: ${MAX_OPEN_PRS} or more open pull requests; no drain milestone is judged`);
-  return null;
+  if (open.length >= MAX_OPEN_PRS) {
+    console.error(`forge-sync: ${MAX_OPEN_PRS} or more open pull requests; no drain milestone is judged`);
+    return null;
+  }
+  const staleHours = Math.max(0, ...drains.map((m) => m.drain?.stale_hours ?? 0));
+  return staleHours > 0 ? withoutStaleNotices(adapter, open, { now: Date.parse(now), staleHours, lane }) : open;
 }
 
 /** Parks one owner decision per initiative this sync paused: only the owner resumes it. Written before the queue install, as `parkLanded`. */
@@ -271,7 +276,7 @@ export async function runForgeSync(
     if (!synced.queue.initiatives) return synced;
     const rules = pauseBroken(synced.queue.initiatives, loops);
     const { paused } = rules;
-    const holds = openPrs && prHolds(synced.queue.issues, readDecisions(campaignDir, true), openPrs, config);
+    const holds = openPrs && prHolds({ ...synced.queue, initiatives: rules.initiatives }, readDecisions(campaignDir, true), openPrs, config, loops);
     const { initiatives, drains } = holds ? settleDrains(rules.initiatives, { open: openPrs, ...holds, now, lane }, synced.queue.issues) : { ...rules, drains: [] };
     const members = initiativeMembers(synced.queue.issues, initiatives, loops);
     const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));

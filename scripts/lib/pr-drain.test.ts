@@ -7,7 +7,7 @@ import { drainError, drainMilestones, drainMilestonesError, openDrainIds, prHold
 const NOW = '2026-12-22T12:00:00.000Z';
 const hoursAgo = (h: number): string => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
 const pr = (number: number, over: Partial<ForgePr> = {}): ForgePr => prRow(number, { headRefName: `claude/issue-${number}`, createdAt: hoursAgo(72), updatedAt: hoursAgo(48), ...over });
-const view = (open: ForgePr[], over: Partial<DrainView> = {}): DrainView => ({ open, ownerHeld: new Set(), running: new Set(), now: NOW, ...over });
+const view = (open: ForgePr[], over: Partial<DrainView> = {}): DrainView => ({ open, held: new Set(), running: new Set(), now: NOW, ...over });
 const milestone = (drain: InitiativeMilestone['drain'], over: Partial<InitiativeMilestone> = {}): InitiativeMilestone => ({ id: 'D1', issues: [1], status: 'pending', ...(drain ? { drain } : {}), ...over });
 const active = (...milestones: InitiativeMilestone[]): Record<string, Initiative> => ({ a: { topic: 'T', status: 'active', milestones } });
 const blockers = (drain: InitiativeMilestone['drain'], v: DrainView): number[] | undefined => settleDrains(active(milestone(drain)), v).drains[0]?.open;
@@ -68,7 +68,7 @@ describe('settleDrains, listed pull requests', () => {
   });
 
   test('one that waits on the owner does not block', () => {
-    expect(blockers({ prs: [70] }, view([pr(70)], { ownerHeld: new Set([70]) }))).toEqual([]);
+    expect(blockers({ prs: [70] }, view([pr(70)], { held: new Set([70]) }))).toEqual([]);
   });
 
   test('an unlisted pull request is not its business', () => {
@@ -87,7 +87,7 @@ describe('settleDrains, stale_hours', () => {
     ['younger than the limit', pr(70, { createdAt: hoursAgo(2), updatedAt: hoursAgo(1) }), {}],
     ['old but updated inside the limit', pr(70, { updatedAt: hoursAgo(3) }), {}],
     ['with a worker running on it', pr(70), { running: new Set([70]) }],
-    ['waiting on the owner', pr(70), { ownerHeld: new Set([70]) }],
+    ['waiting on the owner', pr(70), { held: new Set([70]) }],
     ['on a branch of no agent lane', pr(70, { headRefName: 'fix/typo' }), {}],
     ['from a fork', pr(70, { headRepoIsFork: true }), {}],
   ])('one %s does not', (_name, row, over) => expect(blockers(stale, view([row], over))).toEqual([]));
@@ -138,30 +138,68 @@ describe('prHolds', () => {
     '9': { status: 'ready', phase: 'review', pr: 90, notes: 'awaiting-user: PD-9' },
     '10': { status: 'ready', phase: 'review', pr: 100 },
   };
+  const heldOf = (entries: Record<string, QueueIssue>, open: ForgePr[], over: { decisions?: OwnerDecision[]; config?: object; initiatives?: Record<string, Initiative> } = {}): number[] =>
+    [...prHolds({ issues: entries, initiatives: over.initiatives }, over.decisions ?? [], open, over.config ?? {}).held].sort((a, b) => a - b);
 
   test('reads owner holds from the notes, from an answered hold and from the gate label, and running workers from the dispatch stamp', () => {
     const open = [pr(70), pr(80), pr(90), pr(100), pr(110, { labels: ['needs-owner'] }), pr(120, { labels: ['needs-owner', 'owner-approved'] })];
-    const r = prHolds(issues, [decision], open, {});
-    expect([...r.ownerHeld].sort((a, b) => a - b)).toEqual([70, 90, 110]);
-    expect([...r.running]).toEqual([80]);
+    expect(heldOf(issues, open, { decisions: [decision] })).toEqual([70, 90, 110]);
+    expect([...prHolds({ issues }, [decision], open, {}).running]).toEqual([80]);
   });
 
-  test('a later answer that is no hold releases the pull request', () => {
-    expect(prHolds({ '7': issues['7']! }, [decision, { ...decision, id: 'PD-2', answer: 'merge it' }], [pr(70)], {}).ownerHeld.size).toBe(0);
+  test('a later answer that is no hold releases the pull request, named by itself or by its issue', () => {
+    const later = (refs: number[]) => [decision, { ...decision, id: 'PD-2', answer: 'merge it', refs }];
+    expect(heldOf({ '7': issues['7']! }, [pr(70)], { decisions: later([70]) })).toEqual([]);
+    expect(heldOf({ '7': issues['7']! }, [pr(70)], { decisions: later([7]) })).toEqual([]);
+  });
+
+  test('a later answer about another issue of the same pull request does not', () => {
+    const decisions = [{ ...decision, refs: [7] }, { ...decision, id: 'PD-2', answer: 'close as duplicate', refs: [8] }];
+    expect(heldOf({ '7': { status: 'ready', pr: 70 }, '8': { status: 'closed', pr: 70 } }, [pr(70)], { decisions })).toEqual([70]);
   });
 
   test('the configured gate labels replace the defaults', () => {
     const config = { decisions: { owner_gate: { pending_label: 'ask-me', approved_label: 'go' } } };
     const open = [pr(1, { labels: ['ask-me'] }), pr(2, { labels: ['ask-me', 'go'] }), pr(3, { labels: ['needs-owner'] })];
-    expect([...prHolds({}, [], open, config).ownerHeld]).toEqual([1]);
+    expect(heldOf({}, open, { config })).toEqual([1]);
   });
 
   test.each(['needs-chef: security', 'delivered-at-LGTM (leave-open)', 'needs-owner: merge', 'awaiting-ruling-recheck', 'blocked-escalated:Permanent:x'])('a pull request noted %s waits on the owner', (notes) => {
-    expect([...prHolds({ '7': { status: 'blocked', pr: 70, notes } }, [], [pr(70)], {}).ownerHeld]).toEqual([70]);
+    expect(heldOf({ '7': { status: 'blocked', pr: 70, notes } }, [pr(70)])).toEqual([70]);
   });
 
   test.each(['another lane: cursor', 'waiting-on-trunk-fix', 'ci-red'])('one noted %s does not', (notes) => {
-    expect(prHolds({ '7': { status: 'ready', pr: 70, notes } }, [], [pr(70)], {}).ownerHeld.size).toBe(0);
+    expect(heldOf({ '7': { status: 'ready', pr: 70, notes } }, [pr(70)])).toEqual([]);
+  });
+
+  test('the needs-chef label counts on a pull request with no queue entry', () => {
+    expect(heldOf({}, [pr(70, { labels: ['needs-chef'] }), pr(71)])).toEqual([70]);
+  });
+
+  test('one of a paused initiative waits on the owner, unless only its merge is left', () => {
+    const entry = { status: 'ready', pr: 70, initiative: 'b', milestone_id: 'M1' };
+    const mergeable = { ...entry, pr: 71, route: { path: 'direct' }, last_review: { status: 'approved' } } as unknown as QueueIssue;
+    const b = (status: string) => ({ b: { topic: 'B', status, milestones: [milestone(undefined, { id: 'M1', issues: [7, 8] })] } });
+    expect(heldOf({ '7': entry, '8': mergeable }, [pr(70), pr(71)], { initiatives: b('paused') })).toEqual([70]);
+    expect(heldOf({ '7': entry, '8': mergeable }, [pr(70), pr(71)], { initiatives: b('active') })).toEqual([]);
+  });
+
+  test('merge_hold counts', () => {
+    expect(heldOf({ '7': { status: 'ready', pr: 70, merge_hold: true }, '8': { status: 'ready', pr: 80, merge_hold: false } }, [pr(70), pr(80)])).toEqual([70]);
+  });
+
+  test('a hold reaches the whole stack above it, by the recorded edges or by the base branches, and nothing below', () => {
+    const open = [pr(69), pr(70, { labels: ['needs-owner'] }), pr(71), pr(72), pr(73, { baseRefName: 'claude/issue-72' })];
+    const entries = { '7': { status: 'ready', pr: 70, stacked_on_pr: 69 }, '8': { status: 'ready', pr: 71, stacked_on_pr: 70 }, '9': { status: 'ready', pr: 72, stacked_on: 8 } };
+    expect(heldOf(entries, open)).toEqual([70, 71, 72, 73]);
+  });
+
+  test('one that merges after an issue with no pull request yet, or after a held one, counts; after one that can move it does not', () => {
+    const after = (...merge_after: number[]) => ({ '7': { status: 'ready', pr: 70, merge_after }, '8': { status: 'ready' }, '9': { status: 'ready', pr: 90 }, '10': { status: 'merged', pr: 100 } });
+    const open = [pr(70), pr(90)];
+    expect(heldOf(after(8), open)).toEqual([70]);
+    expect(heldOf(after(9, 10), open)).toEqual([]);
+    expect(heldOf(after(9), [pr(70), pr(90, { labels: ['needs-owner'] })])).toEqual([70, 90]);
   });
 
   test.each<[string, Record<string, QueueIssue>, number[]]>([
@@ -170,6 +208,6 @@ describe('prHolds', () => {
     ['of an entry another lane holds', { '7': { status: 'ready', pr: 70, notes: 'another lane: cursor' } }, [70]],
     ['named by its issue', { '7': { status: 'closed', pr: 70 } }, [7]],
   ])('an answered hold counts for a pull request %s', (_name, entries, refs) => {
-    expect([...prHolds(entries, [{ ...decision, refs }], [pr(70)], {}).ownerHeld]).toEqual([70]);
+    expect(heldOf(entries, [pr(70)], { decisions: [{ ...decision, refs }] })).toEqual([70]);
   });
 });

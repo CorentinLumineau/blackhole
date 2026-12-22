@@ -1,9 +1,12 @@
 import { ownerGateLabelOf, waitReason } from './campaign-status/blocked-classes.ts';
-import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue } from './campaign-status/types.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
+import type { Loop } from './improvement-loop/read-loops.ts';
 import { isClaimStale } from './lane.ts';
+import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { isAgentPr, readOwnerApprovedLabels } from './open-pr-cap.ts';
-import { answeredHolds } from './owner-hold.ts';
+import { answeredHolds, withAnsweredHolds } from './owner-hold.ts';
 import { drainStep } from './pareto-order.ts';
 import { isMilestoneOpen, openParents } from './wave-group.ts';
 
@@ -63,44 +66,61 @@ export const openDrainIds = (milestones: InitiativeMilestone[]): string[] => mil
 export type DrainView = {
   /** Every open pull request of the repo, its times read through `withoutStaleNotices`: one that is not listed is merged or closed. */
   open: ForgePr[];
-  ownerHeld: ReadonlySet<number>;
+  /** Waiting on the owner, or on something that has to merge first and cannot move either. */
+  held: ReadonlySet<number>;
   /** With a worker running on it. */
   running: ReadonlySet<number>;
   now: string;
   lane?: string | null;
 };
 
-/** The pull requests that wait on the owner and the ones a worker is on, from the queue, the answered decisions and the gate labels. */
-export function prHolds(issues: Record<string, QueueIssue>, decisions: OwnerDecision[], open: ForgePr[], config: { decisions?: unknown }): Pick<DrainView, 'ownerHeld' | 'running'> {
-  const ownerHeld = new Set<number>();
-  const running = new Set<number>();
-  const linked = new Map<number, number[]>();
-  for (const [key, issue] of Object.entries(issues)) {
-    if (typeof issue.pr !== 'number') continue;
-    linked.set(issue.pr, [...(linked.get(issue.pr) ?? []), Number(key)]);
-    const step = drainStep(issue);
-    if (!step) continue;
-    const reason = step.kind === 'held' ? step.reason : null;
-    if (reason === 'running') running.add(issue.pr);
-    else if (reason === 'owner' || reason === 'owner-merge' || waitReason(issue, issues, null).owner) ownerHeld.add(issue.pr);
-  }
+/**
+ * The open pull requests no worker can move, and the ones a worker is on. The owner's holds come from the queue as every
+ * reader of the drain order takes it (`withAnsweredHolds`) and from the pull requests themselves, since one with no live
+ * entry, or one another lane holds, can wait on the owner too. A hold then reaches each pull request that merges after it:
+ * a stack child, and one whose `merge_after` names a held one or an issue with no pull request yet, whose work may be
+ * behind the drain.
+ */
+export function prHolds(queue: QueueJson, decisions: OwnerDecision[], open: ForgePr[], config: { decisions?: unknown }, loops: Loop[] = []): Pick<DrainView, 'held' | 'running'> {
+  const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
+  const live = Object.entries(issues).flatMap(([key, issue]) => (typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
+  const running = new Set(live.filter(({ step }) => step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
+  const waitsOnOwner = ({ issue, step }: (typeof live)[number]): boolean =>
+    step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || waitReason(issue, issues, null).owner || issue.merge_hold === true);
+  const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
   const holdOf = answeredHolds(decisions);
   for (const p of open) {
     const gated = p.labels?.includes(pending) && !p.labels.some((l) => approved.has(l));
-    // Read per pull request, not per queue entry: one with no live entry, or one another lane holds, can wait on the owner too.
-    if (gated || holdOf(p.number, ...(linked.get(p.number) ?? []))) ownerHeld.add(p.number);
+    const links = live.filter(({ pr }) => pr === p.number);
+    const isAnsweredHold = links.length ? links.some(({ n }) => holdOf(n, p.number)) : holdOf(p.number) !== undefined;
+    if (gated || hasNeedsChefLabel(p.labels) || isAnsweredHold) held.add(p.number);
   }
-  return { ownerHeld, running };
+
+  const openNumbers = new Set(open.map((p) => p.number));
+  const parentOf = new Map(open.map((p) => [p.number, open.find((q) => q.number !== p.number && q.headRefName === p.baseRefName)?.number]));
+  const isStuck = (n: number | null | undefined): boolean => typeof n === 'number' && openNumbers.has(n) && held.has(n);
+  const isHeldBack = (p: ForgePr): boolean =>
+    isStuck(parentOf.get(p.number)) ||
+    live.some(({ pr, issue, step }) => {
+      if (pr !== p.number || step === null) return false;
+      const before = (issue.merge_after ?? []).map((n) => issues[String(n)]).filter((dep) => dep && !DONE_STATUSES.includes(dep.status ?? ''));
+      return isStuck(issue.stacked_on_pr ?? issues[String(issue.stacked_on)]?.pr) || before.some((dep) => typeof dep.pr !== 'number' || isStuck(dep.pr));
+    });
+  for (let size = -1; size !== held.size; ) {
+    size = held.size;
+    for (const p of open) if (isHeldBack(p)) held.add(p.number);
+  }
+  return { held, running };
 }
 
 /** The pull requests that keep `drain` open, in ascending order. */
-function blocking(drain: PrDrain, { open, ownerHeld, running, now, lane }: DrainView): number[] {
+function blocking(drain: PrDrain, { open, held, running, now, lane }: DrainView): number[] {
   const isStale = (p: ForgePr, hours: number): boolean =>
     isAgentPr(p, { lane }) && !running.has(p.number) && ((!p.updatedAt && !p.createdAt) || isClaimStale({ updatedAt: p.updatedAt, activityAt: p.createdAt, now: Date.parse(now), leaseHours: hours }));
   return open
-    .filter((p) => !ownerHeld.has(p.number) && (drain.prs?.includes(p.number) || (drain.stale_hours !== undefined && isStale(p, drain.stale_hours))))
+    .filter((p) => !held.has(p.number) && (drain.prs?.includes(p.number) || (drain.stale_hours !== undefined && isStale(p, drain.stale_hours))))
     .map((p) => p.number)
     .sort((a, b) => a - b);
 }

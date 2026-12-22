@@ -165,7 +165,12 @@ An initiative can finish the open pull requests before it starts new issues. A d
 | `prs` | One of these pull requests is open |
 | `stale_hours` | Any open agent pull request has had no activity for longer than this and no worker runs on it |
 
-A pull request that waits on the owner keeps neither open: no worker can move it, and the work that lifts the hold may sit behind the drain. That is one whose entry has an `awaiting-*`, `blocked-escalated:`, `needs-chef`, `needs-owner` or `delivered-at-LGTM` note, one an answered decision that says hold names (itself or its issue), and one with the owner gate label without its approval. The campaign's own stale notice (`forge-sync.md` § Backlog hygiene) is not activity.
+A pull request that no worker can move keeps neither open, since the work that lifts its hold may sit behind the drain:
+
+- It waits on the owner: its entry has an `awaiting-*`, `blocked-escalated:`, `needs-chef`, `needs-owner` or `delivered-at-LGTM` note or `merge_hold`, belongs to a paused initiative with more than the merge left, or an answered decision that says hold names it or its issue; or the pull request has the `needs-chef` label, or the owner gate label without its approval.
+- It merges after one of those: it is stacked on it, or its `merge_after` names its issue or an issue with no pull request yet.
+
+The campaign's own stale notice (`forge-sync.md` § Backlog hygiene) is not activity.
 
 - **Issues**: `issues` holds the issues the pull requests close. Their fix rounds, reviews and merges run as drain work, as without an initiative. One that is still open and `ready` when the drain ends is free for the next design.
 - **End**: the forge sync of every turn checks the condition, sets the milestone `closed` when it holds, and names in its summary line what an open one still waits for. Never set the status by hand.

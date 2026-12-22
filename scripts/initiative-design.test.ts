@@ -406,6 +406,21 @@ describe('initiative-design CLI --apply --activate', () => {
         expect(proposed('b').candidates).toEqual([7]);
       });
     });
+
+    test('the claim of a finished drain is cleared when a later milestone takes the issue, one of an open drain is not', () => {
+      withQueue({ '7': ready({ pr: 70 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const q = readQueue(file);
+        const write = (status: string) => fs.writeFileSync(file, JSON.stringify({ ...q, issues: { '7': ready({ pr: null, initiative: 'a', milestone_id: 'D1' }) }, initiatives: { a: { ...q.initiatives.a, milestones: [{ ...q.initiatives.a.milestones[0], status }] } } }));
+        write('in-flight');
+        expect(apply(dir).code).toBe(1);
+        write('closed');
+        expect(apply(dir).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['M1', []]]);
+        expect(readQueue(file).issues['7']).not.toHaveProperty('initiative');
+        expect(readQueue(file).issues['7']).not.toHaveProperty('milestone_id');
+      });
+    });
   });
 
   test('--brief without --apply, with no file, or with a file that holds no brief exits 2 and writes nothing', () => {

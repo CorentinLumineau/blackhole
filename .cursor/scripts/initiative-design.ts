@@ -6,7 +6,7 @@ import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { briefError } from './lib/initiative-brief.ts';
 import { campaignLoops, currentPauses } from './lib/initiative-pauses.ts';
-import { applyInitiative, designInitiative, reservedIssues } from './lib/initiative-design.ts';
+import { applyInitiative, designInitiative, reservedIssues, withoutEndedDrainClaims } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
 import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
@@ -95,7 +95,7 @@ if (import.meta.main) {
     const queuePath = path.join(dir, 'queue.json');
     const raw = readJsonFile(queuePath, queuePath) as QueueJson;
     // The design reads the drain-order view; the apply writes onto the raw file, so derived hold notes are never persisted.
-    const queue = withAnsweredHolds(raw, readDecisions(dir, true), campaignLoops(dir, raw));
+    const queue = withAnsweredHolds({ ...raw, issues: withoutEndedDrainClaims(raw) }, readDecisions(dir, true), campaignLoops(dir, raw));
     const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
     if ((apply || resume) && selected === null) fail(`${apply ? '--apply --activate' : '--resume'} needs --initiative <id>. ${USAGE}`);
     if (apply && flags.topic !== undefined && (typeof flags.topic !== 'string' || !flags.topic.trim())) fail(`--topic needs a value. ${USAGE}`);

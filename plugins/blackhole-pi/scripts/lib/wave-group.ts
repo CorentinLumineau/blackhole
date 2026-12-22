@@ -94,6 +94,9 @@ export const movedAway = (entry: QueueIssue | undefined, initiative: string, mil
 
 export const isMilestoneOpen = (m: InitiativeMilestone): boolean => m.status === 'pending' || m.status === 'in-flight';
 
+/** A drain milestone ends with its pull requests, so once it is over it has no say in an issue it leaves unfinished. */
+export const isEndedDrain = (m: InitiativeMilestone): boolean => m.drain !== undefined && !isMilestoneOpen(m);
+
 /**
  * The `depends_on` milestones `m` of initiative `id` still waits on. A parent is over once it is `merged` or `closed`, or once
  * each issue it lists is done or has left it for good: the recorded status follows only when the drops are written. A drain

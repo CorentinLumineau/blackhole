@@ -266,17 +266,26 @@ const readPrComments = (adapter: ForgeAdapter): ((pr: number) => Promise<IssueCo
 };
 
 /**
- * The PRs with `updatedAt` set back to before the campaign's own stale notice where nothing answered it, so a reader of
- * the last activity does not take the notice for work. Reads comments only of agent PRs old enough to have one.
+ * The PRs as a reader that asks "idle for more than `staleHours`?" takes them: where the last update is the campaign's own
+ * unanswered stale notice, or the comments that would tell cannot be read, `updatedAt` falls back to the creation time, since
+ * the activity before it is unknown. Reads comments only of the agent PRs a notice can make look active.
  */
-export async function withoutStaleNotices(adapter: ForgeAdapter, prs: readonly ForgePr[], opts: { now: number; lane?: string | null }): Promise<ForgePr[]> {
+export async function withoutStaleNotices(adapter: ForgeAdapter, prs: readonly ForgePr[], opts: { now: number; staleHours: number; lane?: string | null }): Promise<ForgePr[]> {
   const fetchComments = readPrComments(adapter);
-  const idleMs = STALE_AGENT_PR_WARN_DAYS * DAY_MS;
   const out: ForgePr[] = [];
   for (const pr of prs) {
-    const canHaveNotice = isAgentPr(pr, opts) && opts.now - (parseEpoch(pr.createdAt) ?? 0) >= idleMs;
-    const noticeMs = fetchComments && canHaveNotice ? unansweredNoticeMs(pr, await fetchComments(pr.number)) : null;
-    out.push(noticeMs === null ? pr : { ...pr, updatedAt: new Date(noticeMs - idleMs).toISOString() });
+    const isRecent = opts.now - (parseEpoch(pr.updatedAt) ?? 0) <= opts.staleHours * 3_600_000;
+    const canHaveNotice = opts.now - (parseEpoch(pr.createdAt) ?? 0) >= STALE_AGENT_PR_WARN_DAYS * DAY_MS;
+    let isNotice = false;
+    if (fetchComments && isRecent && canHaveNotice && isAgentPr(pr, opts)) {
+      try {
+        isNotice = unansweredNoticeMs(pr, await fetchComments(pr.number)) !== null;
+      } catch (error) {
+        console.error(`PR #${pr.number}: comments not read, taken as idle since it was opened: ${error instanceof Error ? error.message : String(error)}`);
+        isNotice = true;
+      }
+    }
+    out.push(isNotice ? { ...pr, updatedAt: pr.createdAt } : pr);
   }
   return out;
 }

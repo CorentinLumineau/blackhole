@@ -66,6 +66,9 @@ export type QueueIssue = {
   parent_tip_sha?: string | null;
   stacked_on_pr?: number | null;
   parent_branch?: string | null;
+  /** Merge order, read by `mergeEligible` (`merge-gate.md` § 1): never while `merge_hold`, nor before each `merge_after` issue is done. */
+  merge_hold?: boolean | null;
+  merge_after?: number[] | null;
   /** Forge milestone title, synced every turn; a workstream source (`status_page.streams.from: milestone`). */
   milestone?: string | null;
   /** Parent epic issue; a workstream source (`status_page.streams.from: epic`). */

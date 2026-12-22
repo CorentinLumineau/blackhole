@@ -12,7 +12,7 @@ import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
+import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
@@ -111,9 +111,6 @@ const NEVER_RELEASE = /^linked-pr-landed\b|^needs-chef\b|merge-conflict-semantic
 
 /** Active hold notes that a forge `needs-chef` PR label must not clobber (foreign/peer holds, owner/trunk gates, or an existing delivery/needs-chef hold). */
 const ACTIVE_HOLD_NOTE = /^(?:another lane|open PR|another session):|^(?:delivered-at-LGTM|needs-chef|needs-owner)\b|\bawaiting-[\w-]+|\blinked-pr-landed\b|\bwaiting-on-trunk-fix\b|^blocked-escalated:/i;
-
-const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined): boolean =>
-  (labels ?? []).some((l) => (typeof l === 'string' ? l : l.name).toLowerCase() === NEEDS_CHEF_LABEL);
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 

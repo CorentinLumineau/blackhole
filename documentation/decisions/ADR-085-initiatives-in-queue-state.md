@@ -137,7 +137,7 @@ else `claude`) and writes nothing.
   issues are done does not hold for it: the forge sync sets it `closed` when its exit condition holds, because an old pull
   request may belong to no listed issue. "No activity" reads the pull request's update time, as the claim lease does,
   but not the update made by the campaign's own stale notice: posting it would otherwise end the drain. A pull request that
-  waits on the owner, to answer or to merge, does not count. Counting it was rejected: a release gate held until the test
+  no worker can move, because it waits on the owner or merges after one that does, does not count. Counting it was rejected: a release gate held until the test
   coverage is complete would then block the coverage work that lifts the hold.
 - 2026-12-22 (#2713): point 7's `depends_on` opens when the parent milestone is over: `merged`, `closed`, or every issue it
   lists done or moved away. No script writes `merged`, so a parent that delivered everything ended `closed` and blocked its

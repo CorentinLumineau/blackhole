@@ -486,6 +486,31 @@ describe('forge-sync of an initiative with a drain milestone', () => {
     expect(statuses()).toEqual(['pending', 'pending']);
   });
 
+  test('a pull request of another paused initiative does not keep it open', async () => {
+    const b = (status: string) => ({ topic: 'B', status, ...(status === 'paused' ? { pause_reason: 'x' } : {}), milestones: [{ id: 'M1', issues: [43], status: 'in-flight' }] });
+    for (const [status, open] of [['active', [78]], ['paused', []]] as const) {
+      seed('active', { issues: { '43': { title: 'Issue 43', status: 'ready', phase: 'review', pr: 78, notes: null, initiative: 'b', milestone_id: 'M1' } } });
+      const queue = read('queue.json') as { initiatives: object };
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ ...queue, initiatives: { ...queue.initiatives, b: b(status) } }));
+      expect(await waitsFor(forge([drainPr(78)]), { dryRun: true })).toEqual([...open]);
+    }
+  });
+
+  test('comments it cannot read keep the drain open and do not stop the sync', async () => {
+    seed();
+    const open = [drainPr(78, { createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-17T11:00:00.000Z' })];
+    const r = await runForgeSync(campaign(), { adapter: forge(open), now: NOW });
+    expect(r.added).toEqual([43]);
+    expect(r.drains?.[0]?.open).toEqual([78]);
+  });
+
+  test('a drain with no stale_hours reads no comments', async () => {
+    seed('active', { initiative: { milestones: [{ id: 'D1', issues: [42], status: 'pending', drain: { prs: [77] } }] } });
+    const adapter = forge([drainPr(77, { createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-17T11:00:00.000Z' })]);
+    expect(await waitsFor(adapter)).toEqual([77]);
+    expect(adapter.calls.filter((c) => c.startsWith('issueComments'))).toEqual([]);
+  });
+
   test('a list cut at its limit judges nothing', async () => {
     seed();
     const r = await runForgeSync(campaign(), { adapter: forge(Array.from({ length: 1000 }, (_, i) => drainPr(1000 + i))), now: NOW });

@@ -20,6 +20,9 @@ export type RiskCategory = (typeof RISK_CATEGORIES)[number];
 export const NEEDS_CHEF_LABEL = 'needs-chef';
 export const NEEDS_CHEF_COMMENT_PREFIX = 'needs-chef:';
 
+export const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined): boolean =>
+  (labels ?? []).some((l) => (typeof l === 'string' ? l : l.name).toLowerCase() === NEEDS_CHEF_LABEL);
+
 const CATEGORY_LABEL: Record<RiskCategory, string> = {
   'auth-login': 'auth/login',
   'secrets-env': 'secrets or env',
