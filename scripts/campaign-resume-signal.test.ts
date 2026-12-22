@@ -10,7 +10,6 @@ import {
   checkpointReadySetNonEmpty,
   detectStaleBarrier,
   DOORBELL_MESSAGE,
-  extractCheckpointSection,
   evaluateResumeHook,
   hasUserGate,
   hasWorkRemaining,
@@ -424,11 +423,15 @@ describe('runHook CLI fail-open', () => {
   );
 });
 
-describe('extractCheckpointSection', () => {
+describe('checkpoint sections', () => {
   test('a heading named inside a sentence starts no section', () => {
     const body = '## Notes\n\n- The `## Ready set` list is rewritten each turn.\n\n## Ready set\n\n- #12\n';
-    expect(extractCheckpointSection(body, 'Ready set')).toBe('- #12');
     expect(checkpointReadySetNonEmpty(body)).toBe(true);
+    expect(checkpointReadySetNonEmpty(body.replace('- #12', 'none'))).toBe(false);
+  });
+
+  test.each(['none', '- none', '- none (#206 merged)', '- none (barrier cleared turn 12)', ''])('%p under Ready set leaves no work', (line) => {
+    expect(hasWorkRemaining({ issues: {} }, `## Ready set\n\n${line}\n\n## Notes\n\n- see #12\n`)).toBe(false);
   });
 
   test.each(['none', '- none', '- (none)', '- nothing.', '- none (barrier cleared turn 12)', 'No worker is running.', ''])('%p under In-flight workers is no worker', (line) => {
@@ -441,11 +444,6 @@ describe('extractCheckpointSection', () => {
 
   test('a mid-line mention with no real section is empty, not the text after it', () => {
     const body = '## Notes\n\nSee `## In-flight workers` below.\n- not a worker line\n';
-    expect(extractCheckpointSection(body, 'In-flight workers')).toBe('');
     expect(checkpointInFlightWorkersNonEmpty(body)).toBe(false);
-  });
-
-  test('a section ends at the next heading that starts a line', () => {
-    expect(extractCheckpointSection('## Ready set\n\n- #1\n\n## Notes\n\n- x\n', 'Ready set')).toBe('- #1');
   });
 });
