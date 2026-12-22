@@ -459,7 +459,7 @@ computes the gates, the fill and the holds, and prints the wave. Read the code f
 page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
 **drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the
 closed table over an own open PR's `notes` and `pr_facts`; an `ai-review:*` label verdict wins, and with no label `last_review` supplies it: `approved` reads as LGTM, `changes_requested` plans a `fix-round`, `rethink` is held for the owner) ahead of every new issue and merge actions
-in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned. `wave-plan.ts` first overlays an `awaiting-user:` note, in memory only, on each open entry whose key or `pr` an answered owner decision (`owner-decisions.json`, `answer` beginning `hold`, latest decision per ref wins) names, so `drainStep` holds it `owner`.
+in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned. `wave-plan.ts` first overlays an `awaiting-user:` note, in memory only, on each open entry whose key or `pr` an answered owner decision (`owner-decisions.json`, `answer` beginning `hold`, latest decision naming either wins) names, so `drainStep` holds it `owner`. The Roadmap and Peers rows, `roadmap.ts` and `initiative-design.ts` read the queue through the same overlay (`withAnsweredHolds`, `scripts/lib/owner-hold.ts`).
 Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainFor`,
 `scripts/lib/wave-shape.ts`); `STEP_WEIGHT` in the same file is the one light/heavy definition. Log
 `WAVE <N>: issues [...]` before spawning. This describes `wave_scheduling.pr_sizing.mode: issue`; in

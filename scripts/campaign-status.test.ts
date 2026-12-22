@@ -957,6 +957,24 @@ describe('status --summary (the launch summary)', () => {
   const summaryWithEnv = (env: Record<string, string>, ...args: string[]) =>
     Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--summary', '--no-gh', ...args], cwd: root, env: hermeticEnv(env), stdout: 'pipe', stderr: 'pipe' });
 
+  test('an answered owner hold moves an open PR to held in the launch summary and in the report', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-owner-hold-'));
+    tempDirs.push(dir);
+    fs.cpSync(FULL, dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '5': { status: 'ready', pr: 50 }, '8': { status: 'ready' } } }));
+    fs.writeFileSync(
+      path.join(dir, 'owner-decisions.json'),
+      JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #50', answer: 'hold', refs: [50] }] }),
+    );
+    const rows = JSON.parse(summary('--campaign-dir', dir, '--json').stdout.toString()).rows as Array<{ key: string; value: string }>;
+    const report = JSON.parse(status('--json', '--no-gh', '--campaign-dir', dir).stdout.toString()) as { config_rows: Array<{ key: string; value: string }> };
+    const values = [rows.find((r) => r.key === 'roadmap')?.value, report.config_rows.find((r) => r.key === 'Roadmap')?.value];
+    for (const value of values) {
+      expect(value).toContain('#8 unscored · held: #5 owner');
+      expect(value).not.toContain('#5 router');
+    }
+  });
+
   test('subprocess helpers isolate ambient host, usage, peer, and plugin env vars', () => {
     const ambient: Record<string, string> = {
       ANTIGRAVITY: '1',

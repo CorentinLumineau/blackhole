@@ -2,12 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { resolveRoadmapTarget, syncRoadmap, type RoadmapConfig } from './lib/roadmap/sync.ts';
 
 // Regenerates the consumer roadmap from `queue.json` when `roadmap.path` is configured (no path, no
 // work). Run it before the checkpoint commit so a changed ranking rides the checkpoint PR. Reads the
-// queue and config, writes only the configured file, and prints one JSON line with what it did.
+// queue, config and owner decisions, writes only the configured file, and prints one JSON line with what it did.
 
 const USAGE = 'Usage: bun run scripts/roadmap.ts [--campaign-dir <dir>] [--repo-root <dir>] [--date <YYYY-MM-DD>] [--include-security-text]';
 
@@ -28,7 +30,7 @@ function main(): void {
     // No `roadmap.path` (or switched off) is a no-op before any queue read: a repo that never opted in needs no queue.
     const idle = 'skip' in resolveRoadmapTarget(config, repoRoot);
     if (!idle && !fs.existsSync(queuePath)) throw new Error(`no queue at ${queuePath}`);
-    const queue = idle ? undefined : (readJsonFile(queuePath, queuePath) as QueueJson);
+    const queue = idle ? undefined : withAnsweredHolds(readJsonFile(queuePath, queuePath) as QueueJson, readDecisions(dir, true));
     console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date, includeSecurityText: flags['include-security-text'] !== undefined })));
   } catch (error) {
     console.error(`roadmap: ${error instanceof Error ? error.message : String(error)}`);

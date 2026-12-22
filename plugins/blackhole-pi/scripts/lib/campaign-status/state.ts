@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from '../fs.ts';
 import { parseCheckpointFrontmatter } from './checkpoint.ts';
+import { withAnsweredHolds } from '../owner-hold.ts';
 import { readDecisions } from './record.ts';
 import type { ConfigSummaryInput, LedgerJson, QueueJson } from './types.ts';
 
@@ -45,5 +46,6 @@ export function loadCampaignState(campaignDir: string) {
     checkpointBody = raw;
   }
 
-  return { config, queue, ledger, checkpoint, checkpointBody, decisions: readDecisions(campaignDir) };
+  const decisions = readDecisions(campaignDir);
+  return { config, queue, heldQueue: withAnsweredHolds(queue, decisions), ledger, checkpoint, checkpointBody, decisions };
 }

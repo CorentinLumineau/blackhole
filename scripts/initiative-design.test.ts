@@ -57,6 +57,28 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('an issue an answered owner decision holds is excluded, until a later answer releases it', () => {
+    withQueue({ '1': ready(), '2': ready() }, (dir) => {
+      const hold = { id: 'PD-1', date: '2026-12-22', text: 'hold #2', answer: 'hold until the suite is complete', refs: [2] };
+      const decide = (decisions: unknown[]) => fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions }));
+      decide([hold]);
+      const held = JSON.parse(run(['--campaign-dir', dir]).out);
+      expect(held.candidates).toEqual([1]);
+      expect(held.excluded).toEqual([{ issue: 2, reason: 'held' }]);
+      decide([hold, { ...hold, id: 'PD-2', answer: 'proceed' }]);
+      expect(JSON.parse(run(['--campaign-dir', dir]).out).candidates).toEqual([1, 2]);
+    });
+  });
+
+  test('a malformed owner-decisions.json exits 2: a hold it may carry is not skipped', () => {
+    withQueue({ '1': ready() }, (dir) => {
+      fs.writeFileSync(path.join(dir, 'owner-decisions.json'), '{');
+      const r = run(['--campaign-dir', dir]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('owner-decisions.json');
+    });
+  });
+
   test('an unknown --initiative exits 2', () => {
     withQueue({ '1': ready() }, (dir) => expect(run(['--campaign-dir', dir, '--initiative', 'nope']).code).toBe(2));
   });
