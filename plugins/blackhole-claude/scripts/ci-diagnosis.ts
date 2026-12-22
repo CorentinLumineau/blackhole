@@ -189,7 +189,7 @@ async function fetchStepLog(
   const failedStep = pickFailedStep(job.steps ?? []);
   const stepName = failedStep?.name ?? job.name;
 
-  let cause = 'the job log has no lines for the failed step';
+  let cause = 'the job log is empty';
   try {
     const fullLog = await runner.getJobLog(job.id, repo);
     const isolated = isolateStepLog(fullLog, { name: stepName, completed_at: failedStep?.completed_at });

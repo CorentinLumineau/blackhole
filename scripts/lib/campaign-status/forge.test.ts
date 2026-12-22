@@ -68,12 +68,12 @@ describe('fetchMergedPrs', () => {
   test('a failed read is null ("not read"), never an empty list', async () => {
     const forge = fakeForge();
     forge.prList = async () => {
-      throw new Error('HTTP 502');
+      throw new Error('HTTP 502\ncheck your connection');
     };
     const stderr = spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(await fetchMergedPrs(forge)).toBeNull();
-      expect(stderr.mock.calls).toEqual([['status: merged PRs not read, the report leaves them out: HTTP 502']]);
+      expect(stderr.mock.calls).toEqual([['status: merged PRs not read, the report leaves them out: HTTP 502 check your connection']]);
     } finally {
       stderr.mockRestore();
     }

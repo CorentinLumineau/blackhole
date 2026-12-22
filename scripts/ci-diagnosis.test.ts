@@ -214,7 +214,7 @@ describe('diagnoseCi with fixture gh runner', () => {
 
   test.each<[string, GhRunner['getJobLog']]>([
     ['the job log was not read: HTTP 410', async () => { throw new Error('HTTP 410'); }],
-    ['the job log has no lines for the failed step', async () => ''],
+    ['the job log is empty', async () => ''],
   ])('the run-level fallback says why: %s', async (cause, getJobLog) => {
     const stderr = spyOn(console, 'error').mockImplementation(() => {});
     try {
