@@ -5,7 +5,7 @@
     "subagentStop": [
       {
         "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/validate-worker-json.ts --hook",
-        "matcher": "planner|implementer|reviewer|router|investigator|hunter",
+        "matcher": "planner|implementer|reviewer|router|investigator|hunter|auditor",
         "failClosed": true
       }
     ]
