@@ -33,7 +33,7 @@ before committing, then retries, at most 3 times. Entities that only the remote 
 a field changed on one side wins, and an entity deleted on one side (an issue removed with
 `--allow-shrink`, findings rotated to `archive/`) stays deleted unless the other side edited it.
 With no base, the merge is two-way and cannot see deletions, so remote-only entities are kept.
-Files other than those two are taken from the local copy, and remote-only files are preserved.
+`decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Other files are taken from the local copy, and remote-only files are preserved.
 The merged result must pass `state-write-guard.ts`; a refusal stops the push with its reason.
 Stop and report it after the retries are spent.
 

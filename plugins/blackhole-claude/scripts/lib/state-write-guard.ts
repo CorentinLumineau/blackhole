@@ -6,11 +6,13 @@ import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { logQueueDecisions } from './decision-events.ts';
 import { briefError } from './initiative-brief.ts';
 import { stopRulesError } from './stop-rules.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
+import type { QueueJson } from './campaign-status/types.ts';
 import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
 import { checkStateWrite } from './repo-state-kind.ts';
 
@@ -522,7 +524,8 @@ export const installStateFile = ({
   const stale = staleTrackedStateReason(livePath);
   if (stale) return { ok: false, reason: stale };
   fs.mkdirSync(archiveDir, { recursive: true });
-  const timestamp = now().toISOString().replace(/[:.]/g, '-');
+  const at = now();
+  const timestamp = at.toISOString().replace(/[:.]/g, '-');
   const base = path.basename(livePath, path.extname(livePath));
   // A first write has nothing to snapshot yet.
   if (fs.existsSync(livePath)) {
@@ -541,7 +544,9 @@ export const installStateFile = ({
     return validation;
   }
 
+  const before = entityKey === QUEUE_ENTITY_KEY && fs.existsSync(livePath) ? (readJsonFile(livePath, livePath) as QueueJson) : null;
   fs.renameSync(tmpPath, livePath);
+  if (before) logQueueDecisions(path.dirname(livePath), before, readJsonFile(livePath, livePath) as QueueJson, at);
   return { ok: true };
 };
 
@@ -694,6 +699,8 @@ function main(): number {
     console.error(result.reason);
     return 1;
   }
+  // The caller installs with a plain `mv` next, which nothing sees: the decisions are logged here.
+  if (entityKey === QUEUE_ENTITY_KEY && live && fs.existsSync(live)) logQueueDecisions(path.dirname(live), readJsonFile(live, live) as QueueJson, readJsonFile(tmp, tmp) as QueueJson);
 
   return 0;
 }

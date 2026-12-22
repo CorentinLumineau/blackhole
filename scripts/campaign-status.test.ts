@@ -34,6 +34,7 @@ import {
 import { runRows } from './lib/campaign-status/run-state.ts';
 import { doneIssues } from './lib/campaign-status/decide-round.ts';
 import { computeStatusCounts } from './lib/campaign-status/queue.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 const fullRoute: Route = {
   needs_split: false,
@@ -1508,6 +1509,30 @@ describe('status --summary (the launch summary)', () => {
     expect(proc.exitCode).toBe(0);
     expect(proc.stdout.toString().toLowerCase()).toContain('no campaign');
     expect(proc.stderr.toString()).toBe('');
+  });
+});
+
+describe('activity subcommand', () => {
+  const run = (...flags: string[]) => Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', 'activity', ...flags], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
+  const event = (daysAgo: number, seconds: number) => JSON.stringify({ ts: new Date(Date.now() - daysAgo * 86_400_000).toISOString(), initiative_id: 'cashflow', action: 'run', reason: 'implementer run ended (implement)', actor: 'acct', refs: { issues: [1], seconds } });
+
+  test('reports the last 7 days by default, as text or JSON, and takes another window', () => {
+    withTempDir('blackhole-activity-', (dir) => {
+      fs.writeFileSync(path.join(dir, 'decisions.jsonl'), `${event(10, 600)}\n${event(1, 120)}\n`);
+      const text = run('--campaign-dir', dir);
+      expect(text.exitCode).toBe(0);
+      expect(text.stdout.toString()).toMatch(/\ncashflow +1 +2m +0 +0\n/);
+      expect(JSON.parse(run('--campaign-dir', dir, '--json').stdout.toString())).toMatchObject({ days: 7, initiatives: [{ initiative_id: 'cashflow', runs: 1, agent_seconds: 120 }] });
+      expect(JSON.parse(run('--campaign-dir', dir, '--json', '--window', '30d').stdout.toString()).initiatives[0].runs).toBe(2);
+    });
+  });
+
+  test('says so when nothing was logged; a bad window or an unknown flag exits 2', () => {
+    withTempDir('blackhole-activity-', (dir) => {
+      expect(run('--campaign-dir', dir).stdout.toString()).toContain('no decision logged yet');
+      for (const bad of [['--window', '7'], ['--window'], ['--days', '7'], ['--json', '30d'], ['30d'], ['--window', '7d', '30d']]) expect(run('--campaign-dir', dir, ...bad).exitCode).toBe(2);
+      expect(run('30d', '--campaign-dir', dir).exitCode).toBe(2);
+    });
   });
 });
 
