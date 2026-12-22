@@ -4,7 +4,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { applyInitiative, designInitiative, isStarted } from './lib/initiative-design.ts';
+import { applyInitiative, designInitiative } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -18,7 +18,21 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // milestones of an existing initiative stay verbatim. Exit 1 and nothing written for a cycle, an over-budget
 // milestone, nothing to propose, a done initiative or a refused write.
 
-const USAGE = 'bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>] | --apply --activate --initiative <id> [--topic <t>] [--campaign-dir <dir>]';
+const USAGE = `Usage: bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
+       bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--campaign-dir <dir>]`;
+
+/** The issues with each member of another initiative's milestone marked as that initiative's, so the design never proposes it twice. */
+const withoutOtherInitiatives = (queue: QueueJson, selected: string): QueueJson['issues'] => {
+  const issues = { ...(queue.issues ?? {}) };
+  for (const [other, initiative] of Object.entries(queue.initiatives ?? {})) {
+    if (other === selected) continue;
+    for (const n of initiative.milestones.flatMap((m) => m.issues)) {
+      const entry = issues[String(n)];
+      if (entry && entry.initiative === undefined) issues[String(n)] = { ...entry, initiative: other };
+    }
+  }
+  return issues;
+};
 
 const fail = (message: string): never => {
   console.error(`initiative-design: ${message}`);
@@ -28,27 +42,23 @@ const fail = (message: string): never => {
 if (import.meta.main) {
   const flags = parseFlags(process.argv.slice(2));
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic']);
-  if (unknown.length) fail(`unknown flag --${unknown[0]}. Usage: ${USAGE}`);
+  if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
   try {
     const apply = flags.apply === true;
-    if (apply !== (flags.activate === true) || (!apply && (flags.apply !== undefined || flags.activate !== undefined || flags.topic !== undefined))) fail(`--apply and --activate go together, and --topic needs them. Usage: ${USAGE}`);
+    if (apply !== (flags.activate === true) || (!apply && (flags.apply !== undefined || flags.activate !== undefined || flags.topic !== undefined))) fail(`--apply and --activate go together, and --topic needs them. ${USAGE}`);
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
     const queuePath = path.join(dir, 'queue.json');
     const raw = readJsonFile(queuePath, queuePath) as QueueJson;
     // The design reads the drain-order view; the apply writes onto the raw file, so derived hold notes are never persisted.
     const queue = withAnsweredHolds(raw, readDecisions(dir, true));
     const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
-    if (apply && selected === null) fail(`--apply --activate needs --initiative <id>. Usage: ${USAGE}`);
-    if (apply && flags.topic !== undefined && typeof flags.topic !== 'string') fail(`--topic needs a value. Usage: ${USAGE}`);
+    if (apply && selected === null) fail(`--apply --activate needs --initiative <id>. ${USAGE}`);
+    if (apply && flags.topic !== undefined && (typeof flags.topic !== 'string' || !flags.topic.trim())) fail(`--topic needs a value. ${USAGE}`);
     if (!apply && selected !== null && !queue.initiatives?.[selected]) fail(`unknown initiative ${selected}`);
     const current = selected !== null ? queue.initiatives?.[selected] : undefined;
-    // An apply re-run designs from the started milestones only, so an unchanged queue reproduces the same milestones and ids.
-    const existing = apply
-      ? (current?.milestones ?? []).filter((m) => isStarted(m, queue.issues ?? {}))
-      : selected !== null
-        ? queue.initiatives![selected].milestones
-        : Object.values(queue.initiatives ?? {}).flatMap((i) => i.milestones);
-    const proposal = designInitiative(queue.issues ?? {}, PR_SIZING_DEFAULTS, existing);
+    if (apply && current && typeof flags.topic === 'string' && flags.topic !== current.topic) fail(`initiative ${selected} already has topic ${JSON.stringify(current.topic)}; --topic names a new initiative only`);
+    const existing = selected !== null ? (current?.milestones ?? []) : Object.values(queue.initiatives ?? {}).flatMap((i) => i.milestones);
+    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), PR_SIZING_DEFAULTS, existing);
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {
       console.log(JSON.stringify(proposal, null, 2));
@@ -71,7 +81,7 @@ if (import.meta.main) {
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
     const next = applyInitiative(raw, id, topic, proposal);
     const milestones = next.initiatives![id].milestones.map((m) => m.id);
-    if (current && JSON.stringify(current) === JSON.stringify(next.initiatives![id])) {
+    if (current && Bun.deepEquals(current, next.initiatives![id])) {
       console.log(JSON.stringify({ applied: false, initiative: id, milestones }));
       process.exit(0);
     }

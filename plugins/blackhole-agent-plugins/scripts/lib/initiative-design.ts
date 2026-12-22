@@ -110,7 +110,7 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   return out;
 }
 
-/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, new ids continue after the highest. */
+/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. */
 export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap((m) => m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n))));
@@ -139,7 +139,7 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
     order.push(next);
     rest = rest.filter((i) => i !== next);
   }
-  const first = Math.max(0, ...existing.map((m) => Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0)));
+  const first = Math.max(0, ...started.map((m) => Number(/^M(\d+)$/.exec(m.id)?.[1] ?? 0)));
   const id = (i: number): string => `M${first + order.indexOf(i) + 1}`;
   const milestones = order.map((i): DesignedMilestone => {
     const g = scored[i];
