@@ -9,7 +9,9 @@ import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
-import { milestoneUnits, proposeGroups, type MilestoneDrop } from './wave-group.ts';
+import { trunkFixIssues } from './merge-next.ts';
+import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
+import { milestoneUnits, proposeGroups, waitingOnMilestones, type MilestoneDrop } from './wave-group.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
@@ -277,6 +279,8 @@ export function planWave(input: WaveInput): WavePlan {
     const ref = (n: number): Ref => ({ id: `${c.repo}#${n}`, repo: c.repo, issue: n });
     const hold = (n: number, reason: string, detail?: string[]) => held.push({ id: ref(n).id, issue: n, reason, ...(detail ? { detail } : {}) });
     for (const h of heldOf(c.issues, c.ownerGateLabel)) hold(h.issue, h.reason);
+    const waiting = waitingOnMilestones(c.issues, c.initiatives ?? {});
+    const urgent = new Set(trunkFixIssues(c.issues));
     for (const n of orderReady(c.issues, c.userQueueOrder, c.ownerGateLabel)) {
       if (skipped.has(ref(n).id)) continue;
       const peer = c.peerClaims?.[String(n)];
@@ -297,6 +301,7 @@ export function planWave(input: WaveInput): WavePlan {
         else if (!issue.pareto) hold(n, 'unscored');
         else if (!next) hold(n, 'no-next-step');
         else if (kind === 'new' && noNewStarts) hold(n, 'no-new-starts');
+        else if (kind === 'new' && waiting.has(n) && !urgent.has(n) && !issue.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL)) hold(n, 'milestone-dependency', waiting.get(n));
         else cands.push({ unit: { ...ref(n), kind, step: next, weight: STEP_WEIGHT[next], chain: chain.steps }, issue, hot: c.hotFiles ?? [] });
       }
     }

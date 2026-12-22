@@ -228,7 +228,7 @@ describe('eligibility', () => {
   };
   test('initiative not active', () => refuse(base(undefined, ini({ status: 'proposed' })), 'not active'));
   test.each(['merged', 'closed'])('milestone %s', (status) => refuse(base(undefined, ini({}, { status })), status));
-  test('an unmerged dependency', () => refuse(base(undefined, ini({}, { depends_on: ['M0'] })), 'waits on M0'));
+  test('an open dependency', () => refuse(base(undefined, ini({}, { depends_on: ['M0'] })), 'waits on M0'));
   test('an unknown milestone', () => refuse({ ...base(), milestone: 'M7' }, 'unknown'));
 });
 

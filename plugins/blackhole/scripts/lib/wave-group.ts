@@ -1,4 +1,5 @@
-import type { Initiative, QueueIssue } from './campaign-status/types.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { Initiative, InitiativeMilestone, QueueIssue } from './campaign-status/types.ts';
 import { affinityScore, type PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
 
@@ -88,8 +89,35 @@ export function droppedSets(dropped: ReadonlyArray<{ issue: number; reason: stri
 }
 
 /**
+ * The `depends_on` milestones `m` still waits on. A parent is over once it is `merged` or `closed`, or once each issue it lists
+ * is done or has left it for good: the recorded status follows only when the drops are written.
+ */
+export function openParents(ini: Initiative, m: InitiativeMilestone, issues: Issues): string[] {
+  const over = (parent: InitiativeMilestone): boolean => {
+    if (parent.status === 'merged' || parent.status === 'closed') return true;
+    const { permanent } = droppedSets(parent.dropped);
+    return parent.issues.length > 0 && parent.issues.every((n) => permanent.has(n) || DONE_STATUSES.includes(issues[String(n)]?.status ?? ''));
+  };
+  return (m.depends_on ?? []).filter((d) => !ini.milestones.some((x) => x.id === d && over(x)));
+}
+
+/** Issue → the milestones it waits on, for each issue an active initiative lists in a milestone with open parents. */
+export function waitingOnMilestones(issues: Issues, initiatives: Record<string, Initiative>): Map<number, string[]> {
+  const waiting = new Map<number, string[]>();
+  for (const [id, ini] of Object.entries(initiatives)) {
+    if (ini.status !== 'active') continue;
+    for (const m of ini.milestones) {
+      const parents = openParents(ini, m, issues).map((p) => `${id}/${p}`);
+      const { permanent } = droppedSets(m.dropped);
+      if (parents.length) for (const n of m.issues) if (!permanent.has(n) && (issues[String(n)]?.initiative ?? id) === id) waiting.set(n, parents);
+    }
+  }
+  return waiting;
+}
+
+/**
  * The initiative milestones that can plan now: the initiative is `active`, the milestone `pending` or
- * `in-flight`, every `depends_on` milestone `merged`. Per listed issue, in listed order: a done entry leaves as
+ * `in-flight`, no `depends_on` milestone open (`openParents`). Per listed issue, in listed order: a done entry leaves as
  * `closed`, one naming another initiative or milestone as `moved`, one held by another lane as
  * `claimed-elsewhere`; a runnable one is a candidate. An issue absent from the queue (not yet synced) and one
  * already recorded in `dropped` are neither. A milestone with neither candidate nor new drop is omitted.
@@ -100,7 +128,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
     if (ini.status !== 'active') continue;
     for (const m of ini.milestones) {
       if (m.status !== 'pending' && m.status !== 'in-flight') continue;
-      if (!(m.depends_on ?? []).every((d) => ini.milestones.find((x) => x.id === d)?.status === 'merged')) continue;
+      if (openParents(ini, m, issues).length) continue;
       const { permanent, held } = droppedSets(m.dropped);
       const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
       for (const n of m.issues) {

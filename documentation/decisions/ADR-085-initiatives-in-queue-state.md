@@ -131,6 +131,10 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2713): point 7's `depends_on` opens when the parent milestone is over: `merged`, `closed`, or every issue it
+  lists done or moved away. No script writes `merged`, so a parent that delivered everything ended `closed` and blocked its
+  dependents for good. Until then an unstarted issue of the waiting milestone is held `milestone-dependency`, except a
+  `priority:P0` issue and the fix of a red trunk. `blocked_by` in point 9 follows the same rule.
 - 2026-12-22 (#2710): an initiative accepts an optional `brief` (`problem`, `goals`, `not_goals`, `success_kpi`).
   `scripts/initiative-design.ts --brief` sets it and `scripts/initiative-claim.ts` prints it rendered, for the prompts of
   every planner, implementer and reviewer of its milestones. It is capped at 1500 characters, since each of them pays for it.

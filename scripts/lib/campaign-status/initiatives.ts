@@ -1,7 +1,8 @@
 import { DONE_STATUSES } from './queue.ts';
 import type { InitiativeReport, QueueJson } from './types.ts';
+import { openParents } from '../wave-group.ts';
 
-/** The queue's `initiatives` as the `--json` report: per milestone, counts from the queue entries (never the forge) and the unmerged dependencies. `[]` without the section. */
+/** The queue's `initiatives` as the `--json` report: per milestone, counts from the queue entries (never the forge) and the milestones it waits on. `[]` without the section. */
 export function buildInitiativeReport(queue: QueueJson): InitiativeReport[] {
   const issues = queue.issues ?? {};
   return Object.entries(queue.initiatives ?? {}).map(([id, ini]) => ({
@@ -20,7 +21,7 @@ export function buildInitiativeReport(queue: QueueJson): InitiativeReport[] {
         merged: m.issues.filter(done).length,
         open: m.issues.filter((n) => !done(n) && !left.has(n)).length,
         dropped,
-        blocked_by: (m.depends_on ?? []).filter((d) => ini.milestones.find((x) => x.id === d)?.status !== 'merged'),
+        blocked_by: openParents(ini, m, issues),
       };
     }),
   }));
