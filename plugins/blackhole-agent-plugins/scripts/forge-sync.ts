@@ -8,6 +8,7 @@ import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { oneLine } from './lib/campaign-status/owner-gate.ts';
 import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
@@ -115,7 +116,6 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
   }
   const ownerDecisions: Record<string, { id: string; at: string | null }> = {};
   const read = new Set<string>();
-  let failures = 0;
   const readComments = adapter.issueComments?.bind(adapter);
   const selected = readComments ? blockedEntriesToRead(queue, issues, BLOCKED_RECHECK_COMMENT_CAP, pendingBlocks) : [];
   for (const n of selected) {
@@ -124,11 +124,10 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
       read.add(String(n));
       const latest = [...comments].reverse().find((c) => OWNER_DECISION_COMMENT.test(c.body) && OWNER_ASSOCIATIONS.has((c.authorAssociation ?? '').toUpperCase()));
       if (latest) ownerDecisions[String(n)] = { id: (OWNER_DECISION_COMMENT.exec(latest.body) as RegExpExecArray)[1].toUpperCase(), at: latest.createdAt };
-    } catch {
-      failures += 1;
+    } catch (error) {
+      console.error(`forge-sync: comments of #${n} not read, so it stays blocked until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
     }
   }
-  if (selected.length > 0 && failures === selected.length) console.error(`forge-sync: owner-decision recheck read no comments (${failures} failed); blocked entries stay blocked`);
   return { ownerDecisions, pendingIds, pendingBlocks, readAt, read };
 }
 

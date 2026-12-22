@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -168,6 +168,28 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
   test('the new ledger is written through the guard too (no stray .tmp left)', async () => {
     await runForgeSync(campaign(), { adapter: forge(), now: NOW });
     expect(fs.readdirSync(campaign()).filter((f) => f.endsWith('.tmp'))).toEqual([]);
+  });
+});
+
+describe('forge-sync owner-decision recheck', () => {
+  test('names each blocked issue whose comments could not be read, and still reads the others', async () => {
+    const issues = [issue(1), issue(2)];
+    const prs = { all: [] };
+    await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs }), now: NOW });
+    const queue = read('queue.json') as { issues: Record<string, Record<string, unknown>> };
+    for (const n of ['1', '2']) Object.assign(queue.issues[n]!, { status: 'blocked', notes: 'awaiting-user: which option' });
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queue));
+    const adapter = fakeForge({ issues, prs, comments: { 1: [] } });
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runForgeSync(campaign(), { adapter, now: '2026-11-17T13:00:00.000Z' });
+      const lines = errors.mock.calls.map((call) => String(call[0])).filter((line) => line.includes('comments of'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/^forge-sync: comments of #2 not read, so it stays blocked until the next sync: .*issueComments 2/);
+      expect(adapter.calls.filter((call) => call.startsWith('issueComments'))).toEqual(['issueComments:2', 'issueComments:1']);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 
