@@ -23,6 +23,14 @@ describe('appendedEntries', () => {
     expect(appendedEntries(OLD, head, 'debt')).toEqual({ entries: [], errors: ['debt: ledger history was rewritten; only append lines'] });
   });
 
+  test('a discarded attempt may lack its result, a kept one may not', () => {
+    const none = { after: null, delta: null };
+    expect(appendedEntries('', line({ ...none, verdict: 'discarded' }), 'debt').errors).toEqual([]);
+    const refused = ['debt:1: only a discarded attempt may lack both after and delta'];
+    expect(appendedEntries('', line({ ...none, verdict: 'kept' } as never), 'debt').errors).toEqual(refused);
+    expect(appendedEntries('', line({ delta: null, verdict: 'discarded' }), 'debt').errors).toEqual(refused);
+  });
+
   test('names the line and the field of a malformed entry', () => {
     const { errors } = appendedEntries(OLD, `${OLD}{\n${line({ verdict: 'great' as never })}${line({ delta: 3 })}${line({ loop: 'other' })}`, 'debt');
     expect(errors).toEqual([

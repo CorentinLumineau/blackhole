@@ -42,7 +42,7 @@ One line per attempt, kept or discarded. Append only: a changed, removed or reor
 | `date` | ISO 8601 |
 | `loop` | The manifest `id` |
 | `commit`, `base` | The measured commit and the one it was compared with |
-| `before`, `after`, `delta` | The two values, and `after - before` |
+| `before`, `after`, `delta` | The two values, and `after - before`; the last two are `null` when a discarded change left the metric without a number |
 | `verdict` | `kept` or `discarded` |
 | `command_hash` | SHA-256 hex of the `metric_cmd` string |
 | `method_version`, `scope_version` | As in the envelope and the manifest |
@@ -56,6 +56,46 @@ A pull request that adds `kept` lines repeats each one in its body:
 |--------|--------|-------|-------|---------|
 | lint-debt | 42 | 37 | -5 | kept |
 ```
+
+## Iteration protocol
+
+An implementer works a loop under one issue titled `[Kaizen] loop <id>`, on that issue's branch. The
+issue ships as one pull request, or as part of its initiative's milestone pull request, however many
+attempts it took. Repeat until `max_budget.attempts` are spent or no hypothesis is left:
+
+1. Read the loop's ledger, so a discarded idea is not tried again unchanged.
+2. State one hypothesis and make one scoped change. Commit it alone.
+3. Measure it against the commit before it:
+
+   ```bash
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/improvement-loop.ts attempt --loop <id> --base HEAD^
+   ```
+
+   It applies the same gate as the verifier and appends the ledger line. Never write or edit a line by hand.
+4. Exit 0, `kept`: add the printed `body_row` to the pull request body. Exit 1, `discarded`:
+   `git revert --no-edit HEAD`; the `reasons` say why. Exit 2: nothing was recorded, because the
+   commit before the change has no valid manifest or gives no number. File that as a bug and leave
+   the loop's issue open, blocked on it.
+5. Commit the ledger. The next attempt starts from this commit.
+
+Every run adds at least one line. With no hypothesis left before the budget is spent, record that with
+`attempt --loop <id> --base HEAD`, which measures no change and discards it. Lines of discarded
+attempts stay, and with no kept attempt the pull request carries the ledger only: that is what lets a
+loop with nothing left to give come to rest.
+
+Before opening the pull request, run the verifier on the whole branch. For timings it can refuse what
+each attempt kept, because a gain close to `min_delta` may not show again and small losses on a guard
+metric add up. Then revert both commits of the last kept attempt, its change and its ledger line, and
+verify again. Never change the manifest, the metric or a guard
+here; file that as its own issue.
+
+### Which loop is next
+
+With `kaizen.enabled`, an empty backlog starts a loop before it starts a hunt (`phase-loop.md`
+§ Campaign complete). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/improvement-loop.ts next` picks the loop left alone the
+longest. It skips a loop whose issue is open, one whose manifest or ledger is invalid, and one whose
+last `max_budget.attempts` attempts were all discarded; that loop rests until its `scope_version`
+changes.
 
 ## Verifier
 
