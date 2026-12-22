@@ -45,8 +45,8 @@ function main(): void {
   let repoRootRaw: string;
   try {
     repoRootRaw = requireFlag(flags, 'repo-root');
-  } catch {
-    usage();
+  } catch (error) {
+    return usage(`doc-lifecycle-sweep: ${(error as Error).message}`);
   }
 
   if ('queue' in flags && typeof flags.queue !== 'string') usage();

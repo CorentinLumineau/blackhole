@@ -9,22 +9,24 @@ import { readPrSizing, resolveEffectiveMode, type PrSizingMode } from './lib/pr-
 // With `--config <config.json>` the mode is the effective `pr_sizing` mode, never the file's `mode`.
 // Exit: 0 printed the plans, 1 invalid input or a dependency cycle, 2 usage.
 
-const usage = (): never => {
+const usage = (reason?: string): never => {
+  if (reason) console.error(`epic-milestones: ${reason}`);
   console.error('Usage: bun run scripts/epic-milestones.ts --input <epic.json> [--config <.blackhole/config.json>]');
   return process.exit(2);
 };
 
 const flags = parseFlags(process.argv.slice(2));
 if (unknownFlagKeys(flags, ['input', 'config']).length > 0 || flags.config === true) usage();
-let inputPath: string;
-try {
-  inputPath = requireFlag(flags, 'input');
-} catch {
-  usage();
-}
+const inputPath = ((): string => {
+  try {
+    return requireFlag(flags, 'input');
+  } catch (error) {
+    return usage((error as Error).message);
+  }
+})();
 
 try {
-  const input = readJsonFile(inputPath!, 'epic input') as { epic: number; children: EpicChild[]; mode?: PrSizingMode };
+  const input = readJsonFile(inputPath, 'epic input') as { epic: number; children: EpicChild[]; mode?: PrSizingMode };
   if (input.mode !== undefined && input.mode !== 'issue' && input.mode !== 'milestone') {
     throw new Error("mode must be 'issue' or 'milestone'");
   }

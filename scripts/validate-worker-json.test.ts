@@ -793,6 +793,30 @@ describe('extractWorkerJson', () => {
     const text = 'Example: {"status":"complete","pr":1}\nMy return:\n{"pr":42,"branch":"x"}';
     expect(extractWorkerJson(text)).toEqual({ pr: 42, branch: 'x' });
   });
+
+  const fence = (body: string) => `\`\`\`json\n${body}\n\`\`\``;
+  const example = fence('{"status":"complete","findings":[]}');
+  const real = { status: 'complete', findings: [{ vcode: 'V-SCOPE-02' }] };
+
+  test('the last fenced block is the return, not an example quoted before it', () => {
+    expect(extractWorkerJson(`The contract is:\n${example}\nMy return:\n${fence(JSON.stringify(real))}`)).toEqual(real);
+  });
+
+  test('an empty fenced object after the return is skipped', () => {
+    expect(extractWorkerJson(`${fence(JSON.stringify(real))}\nNo extra data:\n${fence('{}')}`)).toEqual(real);
+  });
+
+  test.each([
+    ['a trailing comma', '{"status":"complete","findings":[{"vcode":"V-SCOPE-02"},]}'],
+    ['a trailing comma and no nested object', '{"status":"complete","findings":[],}'],
+    ['unescaped quotes', '{"status":"complete","summary":"calls "eval" on user input"}'],
+  ])('a last fenced block with %s is an error, never the example before it', (_name, broken) => {
+    expect(() => extractWorkerJson(`${example}\nMy return:\n${fence(broken)}`)).toThrow('fenced json block');
+  });
+
+  test('prose inside the only fenced block still leaves its object readable', () => {
+    expect(extractWorkerJson(fence(`My return:\n${JSON.stringify(real)}`))).toEqual(real);
+  });
 });
 
 describe('resolveRole', () => {

@@ -110,7 +110,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\nPrints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).\n"
+    "stderr": "merge-stacks: --sha must be 40 hex digits, got \"not-a-sha\"\nUsage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\nPrints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).\n"
   },
   {
     "step": 9,

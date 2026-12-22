@@ -139,6 +139,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <N> --parent-pr <N> --target-branch <name> [--repo-root <abs>]\nPrints the ApplyResult as JSON; exit 0 for every outcome, 2 usage.\n"
+    "stderr": "stack-native: --child-pr must be a positive integer, got \"0\"\nUsage: bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <N> --parent-pr <N> --target-branch <name> [--repo-root <abs>]\nPrints the ApplyResult as JSON; exit 0 for every outcome, 2 usage.\n"
   }
 ]

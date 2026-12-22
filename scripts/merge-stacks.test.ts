@@ -129,7 +129,14 @@ describe('merge-stacks CLI', () => {
   test('missing flag exits 2', () => {
     const r = spawnSync('bun', ['run', script, 'merge', '--repo-slug', 'o/r'], { encoding: 'utf-8' });
     expect(r.status).toBe(2);
+    expect(r.stderr).toContain('merge-stacks: missing required flag --pr');
     expect(r.stderr).toContain('Usage:');
+  });
+
+  test('a malformed --sha exits 2 and is named', () => {
+    const r = spawnSync('bun', ['run', script, 'merge', '--repo-slug', 'o/r', '--pr', '7', '--sha', 'abc123', '--merge-method', 'squash'], { encoding: 'utf-8' });
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('merge-stacks: --sha must be 40 hex digits, got "abc123"');
   });
 
   test('stackApi available: bottom PR merges via merge-async and exits 0', () => {
