@@ -109,7 +109,7 @@ const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown
   const finished = terminalOf('issue')
     .map((status) => [local, remote].find((side) => isPlainObject(side) && side.status === status))
     .find((side) => side !== undefined) as Record<string, unknown> | undefined;
-  if (!finished || !isPlainObject(merged) || merged.status === finished.status) return merged;
+  if (!finished || !isPlainObject(merged)) return merged;
   const { dispatch: _dispatch, ...rest } = merged;
   return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
 };
