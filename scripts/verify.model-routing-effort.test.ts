@@ -56,16 +56,18 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
     expect(workflowSection).toMatch(/agent\(\)/);
   });
 
-  test('documents harness-specific unpinned behavior and Claude Code agent() limitation', () => {
-    expect(content).toMatch(/#68042/);
+  test('documents harness-specific unpinned behavior', () => {
     expect(content).not.toMatch(/provider default/i);
     expect(content).toMatch(/not portable|per-harness|harness-native/i);
   });
 
-  test('Claude Code spawns keep the frontmatter effort and never pass the Agent tool parameter', () => {
+  test('Claude Code spawns keep the frontmatter effort and pass effort on neither spawn surface', () => {
     const claude = content.match(/\*\*Agent effort\.\*\*[\s\S]*?\n\n/)?.[0] ?? '';
     expect(claude).toContain('AGENT_FRONTMATTER_POLICY');
-    expect(claude).toMatch(/`Agent` tool takes an `effort` parameter[\s\S]*\*\*never pass it\*\*/);
+    expect(claude).toMatch(/`Agent` tool takes an `effort` parameter[\s\S]*Workflow `agent\(\)`\s+call takes an `effort` option[\s\S]*\*\*never pass either\*\*/);
+    for (const text of [content, fs.readFileSync(path.join(root, 'src/references/claude-code-native.md'), 'utf-8')]) {
+      expect(text).not.toMatch(/cannot (?:pin|set) effort/);
+    }
     expect(content).not.toMatch(/No Claude Code spawn surface sets effort/i);
   });
 

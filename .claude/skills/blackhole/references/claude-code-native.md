@@ -100,7 +100,7 @@ In decide mode the planner returns before the route is recorded, so the orchestr
 
 | Capability | Claude Code mapping |
 |---|---|
-| C1 | The `Workflow` tool's deterministic fan-out (`parallel()` / `pipeline()`), per the escalation matrix in `mercure-agent-delegation.md` § Workflow vs. Agent — pin `agentType` and `model` on every `agent()` call, and effort where the harness exposes it (see `model-routing.md` § Workflow-tool enforcement; Claude Code `agent()` cannot pin effort — #68042) |
+| C1 | The `Workflow` tool's deterministic fan-out (`parallel()` / `pipeline()`), per the escalation matrix in `mercure-agent-delegation.md` § Workflow vs. Agent — pin `agentType` and `model` on every `agent()` call, and never `effort`: the agent file sets it (see `model-routing.md` § Workflow-tool enforcement) |
 | C2 | Background-agent completion/idle notifications |
 | C3 | The `AskUserQuestion` tool, used in the foreground main chat |
 | C4 | Dedicated per-issue git worktrees (`wt-<issue>`, or an Agent isolation worktree when `route.worker_isolation` is set: `phase-implement.md` § Blocked worktrees), per `blackhole-protocol.md` § Branch & Worktree Hygiene |

@@ -115,10 +115,8 @@ a weaker gate UX.
 
 Session and subagent frontmatter can set extended thinking depth
 ([#67647](https://github.com/anthropics/claude-code/issues/67647),
-[#64706](https://github.com/anthropics/claude-code/issues/64706)). **Documented limitation:**
-the Workflow tool's `agent()` call cannot pin effort today
-([#68042](https://github.com/anthropics/claude-code/issues/68042)) — pin via tier family
-selection and document logical effort in the spawn footer.
+[#64706](https://github.com/anthropics/claude-code/issues/64706)). Pin the tier through the model
+family; the effort stays the agent file's (**Agent effort** below).
 
 | Tier | Model families (cheapest → most capable) | Default effort (harness-native) | Rationale |
 |------|------------------------------------------|----------------------------------|-----------|
@@ -132,9 +130,9 @@ think, and effort is their only depth control; both default to `medium`, so a ro
 
 **Agent effort.** The agent frontmatter `effort` is the one source: every agent declares it, set in
 `scripts/checks/agents.check.ts` `AGENT_FRONTMATTER_POLICY` (an agent with no row there fails
-`V-AGENT-01`). The `Agent` tool takes an `effort` parameter (since 2.1.292) that overrides the
-frontmatter: **never pass it** on a campaign spawn. A Workflow `agent()` call has no such option, so
-passing it would run one role at two depths, by spawn surface. The tier-folded effort above is
+`V-AGENT-01`). The `Agent` tool takes an `effort` parameter (since 2.1.292) and a Workflow `agent()`
+call takes an `effort` option; both override the frontmatter: **never pass either** on a campaign
+spawn, or one role runs at a depth no agent file states. The tier-folded effort above is
 therefore advisory and only recorded in the spawn footer, even where it differs (for example a
 `track: design` planner). `CLAUDE_CODE_EFFORT_LEVEL` on the host overrides both.
 
@@ -211,7 +209,8 @@ When spawning workers, the orchestrator must pass **both**:
 
 1. **Track directive** (existing ADR-004 § Route-derived dispatch) — e.g. `track: design`
 2. **Resolved `model`** (this doc) — from task-tier matrix + harness ladder
-3. **Resolved effort** — from the same tier row's `Default effort` column
+3. **Resolved effort** — from the same tier row's `Default effort` column{{#claude}} (footer only:
+   the agent file sets the effort, § Claude Code){{/claude}}
 
 `planner` spawns: tier derives from `track` + `route{}` flags, not from implementer defaults.
 `implementer` / `reviewer` spawns: tier derives from role + security/size/review_iteration.
@@ -229,9 +228,9 @@ On a harness fan-out via a native deterministic orchestration primitive (Pattern
 — see [claude-code-native.md](claude-code-native.md)), every `agent()` call in the fan-out script
 **MUST** pin both `agentType` and `model` explicitly, and **effort where the harness exposes it**
 on the spawn surface. Background execution does not inherit the session model — an unpinned call
-silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code,
-`agent()` cannot set effort ([#68042](https://github.com/anthropics/claude-code/issues/68042)) —
-pin model family per tier and record logical effort in the footer.
+silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code, pin the
+model family only and record the logical effort in the footer: the agent file sets the effort
+(§ Claude Code).
 
 Per-agentType pin table — maps the **existing** tiers from § Task-tier matrix above, no new tier
 and no alternate formula:
@@ -249,8 +248,8 @@ and no alternate formula:
 | security / `size:xl` bump (per § Route-derived tier bumps) | `premium` | high |
 
 This table is a pin-time restatement of § Task-tier matrix / § Harness tier ladders above, not a
-second source — resolve the tier from those tables first, then pin the resolved `model` (and
-harness-native effort when exposed) on the `agent()` call.
+second source — resolve the tier from those tables first, then pin the resolved `model` (and, on a
+harness other than Claude Code, its native effort when exposed) on the `agent()` call.
 
 ## Spawn checklist
 
