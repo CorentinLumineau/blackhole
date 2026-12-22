@@ -166,7 +166,11 @@ export function applyInitiative(queue: QueueJson, id: string, topic: string, pro
   const issues = queue.issues ?? {};
   const kept = (current?.milestones ?? []).filter((m) => isStarted(m, issues));
   const fresh = proposal.milestones.map((m): InitiativeMilestone => ({ id: m.id, issues: m.issues, touch_paths: m.touch_paths, depends_on: m.depends_on, pr: null, status: 'pending' }));
+  // A started milestone may name a parent that was over without ever starting; that parent leaves with the old plan, and a new
+  // milestone under its id is not the parent.
+  const ids = new Set(kept.map((m) => m.id));
+  const started = structuredClone(kept).map((m) => (m.depends_on ? { ...m, depends_on: m.depends_on.filter((d) => ids.has(d)) } : m));
   const next = structuredClone(queue);
-  next.initiatives = { ...next.initiatives, [id]: { ...current, topic: current?.topic ?? topic, status: 'active', ...settings, milestones: [...structuredClone(kept), ...fresh] } };
+  next.initiatives = { ...next.initiatives, [id]: { ...current, topic: current?.topic ?? topic, status: 'active', ...settings, milestones: [...started, ...fresh] } };
   return next;
 }
