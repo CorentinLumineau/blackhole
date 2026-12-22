@@ -158,10 +158,93 @@ export const mergeQueueJson = (
   return mergedTop;
 };
 
-const parseFindingNum = (id: unknown): number => {
-  if (typeof id !== 'string') return 0;
-  const match = /^F-(\d+)$/.exec(id);
-  return match ? Number(match[1]) : 0;
+const isRow = (value: unknown): value is Record<string, unknown> => isPlainObject(value) && value.id !== undefined;
+
+const agreeOn = (a: Record<string, unknown>, b: Record<string, unknown>, keys: string[]): boolean =>
+  keys.every((key) => isDeepStrictEqual(a[key], b[key]));
+
+/** Rows of one ledger array: `counter` names its id counter, `same` tells one row edited twice from two rows under one id. */
+const LEDGER_ARRAYS = [
+  {
+    key: 'findings',
+    prefix: 'F',
+    counter: 'next_id',
+    same: (a: Record<string, unknown>, b: Record<string, unknown>): boolean =>
+      agreeOn(a, b, ['issue_ref', 'vcode', 'file', 'line', 'summary']) || (a.created_at !== undefined && agreeOn(a, b, ['created_at', 'issue_ref', 'vcode', 'file'])),
+  },
+  {
+    key: 'routing_decisions',
+    prefix: 'R',
+    counter: 'next_routing_id',
+    same: (a: Record<string, unknown>, b: Record<string, unknown>): boolean => agreeOn(a, b, ['issue_ref', 'trigger', 'created_at']),
+  },
+] as const;
+
+/**
+ * Merges one ledger array row by row. Each clone numbers rows from its own counter, so two clones can
+ * mint one id for two rows: the remote row keeps it, because it is already published, and the local
+ * one takes the next free id, with its old id added to `renumbered_from` for the texts that cite it.
+ */
+const mergeLedgerRows = (
+  { key, prefix, counter, same }: (typeof LEDGER_ARRAYS)[number],
+  base: Record<string, unknown> | undefined,
+  local: Record<string, unknown>,
+  remote: Record<string, unknown>,
+): Record<string, unknown> => {
+  const [localRows, remoteRows] = [local[key], remote[key]];
+  // A side written by a build without this array has nothing to merge, and deleted nothing.
+  if (!Array.isArray(localRows) || !Array.isArray(remoteRows)) {
+    const side = [remote, local].find((ledger) => Array.isArray(ledger[key]));
+    return side ? { [key]: side[key], [counter]: side[counter] } : {};
+  }
+  const byId = (rows: unknown): Map<unknown, Record<string, unknown>> => new Map((Array.isArray(rows) ? rows : []).filter(isRow).map((row) => [row.id, row]));
+  const baseById = byId(base?.[key]);
+  const localById = byId(localRows);
+  const remoteById = byId(remoteRows);
+  const merged: unknown[] = [];
+  const displaced: Record<string, unknown>[] = [];
+
+  for (const r of remoteRows) {
+    if (!isRow(r)) {
+      merged.push(r);
+      continue;
+    }
+    const b = baseById.get(r.id);
+    const l = localById.get(r.id);
+    if (!l) {
+      // Absent locally and unchanged remotely since base: a local deletion (rotation to archive/).
+      if (!(b && isDeepStrictEqual(r, b))) merged.push(r);
+    } else if (!b && !same(l, r)) {
+      merged.push(r);
+      displaced.push(l);
+    } else if (b && isDeepStrictEqual(r, b)) {
+      merged.push(l);
+    } else if (b && isDeepStrictEqual(l, b)) {
+      merged.push(r);
+    } else {
+      merged.push(mergeRecord3Way(b, l, r));
+    }
+  }
+  for (const l of localRows) {
+    if (isRow(l)) {
+      if (remoteById.has(l.id)) continue;
+      // Absent remotely and unchanged locally since base: a remote deletion.
+      const b = baseById.get(l.id);
+      if (b && isDeepStrictEqual(l, b)) continue;
+    } else if (remoteRows.some((r) => isDeepStrictEqual(r, l))) {
+      continue;
+    }
+    merged.push(l);
+  }
+
+  const numbers = merged.map((row) => (isRow(row) ? Number(/\d+$/.exec(String(row.id))?.[0] ?? 0) : 0));
+  const counterOf = (side: Record<string, unknown>): number => (Number.isFinite(side[counter]) ? (side[counter] as number) : 0);
+  let next = Math.max(counterOf(local), counterOf(remote), numbers.reduce((max, n) => Math.max(max, n), 0) + 1);
+  for (const row of displaced) {
+    merged.push({ ...row, id: `${prefix}-${String(next).padStart(5, '0')}`, renumbered_from: [...(Array.isArray(row.renumbered_from) ? row.renumbered_from : []), String(row.id)] });
+    next += 1;
+  }
+  return { [key]: merged, [counter]: next };
 };
 
 /** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/findings-ledger.json`. */
@@ -177,74 +260,11 @@ export const mergeFindingsLedgerJson = (
     throw new Error('remote findings-ledger.json is missing a valid "findings" array');
   }
   const baseObj = isPlainObject(base) ? base : undefined;
-  const baseRows = new Map<unknown, Record<string, unknown>>();
-  if (baseObj && Array.isArray(baseObj.findings)) {
-    for (const row of baseObj.findings) {
-      if (isPlainObject(row) && row.id !== undefined) baseRows.set(row.id, row);
-    }
-  }
-  const localById = new Map<unknown, Record<string, unknown>>();
-  for (const row of local.findings) {
-    if (isPlainObject(row) && row.id !== undefined) localById.set(row.id, row);
-  }
-
-  const mergedTop = mergeRecord3Way(baseObj, local, remote);
+  const merged = mergeRecord3Way(baseObj, local, remote);
   const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
-  if (refreshed !== undefined) mergedTop.refreshed_at = refreshed;
-
-  const seenIds = new Set<unknown>();
-  const mergedFindings: unknown[] = [];
-
-  for (const r of remote.findings) {
-    if (!isPlainObject(r) || r.id === undefined) {
-      mergedFindings.push(r);
-      continue;
-    }
-    seenIds.add(r.id);
-    const l = localById.get(r.id);
-    if (!l) {
-      // Absent locally and unchanged remotely since base: a local deletion (rotation to archive/).
-      const b = baseRows.get(r.id);
-      if (!(b && isDeepStrictEqual(r, b))) mergedFindings.push(r);
-    } else if (isDeepStrictEqual(l, r)) {
-      mergedFindings.push(l);
-    } else {
-      const b = baseRows.get(r.id);
-      if (b && isDeepStrictEqual(l, b)) {
-        mergedFindings.push(r);
-      } else if (b && isDeepStrictEqual(r, b)) {
-        mergedFindings.push(l);
-      } else {
-        mergedFindings.push(mergeRecord3Way(b, l, r));
-      }
-    }
-  }
-
-  for (const l of local.findings) {
-    if (isPlainObject(l) && l.id !== undefined) {
-      if (seenIds.has(l.id)) continue;
-      // Absent remotely and unchanged locally since base: a remote deletion.
-      const b = baseRows.get(l.id);
-      if (b && isDeepStrictEqual(l, b)) continue;
-    }
-    mergedFindings.push(l);
-  }
-
-  let maxIdNum = 0;
-  for (const row of mergedFindings) {
-    if (isPlainObject(row)) {
-      const n = parseFindingNum(row.id);
-      if (n > maxIdNum) maxIdNum = n;
-    }
-  }
-  const localNext = typeof local.next_id === 'number' && Number.isFinite(local.next_id) ? local.next_id : 0;
-  const remoteNext = typeof remote.next_id === 'number' && Number.isFinite(remote.next_id) ? remote.next_id : 0;
-  if (localNext > 0 || remoteNext > 0 || maxIdNum > 0) {
-    mergedTop.next_id = Math.max(localNext, remoteNext, maxIdNum + 1);
-  }
-
-  mergedTop.findings = mergedFindings;
-  return mergedTop;
+  if (refreshed !== undefined) merged.refreshed_at = refreshed;
+  for (const array of LEDGER_ARRAYS) Object.assign(merged, mergeLedgerRows(array, baseObj, local, remote));
+  return merged;
 };
 
 /** Two append-only logs as one: every line of either once, in time order (each line opens with its `ts`). */

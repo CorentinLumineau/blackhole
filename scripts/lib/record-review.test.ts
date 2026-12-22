@@ -112,6 +112,37 @@ describe('planRecordReview ledger', () => {
     expect(p.ledger.findings[1]).toMatchObject({ id: 'F-00005', status: 'open' });
   });
 
+  test('a recheck fixed under an id a merge gave to another finding resolves the renumbered row', () => {
+    const l = ledger([
+      { id: 'F-00003', ...finding({ file: 'scripts/other.ts', issue_ref: 99, pr_ref: 98 }), status: 'open' },
+      { id: 'F-00004', ...finding(), status: 'open', renumbered_from: ['F-00003'] },
+    ]);
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'fixed', evidence: 'moved in abc' }] };
+    expect(recorded({ reviewer, ledger: l }).ledger.findings.map((f: { status: string }) => f.status)).toEqual(['open', 'resolved']);
+  });
+
+  test('a recheck fixed under an id that two findings of the PR answer to is refused, whatever their status', () => {
+    const renumbered = (id: string, file: string) => ({ id, ...finding({ file }), status: 'open', renumbered_from: ['F-00003'] });
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'fixed', evidence: 'moved in abc' }] };
+    for (const rows of [
+      [{ id: 'F-00003', ...finding(), status: 'open' }, renumbered('F-00004', 'scripts/b.ts')],
+      [{ id: 'F-00003', ...finding(), status: 'resolved' }, renumbered('F-00004', 'scripts/b.ts')],
+      [{ id: 'F-00003', ...finding({ issue_ref: 99 }), status: 'open' }, renumbered('F-00004', 'scripts/b.ts')],
+      [{ id: 'F-00003', ...finding({ issue_ref: 99, pr_ref: 98 }), status: 'open' }, renumbered('F-00004', 'scripts/b.ts'), renumbered('F-00005', 'scripts/c.ts')],
+    ]) {
+      expect(plan({ reviewer, ledger: ledger(rows, 9) })).toMatchObject({ ok: false, reason: expect.stringContaining('recheck F-00003: a state merge renumbered findings') });
+    }
+  });
+
+  test('rechecks that cite both findings by their present ids resolve both, in any order', () => {
+    const rows = [{ id: 'F-00003', ...finding(), status: 'open' }, { id: 'F-00004', ...finding({ file: 'scripts/b.ts' }), status: 'open', renumbered_from: ['F-00002', 'F-00003'] }];
+    const checks = ['F-00003', 'F-00004'].map((finding_id) => ({ finding_id, verdict: 'fixed', evidence: 'moved in abc' }));
+    for (const recheck of [checks, checks.toReversed()]) {
+      const p = recorded({ reviewer: { status: 'complete', findings: [], recheck }, ledger: ledger(rows) });
+      expect(p.ledger.findings.map((f: { status: string }) => f.status)).toEqual(['resolved', 'resolved']);
+    }
+  });
+
   test('a recheck not_fixed or naming an unknown id leaves the ledger rows alone', () => {
     const l = ledger([{ id: 'F-00003', ...finding(), status: 'open' }]);
     const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00003', verdict: 'not_fixed', evidence: 'x' }, { finding_id: 'F-09999', verdict: 'fixed', evidence: 'x' }] };

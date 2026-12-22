@@ -375,6 +375,103 @@ describe('state branch store (ADR-049)', () => {
     expect(ids(mergeFindingsLedgerJson(base, remoteEdited1, localRotated))).toContain('F-00001');
   });
 
+  describe('two clones that minted the same id', () => {
+    const finding = (id: string, summary: string, extra: Record<string, unknown> = {}) => ({ id, vcode: 'V-CORRECT-01', file: 'a.ts', line: 1, summary, status: 'open', ...extra });
+    const shared = finding('F-00001', 'shared');
+    const base = { next_id: 2, findings: [shared] };
+    const summaries = (m: Record<string, unknown>) => (m.findings as Array<{ id: string; summary: string }>).map((f) => [f.id, f.summary]);
+
+    test('keep both findings; the local one takes the next free id and names its old one', () => {
+      const local = { next_id: 4, findings: [shared, finding('F-00002', 'local two'), finding('F-00003', 'local three')] };
+      const remote = { next_id: 3, findings: [shared, finding('F-00002', 'remote two')] };
+      const merged = mergeFindingsLedgerJson(base, local, remote);
+      expect(summaries(merged)).toEqual([['F-00001', 'shared'], ['F-00002', 'remote two'], ['F-00003', 'local three'], ['F-00004', 'local two']]);
+      expect((merged.findings as unknown[]).at(-1)).toMatchObject({ renumbered_from: ['F-00002'] });
+      expect(merged.next_id).toBe(5);
+    });
+
+    test('keep the same finding recorded on two different issues', () => {
+      const missing = (issue_ref: number) => ({ id: 'F-00002', vcode: 'V-TEST-12', summary: 'PR body has no ## Proof section', status: 'open', issue_ref });
+      const merged = mergeFindingsLedgerJson(base, { next_id: 3, findings: [shared, missing(22)] }, { next_id: 3, findings: [shared, missing(11)] });
+      expect((merged.findings as Array<{ id: string; issue_ref?: number }>).slice(1).map((f) => [f.id, f.issue_ref])).toEqual([['F-00002', 11], ['F-00003', 22]]);
+    });
+
+    test('a row without an id that both sides hold is kept once', () => {
+      const noId = { vcode: 'V-CORRECT-01', summary: 'no id' };
+      const side = { next_id: 2, findings: [shared, noId] };
+      expect(mergeFindingsLedgerJson(base, side, { ...side, next_id: 3 }).findings).toEqual([shared, noId]);
+    });
+
+    test('a second collision keeps every id it was cited under', () => {
+      const local = { next_id: 3, findings: [shared, finding('F-00002', 'local', { renumbered_from: ['F-00001'] })] };
+      const remote = { next_id: 3, findings: [shared, finding('F-00002', 'remote')] };
+      expect((mergeFindingsLedgerJson(base, local, remote).findings as unknown[]).at(-1)).toMatchObject({ id: 'F-00003', renumbered_from: ['F-00001', 'F-00002'] });
+    });
+
+    test('one finding edited on both sides stays one row, with or without a base', () => {
+      const local = { next_id: 3, findings: [shared, finding('F-00002', 'same', { status: 'resolved' })] };
+      const remote = { next_id: 3, findings: [shared, finding('F-00002', 'same', { note: 'seen' })] };
+      for (const from of [base, undefined]) {
+        const merged = mergeFindingsLedgerJson(from, local, remote);
+        expect(summaries(merged)).toEqual([['F-00001', 'shared'], ['F-00002', 'same']]);
+        expect((merged.findings as unknown[])[1]).toMatchObject({ status: 'resolved', note: 'seen' });
+      }
+    });
+
+    test('keep the routing decisions of both sides', () => {
+      const routed = (id: string, issue_ref: number) => ({ id, issue_ref, trigger: 'initial', created_at: `2026-12-10T10:0${issue_ref}:00Z` });
+      const withRoutes = (...rows: unknown[]) => ({ ...base, next_routing_id: rows.length + 1, routing_decisions: rows });
+      const merged = mergeFindingsLedgerJson(
+        withRoutes(routed('R-00001', 1)),
+        withRoutes(routed('R-00001', 1), routed('R-00002', 2)),
+        withRoutes(routed('R-00001', 1), routed('R-00002', 3)),
+      );
+      expect((merged.routing_decisions as Array<{ id: string; issue_ref: number }>).map((r) => [r.id, r.issue_ref])).toEqual([['R-00001', 1], ['R-00002', 3], ['R-00003', 2]]);
+      expect(merged.next_routing_id).toBe(4);
+    });
+
+    test('a counter that lags behind the ids never hands out a used one', () => {
+      const route = (id: string, issue_ref: number) => ({ id, issue_ref });
+      const side = (...rows: unknown[]) => ({ ...base, next_routing_id: 1, routing_decisions: rows });
+      const merged = mergeFindingsLedgerJson(side(), side(route('R-00007', 1)), side(route('R-00007', 2)));
+      expect((merged.routing_decisions as Array<{ id: string }>).map((r) => r.id)).toEqual(['R-00007', 'R-00008']);
+    });
+
+    test('a side without routing decisions keeps the other side\'s, also when the base had them', () => {
+      const routed = { ...base, next_routing_id: 2, routing_decisions: [{ id: 'R-00001', issue_ref: 1 }] };
+      for (const from of [base, routed]) {
+        expect(mergeFindingsLedgerJson(from, base, routed)).toMatchObject(routed);
+        expect(mergeFindingsLedgerJson(from, routed, base)).toMatchObject(routed);
+      }
+    });
+
+    test('a field removed on one side stays removed', () => {
+      const noted = finding('F-00002', 'two', { note: 'old' });
+      const from = { next_id: 3, findings: [shared, noted] };
+      const without = { next_id: 3, findings: [shared, finding('F-00002', 'two')] };
+      for (const merged of [mergeFindingsLedgerJson(from, without, from), mergeFindingsLedgerJson(from, from, without)]) {
+        expect((merged.findings as unknown[])[1]).toEqual(finding('F-00002', 'two'));
+      }
+    });
+
+    test('survive a real push, and the write guard accepts the result', () => {
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        const ledger = (...rows: unknown[]) => ({ '.blackhole/findings-ledger.json': `${JSON.stringify({ next_id: rows.length + 1, findings: rows }, null, 2)}\n` });
+        write(a, ledger(shared));
+        pushState(a, 'init');
+        pullState(b);
+        write(a, ledger(shared, finding('F-00002', 'of a')));
+        pushState(a, 'a');
+        write(b, ledger(shared, finding('F-00002', 'of b')));
+        expect(pushState(b, 'b').status).toBe('pushed');
+        const verify = clone('verify');
+        pullState(verify);
+        expect(summaries(JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/findings-ledger.json'), 'utf-8')))).toEqual([['F-00001', 'shared'], ['F-00002', 'of a'], ['F-00003', 'of b']]);
+      });
+    });
+  });
+
   test('a deliberate local removal survives a push against an advanced remote', () => {
     withRemote((clone) => {
       const a = clone('a');

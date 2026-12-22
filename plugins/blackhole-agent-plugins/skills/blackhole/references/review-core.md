@@ -246,8 +246,9 @@ already-named prior findings, not a fresh implementation.
    since the prior review pass), and no new `BLOCK`-severity finding surface has appeared since
    that prior pass.
 2. **Input**: the prior findings list carried into the reviewer prompt — each entry is
-   `{finding_id, summary}` sourced from the open/`BLOCK`/`WARN` ledger rows for this issue/PR
-   (`finding_id` is the existing `F-NNNNN` ledger `id`, `findings-ledger.md` — no new id
+   `{finding_id, summary}` sourced from the open/`BLOCK`/`WARN` ledger rows for this issue/PR,
+   plus each row of the PR with `renumbered_from` and the row that now holds its old id, whatever
+   their status (`finding_id` is the existing `F-NNNNN` ledger `id`, `findings-ledger.md` — no new id
    scheme).
 3. **Mechanism**: the reviewer verifies each named finding is concretely fixed by inspecting
    only the fix commits (commits added since the prior review pass, not the full PR diff), and
@@ -360,8 +361,9 @@ flag downgrades every such row, so a missing flag can never let an unverified sl
 `--prior-file` rows must include each finding's ledger `id` (issue #485) — without it, a
 `recheck[]` `verdict: fixed` entry naming that finding cannot resolve, and it surfaces in
 `unresolved_recheck` (fail-loud) instead of silently applying the § Dedup key recheck exclusion.
-The id matches in either shape (`1206`, `F-1206`, `F-01206`). The file may hold every ledger row for
-the PR: a row whose `status` is `fixed-in-pr` or `resolved` never counts as a blocker again.
+The id matches in either shape (`1206`, `F-1206`, `F-01206`). Pass every ledger row of the PR, closed
+ones too, with every field: an id that two findings answer to since a state merge is refused only when
+both rows and `renumbered_from` are there (`findings-ledger.md` § Status transitions). A row whose `status` is `fixed-in-pr` or `resolved` never counts as a blocker again.
 
 `--pr-ref`, when passed, is stamped as `pr_ref` (number) onto every finding lacking its own
 `pr_ref` (issue #754) — previously accepted by the CLI but silently dropped before reaching the

@@ -614,6 +614,38 @@ describe('recheck-aware dedup and lgtm (issue #485)', () => {
     expect(result.lgtm).toBe(false);
   });
 
+  describe('a fixed recheck after a state merge renumbered a finding', () => {
+    const remote = baseFinding({ id: 'F-00002', severity: 'BLOCK', file: 'src/a.ts', line: 1, status: 'open' });
+    const local = baseFinding({ id: 'F-00003', severity: 'WARN', file: 'src/b.ts', line: 2, status: 'open', renumbered_from: ['F-00002'] });
+    const recheck = (priorFindings: Finding[], ...ids: string[]) =>
+      aggregateReview({
+        reviewer: { status: 'complete', findings: [], recheck: ids.map((finding_id) => ({ finding_id, verdict: 'fixed' as const, evidence: 'fixed' })) },
+        issueRef: 470,
+        priorFindings,
+      });
+
+    test('an id that two findings answer to clears neither and forces lgtm false', () => {
+      const result = recheck([remote, local], 'F-00002');
+      expect(result.blockers_count).toBe(1);
+      expect(result.lgtm).toBe(false);
+      expect(result.unresolved_recheck).toEqual([{ finding_id: 'F-00002', verdict: 'fixed', reason: expect.stringContaining('can name any of F-00002, F-00003') }]);
+    });
+
+    test('a closed finding that now holds the id still makes it ambiguous', () => {
+      expect(recheck([{ ...remote, status: 'resolved' }, local], 'F-00002').unresolved_recheck).toHaveLength(1);
+    });
+
+    test('present ids for both clear both, in any order', () => {
+      for (const ids of [['F-00002', 'F-00003'], ['F-00003', 'F-00002']]) {
+        expect(recheck([remote, local], ...ids)).toMatchObject({ blockers_count: 0, lgtm: true, unresolved_recheck: [], findings: [] });
+      }
+    });
+
+    test('an old id that only the renumbered finding answers to clears it', () => {
+      expect(recheck([local], 'F-00002')).toMatchObject({ lgtm: true, unresolved_recheck: [], findings: [] });
+    });
+  });
+
   test.each([
     ['numeric ledger id, F- recheck id', 1206, 'F-1206'],
     ['padded F- ledger id, bare recheck id', 'F-01206', '1206'],

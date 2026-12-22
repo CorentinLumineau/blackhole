@@ -1,4 +1,4 @@
-import { ledgerIdKey } from './ledger-id.ts';
+import { ambiguousIdReason, citedRows, ledgerIdKey } from './ledger-id.ts';
 
 // Pure planning for scripts/record-review.ts: the review-aggregate output plus the two parsed
 // state files give the candidate contents of both, or a refusal reason. Writing `last_review`
@@ -55,8 +55,11 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   for (const check of rechecks) {
     if (check?.verdict !== 'fixed') continue;
     const key = ledgerIdKey(check.finding_id);
-    const row = rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key && (LIVE.includes(r.status) || AUTHOR_CLOSED.includes(r.status)));
-    if (!row) continue;
+    const named = citedRows(rows.filter((r) => r.issue_ref === issue || r.pr_ref === pr), check.finding_id, rechecks.map((c) => c?.finding_id));
+    // Recording the rest would make a corrected repeat on this head a no-op.
+    if (named.length > 1) return { ok: false, reason: `recheck ${check.finding_id}: ${ambiguousIdReason(named)}, then aggregate and record again` };
+    const row = named[0] ?? rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key);
+    if (!row || !(LIVE.includes(row.status) || AUTHOR_CLOSED.includes(row.status))) continue;
     row.recheck = [...(row.recheck ?? []), { verdict: 'fixed', evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
     if (LIVE.includes(row.status)) {

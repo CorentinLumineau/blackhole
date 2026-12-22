@@ -14,7 +14,7 @@ const SECURITY_FINDING = /^V-SEC-/i;
 
 /**
  * A lookup over the queue and ledger, built once per report. A route resolves through `latestRoute`:
- * the highest-id `routing_decisions[]` entry per issue (the first of equal ids), else the queue entry's route.
+ * the latest `routing_decisions[]` entry per issue, else the queue entry's route.
  */
 export function buildSecurityLookup(queue: QueueJson, ledger: LedgerJson): SecurityLookup {
   const issues = isRecord(queue.issues) ? queue.issues : {};

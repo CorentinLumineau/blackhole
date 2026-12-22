@@ -35,6 +35,7 @@ The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. 
 | Field | Values | Notes |
 |-------|--------|-------|
 | `id` | `F-NNNNN` | Zero-padded from `next_id`; increment after append. The write guard (`--live`) refuses a reused id or a new id not below `next_id` |
+| `renumbered_from` | `F-NNNNN[]` \| absent | The ids this row had, oldest first, before state-branch merges found another machine's row under them (`state-branch.md` § Merge and retry). Notes and reviewer rechecks written before a merge cite these |
 | `vcode` | `V-*` | Required on every row |
 | `severity` | `BLOCK` \| `WARN` \| `INFO` | Matches vcodes rule and the reviewer return (`SEVERITIES`); a plan-critic row keeps the critic's own (`worker-schemas.md` § Plan Critic). A legacy `NOTE` row reads as `INFO`, and a mercure-style `CRITICAL`/`HIGH` as `BLOCK`, `MEDIUM`/`LOW` as `WARN`; `scripts/migrate-ledger-schema.ts` rewrites them and `V-LEDGER-01` reports them |
 | `phase` | `handle` \| `plan` \| `implement` \| `review` \| `hunt` | When discovered |
@@ -141,7 +142,11 @@ re-checked>}` to that row; no script stamps them.
 A `recheck[]` `verdict: fixed` prior row (issue #485) transitions `open → resolved` before the
 orchestrator runs § Write protocol step 3's dedup check for the current append batch — this is
 what keeps that check's `open`/`deferred` status filter (step 3, above) from silently absorbing
-a new, distinct finding sharing the resolved row's key.
+a new, distinct finding sharing the resolved row's key. When a state merge left two rows of the
+issue or the PR that answer to the cited id (`id` or `renumbered_from`), `review-aggregate.ts` clears neither and
+lists the id in `unresolved_recheck`, and `record-review.ts` exits 1 with nothing written. Cite every
+finding by its present id in the reviewer JSON, then aggregate and record again: a renumbered row that
+is cited by its present id no longer answers to its old one.
 
 ## Write protocol
 
