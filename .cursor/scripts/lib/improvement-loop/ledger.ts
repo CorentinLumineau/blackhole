@@ -1,14 +1,11 @@
 // `.blackhole/metrics/<id>.jsonl`: one line per attempt, kept or discarded, never edited afterwards.
 
-export type LedgerEntry = {
+type Attempted = {
   date: string;
   loop: string;
   commit: string;
   base: string;
   before: number;
-  after: number;
-  delta: number;
-  verdict: 'kept' | 'discarded';
   command_hash: string;
   method_version: string;
   scope_version: number;
@@ -16,6 +13,12 @@ export type LedgerEntry = {
   milestone: string;
   pr: number | null;
 };
+export type KeptEntry = Attempted & { verdict: 'kept'; after: number; delta: number };
+/** `after` and `delta` are null when the change left the metric unable to give a number. */
+export type DiscardedEntry = Attempted & { verdict: 'discarded'; after: number | null; delta: number | null };
+export type LedgerEntry = KeptEntry | DiscardedEntry;
+
+export const isKept = (e: LedgerEntry): e is KeptEntry => e.verdict === 'kept';
 
 const text = (v: unknown): boolean => typeof v === 'string' && v !== '';
 const finite = (v: unknown): boolean => typeof v === 'number' && Number.isFinite(v);
@@ -25,8 +28,8 @@ const FIELDS: Record<keyof LedgerEntry, (v: unknown) => boolean> = {
   commit: text,
   base: text,
   before: finite,
-  after: finite,
-  delta: finite,
+  after: (v) => v === null || finite(v),
+  delta: (v) => v === null || finite(v),
   verdict: (v) => v === 'kept' || v === 'discarded',
   command_hash: text,
   method_version: text,
@@ -47,9 +50,27 @@ const parseLine = (line: string, where: string, loop: string): { entry: LedgerEn
   if (bad.length) return { error: `${where}: missing or invalid ${bad.join(', ')}` };
   const entry = raw as LedgerEntry;
   if (entry.loop !== loop) return { error: `${where}: loop ${entry.loop} belongs in its own ledger` };
+  if (entry.after === null || entry.delta === null) {
+    return isKept(entry) || entry.after !== entry.delta ? { error: `${where}: only a discarded attempt may lack both after and delta` } : { entry };
+  }
   if (Math.abs(entry.after - entry.before - entry.delta) > 1e-6) return { error: `${where}: delta is not after - before` };
   return { entry };
 };
+
+/**
+ * `head` with its last kept line turned into a discarded one, or null when `base` already holds every
+ * kept line: history on the target branch is never touched.
+ */
+export function withdrawLastKept(base: string, head: string, loop: string): { text: string; entry: KeptEntry } | null {
+  const { entries, errors } = appendedEntries(base, head, loop);
+  if (errors.length) throw new Error(errors.join('; '));
+  const entry = entries.findLast(isKept);
+  if (!entry) return null;
+  const line = JSON.stringify(entry);
+  const at = head.lastIndexOf(line);
+  if (at < 0) throw new Error(`${loop}: the last kept line was not written by this tool`);
+  return { text: head.slice(0, at) + JSON.stringify({ ...entry, verdict: 'discarded' }) + head.slice(at + line.length), entry };
+}
 
 /**
  * The lines a change adds to one loop's ledger. An error when the head file does not start with the

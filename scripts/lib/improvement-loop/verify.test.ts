@@ -2,7 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { entryOf, manifestOf } from './fixture.ts';
 import type { LedgerEntry } from './ledger.ts';
 import type { LoopManifest } from './manifest.ts';
-import { claimsInBody, verifyImprovementLoops, type Side, type VerifyIo } from './verify.ts';
+import type { Side } from './bench.ts';
+import { claimsInBody, verifyImprovementLoops, type LoopIo } from './verify.ts';
 
 type World = {
   manifests?: LoopManifest[];
@@ -14,7 +15,7 @@ type World = {
   nameStatus?: string;
 };
 
-const ioOf = (w: World): VerifyIo & { measured: string[] } => {
+const ioOf = (w: World): LoopIo & { measured: string[] } => {
   const manifests = w.manifests ?? [manifestOf()];
   const files: Record<Side, Map<string, string>> = { base: new Map(), head: new Map() };
   for (const m of manifests) files.base.set(`.blackhole/loops/${m.id}.json`, JSON.stringify(m));

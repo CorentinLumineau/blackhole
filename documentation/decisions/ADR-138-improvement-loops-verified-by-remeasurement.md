@@ -33,6 +33,9 @@ Option 3. `scripts/improvement-loop-verify.ts` treats each `kept` ledger line a 
 - **The manifest is read from the base commit.** Read from the head, a pull request could lower `min_delta` or swap `metric_cmd` for itself. The cost is that a new loop and its first claim need two pull requests.
 - **Cheap checks run first.** A broken ledger or a gamed diff is refused without spending a measurement.
 - **The diff rules are text patterns.** They always give the same answer for the same diff and need no model. They miss what text cannot show, which stays with the reviewer.
+- **The attempt and the check share one gate.** `scripts/improvement-loop.ts attempt` measures, decides and writes the ledger line, so an agent never types a number. For exact counts a series of kept attempts passes the check. For timings the check can still refuse the series, because it measures the whole branch at once; the protocol runs it before the pull request opens.
+- **A discarded change is reverted, not dropped.** The issue asked to drop the commit from the milestone branch. A revert gives the same squashed result without rewriting a pushed branch, and keeps the ledger's `commit` reachable during review.
+- **An idle campaign files a loop as an issue.** Routing, claiming, milestone grouping and review then work unchanged, instead of a second dispatch path next to them.
 - **`metric_paths` is required, even when empty.** Without it, an edit to the measuring script inside a claiming pull request would go unseen.
 
 ## Rejected

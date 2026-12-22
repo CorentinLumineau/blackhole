@@ -351,7 +351,11 @@ extended, not replaced), do **not** immediately declare campaign complete — fi
 on-empty kaizen check (ADR-006):
 
 ```
-if kaizen.enabled AND territory not exhausted (some kind in kaizen.kinds has
+if kaizen.enabled AND `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/improvement-loop.ts next` names a loop:
+    file its issue (§ Improvement loop dispatch below)
+    re-run forge auto-sync
+    continue the loop (do not report campaign complete this turn)
+else if kaizen.enabled AND territory not exhausted (some kind in kaizen.kinds has
    hunt_state.kinds.<kind>.exhausted != true) AND that candidate kind's
    hunt_state.kinds.<kind>.waves < kaizen.max_waves:
     dispatch one hunt wave (§ Kaizen hunt dispatch below, round-robin kind selection)
@@ -389,6 +393,25 @@ campaign?"
   `claude-code-native.md` § Bootstrap gate ownership. A restart is a new
   `run`-mode campaign start, so the gate applies on both patterns.
 - **No** — the session ends normally; no further prompting.
+
+## Improvement loop dispatch
+
+`improvement-loop.ts next` reads the manifests and ledgers of a checkout and the campaign's queue:
+pass `--repo-root <checkout at the tip of the target branch>` and `--campaign-dir <campaign dir>` when
+the current directory is not both. It prints `loop: null` in a repo without `.blackhole/loops/`, so
+this step does nothing there. Otherwise file one issue through the same `gh issue create` path as a hunt finding
+(§ Kaizen hunt dispatch, step 3), labelled `ready`:
+
+- Title: the printed `title`, unchanged; it is how the next call sees that the loop is taken.
+- Body: the loop id, its `initiative` and `milestone`, the attempt budget, and "Follow
+  `improvement-loop.md` § Iteration protocol". Acceptance criteria: every attempt has a ledger line,
+  and `improvement-loop-verify.ts` exits 0 on the pull request.
+- Score it as usual, but file it whatever its Priority: the owner asked for the loop by committing its
+  manifest.
+
+The issue then runs like any other: route, initiative design step (`phase-handle.md`), plan, implement,
+review, one pull request. File one loop issue per turn. A `skipped` reason
+that starts with `invalid` is a bug: file it once, unless an open issue names that loop's file.
 
 ## Kaizen hunt dispatch
 

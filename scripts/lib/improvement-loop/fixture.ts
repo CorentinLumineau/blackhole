@@ -1,5 +1,5 @@
 import { commandHash, type LoopManifest } from './manifest.ts';
-import type { LedgerEntry } from './ledger.ts';
+import type { KeptEntry, LedgerEntry } from './ledger.ts';
 
 export const METRIC_CMD = 'sh metric.sh';
 
@@ -19,7 +19,7 @@ export const manifestOf = (over: Partial<LoopManifest> = {}): LoopManifest => ({
 });
 
 export const entryOf = (over: Partial<LedgerEntry> = {}): LedgerEntry => {
-  const { before, after } = { before: 10, after: 7, ...over };
+  const { before, after } = { before: 10, after: 7, ...(over as Partial<KeptEntry>) };
   return {
     date: '2026-12-22',
     loop: 'debt',
@@ -36,5 +36,5 @@ export const entryOf = (over: Partial<LedgerEntry> = {}): LedgerEntry => {
     milestone: 'M1',
     pr: null,
     ...over,
-  };
+  } as LedgerEntry;
 };
