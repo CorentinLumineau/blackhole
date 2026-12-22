@@ -357,6 +357,16 @@ describe('state branch store (ADR-049)', () => {
     expect(Object.keys(mergeQueueJson(base, base, added).issues as object)).toEqual(['1', '2', '3', '4']);
   });
 
+  test('an issue one side finished stays finished, whichever side it is and with no base to compare', () => {
+    const at = (entry: Record<string, unknown>) => ({ issues: { '1': { title: 't', ...entry } } });
+    const base = at({ status: 'in-flight', phase: 'review' });
+    const done = at({ status: 'merged', phase: 'done' });
+    const again = at({ status: 'ready', phase: 'handle', dispatch: { at: 'x' } });
+    for (const merged of [mergeQueueJson(base, done, again), mergeQueueJson(base, again, done), mergeQueueJson(undefined, again, done)]) {
+      expect(merged.issues).toEqual({ '1': { title: 't', status: 'merged', phase: 'done' } });
+    }
+  });
+
   test('ledger merge honours a deletion on only one side and keeps an edit made against a deletion', () => {
     const row = (id: string, status = 'open') => ({ id, status });
     const base = { next_id: 4, findings: [row('F-00001'), row('F-00002'), row('F-00003')] };

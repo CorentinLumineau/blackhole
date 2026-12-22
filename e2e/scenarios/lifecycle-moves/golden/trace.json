@@ -1,0 +1,96 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "move",
+      "--campaign-dir",
+      ".blackhole",
+      "--issue",
+      "41",
+      "--to",
+      "ready"
+    ],
+    "exit": 0,
+    "stdout": "{\"moved\":\"#41\",\"from\":\"in-flight\",\"to\":\"ready\"}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "move",
+      "--campaign-dir",
+      ".blackhole",
+      "--initiative",
+      "alpha",
+      "--milestone",
+      "M1",
+      "--to",
+      "pending"
+    ],
+    "exit": 0,
+    "stdout": "{\"moved\":\"alpha/M1\",\"from\":\"in-flight\",\"to\":\"pending\"}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "move",
+      "--campaign-dir",
+      ".blackhole",
+      "--issue",
+      "42",
+      "--to",
+      "ready"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "lifecycle: queue entry #42: status merged cannot become ready: merged is final\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "move",
+      "--campaign-dir",
+      ".blackhole",
+      "--issue",
+      "43",
+      "--to",
+      "in-flight"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "lifecycle: queue entry #43: status blocked cannot become in-flight (allowed: ready, merged, closed). Write ready first, then in-flight\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "move",
+      "--campaign-dir",
+      ".blackhole",
+      "--issue",
+      "43"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "lifecycle: --to is required\nusage: lifecycle.ts move --campaign-dir <dir> --issue <N> --to <status> [--phase <phase>] [--notes <text>]\n       lifecycle.ts move --campaign-dir <dir> --initiative <id> [--milestone <id>] --to <status> [--reason <text>]\n       lifecycle.ts contract\n       lifecycle.ts docs --write | --check\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "lifecycle",
+    "args": [
+      "docs",
+      "--check"
+    ],
+    "exit": 0,
+    "stdout": ""
+  }
+]

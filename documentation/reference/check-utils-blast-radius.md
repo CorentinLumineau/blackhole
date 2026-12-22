@@ -4,7 +4,7 @@ summary: "Blast-radius reference for shared check-utils.ts consumers across scri
 status: current
 review_trigger: "on check-utils.ts or scripts/checks/*.check.ts import change"
 created: 2026-07-26
-last_updated: 2026-12-08
+last_updated: 2026-12-23
 related:
   - scripts/checks/check-utils.ts
   - scripts/verify.ts
@@ -116,6 +116,7 @@ re-measured all three § Maintenance scopes (`70`, `101`, `52`).
 | `scripts/checks/hooks.check.ts` | `root`, `CheckResult` | PreToolUse hook gate checks |
 | `scripts/checks/inline-schema-drift.check.ts` | `root`, `CheckResult` | Inline status-skeleton drift checks |
 | `scripts/checks/jq-empty-guard.check.ts` | `root`, `CheckResult` | `jq empty`-as-sufficient-guard prescription checks |
+| `scripts/checks/lifecycle.check.ts` | `root`, `CheckResult` | declared lifecycle states and moves, generated lifecycle files |
 | `scripts/checks/ledger-schema.check.ts` | `root`, `CheckResult` | Findings-ledger schema checks |
 | `scripts/checks/links.check.ts` | `root`, `read`, `CheckResult` | Markdown link integrity checks |
 | `scripts/checks/new-file-test-pairing.check.ts` | `read`, `CheckResult` | New-file test-pairing convention checks |

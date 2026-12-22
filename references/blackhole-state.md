@@ -84,6 +84,9 @@ compile, the shell redirect had already truncated the `.tmp` file to 0 bytes bef
 `queue.json`, losing all 98 issue entries. `findings-ledger.json` was untouched only because that
 mutation happened not to run in the same incident.
 
+To change only the status or phase of an entry, run `scripts/lifecycle.ts move` (`work-state-machine.md`
+§ Transitions): it does the steps below itself.
+
 0. **Tracked-state freshness (every campaign, skip nothing)**: run
    `bun run scripts/repo-state-guard.ts check` (§ State kind per repo). On a refusal, stop the write:
    pull or rebase the repo as the message says, then restart this protocol from step 1. Every

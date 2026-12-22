@@ -1,0 +1,91 @@
+{
+  "id": "lifecycle-moves",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "lifecycle",
+      "args": [
+        "move",
+        "--campaign-dir",
+        ".blackhole",
+        "--issue",
+        "41",
+        "--to",
+        "ready"
+      ]
+    },
+    {
+      "run": "lifecycle",
+      "args": [
+        "move",
+        "--campaign-dir",
+        ".blackhole",
+        "--initiative",
+        "alpha",
+        "--milestone",
+        "M1",
+        "--to",
+        "pending"
+      ]
+    },
+    {
+      "run": "lifecycle",
+      "args": [
+        "move",
+        "--campaign-dir",
+        ".blackhole",
+        "--issue",
+        "42",
+        "--to",
+        "ready"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "lifecycle",
+      "args": [
+        "move",
+        "--campaign-dir",
+        ".blackhole",
+        "--issue",
+        "43",
+        "--to",
+        "in-flight"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "lifecycle",
+      "args": [
+        "move",
+        "--campaign-dir",
+        ".blackhole",
+        "--issue",
+        "43"
+      ],
+      "expect_exit": 2
+    },
+    {
+      "run": "lifecycle",
+      "args": [
+        "docs",
+        "--check"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:lifecycle"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:lifecycle"
+      ]
+    }
+  ]
+}
