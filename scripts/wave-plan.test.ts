@@ -524,6 +524,15 @@ describe('wave-plan check automatic pace-log.jsonl writes', () => {
     expect(pauseRows[0]).toMatchObject({ planned: 0, effective: 0, rate_limit_stop: true, usage: { verdict: 'PACE-WAIT', wake_at: 1800001800 } });
   });
 
+  test('an approved wave stays approved when the diagnostic log cannot be written', () => {
+    const dir = campaign(drain);
+    fs.mkdirSync(path.join(dir, 'pace-log.jsonl'));
+    const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }));
+    expect(r.err).toContain('wave-plan: pace log not written');
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.out).units).toHaveLength(1);
+  });
+
   test('--no-pace-log skips writing pace-log.jsonl', () => {
     const dir = campaign(drain);
     const r = run('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [fixRound] }), '--no-pace-log');

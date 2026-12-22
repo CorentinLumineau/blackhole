@@ -242,7 +242,14 @@ function checkMain(argv: string[]): void {
       receipt,
       input.ghBudget ?? null,
     );
-    for (const dir of dirs) appendPaceLog(path.join(dir, 'pace-log.jsonl'), record);
+    // The receipt above already approves the wave; a diagnostic log must not turn that into a refusal.
+    for (const dir of dirs) {
+      try {
+        appendPaceLog(path.join(dir, 'pace-log.jsonl'), record);
+      } catch (error) {
+        console.error(`wave-plan: pace log not written in ${dir}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
   }
   console.log(JSON.stringify(receipt));
 }

@@ -7,7 +7,8 @@ import { acquireSlot, releaseSlots, resolveStore, slotStatus, DEFAULT_SLOT_LEASE
 // Every form takes [--json] (the output is always JSON), [--dir <path>] [--account <id>] [--host <name>] [--now <epoch s>].
 // The pool is one lock file per account and host, outside any repo (lib/worker-slots.ts), so every
 // campaign session on this workstation draws from the same `--cap`. `acquire` exits 0 with the slot,
-// or 1 when `cap` live slots are held (nothing is taken); 2 on bad usage.
+// or 1 when `cap` live slots are held (nothing is taken); 2 on bad usage or when the slot file
+// cannot be read or written.
 const USAGE = 'usage: worker-slots.ts acquire|release|status [flags]; see the header of scripts/worker-slots.ts';
 const fail = (message: string): never => {
   console.error(`worker-slots: ${message}\n${USAGE}`);
@@ -61,4 +62,10 @@ const main = (): void => {
   }
 };
 
-if (import.meta.main) main();
+if (import.meta.main) {
+  try {
+    main();
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
+}

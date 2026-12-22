@@ -75,6 +75,12 @@ describe('slotStatus and parsing', () => {
     expect(slotStatus(store, T0).live).toHaveLength(1);
   });
 
+  test('a slot file that cannot be read is an error, not a free pool', () => {
+    expect(slotStatus(store, T0).live).toEqual([]);
+    fs.mkdirSync(path.join(dir, 'acct@host.json'), { recursive: true });
+    expect(() => slotStatus(store, T0)).toThrow();
+  });
+
   test('a torn or foreign file holds no slots', () => {
     expect(parseSlotFile('{not json')).toEqual([]);
     expect(parseSlotFile('{"slots":[{"session":"a"},{"nonsense":1}]}')).toEqual([]);

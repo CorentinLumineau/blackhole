@@ -59,14 +59,25 @@ export const readJsonFile = (filePath: string, label: string): unknown => {
   }
 };
 
-// JSON-lines log read: one parsed value per line that passes `isValid`. A missing file reads as
-// no lines; a torn or foreign line is skipped, and dropped on the next `writeJsonlCapped`.
-export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T): T[] => {
-  let raw: string;
+/** The file's text, or null when there is no such file. Any other read error throws, so a writer never takes the file for an empty one and replaces what it holds. */
+export const readTextIfPresent = (filePath: string): string | null => {
   try {
-    raw = fs.readFileSync(filePath, 'utf-8');
-  } catch {
-    return [];
+    return fs.readFileSync(filePath, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
+// JSON-lines log read: one parsed value per line that passes `isValid`. A missing file reads as
+// no lines; a torn or foreign line is skipped, and dropped on the next `writeJsonlCapped`. A log is
+// a diagnostic, so one that cannot be read never stops its reader: it reads as no lines, with a warning.
+export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T): T[] => {
+  let raw = '';
+  try {
+    raw = readTextIfPresent(filePath) ?? '';
+  } catch (error) {
+    console.error(`${filePath}: cannot be read, taken as empty: ${error instanceof Error ? error.message : String(error)}`);
   }
   const out: T[] = [];
   for (const line of raw.split('\n')) {
@@ -82,7 +93,9 @@ export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T):
 };
 
 // Atomic JSON-lines rewrite keeping the newest `maxLines` records (pace-log.jsonl, usage-history.jsonl).
+// `records` came from `readJsonl`, so a log that cannot be read is refused here.
 export const writeJsonlCapped = (filePath: string, records: unknown[], maxLines: number): void => {
+  readTextIfPresent(filePath);
   const kept = records.slice(-maxLines);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   fs.writeFileSync(`${filePath}.tmp`, kept.map((r) => JSON.stringify(r)).join('\n') + '\n');
