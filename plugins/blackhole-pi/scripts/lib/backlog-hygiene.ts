@@ -1,5 +1,6 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
+import { acceptanceItems } from './acceptance-criteria.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
@@ -264,30 +265,6 @@ export function closeCandidates(input: {
 }
 
 const FILE_LINE_RE = /\S+:\d+/;
-const CHECKLIST_ITEM_RE = /^\s*[-*]\s+\[[ xX]\]\s+(.+)$/;
-const AC_HEADING_RE = /^#{1,6}\s*(?:acceptance(?:\s+criteria)?|ac)\b/i;
-
-function extractAcceptanceItems(body: string): string[] {
-  const items: string[] = [];
-  let inAcSection = false;
-  for (const line of body.split('\n')) {
-    const check = CHECKLIST_ITEM_RE.exec(line);
-    if (check) {
-      items.push(check[1]!.trim());
-      continue;
-    }
-    if (/^#{1,6}\s+/.test(line)) {
-      inAcSection = AC_HEADING_RE.test(line);
-      continue;
-    }
-    if (inAcSection) {
-      const bullet = /^\s*[-*]\s+(.+)$/.exec(line);
-      if (bullet) items.push(bullet[1]!.trim());
-    }
-  }
-  return items;
-}
-
 function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, citedPr: ForgePr | null | undefined): string | null {
   if (!Number.isInteger(evidence.pr) || (evidence.pr ?? 0) <= 0) {
     return 'done verdict requires evidence.pr';
@@ -310,7 +287,7 @@ function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, citedP
       return `acceptance item "${entry.item}" lacks a valid file:line`;
     }
   }
-  const acItems = extractAcceptanceItems(issue.body ?? '');
+  const acItems = acceptanceItems(issue.body ?? '');
   if (acItems.length > 0 && covered.length < acItems.length) {
     return `issue lists ${acItems.length} acceptance items but only ${covered.length} covered with file_line`;
   }
