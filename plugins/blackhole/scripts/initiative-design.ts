@@ -1,13 +1,14 @@
 #!/usr/bin/env bun
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import type { Initiative, QueueJson } from './lib/campaign-status/types.ts';
+import type { Initiative, InitiativeMilestone, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { briefError } from './lib/initiative-brief.ts';
 import { campaignLoops, currentPauses } from './lib/initiative-pauses.ts';
-import { applyInitiative, designInitiative } from './lib/initiative-design.ts';
+import { applyInitiative, designInitiative, reservedIssues, withoutEndedDrainClaims } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
+import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
 import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { resumed, stopRulesError } from './lib/stop-rules.ts';
@@ -23,11 +24,13 @@ import { resumed, stopRulesError } from './lib/stop-rules.ts';
 // `--brief <json file>` with it sets the initiative's `{problem, goals, not_goals, success_kpi}` (`initiative-brief.ts`). On an
 // existing initiative it sets that alone and leaves the milestones as they are; exit 2 when the file does not hold a brief.
 // `--stop-rules <json file>` does the same for its `{max_consecutive_failures, min_kpi_delta}` (`stop-rules.ts`).
+// `--drain <json file>` adds drain milestones, `[{id: "D<n>", issues, drain: {prs?, stale_hours?}, touch_paths?}]` (`pr-drain.ts`): every designed
+// milestone of the initiative depends on each one still open, now and on later runs. Exit 2 for an id the initiative already has.
 // `--resume --initiative <id>` is the owner's override of a pause: it sets a `paused` initiative active again, with new rules or a new
 // brief when given, and leaves its milestones as they are. Exit 1 and nothing written when it is not paused; `--apply` refuses a paused one.
 
 const USAGE = `Usage: bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
-       bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
+       bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
        bun run scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]`;
 
 /** The issues with each member of another initiative's milestone marked as that initiative's, so the design never proposes it twice. */
@@ -35,7 +38,7 @@ const withoutOtherInitiatives = (queue: QueueJson, selected: string): QueueJson[
   const issues = { ...(queue.issues ?? {}) };
   for (const [other, initiative] of Object.entries(queue.initiatives ?? {})) {
     if (other === selected) continue;
-    for (const n of initiative.milestones.flatMap((m) => m.issues)) {
+    for (const n of initiative.milestones.flatMap((m) => (m.drain ? reservedIssues(m) : m.issues))) {
       const entry = issues[String(n)];
       if (entry && entry.initiative === undefined) issues[String(n)] = { ...entry, initiative: other };
     }
@@ -48,8 +51,10 @@ const fail = (message: string): never => {
   return process.exit(2);
 };
 
-/** The initiative fields the `--brief` and `--stop-rules` files set; a missing or malformed file is a usage error. */
-function settingsFrom(flags: ReturnType<typeof parseFlags>): Pick<Initiative, 'brief' | 'stop_rules'> {
+type Settings = Pick<Initiative, 'brief' | 'stop_rules'>;
+
+/** The initiative fields the `--brief` and `--stop-rules` files set, and the milestones of the `--drain` file; a missing or malformed file is a usage error. */
+function filesFrom(flags: ReturnType<typeof parseFlags>): { settings: Settings; drains: InitiativeMilestone[] } {
   const read = (flag: string, errorOf: (raw: unknown) => string | null): unknown => {
     const file = flags[flag];
     if (file === undefined) return undefined;
@@ -60,7 +65,8 @@ function settingsFrom(flags: ReturnType<typeof parseFlags>): Pick<Initiative, 'b
   };
   const brief = read('brief', briefError) as Initiative['brief'];
   const stop_rules = read('stop-rules', stopRulesError) as Initiative['stop_rules'];
-  return { ...(brief ? { brief } : {}), ...(stop_rules ? { stop_rules } : {}) };
+  const drain = read('drain', drainMilestonesError) as Parameters<typeof drainMilestones>[0] | undefined;
+  return { settings: { ...(brief ? { brief } : {}), ...(stop_rules ? { stop_rules } : {}) }, drains: drain ? drainMilestones(drain) : [] };
 }
 
 /** Prints why nothing was written and exits 1. */
@@ -76,24 +82,24 @@ function install(dir: string, livePath: string, next: QueueJson): void {
 
 if (import.meta.main) {
   const flags = parseFlags(process.argv.slice(2));
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'resume']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume']);
   if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
   try {
     const apply = flags.apply === true;
     const resume = flags.resume === true;
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
-    if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
-      fail(`--apply and --activate go together, --topic needs them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
+    if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
+      fail(`--apply and --activate go together, --topic and --drain need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
     }
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
     const queuePath = path.join(dir, 'queue.json');
     const raw = readJsonFile(queuePath, queuePath) as QueueJson;
     // The design reads the drain-order view; the apply writes onto the raw file, so derived hold notes are never persisted.
-    const queue = withAnsweredHolds(raw, readDecisions(dir, true), campaignLoops(dir, raw));
+    const queue = withAnsweredHolds({ ...raw, issues: withoutEndedDrainClaims(raw) }, readDecisions(dir, true), campaignLoops(dir, raw));
     const selected = typeof flags.initiative === 'string' ? flags.initiative : null;
     if ((apply || resume) && selected === null) fail(`${apply ? '--apply --activate' : '--resume'} needs --initiative <id>. ${USAGE}`);
     if (apply && flags.topic !== undefined && (typeof flags.topic !== 'string' || !flags.topic.trim())) fail(`--topic needs a value. ${USAGE}`);
-    const settings = settingsFrom(flags);
+    const { settings, drains } = filesFrom(flags);
     if (!apply && selected !== null && !queue.initiatives?.[selected]) fail(`unknown initiative ${selected}`);
     const current = selected !== null ? queue.initiatives?.[selected] : undefined;
     if (apply && current && typeof flags.topic === 'string' && flags.topic !== current.topic) fail(`initiative ${selected} already has topic ${JSON.stringify(current.topic)}; --topic names a new initiative only`);
@@ -107,8 +113,11 @@ if (import.meta.main) {
       process.exit(0);
     }
     const existing = selected !== null ? (current?.milestones ?? []) : Object.values(queue.initiatives ?? {}).flatMap((i) => i.milestones);
-    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), PR_SIZING_DEFAULTS, existing);
-    const settingsOnly = apply && Object.keys(settings).length > 0 && current !== undefined;
+    const taken = drains.find((d) => existing.some((m) => m.id === d.id));
+    if (taken) fail(`initiative ${selected} already has a milestone ${taken.id}; number new drain milestones after its last one`);
+    const planned = [...existing, ...drains];
+    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), PR_SIZING_DEFAULTS, planned, selected !== null ? openDrainIds(planned) : []);
+    const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {
       console.log(JSON.stringify(proposal, null, 2));
@@ -122,9 +131,9 @@ if (import.meta.main) {
     }
     if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied`);
     if (current?.status === 'paused') refuse(`initiative ${id} is paused (${current.pause_reason}); nothing applied. --resume sets it active again`);
-    if (proposal.milestones.length === 0 && !settingsOnly) refuse('nothing to apply: no ready issue is free to cluster');
+    if (proposal.milestones.length === 0 && !settingsOnly && !drains.length) refuse('nothing to apply: no ready issue is free to cluster');
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
-    const next = settingsOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', ...settings } } } : applyInitiative(raw, id, topic, proposal, settings);
+    const next = settingsOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', ...settings } } } : applyInitiative(raw, id, topic, proposal, settings, drains);
     const milestones = next.initiatives![id].milestones.map((m) => m.id);
     if (current && Bun.deepEquals(current, next.initiatives![id])) {
       console.log(JSON.stringify({ applied: false, initiative: id, milestones }));

@@ -64,7 +64,7 @@ function initiativeDrafts(id: string, was: Initiative | undefined, now: Initiati
     if (starts || claimed.length) {
       out.push({ initiative_id: id, action: 'claim', reason: `milestone ${m.id} ${starts ? 'starts' : 'takes more issues'}${left && `; left out: ${left}`}`, refs: { issues: claimed, milestone: m.id } });
     } else if (before && (left || (m.status === 'closed' && before.status !== 'closed'))) {
-      const closed = m.status === 'closed' && before.status !== 'closed' ? 'closed, no issue left' : '';
+      const closed = m.status === 'closed' && before.status !== 'closed' ? (m.drain ? 'closed, no pull request blocks it any more' : 'closed, no issue left') : '';
       out.push({ initiative_id: id, action: 'replan', reason: `milestone ${m.id}: ${[left && `left: ${left}`, closed].filter(Boolean).join('; ')}`, refs: { issues: dropped.map((d) => d.issue), milestone: m.id } });
     }
   }

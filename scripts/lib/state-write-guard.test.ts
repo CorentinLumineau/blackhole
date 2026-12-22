@@ -1718,6 +1718,7 @@ describe('validateStateWrite — initiatives', () => {
     ['issues duplicated', withInitiatives({ burn: ini({}, [ms({ issues: [11, 11] })]) }), 'initiative "burn" milestone "M1" issues has a duplicate'],
     ['touch_paths not strings', withInitiatives({ burn: ini({}, [ms({ touch_paths: [1] })]) }), 'initiative "burn" milestone "M1" touch_paths is not an array of strings'],
     ['pr not a positive integer', withInitiatives({ burn: ini({}, [ms({ pr: -3 })]) }), 'initiative "burn" milestone "M1" pr is not a positive integer or null'],
+    ['malformed drain', withInitiatives({ burn: ini({}, [ms({ drain: { hours: 24 } })]) }), 'initiative "burn" milestone "M1" drain has unknown field "hours"'],
   ])('a malformed section is refused: %s', (_name, doc, reason) => {
     expect(refusal(doc)).toContain(reason);
   });
