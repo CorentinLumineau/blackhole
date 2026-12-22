@@ -89,6 +89,26 @@ const jobRunsOn = (file: string, job: string): string => {
   return m![1];
 };
 
+// `bun test` skips a path that does not exist as long as another one does, so a renamed spec leaves CI unnoticed.
+describe('script paths named by the workflows', () => {
+  const named = fs
+    .readdirSync(WORKFLOWS)
+    .filter((file) => /\.ya?ml$/.test(file))
+    .flatMap((file) => {
+      const commands = fs.readFileSync(path.join(WORKFLOWS, file), 'utf-8').replace(/^\s*#.*$/gm, '');
+      return [...commands.matchAll(/\bscripts\/[\w./-]+\.ts\b/g)].map((m) => `${file}: ${m[0]}`);
+    });
+
+  test('the scan sees the Windows subset and a bun run step', () => {
+    expect(named).toContain('verify.yml: scripts/lib/platform-adapter.test.ts');
+    expect(named).toContain('verify.yml: scripts/lib/test-ci.ts');
+  });
+
+  test('every one of them exists', () => {
+    expect(named.filter((entry) => !fs.existsSync(path.join(REPO, entry.split(': ')[1]!)))).toEqual([]);
+  });
+});
+
 const resolveRunner = (runsOnLine: string, github: Record<string, unknown>, os = ''): string[] => {
   const m = runsOnLine.match(/^\$\{\{ fromJSON\((.+)\) \}\}$/);
   if (!m) return [runsOnLine.replace('${{ matrix.os }}', os)];
