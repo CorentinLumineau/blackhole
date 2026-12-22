@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
 const LABEL_PREFIX_RE = /^(?:\[(?:size|priority):[^\]]+\]\s*)+/i;
 const SIZE_PRIORITY_TOKEN_RE = /^(?:size|priority):[a-z0-9-]+\s+/i;
 
@@ -32,4 +35,18 @@ export function planTargetPath(title: string, issueNumber: number): string {
 export function reviewTargetPath(title: string, issueNumber: number): string {
   const slug = deriveConcernSlug(title, issueNumber);
   return `documentation/reviews/review-${slug}.md`;
+}
+
+/**
+ * Analysis artifact path — `analysis-{slug}.md` unless the title already carries an analysis prefix.
+ * A report that exists under the older issue-numbered name keeps that name: it is updated in place,
+ * so links to it stay valid.
+ */
+export function analysisTargetPath(repoRoot: string, title: string, issueNumber: number): string {
+  const numbered = `documentation/audits/analysis-issue-${issueNumber}.md`;
+  if (fs.existsSync(path.join(repoRoot, numbered))) return numbered;
+  const slug = deriveConcernSlug(title, issueNumber);
+  return slug.startsWith('analysis-')
+    ? `documentation/audits/${slug}.md`
+    : `documentation/audits/analysis-${slug}.md`;
 }

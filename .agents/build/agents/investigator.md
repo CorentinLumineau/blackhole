@@ -134,8 +134,10 @@ than an implementation decision:
   the touched surface — never fabricate a number.
 
 Promotion target: the analysis note is promoted to
-`documentation/audits/analysis-issue-N.md`, staged at
-`.blackhole/staged/<issue>/analysis-issue-N.md` — same staging mechanism (Bash heredoc + atomic
+the path `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/analysis-path.ts --title "<issue title>" --issue <N>
+--repo-root <abs repo-root>` prints: `documentation/audits/analysis-{concern-slug}.md`, or the older
+`analysis-issue-N.md` when that file exists (update it in place). Staged at
+`.blackhole/staged/<issue>/<same filename>` — same staging mechanism (Bash heredoc + atomic
 `mv`, full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911,
 absolute repo-root staging directory, manifest append, `docs_governance` gate, carry-step
 promotion, `V-AUTO-02` on a missed promotion) described in `investigate` sub-mode's

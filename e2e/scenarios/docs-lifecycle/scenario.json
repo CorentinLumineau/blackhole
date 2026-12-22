@@ -52,6 +52,36 @@
         ".blackhole/docs-repo",
         "--check"
       ]
+    },
+    {
+      "run": "analysis-path",
+      "args": [
+        "--title",
+        "[size:s] Parse the retry header",
+        "--issue",
+        "31",
+        "--repo-root",
+        ".blackhole/docs-repo"
+      ]
+    },
+    {
+      "run": "analysis-path",
+      "args": [
+        "--title",
+        "[size:s] Parse the retry header",
+        "--issue",
+        "31",
+        "--repo-root",
+        ".blackhole/numbered-repo"
+      ]
+    },
+    {
+      "run": "analysis-path",
+      "args": [
+        "--title",
+        "Parse the retry header"
+      ],
+      "expect_exit": 2
     }
   ],
   "assert": [
@@ -61,7 +91,8 @@
         "script:doc-health-signal",
         "script:doc-related",
         "script:doc-lifecycle-sweep",
-        "script:doc-curate"
+        "script:doc-curate",
+        "script:analysis-path"
       ]
     }
   ]
