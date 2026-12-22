@@ -90,7 +90,7 @@ if (import.meta.main) {
     const resume = flags.resume === true;
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
     if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain', 'perpetual')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
-      fail(`--apply and --activate go together, --topic, --drain and --perpetual need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
+      fail(`--apply and --activate go together, --perpetual, --topic and --drain need them, --brief and --stop-rules need them or --resume, and --resume stands without them. ${USAGE}`);
     }
     const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : path.join(process.cwd(), '.blackhole');
     const queuePath = path.join(dir, 'queue.json');
