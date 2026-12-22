@@ -25,6 +25,16 @@ const doc = (fm: Record<string, string>, body = '# Heading\n'): string => {
 };
 
 describe('sweepDocLifecycle', () => {
+  test('leaves out the archive folder the doc contract names, and only that one', () => {
+    withRepo((repo) => {
+      write(repo, 'documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
+      for (const folder of ['_old', 'plans/_old', '_archive', 'plans']) {
+        write(repo, `documentation/${folder}/note.md`, doc({ type: 'plan', status: 'shipped-ish' }));
+      }
+      expect(sweepDocLifecycle(repo).non_enum.map((e) => e.path)).toEqual(['_archive/note.md', 'plans/note.md']);
+    });
+  });
+
   test('returns a clean zero-debt report when documentation/ is absent or not a directory', () => {
     withRepo((repo) => {
       expect(sweepDocLifecycle(repo)).toEqual({
