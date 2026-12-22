@@ -113,7 +113,8 @@ enter this phase runs `bun run scripts/initiative-claim.ts --initiative <id> --m
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
 An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
 claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
-starting over. Design proposals come from `bun run scripts/initiative-design.ts [--initiative <id>]`; pass
+starting over. When the output carries a `brief` (the initiative's goals and not-goals), end the planner,
+implementer and reviewer prompts of every claimed issue with it, unchanged; a re-run of the claim prints it again. Design proposals come from `bun run scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
 ## Phase label

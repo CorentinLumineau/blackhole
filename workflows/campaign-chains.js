@@ -9,9 +9,10 @@ export const meta = {
   ],
 }
 
-// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?}]}.
+// Invoked with args {mode: 'decide' | 'dispatch', campaignDir, pluginRoot, agentPrefix?, issues: [{issue, route, depends_on?, milestone?, brief?}]}.
 // `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone (ADR-085): the
 // lead is the only entry for its milestone, because one chain plans and ships every member in one pull request.
+// `brief` is the text initiative-claim.ts prints for the issue's initiative: its goals and not-goals.
 // `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
 // `blackhole:router`, `blackhole:investigator` and so on. `general-purpose` is built in and never prefixed.
 // `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
@@ -241,6 +242,7 @@ const validate = (input) => {
   const bad = input.issues.find((it) => !it || !Number.isInteger(it.issue) || it.issue < 1)
   if (bad !== undefined) return 'every issue needs a positive integer issue number'
   const nonEmpty = (v) => typeof v === 'string' && v !== ''
+  if (!input.issues.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
   const led = input.issues.filter((it) => it.milestone !== undefined)
   const wellFormed = ({ issue, milestone: m }) =>
     m && nonEmpty(m.initiative) && nonEmpty(m.milestone) && Array.isArray(m.members) && m.members.every((n) => Number.isInteger(n) && n > 0) && m.members.includes(issue)
@@ -303,6 +305,7 @@ const PLAN_BASE_COMMIT_DIRECTIVE =
   'Stamp `plan_base_commit` from `origin/<target_branch>` after `git fetch origin <target_branch>` ' +
   '(reading `target_branch` from `config.json`, default `main`), never from local `HEAD`.'
 
+const briefOf = (it) => (it.brief ? `\n\n${it.brief}` : '')
 const milestoneContext = (it) => {
   if (!it.milestone) return ''
   return (
@@ -315,7 +318,7 @@ const milestoneContext = (it) => {
 const planOne = async (it, route, source) => {
   const mode = route.plan_mode ? ` Plan mode: ${route.plan_mode}.` : ''
   const plan = unwrapStatus(await agent(
-    `Write the plan for ${context(it)}${source}.${mode}${milestoneContext(it)}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. ${ROUTE_NOT_RECORDED}, so ${SKIP_DISPATCH_CHECK}; the orchestrator runs it once the route is recorded.`,
+    `Write the plan for ${context(it)}${source}.${mode}${milestoneContext(it)}${routeFlags(route)} ${PLAN_BASE_COMMIT_DIRECTIVE} Follow the planner role contract. ${ROUTE_NOT_RECORDED}, so ${SKIP_DISPATCH_CHECK}; the orchestrator runs it once the route is recorded.${briefOf(it)}`,
     { agentType: role('planner'), model: 'sonnet', label: `plan #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
   return plan && plan.status === 'complete' ? null : plannerFailed(it, 'planner', plan)
@@ -356,7 +359,8 @@ const designOne = async (it, route, routed) => {
   const paths = designPaths(it)
   const draft = unwrapStatus(await agent(
     `Draft the design for ${context(it)} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
-      'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.',
+      'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.' +
+      briefOf(it),
     { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
   if (!draft || (draft.status !== 'complete' && draft.status !== 'blocked')) return plannerFailed(it, 'planner (design)', draft)
@@ -445,7 +449,7 @@ const implementPrompt = (it, route) =>
   `Never check out, switch or create a branch in your starting cwd, the repo root (${repoRoot}) or the plugin root (${pluginRoot}). ` +
   'Keep the worktree on its named branch (never leave it on a detached HEAD; push with explicit refspec `git -C <worktree> push origin <branch>:<branch>` and report `branch`).' +
   (membersOf(it).length > 1 ? ` Make one commit per member, its message naming that issue, and give the pull request body one line per member: ${membersOf(it).map((n) => `Closes #${n}`).join(', ')}.` : '') +
-  `${bugfixRequirement(it, route)} Follow the implementer role contract.`
+  `${bugfixRequirement(it, route)} Follow the implementer role contract.${briefOf(it)}`
 
 const auditModulesFor = (it, prNumber) =>
   agent(
@@ -480,7 +484,8 @@ const auditModuleDirective = (requiredModules) => {
 const reviewPrompt = (it, prNumber, requiredModules) =>
   `Review pull request #${prNumber} for ${context(it)}. ` +
   'Follow the reviewer role contract and return the shape in reviewer-schemas.md § Reviewer (`status`, `findings`, never `verdict`). ' +
-  auditModuleDirective(requiredModules)
+  auditModuleDirective(requiredModules) +
+  briefOf(it)
 
 const dispatchOne = async (it) => {
   const route = it.route

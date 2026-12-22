@@ -101,6 +101,7 @@ describe('argument contract', () => {
     [{ mode: 'decide', ...BASE, issues: 'x' }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 'one' }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: 'M1' }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, brief: { goals: ['g'] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: null }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', members: [5] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: '', milestone: 'M1', members: [5] } }] }],
@@ -191,6 +192,18 @@ describe('decide mode', () => {
     expect(prompts['implement #5']).toContain('Closes #5, Closes #6');
     expect(prompts['implement #5']).toContain('one commit per member');
     expect(prompts['implement #9']).not.toContain('Closes #');
+  });
+
+  test('the brief of an initiative ends the planner, design draft, implementer and reviewer prompts, for its own issue only', async () => {
+    const brief = '## Goals & Not-Goals\nNot-goals:\n- Touch the release scripts';
+    const prompts = async (mode: string, route: object) => {
+      const issues = [{ issue: 5, route, brief }, { issue: 9, route }];
+      const { calls } = await run({ mode, ...BASE, issues }, { agent: answer({ exit: 0 }) });
+      return calls.filter((c) => c.prompt.endsWith(brief)).map((c) => c.opts.label);
+    };
+    expect(await prompts('decide', {})).toEqual(['plan #5']);
+    expect(await prompts('decide', { needs_design: true })).toEqual(['design draft #5']);
+    expect(await prompts('dispatch', {})).toEqual(['implement #5', 'review #5']);
   });
 
   test('an issue outside any milestone gets no milestone wording', async () => {

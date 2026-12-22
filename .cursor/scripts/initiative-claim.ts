@@ -7,6 +7,7 @@ import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageEr
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
+import { renderBrief } from './lib/initiative-brief.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -15,7 +16,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
-// `{initiative, milestone, claimed, dropped, unsynced, reuse}`. `--release` removes that `in-progress:<lane>`
+// `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` removes that `in-progress:<lane>`
 // label from the milestone's entries and writes nothing.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
 const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]';
@@ -71,7 +72,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const result = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
   if (!result.ok) throw new Error(`queue write refused: ${result.reason}; claimed ${JSON.stringify(outcome.claimed)}`);
   const reuse = Object.fromEntries(outcome.claimed.map((n) => [String(n), reusableArtifacts(campaignDir, n)]));
-  return { initiative, milestone, ...outcome, reuse };
+  return { initiative, milestone, ...outcome, reuse, ...(ini.brief ? { brief: renderBrief(ini.brief) } : {}) };
 }
 
 if (import.meta.main) {

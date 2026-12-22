@@ -17,6 +17,10 @@ Path: `.blackhole/queue.json` (gitignored at runtime).
     "cashflow-v3": {
       "topic": "epic:298",
       "status": "active",
+      "brief": {
+        "goals": ["The dashboard opens in under 1 s"],
+        "not_goals": ["Change the import format"]
+      },
       "milestones": [
         {
           "id": "m1",
@@ -97,7 +101,7 @@ must be a positive issue number.
 |-------|--------|-------|
 | `pipeline_detection` | `{ actionman_workclaude: boolean, checked_at: ISO8601 }` \| absent | Optional (ADR-026); absent ≡ `{ actionman_workclaude: false, checked_at: null }`. Cached campaign-level detection of an installed ActionMan/workclaude review pipeline on the consumer forge, refreshed once per turn by `forge-sync.md`'s sync sequence — never re-derived per PR. `merge-gate.md` §6 `pipelineVerdict()` reads this cached flag to decide whether its C1 check applies at all |
 | `user_queue_order` | number[] \| absent | Owner pins only: issues the owner ordered ahead of the Pareto order (`clarify-gates.md` queue reorder, launch-gate scope order). Forge sync never writes it, so an ingested issue is ordered by its stored Pareto priority; absent or `[]` means pure Pareto order. Legacy ingest-appended entries are removed by `scripts/queue-migrate.ts` (§ Legacy values) |
-| `initiatives` | `{<initiative id>: {topic, status, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `done`. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], status}`: `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
+| `initiatives` | `{<initiative id>: {topic, status, brief?, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `done`. `brief` is `{problem?: string, goals?: string[], not_goals?: string[], success_kpi?: string}`, one-line texts of at most 1500 characters rendered: the scope every planner, implementer and reviewer of the initiative is given (`scripts/lib/initiative-brief.ts`), set with `initiative-design.ts --brief`. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], status}`: `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
 
 **Per-issue fields** (`issues.<n>.*`):
 

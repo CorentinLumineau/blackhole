@@ -6,6 +6,7 @@ import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { briefError } from './initiative-brief.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
@@ -188,6 +189,8 @@ const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
       if (!ini) return `initiative ${JSON.stringify(name)} is not an object`;
       if (!isNonEmptyString(ini.topic)) return `initiative ${JSON.stringify(name)} topic is not a non-empty string`;
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
+      const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
+      if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
       if (!Array.isArray(ini.milestones) || ini.milestones.length === 0) return `initiative ${JSON.stringify(name)} milestones is not a non-empty array`;
       const seen = new Set<string>();
       for (const [i, m] of ini.milestones.entries()) {

@@ -132,6 +132,7 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
      members and one pull request closes them. Leave `route` out of `decide` unless every member has one
      recorded with the same flags, so the router judges the unit as a whole. A member with `group_demoted`
      is planned alone: pass it as an ordinary issue, with no `milestone`.
+   - When the claim prints a `brief`, pass it unchanged as `brief` on every entry of that milestone, in both modes.
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked

@@ -283,6 +283,46 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--brief sets the brief of a new initiative, a later apply keeps it, and it can be replaced with nothing left to propose', () => {
+    withQueue(epic(), (dir, file) => {
+      const briefFile = path.join(dir, 'brief.json');
+      const apply = (brief?: object) => {
+        if (brief) fs.writeFileSync(briefFile, JSON.stringify(brief));
+        return run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', ...(brief ? ['--brief', briefFile] : [])]);
+      };
+      expect(apply({ goals: ['g'], not_goals: ['n'] }).code).toBe(0);
+      const first = readQueue(file).initiatives.a;
+      expect(first.brief).toEqual({ goals: ['g'], not_goals: ['n'] });
+
+      const q = readQueue(file);
+      for (const n of ['1', '2']) Object.assign(q.issues[n], { initiative: 'a', milestone_id: 'M1' });
+      fs.writeFileSync(file, JSON.stringify({ ...q, issues: { ...q.issues, '3': ready() } }));
+      expect(apply().code).toBe(0);
+      expect(readQueue(file).initiatives.a).toMatchObject({ brief: first.brief, milestones: [{ id: 'M1' }, { id: 'M2' }] });
+
+      const queue = readQueue(file);
+      Object.assign(queue.issues['3'], { initiative: 'a', milestone_id: 'M2' });
+      fs.writeFileSync(file, JSON.stringify(queue));
+      expect(apply({ not_goals: ['m'] }).code).toBe(0);
+      expect(readQueue(file).initiatives.a).toEqual({ ...queue.initiatives.a, brief: { not_goals: ['m'] } });
+    });
+  });
+
+  test('--brief without --apply, with no file, or with a file that holds no brief exits 2 and writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      const bad = path.join(dir, 'brief.json');
+      fs.writeFileSync(bad, JSON.stringify({ non_goals: ['x'] }));
+      const target = ['--campaign-dir', dir, '--initiative', 'a'];
+      expect(run([...target, '--brief', bad]).err).toContain('--brief need');
+      expect(run([...target, ...APPLY, '--brief']).err).toContain('--brief needs a file');
+      const r = run([...target, ...APPLY, '--brief', bad]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('unknown field "non_goals"');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
   test('--apply --activate with nothing left to propose exits 1 and writes nothing', () => {
     withTempDir('initiative-design-cli-', (dir) => {
       const file = path.join(dir, 'queue.json');

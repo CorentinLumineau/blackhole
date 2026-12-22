@@ -43,6 +43,13 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
   });
 
+  test('hands over the brief of an initiative that has one', async () => {
+    write({ initiatives: { x: { topic: 't', status: 'active', brief: { not_goals: ['Touch the release scripts'] }, milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } } });
+    const out = await runInitiativeClaim(args(), { adapter: fakeAdapter().adapter, remoteBranches: noHeads });
+    expect(String(out.brief)).toMatch(/^## Goals & Not-Goals\n[^]*- Touch the release scripts$/);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).initiatives.x.brief).toEqual({ not_goals: ['Touch the release scripts'] });
+  });
+
   test('reads catchup.lane from config and claims under it (treating host agent:<lane> as own), while --lane overrides it', async () => {
     const adapterWith = (snaps: Record<number, Partial<ClaimSnapshot>>) => {
       const store: Record<number, { state: 'OPEN' | 'CLOSED'; labels: string[]; assignees: string[] }> = {};

@@ -105,9 +105,13 @@ export type InitiativeMilestone = {
   dropped?: Array<{ issue: number; reason: string; at: string }>;
 };
 
+/** The scope every worker of the initiative is given (`initiative-brief.ts`); each field optional. */
+export type InitiativeBrief = { problem?: string; goals?: string[]; not_goals?: string[]; success_kpi?: string };
+
 export type Initiative = {
   topic: string;
   status: string;
+  brief?: InitiativeBrief;
   milestones: InitiativeMilestone[];
 };
 
