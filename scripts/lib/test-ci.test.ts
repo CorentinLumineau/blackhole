@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -148,7 +149,22 @@ describe('descendantPids', () => {
 
 describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('returns the pass exit code when it finishes inside the bound', async () => {
-    expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, () => {})).toBe(3);
+    const errs: string[] = [];
+    const code = await spawnBounded(['sh', '-c', 'exit 3'], 10_000, (l) => errs.push(l));
+    expect(code, errs.join('\n')).toBe(3);
+  });
+
+  test('a killed pass whose exit event never comes is given up after the grace', async () => {
+    const errs: string[] = [];
+    const deaf = ((...args: Parameters<typeof spawn>) => {
+      const child = spawn(...args);
+      const once = child.once.bind(child);
+      child.once = ((event: string, listener: () => void) => (event === 'exit' ? child : once(event, listener))) as typeof child.once;
+      return child;
+    }) as typeof spawn;
+    const code = await spawnBounded(['sh', '-c', 'exec sleep 30'], 100, (l) => errs.push(l), { start: deaf, graceMs: 100 });
+    expect(code).toBe(PASS_TIMEOUT_EXIT);
+    expect(errs.at(-1)).toMatch(/^\[test-ci\] no exit event 100 ms after the kill, giving up on pid \d+$/);
   });
 
   test('kills a stalled pass and every descendant, including one in a process group of its own', async () => {
