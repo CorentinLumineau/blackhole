@@ -40,7 +40,7 @@ export type QueueIssue = {
   last_review?: LastReview | null;
   /** Live worker stamp, written through the state guard at spawn and cleared at triage; a stamped entry is held `running`. */
   dispatch?: { receipt_id: string; role: string; step: string; at: string };
-  /** Checkbox lines in the issue body (acceptance criteria), refreshed by the forge sync. */
+  /** The number of acceptance criteria in the issue body (`acceptanceItems`), refreshed by the forge sync. */
   ac_count?: number;
   notes?: string | null;
   /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
