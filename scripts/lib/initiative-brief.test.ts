@@ -20,6 +20,12 @@ describe('briefError', () => {
     ['a list item that is not text', { goals: [1] }, 'goals is not a non-empty list'],
     ['a brief that is not brief', { problem: 'x'.repeat(BRIEF_MAX_CHARS) }, `the limit is ${BRIEF_MAX_CHARS}`],
   ])('refuses %s', (_, raw, reason) => expect(briefError(raw)).toContain(reason));
+
+  test('the limit is the last length accepted', () => {
+    const room = BRIEF_MAX_CHARS - renderBrief({ problem: 'x' }).length + 1;
+    expect(briefError({ problem: 'x'.repeat(room) })).toBeNull();
+    expect(briefError({ problem: 'x'.repeat(room + 1) })).toContain(`${BRIEF_MAX_CHARS + 1} characters`);
+  });
 });
 
 describe('renderBrief', () => {
@@ -29,7 +35,7 @@ describe('renderBrief', () => {
       'Problem: Lint debt slows reviews.',
       'Goals:',
       '- Debt below 10',
-      'Not-goals (do none of these; in a review, a change that does one is V-SCOPE-01):',
+      'Not-goals (do none of these; in a review, a change that does one is V-YAGNI-01):',
       '- Rename public APIs',
       '- Touch the release scripts',
       'Success KPI: lint-debt < 10',

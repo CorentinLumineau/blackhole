@@ -283,7 +283,7 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
-  test('--brief sets the brief of a new initiative, a later apply keeps it, and it can be replaced with nothing left to propose', () => {
+  test('--brief sets the brief of a new initiative, a later apply keeps it, and replacing it changes nothing else', () => {
     withQueue(epic(), (dir, file) => {
       const briefFile = path.join(dir, 'brief.json');
       const apply = (brief?: object) => {
@@ -301,10 +301,14 @@ describe('initiative-design CLI --apply --activate', () => {
       expect(readQueue(file).initiatives.a).toMatchObject({ brief: first.brief, milestones: [{ id: 'M1' }, { id: 'M2' }] });
 
       const queue = readQueue(file);
-      Object.assign(queue.issues['3'], { initiative: 'a', milestone_id: 'M2' });
+      Object.assign(queue.issues['3'], { status: 'blocked' });
+      Object.assign(queue.issues, { '4': ready({ depends_on: [5] }), '5': ready({ depends_on: [4] }), '6': ready() });
       fs.writeFileSync(file, JSON.stringify(queue));
       expect(apply({ not_goals: ['m'] }).code).toBe(0);
-      expect(readQueue(file).initiatives.a).toEqual({ ...queue.initiatives.a, brief: { not_goals: ['m'] } });
+      expect(readQueue(file).initiatives).toEqual({ a: { ...queue.initiatives.a, brief: { not_goals: ['m'] } } });
+      const saved = snapshots(dir);
+      expect(JSON.parse(apply({ not_goals: ['m'] }).out).applied).toBe(false);
+      expect(snapshots(dir)).toEqual(saved);
     });
   });
 

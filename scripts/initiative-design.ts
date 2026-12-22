@@ -18,8 +18,8 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // proposal as `initiatives.<id>` (active, milestones pending, issues unclaimed) through `installStateFile`; started
 // milestones of an existing initiative stay verbatim. Exit 1 and nothing written for a cycle, an over-budget
 // milestone, nothing to propose, a done initiative or a refused write.
-// `--brief <json file>` with it sets the initiative's `{problem, goals, not_goals, success_kpi}` (`initiative-brief.ts`),
-// also on an existing initiative with nothing left to propose; exit 2 when the file does not hold a brief.
+// `--brief <json file>` with it sets the initiative's `{problem, goals, not_goals, success_kpi}` (`initiative-brief.ts`). On an
+// existing initiative it sets that alone and leaves the milestones as they are; exit 2 when the file does not hold a brief.
 
 const USAGE = `Usage: bun run scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
        bun run scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--campaign-dir <dir>]`;
@@ -66,13 +66,14 @@ if (import.meta.main) {
     if (apply && current && typeof flags.topic === 'string' && flags.topic !== current.topic) fail(`initiative ${selected} already has topic ${JSON.stringify(current.topic)}; --topic names a new initiative only`);
     const existing = selected !== null ? (current?.milestones ?? []) : Object.values(queue.initiatives ?? {}).flatMap((i) => i.milestones);
     const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), PR_SIZING_DEFAULTS, existing);
+    const briefOnly = apply && brief !== undefined && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {
       console.log(JSON.stringify(proposal, null, 2));
       process.exit(clean ? 0 : 1);
     }
     const id = selected as string;
-    if (!clean) {
+    if (!clean && !briefOnly) {
       console.log(JSON.stringify(proposal, null, 2));
       console.error('initiative-design: the proposal has a dependency cycle or an over-budget milestone; nothing applied');
       process.exit(1);
@@ -81,13 +82,12 @@ if (import.meta.main) {
       console.error(`initiative-design: initiative ${id} is done; nothing applied`);
       process.exit(1);
     }
-    const briefOnly = proposal.milestones.length === 0 && brief !== undefined && current !== undefined;
     if (proposal.milestones.length === 0 && !briefOnly) {
       console.error('initiative-design: nothing to apply: no ready issue is free to cluster');
       process.exit(1);
     }
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
-    const next = briefOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], brief } } } : applyInitiative(raw, id, topic, proposal, brief);
+    const next = briefOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', brief } } } : applyInitiative(raw, id, topic, proposal, brief);
     const milestones = next.initiatives![id].milestones.map((m) => m.id);
     if (current && Bun.deepEquals(current, next.initiatives![id])) {
       console.log(JSON.stringify({ applied: false, initiative: id, milestones }));

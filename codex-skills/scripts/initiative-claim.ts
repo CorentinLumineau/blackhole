@@ -17,9 +17,10 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
 // `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` removes that `in-progress:<lane>`
-// label from the milestone's entries and writes nothing.
+// label from the milestone's entries and writes nothing. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
+// it reads the queue alone, so a later round can have the text without a second claim.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
-const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]';
+const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release] | --brief --initiative <id> [--campaign-dir <dir>]';
 
 type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]> };
 
@@ -33,11 +34,18 @@ async function lsRemoteHeads(): Promise<string[]> {
 /** Runs one claim or release and returns the line to print; `deps` replace the forge and the remote probe, for a test. */
 export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'release']);
+  const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'release', 'brief']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   for (const key of ['initiative', 'milestone', 'lane', 'user'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
   if (typeof flags.lane === 'string' && !LANE_NAME.test(flags.lane)) throw new UsageError('--lane must match [a-z0-9][a-z0-9._-]*');
   const { initiative, milestone } = flags;
+  if (flags.brief !== undefined) {
+    if (flags.brief !== true || typeof initiative !== 'string' || flags.release !== undefined || milestone !== undefined) throw new UsageError('--brief takes --initiative <id> and no milestone');
+    const file = path.join(resolveCampaignDir(flags['campaign-dir']), 'queue.json');
+    const known = (readJsonFile(file, file) as QueueJson).initiatives?.[initiative];
+    if (!known) throw new UsageError(`unknown initiative: ${initiative}`);
+    return { initiative, brief: known.brief ? renderBrief(known.brief) : null };
+  }
   if (typeof initiative !== 'string' || typeof milestone !== 'string') throw new UsageError('--initiative and --milestone are required');
 
   const campaignDir = resolveCampaignDir(flags['campaign-dir']);

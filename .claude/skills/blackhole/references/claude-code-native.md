@@ -133,6 +133,8 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
      recorded with the same flags, so the router judges the unit as a whole. A member with `group_demoted`
      is planned alone: pass it as an ordinary issue, with no `milestone`.
    - When the claim prints a `brief`, pass it unchanged as `brief` on every entry of that milestone, in both modes.
+     A wave that claims nothing still passes it for each issue whose entry has an `initiative` (`phase-plan.md`
+     § Initiative milestone claim has the read-only command).
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked

@@ -50,6 +50,19 @@ describe('runInitiativeClaim', () => {
     expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).initiatives.x.brief).toEqual({ not_goals: ['Touch the release scripts'] });
   });
 
+  test('--brief prints the brief of a claimed initiative and touches neither the queue nor the forge', async () => {
+    const x = { topic: 't', status: 'active', brief: { goals: ['g'] }, milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight' }] };
+    write({ initiatives: { x, y: { ...x, brief: undefined } } });
+    const before = fs.readFileSync(queuePath(), 'utf8');
+    const f = fakeAdapter();
+    const brief = (...extra: string[]) => runInitiativeClaim(['--campaign-dir', dir, '--brief', ...extra], { adapter: f.adapter });
+    expect(await brief('--initiative', 'x')).toEqual({ initiative: 'x', brief: '## Goals & Not-Goals\nGoals:\n- g' });
+    expect(await brief('--initiative', 'y')).toEqual({ initiative: 'y', brief: null });
+    expect(f.calls).toEqual([]);
+    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+    for (const bad of [[], ['--initiative', 'z'], ['--initiative', 'x', '--milestone', 'M1'], ['--initiative', 'x', '--release']]) await expect(brief(...bad)).rejects.toBeInstanceOf(UsageError);
+  });
+
   test('reads catchup.lane from config and claims under it (treating host agent:<lane> as own), while --lane overrides it', async () => {
     const adapterWith = (snaps: Record<number, Partial<ClaimSnapshot>>) => {
       const store: Record<number, { state: 'OPEN' | 'CLOSED'; labels: string[]; assignees: string[] }> = {};

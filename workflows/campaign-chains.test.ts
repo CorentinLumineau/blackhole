@@ -194,7 +194,7 @@ describe('decide mode', () => {
     expect(prompts['implement #9']).not.toContain('Closes #');
   });
 
-  test('the brief of an initiative ends the planner, design draft, implementer and reviewer prompts, for its own issue only', async () => {
+  test('the brief of an initiative ends every planner, design critic, implementer and reviewer prompt, for its own issue only', async () => {
     const brief = '## Goals & Not-Goals\nNot-goals:\n- Touch the release scripts';
     const prompts = async (mode: string, route: object) => {
       const issues = [{ issue: 5, route, brief }, { issue: 9, route }];
@@ -202,7 +202,7 @@ describe('decide mode', () => {
       return calls.filter((c) => c.prompt.endsWith(brief)).map((c) => c.opts.label);
     };
     expect(await prompts('decide', {})).toEqual(['plan #5']);
-    expect(await prompts('decide', { needs_design: true })).toEqual(['design draft #5']);
+    expect(await prompts('decide', { needs_design: true })).toEqual(['design draft #5', 'design critic a #5', 'design critic b #5', 'design promote #5']);
     expect(await prompts('dispatch', {})).toEqual(['implement #5', 'review #5']);
   });
 

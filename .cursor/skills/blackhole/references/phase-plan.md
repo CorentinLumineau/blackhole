@@ -113,8 +113,11 @@ enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initi
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
 An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
 claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
-starting over. When the output carries a `brief` (the initiative's goals and not-goals), end the planner,
-implementer and reviewer prompts of every claimed issue with it, unchanged; a re-run of the claim prints it again. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts [--initiative <id>]`; pass
+starting over. When the output carries a `brief` (the initiative's goals and not-goals), end every planner,
+implementer and reviewer prompt of each claimed issue with it, unchanged: fix rounds, re-reviews and members planned
+alone included. For a round that no longer has the claim output, take the entry's `initiative` and run
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-claim.ts --brief --initiative <id> --campaign-dir .blackhole`, which only reads the queue. Never
+re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
 ## Phase label

@@ -35,7 +35,7 @@ export function renderBrief(brief: InitiativeBrief): string {
     '## Goals & Not-Goals',
     ...(brief.problem ? [`Problem: ${brief.problem}`] : []),
     ...list('Goals:', brief.goals),
-    ...list('Not-goals (do none of these; in a review, a change that does one is V-SCOPE-01):', brief.not_goals),
+    ...list('Not-goals (do none of these; in a review, a change that does one is V-YAGNI-01):', brief.not_goals),
     ...(brief.success_kpi ? [`Success KPI: ${brief.success_kpi}`] : []),
   ].join('\n');
 }

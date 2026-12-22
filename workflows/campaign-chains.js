@@ -342,9 +342,10 @@ const designPaths = (it) => ({
 })
 
 const criticPrompt = (it, paths) =>
-  `Score the design options for ${context(it)} as a blind critic. Read only the options brief at ${paths.options}. ` +
+  `Score the design options for ${context(it)} as a blind critic. Read only the options brief at ${paths.options}${it.brief ? ' and the goals and not-goals at the end of this prompt' : ''}. ` +
   'Score every option on every rubric column, list findings, and return the Design Track Critic JSON (worker-schemas.md). ' +
-  'write nothing to disk and spawn nothing.'
+  'write nothing to disk and spawn nothing.' +
+  briefOf(it)
 
 const aggregatePrompt = (it, paths, critics) =>
   `Build the design-aggregate input for issue #${it.issue}: read the primary scoring JSON at ${paths.primary} (an object with \`weights\` and \`primary\`) and write ` +
@@ -378,7 +379,7 @@ const designOne = async (it, route, routed) => {
   const design_verdict = { status: 'blocked', aggregate_status: verdict.status, winner: verdict.winner ?? null, reasons: verdict.reasons, scorer_results: verdict.scorer_results ?? [] }
   if (verdict.status === 'ready') {
     const promoted = unwrapStatus(await agent(
-      `Promote the design for ${context(it)} with planner track design. design_stage: promote. The verdict is in ${paths.verdict}; do not re-run design-aggregate.ts. Stage the ADR, its INDEX row and the manifest entries per the verdict.`,
+      `Promote the design for ${context(it)} with planner track design. design_stage: promote. The verdict is in ${paths.verdict}; do not re-run design-aggregate.ts. Stage the ADR, its INDEX row and the manifest entries per the verdict.${briefOf(it)}`,
       { agentType: role('planner'), model: 'opus', label: `design promote #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
     ))
     if (!promoted || (promoted.status !== 'complete' && promoted.status !== 'blocked')) return plannerFailed(it, 'planner (design promote)', promoted)
