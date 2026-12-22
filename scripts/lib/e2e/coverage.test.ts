@@ -298,7 +298,7 @@ describe('script tier routes', () => {
   test('the committed routes are exactly this set, each off T2 with a reason', () => {
     expect(Object.keys(SCRIPT_TIER_ROUTES).sort()).toEqual([
       'analyze-doc06-citations', 'build', 'doctor', 'e2e', 'e2e-forge', 'e2e-inventory', 'eval-live', 'eval-record',
-      'fresh-session-experiment', 'install-verify', 'migrate-doc-index-summaries', 'project-identity', 'recovery-drift',
+      'fresh-session-experiment', 'improvement-loop-verify', 'install-verify', 'migrate-doc-index-summaries', 'project-identity', 'recovery-drift',
       'release', 'release-policy', 'sync-shadcn-skill', 'tree-shape', 'verify',
     ]);
     for (const [id, route] of Object.entries(SCRIPT_TIER_ROUTES)) {
