@@ -91,6 +91,22 @@ describe('evaluateStateProtection', () => {
     expect(verdict.uncoveredPaths).toEqual([]);
   });
 
+  test.each([
+    ['a sandbox that is switched off', { enabled: false }, 'sandbox.enabled is not true'],
+    ['nested user namespaces', { enabled: true, allowNestedUserns: true }, 'sandbox.allowNestedUserns weakens write denies'],
+  ])('reports detect-only for %s, whatever the rules cover', (_name, over, reason) => {
+    const verdict = evaluateStateProtection({
+      protectedPaths: samplePaths,
+      platform: 'darwin',
+      env: {},
+      settings: {
+        sandbox: { allowUnsandboxedCommands: false, filesystem: { denyWrite: samplePaths }, ...over },
+        permissions: { deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'] },
+      },
+    });
+    expect(verdict).toMatchObject({ posture: 'detect-only', uncoveredPaths: samplePaths, reason });
+  });
+
   test('reports detect-only when any protected path is missing from denyWrite', () => {
     const verdict = evaluateStateProtection({
       protectedPaths: samplePaths,
