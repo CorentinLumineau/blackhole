@@ -86,9 +86,9 @@ export function scopeEntryFor(entries: ScopeEntry[], ref: number | null): ScopeE
 }
 
 /**
- * The decisions of `owner-decisions.json` in recorded order; absent ⇒ none. A malformed file reads as
- * none for the page, and throws when `strict` (the writer), so an append never replaces a file it
- * could not read.
+ * The decisions of `owner-decisions.json` in recorded order; absent ⇒ none. For the page a malformed
+ * file reads as none and a malformed row or ref is skipped. Both throw when `strict` (the writer), so
+ * an append never erases what it could not read.
  */
 export function readDecisions(campaignDir: string, strict = false): OwnerDecision[] {
   const file = path.join(campaignDir, DECISIONS_FILE);
@@ -105,12 +105,15 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
   }
   const list = (raw as { decisions?: unknown })?.decisions;
   if (!Array.isArray(list)) return refuse('has no "decisions" array');
-  return list.flatMap((d: Record<string, unknown>) => {
-    if (!d || typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE.test(d.date)) return [];
+  return list.flatMap((d: Record<string, unknown>, i) => {
+    if (!d || typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE.test(d.date)) {
+      return refuse(`decision ${i + 1} has no valid "date" (YYYY-MM-DD) or "text"`);
+    }
     // Passthrough unknown row fields so older or skewed builds never erase future metadata.
     const out: OwnerDecision = { ...d, date: d.date, text: d.text.trim() };
     if ('refs' in d) {
       const refs = cleanRefs(d.refs);
+      if (!Array.isArray(d.refs) || d.refs.some((r) => !refs?.includes(r))) refuse(`decision ${i + 1} has "refs" that are not issue numbers`);
       if (refs) out.refs = refs;
       else delete (out as Record<string, unknown>).refs;
     }

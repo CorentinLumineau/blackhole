@@ -178,6 +178,21 @@ describe('campaign-record CLI', () => {
     expect(readDecisions(dir)).toEqual([]);
   });
 
+  test.each([
+    ['a date with a time', { date: '2026-12-22T10:00', text: 'Hold the release' }, /decision 2 has no valid "date" \(YYYY-MM-DD\) or "text"/],
+    ['no text', { date: '2026-12-22', text: ' ' }, /decision 2 has no valid "date"/],
+    ['a row that is not an object', null, /decision 2 has no valid "date"/],
+    ['a ref that is not an issue number', { date: '2026-12-22', text: 'Hold', refs: [4, '#5'] }, /decision 2 has "refs" that are not issue numbers/],
+  ])('a decision row with %s is refused by the writer, not erased', (_name, row, message) => {
+    const dir = campaign();
+    const file = path.join(dir, 'owner-decisions.json');
+    const before = JSON.stringify({ decisions: [{ date: '2026-11-01', text: 'First' }, row] });
+    fs.writeFileSync(file, before);
+    expect(() => runRecord(['decision', '--text', 'x', '--campaign-dir', dir], NOW)).toThrow(message);
+    expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+    expect(readDecisions(dir)[0]).toEqual({ date: '2026-11-01', text: 'First' });
+  });
+
   test('decision preserves unknown row fields and nested concept_approval fields', () => {
     const dir = campaign();
     const existing = {
