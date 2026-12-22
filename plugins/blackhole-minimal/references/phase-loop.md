@@ -332,7 +332,7 @@ file or schedule discoveries until incident mode exits.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Leave the findings ledger row `status: open` (low-value, below the floor). Do not file a GitHub issue to keep the backlog clean and noise-free.
-- **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. When it exits 1 (`N = archivable.length`):
+- **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. Repeat a stderr line it prints in the turn's status line: a path it could not read keeps documents out of the archive. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
   - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
  

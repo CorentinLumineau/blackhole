@@ -89,7 +89,8 @@ concern slug) and dropping its root index row, since a relocated doc is never in
 optional curation. Deprecated docs that never cross the window stay in place — archival is not
 an automatic delete; the owner is the orchestrator-filed `docs-lifecycle` implementer task
 that runs `scripts/doc-curate.ts --apply`, while mercure `/x-docs curate` stays the
-interactive tool for a human.
+interactive tool for a human. A doc stays in place while anything outside `documentation/` cites it, or while
+a file or directory there cannot be read; the plan's `skipped` list gives the reason.
 
 ## Doc Contract
 

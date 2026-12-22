@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
-import { applyArchive, planArchive } from './lib/doc-curate.ts';
+import { applyArchive, planArchive, unreadNotice } from './lib/doc-curate.ts';
 
 const KNOWN_KEYS = ['repo-root', 'apply', 'check'];
 
@@ -34,6 +34,8 @@ function main(): void {
   }
 
   const plan = planArchive(repoRoot);
+  const notice = unreadNotice(plan);
+  if (notice) console.error(notice);
   if (apply) {
     const outcome = applyArchive(repoRoot, plan);
     process.stdout.write(`${JSON.stringify(outcome, null, 2)}\n`);

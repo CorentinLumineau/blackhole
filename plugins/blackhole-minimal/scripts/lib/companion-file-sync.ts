@@ -82,17 +82,14 @@ export const hasAgentSurfaceTrigger = (diffPaths: string[]): boolean => {
   });
 };
 
+/** The repo's name from `config.json`, else its folder name. Throws on a config that cannot be read: a worktree's folder name would be written into the generated file. */
 export const resolveProjectName = (repoRoot: string): string => {
   const configPath = path.join(repoRoot, '.blackhole', 'config.json');
   if (fs.existsSync(configPath)) {
-    try {
-      const config = readJsonFile(configPath, configPath) as { repo?: string };
-      if (typeof config.repo === 'string' && config.repo.includes('/')) {
-        const segment = config.repo.split('/').pop();
-        if (segment) return segment;
-      }
-    } catch {
-      // fall through to basename
+    const config = readJsonFile(configPath, configPath) as { repo?: string };
+    if (typeof config.repo === 'string' && config.repo.includes('/')) {
+      const segment = config.repo.split('/').pop();
+      if (segment) return segment;
     }
   }
   return path.basename(repoRoot);
@@ -165,11 +162,11 @@ export const needsAgentsSymlinkRepair = (repoRoot: string): boolean => {
 
 export const createArchitectureFromTemplate = (
   repoRoot: string,
-  projectName: string,
+  projectName?: string,
 ): CompanionRepair | null => {
   const target = path.join(repoRoot, 'ARCHITECTURE.md');
   if (fs.existsSync(target)) return null;
-  const content = substituteProjectName(readTemplate(repoRoot, 'ARCHITECTURE.md'), projectName);
+  const content = substituteProjectName(readTemplate(repoRoot, 'ARCHITECTURE.md'), projectName ?? resolveProjectName(repoRoot));
   fs.writeFileSync(target, content, 'utf-8');
   return {
     vcode: 'V-ADA-01',
@@ -178,7 +175,7 @@ export const createArchitectureFromTemplate = (
   };
 };
 
-export const repairAgentsSymlink = (repoRoot: string, projectName: string): CompanionRepair[] => {
+export const repairAgentsSymlink = (repoRoot: string, projectName?: string): CompanionRepair[] => {
   const claudePath = path.join(repoRoot, 'CLAUDE.md');
   const agentsPath = path.join(repoRoot, 'AGENTS.md');
 
@@ -192,7 +189,7 @@ export const repairAgentsSymlink = (repoRoot: string, projectName: string): Comp
   const repairs: CompanionRepair[] = [];
 
   if (!fs.existsSync(claudePath)) {
-    const content = substituteProjectName(readTemplate(repoRoot, 'AGENTS.md'), projectName);
+    const content = substituteProjectName(readTemplate(repoRoot, 'AGENTS.md'), projectName ?? resolveProjectName(repoRoot));
     fs.writeFileSync(claudePath, content, 'utf-8');
     repairs.push({
       vcode: 'V-ADA-05',
@@ -264,20 +261,20 @@ export const repairJourneysSummary = (repoRoot: string): CompanionRepair | null 
 export const runCompanionFileSync = (
   repoRoot: string,
   diffPaths: string[],
-  projectName = resolveProjectName(repoRoot),
 ): { repairs: CompanionRepair[] } => {
   const repairs: CompanionRepair[] = [];
+  // First: it needs no project name, so an unreadable config that stops the repairs below does not stop it.
+  const journeysRepair = repairJourneysSummary(repoRoot);
 
   if (needsArchitectureRepair(repoRoot, diffPaths)) {
-    const repair = createArchitectureFromTemplate(repoRoot, projectName);
+    const repair = createArchitectureFromTemplate(repoRoot);
     if (repair) repairs.push(repair);
   }
 
   if (hasAgentSurfaceTrigger(diffPaths) && needsAgentsSymlinkRepair(repoRoot)) {
-    repairs.push(...repairAgentsSymlink(repoRoot, projectName));
+    repairs.push(...repairAgentsSymlink(repoRoot));
   }
 
-  const journeysRepair = repairJourneysSummary(repoRoot);
   if (journeysRepair) repairs.push(journeysRepair);
 
   return { repairs };

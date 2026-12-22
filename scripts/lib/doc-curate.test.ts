@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
 import { renderRootIndexFile } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
-import { applyArchive, planArchive } from './doc-curate.ts';
+import { applyArchive, planArchive, unreadNotice } from './doc-curate.ts';
 
 const dirs: string[] = [];
 const makeRepo = (): string => {
@@ -412,6 +412,34 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
     expect(outcome.index_deltas.length).toBeGreaterThan(0);
     expect(JSON.stringify(outcome.index_deltas)).toContain('notes/stale.md');
     expect(readFile(repo, 'documentation/INDEX.md')).toBe(foreignIndex);
+  });
+
+  test.each([
+    ['directory', 'src', 'readdirSync'],
+    ['file', 'src/app.ts', 'readFileSync'],
+  ] as const)('a %s the citation scan cannot read keeps the doc in place and is named', (_kind, unreadable, method) => {
+    const repo = makeRepo();
+    write(
+      repo,
+      'documentation/plans/old.md',
+      makeDoc({ type: 'plan', status: 'deprecated', review_trigger: '"on release"', created: '2026-01-01', last_updated: daysAgoIso(now, window + 5) }),
+    );
+    write(repo, 'src/app.ts', '// See documentation/plans/old.md\n');
+    const abs = path.join(repo, unreadable);
+    const real = fs[method] as (...args: unknown[]) => unknown;
+    const denied = spyOn(fs, method).mockImplementation(((...args: unknown[]) => {
+      if (String(args[0]) === abs) throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      return real(...args);
+    }) as never);
+    try {
+      const plan = planArchive(repo, now);
+      expect(plan.archivable).toEqual([]);
+      expect(plan.skipped).toEqual([{ path: 'plans/old.md', reason: `citation scan could not read ${unreadable} (EACCES)` }]);
+      expect(unreadNotice(plan)).toBe(`doc-curate: 1 doc(s) past the window not archived: citation scan could not read ${unreadable} (EACCES)`);
+      expect(unreadNotice({ archivable: [], skipped: [] })).toBeNull();
+    } finally {
+      denied.mockRestore();
+    }
   });
 
   test('dry run (planArchive) leaves the fixture tree byte-identical', () => {

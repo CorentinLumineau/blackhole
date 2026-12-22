@@ -14,7 +14,7 @@ import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-re
 import type { Receipt } from './wave-plan.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
-import { checkStateWrite } from './repo-state-kind.ts';
+import { checkStateWrite, detectStateKind } from './repo-state-kind.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
 // every atomic install of a `.tmp` file over `queue.json`/`findings-ledger.json`. Replaces the
@@ -387,7 +387,12 @@ const receiptBindingError = (candidate: unknown, live: unknown, receiptDir: stri
     const holds = (role?: string, step?: string): string | null => {
       const r = load();
       if (!r.ok) return r.reason;
-      const keys = unitKeys(receiptDir, num, r.receipt);
+      let keys: string[];
+      try {
+        keys = unitKeys(receiptDir, num, r.receipt);
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
       if (receiptHolds(r.receipt, keys, role, step)) return null;
       if (role === undefined && holdsAsGroupMember(r.receipt, receiptDir, num, cur)) return null;
       return `the receipt holds no unit ${keys[0]}${role ? ` for role ${role} step ${step}` : ''}`;
@@ -499,14 +504,19 @@ export const staleTrackedStateReason = (livePath: string): string | null => {
   const repoRoot = path.dirname(stateDir);
   let targetBranch = 'main';
   let repo = repoRoot;
-  try {
-    const config = readJsonFile(path.join(stateDir, 'config.json'), 'config.json') as Record<string, unknown>;
-    if (typeof config.target_branch === 'string' && config.target_branch) targetBranch = config.target_branch;
-    if (typeof config.repo === 'string' && config.repo) repo = config.repo;
-  } catch {
-    // Missing or malformed config: the defaults above apply.
+  const kind = detectStateKind(repoRoot);
+  const configPath = path.join(stateDir, 'config.json');
+  // Only a missing config means the defaults above: compared with the wrong branch, a stale state file passes.
+  if (kind === 'tracked' && fs.existsSync(configPath)) {
+    try {
+      const config = readJsonFile(configPath, 'config.json') as Record<string, unknown>;
+      if (typeof config.target_branch === 'string' && config.target_branch) targetBranch = config.target_branch;
+      if (typeof config.repo === 'string' && config.repo) repo = config.repo;
+    } catch (error) {
+      return `Refusing to write tracked .blackhole state in ${repoRoot}: its target branch is unknown (${error instanceof Error ? error.message : String(error)}).`;
+    }
   }
-  const check = checkStateWrite({ repo, path: repoRoot, targetBranch });
+  const check = checkStateWrite({ repo, path: repoRoot, targetBranch, kind });
   return check.ok ? null : check.message;
 };
 
