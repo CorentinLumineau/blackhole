@@ -61,6 +61,16 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
     expect(content).toMatch(/not portable|per-harness|harness-native/i);
   });
 
+  test('an inline harness block leaves the line breaks around it in the built copies', () => {
+    for (const tree of ['plugins/blackhole-claude', 'plugins/blackhole-pi']) {
+      const built = fs.readFileSync(path.join(root, tree, 'skills/blackhole/references/model-routing.md'), 'utf-8');
+      expect(built).not.toMatch(/\S- \[ \]/);
+      expect(built).toMatch(/\n\n\*\*Escalation rule:\*\*/);
+      expect(built).toMatch(/\n\n`planner` spawns:/);
+      expect(built).toMatch(/\n\nPer-agentType pin table/);
+    }
+  });
+
   test('Claude Code spawns keep the frontmatter effort and pass effort on neither spawn surface', () => {
     const claude = content.match(/\*\*Agent effort\.\*\*[\s\S]*?\n\n/)?.[0] ?? '';
     expect(claude).toContain('AGENT_FRONTMATTER_POLICY');
