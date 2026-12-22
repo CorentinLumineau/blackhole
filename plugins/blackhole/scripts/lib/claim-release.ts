@@ -10,8 +10,14 @@ const SOFT_LINK = /\b(?:part\s+of|refs?)\s*:?\s+#(\d+)/gi;
 
 export const RELEASE_COMMENT = 'released by blackhole stop: no work in flight; claim again to continue';
 
-/** True when the branch name carries `issue` as a whole number token (`blackhole/issue-12`, not `issue-123`). */
-export const branchNamesIssue = (branch: string, issue: number): boolean => new RegExp(`(?:^|[^0-9])${issue}(?:[^0-9]|$)`).test(branch);
+const DEPENDENCY_BOT_BRANCH = /^(?:renovate|dependabot)\//;
+
+/**
+ * True when the branch name carries `issue` as a whole number token (`blackhole/issue-12`, not `issue-123`).
+ * A part of a dotted version (`release/v1.12.0`) and any number in a dependency bot's branch are versions.
+ */
+export const branchNamesIssue = (branch: string, issue: number): boolean =>
+  !DEPENDENCY_BOT_BRANCH.test(branch) && new RegExp(`(?:^|[^0-9.])${issue}(?![0-9.])`).test(branch);
 
 /** True when an open PR works on `issue`: a closing keyword or a `Part of`/`Refs` line in its body, or the number in its head branch. */
 export const prLinksIssue = (pr: ForgePr, issue: number): boolean =>
