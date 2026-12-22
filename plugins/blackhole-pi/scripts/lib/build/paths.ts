@@ -13,7 +13,6 @@ export const AGENTS_BUILD_VCODES = '.agents/build/rules/blackhole-vcodes.md';
 /** Redistributable Antigravity plugin bundle — co-located plugin.json + skills/ + rules/, no agents/. */
 export const DISTRIBUTION_ROOT = path.join('plugins', 'blackhole');
 export const DISTRIBUTION_AGENT_DIR = 'plugins/blackhole';
-export const DISTRIBUTION_VCODES = 'plugins/blackhole/rules/blackhole-vcodes.md';
 /** Placeholder consumers and Antigravity agents resolve to the plugin's install directory.
  * Compiled bundle content cites paths under it, because the repo-relative paths above only
  * exist inside a blackhole checkout, never in a consumer install. */
@@ -58,7 +57,6 @@ export const AGENT_PLUGINS_DISTRIBUTION_VCODES =
 
 /** Minimal-harness tree: instructions + scripts only, flat layout, no hooks or manifests. */
 export const MINIMAL_DISTRIBUTION_ROOT = path.join('plugins', 'blackhole-minimal');
-export const MINIMAL_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT}';
 export const MINIMAL_VCODES = 'references/blackhole-vcodes.md';
 export const MINIMAL_TARGET_DIRS = [MINIMAL_DISTRIBUTION_ROOT];
 /** The only entries a minimal tree may carry at its root. */
