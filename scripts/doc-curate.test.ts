@@ -103,6 +103,7 @@ describe('doc-curate CLI', () => {
   test('missing --repo-root exits 2 (usage)', async () => {
     const [code, , stderr] = await out(run(['--check']));
     expect(code).toBe(2);
+    expect(stderr).toContain('doc-curate: missing required flag --repo-root');
     expect(stderr).toContain('Usage');
   });
 

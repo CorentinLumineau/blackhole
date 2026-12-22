@@ -6,7 +6,8 @@ import { applyArchive, planArchive, unreadNotice } from './lib/doc-curate.ts';
 
 const KNOWN_KEYS = ['repo-root', 'apply', 'check'];
 
-function usage(): never {
+function usage(reason?: string): never {
+  if (reason) console.error(`doc-curate: ${reason}`);
   console.error('Usage: bun run scripts/doc-curate.ts --repo-root <abs> [--apply | --check]');
   process.exit(2);
 }
@@ -18,8 +19,8 @@ function main(): void {
   let repoRootRaw: string;
   try {
     repoRootRaw = requireFlag(flags, 'repo-root');
-  } catch {
-    usage();
+  } catch (error) {
+    return usage((error as Error).message);
   }
 
   const apply = 'apply' in flags;

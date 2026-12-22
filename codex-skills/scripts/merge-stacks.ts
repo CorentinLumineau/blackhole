@@ -11,7 +11,8 @@ import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.t
 const METHODS = new Set<MergeStackMethod>(['squash', 'merge', 'rebase']);
 const KNOWN_KEYS = ['repo-slug', 'pr', 'sha', 'merge-method', 'repo-root', 'fold'];
 
-const usage = (): never => {
+const usage = (reason?: string): never => {
+  if (reason) console.error(`merge-stacks: ${reason}`);
   console.error(
     'Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\n' +
       'Prints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).',
@@ -19,7 +20,10 @@ const usage = (): never => {
   return process.exit(2);
 };
 
-const hex40 = (value: string): string => (/^[0-9a-f]{40}$/i.test(value) ? value : usage());
+const hex40 = (value: string): string => {
+  if (!/^[0-9a-f]{40}$/i.test(value)) throw new Error(`--sha must be 40 hex digits, got "${value}"`);
+  return value;
+};
 
 const exitFor = (status: string): 0 | 1 | 3 => {
   if (status === 'refused') return 1;
@@ -40,8 +44,8 @@ const main = async (argv: string[]): Promise<number> => {
     pr = Number(requireFlag(flags, 'pr'));
     sha = hex40(requireFlag(flags, 'sha'));
     mergeMethod = requireFlag(flags, 'merge-method') as MergeStackMethod;
-  } catch {
-    return usage();
+  } catch (error) {
+    return usage((error as Error).message);
   }
   if (!Number.isInteger(pr) || pr < 1 || !METHODS.has(mergeMethod)) return usage();
 

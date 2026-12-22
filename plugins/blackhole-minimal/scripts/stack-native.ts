@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import path from 'node:path';
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { parseFlags, requireFlag, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { applyNativeStack, decideNativeStack, parentFromSnapshot, readRecordedStackApi, useNativeStack, type ApplyResult } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
@@ -11,7 +11,8 @@ import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.t
 // The stack API status is the one `run-context.json` records under <repo-root>/.blackhole.
 const KNOWN_KEYS = ['repo-slug', 'child-pr', 'parent-pr', 'target-branch', 'repo-root'];
 
-const usage = (): never => {
+const usage = (reason?: string): never => {
+  if (reason) console.error(`stack-native: ${reason}`);
   console.error(
     'Usage: bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <N> --parent-pr <N> --target-branch <name> [--repo-root <abs>]\n' +
       'Prints the ApplyResult as JSON; exit 0 for every outcome, 2 usage.',
@@ -21,9 +22,11 @@ const usage = (): never => {
 
 const manual = (reason: string): ApplyResult => ({ action: 'manual', reason, attempts: 0 });
 
-const positiveInt = (value: string): number => {
+const positiveInt = (flags: Flags, name: string): number => {
+  const value = requireFlag(flags, name);
   const n = Number(value);
-  return Number.isInteger(n) && n >= 1 ? n : usage();
+  if (!Number.isInteger(n) || n < 1) throw new Error(`--${name} must be a positive integer, got "${value}"`);
+  return n;
 };
 
 const run = async (argv: string[]): Promise<ApplyResult> => {
@@ -33,10 +36,10 @@ const run = async (argv: string[]): Promise<ApplyResult> => {
   try {
     repo = requireFlag(flags, 'repo-slug');
     targetBranch = requireFlag(flags, 'target-branch');
-    childPr = positiveInt(requireFlag(flags, 'child-pr'));
-    parentPr = positiveInt(requireFlag(flags, 'parent-pr'));
-  } catch {
-    return usage();
+    childPr = positiveInt(flags, 'child-pr');
+    parentPr = positiveInt(flags, 'parent-pr');
+  } catch (error) {
+    return usage((error as Error).message);
   }
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const campaignDir = path.join(repoRoot, '.blackhole');

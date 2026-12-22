@@ -44,6 +44,7 @@ describe('epic-milestones CLI', () => {
   test('missing --input exits 2 with usage', () => {
     const { code, err } = run();
     expect(code).toBe(2);
+    expect(err).toContain('epic-milestones: missing required flag --input');
     expect(err).toContain('Usage:');
   });
 

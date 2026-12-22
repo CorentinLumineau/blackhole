@@ -39,7 +39,17 @@ describe('stage-manifest CLI append', () => {
   test('missing flag exits 2 with usage', async () => {
     const [code, , stderr] = await out(run(['append', '--manifest', manifest]));
     expect(code).toBe(2);
+    expect(stderr).toContain('stage-manifest: missing required flag --issue');
     expect(stderr).toContain('Usage');
+  });
+
+  test('an --entry-file that cannot be read exits 2 and names the file', async () => {
+    const absent = path.join(dir, 'absent.json');
+    const [code, , stderr] = await out(run(['append', '--manifest', manifest, '--issue', '7', '--entry-file', absent]));
+    expect(code).toBe(2);
+    expect(stderr).toContain('stage-manifest: ENOENT');
+    expect(stderr).toContain(absent);
+    expect(fs.existsSync(manifest)).toBe(false);
   });
 
   test('invalid entry exits 1 naming the manifest path', async () => {
