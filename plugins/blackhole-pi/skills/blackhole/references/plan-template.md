@@ -25,6 +25,12 @@ adopted_pr: <P> | null  # optional — set under an `adoption: {pr, head_ref}` s
 - `file/path/A.ts`
 - `file/path/B.tsx`
 
+Name a file the plan leaves alone only after `Not touched:`, at the start of a line of its own
+(e.g. ``Not touched: `file/path/C.ts` (read only)``). It excludes the rest of that paragraph or list
+item, or the list right below it when nothing follows the colon. `Out of scope:`, `No change to` and
+`Do not edit` work too; without a colon they exclude their own sentence only. Every other backticked
+path in this section counts as touched, including one in prose.
+
 When `package_root` is set, each Touch-Path and Scope Amendment path is joined to it unless it
 already starts with it; write a repo-root file outside the package (a workflow, a doc) with a
 leading `/`, e.g. `` `/.github/workflows/ci.yml` ``. `package_root` scopes Touch-Paths and Scope

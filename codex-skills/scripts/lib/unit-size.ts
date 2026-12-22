@@ -1,5 +1,5 @@
 import { extractSection } from './member-criteria.ts';
-import { extractBacktickPaths } from './plan-touch-path-ssot-pairs.ts';
+import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 import type { PrSizing } from './pr-sizing.ts';
 
 // R6 of the spawn gate: an oversized unit is refused at the implement step and allowed at router or plan.
@@ -40,7 +40,7 @@ export const domainsOf = (paths: string[]): Set<string> =>
 
 /** Measures from the plan's `## Touch-Paths` section text and its task count. */
 export function measurePlan(touchPathsSection: string, taskCount: number): PlanMeasure {
-  const paths = extractBacktickPaths(touchPathsSection).map((p) => p.replace(/^\//, ''));
+  const paths = declaredTouchPaths(touchPathsSection).map((p) => p.replace(/^\//, ''));
   return { files: paths.length, domains: domainsOf(paths).size, tasks: taskCount };
 }
 

@@ -4,7 +4,7 @@ import { parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { LANE_NAME, laneOfLabel } from './lane.ts';
 import { headingSectionsOnce } from './markdown-headings.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
-import { extractBacktickPaths } from './plan-touch-path-ssot-pairs.ts';
+import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 import { childBranchFor } from './stack-merge.ts';
 import { chainTip as graphChainTip, effectiveParent, reachesNode, REGENERATED_PATHS, withoutRegenerated, type StackGraph } from './stack-overlap.ts';
 
@@ -121,7 +121,7 @@ export const underRoot = (root: string, p: string): string | null => {
 };
 
 /**
- * A plan's effective Touch-Paths: the backtick paths under `## Touch-Paths`, plus each `widen` and
+ * A plan's effective Touch-Paths: the `declaredTouchPaths` of `## Touch-Paths`, plus each `widen` and
  * minus each `narrow` line under `## Scope Amendments` (plan-template.md), in order, deduplicated.
  * A plan whose `package_root` names a sub-package lists its paths relative to it; every path,
  * amendments included, is resolved by `underRoot` before the amendments apply, so a narrow written
@@ -130,7 +130,7 @@ export const underRoot = (root: string, p: string): string | null => {
 export const planTouchPaths = (plan: string): string[] => {
   const root = planPackageRoot(plan);
   const resolve = (p: string): string | null => underRoot(root, p);
-  const paths = new Set(extractBacktickPaths(planSection(plan, 'touch-paths')).map(resolve));
+  const paths = new Set(declaredTouchPaths(planSection(plan, 'touch-paths')).map(resolve));
   for (const line of planSection(plan, 'scope amendments').split('\n')) {
     const m = AMENDMENT.exec(line.trim());
     if (m?.[1] === 'widen') paths.add(resolve(m[2]));
