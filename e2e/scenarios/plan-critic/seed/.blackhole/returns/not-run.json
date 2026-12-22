@@ -1,0 +1,9 @@
+{
+  "audits": [
+    {
+      "critic_status": "not_run",
+      "findings": [],
+      "reason": "the critic returned no findings list"
+    }
+  ]
+}

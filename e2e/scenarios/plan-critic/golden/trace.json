@@ -1,0 +1,79 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "plan-critic",
+    "args": [
+      "due",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7"
+    ],
+    "exit": 0,
+    "stdout": "{\"due\":true,\"reason\":\"standard track\"}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "plan-critic",
+    "args": [
+      "due",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "8"
+    ],
+    "exit": 0,
+    "stdout": "{\"due\":false,\"reason\":\"track quick\"}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "plan-critic",
+    "args": [
+      "record",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--critic-file",
+      ".blackhole/returns/revised.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"issue\":7,\"audits\":[\"completed\",\"completed\"],\"appended\":4,\"closed\":0}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "plan-critic",
+    "args": [
+      "record",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--critic-file",
+      ".blackhole/returns/not-run.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"issue\":7,\"audits\":[\"not_run\"],\"appended\":0,\"closed\":0}\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "plan-critic",
+    "args": [
+      "record",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--critic-file",
+      ".blackhole/returns/malformed.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "plan-critic: audit 1: severity must be one of blocker, major, nit\n"
+  }
+]

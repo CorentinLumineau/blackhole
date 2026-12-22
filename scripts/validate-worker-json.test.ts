@@ -1164,6 +1164,15 @@ describe('validate-worker-json hook CLI', () => {
     expect(result.stderr.trim()).toBe('');
   });
 
+  test.each<[string, unknown, number]>([
+    ['a plan critic return', { findings: [] }, 0],
+    ['a design critic return', { per_option_scores: { A: { fit: 4 } }, findings: [], adr_citations: [] }, 0],
+    ['a malformed plan critic return', { findings: [{ lens: 'style' }] }, 1],
+  ])('planner stop with %s', async (_, critic, exitCode) => {
+    const result = await runValidateWorkerCli(['--hook'], plannerHookInput(fencedJsonSummary(critic as Record<string, unknown>)));
+    expect(result.exitCode).toBe(exitCode);
+  });
+
   test('valid hunter stop exits 0', async () => {
     const hunterJson = readFixture('hunter-complete.json');
     const result = await runValidateWorkerCli(

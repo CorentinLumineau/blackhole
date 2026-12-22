@@ -60,8 +60,9 @@ Committed template: `.blackhole/config.json`
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
 | `experiment` | no | Nested object for **opt-in** campaign experiments that do not change default behavior when absent (`documentation/runbooks/orchestrator-fresh-session-experiment.md`); absent block = inert |
 | `experiment.fresh_session_every_turns` | no | Integer in `[100, 150]` — when set, the orchestrator checkpoints to `.blackhole/` and ends after that many **orchestrator turns in the current session**, then the coordinator starts a **fresh orchestrator session** that resumes from checkpoint state. **Resolution**: absent, `null`, or invalid ⇒ inert (current long-session behavior preserved). Adoption after A/B measurement is owner-gated (issue #1916) |
-| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `mode`, `design_autonomy`; the confidence threshold, design dominance margin and never-bypass list are fixed (§ Retired config keys); absent block = sub-field defaults apply, see contract note below |
+| `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `mode`, `design_autonomy`, `plan_critic`; the confidence threshold, design dominance margin and never-bypass list are fixed (§ Retired config keys); absent block = sub-field defaults apply, see contract note below |
 | `autonomy.design_autonomy` | no | Gates the autonomous design tier — blind-critic scoring, `design-aggregate.ts` verdict, and in-PR ADR promotion (default `true`); when `false`, design decisions always route to human ADR review |
+| `autonomy.plan_critic` | no | Whether a standard or group plan is read by one fresh-context critic before it is implemented (`orchestrator-dispatch.md` § Plan Critic; default `true`). It costs one planner spawn per such plan, and up to three when it finds a blocker or major gap. **Resolution**: only the literal `false` turns it off |
 | `autonomy.mode` | no | Campaign-wide autonomy posture override (e.g. `full` — agent decides design approvals, split sign-offs, plan waivers, and BLOCK remedies without a human gate); absent = per-sub-field `autonomy.*` defaults apply |
 | `autonomy.scope` | no | Human-readable description of what the autonomy grant covers for this campaign |
 | `decisions.mode` | no | Decision parking (`decision-parking.md`, ADR-059): `park` ⇒ every owner question the campaign raises is parked in `pending-decisions.json` and asked in one round when the owner runs `/blackhole decide`; `ask` ⇒ every gate asks as it comes. The interactive launch gate and the decide round ask directly either way. **Resolution**: absent, or any value other than `"ask"` (default) ⇒ `park`; a retired `sleep_mode` block is never read |
@@ -169,7 +170,7 @@ switch and no "off" state for the block as a whole. The confidence-gate kernel
 ([confidence-gates.md](confidence-gates.md)) always runs its composite math. When the block is
 absent, or an individual sub-field is unset, that sub-field's own default applies
 (`design_autonomy: true`) — `design_autonomy` gates only
-the design tier's *dispatch*, never the kernel itself. Analyze routing is always on and brainstorm
+the design tier's *dispatch*, never the kernel itself. `plan_critic` (default `true`) gates only the plan critic. Analyze routing is always on and brainstorm
 routing is always off (§ Retired config keys).
 
 **`merge_mode` contract note**: **Resolution**: no default (ruling R-002) — absent or invalid ⇒

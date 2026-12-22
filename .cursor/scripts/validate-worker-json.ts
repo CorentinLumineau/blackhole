@@ -18,6 +18,7 @@ import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { criticReturnErrors } from './lib/plan-critic.ts';
 import { readReceiptFile, receiptBindsRole, receiptHolds, roleMayBeBound, unitKeys } from './lib/wave-receipt.ts';
 
 export type { HookInput, Role } from './lib/worker-json/types.ts';
@@ -86,7 +87,7 @@ async function runHook(validate: ValidateWorkerFn): Promise<number> {
     return 1;
   }
 
-  const errors = validate(role, workerJson);
+  const errors = (role === 'planner' ? criticReturnErrors(workerJson) : null) ?? validate(role, workerJson);
   if (errors.length > 0) {
     printValidationErrors(errors);
     return 1;
