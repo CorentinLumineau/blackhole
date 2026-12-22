@@ -16,10 +16,10 @@ export const PARETO_BUCKETS: ReadonlyArray<{ bucket: ParetoBucket; min: number }
 /** Filing floor of V-PARETO-03: a finding scoring below it files no issue. */
 export const PARETO_FILING_FLOOR = 30;
 
-const inScale = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 10;
+export const inParetoScale = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= 10;
 
 export function paretoPriority(gain: number, effort: number): number {
-  if (!inScale(gain) || !inScale(effort)) throw new RangeError(`Pareto gain and effort are integers in 1..10, got gain=${gain} effort=${effort}`);
+  if (!inParetoScale(gain) || !inParetoScale(effort)) throw new RangeError(`Pareto gain and effort are integers in 1..10, got gain=${gain} effort=${effort}`);
   return gain * (11 - effort);
 }
 
@@ -39,7 +39,7 @@ const LINE = /^[ \t]*Pareto:[ \t]*gain=(\d+)[ \t]+effort=(\d+)[ \t]+priority=(\d
 export function parseParetoLine(body: string): Pareto | null {
   for (const m of body.matchAll(LINE)) {
     const [gain, effort, priority] = [Number(m[1]), Number(m[2]), Number(m[3])];
-    if (inScale(gain) && inScale(effort) && priority === gain * (11 - effort)) return { gain, effort, priority };
+    if (inParetoScale(gain) && inParetoScale(effort) && priority === gain * (11 - effort)) return { gain, effort, priority };
   }
   return null;
 }

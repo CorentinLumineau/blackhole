@@ -10,6 +10,8 @@ import {
   WORKTREE_DISPOSITIONS,
 } from './constants.ts';
 import {
+  GAIN_EFFORT_EXPECTED,
+  isGainEffortScore,
   isNonEmptyString,
   isNumber,
   isObject,
@@ -52,8 +54,8 @@ export function validateFinding(finding: unknown, path: string): string[] {
   requireField(fieldErrors, finding, 'summary', isString, 'string');
 
   if (finding.vcode === 'V-PARETO-02') {
-    requireField(fieldErrors, finding, 'gain', isNumber, 'number');
-    requireField(fieldErrors, finding, 'effort', isNumber, 'number');
+    requireField(fieldErrors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+    requireField(fieldErrors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
   }
   errors.push(...fieldErrors.map((error) => `${path}.${error}`));
   if (isString(finding.severity)) {

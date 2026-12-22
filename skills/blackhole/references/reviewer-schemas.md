@@ -115,7 +115,7 @@ product-principles.md` (the owner-rulings ledger) when present, whenever
 }
 ```
 
-`gain` and `effort` required only for `V-PARETO-02` findings.
+`gain` and `effort` (integers, 1-10) are required only for `V-PARETO-02` findings; a score off that scale is refused.
 
 `verification_mode` (optional — `executed` \| `reasoned`, ADR-036 / issue #815): execution vs. reasoning-only basis; absence means no claim made.
 

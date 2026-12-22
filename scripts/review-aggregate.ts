@@ -4,7 +4,8 @@ import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
 import { severityRank } from './lib/worker-json/constants.ts';
-import { isNonEmptyString } from './lib/worker-json/predicates.ts';
+import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
+import { paretoPriority } from './lib/pareto.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { attributionLines } from './lib/attribution.ts';
 import { ambiguousIdReason, citedRows } from './lib/ledger-id.ts';
@@ -378,23 +379,17 @@ export function dedupeFindings(findings: Finding[]): Finding[] {
   return [...byKey.values()];
 }
 
-export function paretoPriority(gain: number, effort: number): number {
-  return gain * (11 - effort);
+/** Priority of a `V-PARETO-02` finding; null for any other V-code and for a ledger row whose scores are missing or off the scale. */
+function candidatePriority({ vcode, gain, effort }: Finding): number | null {
+  return vcode === 'V-PARETO-02' && isGainEffortScore(gain) && isGainEffortScore(effort) ? paretoPriority(gain, effort) : null;
 }
 
 export function buildParetoCandidates(findings: Finding[]): ParetoCandidate[] {
   return findings
-    .filter(
-      (finding) =>
-        finding.vcode === 'V-PARETO-02' &&
-        typeof finding.gain === 'number' &&
-        typeof finding.effort === 'number',
-    )
-    .map((finding) => ({
-      summary: finding.summary,
-      priority: paretoPriority(finding.gain!, finding.effort!),
-      file: finding.file,
-    }))
+    .flatMap((finding) => {
+      const priority = candidatePriority(finding);
+      return priority === null ? [] : [{ summary: finding.summary, priority, file: finding.file }];
+    })
     .sort((a, b) => b.priority - a.priority);
 }
 
@@ -404,15 +399,7 @@ function sortFindings(findings: Finding[]): Finding[] {
     if (severityDiff !== 0) return severityDiff;
 
     if (a.vcode === 'V-PARETO-02' && b.vcode === 'V-PARETO-02') {
-      const aPriority =
-        typeof a.gain === 'number' && typeof a.effort === 'number'
-          ? paretoPriority(a.gain, a.effort)
-          : 0;
-      const bPriority =
-        typeof b.gain === 'number' && typeof b.effort === 'number'
-          ? paretoPriority(b.gain, b.effort)
-          : 0;
-      return bPriority - aPriority;
+      return (candidatePriority(b) ?? 0) - (candidatePriority(a) ?? 0);
     }
 
     return 0;
@@ -467,6 +454,22 @@ export function aggregateReview(input: {
       pareto_candidates: [],
       unresolved_recheck: [],
       error: `reviewer returned ${uncoded.length} finding(s) with no vcode (${where}) — re-spawn the reviewer`,
+    };
+  }
+
+  const offScale = input.reviewer.findings.filter(
+    (f) => f.vcode === 'V-PARETO-02' && [f.gain, f.effort].some((score) => score !== undefined && !isGainEffortScore(score)),
+  );
+  if (offScale.length > 0) {
+    const where = offScale.map((f) => `${f.file}:${f.line} gain=${f.gain} effort=${f.effort}`).join(', ');
+    return {
+      status: 'error',
+      findings: [],
+      blockers_count: 0,
+      lgtm: false,
+      pareto_candidates: [],
+      unresolved_recheck: [],
+      error: `reviewer returned ${offScale.length} V-PARETO-02 finding(s) scored off the 1-10 scale (${where}) — re-spawn the reviewer`,
     };
   }
 
