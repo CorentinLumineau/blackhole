@@ -45,11 +45,21 @@ export function measurePlan(touchPathsSection: string, taskCount: number): PlanM
 }
 
 /** One task of a plan's task section, at the start of a line: a checkbox (the template's form) or a number. */
-export const TASK_ITEM = /^(?:- \[[ xX]\]|\d+\.)\s+/gm;
+const TASK_ITEM = /^(?:- \[[ xX]\]|\d+\.)\s+/gm;
+
+/** Each task with its label (the bold lead, else the words before the first dash) and its text, up to the next task or an unindented paragraph. */
+export const splitTaskBreakdownBullets = (section: string): Array<{ label: string; text: string }> => {
+  const starts = [...section.matchAll(TASK_ITEM)];
+  return starts.map((m, i) => {
+    const text = section.slice(m.index!, starts[i + 1]?.index ?? section.length).split(/\n\s*\n(?=\S)/)[0]!;
+    const line = text.slice(m[0].length).split('\n')[0]!;
+    return { label: /^\*\*(.+?)\*\*/.exec(line)?.[1] ?? line.split(' — ')[0]!.trim(), text };
+  });
+};
 
 /** Checkbox or numbered items of the plan's `## Task Breakdown`, or of `## Task Steps` (Quick Track) when that section is absent; each carries at least one acceptance criterion. */
 export const countTasks = (planText: string): number => {
-  const items = (section: string): number => (extractSection(planText, section).match(TASK_ITEM) ?? []).length;
+  const items = (section: string): number => splitTaskBreakdownBullets(extractSection(planText, section)).length;
   return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
 };
 
