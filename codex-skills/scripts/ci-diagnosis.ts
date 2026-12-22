@@ -3,7 +3,7 @@ import { parseFlags } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { ignoredChecksFromConfig, isIgnoredCheck } from './lib/merge-gate/ci-verdict.ts';
-import { failingPaths, fingerprintLog, stripLogPrefix, type TrunkRedFailure } from './lib/trunk-red.ts';
+import { failingPaths, fingerprintLog, isPassingTestLine, stripLogPrefix, type TrunkRedFailure } from './lib/trunk-red.ts';
 
 
 export type GhStep = {
@@ -113,7 +113,7 @@ export function listFailingJobs(jobs: GhJob[], ignoredChecks: readonly string[] 
 export function classifyStepLogs(stepLogs: StepLog[]): 'genuine' | 'environment' {
   for (const step of stepLogs) {
     for (const line of step.log.split('\n')) {
-      if (!passesContextCheck(line)) continue;
+      if (!passesContextCheck(line) || isPassingTestLine(line)) continue;
       for (const { pattern } of ENVIRONMENT_PATTERNS) {
         if (pattern.test(line)) return 'environment';
       }

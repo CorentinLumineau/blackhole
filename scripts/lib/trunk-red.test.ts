@@ -151,6 +151,43 @@ describe('fingerprintLog / pathsInLog', () => {
     expect(fingerprintLog(wrapped)).not.toBe(fingerprintLog('error: boom B'));
   });
 
+  describe('a line that names no failure', () => {
+    const PASSING = [
+      '(pass) config > rejects an unexpected key [0.46ms]',
+      '\u001b[32m✓\u001b[0m reports the error',
+      '(skip) fails on a slow disk',
+      'PASS src/errors.test.ts',
+      'ok 3 - cannot open the file',
+      '--- PASS: TestErrorPath (0.00s)',
+      ' 0 fail',
+      '2 tests failed:',
+    ];
+    const logWith = (noise: string, failure: string): string => `${noise}\n${failure}\n##[error]Process completed with exit code 1.`;
+
+    test.each(PASSING)('%p does not become the fingerprint', (line) => {
+      expect(fingerprintLog(logWith(line, 'error: boom A'))).toBe(fingerprintLog('error: boom A'));
+      expect(fingerprintLog(line)).toBe('');
+    });
+
+    test.each(['(fail) login > keeps the session [2.10ms]', '  ✗ V-LINK-01 broken link', 'FAIL src/login.test.ts', '--- FAIL: TestLogin (0.00s)', 'not ok 4 - login'])(
+      'a line it printed does not win over the marker %p',
+      (failure) => {
+        expect(fingerprintLog(logWith('INFRA(quota): quota failure while recording', failure))).toBe(fingerprintLog(failure));
+        expect(fingerprintLog(logWith('2 tests failed:', failure))).toBe(fingerprintLog(failure));
+      },
+    );
+
+    test('two PRs that share a passing line and fail differently are per-pr, and with one shared failure trunk-red', () => {
+      const pr = (n: number, failure: string) => ({
+        pr: n,
+        failingChecks: [{ check: 'test', fingerprint: fingerprintLog(logWith(PASSING[0]!, failure)) }],
+        touchedFiles: [],
+      });
+      expect(classifyTrunkRed([pr(1, '(fail) login > works'), pr(2, '(fail) tax > rounds')]).classification).toBe('per-pr');
+      expect(classifyTrunkRed([pr(1, '(fail) login > works'), pr(2, '(fail) login > works')]).classification).toBe('trunk-red');
+    });
+  });
+
   test('failingPaths reads only the window around the fingerprint line', () => {
     const lines = ['src/early.ts passed', ...Array(10).fill('ok'), 'error: boom at src/hit.ts:3:1', 'ok', ...Array(10).fill('ok'), 'src/late.ts done'];
     expect(failingPaths(lines.join('\n'))).toEqual(['src/hit.ts']);

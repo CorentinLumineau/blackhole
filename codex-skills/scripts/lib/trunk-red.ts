@@ -51,7 +51,14 @@ export function classifyTrunkRed(prs: TrunkRedPr[]): TrunkRedResult {
 
 const VOLATILE = /\d{4}-\d{2}-\d{2}T[\d:.]+Z?|\b[0-9a-f]{7,40}\b|\d+/gi;
 const ERROR_LINE = /error|fail|✗|✕|expected|not assignable|cannot|unexpected/i;
-const GENERIC_LINE = /exited with code|Process completed with exit code/i;
+const GENERIC_LINE = /exited with code|Process completed with exit code|^\s*\d+ tests? failed:?\s*$/i;
+/**
+ * How a runner names what failed, the surest form first. They win over `ERROR_LINE`, whose words also
+ * stand in what a passing test prints.
+ */
+const FAILURE_MARKERS = [/^\s*\(fail\) /, /^\s*(?:[✗✕✘●]|FAIL\b|--- FAIL:|not ok\b)/];
+/** A test runner's line for a test that passed or was skipped, or its count of no failures. Its words come from a test title. */
+const PASSING_LINE = /^(?:\s|\x1b\[[\d;]*m)*(?:\((?:pass|skip|todo)\)|[✓✔√]|PASS\b|--- (?:PASS|SKIP):|ok \d+\b|0 (?:fail|failed|errors?)\b)/;
 const WINDOW_RADIUS = 3;
 const RUN_LINE = /^(?:##\[group\])?Run\s/;
 const END_GROUP = /^##\[endgroup\]/;
@@ -63,6 +70,9 @@ const LOG_LINE_PREFIX = /^\uFEFF?(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)
 export function stripLogPrefix(line: string): string {
   return line.replace(LOG_LINE_PREFIX, '');
 }
+
+/** True when the log line (timestamp and BOM allowed) reports a test that did not fail. */
+export const isPassingTestLine = (line: string): boolean => PASSING_LINE.test(stripLogPrefix(line));
 
 const logLines = (log: string): string[] => log.split(/\r?\n/).map(stripLogPrefix);
 
@@ -77,11 +87,14 @@ function preamble(lines: string[]): { header: number; end: number } {
   return { header: first, end: i };
 }
 
-/** First line from `start` that identifies the failure, skipping blank and generic wrapper lines; -1 if none. */
+/** First line from `start` that identifies the failure, skipping blank, generic wrapper and passing-test lines; -1 if none. */
 function failureLineFrom(lines: string[], start: number): number {
-  const usable = (l: string, i: number) => i >= start && l.trim() !== '' && !GENERIC_LINE.test(l);
-  const hit = lines.findIndex((l, i) => usable(l, i) && ERROR_LINE.test(l));
-  return hit >= 0 ? hit : lines.findIndex(usable);
+  const usable = (l: string, i: number) => i >= start && l.trim() !== '' && !GENERIC_LINE.test(l) && !isPassingTestLine(l);
+  for (const pattern of [...FAILURE_MARKERS, ERROR_LINE]) {
+    const hit = lines.findIndex((l, i) => usable(l, i) && pattern.test(l));
+    if (hit >= 0) return hit;
+  }
+  return lines.findIndex(usable);
 }
 
 /**
