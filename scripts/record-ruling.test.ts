@@ -127,8 +127,37 @@ describe('appendRuling', () => {
     ['no keywords', { keywords: [] }, /keywords is empty/],
     ['an empty quote', { verbatim: '  ' }, /verbatim is empty/],
     ['a bad date', { date: '3 Feb' }, /YYYY-MM-DD/],
+    ['a surface that opens a heading', { surface: ['a\n## Ruling: z'] }, /surface holds/],
+    ['a keyword that closes the code span', { keywords: ['a`b'] }, /keywords holds/],
   ])('%s is refused', (_label, over, message) => {
     expect(() => appendRuling(LEGACY, input(over), layout)).toThrow(message);
+  });
+
+  test.each([
+    ['braces in a real slug', '## Ruling: api-{version}-paths\n\n- **Id**: R-009\n', 'R-010'],
+    ['a note after the id', '## Ruling: x\n\n- **Id**: R-012 (supersedes R-003)\n', 'R-013'],
+    ['a comment above the id', '## Ruling: x\n\n<!-- n -->\n- **Id**: R-010\n', 'R-011'],
+    ['prose under a leftover sample', '## Ruling: {short-slug}\n\nour own words\n', 'R-001'],
+    ['a sample inside each kind of fence', '```\n## Rulings\n### a\n- **Id**: R-050\n```\n\n~~~\n## Rulings\n### b\n- **Id**: R-060\n~~~\n', 'R-001'],
+  ])('%s: the text is kept and the id counted', (_label, entry, id) => {
+    const text = `---\nrulings_revision: "9"\n---\n\n${entry}`;
+    const r = appendRuling(text, input(), layout);
+    expect(r).toMatchObject({ id, revision: 10 });
+    expect(r.text).toContain(entry.trimEnd());
+    expect(r.text).toContain('\n\n## Rulings\n\n### no-popups\n');
+  });
+
+  test('a CRLF ledger stays CRLF, a mixed one and an unreadable revision are refused', () => {
+    const crlf = LEGACY.replaceAll('\n', '\r\n');
+    expect(appendRuling(crlf, input(), layout).text).toBe(appendRuling(LEGACY, input(), layout).text.replaceAll('\n', '\r\n'));
+    expect(() => appendRuling(`${crlf}x\n`, input(), layout)).toThrow(/mixes/);
+    expect(() => appendRuling(LEGACY.replace('rulings_revision: 9', 'rulings_revision: nine'), input(), layout)).toThrow(/not a number/);
+  });
+
+  test('a quote with bare carriage returns stays one quote', () => {
+    const r = appendRuling(LEGACY, input({ verbatim: 'x\r## Ruling: fake\r- **Id**: R-500' }), layout);
+    expect(parseRulings(r.text).map((x) => x.slug)).toEqual(['first-one', 'second-one', 'no-popups']);
+    expect(r.text).toContain('> "x\n> ## Ruling: fake\n');
   });
 
   test('a quote that looks like markup cannot open a comment or a heading', () => {
@@ -184,6 +213,31 @@ test('a plugin-root variable that names an older install does not decide the lay
       if (saved === undefined) delete process.env.BLACKHOLE_PLUGIN_ROOT;
       else process.env.BLACKHOLE_PLUGIN_ROOT = saved;
     }
+  });
+});
+
+describe('command line', () => {
+  const run = (script: string, args: string[], env: Record<string, string>) => {
+    const r = Bun.spawnSync(['bun', 'run', path.join(root, 'scripts', script), ...args], { env: { ...process.env, ...env } });
+    return { code: r.exitCode, out: r.stdout.toString().trim() };
+  };
+
+  test('with mercure installed and enabled, both commands find its template without being told where', () => {
+    withTempDir('ruling', (dir) => {
+      const mercureRoot = foreignMercure(dir, FOREIGN);
+      const config = path.join(dir, 'config');
+      write(path.join(config, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'mercure@mercure': [{ scope: 'user', installPath: mercureRoot, version: '1.2.3' }] } }));
+      write(path.join(config, 'settings.json'), JSON.stringify({ enabledPlugins: { 'mercure@mercure': true } }));
+      const repo = path.join(dir, 'repo');
+      fs.mkdirSync(repo);
+      const args = ['--repo-root', repo, '--slug', 'cli', '--source', 'chat', '--verbatim', 'v', '--interpretation', 'i', '--surface', 'a/**', '--surface', 'b.md', '--keywords', 'k, l'];
+      const r = run('record-ruling.ts', args, { CLAUDE_CONFIG_DIR: config });
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out)).toMatchObject({ id: 'R-001', template: path.join(mercureRoot, 'templates', 'companion-files', 'product-principles.md.template') });
+      expect(read(path.join(repo, RULINGS_LEDGER_PATH))).toContain('- **Surface**: `a/**`, `b.md`\n- **Keywords**: `k, l`');
+      expect(run('record-ruling.ts', args, { CLAUDE_CONFIG_DIR: config }).code).toBe(1);
+      expect(run('record-ruling.ts', ['--slug', 'x'], {}).code).toBe(2);
+    });
   });
 });
 
