@@ -60,10 +60,19 @@ describe('improvement-loop attempt', () => {
       iterate(repo, () => write(repo, 'debt.txt', debt(5)));
       const { code, out } = cli('improvement-loop.ts', repo, 'withdraw', '--loop', 'debt', '--base', base);
       expect({ code, row: out.body_row }).toEqual({ code: 0, row: '| debt | 7 | 4 | -3 | kept |' });
+      const again = cli('improvement-loop.ts', repo, 'withdraw', '--loop', 'debt', '--base', base);
+      expect(again).toMatchObject({ code: 2, err: expect.stringContaining('uncommitted lines') });
       runGit(repo, ['revert', '--no-edit', out.withdrawn]);
       commit(repo, 'withdraw');
       expect(ledgerOf(repo).map((e) => e.verdict)).toEqual(['kept', 'discarded', 'discarded']);
-      expect(cli('improvement-loop-verify.ts', repo, '--base', base, '--head', 'HEAD').out).toMatchObject({ ok: true, rows: [{ before: 10, after: 7 }] });
+      const body = path.join(repo, 'body.md');
+      const verify = (rows: string) => {
+        fs.writeFileSync(body, rows);
+        return cli('improvement-loop-verify.ts', repo, '--base', base, '--head', 'HEAD', '--body-file', body).out;
+      };
+      const kept = '| metric | before | after | delta | verdict |\n|---|---|---|---|---|\n| debt | 10 | 7 | -3 | kept |\n';
+      expect(verify(kept)).toMatchObject({ ok: true, rows: [{ before: 10, after: 7 }] });
+      expect(verify(kept + out.body_row)).toMatchObject({ ok: false });
       expect(cli('improvement-loop.ts', repo, 'withdraw', '--loop', 'debt', '--base', 'HEAD').err).toContain('this branch added no kept attempt');
     }));
 

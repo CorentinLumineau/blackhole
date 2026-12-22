@@ -76,7 +76,11 @@ function withdraw(root: string, flags: ReturnType<typeof parseFlags>): number {
   const loop = requireFlag(flags, 'loop');
   const io = gitIo(root, requireFlag(flags, 'base'), 'HEAD');
   const file = ledgerPath(root, loop);
-  const result = withdrawLastKept(io.read('base', `${LEDGER_DIR}/${loop}.jsonl`), readText(file), loop);
+  const relative = `${LEDGER_DIR}/${loop}.jsonl`;
+  const text = readText(file);
+  // A second call before the revert is committed would take back one more attempt than the reader undoes.
+  if (text !== io.read('head', relative)) throw new Error(`${loop}: the ledger has uncommitted lines; revert the withdrawn commit and commit the ledger first`);
+  const result = withdrawLastKept(io.read('base', relative), text, loop);
   if (!result) throw new Error(`${loop}: this branch added no kept attempt`);
   fs.writeFileSync(file, result.text);
   console.log(JSON.stringify({ withdrawn: result.entry.commit, body_row: bodyRow(result.entry) }));

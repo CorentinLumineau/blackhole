@@ -80,18 +80,19 @@ attempts it took. Repeat until `max_budget.attempts` are spent or no hypothesis 
 
 Every run adds at least one line. With no hypothesis left before the budget is spent, record that with
 `attempt --loop <id> --base HEAD`, which has no change to keep and is always discarded; there is
-nothing to revert after it. Lines of discarded
-attempts stay, and with no kept attempt the pull request carries the ledger only: that is what lets a
+nothing to revert after it. Lines of discarded attempts stay, and with no kept attempt the pull request carries the ledger only: that is what lets a
 loop with nothing left to give come to rest.
 
 Before opening the pull request, run the verifier on the whole branch. For timings it can refuse what
 each attempt kept, because a gain close to `min_delta` may not show again and small losses on a guard
-metric add up. Then take back the last kept attempt and verify again:
+metric add up. If it refuses, take back the last kept attempt and verify again:
 
-1. `bun run scripts/improvement-loop.ts withdraw --loop <id> --base <target branch>` marks its line
-   `discarded` and prints the commit and the table row.
-2. `git revert --no-edit <withdrawn commit>`, commit the ledger, and leave the row out of the body. Never change the manifest, the metric or a guard
-here; file that as its own issue.
+1. `git fetch`, then `bun run scripts/improvement-loop.ts withdraw --loop <id> --base origin/<target branch>`.
+   It marks the line `discarded` and prints the commit and its table row. The ledger names commits by
+   id, so do this before any rebase.
+2. `git revert --no-edit <withdrawn commit>`, commit the ledger, and remove the row from the body.
+
+Never change the manifest, the metric or a guard here; file that as its own issue.
 
 ### Which loop is next
 
