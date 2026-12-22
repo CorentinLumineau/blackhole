@@ -121,10 +121,12 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
 
 0. Before `decide`, the orchestrator claims every initiative milestone unit in the wave, serially, in the
    foreground: `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir <abs repo-root>/.blackhole`
-   (`phase-plan.md` § Initiative milestone claim), once per milestone. It passes on only the issues the output
-   lists as `claimed`, each with `milestone: {initiative, milestone}` in `args.issues[]`, so the planner plans
-   the milestone as one unit; a `dropped` issue leaves the wave, and exit 1 holds the whole milestone for the
-   next turn. The workflow never claims, since the claim writes `queue.json`.
+   (`phase-plan.md` § Initiative milestone claim), once per milestone. The unit stays one chain: with every
+   `members` issue `claimed`, run `record-group.ts` (`queue-dag.md` `group_id`) and pass only the lead in
+   `args.issues[]`, in both modes, with `milestone: {initiative, milestone, members}` (a one-issue milestone lists itself), so one planner
+   plans all members and one pull request closes them. When the claim drops a member, it leaves the wave and the
+   claimed ones are passed as ordinary issues, one pull request each. Exit 1 holds the whole milestone for
+   the next turn. The workflow never claims, since the claim writes `queue.json`.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
    or a design concept, so an `implement` outcome carries a staged plan. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
