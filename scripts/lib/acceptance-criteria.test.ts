@@ -36,6 +36,8 @@ describe('acceptanceItems — section heading', () => {
     expect(count('## Acceptance criteria (draft)\n- a')).toBe(1);
     expect(count('## Acceptance\n- a\n- b')).toBe(2);
     expect(count('## AC\n- a')).toBe(1);
+    expect(count('## Acceptance tests\n- a')).toBe(1);
+    expect(count('## AC-1 login\n- a')).toBe(1);
   });
 
   test('other headings, a bold pseudo-heading and a fenced heading open no section', () => {
@@ -71,6 +73,10 @@ describe('acceptanceItems — item text', () => {
       'numbered',
       'done box',
     ]);
+  });
+
+  test('an empty checkbox is an item with empty text', () => {
+    expect(acceptanceItems('- [ ]\n- [x] done')).toEqual(['', 'done']);
   });
 
   test('a CRLF body reads like its LF form', () => {

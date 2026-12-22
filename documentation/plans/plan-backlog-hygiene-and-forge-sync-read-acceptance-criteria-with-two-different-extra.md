@@ -17,7 +17,7 @@ Pareto: gain 4, effort 3, priority 32 (>= 30). One reviewable PR, ~120 changed l
 
 ## Decided rules (owner-of-plan decisions, not reopened)
 1. **Checkbox lines** (`^[ \t]*[-*][ \t]+\[[ xX]\]`) count anywhere in the body, at any indent, inside fences too. Unchanged from both extractors; pinned by the existing "fences never hide a checkbox" ac_count test.
-2. **Section heading**: heading text matching `/^(?:acceptance(?:\s+criteria)?|ac)\b/i` (`Acceptance criteria`, `Acceptance`, `AC`). Keeps backlog-hygiene's wider set. Effect: widens `ac_count` for `Acceptance` and bare `AC` headings only.
+2. **Section heading**: heading text matching `/^(?:acceptance(?:\s+criteria)?|ac)\b/i` (`Acceptance criteria`, `Acceptance`, `AC`). Keeps backlog-hygiene's wider set. Effect: `ac_count` now also reads every heading that starts with `Acceptance` or the word `AC` (`Acceptance`, `Acceptance tests`, `AC`, `AC-1 …`), all of which backlog-hygiene already read.
 3. **Section items**: top-level list items only (0-1 leading spaces; markers `-`, `*`, `1.`, `1)`), non-fenced, in the section running to the next heading of the same or higher level (`sectionEnd`). A line inside nested AC sections counts once; a checkbox line is never counted twice.
 4. **Item text** is the line text after the marker (and after `[ ]` for a checkbox), trimmed; results are in body line order.
 5. **Wiring**: `parseAcCount(body)` = `acceptanceItems(body).length` and stays exported (forge-sync tests and `initiative-design` import it). forge-sync's `CHECKBOX_LINE`, `TOP_LEVEL_ITEM`, `AC_HEADING` constants and loop move into the new module. backlog-hygiene deletes `extractAcceptanceItems`, `CHECKLIST_ITEM_RE`, `AC_HEADING_RE`.
@@ -61,7 +61,7 @@ The gate demands `covered.length >= acItems.length`; the new reader changes `acI
 - **AC5**: `queue-dag.md` `ac_count` row references `acceptanceItems` and no longer restates the section/indent/fence rules; the rules text exists once, in the JSDoc.
 
 ## Execution Strategy & Stop Conditions
-- If the moved ac_count cases fail against the new module for an input that is not a deliberate widening (only `Acceptance`/`AC` headings may change a count), then stop and revert to the old `parseAcCount` semantics for that case rather than editing the test.
+- If the moved ac_count cases fail against the new module for an input that is not a deliberate widening (only headings starting with `Acceptance` or the word `AC` may change a count), then stop and revert to the old `parseAcCount` semantics for that case rather than editing the test.
 - If any existing `backlog-hygiene.test.ts` test fails for a reason other than the five listed behaviour changes, then halt and report the body that diverged.
 - If `bun run build` modifies files outside Touch-Paths and the generated trees, then revert them and stop.
 
