@@ -94,11 +94,14 @@ export const findUnguardedSubstitutions = (content: string, label: string): stri
 const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
 
 // A backticked span that opens on a script path and carries arguments, wrapped over lines or not.
-// The build ships a script only when prose runs it as `bun [run] scripts/<x>.ts` (INVOCATION_RE in
-// script-invocations.ts), so a bare call to a script nothing else runs names a file absent from
-// every bundle. A bare call of a bundled script is a citation and resolves, so it stays allowed.
 const BARE_CALL_RE = /`(scripts\/[\w./-]+\.ts)\s+[^`]+`/g;
 
+/**
+ * `<label>:<line>` sites of a bare backticked call to a script outside `bundled`. The build ships a
+ * script only when prose runs it as `bun [run] scripts/<x>.ts` (INVOCATION_RE in
+ * script-invocations.ts), so a bare call to a script nothing else runs names a file absent from
+ * every bundle. A bare call of a bundled script is a citation and resolves, so it stays allowed.
+ */
 export const findUnbundledBareCalls = (content: string, label: string, bundled: ReadonlySet<string>): string[] =>
   [...content.matchAll(BARE_CALL_RE)].flatMap((match) => {
     const script = match[1];
