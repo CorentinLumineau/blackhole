@@ -229,17 +229,19 @@ export function peerClaims(peers: Pick<PeerRecord, 'session' | 'claims'>[]): Rec
 }
 
 /**
- * Issue number (as a queue key) → the own-lane `in-progress:<lane>` label on an entry with no PR and
- * no dispatch stamp that `own` (this session's records) does not claim. A campaign labels an entry
- * only while it is in flight or carries its PR, so such a label is a same-lane session's claim, and
- * that session may publish no record this clone can read (a linked worktree with no queue). Another
- * lane's label is not counted: forge-sync holds it as `another lane:`. A stale label leaves with the
- * claim lease (`findStaleOwnClaims`).
+ * Issue number (as a queue key) → the own-lane `in-progress:<lane>` label on an entry this campaign
+ * never moved: no PR, no dispatch stamp, phase absent or `handle`, no initiative milestone, and no
+ * claim in `own` (this session's records). Such a label is a same-lane session's claim, which may
+ * publish no record this clone can read (a linked worktree with no queue). A claim this campaign
+ * wrote outlives a step (the entry returns to `ready` with a later phase) or comes from
+ * `initiative-claim.ts`, so neither counts. Another lane's label is not counted: forge-sync holds it
+ * as `another lane:`. A stale label leaves with the claim lease (`findStaleOwnClaims`).
  */
 export function labelClaims(issues: Record<string, QueueIssue>, lanes: ReadonlySet<string>, own: readonly number[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [key, e] of Object.entries(issues)) {
-    if (DONE_STATUSES.includes(e.status ?? '') || typeof e.pr === 'number' || e.dispatch || own.includes(Number(key))) continue;
+    const moved = typeof e.pr === 'number' || Boolean(e.dispatch) || (e.phase !== undefined && e.phase !== 'handle') || e.initiative !== undefined;
+    if (DONE_STATUSES.includes(e.status ?? '') || moved || own.includes(Number(key))) continue;
     const label = (e.labels ?? []).find((l) => l.startsWith(LANE_LABEL_PREFIX) && lanes.has(laneOfLabel(l) ?? ''));
     if (label) out[key] = label;
   }

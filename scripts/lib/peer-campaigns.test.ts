@@ -249,6 +249,15 @@ describe('labelClaims', () => {
     };
     expect(labelClaims(issues, legacy, [1])).toEqual({});
   });
+  test('an entry this campaign moved past handle, or an initiative milestone member, is not a label claim', () => {
+    const l = ['in-progress:claude'];
+    const issues = {
+      '1': { status: 'ready', phase: 'handle', labels: l },
+      '2': { status: 'ready', phase: 'plan', labels: l },
+      '3': { status: 'ready', labels: l, initiative: 'ini', milestone_id: 'm1' },
+    };
+    expect(labelClaims(issues, legacy, [])).toEqual({ '1': 'in-progress:claude' });
+  });
   test('another lane\'s label and an agent:* label are not label claims', () => {
     expect(labelClaims({ '1': { status: 'ready', labels: ['in-progress:claude'] }, '2': { status: 'ready', labels: ['agent:acct'] } }, new Set(['acct']), [])).toEqual({});
   });

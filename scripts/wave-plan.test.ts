@@ -713,6 +713,16 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
       expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
     });
 
+    test('a session with no record (token mode) keeps its labelled mid-chain and initiative units', () => {
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      label(1, ['in-progress:acct'], { phase: 'plan', route: { task_type: 'feature' } });
+      label(2, ['in-progress:acct'], { initiative: 'ini', milestone_id: 'm1' });
+      const r = Bun.spawnSync(['bun', SCRIPT, 'plan', '--campaign-dir', dirOf(), ...GATES], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: '' } });
+      const out = JSON.parse(r.stdout.toString());
+      expect(out.held.filter((h: { reason: string }) => h.reason === 'peer-claim')).toEqual([]);
+      expect(out.units.map((u: { issue: number }) => u.issue)).toContain(1);
+    });
+
     test('another lane\'s label, an agent:* label and a labelled entry with a PR are not label holds', () => {
       fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
       label(1, ['in-progress:claude']);
