@@ -32,6 +32,14 @@ describe('applyAnsweredHolds', () => {
     expect(out['2427']).toBe(issues['2427']);
   });
 
+  test('a later release naming the other ref, issue or PR, releases it', () => {
+    const issues = { '7': ready({ pr: 50 }) };
+    const release = (ref: number) => hold([ref], { id: 'PD-60', answer: 'Proceed' });
+    expect(applyAnsweredHolds(issues, [hold([50]), release(7)])['7']).toBe(issues['7']);
+    expect(applyAnsweredHolds(issues, [hold([7]), release(50)])['7']).toBe(issues['7']);
+    expect(applyAnsweredHolds(issues, [release(7), hold([50])])['7'].notes).toContain('PD-53 hold');
+  });
+
   test('a done entry is never overlaid', () => {
     const issues = { '2427': ready({ status: 'merged' }) };
     expect(applyAnsweredHolds(issues, [hold([2427])])['2427']).toBe(issues['2427']);

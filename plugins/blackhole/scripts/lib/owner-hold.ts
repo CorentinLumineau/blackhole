@@ -6,20 +6,20 @@ const HOLD_ANSWER = /^hold\b/i;
 /**
  * An in-memory view of the queue in which every entry an answered owner decision still holds carries
  * an `awaiting-user:` note, the token `drainStep` already reads as an owner gate. A decision ref binds
- * the entry keyed by that number and the entry whose `pr` equals it; the latest decision naming a ref
+ * the entry keyed by that number and the entry whose `pr` equals it; the latest decision naming either
  * wins, so a later non-hold answer releases it. Done entries are never overlaid, and the queue file is
  * never written: the note exists only on the returned copies.
  */
 export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions: OwnerDecision[]): Record<string, QueueIssue> {
-  const latest = new Map<number, OwnerDecision>();
-  for (const d of decisions) for (const ref of d.refs ?? []) latest.set(ref, d);
-  const holdOf = (ref: number): OwnerDecision | undefined => {
-    const d = latest.get(ref);
+  const latest = new Map<number, number>();
+  decisions.forEach((d, at) => d.refs?.forEach((ref) => latest.set(ref, at)));
+  const holdOf = (...refs: number[]): OwnerDecision | undefined => {
+    const d = decisions[Math.max(...refs.map((ref) => latest.get(ref) ?? -1))];
     return d && typeof d.answer === 'string' && HOLD_ANSWER.test(d.answer.trim()) ? d : undefined;
   };
   const out: Record<string, QueueIssue> = {};
   for (const [key, issue] of Object.entries(issues)) {
-    const d = DONE_STATUSES.includes(issue.status ?? '') ? undefined : holdOf(Number(key)) ?? (typeof issue.pr === 'number' ? holdOf(issue.pr) : undefined);
+    const d = DONE_STATUSES.includes(issue.status ?? '') ? undefined : holdOf(Number(key), ...(typeof issue.pr === 'number' ? [issue.pr] : []));
     if (!d) {
       out[key] = issue;
       continue;

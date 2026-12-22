@@ -30,13 +30,16 @@ describe('roadmap.ts', () => {
     expect(JSON.parse(run(root).stdout.toString()).status).toBe('unchanged');
   });
 
-  test('an open PR an answered owner decision holds renders as held, not as work', () => {
+  test.each([
+    ['an open PR', { title: 'Only', status: 'ready', pr: 10 }],
+    ['a new issue', { title: 'Only', status: 'ready' }],
+  ])('%s an answered owner decision holds renders as held, not as work', (_, issue) => {
     const root = repo({ roadmap: { enabled: true, path: 'documentation/plans/roadmap.md' } });
-    const queue = JSON.stringify({ issues: { '1': { title: 'Only', status: 'ready', pr: 10 } } });
+    const queue = JSON.stringify({ issues: { '1': issue } });
     fs.writeFileSync(path.join(root, '.blackhole/queue.json'), queue);
     fs.writeFileSync(
       path.join(root, '.blackhole/owner-decisions.json'),
-      JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold #10', answer: 'hold', refs: [10] }] }),
+      JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-12-22', text: 'hold', answer: 'hold', refs: ['pr' in issue ? 10 : 1] }] }),
     );
     run(root);
     expect(fs.readFileSync(path.join(root, 'documentation/plans/roadmap.md'), 'utf-8')).toContain('held: owner');
