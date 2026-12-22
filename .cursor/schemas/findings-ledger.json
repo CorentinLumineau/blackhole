@@ -48,6 +48,7 @@
           "legacy_aliases": {"archived": "resolved", "retracted": "wrong", "wontfix": "not-worth", "fixed": "fixed-in-pr", "superseded": "resolved", "accepted": "intentional", "noted": "not-worth", "deferred_to_issue": "deferred"}
         },
         "reason": { "type": ["string", "null"], "description": "Required on wrong, intentional and not-worth." },
+        "renumbered_from": { "type": "string", "description": "The id this row had before a state-branch merge found another machine's row under it." },
         "deferred_to_issue": { "$ref": "#/$defs/nullableNumber", "description": "The issue that carries a deferred finding." },
         "rounds_to_lgtm": { "type": "integer" },
         "verification_mode": {
@@ -73,6 +74,7 @@
         "route": { "type": ["object", "null"] },
         "rationale": { "type": ["string", "null"] },
         "local_analyze": { "type": ["object", "string", "null"] },
+        "renumbered_from": { "type": "string" },
         "created_at": { "type": "string" }
       }
     },

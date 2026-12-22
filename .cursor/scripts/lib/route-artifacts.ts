@@ -19,16 +19,21 @@ import { bareSize } from './unit-size.ts';
 
 export type RouteFlags = Record<string, unknown>;
 
-type LedgerShape = { routing_decisions?: Array<{ id?: string; issue_ref?: number; route?: RouteFlags }> };
+type LedgerShape = { routing_decisions?: Array<{ id?: string; issue_ref?: number; created_at?: string; route?: RouteFlags }> };
 type QueueShape = { issues?: Record<string, { route?: RouteFlags } | undefined> };
 
 const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
 
-/** Highest-id `routing_decisions` route for the issue, else the queue entry's `route`, else null. */
+/**
+ * The issue's latest `routing_decisions` route, else the queue entry's `route`, else null. Latest is by
+ * `created_at`, then by id: machines number rows on their own, so an older row can hold the higher id.
+ * A row without a date is older than any that has one.
+ */
 export const latestRoute = (ledger: LedgerShape | null, queue: QueueShape | null, issue: number): RouteFlags | null => {
   const rows = (ledger?.routing_decisions ?? []).filter((r) => r.issue_ref === issue && r.route);
   if (rows.length > 0) {
-    return rows.reduce((a, b) => (idNumber(b.id) > idNumber(a.id) ? b : a)).route as RouteFlags;
+    const at = (row: (typeof rows)[number]): number => Date.parse(row.created_at ?? '') || 0;
+    return rows.reduce((a, b) => (at(b) - at(a) || idNumber(b.id) - idNumber(a.id)) > 0 ? b : a).route as RouteFlags;
   }
   return queue?.issues?.[String(issue)]?.route ?? null;
 };

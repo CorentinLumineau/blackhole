@@ -9,7 +9,7 @@ type State = Record<string, any>;
 export type RecordReviewPlan =
   | { ok: false; reason: string }
   | { ok: true; recorded: false }
-  | { ok: true; recorded: true; status: string; appended: number; resolved: number; ledger: State; queue: State };
+  | { ok: true; recorded: true; status: string; appended: number; resolved: number; ambiguous: string[]; ledger: State; queue: State };
 
 export type RecordReviewInput = {
   aggregate: unknown;
@@ -51,14 +51,19 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
 
   // A `fixed` recheck resolves its prior row first, so the dedup below never absorbs a distinct new finding.
   let resolved = 0;
+  const ambiguous: string[] = [];
   const rechecks: State[] = Array.isArray((reviewer as State | null)?.recheck) ? (reviewer as State).recheck : [];
   for (const check of rechecks) {
     if (check?.verdict !== 'fixed') continue;
     const key = ledgerIdKey(check.finding_id);
     const answerable = rows.filter((r) => key !== undefined && (LIVE.includes(r.status) || AUTHOR_CLOSED.includes(r.status)));
-    // The reviewer may have been given the id a state merge has since handed to another finding.
-    const row =
-      answerable.find((r) => r.issue_ref === issue && ledgerIdKey(r.renumbered_from) === key) ?? answerable.find((r) => ledgerIdKey(r.id) === key);
+    // The reviewer may have been given an id before a state merge handed it to another finding, or after.
+    const ofIssue = answerable.filter((r) => r.issue_ref === issue && [r.id, r.renumbered_from].some((id) => ledgerIdKey(id) === key));
+    if (ofIssue.length > 1) {
+      ambiguous.push(check.finding_id);
+      continue;
+    }
+    const row = ofIssue[0] ?? answerable.find((r) => ledgerIdKey(r.id) === key);
     if (!row) continue;
     row.recheck = [...(row.recheck ?? []), { verdict: 'fixed', evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
@@ -85,5 +90,5 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
     ...(agg.status === 'changes_requested' ? { review_iteration: (entry.review_iteration ?? 0) + 1 } : {}),
   };
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: nextEntry } };
-  return { ok: true, recorded: true, status: agg.status, appended, resolved, ledger: nextLedger, queue: nextQueue };
+  return { ok: true, recorded: true, status: agg.status, appended, resolved, ambiguous, ledger: nextLedger, queue: nextQueue };
 };

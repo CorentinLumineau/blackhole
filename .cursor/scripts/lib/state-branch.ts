@@ -170,7 +170,7 @@ const LEDGER_ARRAYS = [
     prefix: 'F',
     counter: 'next_id',
     same: (a: Record<string, unknown>, b: Record<string, unknown>): boolean =>
-      agreeOn(a, b, ['vcode', 'file', 'line', 'summary']) || (a.created_at !== undefined && agreeOn(a, b, ['created_at', 'vcode', 'file'])),
+      agreeOn(a, b, ['issue_ref', 'vcode', 'file', 'line', 'summary']) || (a.created_at !== undefined && agreeOn(a, b, ['created_at', 'issue_ref', 'vcode', 'file'])),
   },
   {
     key: 'routing_decisions',
@@ -231,6 +231,8 @@ const mergeLedgerRows = (
       // Absent remotely and unchanged locally since base: a remote deletion.
       const b = baseById.get(l.id);
       if (b && isDeepStrictEqual(l, b)) continue;
+    } else if (remoteRows.some((r) => isDeepStrictEqual(r, l))) {
+      continue;
     }
     merged.push(l);
   }

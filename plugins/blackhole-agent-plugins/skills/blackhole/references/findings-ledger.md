@@ -142,7 +142,9 @@ re-checked>}` to that row; no script stamps them.
 A `recheck[]` `verdict: fixed` prior row (issue #485) transitions `open → resolved` before the
 orchestrator runs § Write protocol step 3's dedup check for the current append batch — this is
 what keeps that check's `open`/`deferred` status filter (step 3, above) from silently absorbing
-a new, distinct finding sharing the resolved row's key.
+a new, distinct finding sharing the resolved row's key. When a state merge left two rows of the
+issue that answer to the cited id (`id` or `renumbered_from`), `record-review.ts` resolves neither
+and says so on stderr: repeat the recheck with the current ids.
 
 ## Write protocol
 

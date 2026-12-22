@@ -20,6 +20,13 @@ describe('latestRoute', () => {
   test('picks the highest id for the issue', () => {
     expect(latestRoute(ledger, null, 9)).toEqual({ needs_research: true });
   });
+  test('a later decision wins over a higher id, which a merge can give to an older one', () => {
+    const at = (id: string, created_at: string | undefined, route: Record<string, boolean>) => ({ id, issue_ref: 9, created_at, route });
+    const newer = at('R-00002', '2026-12-10T11:00:00Z', { security_review_required: true });
+    const older = at('R-00003', '2026-12-10T10:00:00Z', { security_review_required: false });
+    const undated = at('R-00009', undefined, { needs_design: true });
+    expect(latestRoute({ routing_decisions: [older, newer, undated] }, null, 9)).toEqual({ security_review_required: true });
+  });
   test('falls back to the queue entry route', () => {
     expect(latestRoute({ routing_decisions: [] }, { issues: { '9': { route: { needs_design: true } } } }, 9)).toEqual({ needs_design: true });
   });

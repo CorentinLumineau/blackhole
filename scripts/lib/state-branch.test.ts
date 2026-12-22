@@ -390,6 +390,18 @@ describe('state branch store (ADR-049)', () => {
       expect(merged.next_id).toBe(5);
     });
 
+    test('keep the same finding recorded on two different issues', () => {
+      const missing = (issue_ref: number) => ({ id: 'F-00002', vcode: 'V-TEST-12', summary: 'PR body has no ## Proof section', status: 'open', issue_ref });
+      const merged = mergeFindingsLedgerJson(base, { next_id: 3, findings: [shared, missing(22)] }, { next_id: 3, findings: [shared, missing(11)] });
+      expect((merged.findings as Array<{ id: string; issue_ref?: number }>).slice(1).map((f) => [f.id, f.issue_ref])).toEqual([['F-00002', 11], ['F-00003', 22]]);
+    });
+
+    test('a row without an id that both sides hold is kept once', () => {
+      const noId = { vcode: 'V-CORRECT-01', summary: 'no id' };
+      const side = { next_id: 2, findings: [shared, noId] };
+      expect(mergeFindingsLedgerJson(base, side, { ...side, next_id: 3 }).findings).toEqual([shared, noId]);
+    });
+
     test('a second collision keeps the first id it was cited under', () => {
       const local = { next_id: 3, findings: [shared, finding('F-00002', 'local', { renumbered_from: 'F-00001' })] };
       const remote = { next_id: 3, findings: [shared, finding('F-00002', 'remote')] };
