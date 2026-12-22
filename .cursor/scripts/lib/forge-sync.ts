@@ -1,5 +1,5 @@
 import { extractPathTokens } from './backlog-hygiene.ts';
-import { CAMPAIGN_BRANCH_TAIL } from './campaign-branch.ts';
+import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
 import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type CampaignScope } from '../forge-scope.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
@@ -8,6 +8,7 @@ import { reviewOf } from './campaign-status/pr-signals.ts';
 import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
+import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
 import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
@@ -84,6 +85,8 @@ export type SyncResult = {
   rechecked: Array<{ issue: number; reason: 'owner-decision' | 'blocker-landed'; ref: string }>;
   /** Finished entries whose issue is open again on the forge. They stay finished: what is left to do is in a person's words. */
   reopened: number[];
+  /** Open agent pull requests whose every issue another pull request finished; the hygiene pass closes them. */
+  superseded: Array<{ pr: number; by: number }>;
   /** Entries in flight here whose claim another holder took over: they are held now, and their worker must stop. */
   lost: number[];
 };
@@ -149,12 +152,15 @@ function openPrIndex(
   lane: string | null,
   labelsOf: LaneLabels,
   isOwnedPr?: (issue: number, pr: ForgePr) => boolean,
+  currentPr?: (issue: number) => number | null | undefined,
+  isInherited: (issue: number, branch: string) => boolean = () => false,
 ): { own: Map<number, ForgePr>; foreign: Map<number, string> } {
   const own = new Map<number, ForgePr>();
   const foreign = new Map<number, string>();
   const peerPr = new Map<number, string>();
   const open = prs.filter((p) => p.state === 'OPEN').sort((a, b) => a.number - b.number);
   const isOwn = (n: number, branch: string): boolean => {
+    if (isInherited(n, branch)) return true;
     if (lane === null) return isOwnLaneBranch(branch);
     const lanes = labelsOf(n).map(laneOfLabel).filter((l): l is string => l !== null);
     if (lanes.length === 0) return isOwnLaneBranch(branch, lane);
@@ -170,7 +176,7 @@ function openPrIndex(
           if (!foreign.has(n)) foreign.set(n, `${BOT_BRANCH.test(branch) ? OPEN_PR : ANOTHER_LANE} ${branch}`);
         } else if (isOwnedPr && !isOwnedPr(n, p)) {
           if (!peerPr.has(n)) peerPr.set(n, `${OPEN_PR} ${branch || `#${p.number}`}`);
-        } else if (!own.has(n)) own.set(n, p);
+        } else if (!own.has(n) || p.number === currentPr?.(n)) own.set(n, p);
       }
     }
   }
@@ -466,9 +472,24 @@ export function syncQueue(input: SyncInput): SyncResult {
   const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
   const localBranches = input.localBranches;
   const isOwnedPr = localBranches
-    ? (n: number, p: ForgePr): boolean => issues[String(n)]?.pr === p.number || (Boolean(p.headRefName) && localBranches.has(p.headRefName))
+    ? (n: number, p: ForgePr): boolean =>
+        issues[String(n)]?.pr === p.number ||
+        (Boolean(p.headRefName) && localBranches.has(p.headRefName)) ||
+        // Adopted: whoever pushed it holds the issue no more, by the claim ref or, without one, by its silence.
+        input.claims?.takeable.has(String(n)) === true ||
+        isClaimStale({ updatedAt: updatedAt.get(String(n)), activityAt: p.updatedAt, now: nowMs, leaseHours: STALE_PR_HOURS })
     : undefined;
-  const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
+  const open = openPrIndex(
+    input.prs,
+    lane,
+    (n) => liveLabels(String(n)),
+    isOwnedPr,
+    (n) => issues[String(n)]?.pr,
+    (n, branch) => {
+      const lapsed = input.claims?.lapsed[String(n)];
+      return lapsed !== undefined && parseCampaignWorkerBranch(branch)?.lane === lapsed;
+    },
+  );
   for (const [key, entry] of Object.entries(issues)) {
     const n = Number(key);
     const state = forgeState.get(key);
@@ -603,5 +624,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     rechecked,
     reopened,
     lost,
+    superseded: input.prs.flatMap((p) => {
+      const by = supersededBy(p, issues, lane);
+      return by === null ? [] : [{ pr: p.number, by }];
+    }),
   };
 }

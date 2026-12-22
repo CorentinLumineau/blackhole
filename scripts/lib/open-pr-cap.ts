@@ -290,7 +290,13 @@ export async function withoutStaleNotices(adapter: ForgeAdapter, prs: readonly F
   return out;
 }
 
-/** Warns or closes stale agent PRs via `adapter`; never deletes branches. */
+/** HTML marker of the comment on a pull request closed because another one finished its issues. */
+export const MARKER_SUPERSEDED_PR = '<!-- blackhole:superseded-pr -->';
+
+export const supersededPrBody = (by: number): string =>
+  `${MARKER_SUPERSEDED_PR}\nClosing: #${by} finished the work of this pull request. The branch has been kept, so anything still missing can be taken from it.`;
+
+/** Warns or closes stale agent PRs via `adapter`; never deletes branches. `keep` names the ones left alone however old: their work is still to do, or a person has to answer. */
 export async function executeStaleAgentPrHygiene(
   adapter: ForgeAdapter,
   prs: readonly ForgePr[],
@@ -301,6 +307,7 @@ export async function executeStaleAgentPrHygiene(
     dryRun?: boolean;
     warnDays?: number;
     closeDays?: number;
+    keep?: (pr: ForgePr) => boolean;
   },
 ): Promise<StaleAgentPrReport> {
   const warned: StaleAgentPrAction[] = [];
@@ -315,6 +322,7 @@ export async function executeStaleAgentPrHygiene(
 
   for (const pr of prs) {
     if (
+      opts.keep?.(pr) ||
       !isStaleAgentPrCandidate(pr, {
         now: opts.now,
         approvedLabels: opts.approvedLabels,

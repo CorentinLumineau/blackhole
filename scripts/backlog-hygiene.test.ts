@@ -514,4 +514,35 @@ describe('state-label repair in run', () => {
     expect(result.reportLine).toContain('stale agent PRs warned 1');
     expect(result.reportLine).toContain('stale agent PRs closed 1');
   });
+
+  test('a stale PR whose issue is still queued, or that waits on a person, is neither warned nor closed', async () => {
+    const old = new Date(NOW - 20 * 86_400_000).toISOString();
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '301': { status: 'ready', phase: 'review', pr: 301 }, '305': { status: 'ready', phase: 'implement' } } }));
+    const fake = makeFakeForge({
+      issues: [makeIssue(301, { updatedAt: FRESH }), makeIssue(305, { updatedAt: FRESH })],
+      prs: [
+        makePr(301, { headRefName: 'blackhole/issue-301', updatedAt: old, labels: [] }),
+        makePr(302, { headRefName: 'claude/issue-302', updatedAt: old, labels: ['needs-chef'] }),
+        makePr(303, { headRefName: 'claude/issue-303', updatedAt: old, labels: [] }),
+        makePr(304, { headRefName: 'claude/issue-304-again', body: 'Closes #305', updatedAt: old, labels: [] }),
+      ],
+      comments: { 301: [], 302: [], 303: [], 304: [] },
+    });
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op.startsWith('pr')).map((w) => `${w.op}:${w.args[0]}`)).toEqual(['prComment:303']);
+  });
+
+  test('closes a quiet PR whose issue another PR finished, and names that PR', async () => {
+    const quiet = new Date(NOW - 2 * 86_400_000).toISOString();
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
+    const prs = [makePr(40, { headRefName: 'blackhole/issue-7', body: 'Closes #7', updatedAt: quiet }), makePr(42, { headRefName: 'claude/issue-7', body: 'Closes #7', updatedAt: FRESH })];
+    const dry = makeFakeForge({ prs });
+    expect((await runHygiene(dir, { adapter: dry.adapter, now: NOW, peers: soloPeers, dryRun: true })).actions).toContain('would close agent PR #40, superseded by #41 (blackhole/issue-7, branch kept)');
+    expect(dry.writes).toEqual([]);
+    const fake = makeFakeForge({ prs });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.map((w) => `${w.op}:${w.args[0]}`)).toEqual(['prClose:40', 'prComment:40']);
+    expect(String(fake.writes[1].args[1])).toContain('#41 finished the work');
+    expect(result.reportLine).toContain('superseded agent PRs closed 1');
+  });
 });

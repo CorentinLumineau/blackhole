@@ -27,8 +27,12 @@ import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_LABEL_PREFIX, readLaneConfig } from './lib/lane.ts';
-import { executeStaleAgentPrHygiene, readOwnerApprovedLabels } from './lib/open-pr-cap.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
+import { campaignLoops } from './lib/initiative-pauses.ts';
+import { executeStaleAgentPrHygiene, readOwnerApprovedLabels, supersededPrBody } from './lib/open-pr-cap.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
+import { prHolds } from './lib/pr-drain.ts';
+import { isSupersededAndQuiet, liveEntriesOf, supersededBy, type PrView } from './lib/pr-state.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign } from './peer-campaigns.ts';
 
@@ -110,6 +114,7 @@ export type ReportCounts = {
   claimLabelsUnset?: number;
   stalePrsWarned?: number;
   stalePrsClosed?: number;
+  supersededPrsClosed?: number;
 };
 
 /** Formats the single-line launch-summary hygiene report. */
@@ -126,6 +131,7 @@ export function formatReportLine(counts: ReportCounts): string {
   if (counts.claimLabelsUnset) notes.push(`claim_labels unset: ${counts.claimLabelsUnset} open issues carry in-progress:*`);
   if (counts.stalePrsWarned) notes.push(`stale agent PRs warned ${counts.stalePrsWarned}`);
   if (counts.stalePrsClosed) notes.push(`stale agent PRs closed ${counts.stalePrsClosed}`);
+  if (counts.supersededPrsClosed) notes.push(`superseded agent PRs closed ${counts.supersededPrsClosed}`);
   return notes.length ? `${base}; ${notes.join('; ')}` : base;
 }
 
@@ -240,6 +246,10 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       ctx.claimLabels.map((label) => ctx.adapter.issueList({ state: 'closed', labels: [label], limit: ISSUE_LIMIT })),
     ),
   ]);
+
+  // Read before the first write: with an unreadable decisions file nothing says which pull requests wait on the owner.
+  const { held } = prHolds(ctx.queue ?? {}, readDecisions(campaignDir, true), prs, ctx.config, { loops: campaignLoops(campaignDir, ctx.queue ?? {}), lane: ctx.lane });
+  const now = opts.now ?? Date.now();
 
   const stale = findStaleOwnClaims({
     issues,
@@ -358,11 +368,31 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       ? issues.filter((i) => i.labels.some((l) => l.name.startsWith(LANE_LABEL_PREFIX))).length
       : 0;
 
+  const view: PrView = { issues: ctx.queue?.issues ?? {}, held, now, lane: ctx.lane };
+  const superseded = prs.filter((p) => isSupersededAndQuiet(p, view));
+  let supersededFailed = 0;
+  let supersededClosed = 0;
+  for (const p of superseded) {
+    const by = supersededBy(p, view.issues, ctx.lane) as number;
+    try {
+      if (!dryRun) {
+        if (typeof ctx.adapter.prClose !== 'function') throw new Error('forge adapter does not support prClose');
+        await ctx.adapter.prClose(p.number);
+        await ctx.adapter.prComment(p.number, supersededPrBody(by));
+      }
+      supersededClosed += 1;
+      actions.push(`${dryRun ? 'would close' : 'closed'} agent PR #${p.number}, superseded by #${by} (${p.headRefName}, branch kept)`);
+    } catch (error) {
+      supersededFailed += 1;
+      actions.push(`failed superseded agent PR #${p.number}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   const stalePrReport = await executeStaleAgentPrHygiene(ctx.adapter, prs, {
-    now: opts.now ?? Date.now(),
+    now,
     approvedLabels: readOwnerApprovedLabels(ctx.config),
     lane: ctx.lane,
     dryRun,
+    keep: (p) => held.has(p.number) || superseded.includes(p) || liveEntriesOf(p, view.issues).length > 0,
   });
   for (const w of stalePrReport.warned) {
     actions.push(`${dryRun ? 'would warn' : 'warned'} stale agent PR #${w.pr} (${w.headRefName}, ${w.inactiveDays}d inactive)`);
@@ -380,7 +410,8 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     labelFailed +
     phaseCleanup.failed.length +
     stateReport.failed.length +
-    stalePrReport.failed.length;
+    stalePrReport.failed.length +
+    supersededFailed;
   return {
     actions,
     failedCount,
@@ -401,6 +432,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
       claimLabelsUnset,
       stalePrsWarned: stalePrReport.warned.length,
       stalePrsClosed: stalePrReport.closed.length,
+      supersededPrsClosed: supersededClosed,
     }),
   };
 }

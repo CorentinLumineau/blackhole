@@ -27,15 +27,20 @@ export const isInheritedBranch = (branch: string, issue: number, before: ClaimRe
   return before !== undefined && parsed !== null && parsed.issue === issue && inheritedLanes(before, me).has(parsed.lane);
 };
 
-/** What the refs say per queue key: who else holds the issue, and the lane whose claim on it ended. */
-export type ClaimView = { held: Record<string, string>; lapsed: Record<string, string> };
+/** What the refs say per queue key: who else holds the issue, the other lane whose claim on it ended, and every issue with a claim nobody else holds. */
+export type ClaimView = { held: Record<string, string>; lapsed: Record<string, string>; takeable: ReadonlySet<string> };
 
 export function claimView(tips: Map<number, ClaimTip>, me: ClaimHolder, now: number): ClaimView {
-  const view: ClaimView = { held: {}, lapsed: {} };
+  const takeable = new Set<string>();
+  const view: ClaimView = { held: {}, lapsed: {}, takeable };
   for (const [issue, { record }] of tips) {
     const standing = standingOf(record, me, now);
-    if (standing === 'held') view.held[issue] = `${LANE_LABEL_PREFIX}${holderName(record)}`;
-    else if (record.lane !== me.lane) view.lapsed[issue] = record.lane;
+    if (standing === 'held') {
+      view.held[issue] = `${LANE_LABEL_PREFIX}${holderName(record)}`;
+      continue;
+    }
+    takeable.add(String(issue));
+    if (record.lane !== me.lane) view.lapsed[issue] = record.lane;
   }
   return view;
 }

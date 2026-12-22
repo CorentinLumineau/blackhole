@@ -43,7 +43,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` (or returns to
   `ready` from `another lane:`) and the next claim takes it over (`agent:*` never leases). The
   lease frees the label only: an open foreign PR closing the issue keeps its `another lane:` /
-  `open PR:` hold however inactive, as `claimIssue` returns `HELD` `open-pr` (#1726);
+  `open PR:` hold however inactive, as `claimIssue` returns `HELD` `open-pr` (#1726), unless that lane held the claim ref and let it lapse: then the PR is adopted;
 - keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, any stage)
   adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
   `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
@@ -59,7 +59,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   session id reclaims it once the claim is gone and the higher keeps its hold while that peer is
   live. The higher id cannot see why the peer dropped its claim: if the peer keeps heartbeating
   without claiming the issue, nobody claims it until that peer's record lapses (one lease);
-- links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set);
+- links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set). One pushed by another clone is adopted once its claim ref is takeable, or after 72 h of silence (`STALE_PR_HOURS`);
 - marks an issue `merged` only for a merged PR whose body closes it (`Closes`/`Fixes`/`Resolves
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.
 
@@ -527,7 +527,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
 5. **State labels** (ADR-082): `planStateLabels` adds or removes the configured `claim_labels` and the `phase:*` label where the forge disagrees with `queue.json`, and adds a blocked entry's `park_kind` label (never removes one), own lane only, at most `STATE_LABEL_WRITE_CAP` forge requests per run (the rest is `deferred`).
 6. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
-   in the launch summary), with `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
+   in the launch summary), with `superseded agent PRs closed N` (another merged PR finished every issue it names and it was quiet for a day; branch kept, a held PR never), `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
 
 ## Phase labels (issue #1778)
 
