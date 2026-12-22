@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { aggregateReview, commitMessages, MAX_REVIEW_ITERATIONS, paretoPriority, type Finding } from './review-aggregate';
+import { aggregateReview, commitMessages, MAX_REVIEW_ITERATIONS, type Finding } from './review-aggregate';
 
 const root = path.resolve(import.meta.dirname, '..');
 const scriptPath = path.join(root, 'scripts/review-aggregate.ts');
@@ -251,9 +251,23 @@ describe('issue_ref / pr_ref stamping (issue #754)', () => {
   });
 });
 
-describe('paretoPriority', () => {
-  test('computes gain * (11 - effort)', () => {
-    expect(paretoPriority(7, 2)).toBe(63);
+describe('V-PARETO-02 scores off the 1-10 scale', () => {
+  const scored = (gain: number, effort: number) => baseFinding({ vcode: 'V-PARETO-02', severity: 'WARN', file: 'a.ts', line: 3, gain, effort });
+
+  test.each([[70, 2], [0, 2], [7, 11], [7.5, 2]])('gain %p effort %p from the reviewer is refused and named', (gain, effort) => {
+    const result = aggregateReview({ reviewer: { status: 'complete', findings: [scored(gain, effort)] }, issueRef: 46 });
+    expect(result).toMatchObject({ status: 'error', lgtm: false, findings: [], pareto_candidates: [] });
+    expect(result.error).toContain(`a.ts:3 gain=${gain} effort=${effort}`);
+  });
+
+  test('a ledger row stored off the scale stays a finding, sorts last and is no candidate', () => {
+    const result = aggregateReview({
+      reviewer: { status: 'complete', findings: [scored(7, 2)] },
+      issueRef: 46,
+      priorFindings: [{ ...scored(70, 2), file: 'old.ts' }],
+    });
+    expect(result.findings.map((f) => f.file)).toEqual(['a.ts', 'old.ts']);
+    expect(result.pareto_candidates.map((c) => c.priority)).toEqual([63]);
   });
 });
 

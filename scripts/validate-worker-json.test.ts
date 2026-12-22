@@ -1092,6 +1092,16 @@ describe('finding shape', () => {
     expect(errors.some((e) => e.includes('effort'))).toBe(true);
   });
 
+  test.each([['gain', 70], ['gain', 0], ['effort', 11], ['effort', 2.5]])('refuses a V-PARETO-02 %s of %p by name', (field, value) => {
+    const errors = validateWorker('reviewer', {
+      status: 'complete',
+      findings: [{ vcode: 'V-PARETO-02', severity: 'WARN', file: 'a.ts', line: 1, summary: 'candidate', gain: 7, effort: 2, [field]: value }],
+    });
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain(`findings[0].${field}`);
+    expect(errors[0]).toContain('integer (1-10)');
+  });
+
   test('accepts V-PARETO-02 with gain and effort', () => {
     const errors = validateWorker('reviewer', {
       status: 'complete',

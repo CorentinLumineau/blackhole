@@ -8,6 +8,7 @@ import {
   TRACKS,
 } from '../constants.ts';
 import {
+  GAIN_EFFORT_EXPECTED,
   isGainEffortScore,
   isNonEmptyString,
   isNumber,
@@ -105,8 +106,8 @@ export function validateBrainstormChild(child: unknown, path: string): string[] 
     }
   }
 
-  requireField(errors, child, 'gain', isGainEffortScore, 'number (1-10)');
-  requireField(errors, child, 'effort', isGainEffortScore, 'number (1-10)');
+  requireField(errors, child, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+  requireField(errors, child, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
 
   return errors.map((error) => `${path}.${error}`);
 }
