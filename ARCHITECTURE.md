@@ -37,6 +37,7 @@ backlog-campaign/
 ├── .gemini-plugin/ + plugins/blackhole/   # BUILD OUTPUT — Antigravity/Gemini targets (built by default; --gemini/--all/--no-codex are deprecated no-op aliases)
 ├── documentation/        # ADRs, audits, reviews, architecture reference (this project's own docs)
 ├── fixtures/              # Example/test fixtures for config, queue, ledger, plugin manifests
+├── schemas/               # Published JSON Schemas of .blackhole/ state, copied into every bundle
 ├── templates/             # Hook templates used by the build
 ├── AGENTS.md              # Quick-start agent roster + trigger index
 ├── README.md              # Project pitch, HITL model, Pareto gating explanation

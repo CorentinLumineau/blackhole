@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CorentinLumineau/blackhole/schemas/campaign-session.json",
+  "schema_version": 1,
+  "backward_compatible_since": 1,
+  "title": "Blackhole campaign session (<git common dir>/blackhole/campaigns/<session>.json)",
+  "description": "One heartbeat record per campaign session, shared by every worktree of a clone. A campaign is running when a record's heartbeat_at is at most lease_minutes old. Sessions of another clone or machine are not visible here. Written by the session itself only.",
+  "lease_minutes": 40,
+  "type": "object",
+  "required": ["version", "session", "worktree", "host", "role", "turn", "started_at", "heartbeat_at", "claims"],
+  "properties": {
+    "version": { "const": 1 },
+    "session": { "type": "string" },
+    "worktree": { "type": "string", "description": "Absolute path of the worktree the campaign runs in." },
+    "campaign_dir": { "type": "string", "description": "The .blackhole directory the record is for. Absent on records of older plugins." },
+    "host": { "type": "string" },
+    "host_session": { "type": ["string", "null"] },
+    "host_pid": { "type": ["integer", "null"] },
+    "role": { "enum": ["solo", "manager", "peer"] },
+    "manager_session": { "type": ["string", "null"] },
+    "turn": { "type": "integer" },
+    "started_at": { "type": "string" },
+    "heartbeat_at": { "type": "string" },
+    "claims": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Issues this session holds." }
+  }
+}
