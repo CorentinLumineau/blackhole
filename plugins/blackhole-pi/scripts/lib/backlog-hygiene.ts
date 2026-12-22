@@ -457,7 +457,10 @@ export async function applyCloseProposals(
       continue;
     }
 
+    // A later proposal must see this close, or two that name each other as the duplicate would both close.
+    const markClosed = (): void => void byNumber.set(proposal.number, { ...(issue as ForgeIssue), state: 'CLOSED' });
     if (opts.dryRun) {
+      markClosed();
       report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
       continue;
     }
@@ -465,6 +468,7 @@ export async function applyCloseProposals(
     try {
       await adapter.issueComment(proposal.number, formatCloseComment(proposal, MARKER_CLOSE));
       await adapter.issueClose(proposal.number, decision.reason_kind);
+      markClosed();
       report.closed.push({ number: proposal.number, verdict: proposal.verdict, reason_kind: decision.reason_kind });
     } catch (error) {
       report.failed.push({
