@@ -251,7 +251,7 @@ export interface ForgeAdapter {
   prView(number: number): Promise<ForgePr>;
   prCreate(params: PrCreateParams): Promise<ForgePr>;
   prComment(number: number, body: string): Promise<void>;
-  /** The comments of a pull request / merge request, oldest first, one page of up to 100. */
+  /** Every comment of a pull request / merge request, oldest first. */
   prComments?(number: number): Promise<IssueComment[]>;
   /** Closes an open pull request without deleting its branch. */
   prClose?(number: number): Promise<void>;
@@ -298,7 +298,7 @@ export interface ForgeAdapter {
   clearPhase(target: PhaseTarget): Promise<ClearPhaseResult>;
   /** Edits an existing issue comment containing `markerPrefix` in place, or creates one if absent. */
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
-  /** The comments of an issue, oldest first, one page of up to 100. A failed read throws, never `[]`. Optional; see `readOwnerDecisions` for an adapter without it. */
+  /** Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see `readOwnerDecisions` for an adapter without it. */
   issueComments?(issue: number): Promise<IssueComment[]>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;

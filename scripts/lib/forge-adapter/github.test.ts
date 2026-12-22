@@ -290,7 +290,18 @@ describe('GitHubForgeAdapter (REST)', () => {
         { id: 2, body: 'Owner decision PD-5: go', createdAt: '2026-11-12T00:00:00Z', authorAssociation: 'OWNER' },
         { id: 3, body: '', createdAt: '2026-11-13T00:00:00Z', authorAssociation: 'NONE' },
       ]);
-      expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100', body: undefined }]);
+      expect(calls).toEqual([{ method: 'GET', endpoint: 'repos/owner/repo/issues/78/comments?per_page=100&page=1', body: undefined }]);
+    });
+
+    test('a comment after the first hundred is read, and its marker is updated, not posted again', async () => {
+      const rows = Array.from({ length: 101 }, (_, i) => comment(i + 1, i === 100 ? 'blackhole:state wave=1' : 'chat'));
+      mockApi((method, endpoint) => {
+        const page = Number(new URL(endpoint, 'https://api.invalid').searchParams.get('page') ?? 1);
+        return { stdout: method === 'GET' ? rows.slice((page - 1) * 100, page * 100) : {} };
+      });
+      expect(await adapter.issueComments(78)).toHaveLength(101);
+      expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2')).toBe('updated');
+      expect(calls.at(-1)).toMatchObject({ method: 'PATCH', endpoint: 'repos/owner/repo/issues/comments/101' });
     });
 
     test('a failed read throws instead of answering an empty list', async () => {
@@ -301,7 +312,7 @@ describe('GitHubForgeAdapter (REST)', () => {
     test('upsertStateComment still finds its marker comment through the shared list call', async () => {
       mockApi((method) => (method === 'GET' ? { stdout: [comment(7, 'blackhole:state wave=1 old')] } : { stdout: {} }));
       expect(await adapter.upsertStateComment(78, 'blackhole:state', 'blackhole:state wave=2 new')).toBe('updated');
-      expect(calls.map((c) => `${c.method} ${c.endpoint}`)).toEqual(['GET repos/owner/repo/issues/78/comments?per_page=100', 'PATCH repos/owner/repo/issues/comments/7']);
+      expect(calls.map((c) => `${c.method} ${c.endpoint}`)).toEqual(['GET repos/owner/repo/issues/78/comments?per_page=100&page=1', 'PATCH repos/owner/repo/issues/comments/7']);
     });
   });
 
