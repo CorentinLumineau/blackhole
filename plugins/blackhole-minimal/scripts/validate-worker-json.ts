@@ -16,6 +16,8 @@ import {
 } from './lib/worker-json/transcript.ts';
 import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
+import { buildPartialFlushNotes } from './lib/worker-json/partial-ingest.ts';
+import { formatReformulationComment, postsReformulation, type Reformulation } from './lib/reformulation-surface.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { criticReturnErrors } from './lib/plan-critic.ts';
@@ -96,6 +98,19 @@ async function runHook(validate: ValidateWorkerFn): Promise<number> {
   return 0;
 }
 
+type PartialReturn = { phase_reached: string; partial_result: { branch: string | null; worktree_disposition: string; work_remaining: string } };
+
+/** What `--print <name>` writes for a valid return: the text a playbook step posts or records as it is. Null when the return has no such part. */
+const PRINTS: Record<string, (payload: Record<string, unknown>) => string | null> = {
+  'reformulation-comment': (payload) =>
+    postsReformulation(payload) ? `<!-- blackhole:reformulation -->\n${formatReformulationComment(payload.reformulation as Reformulation)}` : null,
+  'partial-notes': (payload) => {
+    if (payload.status !== 'partial') return null;
+    const { phase_reached, partial_result: result } = payload as PartialReturn;
+    return buildPartialFlushNotes(phase_reached, result.branch, result.worktree_disposition, result.work_remaining);
+  },
+};
+
 function parseCliArgs(argv: string[]) {
   const flags = parseFlags(argv);
 
@@ -148,7 +163,16 @@ function parseCliArgs(argv: string[]) {
     receipt = rawReceipt;
   }
 
+  const print = flags.print;
+  if (print !== undefined && (typeof print !== 'string' || !Object.hasOwn(PRINTS, print))) {
+    throw new Error(`--print must be one of ${Object.keys(PRINTS).join(', ')}`);
+  }
+  if (print !== undefined && !('file' in flags) && !('json' in flags)) {
+    throw new Error('--print requires --file or --json');
+  }
+
   return {
+    print: print ?? null,
     hook: flags.hook === true,
     role: typeof flags.role === 'string' ? (flags.role as Role) : null,
     file: typeof flags.file === 'string' ? flags.file : null,
@@ -225,12 +249,20 @@ function dispatchErrors(role: Role, dispatch: DispatchCheck, payload: unknown): 
   return errors;
 }
 
-function runCli(validate: ValidateWorkerFn, role: Role, payload: unknown, dispatch: DispatchCheck): number {
+function runCli(validate: ValidateWorkerFn, role: Role, payload: unknown, dispatch: DispatchCheck, print: string | null): number {
   const errors = validate(role, payload);
   errors.push(...dispatchErrors(role, dispatch, payload));
   if (errors.length > 0) {
     printValidationErrors(errors);
     return 1;
+  }
+  if (print !== null) {
+    const text = PRINTS[print]!(payload as Record<string, unknown>);
+    if (text === null) {
+      console.error(`--print ${print}: the ${role} return has none`);
+      return 1;
+    }
+    console.log(text);
   }
   return 0;
 }
@@ -299,7 +331,7 @@ async function main() {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const { hook, role, file, json, recoverTranscript, enumSource, campaignDir, issue, receipt } = args;
+  const { hook, role, file, json, recoverTranscript, enumSource, campaignDir, issue, receipt, print } = args;
   const dispatch: DispatchCheck = { campaignDir, issue, receipt };
 
   let validate: ValidateWorkerFn;
@@ -320,6 +352,7 @@ async function main() {
         '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter|auditor> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       --receipt refuses a return the wave receipt does not hold for (role, issue) (V-WAVE-02); it requires --issue\n' +
+        '       --print <reformulation-comment|partial-notes> also writes that text of a valid --file or --json return\n' +
         '       add --enum-source <tree root> to any of the above to read the role schema enums\n' +
         '       from that tree instead of this one — role resolution stays local (exit 2 when the\n' +
         '       named tree holds no validator module, or when the flag carries no value)',
@@ -346,7 +379,7 @@ async function main() {
     process.exit(1);
   }
 
-  process.exit(runCli(validate, role, payload, dispatch));
+  process.exit(runCli(validate, role, payload, dispatch, print));
 }
 
 if (import.meta.main) {

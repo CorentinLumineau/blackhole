@@ -61,8 +61,8 @@ issue thread is the audit surface, not a live chat):
 
 - **composite ≥ threshold** → proceed. The planner populates `reformulation` (`understood`,
   `assumed`, `if_wrong`) on `status: ready` for `quick`/`standard` tracks (`worker-schemas.md`
-  § Reformulation (async veto surface)); the orchestrator formats it via
-  `scripts/lib/reformulation-surface.ts` `formatReformulationComment()` and posts it as an
+  § Reformulation (async veto surface)); the orchestrator formats it with
+  `scripts/validate-worker-json.ts --print reformulation-comment` and posts it as an
   **issue comment** (`phase-plan.md` § Reformulation posting) — this is the audit trail and the
   asynchronous veto surface. The user can intervene via chat, `merge_hold`, or closing the PR;
   the orchestrator does not wait for a response before continuing.

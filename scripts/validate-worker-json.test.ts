@@ -13,6 +13,7 @@ import {
   type Role,
 } from './validate-worker-json';
 import { receiptId } from './lib/wave-plan.ts';
+import { formatReformulationComment } from './lib/reformulation-surface.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const fixturesDir = path.join(root, 'fixtures/worker-json');
@@ -1359,6 +1360,55 @@ describe('validate-worker-json CLI mode', () => {
     const result = await runValidateWorkerCli(['--role', 'hunter', '--json', payload]);
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toContain('error');
+  });
+
+  const printOf = (role: Role, payload: unknown, print: string) =>
+    runValidateWorkerCli(['--role', role, '--json', JSON.stringify(payload), '--print', print]);
+
+  test('--print reformulation-comment writes the marked comment of a ready plan', async () => {
+    const plan = readFixture('planner-ready.json');
+    const result = await printOf('planner', plan, 'reformulation-comment');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe(`<!-- blackhole:reformulation -->\n${formatReformulationComment(plan.reformulation)}\n`);
+  });
+
+  test('--print partial-notes writes the one-line queue notes of a partial return', async () => {
+    const partial = readFixture('implementer-partial.json');
+    partial.partial_result.work_remaining = 'Open PR,\nrun lint.';
+    const result = await printOf('implementer', partial, 'partial-notes');
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:remaining=Open PR, run lint.\n');
+  });
+
+  test.each([
+    ['partial-notes', readFixture('planner-ready.json')],
+    ['reformulation-comment', readFixture('planner-partial.json')],
+    ['reformulation-comment', { ...readFixture('planner-ready-skip.json'), reformulation: 'not checked on this track' }],
+  ])('--print %s fails on a valid return without that text', async (print, payload) => {
+    expect(validateWorker('planner', payload)).toEqual([]);
+    const result = await printOf('planner', payload, print);
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain(`--print ${print}: the planner return has none`);
+  });
+
+  test('--print writes nothing for an invalid return', async () => {
+    const plan = readFixture('planner-ready.json');
+    delete plan.plan_path;
+    const result = await printOf('planner', plan, 'reformulation-comment');
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe('');
+    expect(result.stderr).toContain('plan_path');
+  });
+
+  test.each([
+    [['--json', '{}', '--print', 'toString'], '--print must be one of'],
+    [['--json', '{}', '--print'], '--print must be one of'],
+    [['--print', 'partial-notes'], '--print requires --file or --json'],
+  ])('refuses the arguments %j', async (args, message) => {
+    const result = await runValidateWorkerCli(['--role', 'planner', ...args]);
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toContain(message);
   });
 });
 

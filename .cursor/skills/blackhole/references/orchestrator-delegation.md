@@ -193,9 +193,8 @@ order — each step is a hard gate over the ones below it:
 1. Plan artifact exists on disk at `{repo_root}/.blackhole/plans/issue-N.md`
 2. Planner worker JSON returned `status: ready` (not `blocked`)
 3. **Reformulation posted (issue #456)** — when `track` is `quick` or `standard`, planner JSON
-   includes a valid `reformulation` object and the orchestrator has posted
-   `formatReformulationComment(reformulation)` to the issue thread via
-   `gh issue comment <issue_number> --body "$(cat <<'EOF' ... EOF)"` before implement spawn
+   includes a valid `reformulation` object and the orchestrator has posted the output of
+   `validate-worker-json.ts --print reformulation-comment` to the issue thread before implement spawn
    (`phase-plan.md` § Reformulation posting; `confidence-gates.md` § Async Two-Band Mapping).
    Skip when `track: skip|design|brainstorm`, when `status: blocked`, or when `reformulation`
    fails validation. Vacuously satisfied for exempt tracks.
