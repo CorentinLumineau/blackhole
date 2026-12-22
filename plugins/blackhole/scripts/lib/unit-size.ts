@@ -44,9 +44,12 @@ export function measurePlan(touchPathsSection: string, taskCount: number): PlanM
   return { files: paths.length, domains: domainsOf(paths).size, tasks: taskCount };
 }
 
+/** One task of a plan's task section, at the start of a line: a checkbox (the template's form) or a number. */
+export const TASK_ITEM = /^(?:- \[[ xX]\]|\d+\.)\s+/gm;
+
 /** Checkbox or numbered items of the plan's `## Task Breakdown`, or of `## Task Steps` (Quick Track) when that section is absent; each carries at least one acceptance criterion. */
 export const countTasks = (planText: string): number => {
-  const items = (section: string): number => (extractSection(planText, section).match(/^(?:- \[[ xX]\]|\d+\.)\s/gm) ?? []).length;
+  const items = (section: string): number => (extractSection(planText, section).match(TASK_ITEM) ?? []).length;
   return extractSection(planText, 'Task Breakdown') ? items('Task Breakdown') : items('Task Steps');
 };
 

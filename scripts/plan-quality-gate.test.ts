@@ -143,14 +143,14 @@ describe('plan-quality-gate CLI — end to end', () => {
     return JSON.parse(stdout).advisories;
   };
 
-  test('prints each advisory under its check, and still exits 0', async () => {
+  test.each([['numbered', '1.'], ['checkbox', '- [ ]']])('prints each advisory of a %s plan under its check, and still exits 0', async (_form, item) => {
     const advisories = await advise([
       '## Touch-Paths',
       '- `src/references/blackhole-vcodes.md`',
       '## Task Breakdown',
-      '1. **Sweep references** — **AC**: `grep -rn "commit the ADR" documentation/` returns zero remaining matches.',
-      '2. **Update checklist** — retain "commit the ADR" verbatim. **AC**: the line is there.',
-      '3. **Mint a new row** — bump `VCODE_TABLE_ROW_COUNT` from `89` to `90`. **AC**: verify passes.',
+      item + ' **Sweep references** — **AC**: `grep -rn "commit the ADR" documentation/` returns zero remaining matches.',
+      item + ' **Update checklist** — retain "commit the ADR" verbatim. **AC**: the line is there.',
+      item + ' **Mint a new row** — bump `VCODE_TABLE_ROW_COUNT` from `89` to `90`. **AC**: verify passes.',
     ]);
     expect(advisories).toEqual({
       ac_sweep_conflict: ['"Sweep references" sweeps `commit the ADR` to zero matches, "Update checklist" retains it'],
@@ -163,6 +163,11 @@ describe('plan-quality-gate CLI — end to end', () => {
   test('reads the Task Steps of a Quick Track plan for a missing companion path', async () => {
     const advisories = await advise(['## Touch-Paths', '- `src/references/blackhole-vcodes.md`', '## Task Steps', '1. Mint a new row.']);
     expect(Object.keys(advisories)).toEqual(['touch_paths_ssot_gap']);
+  });
+
+  test('a checkbox task without an acceptance criterion fails ac_mapping, and one with it passes', () => {
+    expect(findMissingAcMapping('- [ ] **First** — do it. **AC**: it is there.\n- [ ] Second task — no marker.\n')).toEqual(['Second task']);
+    expect(findMissingAcMapping('- [ ] **First** — do it. — **AC**: it is there.\n')).toEqual([]);
   });
 
   test('flags a nonexistent critical file, a vague mitigation, and a missing AC marker', async () => {

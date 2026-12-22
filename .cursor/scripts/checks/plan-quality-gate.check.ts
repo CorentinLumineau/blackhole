@@ -5,6 +5,7 @@ import { findMissingGateMarkers, PLANNER_TRACK_MODULE_DIR, readPlannerWithTracks
 import {
   extractBacktickPaths as extractBacktickPathsFromLib,
 } from '../lib/plan-touch-path-ssot-pairs.ts';
+import { TASK_ITEM } from '../lib/unit-size.ts';
 
 export { findTouchPathSsotGaps, TOUCH_PATH_SSOT_PAIRS } from '../lib/plan-touch-path-ssot-pairs.ts';
 
@@ -65,9 +66,14 @@ export const findVagueMitigations = (
     });
 
 // Plan-time AC-satisfiability heuristics (advisory-only, no CheckResult/runChecks entry).
+/** Each task with its label (the bold lead, else the words before the first dash) and its text, up to the next task or an unindented paragraph. */
 export const splitTaskBreakdownBullets = (section: string): Array<{ label: string; text: string }> => {
-  const starts = [...section.matchAll(/^\d+\.\s+\*\*(.+?)\*\*/gm)];
-  return starts.map((m, i) => ({ label: m[1], text: section.slice(m.index!, starts[i + 1]?.index ?? section.length) }));
+  const starts = [...section.matchAll(TASK_ITEM)];
+  return starts.map((m, i) => {
+    const text = section.slice(m.index!, starts[i + 1]?.index ?? section.length).split(/\n\s*\n(?=\S)/)[0]!;
+    const line = text.slice(m[0].length).split('\n')[0]!;
+    return { label: /^\*\*(.+?)\*\*/.exec(line)?.[1] ?? line.split(' — ')[0]!.trim(), text };
+  });
 };
 export const extractQuotedBranches = (line: string): string[] => {
   const quoted = line.match(/"([^"]+)"/);

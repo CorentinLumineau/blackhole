@@ -155,7 +155,19 @@ describe('splitTaskBreakdownBullets', () => {
     expect(tasks[0].text).not.toContain('Second task');
   });
 
-  test('a section with no numbered tasks returns []', () => {
+  test('reads the checkbox tasks of the plan template, labelled or not', () => {
+    const tasks = splitTaskBreakdownBullets('- [ ] **First task** — do it.\n  - a detail\n- [x] Second task — done.\n');
+    expect(tasks.map((t) => t.label)).toEqual(['First task', 'Second task']);
+    expect(tasks[0].text).toContain('a detail');
+  });
+
+  test('prose after the last task is not part of it', () => {
+    const [task] = splitTaskBreakdownBullets('1. **Only task** — do it.\n\n   Still the task.\n\nNever bump `X_COUNT` from `89` to `90`.\n');
+    expect(task.text).toContain('Still the task.');
+    expect(task.text).not.toContain('Never bump');
+  });
+
+  test('a section with no tasks returns []', () => {
     expect(splitTaskBreakdownBullets('## Task Breakdown\nno tasks here\n')).toEqual([]);
   });
 });
