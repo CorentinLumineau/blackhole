@@ -361,7 +361,8 @@ const warnUnreadable = ({ unreadable }: HeartbeatResult): void => {
 /**
  * Writes this session's record. A campaign file that cannot be read never stops the write, since a
  * record left to lapse shows peers no session and no claims: the record then keeps the claims
- * (`queue.json`) or the role and manager (`config.json`) it already had, and the result names the file.
+ * (`queue.json`) or the role and manager (`config.json`) it already had, or those of the earlier
+ * session it replaces, and the result names the file.
  */
 function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps, captured: number[] = []): HeartbeatResult {
   const host = deps.hostname();
@@ -406,15 +407,23 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   const now = new Date(nowMs).toISOString();
   const startedAt = own?.started_at ?? now;
   // Read before the loop below deletes a predecessor's file: its claims move into this record.
-  const inherited = records.filter((r) => r.session !== session && isSelf(r, self)).flatMap((r) => r.claims);
-  const recorded = own?.claims ?? [];
-  const claimsFrom = (q: QueueJson | null): number[] =>
-    id.hostScoped
-      ? sessionClaims({ queue: q, recorded, inherited, captured, liveRecords: livePeers(records, self, nowMs), self: { session, started_at: startedAt } })
-      : claimsOf(q);
-  const claims = queue === undefined ? [...new Set([...recorded, ...inherited, ...captured])].sort((a, b) => a - b) : claimsFrom(queue);
+  const replaced = records.filter((r) => r.session !== session && isSelf(r, self));
+  const inherited = replaced.flatMap((r) => r.claims);
+  const claims =
+    id.hostScoped || queue === undefined
+      ? sessionClaims({
+          queue,
+          recorded: own?.claims ?? [],
+          inherited,
+          captured,
+          // A token-mode session keeps a unit an older peer also claims, as `claimsOf` does.
+          liveRecords: id.hostScoped ? livePeers(records, self, nowMs) : [],
+          self: { session, started_at: startedAt },
+        })
+      : claimsOf(queue);
+  const coordinated = coordination ?? own ?? replaced[0];
   // An earlier session of this campaign in this worktree (a lost token, or a host-scoped predecessor) is replaced.
-  for (const r of records) if (r.session !== session && isSelf(r, self)) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
+  for (const r of replaced) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
   const record: PeerRecord = {
     version: 1,
     session,
@@ -422,8 +431,8 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     host,
     host_session: hostSession ?? own?.host_session ?? null,
     host_pid: deps.hostPid(),
-    role: (coordination ?? own)?.role ?? 'solo',
-    manager_session: (coordination ?? own)?.manager_session ?? null,
+    role: coordinated?.role ?? 'solo',
+    manager_session: coordinated?.manager_session ?? null,
     turn,
     started_at: startedAt,
     heartbeat_at: now,

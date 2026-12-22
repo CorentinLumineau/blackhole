@@ -121,7 +121,7 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
   }
 }
 
-/** The `planWave` input from the campaign dirs and gate flags; a missing queue or an unreadable `run-context.json` exits `noQueueCode`. */
+/** The `planWave` input from the campaign dirs and gate flags; a missing or unreadable queue, or an unreadable `run-context.json`, exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
@@ -143,7 +143,12 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     if (!fs.existsSync(queuePath)) fail(noQueueCode, `wave-plan: no queue at ${queuePath}`);
     const configPath = path.join(dir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
-    const queue = readJsonFile(queuePath, queuePath) as QueueJson;
+    let queue: QueueJson;
+    try {
+      queue = readJsonFile(queuePath, queuePath) as QueueJson;
+    } catch (error) {
+      return fail(noQueueCode, `wave-plan: cannot read the queue: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const base = baseOf(dir, config);
     // Every dir of a shared repo name is qualified, so a bare `repo#N` unit key is never ambiguous between two dirs.
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;

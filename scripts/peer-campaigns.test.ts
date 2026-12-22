@@ -970,6 +970,45 @@ describe('per-session claims', () => {
     expect(registryFiles()).toEqual(['sess_succ.json']);
   });
 
+  /** Runs `check` with `file` of wt1's campaign dir set to `text`, then restores it. */
+  const withFile = (file: string, text: string, check: (full: string) => void) => {
+    const full = path.join(campaign(wt1), file);
+    const before = fs.existsSync(full) ? fs.readFileSync(full) : null;
+    fs.writeFileSync(full, text);
+    try {
+      check(full);
+    } finally {
+      if (before === null) fs.rmSync(full, { force: true });
+      else fs.writeFileSync(full, before);
+    }
+  };
+
+  test('with a queue that does not parse, a unit an older session holds still stays with it', () => {
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_old', process.pid, T0), { claim: 10 });
+    withFile('queue.json', '{not json', () => {
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_new', process.ppid, T0 + 1000), { claim: 10 });
+        ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_new', process.ppid, T0 + 1000), { claim: 11 });
+      } finally {
+        errors.mockRestore();
+      }
+    });
+    expect(readRecord('sess_old').claims).toEqual([10]);
+    expect(readRecord('sess_new').claims).toEqual([11]);
+  });
+
+  test('with a config that does not parse, a successor keeps its predecessor role and manager', () => {
+    const coordination = { role: 'peer', manager_session: 'manager-1' };
+    withFile('config.json', JSON.stringify({ usage_budget: { coordination } }), (config) => {
+      ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_pred', deadPid(), T0), { claim: 10 });
+      fs.writeFileSync(config, '{not json');
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], depsFor('sess_succ', process.pid, T0 + 60_000)).code).toBe(1);
+    });
+    expect(readRecord('sess_succ')).toMatchObject({ claims: [10], ...coordination });
+    expect(registryFiles()).toEqual(['sess_succ.json']);
+  });
+
   test('a token-mode heartbeat still publishes every non-done queue unit', () => {
     const tokenDeps: RegistryDeps = { ...realDeps, hostSessionId: () => null, hostPid: () => process.pid };
     const token = path.join(campaign(wt2), '.tmp', 'campaign-session.json');

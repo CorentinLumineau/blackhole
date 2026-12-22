@@ -222,10 +222,15 @@ describe('wave-plan check', () => {
     expect(fs.readdirSync(a).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
-  test('a missing proposal or unknown flag exits 2; a missing queue or a missing gate for a heavy step exits 3', () => {
+  test('a missing proposal or unknown flag exits 2; a missing or unparseable queue or a missing gate for a heavy step exits 3', () => {
     expect(run('check', '--campaign-dir', campaign(drain)).code).toBe(2);
     expect(run('check', '--bogus', '--proposal', '{}').code).toBe(2);
     expect(run('check', '--campaign-dir', campaign(null), ...proposal([])).code).toBe(3);
+    const torn = campaign(drain);
+    fs.writeFileSync(path.join(torn, 'queue.json'), '{not json');
+    const unread = run('check', '--campaign-dir', torn, ...proposal([]));
+    expect(unread.code).toBe(3);
+    expect(unread.err).toContain('wave-plan: cannot read the queue');
     const r = run('check', '--campaign-dir', campaign(drain), ...proposal([fixRound]));
     expect(r.code).toBe(3);
     expect(r.err).toContain('--pace');
