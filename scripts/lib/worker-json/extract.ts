@@ -13,16 +13,26 @@ export function parseJsonObject(raw: string, label: string): unknown {
   }
 }
 
+/**
+ * The last `json` fence that is not an empty object: a fence before it may be a quoted example. When
+ * that last one does not parse and another precedes it, this throws: the caller's scan for bare objects
+ * would find the example. A first fence that does not parse gives null. With only empty objects, one is returned.
+ */
 function extractFencedJson(text: string): unknown | null {
-  const match = text.match(/```json\s*\n([\s\S]*?)\n```/i);
-  if (!match) {
-    return null;
+  let empty: unknown | null = null;
+  const fences = [...text.matchAll(/```json\s*\n([\s\S]*?)\n```/gi)];
+  for (const [i, [, body]] of [...fences.entries()].reverse()) {
+    let parsed: unknown;
+    try {
+      parsed = parseJsonObject(body!.trim(), 'fenced json block');
+    } catch (error) {
+      if (i > 0) throw error;
+      return null;
+    }
+    if (isObject(parsed) && Object.keys(parsed).length > 0) return parsed;
+    empty = parsed;
   }
-  try {
-    return parseJsonObject(match[1].trim(), 'fenced json block');
-  } catch {
-    return null;
-  }
+  return empty;
 }
 
 interface ObjectSpan {
