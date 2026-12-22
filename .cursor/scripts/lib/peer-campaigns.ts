@@ -1,5 +1,6 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import type { QueueJson } from './campaign-status/types.ts';
+import type { QueueIssue, QueueJson } from './campaign-status/types.ts';
+import { LANE_LABEL_PREFIX, laneOfLabel } from './lane.ts';
 
 // Peer campaign detection (ADR-057). Every campaign session keeps one heartbeat record in the
 // clone's git common dir, so sessions in different worktrees of one clone see each other. This
@@ -224,6 +225,24 @@ export const ANOTHER_SESSION = 'another session:';
 export function peerClaims(peers: Pick<PeerRecord, 'session' | 'claims'>[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const p of peers) for (const n of p.claims) out[String(n)] = p.session;
+  return out;
+}
+
+/**
+ * Issue number (as a queue key) → the own-lane `in-progress:<lane>` label on an entry with no PR and
+ * no dispatch stamp that `own` (this session's records) does not claim. A campaign labels an entry
+ * only while it is in flight or carries its PR, so such a label is a same-lane session's claim, and
+ * that session may publish no record this clone can read (a linked worktree with no queue). Another
+ * lane's label is not counted: forge-sync holds it as `another lane:`. A stale label leaves with the
+ * claim lease (`findStaleOwnClaims`).
+ */
+export function labelClaims(issues: Record<string, QueueIssue>, lanes: ReadonlySet<string>, own: readonly number[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [key, e] of Object.entries(issues)) {
+    if (DONE_STATUSES.includes(e.status ?? '') || typeof e.pr === 'number' || e.dispatch || own.includes(Number(key))) continue;
+    const label = (e.labels ?? []).find((l) => l.startsWith(LANE_LABEL_PREFIX) && lanes.has(laneOfLabel(l) ?? ''));
+    if (label) out[key] = label;
+  }
   return out;
 }
 

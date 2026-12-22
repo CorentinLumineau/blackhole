@@ -12,8 +12,9 @@ import { appendPaceLog, buildPaceRecord, isGhBudgetVerdict, isPaceVerdict, isRes
 import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { capWorkersByRoute, readRecordedWorkerCap } from './lib/run-context.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
-import { peerClaims } from './lib/peer-campaigns.ts';
-import { detectForCampaign, ensureHeartbeatForCampaign, ownSessionsForCampaign, sameCampaignDir } from './peer-campaigns.ts';
+import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
+import { ownLanes, readLaneConfig } from './lib/lane.ts';
+import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
@@ -63,7 +64,7 @@ function heldIssues(dir: string, issues: Record<string, QueueIssue>, failCode: n
   }
 }
 
-type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown };
+type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown; catchup?: unknown };
 
 function checkBatchMain(argv: string[]): void {
   const lightOnly = argv.includes('--light-only');
@@ -98,17 +99,20 @@ function sizingOf(config: Config): PrSizing {
 }
 
 /**
- * The live peers' claims on this campaign dir, and this session's own ids. A peer record with no
- * `campaign_dir` (an older plugin) publishes the queue-wide set, own units included, so it is not read.
- * The registry never fails the plan: an unreadable one adds no claim and says so on stderr.
+ * The live peers' claims on this campaign dir, then the same-lane labels no own record claims
+ * (`labelClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
+ * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
+ * plan: an unreadable one adds no record claim and says so on stderr, and every own-lane label holds.
  */
-function peerView(dir: string): { claims: Record<string, string>; own: string[] } {
+function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config): { claims: Record<string, string>; own: string[] } {
+  const lanes = ownLanes(readLaneConfig(config).lane);
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
-    return { claims: peerClaims(peers), own: ownSessionsForCampaign(dir) };
+    const own = ownViewForCampaign(dir);
+    return { claims: { ...labelClaims(issues, lanes, own.claims), ...peerClaims(peers) }, own: own.sessions };
   } catch (error) {
     console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: {}, own: [] };
+    return { claims: labelClaims(issues, lanes, []), own: [] };
   }
 }
 
@@ -140,7 +144,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    const peer = peerView(dir);
+    const peer = peerView(dir, queue.issues ?? {}, config);
     return {
       repo,
       issues: releaseOwnSessionHolds(heldIssues(dir, queue.issues ?? {}, noQueueCode), peer.own),

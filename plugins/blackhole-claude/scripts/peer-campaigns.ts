@@ -257,13 +257,23 @@ export function detectForCampaign(campaignDir: string, deps: RegistryDeps = real
 export const sameCampaignDir = (peer: { campaign_dir?: string }, dir: string): boolean =>
   peer.campaign_dir !== undefined && path.resolve(peer.campaign_dir) === path.resolve(dir);
 
-/** This session's id and the earlier sessions of this campaign it supersedes; `[]` outside git or with no session id. */
-export function ownSessionsForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): string[] {
+/**
+ * This session's id and the earlier sessions of this campaign it supersedes, and the issues their
+ * records claim; both empty outside git or with no session id.
+ */
+export function ownViewForCampaign(campaignDir: string, deps: RegistryDeps = realDeps): { sessions: string[]; claims: number[] } {
   const clone = resolveClone(campaignDir, deps);
-  if (!clone) return [];
-  const self = selfIdentity(campaignDir, clone, readRegistry(clone.registry, deps.nowMs()).entries, deps);
-  return self.session ? [self.session, ...self.superseded] : [];
+  if (!clone) return { sessions: [], claims: [] };
+  const entries = readRegistry(clone.registry, deps.nowMs()).entries;
+  const self = selfIdentity(campaignDir, clone, entries, deps);
+  if (!self.session) return { sessions: [], claims: [] };
+  const sessions = [self.session, ...self.superseded];
+  const claims = recordsOf(entries).filter((r) => sessions.includes(r.session)).flatMap((r) => r.claims);
+  return { sessions, claims: [...new Set(claims)].sort((a, b) => a - b) };
 }
+
+/** This session's id and the earlier sessions of this campaign it supersedes (`ownViewForCampaign`). */
+export const ownSessionsForCampaign = (campaignDir: string, deps: RegistryDeps = realDeps): string[] => ownViewForCampaign(campaignDir, deps).sessions;
 
 /** Runs a best-effort registry write: false when it was refused or hit a filesystem error, anything else rethrown. */
 function bestEffort(write: () => boolean): boolean {

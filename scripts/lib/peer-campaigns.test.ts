@@ -10,6 +10,7 @@ import {
   supersededSessions,
   withForgeLeg,
   PEER_LEASE_MINUTES,
+  labelClaims,
   peerClaims,
   sessionClaims,
   type DetectedPeer,
@@ -230,6 +231,26 @@ describe('supersededSessions', () => {
     expect(supersededSessions([record({ host_pid: 300 })], me, alive)).toEqual([]);
     expect(supersededSessions([here({ host: 'other-box', host_pid: 300 })], me, alive)).toEqual([]);
     expect(supersededSessions([here({ session: self.session, host_pid: 300 })], me, alive)).toEqual([]);
+  });
+});
+
+describe('labelClaims', () => {
+  const legacy = new Set(['claude', 'blackhole']);
+  test('an own-lane in-progress label on an entry with no PR, no stamp and no own claim is a claim', () => {
+    expect(labelClaims({ '1': { status: 'ready', labels: ['kind/bug', 'in-progress:claude'] }, '2': { status: 'ready', labels: ['kind/bug'] } }, legacy, [])).toEqual({ '1': 'in-progress:claude' });
+  });
+  test('an own claim, a PR, a dispatch stamp or a done entry is not a label claim', () => {
+    const l = ['in-progress:blackhole'];
+    const issues = {
+      '1': { status: 'ready', labels: l },
+      '2': { status: 'ready', labels: l, pr: 20 },
+      '3': { status: 'in-flight', labels: l, dispatch: { receipt_id: 'r', role: 'planner', step: 'plan', at: 't' } },
+      '4': { status: 'merged', labels: l },
+    };
+    expect(labelClaims(issues, legacy, [1])).toEqual({});
+  });
+  test('another lane\'s label and an agent:* label are not label claims', () => {
+    expect(labelClaims({ '1': { status: 'ready', labels: ['in-progress:claude'] }, '2': { status: 'ready', labels: ['agent:acct'] } }, new Set(['acct']), [])).toEqual({});
   });
 });
 
