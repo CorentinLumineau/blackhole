@@ -1,4 +1,5 @@
-import { ownerGateLabelOf, waitReason } from './campaign-status/blocked-classes.ts';
+import { issueMatchesScope, readScope } from '../forge-scope.ts';
+import { ownerGateLabelOf,waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
@@ -7,7 +8,7 @@ import { isClaimStale } from './lane.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { isAgentPr, readOwnerApprovedLabels } from './open-pr-cap.ts';
 import { answeredHolds, withAnsweredHolds } from './owner-hold.ts';
-import { drainStep } from './pareto-order.ts';
+import { drainStep, reviewVerdict } from './pareto-order.ts';
 import { isMilestoneOpen, openParents } from './wave-group.ts';
 
 // A drain milestone finishes open pull requests before the milestones that depend on it start. It ends on its exit
@@ -79,13 +80,13 @@ export type DrainView = {
  * reader of the drain order takes it (`withAnsweredHolds`) and from the pull requests themselves, since one with no live
  * entry, or one another lane holds, can wait on the owner too. A hold then reaches each pull request that merges after it:
  * a stack child, and one whose `merge_after` names a held one or an issue with no pull request yet, whose work may be
- * behind the drain. So does an approved one of a gated batch, which merges only once every issue in scope is approved.
+ * behind the drain. An approved one of a gated batch is held too while an issue in scope is not approved (`merge-gate.md` § 1).
  */
 export function prHolds(
   queue: QueueJson,
   decisions: OwnerDecision[],
   open: ForgePr[],
-  config: { decisions?: unknown; merge_mode?: string },
+  config: Parameters<typeof readScope>[0] & { decisions?: unknown; merge_mode?: string },
   { loops = [], lane }: { loops?: Loop[]; lane?: string | null } = {},
 ): Pick<DrainView, 'held' | 'running'> {
   const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
@@ -93,8 +94,7 @@ export function prHolds(
   const running = new Set(live.filter(({ step }) => step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
   const waitsOnOwner = ({ issue, step }: (typeof live)[number]): boolean =>
     step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || waitReason(issue, issues, null).owner || issue.merge_hold === true);
-  const waitsOnBatch = ({ step }: (typeof live)[number]): boolean => config.merge_mode === 'gated-batch' && step?.kind === 'action' && step.action === 'merge-gate';
-  const held = new Set(live.filter((l) => waitsOnOwner(l) || waitsOnBatch(l)).map(({ pr }) => pr));
+  const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
   const holdOf = answeredHolds(decisions);
@@ -120,6 +120,12 @@ export function prHolds(
     size = held.size;
     for (const p of open) if (isHeldBack(p)) held.add(p.number);
   }
+
+  // Last, so that it does not reach what merges after: a stack child still in review or in a fix round can move.
+  const scope = readScope(config);
+  const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
+  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && reviewVerdict(i) !== 'LGTM');
+  if (isBatchWaiting) for (const { pr, step } of live) if (step?.kind === 'action' && step.action === 'merge-gate') held.add(pr);
   return { held, running };
 }
 

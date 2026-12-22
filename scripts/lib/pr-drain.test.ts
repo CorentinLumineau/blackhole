@@ -206,11 +206,36 @@ describe('prHolds', () => {
     expect(heldOf(entries, [pr(70)])).toContain(70);
   });
 
-  test('an approved one waits on its gated batch, one still in review does not', () => {
-    const route = { path: 'direct' };
-    const entries = { '7': { status: 'ready', pr: 70, route, last_review: { status: 'approved' } }, '8': { status: 'ready', pr: 80, route } } as unknown as Record<string, QueueIssue>;
-    expect(heldOf(entries, [pr(70), pr(80)], { config: { merge_mode: 'gated-batch' } })).toEqual([70]);
-    expect(heldOf(entries, [pr(70), pr(80)], { config: { merge_mode: 'immediate' } })).toEqual([]);
+  describe('of a gated batch', () => {
+    const entry = (over: object): QueueIssue => ({ status: 'ready', route: { path: 'direct' }, ...over }) as unknown as QueueIssue;
+    const approved = (n: number, over: object = {}): QueueIssue => entry({ pr: n, last_review: { status: 'approved' }, ...over });
+    const batch = { merge_mode: 'gated-batch' };
+    const open = [pr(70), pr(80)];
+
+    test.each<[string, QueueIssue]>([
+      ['in review', entry({ pr: 80 })],
+      ['in review and stacked on it', entry({ pr: 80, stacked_on: 7 })],
+      ['in a fix round and merging after it', entry({ pr: 80, merge_after: [7], last_review: { status: 'changes_requested' } })],
+    ])('an approved one waits, one %s does not', (_name, other) => {
+      expect(heldOf({ '7': approved(70), '8': other }, open, { config: batch })).toEqual([70]);
+      expect(heldOf({ '7': approved(70), '8': other }, open, { config: { merge_mode: 'immediate' } })).toEqual([]);
+    });
+
+    test('an approved one waits for an issue with no pull request yet', () => {
+      expect(heldOf({ '7': approved(70), '8': entry({}) }, open, { config: batch })).toEqual([70]);
+    });
+
+    test('none waits once every issue in scope is approved or done', () => {
+      expect(heldOf({ '7': approved(70), '8': approved(80, { merge_after: [7] }), '9': entry({ status: 'merged' }) }, open, { config: batch })).toEqual([]);
+    });
+
+    test.each<[string, object, object, object]>([
+      ['milestone', { scope_milestone: 'v1' }, { milestone: 'v1' }, { milestone: 'v2' }],
+      ['label', { scope_labels: ['core'] }, { labels: ['core'] }, { labels: ['docs'] }],
+    ])('an unapproved issue outside the %s scope holds nothing', (_name, scope, inside, outside) => {
+      expect(heldOf({ '7': approved(70, inside), '8': entry(outside) }, open, { config: { ...batch, ...scope } })).toEqual([]);
+      expect(heldOf({ '7': approved(70, inside), '8': entry(inside) }, open, { config: { ...batch, ...scope } })).toEqual([70]);
+    });
   });
 
   test('one that merges after an issue with no pull request yet, or after a held one, counts; after one that can move it does not', () => {
