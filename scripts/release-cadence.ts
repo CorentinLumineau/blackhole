@@ -112,6 +112,7 @@ export type CadenceJsonStatus = {
   threshold: number;
 };
 
+/** The tag reads throw when git fails: `null` and `false` only ever mean absent, so the cut never runs on a guess. */
 export type ReleaseCadenceDeps = {
   env: NodeJS.ProcessEnv;
   git: (cmd: string) => string;
@@ -200,31 +201,6 @@ function defaultPendingCommits(git: (cmd: string) => string, latestTag: string |
   return parseFirstParentLog(
     git(`git log --first-parent --name-only --format=${FIRST_PARENT_LOG_FORMAT}${range}`),
   );
-}
-
-function defaultLatestVTag(git: (cmd: string) => string): string | null {
-  try {
-    return parseLatestVTagList(git("git tag -l 'v*' --sort=-version:refname"));
-  } catch {
-    return null;
-  }
-}
-
-function defaultTagDateIso(git: (cmd: string) => string, tag: string): string | null {
-  try {
-    return git(`git log -1 --format=%cI ${tag}`) || null;
-  } catch {
-    return null;
-  }
-}
-
-function defaultTagExists(git: (cmd: string) => string, tag: string): boolean {
-  try {
-    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function ghErrorText(err: unknown): string {
@@ -365,9 +341,9 @@ export function createDefaultReleaseCadenceDeps(
     error: (msg) => console.error(msg),
     pendingCommits: (latestTag) => defaultPendingCommits(git, latestTag),
     listVerifyRuns: () => listVerifyRuns(git, process.env),
-    latestVTag: () => defaultLatestVTag(git),
-    tagDateIso: (tag) => defaultTagDateIso(git, tag),
-    tagExists: (tag) => defaultTagExists(git, tag),
+    latestVTag: () => parseLatestVTagList(git("git tag -l 'v*' --sort=-version:refname")),
+    tagDateIso: (tag) => git(`git log -1 --format=%cI ${tag}`) || null,
+    tagExists: (tag) => git(`git tag -l ${tag}`).trim().length > 0,
     remoteTagExists: (tag) => remoteTagExists(git, tag),
     releaseExists: (tag) => releaseExistsVia(runGh, tag),
     isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
@@ -394,14 +370,6 @@ export function createDefaultReleaseCadenceDeps(
 
 function quotedGitPaths(paths: string[]): string {
   return paths.map((p) => `'${p.replace(/'/g, `'\\''`)}'`).join(' ');
-}
-
-function safeHeadSubject(deps: ReleaseCadenceDeps): string {
-  try {
-    return deps.git('git log -1 --format=%s');
-  } catch {
-    return '';
-  }
 }
 
 export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Promise<CadenceJsonStatus> {
@@ -554,7 +522,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   deps.configureGitIdentity();
 
-  const headSubject = safeHeadSubject(deps);
+  const headSubject = deps.git('git log -1 --format=%s');
   const latestTag = deps.latestVTag();
   const commits = deps.pendingCommits(latestTag);
   const pendingShipped = pendingCommitsForCut(commits).length;

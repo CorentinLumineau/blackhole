@@ -127,6 +127,7 @@ A cut that starts after `main` moved past the SHA it was created on skips with a
 (`git push --atomic origin main <tag>`), retrying a rejected push twice (2 s apart) before it fails, so a
 rejected tag push cannot leave an untagged prepare commit on `main`. After the retries are spent the local
 tag is deleted and the run exits 1.
+A git read of the HEAD subject or of a tag that fails exits 1: it never counts as a missing tag or marker.
 An orphan release commit (HEAD is `chore(release): prepare <tag> [skip release]` and the tag exists neither
 locally nor on origin) is resumed before the `[skip release]` gate: `cutRelease` validates, tags and pushes
 it even when fewer than the threshold of PRs are pending. When an untagged prepare commit (`chore(release): prepare <tag> [skip release]`) is already on

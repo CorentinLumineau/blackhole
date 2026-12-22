@@ -84,12 +84,8 @@ export function findManifestVersionMismatches(
 }
 
 function tagExists(git: (cmd: string) => string, tag: string): boolean {
-  try {
-    git(`git rev-parse --verify --quiet refs/tags/${tag}`);
-    return true;
-  } catch {
-    return false;
-  }
+  // Empty output means absent; a git failure throws, as in `remoteTagExists`.
+  return git(`git tag -l ${tag}`).trim().length > 0;
 }
 
 /** True when `refs/tags/<tag>` exists on `origin`; rethrows on non-zero exit or spawn error so callers fail closed. */
