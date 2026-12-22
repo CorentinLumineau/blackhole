@@ -58,14 +58,15 @@ export const computeDocHealthSignal = (
   queueJsonPath = '',
   options: DocHealthSignalOptions = {},
 ): DocHealthSignal => {
-  const result = evaluateDocTreeHealth(docsDir);
   const resolved = resolveDocContract(path.dirname(docsDir), options.contractOptions);
+  const result = evaluateDocTreeHealth(docsDir, resolved.contract);
   const contractHash = hashDocContract(resolved.contract);
   const previous = options.previousContractHash;
   const changeNote = typeof previous === 'string' && previous !== '' && previous !== contractHash
     ? `V-DOCHEALTH-03: doc contract changed (${previous.slice(0, 12)} -> ${contractHash.slice(0, 12)}, source ${resolved.source})`
     : null;
-  const detail = [result.detail, changeNote].filter((d): d is string => !!d).join('; ') || null;
+  const fallbackNote = resolved.fellBackBecause ? `V-DOCHEALTH-03: doc contract fell back to ${resolved.source} (${resolved.fellBackBecause})` : null;
+  const detail = [result.detail, changeNote, fallbackNote].filter((d): d is string => !!d).join('; ') || null;
   const decisionLogPath = path.join(docsDir, 'reference/decision-log.md');
   const sweep = sweepDocLifecycle(path.dirname(docsDir), { docsDir, queuePath: queueJsonPath });
   return {

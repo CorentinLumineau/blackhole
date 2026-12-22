@@ -23,7 +23,6 @@ import {
 import { root } from './checks/check-utils.ts';
 import { findAdrsMissingIndexRow } from './lib/adr-index-presence.ts';
 import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
-import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 // Issue #462 (ADR-021 D6 Scope 1) — doc-health.check.ts: doc-tree health thresholds +
@@ -428,7 +427,7 @@ describe('findAdrsMissingIndexRow (V-DOCHEALTH-03, advisory)', () => {
 });
 
 describe('evaluateDocTreeHealth root INDEX row ceiling (foreign-index guard)', () => {
-  const ceiling = DOC_HEALTH_THRESHOLDS.rootIndexRowCeiling;
+  const ceiling = BUNDLED_DOC_CONTRACT.thresholds.root_index_rows;
   const rows = (n: number): string => Array.from({ length: n }, (_, i) => `| a/doc-${i}.md | s | audit | current | on release |`).join('\n');
 
   test('a blackhole-shaped index over the ceiling still reports the row count', () => {
@@ -493,10 +492,10 @@ describe('runChecks (real repo, structural shape)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// (g) doc-governance.md's stated threshold numbers match facts.ts's exported constants —
+// (g) doc-governance.md's stated threshold numbers match the bundled contract —
 // numeric-fact SSOT (Codebase Conventions), never independently hardcoded and eyeballed.
 // ---------------------------------------------------------------------------
-describe('doc-governance.md threshold prose matches facts.ts DOC_HEALTH_THRESHOLDS', () => {
+describe('doc-governance.md threshold prose matches the bundled contract', () => {
   test('all 4 thresholds are stated in prose and agree with the live constants', () => {
     const content = fs.readFileSync(path.join(root, 'src/references/doc-governance.md'), 'utf-8');
 
@@ -510,10 +509,10 @@ describe('doc-governance.md threshold prose matches facts.ts DOC_HEALTH_THRESHOL
     expect(treeAdvisory).not.toBeNull();
     expect(deprecationWindow).not.toBeNull();
 
-    expect(Number(lineCeiling![1])).toBe(DOC_HEALTH_THRESHOLDS.singleDocLineCeiling);
-    expect(Number(rowCeiling![1])).toBe(DOC_HEALTH_THRESHOLDS.rootIndexRowCeiling);
-    expect(Number(treeAdvisory![1])).toBe(DOC_HEALTH_THRESHOLDS.treeSizeAdvisory);
-    expect(Number(deprecationWindow![1])).toBe(DOC_HEALTH_THRESHOLDS.deprecationWindowDays);
+    expect(Number(lineCeiling![1])).toBe(BUNDLED_DOC_CONTRACT.thresholds.single_doc_lines);
+    expect(Number(rowCeiling![1])).toBe(BUNDLED_DOC_CONTRACT.thresholds.root_index_rows);
+    expect(Number(treeAdvisory![1])).toBe(BUNDLED_DOC_CONTRACT.thresholds.tree_files_advisory);
+    expect(Number(deprecationWindow![1])).toBe(BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days);
   });
 
   test('both new sections are present', () => {

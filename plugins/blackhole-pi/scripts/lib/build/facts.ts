@@ -42,7 +42,7 @@ export const VCODE_TABLE_ROW_COUNT = 150;
 export const MERCURE_VCODE_SNAPSHOT_STALE_DAYS = 90;
 
 // § facts — build-input-only directories (ADR-034, issue #719). A declared-fact / independent-
-// scan pair, the same shape VCODE_TABLE_ROW_COUNT/CONTENT_GATE_BUDGETS/DOC_HEALTH_THRESHOLDS
+// scan pair, the same shape VCODE_TABLE_ROW_COUNT/CONTENT_GATE_BUDGETS
 // already use: each entry names a directory under `src/` (path relative to `srcDir`, e.g.
 // `references/<module-set>`) whose `.md` files are build inputs consumed only via a
 // `{{INCLUDE:<dir>/*}}` marker (scripts/lib/build/content.ts `expandIncludes`) — never mirrored
@@ -113,7 +113,7 @@ export const REVIEWER_ONDEMAND_AUDIT_MODULE_COUNT = 13;
 export const PLANNER_TRACK_MODULE_COUNT = 4;
 
 // § facts — ADR revisit watch items (issue #710). A declared-fact / independent-scan pair, the
-// same shape `VCODE_TABLE_ROW_COUNT`/`CONTENT_GATE_BUDGETS`/`DOC_HEALTH_THRESHOLDS` already use:
+// same shape `VCODE_TABLE_ROW_COUNT`/`CONTENT_GATE_BUDGETS` already use:
 // each row names a threshold an accepted ADR promised to revisit at, checked independently by
 // `scripts/checks/adr-watch.check.ts` (V-WATCH-01) against the live file — never derived from
 // that same scan. Gives ADR-007's rejected-alternatives revisit trigger ("revisit
@@ -195,29 +195,6 @@ export type Target = (typeof PLATFORM_TARGETS)[number];
 // variant of a solved concern" — see `scripts/checks/vocabulary.check.ts`'s header comment.
 
 // § facts — content-gate budgets moved to content-gate-facts.ts (issue #952); see that file.
-
-/**
- * Doc-tree health thresholds (issue #462, ADR-021 D6 Scope 1) — declared exactly once here per
- * this file's SSOT convention above, consumed by `scripts/checks/doc-health.check.ts`
- * (V-DOCHEALTH-03) and cited by name — never restated as an inline numeric literal — in
- * `src/references/doc-governance.md`'s `## Doc-Tree Health Signal` section prose.
- * `verify.doc-health.test.ts` independently parses that compiled prose's stated numbers and
- * diffs them against this export, the same "declared once, independently verified" discipline
- * `V-GROUND-01` uses above.
- */
-export type DocHealthThresholds = {
-  singleDocLineCeiling: number;
-  rootIndexRowCeiling: number;
-  treeSizeAdvisory: number;
-  deprecationWindowDays: number;
-};
-
-export const DOC_HEALTH_THRESHOLDS: DocHealthThresholds = {
-  singleDocLineCeiling: 400,
-  rootIndexRowCeiling: 200,
-  treeSizeAdvisory: 500,
-  deprecationWindowDays: 90,
-};
 
 /**
  * ADR heading shapes (issue #711) — declared exactly once here per this file's SSOT convention,

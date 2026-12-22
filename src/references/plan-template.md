@@ -122,7 +122,7 @@ carry `## Member Criteria` with `AC<k>:` bullets, which the readers accept.
 
 Never bump a `scripts/lib/build/facts.ts` or `content-gate-facts.ts` `§ facts` value
 (`VCODE_TABLE_ROW_COUNT`, `EXPECTED_CHECK_COUNT`-style successor counters, `CONTENT_GATE_BUDGETS`
-entries, `DOC_HEALTH_THRESHOLDS` values, or any future addition to either block) as a literal number pair
+entries, the bundled doc contract's `thresholds`, or any future addition to either block) as a literal number pair
 frozen at plan time (e.g. "bump `VCODE_TABLE_ROW_COUNT` from `89` to `90`") — the live count keeps
 moving between plan time and implement time (issue #769). State the AC as a re-derivation
 instruction to run at implement time instead: read the live value via its parser (e.g.

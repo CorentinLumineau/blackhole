@@ -2,7 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { findStaleDeprecatedDocs } from '../checks/doc-health.check.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
-import { DOC_HEALTH_THRESHOLDS } from './build/facts.ts';
 import { byPathByteOrder, walkMdFilesAbs } from './check-common.ts';
 import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';
 import {
@@ -107,12 +106,12 @@ const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<strin
 };
 
 /**
- * Plans which deprecated docs past `DOC_HEALTH_THRESHOLDS.deprecationWindowDays` can be moved to
+ * Plans which deprecated docs past the contract's `thresholds.deprecation_window_days` can be moved to
  * `documentation/_archive/`. Read-only — leaves the filesystem untouched.
  */
 export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePlan => {
   const docsDir = path.join(repoRoot, 'documentation');
-  const rule = resolveDocContract(repoRoot).contract.archive;
+  const { archive: rule, thresholds } = resolveDocContract(repoRoot).contract;
   if (!fs.existsSync(docsDir) || !fs.statSync(docsDir).isDirectory()) {
     return { archivable: [], skipped: [] };
   }
@@ -125,7 +124,7 @@ export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePl
     })
     .sort((a, b) => byPathByteOrder({ path: a.relPath }, { path: b.relPath }));
 
-  const stale = findStaleDeprecatedDocs(docs, DOC_HEALTH_THRESHOLDS.deprecationWindowDays, now, rule);
+  const stale = findStaleDeprecatedDocs(docs, thresholds.deprecation_window_days, now, rule);
   const needsCitationScan: string[] = [];
   const archivable: ArchivableDoc[] = [];
   const skipped: SkippedDoc[] = [];

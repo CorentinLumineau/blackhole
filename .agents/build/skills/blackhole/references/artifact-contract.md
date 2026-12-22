@@ -16,7 +16,7 @@ pre-seeded as empty placeholders:
 | `audits/` | `analysis` | `analyze` route |
 | `brainstorms/` | `brainstorm` | `brainstorm` route |
 | `decisions/` | `adr` | `design` route (+ per-folder `INDEX.md`) |
-| `investigations/` | `analysis` | `investigate` route |
+| `investigations/` | `analysis`, `diagnosis` | `investigate` route |
 | `plans/` | `plan` | `plan` route (ADR-021 D3) |
 | `reviews/` | `review` | `review` route (ADR-021 D3) |
 | `assessments/` | `analysis`, `reference` | feasibility / go-no-go notes (mercure parity) |

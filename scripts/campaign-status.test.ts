@@ -23,7 +23,7 @@ import {
   renderRouteChain,
   type Route,
 } from './campaign-status';
-import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
+import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
 import { fakeForge } from './lib/campaign-status/forge-fake.ts';
 import {
   hermeticEnv as buildHermeticEnv,
@@ -1672,7 +1672,7 @@ describe('doc_lifecycle in campaign-status', () => {
       savedHostEnv = undefined;
     }
   });
-  const staleDate = new Date(Date.now() - (DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) * 86_400_000)
+  const staleDate = new Date(Date.now() - (BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days + 5) * 86_400_000)
     .toISOString()
     .slice(0, 10);
   const staleDoc = [

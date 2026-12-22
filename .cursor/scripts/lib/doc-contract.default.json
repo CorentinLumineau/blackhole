@@ -2,6 +2,12 @@
   "schema_version": 1,
   "owner": "blackhole",
   "lifecycle": { "required_keys": ["type", "status", "review_trigger", "created", "last_updated"] },
+  "frontmatter": {
+    "type": ["brainstorm", "research", "adr", "analysis", "plan", "reference", "implementation", "review", "runbook", "diagnosis"],
+    "status": ["current", "deprecated", "archived"]
+  },
+  "adr": { "status": ["accepted", "superseded", "deprecated"] },
+  "thresholds": { "single_doc_lines": 400, "root_index_rows": 200, "tree_files_advisory": 500, "deprecation_window_days": 90 },
   "archive": { "segment": "_archive", "legacy_prefixes": ["milestones/_archived/"] },
   "index": {
     "root_columns": ["path", "summary", "type", "status", "review_trigger"],
