@@ -178,14 +178,14 @@ export function reverifyDispatch(campaignDir: string, issue: number, payload: un
 type DispatchCheck = { campaignDir: string | null; issue: number | null; receipt: string | null };
 
 /** Whether `<campaign dir>/queue.json` entry `issue` carries a `dispatch` stamp for `role`: a worker spawned under an earlier wave. */
-function holdsLiveStamp(campaignDir: string | null, issue: number, role: Role): boolean {
-  if (campaignDir === null) return false;
+function readLiveStamp(campaignDir: string | null, issue: number, role: Role): { held: boolean; unread: string | null } {
+  if (campaignDir === null) return { held: false, unread: null };
   try {
     const queuePath = path.join(campaignDir, 'queue.json');
     const entry = (readJsonFile(queuePath, queuePath) as { issues?: Record<string, { dispatch?: { role?: unknown } }> }).issues?.[String(issue)];
-    return entry?.dispatch?.role === role;
-  } catch {
-    return false;
+    return { held: entry?.dispatch?.role === role, unread: null };
+  } catch (error) {
+    return { held: false, unread: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -207,8 +207,10 @@ export function receiptErrors(role: Role, receiptPath: string, issue: number, ca
   }
   if (!receiptBindsRole(result.receipt, keys, role)) return [];
   if (receiptHolds(result.receipt, keys, role)) return [];
-  if (holdsLiveStamp(campaignDir, issue, role)) return [];
-  return [`V-WAVE-02: issue #${issue} ${role} return refused: the wave receipt ${receiptPath} holds no ${role} unit for it`];
+  const stamp = readLiveStamp(campaignDir, issue, role);
+  if (stamp.held) return [];
+  const unread = stamp.unread === null ? '' : `, and a live stamp could not be looked up: ${stamp.unread}`;
+  return [`V-WAVE-02: issue #${issue} ${role} return refused: the wave receipt ${receiptPath} holds no ${role} unit for it${unread}`];
 }
 
 /** Dispatch re-verification applies to `implementer` returns when a campaign dir and issue were passed; the receipt check to the roles `receiptBindsRole` names when `--receipt` was. */

@@ -168,14 +168,16 @@ function readConfig(campaignDir: string): Record<string, unknown> {
   return readJsonFile(configPath, configPath) as Record<string, unknown>;
 }
 
-/** The last round's baseline; a missing or malformed file falls back once to a retired sleep baseline, else null. */
-function readDecideBaseline(campaignDir: string, config: Record<string, unknown>): DecideBaseline | null {
+/** The last round's baseline; a missing file falls back once to a retired sleep baseline, a malformed one gives null and the reason. */
+function readDecideBaseline(campaignDir: string, config: Record<string, unknown>): { baseline: DecideBaseline | null; warning: string | null } {
   const file = path.join(campaignDir, DECIDE_BASELINE_FILE);
-  if (!fs.existsSync(file)) return legacySleepBaseline(config);
+  if (!fs.existsSync(file)) return { baseline: legacySleepBaseline(config), warning: null };
+  const restarted = (reason: string): string => `${DECIDE_BASELINE_FILE} was not used, so this report compares with nothing and a new baseline is written: ${reason}`;
   try {
-    return parseDecideBaseline(readJsonFile(file, file));
-  } catch {
-    return null;
+    const baseline = parseDecideBaseline(readJsonFile(file, file));
+    return { baseline, warning: baseline === null ? restarted('it is not a baseline') : null };
+  } catch (error) {
+    return { baseline: null, warning: restarted(error instanceof Error ? error.message : String(error)) };
   }
 }
 
@@ -372,8 +374,9 @@ export function runRecord(
     const asked = [...parked, ...gated];
     const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString(), ownerGateLabelOf(config))], issues);
     const budget = readBudget(flags.campaignDir, config, now);
+    const { baseline, warning: baselineWarning } = readDecideBaseline(flags.campaignDir, config);
     const report = buildDecideReport({
-      baseline: readDecideBaseline(flags.campaignDir, config),
+      baseline,
       issues,
       budget,
       pending: batch.total,
@@ -381,7 +384,7 @@ export function runRecord(
     });
     const next: DecideBaseline = { at: now.toISOString(), done: issues ? doneIssues(issues) : null, weekly_pct: budget.weekly_pct };
     writeJsonAtomic(path.join(flags.campaignDir, DECIDE_BASELINE_FILE), next);
-    const warning = retiredSleepModeWarning(config);
+    const warning = [retiredSleepModeWarning(config), baselineWarning].filter(Boolean).join('\n');
     return JSON.stringify({ report, ...(warning ? { warning } : {}), ...batch }, null, 2);
   }
 

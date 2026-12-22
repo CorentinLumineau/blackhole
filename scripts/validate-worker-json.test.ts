@@ -1802,6 +1802,13 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     expect(result.exitCode).toBe(0);
   });
 
+  test('a queue.json that does not parse is named in the refusal, since a live stamp may be in it', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), '{not json');
+    const result = await cli(writeReceipt([REVIEW_77]), '--issue', '77', '--campaign-dir', dir);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toMatch(/holds no implementer unit for it, and a live stamp could not be looked up: .*queue\.json/);
+  });
+
   const asRole = (role: Role, fixture: string, receipt: string, ...extra: string[]) =>
     runValidateWorkerCli(['--role', role, '--json', JSON.stringify(readFixture(fixture)), '--receipt', receipt, '--issue', '77', ...extra]);
 

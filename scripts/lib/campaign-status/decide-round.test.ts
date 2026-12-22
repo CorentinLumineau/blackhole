@@ -127,6 +127,18 @@ describe('campaign-record decide', () => {
     expect(out.report).toContain('- Weekly points used: weekly 61% (+21 points since the last round), 5-hour 92%.');
   });
 
+  test.each([
+    ['does not parse', '{not json'],
+    ['is not a baseline', '{"at":"soon"}'],
+  ])('a baseline that %s is reported and replaced', (_label, content) => {
+    const dir = probedCampaign({ merge_mode: 'leave-open' }, QUEUE);
+    fs.writeFileSync(path.join(dir, DECIDE_BASELINE_FILE), content);
+    const out = JSON.parse(runRecord(['decide', '--campaign-dir', dir], NOW));
+    expect(out.warning).toContain(`${DECIDE_BASELINE_FILE} was not used, so this report compares with nothing`);
+    expect(out.report).toContain('- Last round: none recorded.');
+    expect(baselineOf(dir)).toEqual({ at: NOW_ISO, done: [1, 2], weekly_pct: 61 });
+  });
+
   test('a second decide straight after the first reports none finished since it', () => {
     const dir = probedCampaign({ merge_mode: 'leave-open' }, QUEUE);
     runRecord(['decide', '--campaign-dir', dir], NOW);

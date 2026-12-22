@@ -268,30 +268,28 @@ function parseWorkflowName(yamlContent: string): string | null {
   return null;
 }
 
-/** Reads declared workflow `name:` values under `.github/workflows/`; returns null when the directory is absent. */
-function readWorkflowNames(repoRoot: string): string[] | null {
+/** One workflow file's declared `name:`, or why the file could not be read. */
+function readWorkflowName(fullPath: string): { name: string | null; unread: string | null } {
+  try {
+    return { name: fs.statSync(fullPath).isFile() ? parseWorkflowName(fs.readFileSync(fullPath, 'utf-8')) : null, unread: null };
+  } catch (error) {
+    return { name: null, unread: `${path.basename(fullPath)} (${error instanceof Error ? error.message : String(error)})` };
+  }
+}
+
+/** The declared workflow `name:` values under `.github/workflows/` and what could not be read there; null when the directory is absent. */
+function readWorkflowNames(repoRoot: string): { names: string[]; unread: string[] } | null {
   const workflowsDir = path.join(repoRoot, '.github', 'workflows');
   if (!fs.existsSync(workflowsDir)) return null;
   let entries: string[];
   try {
     if (!fs.statSync(workflowsDir).isDirectory()) return null;
     entries = fs.readdirSync(workflowsDir);
-  } catch {
-    return null;
+  } catch (error) {
+    return { names: [], unread: [error instanceof Error ? error.message : String(error)] };
   }
-  const names: string[] = [];
-  for (const entry of entries) {
-    if (!/\.ya?ml$/i.test(entry)) continue;
-    const fullPath = path.join(workflowsDir, entry);
-    try {
-      if (!fs.statSync(fullPath).isFile()) continue;
-      const name = parseWorkflowName(fs.readFileSync(fullPath, 'utf-8'));
-      if (name) names.push(name);
-    } catch {
-      // Unreadable workflow file is skipped; if no file matches, the check warns.
-    }
-  }
-  return names;
+  const files = entries.filter((entry) => /\.ya?ml$/i.test(entry)).map((entry) => readWorkflowName(path.join(workflowsDir, entry)));
+  return { names: files.flatMap((f) => f.name ?? []), unread: files.flatMap((f) => f.unread ?? []) };
 }
 
 /**
@@ -331,10 +329,12 @@ export function checkMergeGate(repoRoot: string, config: Record<string, unknown>
   } else {
     gateWorkflow = owner?.gate_workflow;
     if (gateWorkflow) {
-      const workflowNames = readWorkflowNames(repoRoot);
-      if (workflowNames === null) {
+      const workflows = readWorkflowNames(repoRoot);
+      if (workflows === null) {
         issues.push(`gate_workflow=${gateWorkflow} cannot be verified: .github/workflows/ not found`);
-      } else if (!workflowNames.includes(gateWorkflow)) {
+      } else if (!workflows.names.includes(gateWorkflow) && workflows.unread.length > 0) {
+        issues.push(`gate_workflow=${gateWorkflow} cannot be verified: .github/workflows/ is not fully readable: ${workflows.unread.join(', ')}`);
+      } else if (!workflows.names.includes(gateWorkflow)) {
         issues.push(`gate_workflow=${gateWorkflow} does not match any workflow name: in .github/workflows/ (only top-level plain or quoted name: lines are read; escapes and multi-line scalars are not)`);
       }
     }

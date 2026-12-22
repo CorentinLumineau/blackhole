@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -894,6 +894,51 @@ describe('checkMergeGate (D-MERGEGATE-01)', () => {
       fs.rmSync(mismatchedRepo, { recursive: true, force: true });
       fs.rmSync(noWorkflowsRepo, { recursive: true, force: true });
     }
+  });
+
+  describe('workflows that cannot be read', () => {
+    const config = { decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved', gate_workflow: 'pr-fast-gate' } } };
+    const repoWithBrokenLink = (workflows: Record<string, string>): string => {
+      const repo = makeRepo(workflows);
+      fs.symlinkSync(path.join(repo, 'gone'), path.join(repo, '.github', 'workflows', 'broken.yml'), 'junction');
+      return repo;
+    };
+
+    test('an unread file is named instead of reported as a mismatch', () => {
+      const repo = repoWithBrokenLink({ 'ci.yml': 'name: other-ci\n' });
+      try {
+        const { ok, detail } = checkMergeGate(repo, config);
+        expect(ok).toBe(false);
+        expect(detail).toContain('gate_workflow=pr-fast-gate cannot be verified: .github/workflows/ is not fully readable: broken.yml (ENOENT');
+        expect(detail).not.toContain('does not match');
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    test('an unread file does not matter once another one declares the gate', () => {
+      const repo = repoWithBrokenLink({ 'gate.yml': 'name: pr-fast-gate\n' });
+      try {
+        expect(checkMergeGate(repo, config)).toMatchObject({ ok: true });
+      } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
+
+    test('a directory that cannot be listed is not reported as absent', () => {
+      const repo = makeRepo({});
+      const listing = spyOn(fs, 'readdirSync').mockImplementation(() => {
+        throw new Error('EACCES: permission denied');
+      });
+      try {
+        const { detail } = checkMergeGate(repo, config);
+        expect(detail).toContain('is not fully readable: EACCES: permission denied');
+        expect(detail).not.toContain('not found');
+      } finally {
+        listing.mockRestore();
+        fs.rmSync(repo, { recursive: true, force: true });
+      }
+    });
   });
 
   test('runDoctorChecks includes D-MERGEGATE-01 when config is valid', () => {

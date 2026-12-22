@@ -114,7 +114,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    decisions waiting (`buildDecideReport`, `scripts/lib/campaign-status/decide-round.ts`). The first
    round has no baseline and says so (`not measured`); a campaign upgraded from retired sleep mode
    uses that sleep baseline once. A value that could not be read is named as such, never guessed.
-   A `warning` field, when present, names a retired `sleep_mode` block to remove; show it too.
+   A `warning` field, when present, names a retired `sleep_mode` block to remove or a last-round baseline that could not be used; show it too.
    When `decisions.owner_gate` is set but the gated PRs could not be read (a malformed block, no
    `repo`, a forge other than GitHub, or a forge error), the Decisions line says `owner-gated PRs unchecked — forge unavailable (<reason>)`, never a
    bare `none`.

@@ -974,6 +974,15 @@ describe('status --summary (the launch summary)', () => {
     }
   });
 
+  test('a campaign outside a git repository says why no version bump is proposed', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-no-git-'));
+    tempDirs.push(dir);
+    const campaignDir = path.join(dir, '.blackhole');
+    fs.cpSync(FULL, campaignDir, { recursive: true });
+    const { warnings } = JSON.parse(summary('--campaign-dir', campaignDir, '--json').stdout.toString()) as { warnings: string[] };
+    expect(warnings.find((w) => w.startsWith('Release contract: no commits read'))).toMatch(/not a git repository/);
+  });
+
   test('subprocess helpers isolate ambient host, usage, peer, and plugin env vars', () => {
     const ambient: Record<string, string> = {
       ANTIGRAVITY: '1',

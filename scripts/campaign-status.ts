@@ -423,12 +423,13 @@ function readPrintOnly(campaignDir: string, unattended: boolean): { printOnly: b
   };
 }
 
-/** The recent PR trailers and proposed bump for the Release contract row; undefined when git cannot be read, never aborts the launch. */
-function readDiscoveryOrUndefined(repoRoot: string, config: Record<string, unknown>): ReleaseDiscovery | undefined {
+/** The recent PR trailers and proposed bump for the Release contract row. Git that cannot be read never aborts the launch: the reason is a warning. */
+function readDiscovery(repoRoot: string, config: Record<string, unknown>): { release?: ReleaseDiscovery; warning: string | null } {
   try {
-    return readReleaseDiscovery(repoRoot, readReleaseContract(config).versionBump.model);
-  } catch {
-    return undefined;
+    return { release: readReleaseDiscovery(repoRoot, readReleaseContract(config).versionBump.model), warning: null };
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).trim().split('\n').at(-1);
+    return { warning: `Release contract: no commits read, so no version bump is proposed (${reason})` };
   }
 }
 
@@ -548,6 +549,7 @@ async function printLaunchSummary(
   const host = resolveHost(campaignDir, process.env);
   const catchup = catchupFlags ? readCatchup(config, host, catchupFlags, nowS, path.join(campaignDir, USAGE_HISTORY_FILE)) : null;
   const printOnlyState = readPrintOnly(campaignDir, unattended);
+  const discovery = readDiscovery(path.dirname(path.resolve(campaignDir)), config);
   const rows = buildLaunchSummary({
     report: collected.report,
     config,
@@ -556,7 +558,7 @@ async function printLaunchSummary(
     catchup: catchup?.input,
     peers: await readPeers(campaignDir, collected.state.heldQueue, config, skipGh),
     queue: collected.state.heldQueue,
-    release: readDiscoveryOrUndefined(path.dirname(path.resolve(campaignDir)), config),
+    release: discovery.release,
     printOnly: printOnlyState.printOnly,
     accountWindows: liveAccountWindows(readUsageHistory(path.join(campaignDir, USAGE_HISTORY_FILE)), nowS, PEER_LEASE_MINUTES * 60).length,
   });
@@ -566,7 +568,7 @@ async function printLaunchSummary(
   const pluginUpdateWarningLine = readPluginUpdateDetail(campaignDir);
   const repoRoot = path.dirname(path.resolve(campaignDir));
   const releaseLine = releaseContractLine(config, (rel) => fs.existsSync(path.join(repoRoot, rel)));
-  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine, printOnlyState.warning].filter((w): w is string => Boolean(w));
+  const warnings = [versionWarning, pluginUpdateWarningLine, releaseLine, discovery.warning, printOnlyState.warning].filter((w): w is string => Boolean(w));
   const target = readLaunchTarget(campaignDir, collected.state.config.repo);
   if (asJson) {
     const pacing = catchup?.pacing ? { pacing: { ...catchup.pacing, preset: catchup.preset } } : {};
