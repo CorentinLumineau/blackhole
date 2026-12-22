@@ -141,7 +141,8 @@ the docs-governance V-code severities are the table defaults (§ Retired config 
 `false`, the kaizen improvement-hunt loop (ADR-006) MUST be a no-op and
 current behavior is preserved exactly — no hunt wave dispatches, no hunter
 agent spawns, `hunt_state` is never written. This is the same obligation `docs_governance.enabled`
-already imposes on its feature.
+already imposes on its feature. A repo that wants a number driven down or up, with each gain
+re-measured in CI, declares it as in [improvement-loop.md](improvement-loop.md); that needs no config key.
 
 **`incident_mode` contract note**: **Resolution**: absent block, or `incident_mode.enabled`
 explicitly `false` ⇒ inert. When the block is absent, or

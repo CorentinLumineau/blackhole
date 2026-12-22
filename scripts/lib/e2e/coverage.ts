@@ -30,6 +30,7 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'eval-live': { tier: 'T5', reason: 'drives `claude plugin eval` against a live model' },
   'eval-record': { tier: 'T1', reason: 'its record path reads OAuth credentials, which a scenario must not reach' },
   'fresh-session-experiment': { tier: 'T1', reason: 'starts live Claude sessions' },
+  'improvement-loop-verify': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
   'migrate-doc-index-summaries': { tier: 'T1', reason: "rewrites this checkout's documentation index" },
   'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
