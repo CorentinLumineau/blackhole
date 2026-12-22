@@ -1,5 +1,5 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import type { InitiativeMilestone, QueueIssue } from './campaign-status/types.ts';
+import type { InitiativeMilestone, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { checkGroupPlan } from './group-plan.ts';
 import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
@@ -158,4 +158,15 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
     };
   });
   return { candidates, milestones, excluded, cycles: [...stuck].map(id).sort() };
+}
+
+/** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. The input is not mutated and no `issues` entry is touched (nothing is claimed). */
+export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal): QueueJson {
+  const current = queue.initiatives?.[id];
+  const issues = queue.issues ?? {};
+  const kept = (current?.milestones ?? []).filter((m) => isStarted(m, issues));
+  const fresh = proposal.milestones.map((m): InitiativeMilestone => ({ id: m.id, issues: m.issues, touch_paths: m.touch_paths, depends_on: m.depends_on, pr: null, status: 'pending' }));
+  const next = structuredClone(queue);
+  next.initiatives = { ...next.initiatives, [id]: { topic: current?.topic ?? topic, status: 'active', milestones: [...structuredClone(kept), ...fresh] } };
+  return next;
 }

@@ -91,7 +91,7 @@ One owner sign-off gate runs per initiative proposal from `phase-handle.md` § I
 - **Why**: `scripts/initiative-design.ts` grouped initiative-less `ready` issues into topic milestones requiring owner sign-off before execution — explicitly call out any `cycles` or `budget.findings` when the script exited `1`.
 - **Evidence**: the `scripts/initiative-design.ts` output summary — candidate count, proposed milestones (`id`, `topic`, `issues`, `priority`, `unscored`, `depends_on`, `budget`), `excluded` breakdown by reason, and any `cycles` (capped at 5 items + `+N more` per the efficient-output subset below).
 - **Options**:
-  - **Approve and activate** — persists `initiatives.<id>` (`status: active`, milestones `pending`) through `state-write-guard.ts`; issues stay unclaimed until each milestone starts planning (`scripts/initiative-claim.ts`).
+  - **Approve and activate** — persists `initiatives.<id>` (`status: active`, milestones `pending`) with `scripts/initiative-design.ts --apply --activate --initiative <id>` (through `installStateFile`); issues stay unclaimed until each milestone starts planning (`scripts/initiative-claim.ts`).
   - **Adjust milestones** — holds the proposal uncommitted until regrouped or re-scoped (strongest case when a milestone mixes concerns or reports an `over-budget` / cycle finding).
   - **Keep issue mode** — declines the initiative; issues stay in standard per-issue wave scheduling with no `initiatives` entry written.
 
