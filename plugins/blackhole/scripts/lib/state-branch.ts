@@ -21,6 +21,8 @@ export const STATE_DIR = '.blackhole';
 const QUEUE_STATE_FILE = `${STATE_DIR}/queue.json`;
 const LEDGER_STATE_FILE = `${STATE_DIR}/findings-ledger.json`;
 const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
+/** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
+const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
 const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
 
@@ -404,22 +406,45 @@ const mergeLocalWithRemote = (
   takeRemoteChanges(repoRoot, baseTip, remoteTip);
 };
 
+/** Brings back each of `MERGED_FILES` that `tip` holds and this disk does not. */
+const restoreMergedFiles = (repoRoot: string, tip: string): void => {
+  if (MERGED_FILES.every((rel) => fs.existsSync(path.join(repoRoot, rel)))) return;
+  const held = new Set(treeEntries(repoRoot, tip).map(({ rel }) => rel));
+  for (const rel of MERGED_FILES) {
+    const abs = path.join(repoRoot, rel);
+    if (held.has(rel) && !fs.existsSync(abs)) writeAtomic(abs, blobContent(repoRoot, `${tip}:${rel}`));
+  }
+};
+
+/** Whether `rel` or a directory above it, below `.blackhole/`, is a symlink: `listStateFiles` does not follow one. */
+const isBehindSymlink = (repoRoot: string, rel: string): boolean => {
+  for (let at = rel; at !== STATE_DIR && at !== '.'; at = path.posix.dirname(at)) {
+    if (fs.lstatSync(path.join(repoRoot, at), { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+  }
+  return false;
+};
+
 /**
- * Writes to disk each file that changed on the remote since the base and not here, because a push
- * builds its tree from local files alone. A file changed on both sides keeps the local copy, and one
- * the base has, unchanged on the remote and absent here, was deleted here. Without a base only the
- * files missing here are written. Runs after the merges above, whose results count as local changes.
+ * Applies to this disk what changed on the remote since the base and not here, deletions included,
+ * because a push builds its tree from local files alone. A file changed on both sides keeps the local
+ * copy, and one the base has, unchanged on the remote and absent here, was deleted here. Without a base
+ * only the files missing here are written. Runs after the merges above, whose results count as local changes.
  */
 const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
   const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
+  const remoteHashes = new Map(treeEntries(repoRoot, remoteTip).map(({ rel, hash }) => [rel, hash]));
   const files = listStateFiles(repoRoot);
   const hashes = hashFiles(repoRoot, files);
   const localHashes = new Map(files.map((rel, i) => [rel, hashes[i]]));
-  for (const { rel, hash } of treeEntries(repoRoot, remoteTip)) {
+  for (const [rel, hash] of remoteHashes) {
     const base = baseHashes.get(rel);
     const local = localHashes.get(rel);
-    if (!isStatePath(rel) || hash === base || (local !== undefined && local !== base)) continue;
+    if (!isStatePath(rel) || hash === base || (local !== undefined && local !== base) || isBehindSymlink(repoRoot, rel)) continue;
     writeAtomic(path.join(repoRoot, rel), blobContent(repoRoot, `${remoteTip}:${rel}`));
+  }
+  for (const [rel, base] of baseHashes) {
+    if (remoteHashes.has(rel) || MERGED_FILES.includes(rel) || localHashes.get(rel) !== base) continue;
+    fs.rmSync(path.join(repoRoot, rel));
   }
 };
 
@@ -509,7 +534,7 @@ const buildStateTree = (repoRoot: string, files: string[]): string => {
  * When the remote tip has moved since the last pull/push or `git push` is rejected as
  * non-fast-forward, fetches the latest remote tip, runs a deterministic entity-level JSON merge
  * for `.blackhole/queue.json` and `.blackhole/findings-ledger.json`, validates the merged payload
- * with `state-write-guard.ts`, takes the other files changed only on the remote, and retries up to `maxRetries` (default 3) times.
+ * with `state-write-guard.ts`, takes the other changes made only on the remote, and retries up to `maxRetries` (default 3) times.
  */
 export const pushState = (
   repoRoot: string,
@@ -529,8 +554,12 @@ export const pushState = (
     // With no recorded base (a worktree that never ran pullState) the remote is assumed to hold
     // state this one has not seen, so merge rather than overwrite it.
     const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip);
+    if (parent) restoreMergedFiles(repoRoot, parent);
     if (diverged && parent) {
       mergeLocalWithRemote(repoRoot, baseTip, parent);
+      // Recorded before the push: the disk now holds the remote's changes, and if this push fails the
+      // next one must not read them as local edits.
+      writeBaseTip(repoRoot, parent);
       baseTip = parent;
     }
 

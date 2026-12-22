@@ -509,6 +509,93 @@ describe('state branch store (ADR-049)', () => {
       );
     });
 
+    test('a file the other clone deleted leaves the branch and this disk, unless this clone changed it', () => {
+      const other = '.blackhole/plans/issue-2.md';
+      twoPushes(
+        { [plan]: 'v1\n', [other]: 'v1\n' },
+        (a) => [plan, other].forEach((rel) => fs.rmSync(path.join(a, rel))),
+        (b) => write(b, { [other]: 'v2 of b\n' }),
+        (branch, b) => {
+          expect([read(branch, plan), read(b, plan)]).toEqual([null, null]);
+          expect(read(branch, other)).toBe('v2 of b\n');
+        },
+      );
+    });
+
+    test('a file taken from the other clone and then deleted there does not come back', () => {
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z') });
+        pushState(a, 'init');
+        pullState(b);
+        write(a, { [plan]: 'v1\n' });
+        pushState(a, 'a adds');
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
+        pushState(b, 'b takes it');
+        expect(read(b, plan)).toBe('v1\n');
+        pullState(a, { force: true });
+        fs.rmSync(path.join(a, plan));
+        pushState(a, 'a deletes');
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:02:00Z') });
+        pushState(b, 'b again');
+        const branch = clone('verify');
+        pullState(branch);
+        expect([read(branch, plan), read(b, plan)]).toEqual([null, null]);
+      });
+    });
+
+    test('a push that fails after the merge does not make the next one undo a later remote change', () => {
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z'), [plan]: 'v1\n' });
+        pushState(a, 'init');
+        pullState(b);
+        write(a, { [plan]: 'v2 of a\n' });
+        pushState(a, 'a v2');
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
+        expect(() => pushState(b, 'b', 'origin', { onBeforePush: () => { throw new Error('connection lost'); } })).toThrow('connection lost');
+        write(a, { [plan]: 'v3 of a\n' });
+        expect(pushState(a, 'a v3').status).toBe('pushed');
+        expect(pushState(b, 'b retried').status).toBe('pushed');
+        const branch = clone('verify');
+        pullState(branch);
+        expect(read(branch, plan)).toBe('v3 of a\n');
+      });
+    });
+
+    test.each(['.blackhole/queue.json', '.blackhole/findings-ledger.json', '.blackhole/decisions.jsonl'])('%s missing on this disk is restored, never deleted from the branch', (rel) => {
+      const shared = { '.blackhole/findings-ledger.json': '{"next_id":2,"findings":[{"id":"F-00001"}]}', '.blackhole/decisions.jsonl': '{"ts":"2026-12-10T10:00:00Z"}\n' };
+      withRemote((clone) => {
+        const a = clone('a');
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z'), ...shared });
+        pushState(a, 'init');
+        const before = read(a, rel);
+        fs.rmSync(path.join(a, rel));
+        write(a, { [plan]: 'v1\n' });
+        expect(pushState(a, 'next').status).toBe('pushed');
+        const branch = clone('verify');
+        pullState(branch);
+        expect([read(branch, rel), read(a, rel)]).toEqual([before, before]);
+      });
+    });
+
+    test('nothing is written through a symlinked directory', () => {
+      withRemote((clone) => {
+        const [a, b] = [clone('a'), clone('b')];
+        const outside = path.join(path.dirname(b), 'outside');
+        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z') });
+        pushState(a, 'init');
+        pullState(b);
+        fs.mkdirSync(outside);
+        fs.symlinkSync(outside, path.join(b, '.blackhole/plans'));
+        write(a, { [plan]: 'v1\n' });
+        pushState(a, 'a adds');
+        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
+        expect(pushState(b, 'b').status).toBe('pushed');
+        expect(fs.readdirSync(outside)).toEqual([]);
+      });
+    });
+
     test('a machine-local file an older build left on the branch is not written to this disk', () => {
       withRemote((clone) => {
         const [a, b] = [clone('a'), clone('b')];
