@@ -106,12 +106,18 @@ describe('planRecordGroup on a unit whose members changed', () => {
     const [two, one]: Unit[] = [{ id: 'acme#11', members: [11, 12] }, { id: 'acme#13' }];
     const plan = record(recorded(), two, one);
     expect(plan.ok && Object.values(plan.queue.issues as object).map(groupOf)).toEqual([[11, 12], [11, 12], undefined]);
-    expect(record(recorded(), one, two)).toMatchObject({ queue: plan.ok && plan.queue });
+    const reversed = record(recorded(), one, two);
+    expect(reversed.ok && reversed.queue).toEqual(plan.ok && plan.queue);
   });
 
-  test('a group with a pull request or a dispatch is never dissolved', () => {
+  test("another campaign's unit with the same number leaves the group alone", () => {
+    expect(record(recorded(), { id: 'other#11' })).toMatchObject({ ok: true, written: false, changed: [] });
+  });
+
+  test('a group with a pull request, a dispatch or a member in flight is never dissolved', () => {
     const lead = { '11': { pr: 7 } };
     expect(record(recorded(lead), { id: 'acme#11', step: 'review' })).toMatchObject({ ok: true, written: false, changed: [] });
+    expect(record(recorded({ '12': { status: 'in-flight' } }), { id: 'acme#11' })).toMatchObject({ ok: true, written: false, changed: [] });
     expect(record(recorded({ '13': { dispatch: { at: now } } }), { id: 'acme#11', members: [11, 12] })).toMatchObject({ ok: false, reason: expect.stringContaining('#13') });
   });
 

@@ -27,7 +27,7 @@ const withoutGroup = (entry: State): State => {
   return cleared;
 };
 
-const isLive = (entry: State | undefined): boolean => !DONE_STATUSES.includes(entry?.status) && (typeof entry?.pr === 'number' || Boolean(entry?.dispatch));
+const isLive = (entry: State | undefined): boolean => !DONE_STATUSES.includes(entry?.status) && (entry?.status === 'in-flight' || typeof entry?.pr === 'number' || Boolean(entry?.dispatch));
 
 const ascending = (ids: number[]): number[] => [...new Set(ids)].sort((a, b) => a - b);
 
@@ -48,7 +48,7 @@ export const planRecordGroup = ({ queue, receipt, campaignDir, now }: RecordGrou
     const busy = was.find((n) => isLive(issues[String(n)]));
     // A receipt lists the lead of a group at work alone, with no members: that group stays.
     if (busy !== undefined && members.length < 2) continue;
-    if (busy !== undefined) return { ok: false, reason: `receipt unit ${unit.id} breaks up a group in flight: #${busy} has a pull request or a dispatch` };
+    if (busy !== undefined) return { ok: false, reason: `receipt unit ${unit.id} breaks up a group in flight: #${busy} is in flight or has a pull request` };
     for (const n of was) if (issues[String(n)]) next.issues[String(n)] = withoutGroup(issues[String(n)]);
     changed.push({ lead, members, was });
   }
