@@ -15,6 +15,7 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
+import { fencedLineMask, markdownHeadings, sectionEnd } from './markdown-headings.ts';
 
 // `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
 // has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
@@ -114,29 +115,23 @@ const CHECKBOX_LINE = /^[ \t]*[-*][ \t]+\[[ xX]\]/;
 // A list item at the margin. Markdown nests a sub-item two or more spaces in, and a sub-item
 // elaborates one criterion rather than adding one.
 const TOP_LEVEL_ITEM = /^ ?(?:[-*]|\d+[.)])[ \t]+\S/;
-const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
-const FENCE = /^ {0,3}(?:```|~~~)/;
+const AC_HEADING = /^acceptance criteria\b/i;
 
 /**
- * The acceptance-criteria count of an issue body: every checkbox line, plus each top-level list item
- * under an `Acceptance criteria` heading, which runs to the next heading of the same or higher level.
- * Most consumer issues state criteria that way, with no checkboxes. A checkbox in that section counts
- * once, and fenced code never counts.
+ * The acceptance-criteria count of an issue body: every checkbox line, plus each other top-level list
+ * item under an `Acceptance criteria` heading, a section that runs to the next heading of the same or
+ * higher level. Most consumer issues state criteria that way, with no checkboxes. Section items inside
+ * fenced code never count.
  */
 export const parseAcCount = (body: string): number => {
-  let count = 0;
-  let sectionLevel = 0;
-  let fenced = false;
-  for (const line of body.split('\n')) {
-    if (FENCE.test(line)) fenced = !fenced;
-    if (fenced || FENCE.test(line)) continue;
-    const heading = HEADING.exec(line);
-    if (heading) {
-      const level = heading[1].length;
-      if (sectionLevel === 0 || level <= sectionLevel) sectionLevel = /^acceptance criteria\b/i.test(heading[2]) ? level : 0;
-      continue;
+  const lines = body.split('\n');
+  const fenced = fencedLineMask(lines);
+  const headings = markdownHeadings(lines);
+  let count = lines.filter((line) => CHECKBOX_LINE.test(line)).length;
+  for (const heading of headings.filter((h) => AC_HEADING.test(h.text))) {
+    for (let i = heading.line + 1; i < sectionEnd(headings, heading, lines.length); i++) {
+      if (!fenced[i] && !CHECKBOX_LINE.test(lines[i]) && TOP_LEVEL_ITEM.test(lines[i])) count++;
     }
-    if (CHECKBOX_LINE.test(line) || (sectionLevel > 0 && TOP_LEVEL_ITEM.test(line))) count++;
   }
   return count;
 };

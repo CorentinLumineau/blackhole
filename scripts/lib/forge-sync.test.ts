@@ -767,6 +767,17 @@ describe('syncQueue — ac_count', () => {
     expect(parseAcCount('```\n## Acceptance criteria\n- a\n```')).toBe(0);
   });
 
+  test('a CRLF body counts like its LF form', () => {
+    expect(parseAcCount(AC_SECTION.replaceAll('\n', '\r\n'))).toBe(2);
+  });
+
+  test('fences follow CommonMark and never hide a checkbox line', () => {
+    expect(parseAcCount('```\nfoo\n- [ ] a\n- [ ] b')).toBe(2);
+    expect(parseAcCount('```\n~~~\n```\n## Acceptance criteria\n- a')).toBe(1);
+    expect(parseAcCount('````\n```\n## Acceptance criteria\n- a\n````\n## Acceptance criteria\n- b')).toBe(1);
+    expect(parseAcCount('## Acceptance criteria\n```\n- not a criterion\n```\n- a')).toBe(1);
+  });
+
   test('ingest stores the section count as ac_count', () => {
     expect(sync({ issues: [issue(1, { body: AC_SECTION })] }).queue.issues['1'].ac_count).toBe(2);
   });

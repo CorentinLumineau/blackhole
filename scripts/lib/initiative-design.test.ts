@@ -90,6 +90,9 @@ describe('topic clustering', () => {
     const body = (n: number) => `## Acceptance criteria\n\n- criterion ${n}a\n- criterion ${n}b`;
     const p = designInitiative(queue({ 1: topic({ ac_count: parseAcCount(body(1)) }), 2: topic({ ac_count: parseAcCount(body(2)) }) }), sizing);
     expect(ids(p)).toEqual([[1, 2]]);
+    const bare = (n: number) => `## Problem\n\n- observation ${n}a\n- observation ${n}b`;
+    const apart = designInitiative(queue({ 1: topic({ ac_count: parseAcCount(bare(1)) }), 2: topic({ ac_count: parseAcCount(bare(2)) }) }), sizing);
+    expect(ids(apart)).toEqual([[1], [2]]);
   });
   test('distinct explicit topics never merge in pass 2 even with shared forge milestone, overlapping paths, and dependencies', () => {
     const p = designInitiative(
