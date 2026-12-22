@@ -1,8 +1,10 @@
 name: Improvement loop
 
 # ADR-138: re-measures every improvement a pull request claims (a `kept` line added to
-# `.blackhole/metrics/*.jsonl`) on its merge-base and its head. The verifier runs from the base commit,
-# so a pull request cannot edit the check that judges it; the measured code is the head's, hence no secrets.
+# `.blackhole/metrics/*.jsonl`) on its merge-base and its head. The workspace is the base commit: the
+# verifier, the Bun setup and the config Bun reads are not the pull request's, whose code runs only in
+# the worktrees the verifier makes, with no secrets. This file is the pull request's own version, so
+# review a claim that also changes it by hand.
 # Runner: GitHub-hosted ubuntu-latest, only for PRs that change a ledger, a loop or this job.
 
 on:
@@ -28,17 +30,18 @@ jobs:
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_BODY: ${{ github.event.pull_request.body }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Setup Bun
         uses: ./.github/actions/setup-bun
-      - name: Re-measure the claims with the base commit's verifier
+      - name: Re-measure the claims
         run: |
-          git worktree add --detach "$RUNNER_TEMP/verifier" "$BASE_SHA"
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
           printf '%s' "$PR_BODY" > "$RUNNER_TEMP/body.md"
-          bun run "$RUNNER_TEMP/verifier/scripts/improvement-loop-verify.ts" --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$RUNNER_TEMP/body.md"
+          bun run scripts/improvement-loop-verify.ts --base "$BASE_SHA" --head "$HEAD_SHA" --body-file "$RUNNER_TEMP/body.md"

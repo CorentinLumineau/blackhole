@@ -7,7 +7,7 @@
   "runs": 1,
   "guard_cmds": ["bun test scripts/metrics"],
   "guard_metrics": [],
-  "metric_paths": ["scripts/metrics/**", "scripts/lib/argv-flags.ts"],
+  "metric_paths": ["scripts/metrics/**", "scripts/lib/argv-flags.ts", "package.json", "bun.lock", "bunfig.toml", "tsconfig.json"],
   "max_budget": { "attempts": 3, "minutes": 5 },
   "initiative": { "id": "silent-failures", "milestone": "M1" },
   "scope_version": 1

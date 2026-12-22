@@ -137,6 +137,8 @@ reviewer still judges what they cannot see.
 ## CI
 
 The verifier uses no model and no network of its own. It executes the head's code, as any test job
-does: run it on `pull_request` with a full-history checkout, a read-only token and no secrets. When the
-verifier lives in the repo it judges, run the base commit's copy, so a pull request cannot edit it. Write
-the body to a file from an environment variable, never by interpolating it into a shell command.
+does: run it on `pull_request` with a read-only token and no secrets. When the verifier lives in the repo
+it judges, check out the base commit with full history and fetch the head: the verifier needs the head
+only as a revision, and a pull request can then edit neither the verifier nor the setup and config it runs
+with. The workflow file itself stays the pull request's own version, so review a claim that changes it by
+hand. Write the body to a file from an environment variable, never by interpolating it into a shell command.
