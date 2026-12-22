@@ -185,8 +185,8 @@ describe('fingerprintLog / pathsInLog', () => {
       expect(fingerprintLog(logWith('error: printed by a passing test', coloured))).toBe(fingerprintLog(plain));
     });
 
-    test('the Jest console header of a passing file is not the failure', () => {
-      const log = (file: string, title: string) => `  ● Console\n\n    console.log\n      saved\n\nFAIL ${file}\n  ● ${title}`;
+    test.each(['  ● Console\n\n    console.log\n      saved\n', '● Validation Warning:\n\n  Unknown option "foo".\n'])('the Jest notice %p is not the failure', (notice) => {
+      const log = (file: string, title: string) => `${notice}\nFAIL ${file}\n  ● ${title}`;
       expect(fingerprintLog(log('src/b.test.ts', 'tax › rounds'))).toBe(fingerprintLog('FAIL src/b.test.ts'));
       expect(failingPaths(log('src/b.test.ts', 'tax › rounds'))).toContain('src/b.test.ts');
     });
