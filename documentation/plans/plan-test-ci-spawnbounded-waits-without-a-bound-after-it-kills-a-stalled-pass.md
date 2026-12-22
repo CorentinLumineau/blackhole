@@ -17,7 +17,7 @@ adopted_pr: 2815
 ## Objective
 This plan is retroactive: it was written on 2026-12-23, after PR #2815 was implemented, and it describes the diff of that pull request rather than a plan that preceded it.
 
-`spawnBounded` in `scripts/lib/test-ci.ts` kills a stalled test pass and then waited for the child's `exit` event with no bound, so a missed event could hold the job until its time limit. The pull request waits at most five seconds after the kill, logs that it gave up, and returns the timeout exit code. The test that hung on macOS now prints the stall report when it gets another code.
+`spawnBounded` in `scripts/lib/test-ci.ts` kills a stalled test pass and then waited for the child's `exit` event with no bound, so a missed event could hold the job until its time limit. The pull request waits at most five seconds after the kill, logs that it gave up, and returns the timeout exit code. The test that hung on macOS now prints the stall report as it comes.
 
 Why the `exit` event is missed on macOS is not explained. This change bounds the damage and records evidence; it does not claim to stop the first miss.
 
@@ -30,11 +30,11 @@ None — internal behavior of the test runner; the documented timeout exit code 
 
 ## Issue acceptance criteria
 - `spawnBounded` returns within its bound plus a fixed grace when the `exit` event never comes: the new withheld-event case in `scripts/lib/test-ci.test.ts`.
-- The first test prints the stall report when it fails: that test now passes the collected lines as its failure message. No separate test.
+- The first test prints the stall report when it fails: that test now passes `console.error` to `spawnBounded`, so the report prints as it comes. No separate test.
 
 ## Task Steps
 1. In `scripts/lib/test-ci.ts`, add `KILL_GRACE_MS` and race `exited` against it after `killTree`; on expiry log the pid and return `PASS_TIMEOUT_EXIT`. `start` and `graceMs` are optional parameters for the test. **AC**: with the `exit` event withheld, `spawnBounded` returns `PASS_TIMEOUT_EXIT` within its bound plus the grace.
-2. In `scripts/lib/test-ci.test.ts`, pass the collected lines as the failure message of the first `spawnBounded` test, and add the case that withholds the `exit` event. **AC**: `bun test scripts/lib/test-ci.test.ts` passes, and the new case fails without the bound.
+2. In `scripts/lib/test-ci.test.ts`, pass `console.error` as the report sink of the first `spawnBounded` test, and add the case that withholds the `exit` event. **AC**: `bun test scripts/lib/test-ci.test.ts` passes, and the new case fails without the bound.
 
 The pull request body reports the spec and `bun run verify` passing and two mutations failing the new case; the full suite and e2e, macOS included, are left to CI. Those runs were not repeated while writing this plan.
 
