@@ -125,11 +125,13 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - Propose the unit to `check` with a `peer-claim` row in `skips` for each of its members the output does
      not list as `claimed`, and for all of them on exit 1; the lowest member left is the lead. The receipt then
      holds only what was claimed. A claimed issue outside the unit stays claimed for a later wave.
-   - After `check`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-group.ts --campaign-dir <abs repo-root>/.blackhole` once.
+   - After `check`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-group.ts --campaign-dir <abs repo-root>/.blackhole` once, and act
+     on its `changed` list (`queue-dag.md` `group_id`).
    - In both modes pass only the lead in `args.issues[]`, with `milestone: {initiative, milestone, members}`,
      where `members` is the receipt unit's `members`, or the lead alone when it has none. One planner plans all
      members and one pull request closes them. Leave `route` out of `decide` unless every member has one
-     recorded with the same flags, so the router judges the unit as a whole.
+     recorded with the same flags, so the router judges the unit as a whole. A member with `group_demoted`
+     is planned alone: pass it as an ordinary issue, with no `milestone`.
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked

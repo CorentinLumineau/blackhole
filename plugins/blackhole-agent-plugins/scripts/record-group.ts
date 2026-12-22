@@ -11,6 +11,7 @@ import { RECEIPT_FILE, readReceiptFile } from './lib/wave-receipt.ts';
 // wave receipt, through the guarded queue write, so the orchestrator never derives them by hand. Run it after
 // `wave-plan.ts check` accepts the proposal and before a group's lead is dispatched. The orchestrator stays
 // the only writer of queue.json; a worker never runs this.
+// `changed` lists each unit that carried another group before; a plan written for that group is written again.
 // `--demote <lead>` clears those fields on every member instead (`planDemoteGroup`) and reads no receipt.
 // Exit 0 written or already written (nothing written), 1 refused (stderr, queue.json untouched), 2 bad usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root.
@@ -55,7 +56,7 @@ try {
   if (!plan.ok) fail(plan.reason);
   else {
     if (plan.written) install(plan.queue);
-    console.log(JSON.stringify('demoted' in plan ? { demoted: plan.demoted, written: plan.written } : { grouped: plan.grouped, written: plan.written }));
+    console.log(JSON.stringify('demoted' in plan ? { demoted: plan.demoted, written: plan.written } : { grouped: plan.grouped, ...(plan.changed.length ? { changed: plan.changed } : {}), written: plan.written }));
   }
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));

@@ -48,6 +48,15 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
+  test('a group that lost a member is installed and named in the output', async () => {
+    writeReceipt();
+    const was = { status: 'ready', group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': was, '12': was, '13': { ...was, status: 'closed' } } }));
+    const r = await run(['--campaign-dir', dir]);
+    expect(JSON.parse(r.stdout)).toEqual({ grouped: [{ lead: 11, members: [11, 12] }], changed: [{ lead: 11, members: [11, 12], was: [11, 12, 13] }], written: true });
+    expect(JSON.parse(read('queue.json')).issues['13']).toEqual({ status: 'closed' });
+  });
+
   test('a tampered receipt is refused and queue.json is byte-identical', async () => {
     writeReceipt(true);
     const before = read('queue.json');
