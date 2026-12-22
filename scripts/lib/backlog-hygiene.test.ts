@@ -327,6 +327,16 @@ describe('gateCloseProposal and closeCandidates', () => {
     ).toBe(false);
   });
 
+  test('a nested sub-bullet elaborates its criterion and needs no covered entry of its own', () => {
+    const issue = makeIssue(10, { body: '## Acceptance criteria\n- first\n- second\n  - detail of second' });
+    const covered = [
+      { item: 'first', file_line: 'src/a.ts:1' },
+      { item: 'second', file_line: 'src/a.ts:2' },
+    ];
+    const proposal = validDone({ evidence: { pr: 50, covered, note: 'done' } });
+    expect(gateCloseProposal(proposal, { issue, citedPr: mergedPr, queue: null }).admitted).toBe(true);
+  });
+
   test('excludes in-flight, peer-claimed, tracking, and Dependency Dashboard issues from closeCandidates and wraps bodies', () => {
     const issues = [
       makeIssue(1, { body: 'x'.repeat(5000) }),
