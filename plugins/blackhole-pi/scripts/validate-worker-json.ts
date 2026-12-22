@@ -315,7 +315,7 @@ async function main() {
   if (!role) {
     console.error(
       'Usage: bun run scripts/validate-worker-json.ts --hook\n' +
-        '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
+        '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter|auditor> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       --receipt refuses a return the wave receipt does not hold for (role, issue) (V-WAVE-02); it requires --issue\n' +
         '       add --enum-source <tree root> to any of the above to read the role schema enums\n' +

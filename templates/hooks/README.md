@@ -20,12 +20,12 @@ Validate must appear **first** in the `subagentStop` array so worker JSON is val
     "subagentStop": [
       {
         "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/validate-worker-json.ts --hook",
-        "matcher": "planner|implementer|reviewer|router|investigator|hunter",
+        "matcher": "planner|implementer|reviewer|router|investigator|hunter|auditor",
         "failClosed": true
       },
       {
         "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/campaign-resume-signal.ts --hook",
-        "matcher": "orchestrator|router|planner|implementer|reviewer|investigator",
+        "matcher": "orchestrator|router|planner|implementer|reviewer|investigator|hunter|auditor",
         "failClosed": false,
         "loop_limit": 4
       }

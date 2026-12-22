@@ -5,7 +5,7 @@
     "subagentStop": [
       {
         "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/campaign-resume-signal.ts --hook",
-        "matcher": "orchestrator|router|planner|implementer|reviewer|investigator",
+        "matcher": "orchestrator|router|planner|implementer|reviewer|investigator|hunter|auditor",
         "failClosed": false,
         "loop_limit": 4
       }

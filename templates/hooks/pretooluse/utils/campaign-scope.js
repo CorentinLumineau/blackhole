@@ -19,6 +19,7 @@ const CAMPAIGN_AGENT_TYPES = new Set([
   'router',
   'investigator',
   'hunter',
+  'auditor',
 ]);
 
 /** `blackhole:implementer` → `implementer`; anything that is not a non-empty string → null. */
