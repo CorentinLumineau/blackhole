@@ -22,7 +22,9 @@ export function runAttempt(io: LoopIo, loop: string, meta: AttemptMeta): Attempt
   const gamed = findGamedChanges({ nameStatus: io.nameStatus(), diff: io.diff(), metricPaths: [m, ...guardLoops].flatMap((l) => l.metric_paths) });
   const { pair, before, failures } = createGate(io)(m, guardLoops);
   if (!before) throw new Error(`${loop}: ${failures[0]}`);
-  const reasons = [...gamed.map((g) => `${g.rule} in ${g.path}: ${g.detail}`), ...failures];
+  // Two timings of one commit differ by noise, which is no gain.
+  const unchanged = meta.base === meta.commit ? ['no change since base'] : [];
+  const reasons = [...unchanged, ...gamed.map((g) => `${g.rule} in ${g.path}: ${g.detail}`), ...failures];
   const line = {
     date: meta.date,
     loop: m.id,

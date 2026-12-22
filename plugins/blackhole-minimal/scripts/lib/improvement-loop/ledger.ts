@@ -58,6 +58,21 @@ const parseLine = (line: string, where: string, loop: string): { entry: LedgerEn
 };
 
 /**
+ * `head` with its last kept line turned into a discarded one, or null when `base` already holds every
+ * kept line: history on the target branch is never touched.
+ */
+export function withdrawLastKept(base: string, head: string, loop: string): { text: string; entry: KeptEntry } | null {
+  const { entries, errors } = appendedEntries(base, head, loop);
+  if (errors.length) throw new Error(errors.join('; '));
+  const entry = entries.findLast(isKept);
+  if (!entry) return null;
+  const line = JSON.stringify(entry);
+  const at = head.lastIndexOf(line);
+  if (at < 0) throw new Error(`${loop}: the last kept line was not written by this tool`);
+  return { text: head.slice(0, at) + JSON.stringify({ ...entry, verdict: 'discarded' }) + head.slice(at + line.length), entry };
+}
+
+/**
  * The lines a change adds to one loop's ledger. An error when the head file does not start with the
  * whole base file (a rewritten, removed or reordered line), or when an added line is malformed.
  */

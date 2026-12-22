@@ -53,6 +53,20 @@ describe('improvement-loop attempt', () => {
       expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
     }));
 
+  test('withdraws the last kept attempt, so a refused branch can ship what is left', () =>
+    withLoop({}, (repo, base) => {
+      iterate(repo, () => write(repo, 'debt.txt', debt(7)));
+      iterate(repo, () => write(repo, 'debt.txt', debt(4)));
+      iterate(repo, () => write(repo, 'debt.txt', debt(5)));
+      const { code, out } = cli('improvement-loop.ts', repo, 'withdraw', '--loop', 'debt', '--base', base);
+      expect({ code, row: out.body_row }).toEqual({ code: 0, row: '| debt | 7 | 4 | -3 | kept |' });
+      runGit(repo, ['revert', '--no-edit', out.withdrawn]);
+      commit(repo, 'withdraw');
+      expect(ledgerOf(repo).map((e) => e.verdict)).toEqual(['kept', 'discarded', 'discarded']);
+      expect(cli('improvement-loop-verify.ts', repo, '--base', base, '--head', 'HEAD').out).toMatchObject({ ok: true, rows: [{ before: 10, after: 7 }] });
+      expect(cli('improvement-loop.ts', repo, 'withdraw', '--loop', 'debt', '--base', 'HEAD').err).toContain('this branch added no kept attempt');
+    }));
+
   test('discards a gain that comes with a lost assertion', () =>
     withLoop({}, (repo) => {
       const r = iterate(repo, () => { write(repo, 'debt.txt', debt(5)); write(repo, 'a.test.ts', '\n'); });
@@ -64,7 +78,7 @@ describe('improvement-loop attempt', () => {
       const broken = iterate(repo, () => fs.rmSync(path.join(repo, 'debt.txt')));
       expect(broken).toMatchObject({ code: 1, out: { verdict: 'discarded', before: 10, after: null, delta: null } });
       const nothing = cli('improvement-loop.ts', repo, 'attempt', '--loop', 'debt', '--base', 'HEAD');
-      expect(nothing).toMatchObject({ code: 1, out: { verdict: 'discarded', before: 10, after: 10, delta: 0 } });
+      expect(nothing).toMatchObject({ code: 1, out: { verdict: 'discarded', before: 10, after: 10, delta: 0, reasons: expect.arrayContaining(['no change since base']) } });
       expect(ledgerOf(repo).map((e) => e.after)).toEqual([null, 10]);
       commit(repo, 'record');
       expect(cli('improvement-loop-verify.ts', repo, '--base', 'HEAD~4', '--head', 'HEAD').out).toEqual({ ok: true, errors: [], gamed: [], rows: [] });
