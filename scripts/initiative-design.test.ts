@@ -4,8 +4,8 @@ import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dir, 'initiative-design.ts');
-const run = (args: string[]) => {
-  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd: import.meta.dir });
+const run = (args: string[], env: Record<string, string> = {}) => {
+  const r = Bun.spawnSync(['bun', 'run', SCRIPT, ...args], { cwd: import.meta.dir, env: { ...process.env, ...env } });
   return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
 };
 const ready = (over: Record<string, unknown> = {}) => ({ status: 'ready', ac_count: 2, size: 'xs', ...over });
@@ -86,5 +86,160 @@ describe('initiative-design CLI', () => {
   test('an unknown flag and a missing queue exit 2', () => {
     expect(run(['--bogus']).code).toBe(2);
     withTempDir('initiative-design-cli-', (dir) => expect(run(['--campaign-dir', dir]).code).toBe(2));
+  });
+});
+
+describe('initiative-design CLI --apply --activate', () => {
+  const APPLY = ['--apply', '--activate'];
+  const readQueue = (file: string) => JSON.parse(fs.readFileSync(file, 'utf-8'));
+  const snapshots = (dir: string) => (fs.existsSync(path.join(dir, 'archive')) ? fs.readdirSync(path.join(dir, 'archive')).filter((n) => /^queue-.*\.json$/.test(n)).sort() : []);
+  const epic = () => ({ '1': ready({ epic_parent: 5 }), '2': ready({ epic_parent: 5 }) });
+
+  test('--apply --activate without --initiative exits 2 and writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, ...APPLY]).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply without --activate exits 2', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, '--apply', '--initiative', 'a']).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--activate without --apply and --topic without --apply exit 2', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, '--activate', '--initiative', 'a']).code).toBe(2);
+      expect(run(['--campaign-dir', dir, '--topic', 'T']).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate installs an active initiative and snapshots the queue', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out)).toEqual({ applied: true, initiative: 'a', milestones: ['M1'] });
+      const q = readQueue(file);
+      expect(q.initiatives.a).toMatchObject({ topic: 'a', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending', pr: null }] });
+      expect(q.issues).toEqual(JSON.parse(before.toString()).issues);
+      const snaps = snapshots(dir);
+      expect(snaps).toHaveLength(1);
+      expect(fs.readFileSync(path.join(dir, 'archive', snaps[0])).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate leaves a held issue out and writes no derived hold note into the queue', () => {
+    withQueue({ ...epic(), '3': ready({ epic_parent: 5 }) }, (dir, file) => {
+      const before = readQueue(file);
+      const hold = { id: 'PD-1', date: '2026-12-22', text: 'hold #3', answer: 'hold until the suite is complete', refs: [3] };
+      fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [hold] }));
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      const q = readQueue(file);
+      expect(q.initiatives.a.milestones.flatMap((m: { issues: number[] }) => m.issues)).toEqual([1, 2]);
+      expect(q.issues).toEqual(before.issues);
+    });
+  });
+
+  test('--topic names a new initiative', () => {
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--topic', 'Billing']).code).toBe(0);
+      expect(readQueue(file).initiatives.a.topic).toBe('Billing');
+    });
+  });
+
+  test('--apply --activate leaves the queue unchanged and exits non-zero when the guard refuses', () => {
+    withQueue({ ...epic(), '9': ready({ initiative: 'ghost', milestone_id: 'M1', status: 'blocked' }) }, (dir, file) => {
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).not.toBe(0);
+      expect(r.err).toContain('queue write refused');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(fs.existsSync(`${file}.tmp`)).toBe(false);
+    });
+  });
+
+  test('--apply --activate prunes archive snapshots to the retention', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      const archive = path.join(dir, 'archive');
+      fs.mkdirSync(archive);
+      for (const stamp of ['2020-01-01T00-00-00-000Z', '2020-01-02T00-00-00-000Z']) fs.writeFileSync(path.join(archive, `queue-${stamp}.json`), '{}');
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a'], { BLACKHOLE_ARCHIVE_SNAPSHOT_RETENTION: '1' }).code).toBe(0);
+      const snaps = snapshots(dir);
+      expect(snaps).toHaveLength(1);
+      expect(snaps[0]).not.toContain('2020');
+      expect(fs.readFileSync(path.join(archive, snaps[0])).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate on an existing initiative keeps started milestones and continues ids', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const started = { id: 'M1', issues: [1], status: 'in-flight', depends_on: [], touch_paths: [], pr: null };
+      const issues = { '1': ready({ milestone_id: 'M1', initiative: 'a' }), '2': ready({ epic_parent: 9 }), '3': ready({ epic_parent: 9 }) };
+      fs.writeFileSync(file, JSON.stringify({ issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [started] } } }));
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      const ms = readQueue(file).initiatives.a.milestones;
+      expect(ms[0]).toEqual(started);
+      expect(ms.map((m: { id: string }) => m.id)).toEqual(['M1', 'M2']);
+      expect(ms[1]).toMatchObject({ issues: [2, 3], status: 'pending' });
+    });
+  });
+
+  test('a second --apply --activate run writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      const applied = fs.readFileSync(file);
+      const snapsBefore = snapshots(dir);
+      const second = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(second.code).toBe(0);
+      expect(JSON.parse(second.out)).toEqual({ applied: false, initiative: 'a', milestones: ['M1'] });
+      expect(fs.readFileSync(file).equals(applied)).toBe(true);
+      expect(snapshots(dir)).toEqual(snapsBefore);
+    });
+  });
+
+  test('--apply --activate does not apply a proposal with a cycle', () => {
+    withQueue({ '1': ready({ depends_on: [2] }), '2': ready({ depends_on: [1] }) }, (dir, file) => {
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(1);
+      expect(JSON.parse(r.out).cycles.length).toBeGreaterThan(0);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate refuses a done initiative', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const done = { id: 'M1', issues: [1], status: 'done', depends_on: [], touch_paths: [], pr: 3 };
+      fs.writeFileSync(file, JSON.stringify({ issues: { '2': ready() }, initiatives: { a: { topic: 'T', status: 'done', milestones: [done] } } }));
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('done');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--apply --activate with nothing left to propose exits 1 and writes nothing', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const started = { id: 'M1', issues: [1], status: 'in-flight', depends_on: [], touch_paths: [], pr: null };
+      fs.writeFileSync(file, JSON.stringify({ issues: { '1': ready({ milestone_id: 'M1', initiative: 'a' }) }, initiatives: { a: { topic: 'T', status: 'active', milestones: [started] } } }));
+      const before = fs.readFileSync(file);
+      const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('nothing to apply');
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+      expect(snapshots(dir)).toEqual([]);
+    });
   });
 });

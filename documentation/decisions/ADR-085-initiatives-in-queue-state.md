@@ -61,7 +61,13 @@ None names an initiative above the per-issue route.
 ### Design step
 
 `scripts/lib/initiative-design.ts` (`designInitiative`) and the read-only `scripts/initiative-design.ts`
-propose milestones for the issues that carry no initiative. The design step never claims (§ Claim timing).
+propose milestones for the issues that carry no initiative. The design step never claims (§ Claim timing). The CLI is read-only
+unless called as `--apply --activate --initiative <id> [--topic <t>]`, the sanctioned write after owner sign-off: it installs
+`initiatives.<id>` (`status: active`, milestones `pending`, issues unclaimed) through `installStateFile` (snapshot, prune,
+guard). Started milestones of an existing initiative stay verbatim and new ids continue after the highest `M<k>`; a re-run
+over an unchanged queue writes nothing. Exit 1 for a cycle, an over-budget milestone, nothing to propose, a `done`
+initiative or a refused write; exit 2 for `--apply` without `--activate` (or the reverse), without `--initiative`, or
+`--topic` without them. The CLI holds no sign-off logic.
 
 - **Candidates**: `ready` entries with no `initiative`/`milestone_id`, `pr`, `dispatch`, `park_kind`,
   `in-progress:*`/`agent:*` label or hold. Other `ready` entries are `excluded` (`has-initiative`,
@@ -123,6 +129,8 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2692): `scripts/initiative-design.ts --apply --activate --initiative <id>` installs the approved proposal as
+  `initiatives.<id>` through `installStateFile`, replacing hand-written queue edits; see § Design step.
 - 2026-12-14 (#2353): `scripts/initiative-claim.ts` takes `--lane <name>`; labels of the host lane (`catchup.lane`,
   `--lane`, or the legacy claude/blackhole fallback) count as own via `ClaimGuard.ownLanes` instead of dropping the
   issue `claimed-elsewhere`. A `claimed-elsewhere` drop is transient: it keeps the milestone pending and the next

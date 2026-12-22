@@ -4,7 +4,7 @@ import * as path from 'path';
 import { runGroupCheck } from '../group-check.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
-import { candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
+import { applyInitiative, candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
 import { parseAcCount } from './forge-sync.ts';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { validateStateWrite } from './state-write-guard.ts';
@@ -358,6 +358,58 @@ describe('started milestones', () => {
     for (const f of ['lib/initiative-design.ts', 'initiative-design.ts']) {
       const imports = fs.readFileSync(path.join(import.meta.dir, '..', f), 'utf8').split('\n').filter((l) => /^import /.test(l));
       expect(imports.filter((l) => /claim|forge-adapter/.test(l))).toEqual([]);
+    }
+  });
+});
+
+describe('applyInitiative', () => {
+  const proposalOf = (issues: Issues, existing: Parameters<typeof designInitiative>[2] = []) => designInitiative(issues, sizing, existing);
+
+  test('applyInitiative builds an active initiative with pending stripped milestones', () => {
+    const issues = queue({ 1: topic(), 2: topic() });
+    const out = applyInitiative({ issues }, 'a', 'Topic A', proposalOf(issues));
+    expect(out.initiatives?.a.topic).toBe('Topic A');
+    expect(out.initiatives?.a.status).toBe('active');
+    const m = out.initiatives!.a.milestones;
+    expect(m.length).toBeGreaterThan(0);
+    for (const ms of m) {
+      expect(ms.status).toBe('pending');
+      expect(ms.pr).toBeNull();
+      for (const key of ['topic', 'priority', 'effort', 'unscored', 'budget']) expect(key in ms).toBe(false);
+    }
+    expect(out.issues).toEqual(issues);
+  });
+
+  test('applyInitiative keeps a started milestone verbatim and continues ids after the highest M<k>', () => {
+    const issues = queue({ 1: { milestone_id: 'M1', initiative: 'a' }, 2: topic() });
+    const started = { id: 'M1', issues: [1], status: 'in-flight', depends_on: [], touch_paths: ['x'], pr: 7 };
+    const q = { issues, initiatives: { a: { topic: 'Old', status: 'active', milestones: [started] } } };
+    const out = applyInitiative(q, 'a', 'New', proposalOf(issues, [started]));
+    const m = out.initiatives!.a.milestones;
+    expect(m[0]).toEqual(started);
+    expect(m.map((x) => x.id)).toEqual(['M1', 'M2']);
+    expect(out.initiatives!.a.topic).toBe('Old');
+  });
+
+  test('applyInitiative drops an unstarted pending milestone in favour of the proposal', () => {
+    const issues = queue({ 1: topic(), 2: topic() });
+    const stale = { id: 'M1', issues: [1], status: 'pending', depends_on: [], touch_paths: [], pr: null };
+    const q = { issues, initiatives: { a: { topic: 'T', status: 'active', milestones: [stale] } } };
+    const out = applyInitiative(q, 'a', 'T', proposalOf(issues, [stale]));
+    const m = out.initiatives!.a.milestones;
+    expect(m.find((x) => x.id === 'M1')).toBeUndefined();
+    expect(m.flatMap((x) => x.issues).sort()).toEqual([1, 2]);
+  });
+
+  test('applyInitiative does not mutate its input or add initiative/milestone_id to issues', () => {
+    const issues = queue({ 1: topic(), 2: topic() });
+    const q = { issues };
+    const snapshot = JSON.stringify(q);
+    const out = applyInitiative(q, 'a', 'T', proposalOf(issues));
+    expect(JSON.stringify(q)).toBe(snapshot);
+    for (const i of Object.values(out.issues!)) {
+      expect('initiative' in i).toBe(false);
+      expect('milestone_id' in i).toBe(false);
     }
   });
 });
