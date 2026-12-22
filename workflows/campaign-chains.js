@@ -228,6 +228,9 @@ const guarded = (chain) => async (it) => {
   }
 }
 
+/** The issues one entry plans and ships: every member of its milestone, or itself. */
+const membersOf = (it) => (it.milestone ? it.milestone.members : [it.issue])
+
 const validate = (input) => {
   if (!input || typeof input !== 'object') return 'args must be an object'
   if (input.mode !== 'decide' && input.mode !== 'dispatch') return 'mode must be decide or dispatch'
@@ -241,10 +244,12 @@ const validate = (input) => {
   const led = input.issues.filter((it) => it.milestone !== undefined)
   const wellFormed = ({ issue, milestone: m }) =>
     m && nonEmpty(m.initiative) && nonEmpty(m.milestone) && Array.isArray(m.members) && m.members.every((n) => Number.isInteger(n) && n > 0) && m.members.includes(issue)
-  if (!led.every(wellFormed)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the claimed issue numbers, the lead included'
-  const chained = input.issues.map((it) => it.issue)
-  const doubled = led.flatMap((it) => it.milestone.members.filter((n) => n !== it.issue)).find((n) => chained.includes(n))
-  if (doubled !== undefined) return `issue #${doubled} is a milestone member: pass only its lead`
+  if (!led.every(wellFormed)) return 'milestone must be {initiative, milestone, members}: two non-empty strings and the issue numbers of the unit, the lead included'
+  const units = led.map((it) => JSON.stringify([it.milestone.initiative, it.milestone.milestone]))
+  if (new Set(units).size !== units.length) return 'a milestone has one entry: its lead'
+  const covered = input.issues.flatMap(membersOf)
+  const doubled = covered.find((n, i) => covered.indexOf(n) !== i)
+  if (doubled !== undefined) return `issue #${doubled} is named twice: pass a milestone member through its lead only`
   return null
 }
 
@@ -255,7 +260,12 @@ const { mode, campaignDir, pluginRoot, issues } = args
 const prefix = args.agentPrefix === undefined ? DEFAULT_AGENT_PREFIX : args.agentPrefix
 const role = (name) => `${prefix}${name}`
 const bun = (script) => `bun run --cwd ${pluginRoot} scripts/${script}`
-const context = (it) => `issue #${it.issue}, campaign dir ${campaignDir}, plugin root ${pluginRoot}`
+// Every role reads the whole unit: a member that needs a clarification, a security review or a UI gate sets it for all.
+const unitContext = (it) =>
+  it.milestone
+    ? ` (lead of initiative ${it.milestone.initiative} milestone ${it.milestone.milestone}, one unit and one pull request for ${membersOf(it).map((n) => `#${n}`).join(', ')}: read every one of these issues and judge them together)`
+    : ''
+const context = (it) => `issue #${it.issue}${unitContext(it)}, campaign dir ${campaignDir}, plugin root ${pluginRoot}`
 // The implementer works in a worktree, so it needs the main clone's paths to find the plan and staged manifest.
 const stateDir = campaignDir.replace(/\/+$/, '')
 const repoRoot = stateDir.replace(/\/\.blackhole$/, '')
@@ -293,14 +303,11 @@ const PLAN_BASE_COMMIT_DIRECTIVE =
   'Stamp `plan_base_commit` from `origin/<target_branch>` after `git fetch origin <target_branch>` ' +
   '(reading `target_branch` from `config.json`, default `main`), never from local `HEAD`.'
 
-const membersOf = (it) => (it.milestone ? it.milestone.members : [it.issue])
 const milestoneContext = (it) => {
   if (!it.milestone) return ''
-  const members = membersOf(it)
   return (
-    ` It leads initiative ${it.milestone.initiative} milestone ${it.milestone.milestone}, delivered as one pull request for ${members.map((n) => `#${n}`).join(', ')}.` +
-    (members.length > 1 ? ' Write one group plan covering every member (plan-template.md, `## Issues` and `## Group Size`).' : '') +
-    ` Extend any plan, design note or staged manifest these issues already have in ${stateDir} instead of starting over.`
+    (membersOf(it).length > 1 ? ' Write one group plan covering every member (plan-template.md, `## Issues` and `## Group Size`).' : '') +
+    ` Extend any plan, design note or staged manifest the milestone's issues already have in ${stateDir} instead of starting over.`
   )
 }
 
@@ -348,7 +355,7 @@ const aggregatePrompt = (it, paths, critics) =>
 const designOne = async (it, route, routed) => {
   const paths = designPaths(it)
   const draft = unwrapStatus(await agent(
-    `Draft the design for ${context(it)} with planner track design. design_stage: draft.${milestoneContext(it)} ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
+    `Draft the design for ${context(it)} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
       'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.',
     { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
   ))
@@ -437,7 +444,7 @@ const implementPrompt = (it, route) =>
   '(phase-implement.md worktree step) and run every git command as `git -C <worktree>`. ' +
   `Never check out, switch or create a branch in your starting cwd, the repo root (${repoRoot}) or the plugin root (${pluginRoot}). ` +
   'Keep the worktree on its named branch (never leave it on a detached HEAD; push with explicit refspec `git -C <worktree> push origin <branch>:<branch>` and report `branch`).' +
-  (membersOf(it).length > 1 ? ` The plan covers a milestone: implement every member and give the pull request body one line each: ${membersOf(it).map((n) => `Closes #${n}`).join(', ')}.` : '') +
+  (membersOf(it).length > 1 ? ` Make one commit per member, its message naming that issue, and give the pull request body one line per member: ${membersOf(it).map((n) => `Closes #${n}`).join(', ')}.` : '') +
   `${bugfixRequirement(it, route)} Follow the implementer role contract.`
 
 const auditModulesFor = (it, prNumber) =>

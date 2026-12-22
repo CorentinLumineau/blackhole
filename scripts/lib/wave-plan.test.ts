@@ -262,6 +262,13 @@ describe('checkProposal on a milestone unit', () => {
     expect(rules(checkProposal(milestoneInput(3), { units: [unit(1, 'plan')] }, ctx))).not.toContain('R6');
   });
 
+  test('skipping the members a claim did not get leaves a unit of the rest, keyed by its new lead', () => {
+    const skips = [{ id: 'r#1', reason: 'peer-claim' }];
+    const r = checkProposal(milestoneInput(3), { units: [unit(2, 'plan')], skips }, ctx);
+    expect(r).toMatchObject({ ok: true, violations: [] });
+    expect(r.expected.units.map((u) => [u.id, u.members])).toEqual([['r#2', [2, 3]]]);
+  });
+
   test('a proposal listing a held member beside its lead is refused as one unit', () => {
     const r = checkProposal(milestoneInput(3), { units: [unit(1, 'plan'), unit(2, 'plan')] }, ctx);
     expect(r.violations.filter((v) => v.rule === 'R6').map((v) => v.message).join('\n')).toContain('should be one unit');

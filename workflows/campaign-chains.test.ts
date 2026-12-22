@@ -106,7 +106,12 @@ describe('argument contract', () => {
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: '', milestone: 'M1', members: [5] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1' } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [6] } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, '6'] } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 5] } }] }],
     [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 6] } }, { issue: 6 }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 5 }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M1', members: [6] } }] }],
+    [{ mode: 'decide', ...BASE, issues: [{ issue: 5, milestone: { initiative: 'a', milestone: 'M1', members: [5, 7] } }, { issue: 6, milestone: { initiative: 'a', milestone: 'M2', members: [6, 7] } }] }],
   ])('refuses %j and spawns nothing', async (args) => {
     const { result, calls } = await run(args);
     expect(typeof result.error).toBe('string');
@@ -149,22 +154,33 @@ describe('decide mode', () => {
   });
 
   test('a claimed milestone gets one planner, which writes one plan for every member', async () => {
-    const issues = [{ issue: 5, route: {}, milestone: { initiative: 'drain', milestone: 'M2', members: [5, 6] } }];
+    const issues = [{ issue: 5, milestone: { initiative: 'drain', milestone: 'M2', members: [5, 6] } }];
     const { calls, result } = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    expect(String(byRole(calls, 'router')[0].prompt)).toContain('one pull request for #5, #6: read every one of these issues');
     expect(byRole(calls, 'planner').map((c) => c.opts.label)).toEqual(['plan #5']);
     const prompt = String(byRole(calls, 'planner')[0].prompt);
-    expect(prompt).toContain('initiative drain milestone M2, delivered as one pull request for #5, #6');
+    expect(prompt).toContain('initiative drain milestone M2, one unit and one pull request for #5, #6');
     expect(prompt).toContain('one group plan covering every member');
-    expect(result.outcomes).toEqual([{ issue: 5, outcome: 'implement', route: {} }]);
+    expect(prompt).toContain("the milestone's issues already have in /r/.blackhole");
+    expect(result.outcomes).toMatchObject([{ issue: 5, outcome: 'implement', route: {} }]);
   });
 
-  test('a milestone of one issue gets an ordinary plan, and a design draft knows its members', async () => {
-    const milestone = { initiative: 'drain', milestone: 'M2', members: [5] };
-    const alone = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {}, milestone }] }, { agent: answer(null) });
-    expect(String(alone.calls[0].prompt)).toContain('milestone M2');
-    expect(String(alone.calls[0].prompt)).not.toContain('group plan');
-    const design = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_design: true }, milestone }] }, { agent: answer(null) });
-    expect(String(design.calls[0].prompt)).toContain('milestone M2');
+  test('a milestone of one issue gets an ordinary plan and an ordinary pull request', async () => {
+    const issues = [{ issue: 5, route: {}, milestone: { initiative: 'drain', milestone: 'M2', members: [5] } }];
+    const planned = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    expect(String(planned.calls[0].prompt)).toContain('milestone M2');
+    expect(String(planned.calls[0].prompt)).not.toContain('group plan');
+    const shipped = await run({ mode: 'dispatch', ...BASE, issues }, { agent: answer({ exit: 0 }) });
+    expect(String(byRole(shipped.calls, 'implementer')[0].prompt)).not.toContain('Closes #');
+  });
+
+  test('every design step of a milestone reads all its members, and none is told to write a group plan', async () => {
+    const issues = [{ issue: 5, route: { needs_design: true }, milestone: { initiative: 'drain', milestone: 'M2', members: [5, 6] } }];
+    const { calls } = await run({ mode: 'decide', ...BASE, issues }, { agent: answer(null) });
+    const prompts = byRole(calls, 'planner').map((c) => String(c.prompt));
+    expect(prompts).toHaveLength(4);
+    for (const prompt of prompts) expect(prompt).toContain('for #5, #6');
+    expect(prompts.join()).not.toContain('group plan');
   });
 
   test('a milestone ships as one pull request that closes every member', async () => {
@@ -173,6 +189,7 @@ describe('decide mode', () => {
     const prompts = Object.fromEntries(byRole(calls, 'implementer').map((c) => [c.opts.label, String(c.prompt)]));
     expect(Object.keys(prompts).sort()).toEqual(['implement #5', 'implement #9']);
     expect(prompts['implement #5']).toContain('Closes #5, Closes #6');
+    expect(prompts['implement #5']).toContain('one commit per member');
     expect(prompts['implement #9']).not.toContain('Closes #');
   });
 
