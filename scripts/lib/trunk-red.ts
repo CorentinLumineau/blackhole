@@ -54,11 +54,11 @@ const ERROR_LINE = /error|fail|✗|✕|expected|not assignable|cannot|unexpected
 const GENERIC_LINE = /exited with code|Process completed with exit code|^\s*\d+ tests? failed:?\s*$/i;
 /**
  * How a runner names what failed, the surest form first. They win over `ERROR_LINE`, whose words also
- * stand in what a passing test prints.
+ * stand in what a passing test prints. Jest puts `● Console` over the output of any test file, passing or not.
  */
-const FAILURE_MARKERS = [/^\s*\(fail\) /, /^\s*(?:[✗✕✘●]|FAIL\b|--- FAIL:|not ok\b)/];
+const FAILURE_MARKERS = [/^\s*\(fail\) /, /^\s*(?:[✗✕✘×]|●(?! Console\s*$)|FAIL\b|--- FAIL:|not ok\b)/];
 /** A test runner's line for a test that passed or was skipped, or its count of no failures. Its words come from a test title. */
-const PASSING_LINE = /^(?:\s|\x1b\[[\d;]*m)*(?:\((?:pass|skip|todo)\)|[✓✔√]|PASS\b|--- (?:PASS|SKIP):|ok \d+\b|0 (?:fail|failed|errors?)\b)/;
+const PASSING_LINE = /^\s*(?:\((?:pass|skip|todo)\)|[✓✔√]|PASS\b|--- (?:PASS|SKIP):|ok \d+\b|0 (?:fail|failed|errors?)\b)/;
 const WINDOW_RADIUS = 3;
 const RUN_LINE = /^(?:##\[group\])?Run\s/;
 const END_GROUP = /^##\[endgroup\]/;
@@ -66,12 +66,14 @@ const END_GROUP = /^##\[endgroup\]/;
 const ECHOED_SETTING = /^(?:shell:|env:|with:|\s+[\w-]+:(?:\s|$))/;
 const LOG_LINE_PREFIX = /^\uFEFF?(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z ?)?/;
 
-/** A GitHub Actions log line without its leading BOM and ISO-8601 timestamp. */
+const COLOUR = /\x1b\[[\d;]*m/g;
+
+/** A GitHub Actions log line without its leading BOM and ISO-8601 timestamp, and without colour codes. */
 export function stripLogPrefix(line: string): string {
-  return line.replace(LOG_LINE_PREFIX, '');
+  return line.replace(LOG_LINE_PREFIX, '').replace(COLOUR, '');
 }
 
-/** True when the log line (timestamp and BOM allowed) reports a test that did not fail. */
+/** True when the log line (timestamp, BOM and colour allowed) reports a test that did not fail. */
 export const isPassingTestLine = (line: string): boolean => PASSING_LINE.test(stripLogPrefix(line));
 
 const logLines = (log: string): string[] => log.split(/\r?\n/).map(stripLogPrefix);

@@ -177,6 +177,20 @@ describe('fingerprintLog / pathsInLog', () => {
       },
     );
 
+    test.each([
+      ['\u001b[31m✗\u001b[39m login', '✗ login'],
+      ['\u001b[0m\u001b[7m\u001b[1m\u001b[31m FAIL \u001b[39m\u001b[22m\u001b[27m\u001b[0m src/login.test.ts', 'FAIL src/login.test.ts'],
+      [' \u001b[31m×\u001b[39m login > keeps the session', '× login > keeps the session'],
+    ])('a coloured marker %p wins like the plain one', (coloured, plain) => {
+      expect(fingerprintLog(logWith('error: printed by a passing test', coloured))).toBe(fingerprintLog(plain));
+    });
+
+    test('the Jest console header of a passing file is not the failure', () => {
+      const log = (file: string, title: string) => `  ● Console\n\n    console.log\n      saved\n\nFAIL ${file}\n  ● ${title}`;
+      expect(fingerprintLog(log('src/b.test.ts', 'tax › rounds'))).toBe(fingerprintLog('FAIL src/b.test.ts'));
+      expect(failingPaths(log('src/b.test.ts', 'tax › rounds'))).toContain('src/b.test.ts');
+    });
+
     test('two PRs that share a passing line and fail differently are per-pr, and with one shared failure trunk-red', () => {
       const pr = (n: number, failure: string) => ({
         pr: n,
