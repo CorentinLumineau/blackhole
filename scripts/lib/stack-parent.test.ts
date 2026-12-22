@@ -263,6 +263,18 @@ describe('plan Touch-Paths replace the queue default globs', () => {
   test('planTouchPaths reads only the Touch-Paths section', () => {
     expect(planTouchPaths(plan)).toEqual(['scripts/lib/foo.test.ts']);
   });
+  test('a Not touched glob does not make an unrelated open PR the parent', () => {
+    const excluding = '## Touch-Paths\n\n- `scripts/lib/foo.ts`\n- Not touched: `src/references/*.md`\n';
+    expect(planTouchPaths(excluding)).toEqual(['scripts/lib/foo.ts']);
+    const queue = {
+      '10': { status: 'in-flight', pr: 100 },
+      '11': { status: 'in-flight', pr: 110 },
+      '12': { status: 'ready', pr: null },
+    };
+    const planned = withPlanTouchPaths(queue, (n) => (n === 12 ? excluding : null));
+    const files = { '10': ['src/references/x.md'], '11': ['scripts/lib/foo.ts'] };
+    expect(pickStackParent(planned, 12, { parentFiles: files })?.parent).toBe(11);
+  });
   test('planTouchPaths is empty for a plan without the section', () => {
     expect(planTouchPaths('# Plan\n\n## Objective\n\n- `src/a.ts`\n')).toEqual([]);
   });

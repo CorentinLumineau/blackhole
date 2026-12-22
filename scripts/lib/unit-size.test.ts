@@ -78,6 +78,10 @@ describe('measurePlan and countTasks', () => {
     expect(measurePlan(section, 5)).toEqual({ files: 3, domains: 2, tasks: 5 });
   });
 
+  test('an excluded path is neither a file nor a domain', () => {
+    expect(measurePlan('- `scripts/a.ts`\n\nNot touched: `src/b.md`, `.github/workflows/verify.yml`', 1)).toEqual({ files: 1, domains: 1, tasks: 1 });
+  });
+
   test('counts checkbox and numbered tasks of the Task Breakdown only', () => {
     const plan = '## Task Breakdown\n- [ ] **T0** a\n- [x] **T1** b\n3. c\n\n## Sprint Contract\n- [ ] not a task';
     expect(countTasks(plan)).toBe(3);
