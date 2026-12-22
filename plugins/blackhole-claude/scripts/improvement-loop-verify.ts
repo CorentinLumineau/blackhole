@@ -72,7 +72,7 @@ export function gitIo(repoRoot: string, baseRev: string, headRev: string): Verif
       return r.status === 0 ? r.stdout : '';
     },
     nameStatus: () => git('-c', 'core.quotePath=false', 'diff', '--name-status', '-M', sha.base, sha.head),
-    diff: () => git('-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-color', '-M', '-U0', sha.base, sha.head),
+    diff: () => git('-c', 'core.quotePath=false', 'diff', '--no-ext-diff', '--no-color', '-M', '-U50', sha.base, sha.head),
     measure: (side, m) => {
       const samples = Array.from({ length: m.runs }, () => measureOnce(side, m));
       return { value: median(samples.map((s) => s.value)), method_version: samples[0].method_version };

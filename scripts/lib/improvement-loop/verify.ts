@@ -30,6 +30,8 @@ export type VerifyResult = { ok: boolean; errors: string[]; gamed: GuardFinding[
 const rounded = (n: number): number => Number(n.toPrecision(12));
 const keyOf = (loop: string, ...values: number[]): string => [loop, ...values.map(rounded)].join('|');
 
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 const HEADER = /^\|\s*metric\s*\|\s*before\s*\|\s*after\s*\|\s*delta\s*\|\s*verdict\s*\|\s*$/i;
 
 /** `loop|before|after|delta` for each `kept` row of the body's `metric | before | after | delta | verdict` tables. */
@@ -125,7 +127,7 @@ export function verifyImprovementLoops(io: VerifyIo, body: string | null): Verif
       if (base.method_version === head.method_version) pair = { before: base.value, after: head.value, method_version: head.method_version };
       else errors.push(`${m.id}: method_version ${base.method_version} on base, ${head.method_version} on head`);
     } catch (error) {
-      errors.push(`${m.id}: ${error instanceof Error ? error.message : String(error)}`);
+      errors.push(`${m.id}: ${messageOf(error)}`);
     }
     measured.set(m.id, pair);
     return pair;
@@ -155,8 +157,12 @@ export function verifyImprovementLoops(io: VerifyIo, body: string | null): Verif
     for (const command of m.guard_cmds) {
       if (guards.has(command)) continue;
       guards.add(command);
-      const code = io.guard(m, command);
-      if (code !== 0) errors.push(`${id}: guard \`${command}\` exited ${code}`);
+      try {
+        const code = io.guard(m, command);
+        if (code !== 0) errors.push(`${id}: guard \`${command}\` exited ${code}`);
+      } catch (error) {
+        errors.push(`${id}: guard \`${command}\` did not run: ${messageOf(error)}`);
+      }
     }
     if (now) rows.push({ loop: id, before: now.before, after: now.after, delta: now.after - now.before, verdict: errors.length === failuresBefore ? 'pass' : 'fail' });
   }

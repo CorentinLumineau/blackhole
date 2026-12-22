@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { findGamedChanges } from './diff-guard.ts';
 
-type Change = { path: string; status?: string; from?: string; del?: string[]; add?: string[] };
+type Change = { path: string; status?: string; from?: string; ctx?: string[]; del?: string[]; add?: string[] };
 
 const rulesOf = (changes: Change[], metricPaths: string[] = []): string[] => {
   const nameStatus = changes.map((c) => (c.from ? `R090\t${c.from}\t${c.path}` : `${c.status ?? 'M'}\t${c.path}`)).join('\n');
   const diff = changes
-    .map((c) => [`diff --git a/${c.from ?? c.path} b/${c.path}`, `--- a/${c.from ?? c.path}`, `+++ b/${c.path}`, '@@ -1 +1 @@', ...(c.del ?? []).map((l) => `-${l}`), ...(c.add ?? []).map((l) => `+${l}`)].join('\n'))
+    .map((c) => [`diff --git a/${c.from ?? c.path} b/${c.path}`, `--- a/${c.from ?? c.path}`, `+++ b/${c.path}`, '@@ -1 +1 @@', ...(c.ctx ?? []).map((l) => ` ${l}`), ...(c.del ?? []).map((l) => `-${l}`), ...(c.add ?? []).map((l) => `+${l}`)].join('\n'))
     .join('\n');
   return findGamedChanges({ nameStatus, diff, metricPaths }).map((f) => f.rule);
 };
@@ -40,6 +40,11 @@ describe('findGamedChanges flags', () => {
     ['floor-lowered', { path: 'coverage-baseline.json', del: ['  "lines": 80,'], add: ['  "lines": 70,'] }],
     ['scope-narrowed', { path: '.eslintignore', add: ['src/legacy'] }],
     ['scope-narrowed', { path: 'vitest.config.ts', add: ["      exclude: ['src/legacy/**'],"] }],
+    ['scope-narrowed', { path: 'vitest.config.ts', ctx: ['  exclude: [', "    'dist/**',"], add: ["    'src/legacy/**',"] }],
+    ['rule-severity-lowered', { path: 'eslint.config.js', ctx: ["  'no-console': ["], del: ["    'error',"], add: ["    'off',"] }],
+    ['rule-severity-lowered', { path: '.eslintrc.json', del: ['  "no-console": 2,'], add: ['  "no-console": 0,'] }],
+    ['floor-lowered', { path: 'coverage-baseline.json', del: ['  "src/a.ts": 90,'], add: ['  "src/a.ts": 60,'] }],
+    ['baseline-raised', { path: 'e2e/coverage-baseline.json', add: ['  "script:a",'] }],
     ['floor-lowered', { path: 'stryker.conf.json', del: ['    "break": 60'] }],
     ['baseline-raised', { path: 'dead-code-baseline.json', add: ['  "src/a.ts",'] }],
     ['baseline-raised', { path: 'dead-code-baseline.json', del: ['  "unused": 3,'], add: ['  "unused": 4,'] }],
@@ -52,6 +57,10 @@ describe('findGamedChanges allows', () => {
   test.each<[string, Change[]]>([
     ['an assertion moved to another test file', [{ path: 'a.test.ts', del: ['expect(a).toBe(1);'] }, { path: 'b.test.ts', add: ['expect(a).toBe(1);'] }]],
     ['a renamed test', [{ path: 'b.test.ts', from: 'a.test.ts' }]],
+    ['a rule reformatted over several lines', [{ path: 'eslint.config.js', del: ["  'no-console': 'error',"], add: ["  'no-console': [", "    'error',", "    { allow: ['warn'] },", '  ],'] }]],
+    ['a numeric option in a lint config', [{ path: 'biome.json', del: ['  "indentWidth": 2,'], add: ['  "indentWidth": 4,'] }]],
+    ['a number in a source file named after coverage', [{ path: 'scripts/coverage.test.ts', del: ['  { line: 3 },'], add: ['  { line: 1 },'] }]],
+    ['a new per-file coverage floor', [{ path: 'coverage-baseline.json', add: ['  "src/b.ts": 90,'] }]],
     ['a deleted fixture', [{ path: 'fixtures/x.json', status: 'D' }]],
     ['a retitled test and a commented skip', [{ path: 'a.test.ts', del: ["test('should assert x', f)"], add: ["test('verifies x', f)", "// test.skip('y')"] }]],
     ['a raised coverage baseline', [{ path: 'coverage-baseline.json', del: ['"lines": 80,'], add: ['"lines": 85,'] }]],

@@ -75,6 +75,11 @@ describe('verifyImprovementLoops', () => {
     expect(result.errors.join('\n')).toContain(message);
   });
 
+  test('a guard that cannot run is reported with the other errors', () => {
+    const io = { ...ioOf({ manifests: [manifestOf({ guard_cmds: ['x'] })], added: [entryOf()], values: { debt: [10, 9] } }), guard: () => { throw new Error('setup_cmd failed'); } };
+    expect(verifyImprovementLoops(io, null).errors).toEqual(['debt: re-measured gain 1 is below min_delta 2', 'debt: guard `x` did not run: setup_cmd failed']);
+  });
+
   test('a gamed diff fails without measuring anything', () => {
     const io = ioOf({ added: [entryOf()], nameStatus: 'M\tmetric.sh' });
     const result = verifyImprovementLoops(io, null);
