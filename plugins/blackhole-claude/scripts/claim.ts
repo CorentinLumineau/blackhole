@@ -171,27 +171,28 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const got = store ? acquireClaims(store, [issue], me, claimedAt) : null;
   if (got?.lost.length) return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue, lane };
   const before = got?.before.get(issue) ?? null;
-  const label = async (): Promise<ClaimResult & { user?: string }> => {
+  const label = async (): Promise<{ claim: ClaimResult; user?: string }> => {
     const known = guardAfterClaim(guard, before, me);
-    if (lane === null) return probeIssue(adapter, issue, known, { leaseHours, now });
+    if (lane === null) return { claim: await probeIssue(adapter, issue, known, { leaseHours, now }) };
     const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-    return { ...(await adapter.claim(issue, lane, user, { leaseHours, now, guard: known })), user };
+    return { claim: await adapter.claim(issue, lane, user, { leaseHours, now, guard: known }), user };
   };
   // A ref won just now is given back when the issue turns out not to be ours to work.
   const undo = (): void => {
     if (store && got?.won.length && standingOf(before, me, claimedAt) !== 'mine') releaseClaims(store, [issue], me, claimedAt);
   };
-  let result: Awaited<ReturnType<typeof label>>;
+  let labelled: Awaited<ReturnType<typeof label>>;
   try {
-    result = await label();
+    labelled = await label();
   } catch (error) {
     undo();
     throw error;
   }
+  const { claim: result, user } = labelled;
   if (result.verdict === 'HELD' || result.verdict === 'CLOSED') undo();
   const warning = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect #${issue}` } : {};
   if (lane === null) return result.verdict === 'HELD' ? { ...result, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true, ...warning };
-  return { ...result, issue, lane, ...warning };
+  return { ...result, issue, lane, user, ...warning };
 }
 
 const main = async (): Promise<void> => {
