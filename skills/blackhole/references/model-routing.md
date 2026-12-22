@@ -91,15 +91,17 @@ accepts. **Default effort** and **Rationale** are folded per row — not a separ
 
 ### Cursor
 
-Cursor exposes effort via model slug suffixes (`-thinking-high`, `-xhigh`) or bracket syntax
-`model: …[effort=high]` ([Model parameters](https://docs.cursor.com/context/rules-for-ai#model-parameters)).
-The spawn footer records **logical effort** even when effort is implicit in the slug.
+Cursor exposes effort via model slug suffixes (`-xhigh`) or bracket syntax
+`model: …[effort=high]` ([Model parameters](https://cursor.com/docs/subagents#model-parameters)).
+Claude Opus and Sonnet 5.6 have no thinking toggle and default to `medium` effort, so their slugs
+carry effort in brackets. The spawn footer records **logical effort** even when effort is implicit
+in the slug.
 
 | Tier | Model slugs (cheapest → most capable) | Default effort (harness-native) | Rationale |
 |------|---------------------------------------|----------------------------------|-----------|
 | `economy` | `composer-2.5-fast`, `grok-4.5-fast-xhigh` | low (`-fast` slugs; no thinking suffix) | Classification scans; retry cost is low |
-| `standard` | `composer-2.5`, `claude-sonnet-5-thinking-high`, `gpt-5.5-medium` | medium (`-thinking-high` / balanced tier) | Default workhorse spawns |
-| `premium` | `gpt-5.3-codex`, `claude-opus-4-8-thinking-high` | high (`-thinking-high` / max within tier) | Security, design, XL — correctness over cost |
+| `standard` | `composer-2.5`, `claude-sonnet-5-6[effort=medium]`, `gpt-5.5-medium` | medium (`[effort=medium]` / balanced tier) | Default workhorse spawns |
+| `premium` | `gpt-5.3-codex`, `claude-opus-5-6[effort=high]` | high (`[effort=high]` / max within tier) | Security, design, XL — correctness over cost |
 
 Pass resolved slug on `Task` `model` when policy is `cost-optimized`.
 
@@ -138,7 +140,7 @@ Log the resolved tier in the spawn prompt footer (orchestrator scratchpad only �
 `queue.json`) for cost audit:
 
 ```
-MODEL_TIER: standard | slug: claude-sonnet-5-thinking-high | effort: medium
+MODEL_TIER: standard | slug: claude-sonnet-5-6[effort=medium] | effort: medium
 ```
 
 ## Workflow-tool enforcement

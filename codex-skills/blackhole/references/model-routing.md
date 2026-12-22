@@ -131,7 +131,7 @@ Log the resolved tier in the spawn prompt footer (orchestrator scratchpad only â
 `queue.json`) for cost audit:
 
 ```
-MODEL_TIER: standard | slug: claude-sonnet-5-thinking-high | effort: medium
+MODEL_TIER: standard | slug: claude-sonnet-5-6[effort=medium] | effort: medium
 ```
 
 ## Workflow-tool enforcement

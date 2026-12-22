@@ -100,11 +100,13 @@ selection and document logical effort in the spawn footer.
 
 | Tier | Model families (cheapest â†’ most capable) | Default effort (harness-native) | Rationale |
 |------|------------------------------------------|----------------------------------|-----------|
-| `economy` | Haiku (latest) | low (minimal extended thinking) | Read-only / classification |
-| `standard` | Sonnet (latest) | medium (balanced thinking) | Planning, TDD, review |
-| `premium` | Opus (latest) | high (extended thinking enabled) | Security, design, XL |
+| `economy` | Haiku (latest) | low | Read-only / classification |
+| `standard` | Sonnet (latest) | medium | Planning, TDD, review |
+| `premium` | Opus (latest) | high | Security, design, XL |
 
-Use harness-native identifiers; prefer latest version in each family.
+Use harness-native identifiers; prefer latest version in each family. Opus and Sonnet 5.6 always
+think, and effort is their only depth control; both default to `medium`, so a role that needs
+`high` gets it only from an explicit setting.
 
 **Agent effort.** No Claude Code spawn surface sets effort, so the agent frontmatter `effort` is
 the value a subagent actually runs at; an agent without one runs at the host default. Every agent
@@ -159,7 +161,7 @@ Log the resolved tier in the spawn prompt footer (orchestrator scratchpad only â
 `queue.json`) for cost audit:
 
 ```
-MODEL_TIER: standard | slug: claude-sonnet-5-thinking-high | effort: medium
+MODEL_TIER: standard | slug: claude-sonnet-5-6[effort=medium] | effort: medium
 ```
 
 ## Workflow-tool enforcement
