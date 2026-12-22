@@ -66,18 +66,18 @@ describe('pickFailedStep', () => {
 describe('isolateStepLog', () => {
   test('extracts only the failed step group from a job log', () => {
     const full = readLogFixture('log-genuine.txt');
-    const isolated = isolateStepLog(full, 'Run tests');
+    const isolated = isolateStepLog(full, { name: 'Run tests' });
     expect(isolated).toContain('expect(received).toBe(expected)');
     expect(isolated.split('\n')[0]).toContain('##[group]Run tests');
   });
 
   test('output logged inside the step group still fingerprints on its failure line', () => {
-    const isolated = isolateStepLog(readLogFixture('log-genuine.txt'), 'Run tests');
+    const isolated = isolateStepLog(readLogFixture('log-genuine.txt'), { name: 'Run tests' });
     expect(fingerprintLog(isolated)).toBe(fingerprintLog('error: expect(received).toBe(expected)'));
   });
 
   test('a realistic job log keeps the step header and the output after ##[endgroup], up to the next step', () => {
-    const isolated = isolateStepLog(readLogFixture('log-job-realistic.txt'), 'Run bun test --fail-fast');
+    const isolated = isolateStepLog(readLogFixture('log-job-realistic.txt'), { name: 'Run bun test --fail-fast' });
     expect(isolated).toContain('##[group]Run bun test --fail-fast');
     expect(isolated).toContain('FAIL src/a.test.ts');
     expect(isolated).toContain('##[error]Process completed with exit code 1.');
@@ -88,8 +88,8 @@ describe('isolateStepLog', () => {
   test('realistic logs differing only in the FAIL line fingerprint differently through isolateStepLog', () => {
     const full = readLogFixture('log-job-realistic.txt');
     const other = full.replace('FAIL src/a.test.ts', 'FAIL src/b.test.ts');
-    const a = isolateStepLog(full, 'Run bun test --fail-fast');
-    const b = isolateStepLog(other, 'Run bun test --fail-fast');
+    const a = isolateStepLog(full, { name: 'Run bun test --fail-fast' });
+    const b = isolateStepLog(other, { name: 'Run bun test --fail-fast' });
     expect(fingerprintLog(a)).not.toBe('');
     expect(fingerprintLog(a)).not.toBe(fingerprintLog(b));
     expect(fingerprintLog(a)).toBe(fingerprintLog('FAIL src/a.test.ts'));
@@ -97,9 +97,42 @@ describe('isolateStepLog', () => {
     expect(failingPaths(b)).toEqual(['src/b.test.ts']);
   });
 
+  describe('a step whose name is not in the log', () => {
+    const at = (time: string, line: string) => `2026-08-12T10:00:${time}00000Z ${line}`;
+    const NAMED = { name: 'Run test suite', completed_at: '2026-08-12T10:00:05Z' };
+    const EXIT = '##[error]Process completed with exit code 1.';
+    const real = readLogFixture('log-job-realistic.txt');
+    const beforeStep = (...lines: string[]) => real.replace('2026-08-12T10:00:03.0000000Z ##[group]Run bun test', () => `${lines.join('\n')}\n2026-08-12T10:00:03.0000000Z ##[group]Run bun test`);
+    const afterStep = (...lines: string[]) => real.replace('2026-08-12T10:00:06.0000000Z Post job', () => `${lines.join('\n')}\n2026-08-12T10:00:06.0000000Z Post job`);
+    const expected = isolateStepLog(real, { name: 'Run bun test --fail-fast' });
+
+    test('is the step whose exit-code error has its completion time, without the steps around it', () => {
+      expect(expected).toContain('FAIL src/a.test.ts');
+      expect(isolateStepLog(real, NAMED)).toBe(expected);
+    });
+
+    test.each([
+      ['an ignored step that failed before it', beforeStep(at('02.50', '##[group]Run bun run lint'), at('02.60', 'FAIL src/legacy.ts'), at('02.90', EXIT))],
+      ['a later step that fails too', afterStep(at('05.20', '##[group]Run ./upload-report.sh'), at('06.00', 'uploading src/unrelated.ts'), at('06.10', EXIT))],
+      ['a passing step that prints the same error', beforeStep(at('02.50', '##[group]Run ./replay.sh'), at('02.60', EXIT))],
+    ])('is not %s', (_what, log) => {
+      expect(isolateStepLog(log, NAMED)).toBe(expected);
+    });
+
+    test('names the file of a failure that lies further up than the tail', () => {
+      const long = real.replace('2026-08-12T10:00:05.1000000Z ##[error]', () => `${'(pass) one more\n'.repeat(400)}2026-08-12T10:00:05.1000000Z ##[error]`);
+      expect(failingPaths(isolateStepLog(long, NAMED))).toEqual(['src/a.test.ts']);
+    });
+
+    test('gives the tail when the API names no completion time, or no error line has it', () => {
+      expect(isolateStepLog(real, { name: NAMED.name })).toBe(real.trim());
+      expect(isolateStepLog(real, { ...NAMED, completed_at: '2026-08-12T10:00:09Z' })).toBe(real.trim());
+    });
+  });
+
   test('returns tail when step group is missing', () => {
     const full = 'line1\nline2\nerror happened';
-    const isolated = isolateStepLog(full, 'Missing Step');
+    const isolated = isolateStepLog(full, { name: 'Missing Step' });
     expect(isolated).toContain('error happened');
   });
 });
@@ -121,6 +154,11 @@ describe('classifyStepLogs', () => {
     const log = '2026-08-12T10:00:03.1234567Z (pass) probe > returns null on ETIMEDOUT [0.20ms]\n2026-08-12T10:00:03.2234567Z (fail) login > keeps the session [2.10ms]';
     expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log }])).toBe('genuine');
     expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log: 'connect ETIMEDOUT 10.0.0.1:443' }])).toBe('environment');
+  });
+
+  test('reads only the end of a step, so a retry a passing test logged earlier is not the cause', () => {
+    const log = `retrying after ECONNRESET\n${'(pass) one more\n'.repeat(400)}(fail) login > keeps the session`;
+    expect(classifyStepLogs([{ jobId: 1, jobName: 'test', stepName: 'Run tests', log }])).toBe('genuine');
   });
 
   test('classifies environment network timeout', () => {
@@ -160,6 +198,18 @@ describe('diagnoseCi with fixture gh runner', () => {
     expect(result.failing_jobs).toHaveLength(1);
     expect(result.step_logs[0].log).toContain('expect(received).toBe(expected)');
     expect(result.run_ids).toEqual([9001]);
+  });
+
+  test('a named step is found by the completion time the jobs API gives', async () => {
+    const steps = [{ name: 'Run test suite', conclusion: 'failure', number: 2, completed_at: '2026-08-12T10:00:05Z' }];
+    const named: GhRunner = {
+      ...genuineRunner,
+      listJobs: async () => [{ id: 1001, name: 'test', conclusion: 'failure', run_id: 9001, steps }],
+      getJobLog: async () => readLogFixture('log-job-realistic.txt'),
+    };
+    const result = await diagnoseCi(42, 'owner/repo', named);
+    expect(result.step_logs[0].log).not.toContain('Syncing repository');
+    expect(result.failing_checks[0].failingPaths).toEqual(['src/a.test.ts']);
   });
 
   test('failing_checks skips a step whose log yields no fingerprint', async () => {

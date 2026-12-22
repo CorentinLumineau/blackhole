@@ -69,7 +69,7 @@ transient handling upstream.
 | Class | When | Orchestrator action |
 |-------|------|---------------------|
 | **Transient** | `cancelled` with no real error; base-branch modified | Already handled in `phase-loop.md` step 2.1–2.2 — **do not** reclassify here |
-| **Environment** | Failing-step log matches a declared infrastructure pattern (disk/OOM, registry/network timeout, runner setup/install failure) after a V-SEC-10-style one-line context check (comment/fixture/string-literal lines do not count) | One repair `gh run rerun <run-id>` per poll (in-memory, reuse step 2.1's call). If repair does not resolve to green, escalate as Genuine |
+| **Environment** | The end of the failing step's log (200 lines) matches a declared infrastructure pattern (disk/OOM, registry/network timeout, runner setup/install failure) after a V-SEC-10-style one-line context check (comment/fixture/string-literal lines do not count) | One repair `gh run rerun <run-id>` per poll (in-memory, reuse step 2.1's call). If repair does not resolve to green, escalate as Genuine |
 | **Trunk-red** | The same check and fingerprint fails on at least 2 PRs whose diffs do not contain the failing path (`scripts/trunk-red.ts`) | Park the PRs and fix the base once — § Trunk-red; **do not** route any of them to per-PR fixing |
 | **Genuine** | No environment pattern match (default) | Route to implementer fix loop (below) |
 
