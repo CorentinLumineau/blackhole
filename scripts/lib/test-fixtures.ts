@@ -258,43 +258,6 @@ export const withLinkedWorktree = async <T>(
     }
   });
 
-/** Same lifecycle as `withLinkedWorktree`, but the linked worktree checks out a real `branch`
- * (not detached HEAD) created with `--no-track`, and `mainRepo` carries a bare `origin` remote
- * to push it to — for tests that need to distinguish a
- * worktree whose branch has been pushed from one that has not. `fn` receives
- * `(mainRepo, worktree, push)`, where `push()` pushes the worktree's current HEAD to `origin` via
- * an explicit refspec (never `-u`) — mirroring this campaign's own `--no-track` worktree
- * convention (#516), the exact case the guard's `@{u}`-less fallback exists for. */
-export const withRemoteTrackedWorktree = async <T>(
-  prefix: string,
-  branch: string,
-  fn: (mainRepo: string, worktree: string, push: () => void) => Promise<T>,
-): Promise<T> =>
-  withTempGitRepo(prefix, async (mainRepo) => {
-    runGit(mainRepo, ['commit', '--allow-empty', '--quiet', '-m', 'init']);
-
-    const bareRemote = makeTempDir(`${prefix}origin-`);
-    runGit(bareRemote, ['init', '--quiet', '--bare', bareRemote]);
-    runGit(mainRepo, ['remote', 'add', 'origin', bareRemote]);
-    runGit(mainRepo, ['push', '--quiet', 'origin', 'HEAD:refs/heads/main']);
-
-    const parent = path.join(mainRepo, '.worktrees');
-    fs.mkdirSync(parent, { recursive: true });
-    const worktree = path.join(parent, `${prefix}wt-${process.pid}-${Date.now()}`);
-    runGit(mainRepo, ['worktree', 'add', '--no-track', '--quiet', '-b', branch, worktree, 'HEAD']);
-    const push = (): void => {
-      runGit(worktree, ['push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`]);
-    };
-
-    try {
-      return await fn(mainRepo, fs.realpathSync(worktree), push);
-    } finally {
-      warnGitCleanup(mainRepo, ['worktree', 'remove', '--force', worktree]);
-      fs.rmSync(worktree, { recursive: true, force: true });
-      fs.rmSync(bareRemote, { recursive: true, force: true });
-    }
-  });
-
 /** Writes `<mainRepo>/.blackhole/config.json`. `allWorktreeRoots` reads this file to widen
  * accepted worktree roots to a configured `scratchpad_dir` (#510/F-00088) — tests exercising that
  * boundary write a minimal config through this one helper rather than hand-rolling the file shape

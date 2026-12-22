@@ -4,7 +4,7 @@
     convention as Quick Track's Touch-Paths bullet above, not a new heuristic shape (`V-INT-03`).
     Set `package_root` when the Touch-Paths are package-relative, as on Quick Track.
 *   **Documentation Impact (when `docs_governance.enabled`)**: Companion/consumer docs the
-    Touch-Paths affect (runbook: `artifact-contract.md` + `ops-touch-paths.ts` when ops paths apply), or `None — <justification>`. Omit this bullet's output section entirely
+    Touch-Paths affect (runbook: when the ops surfaces of `artifact-contract.md`'s runbook row apply), or `None — <justification>`. Omit this bullet's output section entirely
     when `docs_governance.enabled` resolves to `false` (see Plan Output File Template below).
     When this section names a new file under `documentation/` (rather than an update to an
     existing one), note whether search-before-write was considered — confirm no existing doc

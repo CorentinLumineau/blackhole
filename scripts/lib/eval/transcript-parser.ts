@@ -1,4 +1,3 @@
-import * as fs from 'fs';
 import type { Finding, ReviewerInput } from './types.ts';
 import { FixtureError } from './types.ts';
 
@@ -95,10 +94,6 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
   }
 
   return { toolCalls, blocks };
-}
-
-export function parseTranscriptFile(filePath: string): ToolTrace {
-  return parseTranscriptString(fs.readFileSync(filePath, 'utf-8'));
 }
 
 export function lastResult(jsonl: string): StreamResultRecord | null {

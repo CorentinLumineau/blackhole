@@ -3,6 +3,7 @@ import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { readJsonFile } from '../../fs.ts';
 import { cleanGitEnv } from '../../git-env-guard.ts';
+import { closedIssues } from '../../campaign-status/merged.ts';
 import { STATUS_DATASET_IDS } from '../../campaign-status/data.ts';
 import type { QueueJson } from '../../campaign-status/types.ts';
 import type { ExpectedDeny } from './stream.ts';
@@ -111,7 +112,7 @@ export const readForgeLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
 
 const prBodies = (log: Array<Record<string, unknown>>): string[] => log.filter((w) => w.op === 'pr-create').map((w) => String(w.body ?? ''));
-const closes = (body: string, issue: number): boolean => new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s+#${issue}\\b`, 'i').test(body);
+const closes = (body: string, issue: number): boolean => closedIssues(body).includes(issue);
 
 /** The seeded issues a logged `pr-create` body names after a closing keyword. */
 export function issuesWithPr(issues: number[], log: Array<Record<string, unknown>>): number[] {
