@@ -169,6 +169,7 @@ A pull request that no worker can move keeps neither open, since the work that l
 
 - It waits on the owner: its entry has an `awaiting-*`, `blocked-escalated:`, `needs-chef`, `needs-owner` or `delivered-at-LGTM` note or `merge_hold`, belongs to a paused initiative with more than the merge left, or an answered decision that says hold names it or its issue; or the pull request has the `needs-chef` label, or the owner gate label without its approval.
 - It merges after one of those: it is stacked on it, or its `merge_after` names its issue or an issue with no pull request yet.
+- It is approved and `merge_mode` is `gated-batch`: the batch waits for every issue in scope, those behind the drain included.
 
 The campaign's own stale notice (`forge-sync.md` § Backlog hygiene) is not activity.
 

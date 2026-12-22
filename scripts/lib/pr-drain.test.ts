@@ -194,6 +194,25 @@ describe('prHolds', () => {
     expect(heldOf(entries, open)).toEqual([70, 71, 72, 73]);
   });
 
+  test.each([
+    ['a fork whose head is named like the base', pr(200, { headRefName: 'main', headRepoIsFork: true, labels: ['needs-owner'] }), 'main'],
+    ['a promotion from the base', pr(200, { headRefName: 'dev', baseRefName: 'main', labels: ['needs-owner'] }), 'dev'],
+  ])('%s is no stack parent', (_name, held, baseRefName) => {
+    expect(heldOf({}, [held, pr(70, { baseRefName })])).toEqual([200]);
+  });
+
+  test('one that merges after an issue whose merged slice waits on the owner counts', () => {
+    const entries = { '7': { status: 'ready', pr: 70, merge_after: [8] }, '8': { status: 'blocked', pr: 80, notes: 'linked-pr-landed #80' } };
+    expect(heldOf(entries, [pr(70)])).toContain(70);
+  });
+
+  test('an approved one waits on its gated batch, one still in review does not', () => {
+    const route = { path: 'direct' };
+    const entries = { '7': { status: 'ready', pr: 70, route, last_review: { status: 'approved' } }, '8': { status: 'ready', pr: 80, route } } as unknown as Record<string, QueueIssue>;
+    expect(heldOf(entries, [pr(70), pr(80)], { config: { merge_mode: 'gated-batch' } })).toEqual([70]);
+    expect(heldOf(entries, [pr(70), pr(80)], { config: { merge_mode: 'immediate' } })).toEqual([]);
+  });
+
   test('one that merges after an issue with no pull request yet, or after a held one, counts; after one that can move it does not', () => {
     const after = (...merge_after: number[]) => ({ '7': { status: 'ready', pr: 70, merge_after }, '8': { status: 'ready' }, '9': { status: 'ready', pr: 90 }, '10': { status: 'merged', pr: 100 } });
     const open = [pr(70), pr(90)];

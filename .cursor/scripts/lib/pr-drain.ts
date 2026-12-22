@@ -79,15 +79,22 @@ export type DrainView = {
  * reader of the drain order takes it (`withAnsweredHolds`) and from the pull requests themselves, since one with no live
  * entry, or one another lane holds, can wait on the owner too. A hold then reaches each pull request that merges after it:
  * a stack child, and one whose `merge_after` names a held one or an issue with no pull request yet, whose work may be
- * behind the drain.
+ * behind the drain. So does an approved one of a gated batch, which merges only once every issue in scope is approved.
  */
-export function prHolds(queue: QueueJson, decisions: OwnerDecision[], open: ForgePr[], config: { decisions?: unknown }, loops: Loop[] = []): Pick<DrainView, 'held' | 'running'> {
+export function prHolds(
+  queue: QueueJson,
+  decisions: OwnerDecision[],
+  open: ForgePr[],
+  config: { decisions?: unknown; merge_mode?: string },
+  { loops = [], lane }: { loops?: Loop[]; lane?: string | null } = {},
+): Pick<DrainView, 'held' | 'running'> {
   const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
   const live = Object.entries(issues).flatMap(([key, issue]) => (typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
   const running = new Set(live.filter(({ step }) => step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
   const waitsOnOwner = ({ issue, step }: (typeof live)[number]): boolean =>
     step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || waitReason(issue, issues, null).owner || issue.merge_hold === true);
-  const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
+  const waitsOnBatch = ({ step }: (typeof live)[number]): boolean => config.merge_mode === 'gated-batch' && step?.kind === 'action' && step.action === 'merge-gate';
+  const held = new Set(live.filter((l) => waitsOnOwner(l) || waitsOnBatch(l)).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
   const holdOf = answeredHolds(decisions);
@@ -99,14 +106,15 @@ export function prHolds(queue: QueueJson, decisions: OwnerDecision[], open: Forg
   }
 
   const openNumbers = new Set(open.map((p) => p.number));
-  const parentOf = new Map(open.map((p) => [p.number, open.find((q) => q.number !== p.number && q.headRefName === p.baseRefName)?.number]));
+  // Only an agent branch is a stack parent: a fork's `main`, or a promotion from an integration branch, shares its name with a base and holds nothing on it.
+  const parentOf = new Map(open.map((p) => [p.number, open.find((q) => q.number !== p.number && isAgentPr(q, { lane }) && q.headRefName === p.baseRefName)?.number]));
   const isStuck = (n: number | null | undefined): boolean => typeof n === 'number' && openNumbers.has(n) && held.has(n);
   const isHeldBack = (p: ForgePr): boolean =>
     isStuck(parentOf.get(p.number)) ||
     live.some(({ pr, issue, step }) => {
       if (pr !== p.number || step === null) return false;
       const before = (issue.merge_after ?? []).map((n) => issues[String(n)]).filter((dep) => dep && !DONE_STATUSES.includes(dep.status ?? ''));
-      return isStuck(issue.stacked_on_pr ?? issues[String(issue.stacked_on)]?.pr) || before.some((dep) => typeof dep.pr !== 'number' || isStuck(dep.pr));
+      return isStuck(issue.stacked_on_pr ?? issues[String(issue.stacked_on)]?.pr) || before.some((dep) => typeof dep.pr !== 'number' || held.has(dep.pr));
     });
   for (let size = -1; size !== held.size; ) {
     size = held.size;
