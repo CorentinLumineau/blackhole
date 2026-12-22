@@ -358,6 +358,15 @@ describe('runHook CLI fail-open', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  test('an orchestrator stop with work left prints the doorbell the harness reads', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'queue.json'), JSON.stringify(readFixture('queue-work-remaining.json'), null, 2));
+    fs.writeFileSync(path.join(tmpDir, 'campaign-checkpoint.md'), readTextFixture('checkpoint-with-work.md'));
+    const result = await runHookCli(JSON.stringify(readFixture('hook-orchestrator-stop.json')), tmpDir);
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ followup_message: DOORBELL_MESSAGE });
+    expect(fs.existsSync(path.join(tmpDir, 'resume-request.json'))).toBe(true);
+  });
+
   test('malformed stdin JSON exits 0 without doorbell or resume-request.json', async () => {
     const result = await runHookCli('{not json', tmpDir);
     assertFailOpen(result, tmpDir);

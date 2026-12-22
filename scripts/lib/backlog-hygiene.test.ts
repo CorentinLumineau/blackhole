@@ -246,6 +246,16 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(res.admitted).toBe(false);
   });
 
+  test.each([
+    ['no evidence note', { evidence: { pr: 50, covered: [{ item: 'Add widget', file_line: 'src/widget.ts:12' }] } }, 'missing evidence.note'],
+    ['a blank evidence note', { evidence: { pr: 50, covered: [{ item: 'Add widget', file_line: 'src/widget.ts:12' }], note: '  ' } }, 'missing evidence.note'],
+    ['an empty refutation beside two real ones', { refutations: [...validDone().refutations!, { attempt: ' ', result: 'failed' }] }, 'refutation attempt text is empty'],
+    ['a verdict it does not know', { verdict: 'wontfix' }, 'unknown verdict: wontfix'],
+  ])('refuses %s and says so', (_name, over, reason) => {
+    const res = gateCloseProposal(validDone(over as Partial<CloseProposal>), { issue: makeIssue(10), citedPr: mergedPr, queue: null });
+    expect(res).toEqual({ admitted: false, reason });
+  });
+
   test('rejects missing evidence (no merged PR with file_line, no duplicate_of)', () => {
     const issue = makeIssue(10);
     expect(
