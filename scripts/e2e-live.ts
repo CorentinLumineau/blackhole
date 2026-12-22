@@ -33,6 +33,8 @@ function readFlags(command: string, argv: string[]): Flags {
   if (unknown.length) refuse(`unknown flag --${unknown.join(', --')}`);
   const bare = Object.keys(flags).find((key) => flags[key] === true);
   if (bare) refuse(`--${bare} needs a value`);
+  const twice = argv.find((arg, i) => arg.startsWith('--') && argv.indexOf(arg) !== i);
+  if (twice) refuse(`${twice} is given twice`);
   const stray = argv.find((arg, i) => !arg.startsWith('--') && !argv[i - 1]?.startsWith('--'));
   if (stray !== undefined) refuse(`unexpected argument ${stray}`);
   return flags;
