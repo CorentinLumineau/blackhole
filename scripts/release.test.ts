@@ -86,9 +86,8 @@ function defaultExecGit(opts: {
 }): (cmd: string) => string {
   return (cmd: string) => {
     opts.calls?.push(cmd);
-    if (cmd === `git rev-parse --verify --quiet refs/tags/${TAG}`) {
-      if (opts.localTag) return 'deadbeef';
-      throw new Error('unknown ref');
+    if (cmd === `git tag -l ${TAG}`) {
+      return opts.localTag ? TAG : '';
     }
     if (cmd === `git ls-remote --tags origin refs/tags/${TAG}`) {
       return opts.remoteTag ? `${'a'.repeat(40)}\trefs/tags/${TAG}` : '';
@@ -293,7 +292,7 @@ describe('remoteTagExists and remote git execSync guard (#2552)', () => {
     const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
     const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
       calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
-      if (cmd.startsWith('git rev-parse')) return 'deadbeef\n';
+      if (cmd.startsWith('git tag -l')) return `${TAG}\n`;
       if (cmd.startsWith('git push')) return '';
       throw new Error(`unexpected cmd: ${cmd}`);
     }) as never);
@@ -306,10 +305,10 @@ describe('remoteTagExists and remote git execSync guard (#2552)', () => {
       execSpy.mockRestore();
     }
 
-    const revParse = calls.find((c) => c.cmd.startsWith('git rev-parse'));
-    expect(revParse).toBeDefined();
-    expect(revParse!.opts.timeout).toBeUndefined();
-    expect(revParse!.opts.env?.GIT_TERMINAL_PROMPT).toBe(process.env.GIT_TERMINAL_PROMPT);
+    const tagRead = calls.find((c) => c.cmd.startsWith('git tag -l'));
+    expect(tagRead).toBeDefined();
+    expect(tagRead!.opts.timeout).toBeUndefined();
+    expect(tagRead!.opts.env?.GIT_TERMINAL_PROMPT).toBe(process.env.GIT_TERMINAL_PROMPT);
 
     const pushCall = calls.find((c) => c.cmd.startsWith('git push --atomic'));
     expect(pushCall).toBeDefined();
@@ -322,7 +321,7 @@ describe('remoteTagExists and remote git execSync guard (#2552)', () => {
     const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
     const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
       calls.push({ cmd, opts: (opts ?? {}) as { env?: NodeJS.ProcessEnv; timeout?: number } });
-      if (cmd.startsWith('git rev-parse')) throw new Error('not a tag');
+      if (cmd.startsWith('git tag -l')) return '';
       if (cmd.startsWith('git ls-remote')) throw new Error('spawnSync ETIMEDOUT');
       throw new Error(`unexpected cmd: ${cmd}`);
     }) as never);
@@ -445,6 +444,17 @@ describe('tagRelease', () => {
 });
 
 describe('pushRelease', () => {
+  test('rethrows a failed tag read instead of reporting the tag as missing', () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const execGit = () => {
+      throw new Error('fatal: not a git repository');
+    };
+    withExitMocked((exitSpy) => {
+      expect(() => pushRelease(root, TAG, { execGit })).toThrow('fatal: not a git repository');
+      expect(exitSpy).not.toHaveBeenCalled();
+    });
+  });
+
   test('exits when the local tag does not exist', () => {
     const root = seedRepo({ pkgVersion: VERSION });
     withExitMocked((exitSpy, errorSpy) => {

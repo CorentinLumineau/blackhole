@@ -763,6 +763,43 @@ describe('remoteTagExists fail-closed, remote git guard, and tagReleaseOnceOrFai
     expect(calls[0]!.opts.env?.GIT_TERMINAL_PROMPT).toBe('0');
   });
 
+  test('a failed local git read throws instead of reading as an absent tag', () => {
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation((() => {
+      throw new Error('fatal: not a git repository');
+    }) as never);
+    try {
+      const deps = createDefaultReleaseCadenceDeps();
+      expect(() => deps.latestVTag()).toThrow('fatal: not a git repository');
+      expect(() => deps.tagDateIso('v0.31.0')).toThrow('fatal: not a git repository');
+      expect(() => deps.tagExists('v0.31.0')).toThrow('fatal: not a git repository');
+    } finally {
+      execSpy.mockRestore();
+    }
+  });
+
+  test('a readable repo without the tag still reads as absent', () => {
+    const execSpy = spyOn(childProcess, 'execSync').mockImplementation((() => '\n') as never);
+    try {
+      const deps = createDefaultReleaseCadenceDeps();
+      expect(deps.latestVTag()).toBeNull();
+      expect(deps.tagExists('v0.31.0')).toBe(false);
+    } finally {
+      execSpy.mockRestore();
+    }
+  });
+
+  test('cutRelease stops when the HEAD subject cannot be read, so a [skip release] marker is never missed', async () => {
+    const deps = mockDeps();
+    const { git } = deps;
+    deps.git = (cmd) => {
+      if (cmd === 'git log -1 --format=%s') throw new Error('fatal: bad object HEAD');
+      return git(cmd);
+    };
+    await expect(cutRelease(cutArgs, deps)).rejects.toThrow('fatal: bad object HEAD');
+    expect(deps.bits.tagged).toEqual([]);
+    expect(deps.bits.pushed).toEqual([]);
+  });
+
   test('default git guards remote commands with timeout and GIT_TERMINAL_PROMPT=0 and leaves local commands unguarded', () => {
     const calls: Array<{ cmd: string; opts: { env?: NodeJS.ProcessEnv; timeout?: number } }> = [];
     const execSpy = spyOn(childProcess, 'execSync').mockImplementation(((cmd: string, opts?: Record<string, unknown>) => {
