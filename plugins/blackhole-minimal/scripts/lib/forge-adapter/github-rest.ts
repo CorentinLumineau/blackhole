@@ -30,6 +30,7 @@ export type RestPrRow = {
   updated_at?: string | null;
   state: string;
   merged_at: string | null;
+  closed_at?: string | null;
   labels?: Array<{ name: string } | string>;
   mergeable?: boolean | null;
   additions?: number;
@@ -132,6 +133,7 @@ export const mapRestPr = (row: RestPrRow): ForgePr => ({
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   state: row.merged_at ? 'MERGED' : row.state.toLowerCase() === 'closed' ? 'CLOSED' : 'OPEN',
   mergedAt: row.merged_at,
+  ...(row.closed_at ? { closedAt: row.closed_at } : {}),
   labels: row.labels?.map((l) => (typeof l === 'string' ? l : l.name)),
   mergeable: row.mergeable,
   ...sizeFacts(row.additions, row.deletions, row.changed_files),

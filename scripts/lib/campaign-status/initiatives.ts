@@ -8,6 +8,7 @@ export function buildInitiativeReport(queue: QueueJson): InitiativeReport[] {
     id,
     topic: ini.topic,
     status: ini.status,
+    ...(ini.pause_reason ? { pause_reason: ini.pause_reason } : {}),
     milestones: ini.milestones.map((m) => {
       const dropped = m.dropped ?? [];
       const done = (n: number) => DONE_STATUSES.includes(issues[String(n)]?.status ?? '');

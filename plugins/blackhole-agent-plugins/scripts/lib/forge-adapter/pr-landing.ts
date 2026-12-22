@@ -7,6 +7,8 @@ export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-int
 export type PrLanding = {
   state: PrLandingState;
   mergedAt: string | null;
+  /** When a pull request closed unmerged was closed; absent when the forge did not say. */
+  closedAt?: string;
   mergeCommitSha: string | null;
   foldedIntoPr?: number | null;
 };
@@ -15,6 +17,7 @@ type PrRow = {
   state?: string;
   merged?: boolean;
   merged_at?: string | null;
+  closed_at?: string | null;
   merge_commit_sha?: string | null;
   body?: string | null;
   head?: { sha?: string | null; ref?: string | null } | null;
@@ -50,7 +53,7 @@ export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr
     const topState = prLandingFromRow(resolveTop(foldedIntoPr))?.state;
     if (topState === 'open' || topState === 'merged') return { state: 'folded-into', mergedAt: null, mergeCommitSha: null, foldedIntoPr };
   }
-  return { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+  return { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null, ...(row.closed_at ? { closedAt: row.closed_at } : {}) };
 };
 
 export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow | null;

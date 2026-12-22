@@ -62,6 +62,7 @@ type GlabMrRow = {
   state?: string;
   merged_at?: string | null;
   mergedAt?: string | null;
+  closed_at?: string | null;
   labels?: string[];
   updated_at?: string | null;
   has_conflicts?: boolean;
@@ -113,6 +114,7 @@ function mapMr(row: GlabMrRow): ForgePr {
     ...(row.target_branch ? { baseRefName: row.target_branch } : {}),
     state,
     mergedAt: row.mergedAt ?? row.merged_at ?? null,
+    ...(row.closed_at ? { closedAt: row.closed_at } : {}),
     labels: row.labels,
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     mergeable: row.has_conflicts === undefined ? undefined : !row.has_conflicts,

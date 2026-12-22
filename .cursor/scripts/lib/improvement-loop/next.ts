@@ -1,5 +1,6 @@
 import type { LedgerEntry } from './ledger.ts';
 import type { LoopManifest } from './manifest.ts';
+import type { Loop } from './read-loops.ts';
 
 // Which loop an idle campaign works on next: the one left alone the longest.
 
@@ -17,10 +18,16 @@ const isExhausted = (m: LoopManifest, entries: LedgerEntry[]): boolean => {
   return recent.length === m.max_budget.attempts && recent.every((e) => e.verdict === 'discarded');
 };
 
-export function nextLoop(loops: Array<{ manifest: LoopManifest; entries: LedgerEntry[] }>, openTitles: string[]): NextLoop {
+export function nextLoop(loops: Loop[], openTitles: string[], pausedInitiatives: string[] = []): NextLoop {
   const skipped: NextLoop['skipped'] = [];
   const free = loops.filter(({ manifest: m, entries }) => {
-    const reason = openTitles.includes(loopIssueTitle(m.id)) ? 'has an open issue' : isExhausted(m, entries) ? `last ${m.max_budget.attempts} attempts were discarded` : null;
+    const reason = openTitles.includes(loopIssueTitle(m.id))
+      ? 'has an open issue'
+      : pausedInitiatives.includes(m.initiative.id)
+        ? `initiative ${m.initiative.id} is paused`
+        : isExhausted(m, entries)
+          ? `last ${m.max_budget.attempts} attempts were discarded`
+          : null;
     if (reason) skipped.push({ id: m.id, reason });
     return !reason;
   });

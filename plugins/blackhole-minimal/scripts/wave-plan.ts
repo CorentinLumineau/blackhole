@@ -4,7 +4,8 @@ import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
-import { applyAnsweredHolds } from './lib/owner-hold.ts';
+import { withAnsweredHolds } from './lib/owner-hold.ts';
+import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
@@ -23,6 +24,7 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
 // (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
+// An active initiative that broke one of its `stop_rules` is planned as `paused`: its issues get no worker. The next forge sync records it.
 // `--record-milestones` appends the plan's initiative-milestone drops to each queue's `initiatives` through the
 // state write guard; exit 1 when the guard refuses and the queue stays as it was.
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
@@ -52,13 +54,15 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
 };
 
 /**
- * The queue entries with answered owner holds overlaid. A present-but-unreadable `owner-decisions.json`
+ * The queue with answered owner holds and paused initiatives overlaid. A present-but-unreadable `owner-decisions.json`
  * fails closed here (strict read): scheduling past a hold the file may carry is the worse error, while
  * other `readDecisions` callers keep the lenient read. `failCode` is the caller's "input unreadable" exit (1 for plan and check-batch, 3 for check).
  */
-function heldIssues(dir: string, issues: Record<string, QueueIssue>, failCode: number): Record<string, QueueIssue> {
+function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
+  const { initiatives, paused, loops } = currentPauses(dir, queue);
+  for (const id of paused) console.error(`paused initiative ${id}: ${initiatives[id].pause_reason}`);
   try {
-    return applyAnsweredHolds(issues, readDecisions(dir, true));
+    return withAnsweredHolds(queue.initiatives ? { ...queue, initiatives } : queue, readDecisions(dir, true), loops);
   } catch (error) {
     return fail(failCode, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -80,7 +84,7 @@ function checkBatchMain(argv: string[]): void {
   const queuePath = path.join(dir, 'queue.json');
   if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  const r = checkBatch(heldIssues(dir, queue.issues ?? {}, 1), proposed, lightOnly);
+  const r = checkBatch(heldQueue(dir, queue, 1).issues ?? {}, proposed, lightOnly);
   if (!r.ok) {
     fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
   }
@@ -145,14 +149,16 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     dirOf.set(repo, dir);
     configs.push(config);
     const peer = peerView(dir, queue.issues ?? {}, config);
+    // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
+    const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
     return {
       repo,
-      issues: releaseOwnSessionHolds(heldIssues(dir, queue.issues ?? {}, noQueueCode), peer.own),
+      issues: held.issues ?? {},
       ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),
-      ...(queue.initiatives ? { initiatives: queue.initiatives } : {}),
+      ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
   });
   const usage = gateFlag(flags.usage, 'usage') as WaveInput['usage'];
