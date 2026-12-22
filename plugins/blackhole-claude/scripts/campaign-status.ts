@@ -428,8 +428,9 @@ function readDiscovery(repoRoot: string, config: Record<string, unknown>): { rel
   try {
     return { release: readReleaseDiscovery(repoRoot, readReleaseContract(config).versionBump.model), warning: null };
   } catch (error) {
-    const reason = (error instanceof Error ? error.message : String(error)).trim().split('\n').at(-1);
-    return { warning: `Release contract: no commits read, so no version bump is proposed (${reason})` };
+    // Git puts the cause on its `fatal:` line, after the command that failed and before any advice.
+    const lines = (error instanceof Error ? error.message : String(error)).split('\n');
+    return { warning: `Release contract: no version bump is proposed (${lines.find((line) => line.startsWith('fatal')) ?? lines[0]})` };
   }
 }
 
