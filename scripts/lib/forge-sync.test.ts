@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
+import { acceptanceItems } from './acceptance-criteria.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -726,7 +727,6 @@ describe('syncQueue — last_review', () => {
 
 describe('syncQueue — ac_count', () => {
   test('counts every checkbox line of the body, 0 when none, and refreshes on reconcile', () => {
-    expect(parseAcCount('- [ ] a\n- [x] b\n* [ ] c\n  - [X] d\nplain [ ] text')).toBe(4);
     const ingested = sync({ issues: [issue(1, { body: '- [ ] a\n- [x] b\n* [ ] c' }), issue(2, { body: 'no boxes' })] });
     expect(ingested.queue.issues['1'].ac_count).toBe(3);
     expect(ingested.queue.issues['2'].ac_count).toBe(0);
@@ -747,44 +747,8 @@ describe('syncQueue — ac_count', () => {
     'Pareto: gain=7 effort=2 priority=63',
   ].join('\n');
 
-  test('counts top-level list items under an Acceptance criteria heading', () => {
-    expect(parseAcCount(AC_SECTION)).toBe(2);
-    expect(parseAcCount('### ACCEPTANCE CRITERIA\n1. one\n2) two\n* three')).toBe(3);
-    expect(parseAcCount('## Acceptance criteria (draft)\n- a')).toBe(1);
-  });
-
-  test('the section ends at a heading of the same or higher level, not a deeper one', () => {
-    expect(parseAcCount('## Acceptance criteria\n- a\n### Edge cases\n- b\n## Notes\n- c\n# Other\n- d')).toBe(2);
-  });
-
-  test('a checkbox inside the section counts once and nested plain sub-bullets do not count', () => {
-    expect(parseAcCount('## Acceptance criteria\n- [ ] a\n- b\n  - detail of b\n\t- tab detail\n    1. deeper')).toBe(2);
-  });
-
-  test('bullets outside an Acceptance criteria section, or under a bold pseudo-heading, stay uncounted', () => {
-    expect(parseAcCount('## Problem\n- a\n- b')).toBe(0);
-    expect(parseAcCount('**Acceptance criteria**\n- a')).toBe(0);
-    expect(parseAcCount('```\n## Acceptance criteria\n- a\n```')).toBe(0);
-  });
-
-  test('a CRLF body counts like its LF form', () => {
-    expect(parseAcCount(AC_SECTION.replaceAll('\n', '\r\n'))).toBe(2);
-  });
-
-  test('an Acceptance criteria heading nested under another counts each item once', () => {
-    expect(parseAcCount('## Acceptance criteria\n- a\n### Acceptance criteria (draft)\n- b\n- c')).toBe(3);
-    expect(parseAcCount('### Acceptance criteria\n- a\n#### acceptance criteria detail\n- b\n- c')).toBe(3);
-    expect(parseAcCount('## Acceptance criteria\n- [ ] a\n### Acceptance criteria\n- [ ] b\n- c')).toBe(3);
-  });
-
-  test('fences follow CommonMark and never hide a checkbox line', () => {
-    expect(parseAcCount('```\nfoo\n- [ ] a\n- [ ] b')).toBe(2);
-    expect(parseAcCount('```\n~~~\n```\n## Acceptance criteria\n- a')).toBe(1);
-    expect(parseAcCount('````\n```\n## Acceptance criteria\n- a\n````\n## Acceptance criteria\n- b')).toBe(1);
-    expect(parseAcCount('## Acceptance criteria\n```\n- not a criterion\n```\n- a')).toBe(1);
-  });
-
-  test('ingest stores the section count as ac_count', () => {
+  test('ingest stores the section count as ac_count, the length of acceptanceItems', () => {
+    expect(parseAcCount(AC_SECTION)).toBe(acceptanceItems(AC_SECTION).length);
     expect(sync({ issues: [issue(1, { body: AC_SECTION })] }).queue.issues['1'].ac_count).toBe(2);
   });
 });
