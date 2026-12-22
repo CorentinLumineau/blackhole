@@ -7,6 +7,7 @@ import { analysisTargetPath, deriveConcernSlug, planTargetPath } from './concern
 import { resolveDocContract } from './doc-contract.ts';
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
+import { parseMemberCriteria } from './member-criteria.ts';
 import { appendManifestEntry } from './stage-manifest.ts';
 
 /**
@@ -138,16 +139,20 @@ export function stageHuntReport(ctx: Context, kind: string, wave: number): Stage
   return stage(ctx, { route: 'hunt', sub_mode: null, produced_by: 'orchestrator', target_path: `documentation/audits/hunt-${kind}-wave-${wave}.md`, content: durable });
 }
 
-/** The committed plan document of `issue`, for a reader whose working copy is gone; `null` when there is none. A workspace package can keep its own. */
+/** The committed plan document of `issue`, else of the group plan that lists it as a member, for a reader whose working copy is gone; `null` when there is none. A workspace package can keep its own. */
 export function landedPlan(repoRoot: string, issue: number): string | null {
   const files = ['documentation/plans/*.md', '{apps,services,packages}/*/documentation/plans/*.md'].flatMap((pattern) => [...new Bun.Glob(pattern).scanSync(repoRoot)].sort());
-  const own = files.find((f) => issueOf(path.join(repoRoot, f)) === issue);
-  return own ? path.join(repoRoot, own) : null;
+  const listsMember = (f: string): boolean => Object.hasOwn(parseMemberCriteria(fs.readFileSync(path.join(repoRoot, f), 'utf-8')) ?? {}, issue);
+  const found = files.find((f) => issueOf(path.join(repoRoot, f)) === issue) ?? files.find(listsMember);
+  return found ? path.join(repoRoot, found) : null;
 }
+
+/** What a plan says, without the frontmatter that staging and carrying rewrite and the line endings git may convert. */
+export const planBody = (text: string): string => parseMdFrontmatter(text).body.replace(/\r\n/g, '\n').trim();
 
 /** Whether the staged plan of `issue` misses an edit made to the working plan since. */
 export function stagedPlanIsStale(campaignDir: string, issue: number, stagedPath: string): boolean {
-  const body = (file: string): string | null => (fs.existsSync(file) ? parseMdFrontmatter(fs.readFileSync(file, 'utf-8')).body.trim() : null);
+  const body = (file: string): string | null => (fs.existsSync(file) ? planBody(fs.readFileSync(file, 'utf-8')) : null);
   const working = body(path.join(campaignDir, 'plans', `issue-${issue}.md`));
   const staged = body(path.join(campaignDir, 'staged', String(issue), path.posix.basename(stagedPath)));
   return !!working && staged !== null && working !== staged;

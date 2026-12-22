@@ -1,27 +1,39 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
-import { appendManifestEntry } from './lib/stage-manifest.ts';
+import { appendManifestEntry, waiveManifestEntries } from './lib/stage-manifest.ts';
 
-// CLI over appendManifestEntry (scripts/lib/stage-manifest.ts). Exit 0 written, 1 refused, 2 usage.
+// CLI over scripts/lib/stage-manifest.ts, the one writer of a staging manifest. `append` adds an entry;
+// `waive` records on each entry why it is not carried. Exit 0 written, 1 refused, 2 usage.
+const FLAGS: Record<string, string[]> = {
+  append: ['manifest', 'issue', 'entry-json', 'entry-file'],
+  waive: ['manifest', 'issue', 'reason'],
+};
+
 function usage(): never {
-  console.error("Usage: bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <path> --issue <N> (--entry-json '<json>' | --entry-file <path>)");
+  console.error(`Usage: bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <path> --issue <N> (--entry-json '<json>' | --entry-file <path>)
+       bun run --cwd <abs repo-root> scripts/stage-manifest.ts waive --manifest <path> --issue <N> --reason '<text>'`);
   process.exit(2);
 }
 
 function main(): void {
   const [command, ...rest] = process.argv.slice(2);
-  if (command !== 'append') usage();
+  const allowed = FLAGS[command ?? ''];
+  if (!allowed) usage();
   const flags = parseFlags(rest);
-  if (unknownFlagKeys(flags, ['manifest', 'issue', 'entry-json', 'entry-file']).length > 0) usage();
+  if (unknownFlagKeys(flags, allowed).length > 0) usage();
   let manifestPath: string;
   let issueRaw: string;
-  let entryRaw: string;
+  let input: string;
   try {
     manifestPath = requireFlag(flags, 'manifest');
     issueRaw = requireFlag(flags, 'issue');
-    if (('entry-json' in flags) === ('entry-file' in flags)) usage();
-    entryRaw = 'entry-json' in flags ? requireFlag(flags, 'entry-json') : fs.readFileSync(requireFlag(flags, 'entry-file'), 'utf-8');
+    if (command === 'waive') {
+      input = requireFlag(flags, 'reason');
+    } else {
+      if (('entry-json' in flags) === ('entry-file' in flags)) usage();
+      input = 'entry-json' in flags ? requireFlag(flags, 'entry-json') : fs.readFileSync(requireFlag(flags, 'entry-file'), 'utf-8');
+    }
   } catch {
     usage();
   }
@@ -29,7 +41,8 @@ function main(): void {
   if (!Number.isInteger(issue) || issue <= 0) usage();
 
   try {
-    appendManifestEntry(manifestPath, issue, JSON.parse(entryRaw));
+    if (command === 'waive') console.log(JSON.stringify({ issue, ...waiveManifestEntries(manifestPath, issue, input) }));
+    else appendManifestEntry(manifestPath, issue, JSON.parse(input));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`stage-manifest: ${message.includes(manifestPath) ? message : `${manifestPath}: ${message}`}`);

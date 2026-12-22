@@ -2,14 +2,18 @@ import { isCarryTargetAllowed } from './carry-target-allowlist.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { appendConstraintBulletIfAbsent, appendPipeTableRowIfAbsent } from './carry-staged-artifacts.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
+import { planBody } from './stage-document.ts';
+import { waiverReasonOf } from './stage-manifest.ts';
 
 /**
  * Classification of one staged manifest entry. Ledger-worthy: `unpromoted_merged`,
  * `target_outside_allowlist`. Reported only: `legacy_manifest_shape`, `manifest_unreadable`,
- * `staged_path_missing`, `pending_open_issue`, `carried`.
+ * `staged_path_missing`, `pending_open_issue`, `carried`, `carried_out_of_date` (a plan staged
+ * again after the carry; it never blocks, because the pull request may have edited its copy on purpose).
  */
 export type SweepState =
   | 'carried'
+  | 'carried_out_of_date'
   | 'waived'
   | 'pending_open_issue'
   | 'unpromoted_merged'
@@ -38,7 +42,8 @@ export type SweepInput = {
   stagedPathExists: (stagedPath: string) => boolean;
   /**
    * Content of `target_path` on the trunk ref, or null when unreadable. With `readStaged`, lets an
-   * `append_row` entry count as carried only when its row is actually in the target.
+   * `append_row` entry count as carried only when its row is actually in the target, and a plan
+   * of an open issue only when the target says what the staged plan says.
    */
   readTarget?: (targetPath: string) => string | null;
   /** Content of the staged fragment, or null when it cannot be read. */
@@ -47,9 +52,6 @@ export type SweepInput = {
   /** Repository root on disk used to infer safe per-entry workspace package roots when `packageRoot` is omitted. */
   repoRoot?: string;
 };
-
-const waiverReasonOf = (raw: unknown): string | undefined =>
-  typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : undefined;
 
 const BLOCKING_GATE_STATES: ReadonlySet<SweepState> = new Set([
   'unpromoted_merged',
@@ -63,11 +65,13 @@ export type PreMergeStagedGateResult = {
   ok: boolean;
   blocking: SweepRow[];
   messages: string[];
+  /** One line per `carried_out_of_date` entry. */
+  notices: string[];
 };
 
 /**
  * Evaluates sweep rows for the pre-merge / pre-closure staged-promotion gate.
- * `carried` and `waived` entries pass; any uncarried, missing, unreadable, or outside-allowlist
+ * `carried`, `carried_out_of_date` and `waived` entries pass; any uncarried, missing, unreadable, or outside-allowlist
  * entry blocks completion with a remediation message naming the missing target path.
  */
 export function evaluatePreMergeStagedGate(rows: SweepRow[]): PreMergeStagedGateResult {
@@ -80,9 +84,12 @@ export function evaluatePreMergeStagedGate(rows: SweepRow[]): PreMergeStagedGate
     if (r.state === 'manifest_unreadable') {
       return `issue #${r.issue} entry[${r.entry_index}]: .blackhole/staged/${r.issue}/manifest.json is unreadable — repair the manifest before merge/closure`;
     }
-    return `issue #${r.issue} entry[${r.entry_index}]: uncarried staged artifact "${target}" (${r.state}) — carry it via scripts/carry-staged-artifacts.ts or record a non-empty waiver_reason in .blackhole/staged/${r.issue}/manifest.json`;
+    return `issue #${r.issue} entry[${r.entry_index}]: uncarried staged artifact "${target}" (${r.state}) — carry it via scripts/carry-staged-artifacts.ts or record a waiver_reason via scripts/stage-manifest.ts waive`;
   });
-  return { ok: blocking.length === 0, blocking, messages };
+  const notices = rows
+    .filter((r) => r.state === 'carried_out_of_date')
+    .map((r) => `issue #${r.issue} entry[${r.entry_index}]: "${r.target_path}" differs from the plan staged since — if the pull request did not edit it on purpose, delete it there and run scripts/carry-staged-artifacts.ts again`);
+  return { ok: blocking.length === 0, blocking, messages, notices };
 }
 
 /**
@@ -130,7 +137,7 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
       continue;
     }
     entries.forEach((raw, index) => {
-      const e = (raw ?? {}) as { target_path?: unknown; staged_path?: unknown; target_kind?: unknown; waiver_reason?: unknown };
+      const e = (raw ?? {}) as { target_path?: unknown; staged_path?: unknown; target_kind?: unknown; route?: unknown; waiver_reason?: unknown };
       const waiver = waiverReasonOf(e.waiver_reason);
       if (typeof e.target_path !== 'string' || typeof e.staged_path !== 'string') {
         rows.push(row(index, null, 'manifest_unreadable'));
@@ -140,7 +147,10 @@ export function sweepStaged(input: SweepInput): SweepRow[] {
         const verify =
           e.target_kind === 'append_row' && e.target_path !== ROOT_DOC_INDEX_PATH && input.readTarget && input.readStaged;
         if (!verify) {
-          rows.push(row(index, e.target_path, 'carried'));
+          const [staged, landed] =
+            e.route === 'plan' && e.target_kind === 'new_file' && !isMerged(status) ? [input.readStaged?.(e.staged_path), input.readTarget?.(e.target_path)] : [];
+          const stale = !!staged && !!landed && planBody(staged) !== planBody(landed);
+          rows.push(row(index, e.target_path, stale ? 'carried_out_of_date' : 'carried'));
           return;
         }
         const fragment = input.readStaged!(e.staged_path)?.trim();

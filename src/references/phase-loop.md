@@ -196,9 +196,9 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    carries an explicit non-empty `waiver_reason`), or no manifest exists, or `docs_governance.enabled`
    is not `true`. Exit `1` **blocks merge and issue closure**: do not call `gh pr merge` or close
    the issue; route back to the worker to carry each missing `target_path` named in stderr via
-   `scripts/carry-staged-artifacts.ts` (or record an explicit `waiver_reason` on the manifest
-   entry; an issue closed without a PR has nothing to carry its documents, so record
-   `closed without a pull request` on each). When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
+   `scripts/carry-staged-artifacts.ts`. An issue closed without a PR has nothing to carry them: run
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
+   `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's

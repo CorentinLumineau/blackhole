@@ -28,6 +28,13 @@ elsewhere in this campaign (`blackhole-vcodes.md`). This is a deliberate reconci
 an oversight: a reviewer comparing this file against the ADR should read "Rationale" and
 "Root cause–rationale" as the same field, worded per the issue's own text.
 
+## Withheld findings
+
+A finding whose `rationale` starts with `withheld:` is an exploitable weakness that is not fixed. Its
+issue names the affected file and the fix direction only: no line, verbatim code, rationale or failure
+scenario, and a title that does not say how to exploit it. Its ledger row holds the same text plus the
+`file:line` for dedup, because a campaign can push the ledger to the `blackhole/state` branch.
+
 ## One issue per fingerprint
 
 A finding that carries a recurrence fingerprint (an error cluster, a repeated log line, a

@@ -92,6 +92,16 @@ The orchestrator stages this note for `documentation/audits/` when the wave file
 (`phase-loop.md` § Kaizen hunt dispatch, step 5). Write it so it reads well there: findings by `file:line`,
 no reference to this session.
 
+**What stays out of the note**: it is committed with every finding, also those nobody filed, and you
+cannot tell whether the repository is public. So leave out:
+
+- an exploitable weakness that is not fixed: write only how many such findings the wave withheld;
+- secrets and tokens, personal data, internal host names and customer names, also when the code or a
+  log you quote contains them: redact them, here and in `findings[]`.
+
+A withheld finding is not dropped: return it in `findings[]` with `withheld:` at the start of its
+`rationale`, and it is filed without its details (`hunt/filing.md` § Withheld findings).
+
 ## Return format
 
 Return JSON matching `worker-schemas.md` Hunter contract:
