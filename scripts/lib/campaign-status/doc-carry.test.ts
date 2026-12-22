@@ -39,8 +39,8 @@ const rowOf = async (dir: string): Promise<string | undefined> => {
 };
 
 describe('Doc carry through collectStatusReport', () => {
-  test('governance off or absent renders off', async () => {
-    expect(await rowOf(campaign(undefined, { '1': { status: 'ready', phase: 'handle', route } }))).toBe('off (docs governance off)');
+  test('governance off renders off, an absent block does not', async () => {
+    expect(await rowOf(campaign(undefined, { '1': { status: 'ready', phase: 'handle', route } }))).not.toBe('off (docs governance off)');
     expect(await rowOf(campaign({ enabled: false }, { '1': { status: 'ready', phase: 'handle', route } }))).toBe('off (docs governance off)');
   });
 

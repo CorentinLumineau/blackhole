@@ -1,0 +1,10 @@
+{
+  "issues": {
+    "31": {
+      "title": "Cache the widget list",
+      "phase": "plan",
+      "status": "ready",
+      "route": { "plan_mode": "quick", "needs_research": true, "revision": 1 }
+    }
+  }
+}

@@ -1,7 +1,7 @@
 # Durable Artifact Contract (ADR-010 D5)
 
 Per-route durable artifacts in the consumer repo, gated by
-`docs_governance.enabled` (absent or `false` ⇒ this entire contract is inert —
+`docs_governance.enabled` (on by default; `false` ⇒ this entire contract is inert —
 no route writes a `documentation/` artifact, no reviewer audits one; see
 [doc-governance.md](doc-governance.md) for the kill switch), honoring search-before-write and
 repo-convention precedence.
@@ -76,5 +76,8 @@ the **working copy only** during Handle/Plan turns — including `issue-N-invest
 rotation. When `docs_governance.enabled` resolves `true`, `investigator` must also
 stage the durable artifact under `.blackhole/staged/<issue>/` (issue #690); `implementer` carries
 it into `documentation/investigations/` or `documentation/audits/` in the same PR as plans.
+`scripts/stage-document.ts` stages the durable copy of a plan, an investigator note or a hunt report.
+Every path a campaign reads or writes, and where each document ends up:
+[document-locations.md](document-locations.md).
 The `documentation/` copy committed in the PR is the durable record; only that copy is subject
 to the doc-governance V-codes and only that copy survives campaign state rotation.

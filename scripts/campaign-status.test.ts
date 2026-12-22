@@ -561,11 +561,9 @@ describe('renderConfigSummary', () => {
     expect(out).toContain('**Merge mode:** unset (bootstrap-blocking)');
     expect(out).toContain('**Parallel max:** 4');
     expect(out).toContain('**Kaizen:** disabled');
-    // Absent `docs_governance` block resolves to disabled — the SSOT default
-    // (config-template.md's `docs_governance.enabled` row, issue #477). This is the
-    // dedicated absent-block pin: distinct from the explicit-true and explicit-false
-    // cases covered by the two tests below.
-    expect(out).toContain('**Docs governance:** disabled');
+    // The absent-block default (config-template.md's `docs_governance.enabled` row); the explicit
+    // values are covered by the two tests below.
+    expect(out).toContain('**Docs governance:** enabled');
     expect(out).toContain('**Incident mode:** disabled');
     // The hardcoded behaviours (worker policy, auto-sync, adaptive routing) are not config: the summary lists none of them.
     expect(out).not.toContain('Worker model policy');
@@ -1742,8 +1740,14 @@ describe('doc_lifecycle in campaign-status', () => {
     return { rootDir, campaignDir };
   }
 
-  test('docs_governance.enabled false or absent resolves doc_lifecycle to null', async () => {
-    for (const cfg of [{}, { docs_governance: { enabled: false } }]) {
+  test('docs_governance.enabled false resolves doc_lifecycle to null, and an absent block does not', async () => {
+    const absent = makeLifecycleRepo({ config: {}, withDocs: true, withStaleDoc: true });
+    try {
+      expect(readDocLifecycle(absent.campaignDir, {}, {}, {})).not.toBeNull();
+    } finally {
+      fs.rmSync(absent.rootDir, { recursive: true, force: true });
+    }
+    for (const cfg of [{ docs_governance: { enabled: false } }]) {
       const { rootDir, campaignDir } = makeLifecycleRepo({ config: cfg, withDocs: true, withStaleDoc: true });
       try {
         expect(readDocLifecycle(campaignDir, cfg, {}, {})).toBeNull();

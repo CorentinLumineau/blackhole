@@ -249,5 +249,11 @@ describe('reusableArtifacts', () => {
     for (const f of ['staged/5/manifest.json', 'plans/issue-5-design.md', 'plans/issue-5.md']) fs.writeFileSync(path.join(dir, f), '');
     expect(reusableArtifacts(dir, 5)).toEqual(['plans/issue-5.md', 'plans/issue-5-design.md', 'staged/5/manifest.json'].map((p) => path.join(dir, p)));
   });
+  test('falls back to the committed plan when no working file is left', () => {
+    const plan = path.join(dir, 'documentation/plans/plan-a.md');
+    fs.mkdirSync(path.dirname(plan), { recursive: true });
+    fs.writeFileSync(plan, '---\nissue: #5\n---\n# Plan\n');
+    expect(reusableArtifacts(path.join(dir, '.blackhole'), 5)).toEqual([plan]);
+  });
   test('omits absent files', () => expect(reusableArtifacts(dir, 6)).toEqual([]));
 });

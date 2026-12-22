@@ -100,7 +100,7 @@ describe('a campaign with every record written, forge reachable', () => {
       'Issue filter': 'milestone v2.0',
       Kaizen: 'off',
       'Fresh session experiment': 'off',
-      'Docs governance': 'off',
+      'Docs governance': 'on · staging carry on',
       Roadmap: roadmapRow(state.queue, state.config).value,
       Workers: 'model cost-optimized · effort cost-optimized',
       Plugin: 'blackhole 9.9.9',

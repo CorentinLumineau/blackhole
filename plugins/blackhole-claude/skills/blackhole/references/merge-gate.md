@@ -250,7 +250,7 @@ agree with the live findings ledger, before `mergeEligible(issue)` may proceed t
 
 ```
 function reviewArtifactPresent(issue, pr_diff_paths, config):
-    if config.docs_governance.enabled != true: return true
+    if resolve(config.docs_governance.enabled) != true: return true  # default: config-template.md
     expected = deriveReviewTargetPath(issue.title, issue.number)  # scripts/lib/concern-slug.ts
     return expected in pr_diff_paths
 ```

@@ -117,6 +117,14 @@ describe('buildAuditContext', () => {
     expect(buildAuditContext({ ...noPlan, noPlanReason: 'skip track' }).noPlanReason).toBe('skip track');
   });
 
+  test('a plan whose working copy is gone is read from the committed document, and still counts as a plan', () => {
+    const { planFile: _omit, ...noPlan } = input;
+    put('documentation/plans/plan-a.md', '---\nissue: "#7"\ntrack: quick\n---\ncommitted\n');
+    expect(buildAuditContext({ ...input, planFile: path.join(dir, '.blackhole/plans/issue-7.md') }).planText).toContain('track: quick');
+    expect(() => buildAuditContext({ ...noPlan, noPlanReason: 'skip' })).toThrow('plan artifact(s) exist for issue 7');
+    fs.rmSync(path.join(dir, 'documentation/plans'), { recursive: true });
+  });
+
   test('an empty diff (base equals head) throws a named error', () => {
     expect(() => buildAuditContext({ ...input, baseRef: 'HEAD' })).toThrow('is empty');
   });

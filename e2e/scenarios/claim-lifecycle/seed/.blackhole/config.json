@@ -8,5 +8,8 @@
   ],
   "catchup": {
     "lane": "claude"
+  },
+  "docs_governance": {
+    "enabled": false
   }
 }

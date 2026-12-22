@@ -1,0 +1,6 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "parallel_max": 2
+}

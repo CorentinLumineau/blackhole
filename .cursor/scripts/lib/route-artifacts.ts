@@ -10,6 +10,7 @@ import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from 
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
 import { checkCampaignPlanBase } from './plan-base.ts';
+import { NOTE_KINDS, stagedPlanIsStale } from './stage-document.ts';
 import { bareSize } from './unit-size.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
@@ -71,6 +72,8 @@ export const collectDocCarry = (
   const files = validateEntries(manifest?.entries ?? []).valid.filter((e) => e.target_kind === 'new_file');
   return { staged: files.length, carried: files.filter((e) => isCarried(e.target_path)).length };
 };
+
+const missingEntry = (route: string): string => `route "${route}" has no staged manifest entry`;
 
 export type InvestigatorNotes = {
   research?: boolean;
@@ -139,7 +142,7 @@ export const dispatchVerdict = (input: DispatchVerdictInput): DispatchVerdict =>
 
   if (docsGovernance) {
     for (const promised of dispatchGaps(promisedRoutes(route), manifest)) {
-      reasons.push(`route "${promised}" has no staged manifest entry`);
+      reasons.push(missingEntry(promised));
     }
   } else {
     for (const [flag, key] of INVESTIGATOR_FLAG_NOTES) {
@@ -160,6 +163,17 @@ const readCampaignJsonIfPresent = (campaignDir: string, name: string): any => {
 const hasNonEmptyNote = (campaignDir: string, issue: number, kind: keyof InvestigatorNotes): boolean => {
   const file = path.join(campaignDir, 'plans', `issue-${issue}-${kind}.md`);
   return fs.existsSync(file) && fs.readFileSync(file, 'utf-8').trim().length > 0;
+};
+
+/** The commands that close a gap whose working document exists, so an issue planned while docs governance was off needs no new plan. */
+const unstagedDocuments = (campaignDir: string, issue: number, reasons: string[]): string[] => {
+  const gap = (route: string): boolean => reasons.includes(missingEntry(route));
+  const command = (rest: string): string => `its working copy exists: run scripts/stage-document.ts ${rest} --issue ${issue}`;
+  const plan = path.join(campaignDir, 'plans', `issue-${issue}.md`);
+  return [
+    ...(gap('plan') && fs.existsSync(plan) ? [command('plan')] : []),
+    ...Object.entries(NOTE_KINDS).filter(([, n]) => gap(n.route) && hasNonEmptyNote(campaignDir, issue, n.file)).map(([kind]) => command(`note --kind ${kind}`)),
+  ];
 };
 
 export type CampaignDispatchState = DispatchVerdict & {
@@ -187,8 +201,11 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
   const approvals = conceptApprovalsFor(campaignDir, issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
   const planBase = checkCampaignPlanBase(campaignDir, issue);
-  const reasons = planBase.ok ? verdict.reasons : [...verdict.reasons, planBase.reason];
-  return { ok: verdict.ok && planBase.ok, reasons, route, docsGovernance, manifest };
+  const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];
+  const plan = manifest?.entries.find((e) => e.route === 'plan' && e.target_kind === 'new_file');
+  const stale = plan && stagedPlanIsStale(campaignDir, issue, plan.staged_path) ? [`the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue ${issue}`] : [];
+  const reasons = [...verdict.reasons, ...stageable, ...stale, ...(planBase.ok ? [] : [planBase.reason])];
+  return { ok: reasons.length === 0, reasons, route, docsGovernance, manifest };
 };
 
 export type PlanGateInput = {

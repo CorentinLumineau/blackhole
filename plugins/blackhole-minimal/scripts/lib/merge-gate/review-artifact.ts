@@ -7,11 +7,12 @@ export type DocsGovernanceConfig = {
   enabled?: boolean;
 };
 
-// `config-template.md` § `docs_governance.enabled` is the SSOT: `enabled` must be the literal
-// `true`. Every docs-governance feature (write governance, companion files, docs-impact routing)
-// is then on: none has a switch of its own.
+// `config-template.md` § `docs_governance.enabled` is the SSOT: on unless the repo switches it off.
+// An unset key is on; a value that is not a boolean is off, since nobody can say what it meant.
+// Every docs-governance feature (write governance, companion files, docs-impact routing) follows it:
+// none has a switch of its own.
 export function writeGovernanceActive(config: DocsGovernanceConfig | undefined): boolean {
-  return config?.enabled === true;
+  return config?.enabled === undefined || config.enabled === true;
 }
 
 /** merge-gate.md §5 — review artifact must be on the PR before merge. */

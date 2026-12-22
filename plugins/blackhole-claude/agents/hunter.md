@@ -88,10 +88,9 @@ Required body sections:
 - `## Calibration notes` (kind-conditional: only when `kind: best-practices`) — the per-principle
   0–100% scores documented for that kind's calibration table.
 
-**Consuming or reading this note is out of this issue's scope** — it belongs to whatever
-orchestrator dispatch logic issue #200 builds. This issue documents the write contract only,
-mirroring `investigator.md`'s own explicit boundary comment about not implementing the
-re-route-checkpoint consumption logic it triggers.
+The orchestrator stages this note for `documentation/audits/` when the wave files an issue
+(`phase-loop.md` § Kaizen hunt dispatch, step 5). Write it so it reads well there: findings by `file:line`,
+no reference to this session.
 
 ## Return format
 

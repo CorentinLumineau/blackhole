@@ -7,5 +7,8 @@
       "mode": "issue",
       "batch_verify": true
     }
+  },
+  "docs_governance": {
+    "enabled": false
   }
 }

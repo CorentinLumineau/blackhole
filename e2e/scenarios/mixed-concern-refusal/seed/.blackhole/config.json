@@ -9,5 +9,8 @@
       "consumer_gate_ready": true,
       "ac_tag_pattern": "\\[US-[A-Z]+-\\d+#\\d+\\]"
     }
+  },
+  "docs_governance": {
+    "enabled": false
   }
 }

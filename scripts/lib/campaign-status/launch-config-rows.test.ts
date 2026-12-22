@@ -133,6 +133,8 @@ describe('LAUNCH_ROW_CLAIMS', () => {
     const variants = [
       LIVE,
       { ...LIVE, usage_budget: { ...(LIVE.usage_budget as object), enabled: false } },
+      // On is the default, so removing the key only shows in a config that switches it off.
+      { ...LIVE, docs_governance: { enabled: false } },
     ];
     const checked: string[] = [];
     for (const [rowKey, claims] of Object.entries(LAUNCH_ROW_CLAIMS) as [LaunchRowKey, readonly RowClaim[]][]) {

@@ -3,5 +3,8 @@
   "target_branch": "main",
   "forge": "gitea",
   "parallel_max": 2,
-  "merge_mode": "immediate"
+  "merge_mode": "immediate",
+  "docs_governance": {
+    "enabled": false
+  }
 }

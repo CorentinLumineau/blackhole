@@ -1,1 +1,8 @@
-{ "repo": "acme/widgets", "target_branch": "blackhole/issue-31", "scratchpad_dir": ".blackhole/wtroot" }
+{
+  "repo": "acme/widgets",
+  "target_branch": "blackhole/issue-31",
+  "scratchpad_dir": ".blackhole/wtroot",
+  "docs_governance": {
+    "enabled": false
+  }
+}

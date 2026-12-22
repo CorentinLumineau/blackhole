@@ -387,10 +387,10 @@ const writeCarryTarget = (
 /**
  * Resolves the `docs_governance` kill switch from the campaign config (`config-template.md`
  * § `docs_governance.enabled` is the SSOT for the default). A missing config file is an absent
- * block, hence inert; a malformed one throws via `readJsonFile`.
+ * block, hence on; a malformed one throws via `readJsonFile`.
  */
 export const resolveDocsGovernanceActive = (configPath: string): boolean => {
-  if (!fs.existsSync(configPath)) return false;
+  if (!fs.existsSync(configPath)) return writeGovernanceActive(undefined);
   const config = readJsonFile(configPath, configPath) as { docs_governance?: DocsGovernanceConfig };
   return writeGovernanceActive(config.docs_governance);
 };

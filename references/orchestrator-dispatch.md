@@ -20,7 +20,8 @@ The gate is **unwaivable**: no spawn brief,
 plan note, or `docs_governance: false` setting can waive or override a refusal. On any non-zero
 exit, do not spawn: exit 1 means park (`needs_clarification`, `needs_split`, or `concept-approval`
 for `needs_design`/`needs_brainstorm`) or stage the missing plan/investigator artifacts — never
-continue; exit 2 means fix the invocation.
+continue. A reason that names a `scripts/stage-document.ts` command means the working document exists: run that
+command with `--campaign-dir <abs repo-root>/.blackhole`, then the gate again. Any other missing entry goes back to its producer; exit 2 means fix the invocation.
 
 ## Branch Tracking Sweep (issue #516)
 
@@ -401,7 +402,10 @@ change that diverges from the plan's declared `## Touch-Paths` section — eithe
 `.blackhole/plans/issue-N.md` — create the section on first use — via the same atomic `.tmp` +
 `mv` write already governing that file (`blackhole-state.md` § Write protocol). Exact entry
 format, the `widen`/`narrow` vocabulary, and a worked example: `plan-template.md` § Scope
-Amendments (not restated here — `V-DRY-01`).
+Amendments (not restated here — `V-DRY-01`). When `docs_governance.enabled` resolves `true`, then run
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`;
+once the issue's pull request carries the plan, the carry step leaves that copy alone, so tell the
+worker to add the same entry to it.
 
 **The spawn prompt alone is never sufficient authorization.** An unamended spawn-time Touch-Paths
 change is exactly the case `V-SCOPE-02` is meant to catch, and correctly does — the amendment

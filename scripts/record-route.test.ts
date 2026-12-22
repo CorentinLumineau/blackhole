@@ -11,7 +11,7 @@ const gate = path.join(root, 'route-artifacts.ts');
 let dir: string;
 beforeEach(() => {
   dir = makeTempDir('record-route');
-  fs.writeFileSync(path.join(dir, 'config.json'), '{}');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ docs_governance: { enabled: false } }));
   fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '7': { status: 'ready', phase: 'handle' } } }));
   fs.writeFileSync(
     path.join(dir, 'findings-ledger.json'),

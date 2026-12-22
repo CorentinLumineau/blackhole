@@ -1,0 +1,99 @@
+{
+  "id": "stage-document",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "route-artifacts",
+      "args": [
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--phase",
+        "dispatch"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "stage-document",
+      "args": [
+        "plan",
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "stage-document",
+      "args": [
+        "note",
+        "--issue",
+        "31",
+        "--kind",
+        "research",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "route-artifacts",
+      "args": [
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--phase",
+        "dispatch"
+      ]
+    },
+    {
+      "run": "stage-document",
+      "args": [
+        "plan",
+        "--issue",
+        "31",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "stage-document",
+      "args": [
+        "hunt-report",
+        "--issue",
+        "31",
+        "--kind",
+        "perf",
+        "--wave",
+        "1",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "stage-document",
+      "args": [
+        "hunt-report",
+        "--issue",
+        "31",
+        "--kind",
+        "../perf",
+        "--wave",
+        "1",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:stage-document"
+      ]
+    }
+  ]
+}

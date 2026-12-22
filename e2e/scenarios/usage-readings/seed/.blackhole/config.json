@@ -1,4 +1,7 @@
 {
   "repo": "acme/widgets",
-  "forge": "github"
+  "forge": "github",
+  "docs_governance": {
+    "enabled": false
+  }
 }

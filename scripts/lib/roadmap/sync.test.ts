@@ -36,7 +36,7 @@ describe('resolveRoadmapTarget', () => {
 
   test('enabled defaults to docs_governance.enabled, and an explicit boolean wins', () => {
     const path_ = { path: 'documentation/plans/roadmap.md' };
-    expect(resolveRoadmapTarget({ roadmap: path_ }, '/r')).toEqual({ skip: 'disabled' });
+    expect(resolveRoadmapTarget({ roadmap: path_ }, '/r')).toEqual({ target: '/r/documentation/plans/roadmap.md' });
     expect(resolveRoadmapTarget({ docs_governance: { enabled: false }, roadmap: path_ }, '/r')).toEqual({ skip: 'disabled' });
     expect(resolveRoadmapTarget({ docs_governance: { enabled: true }, roadmap: { ...path_, enabled: false } }, '/r')).toEqual({ skip: 'disabled' });
     expect(resolveRoadmapTarget({ roadmap: { ...path_, enabled: true } }, '/r')).toEqual({ target: '/r/documentation/plans/roadmap.md' });

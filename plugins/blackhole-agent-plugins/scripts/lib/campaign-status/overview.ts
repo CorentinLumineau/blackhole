@@ -87,8 +87,6 @@ export function buildLinks(repoUrl: string | null, forge: string, configured: Co
 
 const scopeFilter = (c: ConfigSummaryInput): string => formatScopeLabel({ milestone: c.scope_milestone, labels: c.scope_labels });
 
-// Absent block or `enabled` not true ⇒ off (config-template.md's `docs_governance.enabled` row);
-// when on, the staging carry is on with it.
 const docsGovernance = (c: ConfigSummaryInput): string => (writeGovernanceActive(c.docs_governance) ? 'on · staging carry on' : 'off');
 
 /** The rules the run works under, read from `config.json`; defaults are the ones `config-template.md` documents. */

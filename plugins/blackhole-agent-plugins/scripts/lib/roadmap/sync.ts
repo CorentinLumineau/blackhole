@@ -5,6 +5,7 @@ import type { QueueJson } from '../campaign-status/types.ts';
 import { appendIndexRowIfAbsent } from '../check-common.ts';
 import { resolveDocContract } from '../doc-contract.ts';
 import { ROOT_DOC_INDEX_PATH, isRegenerableRootIndex, rootIndexRowFor } from '../doc-index-generate.ts';
+import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { GENERATED_MARKER, buildRoadmap, renderRoadmapBody } from './render.ts';
 
 // Writes the roadmap document where the consumer's config declares one, and only when the ranking
@@ -26,7 +27,7 @@ const fail = (key: string, why: string): never => {
 
 /**
  * `roadmap.path` (repo-relative, `.md`) names the file; without it nothing runs. `roadmap.enabled`
- * switches it off, and when unset follows `docs_governance.enabled` resolving to the literal `true`
+ * switches it off, and when unset follows `docs_governance.enabled`
  * (`config-template.md` § `docs_governance` resolution).
  */
 export function resolveRoadmapTarget(config: RoadmapConfig | undefined, repoRoot: string): RoadmapTarget {
@@ -35,7 +36,7 @@ export function resolveRoadmapTarget(config: RoadmapConfig | undefined, repoRoot
   if (declared === undefined) return { skip: 'no-path' };
   if (typeof declared !== 'string') return fail('roadmap.path', 'must be a string');
   if (block?.enabled !== undefined && typeof block.enabled !== 'boolean') return fail('roadmap.enabled', 'must be a boolean');
-  const enabled = block?.enabled ?? config?.docs_governance?.enabled === true;
+  const enabled = block?.enabled ?? writeGovernanceActive(config?.docs_governance);
   if (!enabled) return { skip: 'disabled' };
   const relative = path.posix.normalize(declared.replace(/\\/g, '/'));
   const root = path.resolve(repoRoot);
