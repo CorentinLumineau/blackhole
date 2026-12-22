@@ -10,7 +10,8 @@ const FLAGS: Record<string, string[]> = {
   waive: ['manifest', 'issue', 'reason'],
 };
 
-function usage(): never {
+function usage(reason?: string): never {
+  if (reason) console.error(`stage-manifest: ${reason}`);
   console.error(`Usage: bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <path> --issue <N> (--entry-json '<json>' | --entry-file <path>)
        bun run --cwd <abs repo-root> scripts/stage-manifest.ts waive --manifest <path> --issue <N> --reason '<text>'`);
   process.exit(2);
@@ -34,8 +35,8 @@ function main(): void {
       if (('entry-json' in flags) === ('entry-file' in flags)) usage();
       input = 'entry-json' in flags ? requireFlag(flags, 'entry-json') : fs.readFileSync(requireFlag(flags, 'entry-file'), 'utf-8');
     }
-  } catch {
-    usage();
+  } catch (error) {
+    return usage((error as Error).message);
   }
   const issue = Number(issueRaw);
   if (!Number.isInteger(issue) || issue <= 0) usage();

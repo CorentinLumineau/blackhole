@@ -41,12 +41,13 @@ describe.skipIf(IS_WINDOWS)('stack-native CLI', () => {
   });
 
   test.each([
-    ['a missing required flag', ['--repo-slug', 'owner/repo']],
-    ['a non-integer --child-pr', ['--repo-slug', 'owner/repo', '--child-pr', 'x', '--parent-pr', '10', '--target-branch', 'main']],
-    ['an unknown flag', ['--repo-slug', 'owner/repo', '--child-pr', '11', '--parent-pr', '10', '--target-branch', 'main', '--stack-api', 'available']],
-  ])('%s exits 2 with usage text', (_name, args) => {
+    ['a missing required flag', ['--repo-slug', 'owner/repo'], 'stack-native: missing required flag --target-branch'],
+    ['a non-integer --child-pr', ['--repo-slug', 'owner/repo', '--child-pr', 'x', '--parent-pr', '10', '--target-branch', 'main'], 'stack-native: --child-pr must be a positive integer, got "x"'],
+    ['an unknown flag', ['--repo-slug', 'owner/repo', '--child-pr', '11', '--parent-pr', '10', '--target-branch', 'main', '--stack-api', 'available'], ''],
+  ])('%s exits 2 with usage text', (_name, args, reason) => {
     const { r } = runCli('available', args);
     expect(r.status).toBe(2);
+    expect(r.stderr).toContain(reason);
     expect(r.stderr).toContain('Usage:');
   });
 });

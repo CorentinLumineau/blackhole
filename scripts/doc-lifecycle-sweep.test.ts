@@ -87,6 +87,11 @@ describe('doc-lifecycle-sweep CLI', () => {
     }
   });
 
+  test('a missing --repo-root is named above the usage text', async () => {
+    const [, , stderr] = await out(run([]));
+    expect(stderr).toContain('doc-lifecycle-sweep: missing required flag --repo-root');
+  });
+
   test('--apply without a repo (flag or config) exits 1 and writes nothing', async () => {
     const repo = makeRepo();
     const planContent = '---\ntype: plan\nstatus: current\nissue: 42\n---\n\n# Plan - Issue #42\n';
