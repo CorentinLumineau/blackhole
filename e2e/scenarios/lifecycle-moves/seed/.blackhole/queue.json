@@ -1,0 +1,24 @@
+{
+  "refreshed_at": "2026-01-02T12:00:00.000Z",
+  "issues": {
+    "41": {
+      "title": "Cache the widget list",
+      "phase": "implement",
+      "status": "in-flight",
+      "pr": 51,
+      "worktree": "wt-41",
+      "dispatch": { "receipt_id": "r-1", "role": "implementer", "step": "implement", "at": "2026-01-02T11:00:00.000Z" },
+      "initiative": "alpha",
+      "milestone_id": "M1"
+    },
+    "42": { "title": "Drop the old cache", "phase": "done", "status": "merged", "pr": 50 },
+    "43": { "title": "Pick a cache size", "phase": "handle", "status": "blocked", "notes": "awaiting-user-clarification" }
+  },
+  "initiatives": {
+    "alpha": {
+      "topic": "cache",
+      "status": "active",
+      "milestones": [{ "id": "M1", "issues": [41], "status": "in-flight" }]
+    }
+  }
+}

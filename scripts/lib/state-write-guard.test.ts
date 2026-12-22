@@ -1785,3 +1785,35 @@ describe('validateStateWrite — initiatives', () => {
     }
   });
 });
+
+describe('state write guard — lifecycle moves', () => {
+  const at = new Date('2026-12-23T08:00:00.000Z');
+  const install = (live: Record<string, unknown>, candidate: Record<string, unknown>) => {
+    const dir = makeTempDir('state-guard-lifecycle');
+    try {
+      const livePath = path.join(dir, 'queue.json');
+      fs.writeFileSync(livePath, JSON.stringify(live));
+      const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: JSON.stringify(candidate), entityKey: 'issues', now: () => at });
+      const log = path.join(dir, 'decisions.jsonl');
+      return { result, after: JSON.parse(fs.readFileSync(livePath, 'utf-8')), log: fs.existsSync(log) ? fs.readFileSync(log, 'utf-8').trim().split('\n').map((l) => JSON.parse(l)) : [] };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('finished work cannot start again: the write is refused, the live file stays and the refusal is logged', () => {
+    const live = { issues: { '42': { status: 'merged', phase: 'done' } } };
+    const { result, after, log } = install(live, { issues: { '42': { status: 'ready', phase: 'handle' } } });
+    expect(result).toMatchObject({ ok: false, reason: 'queue entry #42: status merged cannot become ready: merged is final' });
+    expect(after).toEqual(live);
+    expect(log).toMatchObject([{ ts: at.toISOString(), action: 'refuse', initiative_id: null, refs: { issues: [42] } }]);
+  });
+
+  test('a milestone goes back to pending when it is released, never once it merged', () => {
+    const queue = (status: string) => ({ issues: { '42': { status: 'ready' } }, initiatives: { I: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [42], status }] } } });
+    expect(install(queue('in-flight'), queue('pending')).result).toEqual({ ok: true });
+    const { result, log } = install(queue('merged'), queue('pending'));
+    expect(result.ok).toBe(false);
+    expect(log).toMatchObject([{ action: 'refuse', initiative_id: 'I', refs: { issues: [42] } }]);
+  });
+});

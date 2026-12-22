@@ -5,6 +5,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
+import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
 import { validateStateWrite } from './state-write-guard.ts';
@@ -103,6 +104,16 @@ const compareIssueKeys = (a: string, b: string): number => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
+/** `merged` with the status and phase of the copy that finished the issue: work one side saw end never starts again. */
+const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown => {
+  const finished = terminalOf('issue')
+    .map((status) => [local, remote].find((side) => isPlainObject(side) && side.status === status))
+    .find((side) => side !== undefined) as Record<string, unknown> | undefined;
+  if (!finished || !isPlainObject(merged)) return merged;
+  const { dispatch: _dispatch, ...rest } = merged;
+  return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
+};
+
 /** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/queue.json`. */
 export const mergeQueueJson = (
   base: unknown,
@@ -152,6 +163,7 @@ export const mergeQueueJson = (
     } else {
       mergedIssues[key] = l;
     }
+    if (mergedIssues[key] !== undefined) mergedIssues[key] = keepFinished(mergedIssues[key], l, r);
   }
 
   mergedTop.issues = mergedIssues;
@@ -356,7 +368,7 @@ const validateMergedJson = (
     // The merge removes an entity only for a deletion it detected against the base, so a shrink below
     // the remote is deliberate; a collapse to zero stays refused by the guard.
     const allowShrink = countObjEntities(mergedObj, entityKey) < countObjEntities(remoteObj, entityKey);
-    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
+    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink, allowJumps: true });
     if (!guard.ok) {
       throw new Error(`state-write-guard refused merged ${rel}: ${guard.reason}`);
     }

@@ -293,13 +293,9 @@ are unaffected). One-time backfill, run before that turn's Step 2 Ready-set comp
 
 ### Status transitions
 
-```
-blocked → ready        (dependencies satisfied, user gate cleared)
-ready → in-flight      (worker spawned)
-in-flight → ready      (review found BLOCK — back to implement, still in-flight until worker ends)
-in-flight → merged     (PR merged, issue closed; landing branch recorded in merged_into)
-* → closed             (superseded, duplicate, or wontfix)
-```
+Every allowed move, its guard and who makes it: `work-state-machine.md` § Transitions. The write guard refuses any
+other. A review that finds a BLOCK keeps the entry `in-flight` and sets its phase back to `implement`. `merged` and
+`closed` are final: an issue reopened on the forge stays finished in the queue and is reported.
 
 ## Scheduling algorithm
 

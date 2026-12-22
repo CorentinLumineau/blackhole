@@ -71,13 +71,18 @@ Issue phase. A fix round is `review` to `implement`; there is no `fix` phase.
 ```mermaid
 stateDiagram-v2
     [*] --> handle
+    [*] --> review: ingested with an open PR
     handle --> plan
     handle --> implement: route needs no plan
+    handle --> review: open PR found
     plan --> implement
     plan --> handle: re-route
+    plan --> review: open PR found
     implement --> review: PR open
+    implement --> plan: plan no longer fits
     implement --> handle: re-route
     review --> implement: changes requested
+    review --> plan: plan no longer fits
     review --> handle: PR closed unmerged
     handle --> done
     plan --> done
@@ -112,7 +117,7 @@ stateDiagram-v2
     active --> paused: owner pauses
     paused --> active: owner resumes
     active --> done: every milestone terminal, not perpetual
-    paused --> done: owner ends it
+    paused --> done: owner ends it, or last milestone finished
     active --> active: perpetual, re-planned
     done --> [*]
 ```
@@ -129,11 +134,13 @@ stateDiagram-v2
     changes_requested --> in_review: fix pushed
     in_review --> mergeable
     mergeable --> merged
+    mergeable --> open: head moved
     open --> held: waits on a person
     held --> open
     open --> stale: no activity past the age limit
     stale --> open: adopted
     open --> superseded: another PR delivered the issue
+    stale --> closed: its issue is no longer queued
     superseded --> closed
     open --> closed: closed by a person
     merged --> [*]
@@ -171,7 +178,7 @@ stateDiagram-v2
 | # | Invariant | Enforced by |
 |---|-----------|-------------|
 | I1 | A changed entry follows a declared edge | refused at write |
-| I2 | Phase `done` exactly when the status is terminal, for a changed entry | refused at write |
+| I2 | A finished entry stays in phase `done`; an entry that is `ready` or `in-flight` never enters it. A `blocked` one may: a split parent only tracks its children | refused at write |
 | I3 | An `in-flight` entry has a live worker, a pull request, or a stamp younger than its lease | repaired by forge sync, reported by the check |
 | I4 | One holder per issue and per milestone | the claim ref |
 | I5 | An entry with a pull request number names a pull request that links the issue | reported |
@@ -182,9 +189,10 @@ I3 is a repair, not a refusal. A worker dies between two writes, so refusing the
 ### 4. Enforcement
 
 - **At write.** `validateStateWrite` compares live and candidate and refuses an undeclared edge, naming the allowed ones. Entries that did not change, first writes and legacy values migration maps are exempt, the same rule the guard already uses for shape errors.
-- **As a command.** `scripts/transition.ts` moves one entry through the guard and appends the move, or the refusal, to `decisions.jsonl`. Playbooks call it instead of writing status with `jq`.
+- **As a command.** `scripts/lifecycle.ts move` moves one entry through the guard and sets the fields that follow from the move. Playbooks call it instead of writing status with `jq`. Every refusal is appended to `decisions.jsonl`.
 - **On a merge of two copies.** A state-branch merge can cross several edges at once, so it skips the edge check. In exchange a terminal status wins over a non-terminal one, so a merge can never bring finished work back.
-- **In `verify`.** The single-writer check refuses a status literal in code or in a playbook that no declared edge can produce; the queue coherence check reports an invalid state in `queue.json`.
+- **In `verify`.** V-LIFECYCLE-01 fails when a playbook states an undeclared move, when a script writes an undeclared state into a queue entry, or when a generated file is stale. V-LIFECYCLE-02 fails on an invalid state in a live `queue.json`. A text scan cannot follow a computed value; the write guard covers that at run time.
+- **For other tools.** `schemas/lifecycle.json` holds the machines as data, with a version.
 
 ### 5. The claim is a git ref
 
