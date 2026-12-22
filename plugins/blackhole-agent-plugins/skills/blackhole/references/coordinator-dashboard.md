@@ -77,6 +77,15 @@ The Roadmap row lists up to 5 entries in
   version, an available plugin update, the `Release contract:` line) is an advisory, not a fault, and prints as a `> ` line under the heading in text mode.
 - With no `.blackhole` it prints the not-found message and exits `0`.
 
+## Activity per initiative
+
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts activity [--window <days>d] [--json]` prints, for each initiative over the last 7 days by default, the
+worker runs that ended, their summed time, the pull requests merged and closed unmerged, and the last three
+decisions with their reason. It reads `decisions.jsonl` alone (`blackhole-state.md` § Paths) and makes no forge
+call. A run counts only when the worker's queue entry carried a `dispatch` stamp (`queue-dag.md`), so a worker
+spawned without one is missing from the runs and the time. A pull request counts on the day the campaign recorded it, so the
+first sync after a break brings the merges of the whole break. When the log is younger than the window it says so. Run it when the owner asks where the capacity went.
+
 ## Status page
 
 Two report modes read the same state and the same count helpers as the dashboard, so their

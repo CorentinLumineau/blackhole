@@ -8,6 +8,7 @@
 //   --record-refresh <file>   record the file mtime as the last refresh
 //   --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [--usage-file <path>] [--floor <pct>] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--lane <name>] [--stop-workers-at <pct>] [--parallel-max <n>] [--merge-mode <immediate|gated-batch|leave-open>] [--scope-milestone <name>] [--scope-labels <a,b>] [--usage-budget <on|off>] [--kaizen <on|off>] [--staging <on|off>]   the launch summary
 //   target [--stated <repo>] [--json]   resolve the target repository
+//   activity [--window <days>d] [--json]   runs, agent time and pull requests per initiative (default 7d)
 //   usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>]
 //   release-contract --answer <confirm|edit|keep> [--release-json <json>]
 import * as fs from 'fs';
@@ -22,7 +23,9 @@ import { formatDashboard, renderConfigSummary } from './lib/campaign-status/dash
 import { buildBudgetPanel, givenBudgetPanel, readBudgetPanel, resolveBudgetSettings } from './lib/campaign-status/budget.ts';
 import { adjustPacing, applyOverrides, floorBudget, readPacing, resolveCatchup } from './lib/catchup.ts';
 import { DEFAULT_USAGE_BUDGET } from './lib/usage-budget.ts';
+import { readDecisionEvents } from './lib/decision-events.ts';
 import { buildDecisionJournal } from './lib/decision-journal.ts';
+import { initiativeActivity, renderActivity, windowDays } from './lib/initiative-activity.ts';
 import { readPendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import {
   buildDocCarry,
@@ -687,7 +690,31 @@ function writeReleaseContract(argv: string[]): void {
   }
 }
 
+const ACTIVITY_USAGE = 'Usage: campaign-status.ts activity [--window <days>d] [--json] [--campaign-dir <dir>]';
+
+/** What each initiative cost and delivered lately, from the decision log alone: no forge call. */
+function printActivity(argv: string[]): void {
+  try {
+    const flags = parseFlags(argv);
+    const unknown = unknownFlagKeys(flags, ['window', 'json', 'campaign-dir']);
+    if (unknown.length) throw new Error(`unknown flag --${unknown[0]}. ${ACTIVITY_USAGE}`);
+    const days = flags.window === undefined ? 7 : typeof flags.window === 'string' ? windowDays(flags.window) : null;
+    if (days === null) throw new Error(`--window requires a number of days such as 7d. ${ACTIVITY_USAGE}`);
+    if (flags.json !== undefined && flags.json !== true) throw new Error(`--json takes no value. ${ACTIVITY_USAGE}`);
+    const stray = argv.find((arg, i) => !arg.startsWith('--') && !['--window', '--campaign-dir'].includes(argv[i - 1]));
+    if (stray !== undefined) throw new Error(`unexpected argument ${stray}. ${ACTIVITY_USAGE}`);
+    if (flags['campaign-dir'] === true) throw new Error(`--campaign-dir requires a directory. ${ACTIVITY_USAGE}`);
+    const campaignDir = typeof flags['campaign-dir'] === 'string' ? path.resolve(flags['campaign-dir']) : defaultCampaignDir();
+    const report = initiativeActivity(readDecisionEvents(campaignDir), days, new Date());
+    console.log(flags.json === true ? JSON.stringify(report, null, 2) : renderActivity(report));
+  } catch (error) {
+    console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(2);
+  }
+}
+
 async function main() {
+  if (process.argv[2] === 'activity') return printActivity(process.argv.slice(3));
   if (process.argv[2] === 'release-contract') return writeReleaseContract(process.argv.slice(3));
   if (process.argv[2] === 'usage-caps') return printUsageCaps(process.argv.slice(3));
   if (process.argv[2] === 'target') return printTarget(process.argv.slice(3));
