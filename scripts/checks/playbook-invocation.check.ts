@@ -1,5 +1,7 @@
+import * as path from 'path';
 import { buildInputModuleDirs, escapeRegExp, listFiles } from '../lib/check-common.ts';
-import { read, type CheckResult } from './check-utils.ts';
+import { listInvokedScripts } from '../lib/script-invocations.ts';
+import { read, root, type CheckResult } from './check-utils.ts';
 
 // V-INVOKE-01 (ADR-056): playbook prose runs bundled scripts by source path
 // (`bun run scripts/<file>.ts`), which the Claude bundle build rewrites to the plugin root. A
@@ -87,10 +89,35 @@ export const findUnguardedSubstitutions = (content: string, label: string): stri
     return [];
   });
 
+// Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
+// (V-EVAL-02's fixture-lock refresh), so the build must never ship them into a consumer bundle.
+const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
+
+// A backticked span that opens on a script path and carries arguments, wrapped over lines or not.
+// The build ships a script only when prose runs it as `bun [run] scripts/<x>.ts` (INVOCATION_RE in
+// script-invocations.ts), so a bare call to a script nothing else runs names a file absent from
+// every bundle. A bare call of a bundled script is a citation and resolves, so it stays allowed.
+const BARE_CALL_RE = /`(scripts\/[\w./-]+\.ts)\s+[^`]+`/g;
+
+export const findUnbundledBareCalls = (content: string, label: string, bundled: ReadonlySet<string>): string[] =>
+  [...content.matchAll(BARE_CALL_RE)].flatMap((match) => {
+    const script = match[1];
+    if (bundled.has(script) || MAINTAINER_SCRIPTS.has(script)) return [];
+    const line = content.slice(0, match.index).split('\n').length;
+    return [`${label}:${line} (bare \`${script}\` call ships no script: prefix it with \`bun run \`)`];
+  });
+
 // Same sweep scope as cwd-pin-guard.check.ts: the agent and reference prose an installed plugin
 // ships, plus every build-input module directory (ADR-034) and the root skill file. `hunt/` is
 // added because its modules ship and are fetched at runtime (ADR-034), so they run scripts too.
-const SWEEP_DIRS = ['src/agents', 'src/references', 'src/references/hunt'];
+const SWEEP_DIRS = [
+  'src/agents',
+  'src/references',
+  'src/references/hunt',
+  'src/references/audit-modules',
+  'src/references/gate-modules',
+  'src/references/planner-tracks',
+];
 const SWEEP_FILES = ['src/SKILL.md'];
 
 const packageScripts = (): Record<string, string> =>
@@ -99,6 +126,7 @@ const packageScripts = (): Record<string, string> =>
 export const checkPlaybookInvocation = (
   scripts: Record<string, string> = packageScripts(),
   sweepDirs: string[] = [...SWEEP_DIRS, ...buildInputModuleDirs()],
+  bundled: ReadonlySet<string> = new Set(listInvokedScripts(path.join(root, 'src'))),
 ): CheckResult => {
   const aliases = flaggedAliases(scripts);
   if (!aliases.length) {
@@ -113,6 +141,7 @@ export const checkPlaybookInvocation = (
     return [
       ...findAliasInvocations(content, target, aliases),
       ...findUnguardedSubstitutions(content, target).map((site) => `${site} (unguarded $(bun scripts/…))`),
+      ...findUnbundledBareCalls(content, target, bundled),
     ];
   });
   if (violations.length) return { id: 'V-INVOKE-01', ok: false, detail: violations.join('; ') };

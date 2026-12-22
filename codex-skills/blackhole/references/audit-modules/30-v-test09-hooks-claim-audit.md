@@ -14,7 +14,7 @@
     `unmeasurable` report with no evidence field (the before/after behavioral test-case count
     `implementer.md` § 6 requires) is the same finding: the carve-out exists to demand real
     evidence, not merely a different word for the same unverified claim.
-*   **Mechanical backstop**: `scripts/v-test09-hooks-claim.ts --files-file <changed-files>
+*   **Mechanical backstop**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/v-test09-hooks-claim.ts --files-file <changed-files>
     --claim-file <pr-body-or-worker-return>` runs `checkHooksOnlyClaimAdvisory`
     (`scripts/checks/v-test09-hooks-claim.check.ts`) and prints an advisory `CheckResult` —
     structurally `ok: true` always (never blocking on its own). A flagged result is a signal to

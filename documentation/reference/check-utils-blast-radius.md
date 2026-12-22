@@ -123,7 +123,7 @@ re-measured all three § Maintenance scopes (`70`, `101`, `52`).
 | `scripts/checks/pareto-forge-line.check.ts` | `root`, `CheckResult` | Pareto forge-line and bucket-label contract checks |
 | `scripts/checks/parity-matrix.check.ts` | `root`, `CheckResult` | Platform parity matrix checks |
 | `scripts/checks/plan-quality-gate.check.ts` | `root`, `read`, `CheckResult` | Plan quality gate checks |
-| `scripts/checks/playbook-invocation.check.ts` | `read`, `CheckResult` | Playbook alias-invocation checks (V-INVOKE-01) |
+| `scripts/checks/playbook-invocation.check.ts` | `read`, `root`, `CheckResult` | Playbook alias-invocation and unbundled bare-call checks (V-INVOKE-01) |
 | `scripts/checks/playbook.check.ts` | `root`, `read`, `CheckResult` | Playbook / phase doc checks |
 | `scripts/checks/prose-heredoc.check.ts` | `read`, `CheckResult` | Agent-prose heredoc checks |
 | `scripts/checks/queue-coherence.check.ts` | `root`, `CheckResult` | Live `.blackhole/queue.json` coherence checks |
