@@ -21,6 +21,8 @@ export const STATE_DIR = '.blackhole';
 const QUEUE_STATE_FILE = `${STATE_DIR}/queue.json`;
 const LEDGER_STATE_FILE = `${STATE_DIR}/findings-ledger.json`;
 const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
+/** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
+const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
 const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
 
@@ -31,6 +33,10 @@ const EXCLUDED_DIRS = new Set(['.tmp', 'hook-events', 'archive']);
 const MACHINE_FILES = new Set(['run-context.json', 'plugin-update.json', 'pace-log.jsonl', 'usage-history.jsonl', 'usage-stale-aborts.jsonl', 'status-refresh.json', 'worker-context.json', 'wave-plan.json', 'wave-receipt.json']);
 const isExcludedFile = (rel: string, name: string): boolean =>
   name.endsWith('.tmp') || (rel === STATE_DIR && MACHINE_FILES.has(name));
+const isExcludedDir = (rel: string, name: string): boolean => rel === STATE_DIR && EXCLUDED_DIRS.has(name);
+/** Whether a repo-relative path under `.blackhole/` is one `listStateFiles` would list. */
+const isStatePath = (rel: string): boolean =>
+  !isExcludedDir(STATE_DIR, rel.split('/')[1] ?? '') && !isExcludedFile(path.posix.dirname(rel), path.posix.basename(rel));
 
 export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?: string): string => {
   const baseEnv = env ? { ...process.env, ...env } : process.env;
@@ -395,22 +401,78 @@ const mergeLocalWithRemote = (
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   const logPath = path.join(repoRoot, logRel);
   const remoteLog = spawnSync('git', ['cat-file', 'blob', `${remoteTip}:${logRel}`], { cwd: repoRoot, encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
-  // Also written when this clone has no log yet: the next push builds the tree from local files alone.
   if (!remoteLog.error && remoteLog.status === 0) writeAtomic(logPath, mergeAppendOnlyLog(fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf-8') : '', remoteLog.stdout));
+
+  takeRemoteChanges(repoRoot, baseTip, remoteTip);
 };
 
-const remoteTreeEntries = (repoRoot: string, tip: string): Array<{ mode: string; hash: string; rel: string }> => {
-  const out = git(repoRoot, ['ls-tree', '-r', tip, '--', STATE_DIR]);
-  if (!out) return [];
-  const entries: Array<{ mode: string; hash: string; rel: string }> = [];
-  for (const line of out.split('\n')) {
-    const tab = line.indexOf('\t');
-    if (tab < 0) continue;
-    const meta = line.slice(0, tab).split(' ');
-    const rel = line.slice(tab + 1);
-    if (meta.length >= 3 && rel) entries.push({ mode: meta[0], hash: meta[2], rel });
+/** Brings back each of `MERGED_FILES` that `tip` holds and this disk does not. */
+const restoreMergedFiles = (repoRoot: string, tip: string): void => {
+  if (MERGED_FILES.every((rel) => fs.existsSync(path.join(repoRoot, rel)))) return;
+  const held = new Set(treeEntries(repoRoot, tip).map(({ rel }) => rel));
+  for (const rel of MERGED_FILES) {
+    const abs = path.join(repoRoot, rel);
+    if (held.has(rel) && !fs.existsSync(abs)) writeAtomic(abs, blobContent(repoRoot, `${tip}:${rel}`));
   }
-  return entries;
+};
+
+/** Whether `rel` or a directory above it, below `.blackhole/`, is a symlink. */
+const isBehindSymlink = (repoRoot: string, rel: string): boolean => {
+  const parts = rel.split('/');
+  for (let n = 2; n <= parts.length; n++) {
+    const stat = fs.lstatSync(path.join(repoRoot, ...parts.slice(0, n)), { throwIfNoEntry: false });
+    if (stat?.isSymbolicLink()) return true;
+    if (!stat?.isDirectory()) return false;
+  }
+  return false;
+};
+
+/**
+ * `listStateFiles` follows no symlink, so a push would drop from the branch every file behind one, and
+ * taking a change would write outside `.blackhole/`. Refused, so that the link is seen.
+ */
+const refuseSymlinkedState = (repoRoot: string, tip: string): void => {
+  const hit = treeEntries(repoRoot, tip).find(({ rel }) => isStatePath(rel) && isBehindSymlink(repoRoot, rel));
+  if (hit) throw new Error(`${hit.rel} is on ${STATE_BRANCH} but behind a symlink here: replace the link with the real files, then push again`);
+};
+
+/**
+ * Writes to disk each file that changed on the remote since the base and not here, because a push
+ * builds its tree from local files alone. A file changed on both sides keeps the local copy, and one
+ * the base has, unchanged on the remote and absent here, was deleted here. Without a base only the
+ * files missing here are written. Runs after the merges above, whose results count as local changes.
+ * A file absent on the remote is kept: an older build or a recreated branch drops files nobody deleted.
+ */
+const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
+  const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
+  const files = listStateFiles(repoRoot);
+  const hashes = hashFiles(repoRoot, files);
+  const localHashes = new Map(files.map((rel, i) => [rel, hashes[i]]));
+  for (const { rel, hash } of treeEntries(repoRoot, remoteTip)) {
+    const base = baseHashes.get(rel);
+    const local = localHashes.get(rel);
+    if (!isStatePath(rel) || hash === base || (local !== undefined && local !== base)) continue;
+    writeAtomic(path.join(repoRoot, rel), blobContent(repoRoot, `${remoteTip}:${rel}`));
+  }
+};
+
+/** The state files of one commit. `-z`: without it git quotes a name that is not plain ASCII. */
+const treeEntries = (repoRoot: string, tip: string): Array<{ hash: string; rel: string }> =>
+  git(repoRoot, ['ls-tree', '-r', '-z', tip, '--', STATE_DIR])
+    .split('\0')
+    .filter(Boolean)
+    .map((entry) => {
+      const tab = entry.indexOf('\t');
+      return { hash: entry.slice(0, tab).split(' ')[2]!, rel: entry.slice(tab + 1) };
+    });
+
+/** The blob hash of each file, in order, written to the object store. */
+const hashFiles = (repoRoot: string, files: string[]): string[] => {
+  if (files.length === 0) return [];
+  // One git process for every file: a spawn per file costs ~3 ms, paid at every turn end.
+  const hashes = git(repoRoot, ['hash-object', '-w', '--stdin-paths'], undefined, `${files.join('\n')}\n`).split('\n');
+  if (hashes.length !== files.length) throw new Error(`git hash-object returned ${hashes.length} hashes for ${files.length} state files`);
+  return hashes;
 };
 
 /** Repo-relative POSIX paths of every state file under `.blackhole/`, sorted. */
@@ -421,7 +483,7 @@ export const listStateFiles = (repoRoot: string): string[] => {
     for (const entry of fs.readdirSync(abs, { withFileTypes: true })) {
       const childRel = `${rel}/${entry.name}`;
       if (entry.isDirectory()) {
-        if (rel === STATE_DIR && EXCLUDED_DIRS.has(entry.name)) continue;
+        if (isExcludedDir(rel, entry.name)) continue;
         walk(childRel);
       } else if (entry.isFile() && !isExcludedFile(rel, entry.name)) {
         out.push(childRel);
@@ -463,27 +525,13 @@ export type PushOptions = {
   onBeforePush?: (attempt: number) => void;
 };
 
-const buildStateTree = (repoRoot: string, files: string[], remoteTip: string | null, preserveRemoteOnly: boolean): { tree: string; fileCount: number } => {
+const buildStateTree = (repoRoot: string, files: string[]): string => {
   const indexFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-state-')), 'index');
   try {
     const env = { GIT_INDEX_FILE: indexFile };
-    // One git process for every file: a spawn per file costs ~3 ms, paid at every turn end.
-    const hashes = git(repoRoot, ['hash-object', '-w', '--stdin-paths'], undefined, `${files.join('\n')}\n`).split('\n');
-    if (hashes.length !== files.length) throw new Error(`git hash-object returned ${hashes.length} hashes for ${files.length} state files`);
-    const lines = files.map((rel, i) => `100644 ${hashes[i]}\t${rel}`);
-    let totalCount = files.length;
-    if (preserveRemoteOnly && remoteTip) {
-      const localSet = new Set(files);
-      for (const entry of remoteTreeEntries(repoRoot, remoteTip)) {
-        if (!localSet.has(entry.rel)) {
-          lines.push(`${entry.mode} ${entry.hash}\t${entry.rel}`);
-          totalCount += 1;
-        }
-      }
-    }
+    const lines = hashFiles(repoRoot, files).map((hash, i) => `100644 ${hash}\t${files[i]}`);
     git(repoRoot, ['update-index', '--add', '--index-info'], env, `${lines.join('\n')}\n`);
-    const tree = git(repoRoot, ['write-tree'], env);
-    return { tree, fileCount: totalCount };
+    return git(repoRoot, ['write-tree'], env);
   } finally {
     fs.rmSync(path.dirname(indexFile), { recursive: true, force: true });
   }
@@ -494,7 +542,7 @@ const buildStateTree = (repoRoot: string, files: string[], remoteTip: string | n
  * When the remote tip has moved since the last pull/push or `git push` is rejected as
  * non-fast-forward, fetches the latest remote tip, runs a deterministic entity-level JSON merge
  * for `.blackhole/queue.json` and `.blackhole/findings-ledger.json`, validates the merged payload
- * with `state-write-guard.ts`, and retries up to `maxRetries` (default 3) times.
+ * with `state-write-guard.ts`, takes the other files changed only on the remote, and retries up to `maxRetries` (default 3) times.
  */
 export const pushState = (
   repoRoot: string,
@@ -514,16 +562,23 @@ export const pushState = (
     // With no recorded base (a worktree that never ran pullState) the remote is assumed to hold
     // state this one has not seen, so merge rather than overwrite it.
     const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip);
+    if (parent) {
+      refuseSymlinkedState(repoRoot, parent);
+      restoreMergedFiles(repoRoot, parent);
+    }
     if (diverged && parent) {
       mergeLocalWithRemote(repoRoot, baseTip, parent);
+      // Recorded before the push: the disk now holds the remote's changes, and if this push fails the
+      // next one must not read them as local edits.
+      writeBaseTip(repoRoot, parent);
       baseTip = parent;
     }
 
     const files = listStateFiles(repoRoot);
-    const { tree, fileCount } = buildStateTree(repoRoot, files, parent, diverged);
+    const tree = buildStateTree(repoRoot, files);
     if (parent && git(repoRoot, ['rev-parse', `${parent}^{tree}`]) === tree) {
       writeBaseTip(repoRoot, parent);
-      return { status: 'unchanged', commit: parent, files: fileCount };
+      return { status: 'unchanged', commit: parent, files: files.length };
     }
 
     const commit = git(repoRoot, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message]);
@@ -540,7 +595,7 @@ export const pushState = (
     if (push.status === 0) {
       git(repoRoot, ['update-ref', `refs/remotes/${remote}/${STATE_BRANCH}`, commit]);
       writeBaseTip(repoRoot, commit);
-      return { status: 'pushed', commit, files: fileCount };
+      return { status: 'pushed', commit, files: files.length };
     }
 
     const stderr = push.stderr.trim();
@@ -566,7 +621,7 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
   if (!tip) return { status: 'absent' };
 
-  const paths = git(repoRoot, ['ls-tree', '-r', '--name-only', tip, '--', STATE_DIR]).split('\n').filter(Boolean);
+  const paths = treeEntries(repoRoot, tip).map(({ rel }) => rel);
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
   const kept = (rel: string, content: Buffer): Buffer => {
