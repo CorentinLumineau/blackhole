@@ -412,7 +412,9 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 `peer-campaigns.ts detect --issue <N>` reads the same probe for the peer verdict (`reach: "clone+forge"`); it is advisory, and the row above stays the dispatch decision.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
-`phase-loop.md` § Merge protocol step 5), when a worker returns failed, on `stop --abandon` and on a
+`phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
+a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
+`wave-plan`, `labelClaims`, for a session with no registry record), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
 
