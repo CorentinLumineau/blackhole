@@ -155,7 +155,19 @@ describe('splitTaskBreakdownBullets', () => {
     expect(tasks[0].text).not.toContain('Second task');
   });
 
-  test('a section with no numbered tasks returns []', () => {
+  test('reads the checkbox tasks of the plan template, labelled or not', () => {
+    const tasks = splitTaskBreakdownBullets('- [ ] **First task** — do it.\n  - a detail\n- [x] Second task — done.\n');
+    expect(tasks.map((t) => t.label)).toEqual(['First task', 'Second task']);
+    expect(tasks[0].text).toContain('a detail');
+  });
+
+  test('prose after the last task is not part of it', () => {
+    const [task] = splitTaskBreakdownBullets('1. **Only task** — do it.\n\n   Still the task.\n\nNever bump `X_COUNT` from `89` to `90`.\n');
+    expect(task.text).toContain('Still the task.');
+    expect(task.text).not.toContain('Never bump');
+  });
+
+  test('a section with no tasks returns []', () => {
     expect(splitTaskBreakdownBullets('## Task Breakdown\nno tasks here\n')).toEqual([]);
   });
 });
@@ -291,8 +303,8 @@ describe('findTouchPathSsotGaps', () => {
 });
 
 describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
-  test('carries exactly the seven documented markers', () => {
-    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(7);
+  test('carries exactly the eight documented markers', () => {
+    expect(PLAN_QUALITY_GATE_REQUIRED_MARKERS.length).toBe(8);
   });
 
   const FIXED = `
@@ -301,6 +313,7 @@ describe('PLAN_QUALITY_GATE_REQUIRED_MARKERS grounding', () => {
    * **Mitigation concreteness** (\`mitigation_concrete\`): scan against the word list.
    * **Sweep/retain overlap** (\`ac_sweep_conflict\`): advisory, never blocking.
    * **Unscoped sweep** (\`ac_sweep_scope\`): advisory, never blocking.
+   * **Frozen count** (\`ac_facts_literal_bump\`): advisory, never blocking.
    * **Touch-Paths SSOT gaps** (\`touch_paths_ssot_gap\`): advisory, never blocking.
    * **Member criteria** (\`member_ac_mapping\`): only on a plan carrying \`## Member Criteria\`.
    * **Plan budget** (\`plan_over_budget\`): advisory, never blocking.

@@ -134,6 +134,42 @@ describe('plan-quality-gate CLI — end to end', () => {
     expect(result).toEqual({ ac_mapping: true, critical_files_exist: true, mitigation_concrete: true });
   });
 
+  const advise = async (lines: string[]) => {
+    const planPath = path.join(dir, 'plan.md');
+    fs.writeFileSync(planPath, lines.join('\n'));
+    const proc = run(['--plan-file', planPath, '--repo-root', dir]);
+    const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);
+    expect(code).toBe(0);
+    return JSON.parse(stdout).advisories;
+  };
+
+  test.each([['numbered', '1.'], ['checkbox', '- [ ]']])('prints each advisory of a %s plan under its check, and still exits 0', async (_form, item) => {
+    const advisories = await advise([
+      '## Touch-Paths',
+      '- `src/references/blackhole-vcodes.md`',
+      '## Task Breakdown',
+      item + ' **Sweep references** — **AC**: `grep -rn "commit the ADR" documentation/` returns zero remaining matches.',
+      item + ' **Update checklist** — retain "commit the ADR" verbatim. **AC**: the line is there.',
+      item + ' **Mint a new row** — bump `VCODE_TABLE_ROW_COUNT` from `89` to `90`. **AC**: verify passes.',
+    ]);
+    expect(advisories).toEqual({
+      ac_sweep_conflict: ['"Sweep references" sweeps `commit the ADR` to zero matches, "Update checklist" retains it'],
+      ac_sweep_scope: ['"Sweep references" sweeps to zero matches without a scope path and an exemption clause'],
+      ac_facts_literal_bump: ['"Mint a new row" fixes VCODE_TABLE_ROW_COUNT from 89 to 90: derive the live value instead'],
+      touch_paths_ssot_gap: [expect.stringContaining('Missing companion `scripts/lib/build/facts.ts`')],
+    });
+  });
+
+  test('reads the Task Steps of a Quick Track plan for a missing companion path', async () => {
+    const advisories = await advise(['## Touch-Paths', '- `src/references/blackhole-vcodes.md`', '## Task Steps', '1. Mint a new row.']);
+    expect(Object.keys(advisories)).toEqual(['touch_paths_ssot_gap']);
+  });
+
+  test('a checkbox task without an acceptance criterion fails ac_mapping, and one with it passes', () => {
+    expect(findMissingAcMapping('- [ ] **First** — do it. **AC**: it is there.\n- [ ] Second task — no marker.\n')).toEqual(['Second task']);
+    expect(findMissingAcMapping('- [ ] **First** — do it. — **AC**: it is there.\n')).toEqual([]);
+  });
+
   test('flags a nonexistent critical file, a vague mitigation, and a missing AC marker', async () => {
     const planPath = path.join(dir, 'plan.md');
     fs.writeFileSync(

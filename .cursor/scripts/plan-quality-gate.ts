@@ -2,7 +2,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  findFactsLiteralBumps,
   findMissingCriticalFiles,
+  findSweepRetainConflicts,
+  findTouchPathSsotGaps,
+  findUnscopedSweepACs,
   findVagueMitigations,
   splitTaskBreakdownBullets,
 } from './checks/plan-quality-gate.check.ts';
@@ -40,6 +44,19 @@ export const planBudget = (planText: string, config: Record<string, unknown>, en
   const plan = measurePlan(extractSection(planText, 'Touch-Paths'), countTasks(planText));
   const refusals = checkUnitSize({ key: 'plan', step: 'implement', members: [{ issue: 0 }], plan }, sizingForIssue(readPrSizing(config), entry));
   return { ...plan, over: [...new Set(refusals.map((r) => r.budget))] };
+};
+
+/** The advisory findings by check id, as the sentences the plan shows; a check without one is left out. */
+export const planAdvisories = (planText: string): Record<string, string[]> => {
+  const breakdown = extractSection(planText, 'Task Breakdown');
+  const tasks = breakdown.trim() === '' ? extractSection(planText, 'Task Steps') : breakdown;
+  const found: Record<string, string[]> = {
+    ac_sweep_conflict: findSweepRetainConflicts(breakdown).map((c) => `"${c.sweepTask}" sweeps \`${c.token}\` to zero matches, "${c.retainTask}" retains it`),
+    ac_sweep_scope: findUnscopedSweepACs(breakdown).map((task) => `"${task}" sweeps to zero matches without a scope path and an exemption clause`),
+    ac_facts_literal_bump: findFactsLiteralBumps(breakdown).map((b) => `"${b.task}" fixes ${b.constant} from ${b.from} to ${b.to}: derive the live value instead`),
+    touch_paths_ssot_gap: findTouchPathSsotGaps(extractSection(planText, 'Touch-Paths'), tasks).map((gap) => gap.reason),
+  };
+  return Object.fromEntries(Object.entries(found).filter(([, findings]) => findings.length > 0));
 };
 
 // The lead's queue entry for a plan named `issue-<N>.md`; none for any other name or when there is no queue.
@@ -86,6 +103,8 @@ if (import.meta.main) {
   };
   const memberAcMapping = checkMemberAcMapping(content);
   const out: Record<string, unknown> = memberAcMapping === null ? result : { ...result, member_ac_mapping: memberAcMapping };
+  const advisories = planAdvisories(content);
+  if (Object.keys(advisories).length > 0) out.advisories = advisories;
   if (budget) {
     const configPath = path.join(repoRoot, '.blackhole', 'config.json');
     try {

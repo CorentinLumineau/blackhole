@@ -5,7 +5,9 @@ import { findMissingGateMarkers, PLANNER_TRACK_MODULE_DIR, readPlannerWithTracks
 import {
   extractBacktickPaths as extractBacktickPathsFromLib,
 } from '../lib/plan-touch-path-ssot-pairs.ts';
+import { splitTaskBreakdownBullets } from '../lib/unit-size.ts';
 
+export { splitTaskBreakdownBullets };
 export { findTouchPathSsotGaps, TOUCH_PATH_SSOT_PAIRS } from '../lib/plan-touch-path-ssot-pairs.ts';
 
 // Issue #459 — plan quality gate parity (mercure `x-plan`'s 8-check gate; blackhole already
@@ -65,10 +67,6 @@ export const findVagueMitigations = (
     });
 
 // Plan-time AC-satisfiability heuristics (advisory-only, no CheckResult/runChecks entry).
-export const splitTaskBreakdownBullets = (section: string): Array<{ label: string; text: string }> => {
-  const starts = [...section.matchAll(/^\d+\.\s+\*\*(.+?)\*\*/gm)];
-  return starts.map((m, i) => ({ label: m[1], text: section.slice(m.index!, starts[i + 1]?.index ?? section.length) }));
-};
 export const extractQuotedBranches = (line: string): string[] => {
   const quoted = line.match(/"([^"]+)"/);
   return quoted ? quoted[1].split('\\|') : [];
@@ -105,7 +103,7 @@ export const findFactsLiteralBumps = (section: string) => splitTaskBreakdownBull
 // planner.md Step 8 and worker-schemas.md's Plan quality gate checks list must both still name
 // the two new failing_checks values — a silent prose drop would leave this mechanical parity
 // documented nowhere a reviewer can audit.
-export const PLAN_QUALITY_GATE_REQUIRED_MARKERS = ['critical_files_exist', 'mitigation_concrete', 'ac_sweep_conflict', 'ac_sweep_scope', 'touch_paths_ssot_gap', 'member_ac_mapping', 'plan_over_budget'];
+export const PLAN_QUALITY_GATE_REQUIRED_MARKERS = ['critical_files_exist', 'mitigation_concrete', 'ac_sweep_conflict', 'ac_sweep_scope', 'ac_facts_literal_bump', 'touch_paths_ssot_gap', 'member_ac_mapping', 'plan_over_budget'];
 
 // Heading spelling drift guard (issue #519 gap 3): plan-template.md's actual Standard Track
 // heading is "Execution Strategy & Stop Conditions" — it is literally what the planner writes
