@@ -431,6 +431,14 @@ describe('extractCheckpointSection', () => {
     expect(checkpointReadySetNonEmpty(body)).toBe(true);
   });
 
+  test.each(['none', '- none', '- (none)', '- nothing.', '- none (barrier cleared turn 12)', 'No worker is running.', ''])('%p under In-flight workers is no worker', (line) => {
+    expect(checkpointInFlightWorkersNonEmpty(`## In-flight workers\n\n${line}\n\n## Ready set\n`)).toBe(false);
+  });
+
+  test.each(['- implementer on #12', '* implementer on #12', '- none (barrier cleared)\n- reviewer on #3'])('%p under In-flight workers is a worker', (lines) => {
+    expect(checkpointInFlightWorkersNonEmpty(`## In-flight workers\n\n${lines}\n`)).toBe(true);
+  });
+
   test('a mid-line mention with no real section is empty, not the text after it', () => {
     const body = '## Notes\n\nSee `## In-flight workers` below.\n- not a worker line\n';
     expect(extractCheckpointSection(body, 'In-flight workers')).toBe('');

@@ -1,4 +1,4 @@
-import { checkpointSection, hasCheckpointSection } from './dashboard.ts';
+import { checkpointItems, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax } from './budget.ts';
@@ -13,22 +13,14 @@ import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCount
 // (`checkpoint-protocol.md` § Checkpoint template); when it wrote none, both are generated from the
 // same counts the page shows, and say so (`source: 'generated'`).
 
-const EMPTY_MARKER = /^(none|\(none\)|-|n\/a|nothing)\.?$/i;
-
-const sectionLines = (body: string | undefined, heading: string): string[] | null => {
-  const section = checkpointSection(body, heading);
-  if (section === null) return hasCheckpointSection(body, heading) ? [] : null;
-  return section
-    .split('\n')
-    .map((l) => l.replace(/^[-*]\s+/, '').trim())
-    .filter((l) => l !== '' && !EMPTY_MARKER.test(l));
-};
+/** The items the orchestrator wrote under a heading, or null when it wrote no such section. */
+const writtenItems = (body: string | undefined, heading: string): string[] | null => (hasCheckpointSection(body, heading) ? checkpointItems(body, heading) : null);
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 /** The checkpoint's `## Headline`, else one sentence built from the counts: done, on you, in review, blocked most by. */
 export function buildHeadline(body: string | undefined, counts: StageCounts, topBlocked: BlockedClass | null): StatusReport['headline'] {
-  const written = sectionLines(body, 'Headline')?.[0];
+  const written = writtenItems(body, 'Headline')?.[0];
   if (written) return { text: written, source: 'checkpoint' };
   if (counts.total === 0) return { text: 'Nothing is queued yet.', source: 'generated' };
   const open = counts.total - counts.done - counts.parked;
@@ -56,7 +48,7 @@ export function buildBlockers(
   classes: BlockedClass[],
   forgeChecked: boolean,
 ): StatusReport['blockers'] {
-  const written = sectionLines(body, 'Blocking the run');
+  const written = writtenItems(body, 'Blocking the run');
   if (written) return written.map((text) => ({ text, tone: '' as Tone, source: 'checkpoint' as const }));
   const out: StatusReport['blockers'] = [];
   const bad = board.filter((c) => c.tone === 'bad' && c.stage !== 'done');

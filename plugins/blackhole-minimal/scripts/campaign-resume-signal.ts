@@ -13,7 +13,7 @@ import {
   type HookInput,
   type Role,
 } from './validate-worker-json';
-import { checkpointSection } from './lib/campaign-status/dashboard.ts';
+import { checkpointSection, checkpointWorkers } from './lib/campaign-status/dashboard.ts';
 import { STATUS_COMMAND } from './lib/campaign-status/cli.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
@@ -122,9 +122,7 @@ export function checkpointReadySetNonEmpty(checkpointBody: string): boolean {
 }
 
 export function checkpointInFlightWorkersNonEmpty(checkpointBody: string): boolean {
-  const section = extractCheckpointSection(checkpointBody, 'In-flight workers');
-  if (!section) return false;
-  return section.split('\n').some((line) => line.trim().startsWith('-'));
+  return checkpointWorkers(checkpointBody).length > 0;
 }
 
 export function hasUserGate(issues: QueueJson['issues'] = {}): boolean {

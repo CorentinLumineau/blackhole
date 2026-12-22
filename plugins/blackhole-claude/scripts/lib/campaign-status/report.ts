@@ -7,7 +7,7 @@ import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedR
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
 import { buildBoard, buildMoves, buildStreams, stageCounts } from './board.ts';
-import { checkpointSection, computeQueueHealth, sortOpenFindings } from './dashboard.ts';
+import { checkpointSection, checkpointWorkers, computeQueueHealth, sortOpenFindings } from './dashboard.ts';
 import { buildBlockers, buildConfigRows, buildHeadline, buildLinks } from './overview.ts';
 import { NOT_PROBED } from './budget.ts';
 import { workerCapOf } from '../run-context.ts';
@@ -226,16 +226,6 @@ function readyToMerge(
   return items.sort((a, b) => a.issue - b.issue);
 }
 
-// A checkpoint writes an empty section as a bare marker; that is no worker.
-const EMPTY_MARKER = /^(none|\(none\)|-|n\/a)$/i;
-
-// The one place a checkpoint's `## In-flight workers` lines become worker names.
-function workerLines(body: string | undefined): string[] {
-  return sectionLines(body, 'In-flight workers')
-    .map((l) => l.replace(/^[-*]\s+/, '').trim())
-    .filter((l) => l !== '' && !EMPTY_MARKER.test(l));
-}
-
 /** The line under a PR delivered at LGTM: what the owner can rely on before merging. */
 export const READY_TO_MERGE_DETAIL = 'LGTM · CI green · no conflict — review and merge';
 
@@ -439,7 +429,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       generatedAt: input.generatedAt,
       checkpointRefreshedAt: checkpoint.refreshed_at ?? null,
       queueRefreshedAt: queue.refreshed_at ?? null,
-      activeWorkers: workerLines(checkpointBody),
+      activeWorkers: checkpointWorkers(checkpointBody),
       working,
       waitingOnOwner,
       readyToMerge: readyItems,
@@ -460,7 +450,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       refreshed_at: checkpoint.refreshed_at ?? null,
       last_completed_phase: checkpoint.last_completed_phase ?? null,
       notes: sectionLines(checkpointBody, 'Notes'),
-      active_workers: workerLines(checkpointBody),
+      active_workers: checkpointWorkers(checkpointBody),
     },
     forge,
     counts,
