@@ -35,6 +35,10 @@ describe('reproduces', () => {
     expect(reproduces(count, { before: 10, after: 5 }, { before: 12, after: 7 })).toBe(true);
     expect(reproduces(count, { before: 10, after: 5 }, { before: 10, after: 6 })).toBe(false);
   });
+  test('a gain counts upwards when higher is better', () => {
+    expect(reproduces(coverage, { before: 80, after: 82 }, { before: 80, after: 82 })).toBe(true);
+    expect(reproduces(coverage, { before: 80, after: 82 }, { before: 80, after: 81 })).toBe(false);
+  });
   test('a timing may fall short by min_delta', () => {
     expect(reproduces(timing, { before: 100, after: 80 }, { before: 100, after: 84 })).toBe(true);
     expect(reproduces(timing, { before: 100, after: 80 }, { before: 100, after: 86 })).toBe(false);

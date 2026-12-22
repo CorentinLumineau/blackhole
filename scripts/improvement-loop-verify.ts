@@ -37,8 +37,8 @@ export function gitIo(repoRoot: string, baseRev: string, headRev: string): Verif
     let dir = trees[side];
     if (!dir) {
       dir = path.join(makeTempDir('improvement-loop'), side);
-      git('worktree', 'add', '--detach', '--quiet', dir, sha[side]);
       trees[side] = dir;
+      git('worktree', 'add', '--detach', '--quiet', dir, sha[side]);
     }
     const key = `${side}\0${m.setup_cmd}`;
     if (m.setup_cmd && !prepared.has(key)) {
@@ -81,7 +81,11 @@ export function gitIo(repoRoot: string, baseRev: string, headRev: string): Verif
     dispose: () => {
       for (const dir of Object.values(trees)) {
         tryGit(['worktree', 'remove', '--force', dir]);
-        fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+        try {
+          fs.rmSync(path.dirname(dir), { recursive: true, force: true });
+        } catch (error) {
+          console.error(`improvement-loop-verify: left ${dir} behind: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     },
   };

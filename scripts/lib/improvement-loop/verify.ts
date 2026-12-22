@@ -26,6 +26,10 @@ export type VerifyIo = {
 export type ResultRow = { loop: string; before: number; after: number; delta: number; verdict: 'pass' | 'fail' };
 export type VerifyResult = { ok: boolean; errors: string[]; gamed: GuardFinding[]; rows: ResultRow[] };
 
+/** Float residue (`0.3 - 0.2`) must not make a claim differ from the number a person writes for it. */
+const rounded = (n: number): number => Number(n.toPrecision(12));
+const keyOf = (loop: string, ...values: number[]): string => [loop, ...values.map(rounded)].join('|');
+
 const HEADER = /^\|\s*metric\s*\|\s*before\s*\|\s*after\s*\|\s*delta\s*\|\s*verdict\s*\|\s*$/i;
 
 /** `loop|before|after|delta` for each `kept` row of the body's `metric | before | after | delta | verdict` tables. */
@@ -37,13 +41,13 @@ export function claimsInBody(body: string): string[] {
     else if (!line.startsWith('|')) inTable = false;
     else if (inTable) {
       const [metric, before, after, delta, verdict] = line.slice(1).split('|').map((c) => c.trim().replace(/`/g, ''));
-      if (verdict?.toLowerCase() === 'kept') out.push([metric, Number(before), Number(after), Number(delta)].join('|'));
+      if (verdict?.toLowerCase() === 'kept') out.push(keyOf(metric, Number(before), Number(after), Number(delta)));
     }
   }
   return out;
 }
 
-const claimKey = (e: LedgerEntry): string => [e.loop, e.before, e.after, e.delta].join('|');
+const claimKey = (e: LedgerEntry): string => keyOf(e.loop, e.before, e.after, e.delta);
 
 const bodyErrors = (body: string, kept: LedgerEntry[]): string[] => {
   const unmatched = claimsInBody(body);
@@ -106,18 +110,19 @@ export function verifyImprovementLoops(io: VerifyIo, body: string | null): Verif
     for (const other of m.guard_metrics) need(other);
   }
   const gamed = claims.size
-    ? findGamedChanges({ nameStatus: io.nameStatus(), diff: io.diff(), metricPaths: [...claims.keys()].flatMap((id) => manifests.get(id)?.metric_paths ?? []) })
+    ? findGamedChanges({ nameStatus: io.nameStatus(), diff: io.diff(), metricPaths: [...manifests.values()].flatMap((m) => m.metric_paths) })
     : [];
   if (!claims.size || errors.length || gamed.length) return { ok: !errors.length && !gamed.length, errors, gamed, rows: [] };
 
-  const measured = new Map<string, { before: number; after: number } | null>();
-  const measure = (m: LoopManifest): { before: number; after: number } | null => {
+  type Pair = { before: number; after: number; method_version: string };
+  const measured = new Map<string, Pair | null>();
+  const measure = (m: LoopManifest): Pair | null => {
     const cached = measured.get(m.id);
     if (cached !== undefined) return cached;
-    let pair: { before: number; after: number } | null = null;
+    let pair: Pair | null = null;
     try {
       const [base, head] = [io.measure('base', m), io.measure('head', m)];
-      if (base.method_version === head.method_version) pair = { before: base.value, after: head.value };
+      if (base.method_version === head.method_version) pair = { before: base.value, after: head.value, method_version: head.method_version };
       else errors.push(`${m.id}: method_version ${base.method_version} on base, ${head.method_version} on head`);
     } catch (error) {
       errors.push(`${m.id}: ${error instanceof Error ? error.message : String(error)}`);
@@ -133,6 +138,8 @@ export function verifyImprovementLoops(io: VerifyIo, body: string | null): Verif
     const failuresBefore = errors.length;
     const now = measure(m);
     if (now) {
+      const other = entries.find((e) => e.method_version !== now.method_version);
+      if (other) errors.push(`${id}: claimed with method_version ${other.method_version}, re-measured with ${now.method_version}`);
       const claimed = { before: entries[0].before, after: entries.at(-1)!.after };
       if (!reachesMinDelta(m, now.before, now.after)) {
         errors.push(`${id}: re-measured gain ${improvementOf(m, now.before, now.after)} is below min_delta ${minDeltaOf(m, now.before)}`);
@@ -151,7 +158,7 @@ export function verifyImprovementLoops(io: VerifyIo, body: string | null): Verif
       const code = io.guard(m, command);
       if (code !== 0) errors.push(`${id}: guard \`${command}\` exited ${code}`);
     }
-    if (now) rows.push({ loop: id, ...now, delta: now.after - now.before, verdict: errors.length === failuresBefore ? 'pass' : 'fail' });
+    if (now) rows.push({ loop: id, before: now.before, after: now.after, delta: now.after - now.before, verdict: errors.length === failuresBefore ? 'pass' : 'fail' });
   }
   return { ok: errors.length === 0, errors, gamed, rows };
 }

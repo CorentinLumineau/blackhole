@@ -16,7 +16,7 @@ export type LoopManifest = {
   runs: number;
   guard_cmds: string[];
   guard_metrics: string[];
-  /** Files that implement `metric_cmd`: a change that claims an improvement may not edit them. */
+  /** Files that implement `metric_cmd` and `guard_cmds`: a change that claims an improvement may not edit them. */
   metric_paths: string[];
   max_budget: { attempts: number; minutes: number };
   initiative: { id: string; milestone: string };
@@ -43,7 +43,10 @@ const FIELDS: Record<keyof LoopManifest, { ok: (v: unknown) => boolean; expected
   runs: { ok: (v) => isCount(v) && (v as number) % 2 === 1, expected: 'an odd integer (1 for an exact count, 3 or more for a timing)' },
   guard_cmds: { ok: isTextList, expected: 'a list of commands' },
   guard_metrics: { ok: isTextList, expected: 'a list of loop ids' },
-  metric_paths: { ok: isTextList, expected: 'a list of globs ([] when no file in this repo implements metric_cmd)' },
+  metric_paths: {
+    ok: (v) => isTextList(v) && (v as string[]).every((g) => !/^\.{0,2}\//.test(g)),
+    expected: 'a list of globs from the repo root, with no leading ./ or / ([] when no file in this repo implements metric_cmd)',
+  },
   max_budget: { ok: (v) => isRecord(v) && isCount(v.attempts) && isCount(v.minutes), expected: '{ attempts, minutes }, both at least 1' },
   initiative: { ok: (v) => isRecord(v) && isText(v.id) && isText(v.milestone), expected: '{ id, milestone }' },
   scope_version: { ok: isCount, expected: 'an integer of at least 1' },
@@ -55,7 +58,7 @@ export function parseLoopManifest(raw: unknown, file: string): { manifest: LoopM
   const errors = Object.entries(FIELDS)
     .filter(([key, field]) => !field.ok(raw[key]))
     .map(([key, field]) => `${file}: ${key} must be ${field.expected}`);
-  errors.push(...Object.keys(raw).filter((k) => !(k in FIELDS)).map((k) => `${file}: unknown field ${k}`));
+  errors.push(...Object.keys(raw).filter((k) => !Object.hasOwn(FIELDS, k)).map((k) => `${file}: unknown field ${k}`));
   if (raw.id !== file) errors.push(`${file}: id must equal the file name`);
   if (Array.isArray(raw.guard_metrics) && raw.guard_metrics.includes(raw.id)) errors.push(`${file}: guard_metrics names the loop itself`);
   return errors.length ? { manifest: null, errors } : { manifest: raw as LoopManifest, errors: [] };

@@ -63,6 +63,7 @@ describe('verifyImprovementLoops', () => {
       'guard metric size regressed 5 -> 6',
     ],
     ['a metric whose method changed', { added: [entryOf()], versions: ['1.0.0', '2.0.0'] }, 'method_version 1.0.0 on base, 2.0.0 on head'],
+    ['a line measured by another method', { added: [entryOf({ method_version: '0.9.0' })] }, 'claimed with method_version 0.9.0, re-measured with 1.0.0'],
     ['a loop with no manifest on base', { manifests: [], headManifests: [manifestOf()], added: [entryOf()] }, 'no manifest on base'],
     ['a line measured by another command', { added: [entryOf({ command_hash: 'x' })] }, 'command_hash is not that of metric_cmd'],
     ['a line of another scope_version', { added: [entryOf({ scope_version: 2 })] }, 'scope_version 2, manifest has 1'],
@@ -82,6 +83,11 @@ describe('verifyImprovementLoops', () => {
     expect(io.measured).toEqual([]);
   });
 
+  test('the files that measure a guard metric are protected too', () => {
+    const manifests = [manifestOf({ guard_metrics: ['size'] }), manifestOf({ id: 'size', metric_paths: ['size.sh'] })];
+    expect(verify({ manifests, added: [entryOf()], nameStatus: 'M\tsize.sh' }).gamed.map((g) => g.path)).toEqual(['size.sh']);
+  });
+
   test('a change that claims nothing may edit a manifest, and is not measured', () => {
     const io = ioOf({ headManifests: [manifestOf({ min_delta: 1, scope_version: 2 })], added: [entryOf({ verdict: 'discarded' })], nameStatus: 'M\t.blackhole/loops/debt.json' });
     expect(verifyImprovementLoops(io, 'No table.')).toEqual({ ok: true, errors: [], gamed: [], rows: [] });
@@ -96,6 +102,11 @@ describe('the PR body table', () => {
 
   test('reads kept rows of the KPI table only', () => {
     expect(claimsInBody(table('| `debt` | 10 | 7 | -3 | kept |', '| debt | 7 | 7 | 0 | discarded |'))).toEqual(['debt|10|7|-3']);
+  });
+  test('matches a delta that carries float residue', () => {
+    const added = [entryOf({ before: 0.3, after: 0.2 })];
+    const manifests = [manifestOf({ min_delta: 0.1 })];
+    expect(verify({ manifests, added, values: { debt: [0.3, 0.2] } }, table('| debt | 0.3 | 0.2 | -0.1 | kept |')).errors).toEqual([]);
   });
   test('must match the ledger both ways', () => {
     expect(verify({ added: [entryOf()] }, table('| debt | 10 | 7 | -3 | kept |')).ok).toBe(true);

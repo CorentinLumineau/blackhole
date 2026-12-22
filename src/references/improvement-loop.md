@@ -19,7 +19,7 @@ Both directories are repo content, not campaign state, so they must be tracked. 
 | `runs` | yes | Odd number of measurements per side; the median counts. `1` for an exact count, `3` or more for a timing |
 | `guard_cmds` | yes | Commands that must exit 0 on the head; may be `[]` |
 | `guard_metrics` | yes | Ids of other loops that must not regress; may be `[]` |
-| `metric_paths` | yes | Globs of the files that implement `metric_cmd`; `[]` when none lives in this repo |
+| `metric_paths` | yes | Globs, from the repo root, of the files that implement `metric_cmd` and `guard_cmds`; `[]` when none lives in this repo |
 | `max_budget` | yes | `{ attempts, minutes }` for one iteration; `minutes` is also the time limit of each command |
 | `initiative` | yes | `{ id, milestone }` the kept changes are batched into |
 | `scope_version` | yes | Integer; bump it when a threshold or the measured scope changes |
@@ -74,15 +74,17 @@ and 2 on a usage or git error. A claim is a `kept` line the pull request adds. I
 4. The merge-base and the head are measured in clean worktrees. The gain reaches `min_delta` and
    reproduces the claim, no guard metric regresses, and every guard command exits 0.
 
-A timing may differ from its claim by up to `min_delta`; an exact count (`runs: 1`) may not differ.
+What must reproduce is the gain: the two values themselves may have moved with the target branch. A
+timing may fall short of its claim by up to `min_delta`, an exact count (`runs: 1`) by nothing.
 
 | Diff rule | Refused when the pull request claims an improvement |
 |-----------|------------------------------------------------------|
-| `test-removed`, `test-skipped`, `assertion-removed` | A test file is deleted, a test is skipped or focused, or a test file loses assertions |
-| `suppression-added` | A new `@ts-ignore`, `eslint-disable`, `noqa`, `nolint` or similar |
+| `test-removed`, `test-skipped`, `assertion-removed` | A test file is deleted, a test is skipped or focused, or the test files together lose assertions |
+| `suppression-added` | A new `@ts-ignore`, `eslint-disable`, `noqa`, `nolint`, `v8 ignore` or similar |
 | `strictness-lowered`, `rule-severity-lowered` | A tsconfig strictness flag or a lint rule is weakened |
 | `floor-lowered`, `baseline-raised` | A coverage or mutation floor drops, or a baseline accepts more debt |
-| `measure-changed` | The manifest or a file in `metric_paths` changes |
+| `scope-narrowed` | An ignore file grows, or an exclude list in a type, lint or coverage config changes |
+| `measure-changed` | A loop manifest changes, or a file in the `metric_paths` of the loop or of a guard metric |
 
 Ship such a change in its own pull request, without a claim. The rules read text only, so the
 reviewer still judges what they cannot see.
@@ -90,5 +92,6 @@ reviewer still judges what they cannot see.
 ## CI
 
 The verifier uses no model and no network of its own. It executes the head's code, as any test job
-does: run it on `pull_request` with a full-history checkout, a read-only token and no secrets. Write
+does: run it on `pull_request` with a full-history checkout, a read-only token and no secrets. When the
+verifier lives in the repo it judges, run the base commit's copy, so a pull request cannot edit it. Write
 the body to a file from an environment variable, never by interpolating it into a shell command.

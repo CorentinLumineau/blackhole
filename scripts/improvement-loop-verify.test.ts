@@ -7,11 +7,13 @@ import type { LoopManifest } from './lib/improvement-loop/manifest.ts';
 import { runGit, withTempGitRepo } from './lib/test-fixtures.ts';
 
 const SCRIPT = path.resolve(import.meta.dir, 'improvement-loop-verify.ts');
-// The metric is the line count of debt.txt; every second run in one worktree reads 100 too high.
+// The metric is the line count of debt.txt; in a noisy repo the first run in a worktree reads 100 too
+// high and the third 5 too low, so only the median is right.
 const METRIC = [
   'n=$(cat .runs 2>/dev/null || echo 0); echo $((n + 1)) > .runs',
   'v=$(($(wc -l < debt.txt)))',
-  '[ -f noisy ] && v=$((v + (n % 2) * 100))',
+  '[ -f noisy ] && [ "$n" = 0 ] && v=$((v + 100))',
+  '[ -f noisy ] && [ "$n" = 2 ] && v=$((v - 5))',
   `printf '{"metric_id":"debt","commit_sha":"%s","method_version":"1.0.0","value":%d}' "$(git rev-parse HEAD)" "$v"`,
 ].join('\n');
 
@@ -59,7 +61,18 @@ describe('improvement-loop-verify CLI', () => {
       const { code, result } = verify(repo, '--base', base, '--head', head);
       expect(code).toBe(1);
       expect(result.errors).toEqual(['debt: re-measured gain 1 is below min_delta 2', 'debt: guard `false` exited 1']);
+      expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1);
     }));
+
+  test('reads a gamed change from the real diff, renames and quoted paths included', () =>
+    withClaim({}, 7, (repo, base) => {
+      runGit(repo, ['mv', 'é.test.ts', 'moved.test.ts']);
+      write(repo, 'moved.test.ts', ['const a = 1;', 'const b = 2;', 'const c = 3;', '// expect(a).toBe(1);', ''].join('\n'));
+      const { code, result } = verify(repo, '--base', base, '--head', commit(repo, 'game'));
+      expect(code).toBe(1);
+      expect(result.gamed).toEqual([{ rule: 'assertion-removed', path: 'moved.test.ts', detail: '1 assertion line(s) removed' }]);
+      expect(result.rows).toEqual([]);
+    }, { 'é.test.ts': ['const a = 1;', 'const b = 2;', 'const c = 3;', 'expect(a).toBe(1);', ''].join('\n') }));
 
   test('takes the median of `runs` for a noisy metric', () =>
     withClaim({ runs: 3 }, 7, (repo, base, head) => {

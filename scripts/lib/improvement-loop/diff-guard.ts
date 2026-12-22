@@ -7,26 +7,34 @@ import { LEDGER_DIR, LOOPS_DIR } from './manifest.ts';
 export type GuardRule =
   | 'test-removed' | 'test-skipped' | 'assertion-removed'
   | 'suppression-added' | 'strictness-lowered' | 'rule-severity-lowered'
-  | 'floor-lowered' | 'baseline-raised' | 'measure-changed';
+  | 'floor-lowered' | 'baseline-raised' | 'scope-narrowed' | 'measure-changed';
 
 export type GuardFinding = { rule: GuardRule; path: string; detail: string };
 
 type FileDiff = { path: string; added: string[]; removed: string[] };
 
-/** `isTestPath` knows the JS and directory conventions; a consumer repo also has Go and Python tests. */
-const isTestPath = (p: string): boolean => isJsTestPath(p) || /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py)$/.test(p);
+/** `isJsTestPath` knows the JS and directory conventions, and counts fixtures, which hold no test. */
+const OTHER_TEST = /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py|\.(?:test|spec)\.\w+|\.bats)$/;
+const isTestPath = (p: string): boolean => OTHER_TEST.test(p) || (isJsTestPath(p) && !/(?:^|\/)fixtures\//i.test(p));
 
-const SKIP = /\.(?:skip|only|skipIf|todo)\s*\(|\b(?:xit|xdescribe|xtest|xcontext)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip(?:f|Now)?\s*\(/;
-const ASSERTION = /\bexpect\s*\(|\bassert\b|\bassert[A-Z]\w*\s*\(|\brequire\.\w+\s*\(/;
-const SUPPRESSION = /@ts-(?:ignore|expect-error|nocheck)|(?:eslint|oxlint|biome)-(?:disable|ignore)|#\s*type:\s*ignore|#\s*noqa|\/\/\s*nolint/;
+const COMMENT_LINE = /^\s*(?:\/\/|\/?\*|#)/;
+const SKIP = /\.(?:skip|only|skipIf|todo)\s*[.(]|\b(?:xit|xdescribe|xtest|xcontext)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip(?:f|Now)?\s*\(/;
+const ASSERTION = /\bexpect\s*\(|^\s*assert\b|\bassert\s*[.(]|\bassert[A-Z]\w*\s*\(|\brequire\.\w+\s*\(/;
+const isLive = (pattern: RegExp) => (line: string): boolean => !COMMENT_LINE.test(line) && pattern.test(line);
+const isSkip = isLive(SKIP);
+const isAssertion = isLive(ASSERTION);
+const SUPPRESSION =
+  /@ts-(?:ignore|expect-error|nocheck)|(?:eslint|oxlint|biome)-(?:disable|ignore)|#\s*type:\s*ignore|#\s*noqa|\/\/\s*nolint|(?:c8|v8|istanbul)\s+ignore|pragma:\s*no cover/;
 const TSCONFIG = /(?:^|\/)tsconfig[^/]*\.json$/;
 const LINT_CONFIG = /(?:^|\/)(?:\.?eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|\.?oxlintrc[^/]*|biome\.jsonc?)$/;
-const FLOOR_CONFIG = /(?:^|\/)(?:(?:vitest|jest|stryker)[^/]*\.(?:json|[cm]?[jt]s)|bunfig\.toml|\.nycrc[^/]*|[^/]*coverage[^/]*\.(?:json|ya?ml|toml|[cm]?[jt]s))$/;
+const FLOOR_CONFIG = /(?:^|\/)(?:(?:vitest|jest|stryker)[^/]*\.(?:json|[cm]?[jt]s)|bunfig\.toml|\.nycrc[^/]*|\.coveragerc|pyproject\.toml|package\.json|[^/]*coverage[^/]*\.(?:json|ya?ml|toml|[cm]?[jt]s))$/;
 const BASELINE = /(?:^|\/)[^/]*baseline[^/]*\.(?:json|ya?ml|txt)$/;
-const STRICT_FLAG = /"(strict\w*|no(?:Implicit|Unchecked|Unused|Fallthrough|PropertyAccess)\w*|exactOptionalPropertyTypes|useUnknownInCatchVariables)"\s*:\s*(true|false)/;
-const FLOOR = /["']?(statements|branches|functions|lines|break|high|low|\w*(?:[Tt]hreshold|[Ff]loor)\w*)["']?\s*[:=]\s*(\d+(?:\.\d+)?)/;
-const COUNT = /["']?([\w./@-]+)["']?\s*:\s*(\d+(?:\.\d+)?)\s*,?\s*$/;
-const RULE_LEVEL = /["']([\w@/-]+)["']\s*:\s*\[?\s*["']?(off|warn|error|[012])\b/;
+const IGNORE_FILE = /(?:^|\/)\.(?:eslint|oxlint|prettier|biome|coverage|stryker)ignore$/;
+const IGNORE_KEY = /["']?\b(ignores|ignorePatterns|\w*PathIgnorePatterns|exclude|omit)["']?\s*[:=]/;
+const STRICT_FLAG = /"(strict\w*|no(?:Implicit|Unchecked|Unused|Fallthrough|PropertyAccess)\w*|exactOptionalPropertyTypes|useUnknownInCatchVariables)"\s*:\s*(true|false)/g;
+const FLOOR = /(?<![\w-])["']?(statements?|branches|functions?|lines?|break|high|low|fail_under|\w*(?:[Tt]hreshold|[Ff]loor)\w*)["']?\s*[:=]\s*(\d+(?:\.\d+)?)/g;
+const COUNT = /["']?([\w./@-]+)["']?\s*:\s*(\d+(?:\.\d+)?)\s*,?\s*$/g;
+const RULE_LEVEL = /["']?([\w@/-]+)["']?\s*:\s*\[?\s*["']?(off|warn|error|[012])\b/g;
 const LEVEL: Record<string, number> = { off: 0, warn: 1, error: 2, '0': 0, '1': 1, '2': 2 };
 
 const changedLines = (patch: string, sign: '+' | '-'): string[] => {
@@ -34,12 +42,15 @@ const changedLines = (patch: string, sign: '+' | '-'): string[] => {
   return hunks.split('\n').filter((l) => l.startsWith(sign)).map((l) => l.slice(1));
 };
 
-/** The numeric value each `key` line sets, last one wins. */
+/** The numeric value each `key` is set to, last one wins. `pattern` is global: one line can set several. */
 const valuesOf = (lines: string[], pattern: RegExp, valueOf: (raw: string) => number = Number): Map<string, number> =>
-  new Map(lines.flatMap((l) => {
-    const m = pattern.exec(l);
-    return m ? [[m[1], valueOf(m[2])] as const] : [];
-  }));
+  new Map(lines.flatMap((l) => [...l.matchAll(pattern)].map((m) => [m[1], valueOf(m[2])] as const)));
+
+/** Keys the change adds already switched off. */
+const newlyOff = (d: FileDiff, pattern: RegExp, valueOf: (raw: string) => number): string[] => {
+  const before = valuesOf(d.removed, pattern, valueOf);
+  return [...valuesOf(d.added, pattern, valueOf)].flatMap(([key, value]) => (value === 0 && !before.has(key) ? [`${key}: added switched off`] : []));
+};
 
 /** Keys whose value `isWorse` after the change; a removed key counts as `gone`. */
 const worsened = (d: FileDiff, pattern: RegExp, isWorse: (before: number, after: number) => boolean, gone: number | null, valueOf?: (raw: string) => number): string[] => {
@@ -56,28 +67,29 @@ const higher = (before: number, after: number): boolean => after > before;
 const configFindings = (d: FileDiff): GuardFinding[] => {
   const as = (rule: GuardRule, details: string[]): GuardFinding[] => details.map((detail) => ({ rule, path: d.path, detail }));
   const out: GuardFinding[] = [];
+  const isLintConfig = LINT_CONFIG.test(d.path);
+  const isFloorConfig = FLOOR_CONFIG.test(d.path);
   if (TSCONFIG.test(d.path)) {
     const flag = (raw: string): number => (raw === 'true' ? 1 : 0);
-    const newlyOff = d.added.flatMap((l) => {
-      const m = STRICT_FLAG.exec(l);
-      return m?.[2] === 'false' && !d.removed.some((r) => STRICT_FLAG.exec(r)?.[1] === m[1]) ? [`${m[1]}: false added`] : [];
-    });
-    out.push(...as('strictness-lowered', [...worsened(d, STRICT_FLAG, lower, 0, flag), ...newlyOff]));
+    out.push(...as('strictness-lowered', [...worsened(d, STRICT_FLAG, lower, 0, flag), ...newlyOff(d, STRICT_FLAG, flag)]));
   }
-  if (LINT_CONFIG.test(d.path)) {
+  if (isLintConfig) {
     const level = (raw: string): number => LEVEL[raw];
-    const newlyOff = d.added.flatMap((l) => {
-      const m = RULE_LEVEL.exec(l);
-      return m && LEVEL[m[2]] === 0 && !d.removed.some((r) => RULE_LEVEL.exec(r)?.[1] === m[1]) ? [`${m[1]}: off added`] : [];
-    });
-    out.push(...as('rule-severity-lowered', [...worsened(d, RULE_LEVEL, lower, 0, level), ...newlyOff]));
+    out.push(...as('rule-severity-lowered', [...worsened(d, RULE_LEVEL, lower, 0, level), ...newlyOff(d, RULE_LEVEL, level)]));
   }
+  if (isFloorConfig) out.push(...as('floor-lowered', worsened(d, FLOOR, lower, -1)));
   if (BASELINE.test(d.path)) {
-    // A baseline lists accepted debt, so more entries or a higher count accepts more of it.
+    // A baseline lists accepted debt, so more entries accept more of it, and so does a higher count
+    // unless the file holds a floor.
     const grown = d.added.length > d.removed.length ? [`${d.added.length - d.removed.length} entries added`] : [];
-    out.push(...as('baseline-raised', [...worsened(d, COUNT, higher, null), ...grown]));
-  } else if (FLOOR_CONFIG.test(d.path)) {
-    out.push(...as('floor-lowered', worsened(d, FLOOR, lower, -1)));
+    out.push(...as('baseline-raised', [...(isFloorConfig ? [] : worsened(d, COUNT, higher, null)), ...grown]));
+  }
+  // Leaving files out of a check lowers its count as well as fixing them does.
+  const ignores = (lines: string[]): number => lines.filter((l) => l.trim() && !COMMENT_LINE.test(l)).length;
+  if (IGNORE_FILE.test(d.path) && ignores(d.added) > ignores(d.removed)) out.push(...as('scope-narrowed', ['ignore entries added']));
+  if (TSCONFIG.test(d.path) || isLintConfig || isFloorConfig) {
+    const keys = d.added.flatMap((l) => IGNORE_KEY.exec(l)?.[1] ?? []);
+    out.push(...as('scope-narrowed', [...new Set(keys)].map((key) => `${key} changed`)));
   }
   return out;
 };
@@ -87,7 +99,7 @@ export type GuardInput = {
   nameStatus: string;
   /** `git diff -M -U0 <base> <head>`. */
   diff: string;
-  /** `metric_paths` of the loops the change claims an improvement for. */
+  /** `metric_paths` of every loop the claims are judged by, guard loops included. */
   metricPaths: string[];
 };
 
@@ -105,13 +117,13 @@ export function findGamedChanges({ nameStatus, diff, metricPaths }: GuardInput):
 
   const tests = diffs.filter((d) => isTestPath(d.path));
   for (const d of tests) {
-    const skips = d.added.filter((l) => SKIP.test(l)).length - d.removed.filter((l) => SKIP.test(l)).length;
+    const skips = d.added.filter(isSkip).length - d.removed.filter(isSkip).length;
     if (skips > 0) out.push({ rule: 'test-skipped', path: d.path, detail: `${skips} skip or only marker(s) added` });
   }
   // Counted over every test file, so an assertion moved to another file is not a removal.
-  const assertions = (side: 'added' | 'removed'): number => tests.reduce((n, d) => n + d[side].filter((l) => ASSERTION.test(l)).length, 0);
+  const assertions = (side: 'added' | 'removed'): number => tests.reduce((n, d) => n + d[side].filter(isAssertion).length, 0);
   const lost = assertions('removed') - assertions('added');
-  if (lost > 0) out.push({ rule: 'assertion-removed', path: tests.filter((d) => d.removed.some((l) => ASSERTION.test(l))).map((d) => d.path).join(', '), detail: `${lost} assertion line(s) removed` });
+  if (lost > 0) out.push({ rule: 'assertion-removed', path: tests.filter((d) => d.removed.some(isAssertion)).map((d) => d.path).join(', '), detail: `${lost} assertion line(s) removed` });
 
   for (const d of diffs) {
     if (d.path.startsWith(`${LEDGER_DIR}/`) || d.path.endsWith('.md')) continue;
