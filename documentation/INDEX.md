@@ -503,6 +503,7 @@
 | reference/dev-process-skills.md | Inventory of in-repo dev-process skills: one row per canonical skill with sources, action and plugin target, plus an excluded list with reasons | reference | current | on issue-close #2118 |
 | reference/mercure-audit-contract.md | Vendored Mercure audit contract: snapshot shape, version policy, re-sync, findings adapter, dedup and conformance check | reference | current | on release |
 | reference/product-principles.md | Owner-rulings ledger of durable product preferences binding on future diffs | reference | current | on new ruling |
+| reference/state-schemas.md | Published JSON Schemas for the campaign queue, findings ledger and session heartbeat: where to find them, version rule, read-only use, and how to tell an issue is held | reference | current | on a change to schemas/ or to the queue, ledger or session record fields |
 | reference/stitch-contribution-rules.md | Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be mergeable in blackhole | reference | current | on rule update |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |

@@ -30,6 +30,8 @@ Path: `.blackhole/findings-ledger.json` (gitignored at runtime).
 
 ### Field rules
 
+The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. A field added here is added there in the same PR.
+
 | Field | Values | Notes |
 |-------|--------|-------|
 | `id` | `F-NNNNN` | Zero-padded from `next_id`; increment after append. The write guard (`--live`) refuses a reused id or a new id not below `next_id` |
