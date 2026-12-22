@@ -403,6 +403,18 @@ describe('applyInitiative', () => {
     expect(out.initiatives!.a.milestones).toEqual([{ id: 'M1', issues: [1, 2], touch_paths: [], depends_on: [], pr: null, status: 'pending' }]);
   });
 
+  test('applyInitiative drops an ended parent that never started from the milestone it keeps, and keeps a started parent', () => {
+    const issues = queue({ 1: { status: 'closed' }, 2: { milestone_id: 'M2', initiative: 'a' }, 3: topic(), 4: topic() });
+    const ended = { id: 'M1', issues: [1], status: 'pending', depends_on: [], touch_paths: [], pr: null };
+    const started = { id: 'M2', issues: [2], status: 'in-flight', depends_on: ['M1'], touch_paths: [], pr: null };
+    const apply = (parent: object) => {
+      const milestones = [{ ...ended, ...parent }, started];
+      return applyInitiative({ issues, initiatives: { a: { topic: 'T', status: 'active', milestones } } }, 'a', 'T', proposalOf(issues, milestones)).initiatives!.a.milestones;
+    };
+    expect(apply({}).find((m) => m.id === 'M2')!.depends_on).toEqual([]);
+    expect(apply({ status: 'closed' }).find((m) => m.id === 'M2')!.depends_on).toEqual(['M1']);
+  });
+
   test('applyInitiative does not mutate its input or add initiative/milestone_id to issues', () => {
     const issues = queue({ 1: topic(), 2: topic() });
     const q = { issues };

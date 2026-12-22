@@ -43,7 +43,7 @@ None names an initiative above the per-issue route.
    branches.
 7. Wave planning (`planWave`, `scripts/lib/wave-group.ts` `milestoneUnits`): a milestone is eligible when
    its initiative is `active`, its status is `pending` or `in-flight` and every `depends_on` milestone is
-   `merged`. Its runnable issues of one route chain and step are one unit keyed by the lowest member, in
+   `merged` (widened, see § Post-acceptance amendments, #2713). Its runnable issues of one route chain and step are one unit keyed by the lowest member, in
    one slot, whatever `pr_sizing.mode` is; a member with another chain or step is held
    `milestone-mismatch`. R5 and R6 judge the milestone, never each issue, and a milestone is never
    re-split to fit a budget.
@@ -56,7 +56,7 @@ None names an initiative above the per-issue route.
    left permanently. A `claimed-elsewhere` drop is transient and keeps the milestone pending (see § Post-acceptance amendments).
 9. `campaign-status.ts --json` carries `initiatives`: per initiative `id`, `topic`, `status` and
    `milestones[]`, each with `id`, `status`, `pr`, `issues`, `merged`, `open`, `dropped` and `blocked_by`
-   (unmerged `depends_on` ids), counted from the queue entries; `[]` when the queue has no section.
+   (`depends_on` ids still open, #2713), counted from the queue entries; `[]` when the queue has no section.
 
 ### Design step
 
@@ -94,7 +94,7 @@ milestone is re-designed, so its id is reused.
 
 `scripts/initiative-claim.ts --initiative <id> --milestone <id>` claims one milestone when its plan starts.
 The milestone must be eligible as for wave planning (initiative `active`, milestone `pending` or `in-flight`,
-dependencies `merged`) or the script exits 1 and labels nothing. Per listed issue, in order: absent from the
+no open dependency) or the script exits 1 and labels nothing. Per listed issue, in order: absent from the
 queue is `unsynced`; done is dropped `closed`; naming another initiative or milestone is `moved`; a remote head
 naming the issue (not the initiative's own `initiative/<id>-` branches) is `claimed-elsewhere`, and an
 unreadable `git ls-remote` fails the run; else `ForgeAdapter.claim(issue, lane)` labels it
@@ -131,6 +131,11 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2713): point 7's `depends_on` opens when the parent milestone is over: `merged`, `closed`, or every issue it
+  lists done or moved away. No script writes `merged`, so a parent that delivered everything ended `closed` and blocked its
+  dependents for good. Until then an unstarted issue of the waiting milestone is held `milestone-dependency`, except a
+  `priority:P0` issue, the fix of a red trunk, an issue that a milestone free to plan lists, and whatever one of these depends on.
+  `blocked_by` in point 9 follows the same rule. A re-design drops an ended parent that never started and its id from the milestones it keeps.
 - 2026-12-22 (#2709): an initiative accepts `stop_rules` (`max_consecutive_failures`, `min_kpi_delta`) and the status
   `paused`. Example: with `{ "max_consecutive_failures": 2 }`, pull requests #310 and #314 of `cashflow-v3` are closed
   unmerged. The next forge sync records `paused` with "max_consecutive_failures 2: 2 in a row, last: pull request #314

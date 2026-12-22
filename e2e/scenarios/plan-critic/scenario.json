@@ -1,0 +1,81 @@
+{
+  "id": "plan-critic",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "plan-critic",
+      "args": [
+        "due",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7"
+      ]
+    },
+    {
+      "run": "plan-critic",
+      "args": [
+        "due",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "8"
+      ]
+    },
+    {
+      "run": "plan-critic",
+      "args": [
+        "record",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--critic-file",
+        ".blackhole/returns/revised.json"
+      ]
+    },
+    {
+      "run": "plan-critic",
+      "args": [
+        "record",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--critic-file",
+        ".blackhole/returns/not-run.json"
+      ]
+    },
+    {
+      "run": "plan-critic",
+      "args": [
+        "record",
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--critic-file",
+        ".blackhole/returns/malformed.json"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "outputs": [
+    ".blackhole/findings-ledger.json"
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:plan-critic"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:plan-critic"
+      ]
+    }
+  ]
+}

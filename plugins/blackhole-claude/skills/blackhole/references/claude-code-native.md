@@ -138,7 +138,8 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
-   or a design concept, so an `implement` outcome carries a staged plan. A design issue runs a draft
+   or a design concept, so an `implement` outcome carries a staged plan. A standard or group plan is
+   critiqued by a fresh planner before it is returned, and revised at most once. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
    on a `ready` verdict; its `design-concept` outcome carries `design_verdict`. `design_verdict.status` is `ready` only when the
    promote returned `complete` (so `autonomy.design_autonomy` was on); `aggregate_status` is the script's raw
@@ -150,7 +151,8 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`,
    writing `outcomes[N].router` to the file (never `route`, which `record-route.ts` refuses),
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
-   invariant) and the workflow writes neither.
+   invariant) and the workflow writes neither. For each outcome with a `plan_critic`, whatever its `outcome`, it also writes that object to
+   a file and runs `plan-critic.ts record` on it (`orchestrator-dispatch.md` § Plan Critic).
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
    implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
    still set after `decide` is gated like any other, since the gate refuses a missing investigation

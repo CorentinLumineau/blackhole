@@ -429,7 +429,7 @@ export type InitiativeMilestoneReport = {
   /** Listed issues neither done nor dropped; one absent from the queue counts as open. */
   open: number;
   dropped: Array<{ issue: number; reason: string; at: string }>;
-  /** `depends_on` milestone ids that are not merged. */
+  /** The `depends_on` milestones still open (`openParents`). */
   blocked_by: string[];
 };
 

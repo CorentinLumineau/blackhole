@@ -1,0 +1,74 @@
+{
+  ".blackhole/findings-ledger.json": {
+    "refreshed_at": "<ts>",
+    "next_id": 5,
+    "findings": [
+      {
+        "id": "F-00001",
+        "vcode": "V-INT-02",
+        "severity": "BLOCK",
+        "phase": "plan",
+        "issue_ref": 7,
+        "pr_ref": null,
+        "file": ".blackhole/plans/issue-7.md",
+        "line": null,
+        "summary": "[plan critic 1, reuse] T1: the cache helper already exists",
+        "evidence": "src/cache.ts:12",
+        "status": "resolved",
+        "deferred_to_issue": null,
+        "created_at": "<ts>",
+        "resolved_at": "<ts>"
+      },
+      {
+        "id": "F-00002",
+        "vcode": "V-API-01",
+        "severity": "WARN",
+        "phase": "plan",
+        "issue_ref": 7,
+        "pr_ref": null,
+        "file": ".blackhole/plans/issue-7.md",
+        "line": null,
+        "summary": "[plan critic 1, implementation-readiness] T2: what a miss returns is left open",
+        "evidence": "src/cache.ts:12",
+        "status": "resolved",
+        "deferred_to_issue": null,
+        "created_at": "<ts>",
+        "resolved_at": "<ts>"
+      },
+      {
+        "id": "F-00003",
+        "vcode": "V-DOCFACT-01",
+        "severity": "INFO",
+        "phase": "plan",
+        "issue_ref": 7,
+        "pr_ref": null,
+        "file": ".blackhole/plans/issue-7.md",
+        "line": null,
+        "summary": "[plan critic 1, comprehension] Objective: names the old module",
+        "evidence": "src/cache.ts:12",
+        "status": "not-worth",
+        "reason": "nit: never holds a plan",
+        "deferred_to_issue": null,
+        "created_at": "<ts>",
+        "resolved_at": "<ts>"
+      },
+      {
+        "id": "F-00004",
+        "vcode": "V-API-01",
+        "severity": "WARN",
+        "phase": "plan",
+        "issue_ref": 7,
+        "pr_ref": null,
+        "file": ".blackhole/plans/issue-7.md",
+        "line": null,
+        "summary": "[plan critic 2, implementation-readiness] T2: what a miss returns is left open",
+        "evidence": "src/cache.ts:12",
+        "status": "intentional",
+        "reason": "accepted trade-off: still reported after the one revision",
+        "deferred_to_issue": null,
+        "created_at": "<ts>",
+        "resolved_at": "<ts>"
+      }
+    ]
+  }
+}

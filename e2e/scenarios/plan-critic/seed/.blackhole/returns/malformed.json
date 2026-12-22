@@ -1,0 +1,16 @@
+{
+  "audits": [
+    {
+      "critic_status": "completed",
+      "findings": [
+        {
+          "lens": "reuse",
+          "severity": "HIGH",
+          "plan_section": "T1",
+          "evidence": "src/cache.ts:12",
+          "note": "the cache helper already exists"
+        }
+      ]
+    }
+  ]
+}

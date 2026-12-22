@@ -51,7 +51,7 @@ const LIVE: Record<string, unknown> = {
   merge_mode: 'immediate',
   docs_governance: { enabled: true, write_governance: false, companion_files: true, docs_impact_routing: true, severity_overrides: {} },
   kaizen: { enabled: true, trigger: 'loops', loop_interval: 7 },
-  autonomy: { mode: 'full', confidence_threshold: 90, design_autonomy: false, never_bypass: ['destructive'], granted_at: '2026-08-10', granted_by: 'owner', scope: 'all', merge_note: MERGE_NOTE },
+  autonomy: { mode: 'full', confidence_threshold: 90, design_autonomy: false, plan_critic: false, never_bypass: ['destructive'], granted_at: '2026-08-10', granted_by: 'owner', scope: 'all', merge_note: MERGE_NOTE },
   wave_scheduling: { shard_by_touch_path: true, hot_files_max_one_per_wave: ['a.ts', 'b.md'], rationale: 'why', batched_checks_pr: { allowed: true, rule: 'long rule' } },
   resource_policy: {
     fan_out_override: OVERRIDE_TEXT,
@@ -199,6 +199,11 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
     const row = autonomyRow({ autonomy: { mode: 'full' } });
     expect(row.value).toContain('mode full');
     for (const word of ['design approvals', 'split sign-offs', 'plan waivers', 'BLOCK remedies']) expect(row.consequence.toLowerCase()).toContain(word.toLowerCase());
+  });
+
+  test('Autonomy names the plan critic only when the config turned it off', () => {
+    expect(autonomyRow({ autonomy: { plan_critic: false } }).value).toContain('plan critic off');
+    expect(autonomyRow({ autonomy: { plan_critic: true } }).value).not.toContain('plan critic');
   });
 
   test('Autonomy without a mode shows the fixed confidence threshold 80, whatever the config says', () => {
