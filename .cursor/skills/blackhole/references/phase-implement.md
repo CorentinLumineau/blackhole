@@ -240,6 +240,10 @@ bun run verify
 reads as dirty porcelain, so verify fails with a false BLOCK if build output is not committed
 before verify. Commit source and regenerated mirrors in one commit, then verify.
 
+**Claim check**: immediately before every push, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`.
+On `LOST` another campaign took the issue over: do not push, return `status: "blocked"` with `escalation_trigger: "claim_lost"`.
+Any other answer goes on (`orchestrator-dispatch.md` § Lane claim and release).
+
 **Pre-PR forge duplicate guard**: immediately before `gh pr create`, run:
 
 ```bash

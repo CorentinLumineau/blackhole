@@ -42,7 +42,7 @@ const issue: Machine = {
     edge('ready', 'merged', ['forge-sync'], 'pull request merged outside the flow', 'the forge reports the merge'),
     edge('ready', 'closed', ['forge-sync'], 'issue closed on the forge', 'the forge reports it closed'),
     edge('in-flight', 'ready', ['orchestrator', 'forge-sync'], 'worker or claim lost, or pull request closed unmerged', 'no live worker; branch and pull request are kept when they exist'),
-    edge('in-flight', 'blocked', ['orchestrator', 'forge-sync'], 'owner gate, or a linked pull request landed with the issue open', 'the reason is in `notes`'),
+    edge('in-flight', 'blocked', ['orchestrator', 'forge-sync'], 'owner gate, a linked pull request landed with the issue open, or the claim lost to another holder', 'the reason is in `notes`'),
     edge('in-flight', 'merged', ['orchestrator', 'forge-sync'], 'pull request merged', 'the forge reports the merge'),
     edge('in-flight', 'closed', ['forge-sync'], 'issue closed on the forge', 'the forge reports it closed'),
   ],

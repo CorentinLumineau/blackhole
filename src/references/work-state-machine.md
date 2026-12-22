@@ -79,7 +79,7 @@ PR links the issue.
 | `ready` | `merged` | pull request merged outside the flow | the forge reports the merge | forge-sync |
 | `ready` | `closed` | issue closed on the forge | the forge reports it closed | forge-sync |
 | `in-flight` | `ready` | worker or claim lost, or pull request closed unmerged | no live worker; branch and pull request are kept when they exist | orchestrator, forge-sync |
-| `in-flight` | `blocked` | owner gate, or a linked pull request landed with the issue open | the reason is in `notes` | orchestrator, forge-sync |
+| `in-flight` | `blocked` | owner gate, a linked pull request landed with the issue open, or the claim lost to another holder | the reason is in `notes` | orchestrator, forge-sync |
 | `in-flight` | `merged` | pull request merged | the forge reports the merge | orchestrator, forge-sync |
 | `in-flight` | `closed` | issue closed on the forge | the forge reports it closed | forge-sync |
 
@@ -141,6 +141,8 @@ PR links the issue.
 
 ## Claim labels
 
+The claim itself is the git ref `refs/blackhole/claims/issue-<N>` (`orchestrator-dispatch.md` § Lane claim and release); the labels are what people and other tools see.
+
 | Label | Applied by | Released by | Config |
 |-------|------------|-------------|--------|
 | `in-progress:<lane>` | `scripts/claim.ts --claim` | `scripts/claim.ts --release`, or lease expiry | `catchup.lane` |
@@ -150,4 +152,4 @@ PR links the issue.
 
 ### Lane claim verdicts (ADR-054)
 
-`scripts/claim.ts --claim` returns `CLAIMED`, `ALREADY-OWN`, `RECLAIMED`, `SKIP`, `HELD` or `CLOSED`; a probe-only run returns `CLEAR` when nothing holds the issue. `--release` returns `RELEASED` when it removed the claim and `NOT-HELD` when it touched nothing. The dispatch action for each claim verdict is defined once, in `orchestrator-dispatch.md` § Lane claim and release.
+`scripts/claim.ts --claim` returns `CLAIMED`, `ALREADY-OWN`, `RECLAIMED`, `SKIP`, `HELD` or `CLOSED`; a probe-only run returns `CLEAR` when nothing holds the issue. `--release` returns `RELEASED` when it removed the claim and `NOT-HELD` when it touched nothing. `--check` returns `OWN`, `LOST`, `NONE` or `UNAVAILABLE`. The dispatch action for each claim verdict is defined once, in `orchestrator-dispatch.md` § Lane claim and release.

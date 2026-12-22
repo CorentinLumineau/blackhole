@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
+import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 
 let dir: string;
@@ -82,6 +83,78 @@ describe('runClaim', () => {
     const cwds: string[] = [];
     await runClaim(args('--claim', '12'), { adapter: f.adapter, git: (cwd, a) => (a[0] === 'for-each-ref' ? (cwds.push(cwd), '') : null) });
     expect(cwds).toEqual([path.dirname(dir)]);
+  });
+
+  describe('with claim refs', () => {
+    const T0 = 1_766_000_000_000;
+    const at = (ms = T0) => ['--now', String(ms)];
+    const other = { lane: 'claude', holder: 'bbbbbbbbbbbb' };
+
+    test('of two campaigns without a lane exactly one gets the issue, and the other learns who holds it', async () => {
+      writeConfig();
+      const { store, refs } = memoryStore();
+      const run = () => runClaim(args('--claim', '12', ...at()), { adapter: fakeAdapter({ verdict: 'CLEAR' }).adapter, git: noGit, store });
+      expect(await run()).toMatchObject({ verdict: 'SKIP', probed: true });
+      expect(refs.get(12)?.record).toMatchObject({ state: 'held', lane: 'claude' });
+      refs.set(12, { oid: 'x', record: claimRecord(other, T0) });
+      expect(await run()).toEqual({ verdict: 'HELD', held_by: 'claude@bbbbbbbb', issue: 12, lane: null });
+    });
+
+    test('an issue held elsewhere is not labelled', async () => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store, refs } = memoryStore();
+      refs.set(12, { oid: 'x', record: claimRecord(other, T0) });
+      const f = fakeAdapter();
+      expect(await runClaim(args('--claim', '12', ...at()), { adapter: f.adapter, git: noGit, store })).toMatchObject({ verdict: 'HELD' });
+      expect(f.calls).toEqual([]);
+    });
+
+    test.each([['HELD'], ['CLOSED']])('a ref just won is freed when the forge answers %s', async (verdict) => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store, refs } = memoryStore();
+      expect(await runClaim(args('--claim', '12', ...at()), { adapter: fakeAdapter({ verdict }).adapter, git: noGit, store })).toMatchObject({ verdict });
+      expect(refs.get(12)?.record.state).toBe('free');
+    });
+
+    test('a ref just won is freed when the label write fails', async () => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store, refs } = memoryStore();
+      const adapter = { viewerLogin: async () => 'me', claim: async () => { throw new Error('gh down'); } } as unknown as ForgeAdapter;
+      await expect(runClaim(args('--claim', '12', ...at()), { adapter, git: noGit, store })).rejects.toThrow('gh down');
+      expect(refs.get(12)?.record.state).toBe('free');
+    });
+
+    test('taking over a dead claim continues its branch and drops its label', async () => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store, refs } = memoryStore();
+      refs.set(12, { oid: 'x', record: claimRecord({ ...other, lane: 'antigravity' }, T0 - 24 * 3_600_000) });
+      const f = fakeAdapter({ verdict: 'RECLAIMED' });
+      const git = refsGit('origin/antigravity/issue-12\t2026-11-17T11:00:00Z', 'origin/cursor/issue-12\t2026-11-17T11:00:00Z');
+      await runClaim(args('--claim', '12', ...at()), { adapter: f.adapter, git, store });
+      expect((f.calls[0][4] as { guard: unknown }).guard).toEqual({ hasOwnPr: false, branches: [{ ref: 'origin/cursor/issue-12', committedAt: '2026-11-17T11:00:00Z' }], ownBranch: null, lapsedLanes: ['antigravity'] });
+    });
+
+    test('a forge that takes no ref falls back to the labels and says so', async () => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store } = memoryStore({ refuses: true });
+      const out = await runClaim(args('--claim', '12', ...at()), { adapter: fakeAdapter().adapter, git: noGit, store });
+      expect(out).toMatchObject({ verdict: 'CLAIMED', warning: expect.stringContaining('namespace not allowed') });
+    });
+
+    test('--check says OWN, LOST, NONE and UNAVAILABLE, and --release frees the ref without a lane', async () => {
+      writeConfig();
+      const { store, refs } = memoryStore();
+      const opts = { adapter: fakeAdapter({ verdict: 'CLEAR' }).adapter, git: noGit, store };
+      const check = () => runClaim(args('--check', '12', ...at()), opts);
+      expect(await check()).toEqual({ verdict: 'NONE', issue: 12 });
+      await runClaim(args('--claim', '12', ...at()), opts);
+      expect(await check()).toEqual({ verdict: 'OWN', issue: 12 });
+      await runClaim(args('--release', '12', ...at()), opts);
+      expect(refs.get(12)?.record.state).toBe('free');
+      refs.set(12, { oid: 'x', record: claimRecord(other, T0) });
+      expect(await check()).toEqual({ verdict: 'LOST', held_by: 'claude@bbbbbbbb', issue: 12 });
+      expect(await runClaim(args('--check', '12'), { adapter: opts.adapter, git: noGit })).toEqual({ verdict: 'UNAVAILABLE', issue: 12 });
+    });
   });
 
   test('claim with the configured lane calls claim and prints the verdict', async () => {

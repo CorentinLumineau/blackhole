@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
+import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -14,7 +15,8 @@ import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Usage: bun run scripts/initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]
-// Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, labels the survivors
+// Claims one milestone's issues just in time (ADR-085 § Claim timing): re-checks each, wins their claim refs together
+// (`lib/claim-ref.ts`; `warning` in the output when the forge takes none), labels the survivors
 // `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, else `claude`, treating the host lane's
 // own `agent:*`/`in-progress:*` labels as own), logs each drop and prints one JSON line
 // `{initiative, milestone, claimed, dropped, unsynced, reuse, brief?}`, `brief` being the text for its workers' prompts. `--release` gives the milestone back: it removes that
@@ -24,7 +26,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
 const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
 
-type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]> };
+type Deps = { adapter?: ForgeAdapter; remoteBranches?: () => Promise<string[]>; store?: ClaimStore };
 
 async function lsRemoteHeads(): Promise<string[]> {
   const args = ['ls-remote', '--heads', 'origin'];
@@ -33,7 +35,7 @@ async function lsRemoteHeads(): Promise<string[]> {
   return r.stdout.split('\n').map((l) => l.split('\trefs/heads/')[1]).filter(Boolean);
 }
 
-/** Runs one claim or release and returns the line to print; `deps` replace the forge and the remote probe, for a test. */
+/** Runs one claim or release and returns the line to print; `deps` replace the forge, the remote probe and the claim refs, for a test (an `adapter` alone means no claim refs). */
 export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promise<Record<string, unknown>> {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['initiative', 'milestone', 'campaign-dir', 'lane', 'user', 'release', 'brief']);
@@ -61,6 +63,8 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const adapter = claimAdapter(campaignDir, config, configPath, 'written', deps.adapter);
   const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const claimLane = resolveInitiativeLane(hostLane);
+  const me = claimHolder(campaignDir, claimLane);
+  const store = deps.store ?? (deps.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   const install = (sections: Pick<QueueJson, 'issues' | 'initiatives'>, at: string): string | null => {
     const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify({ ...queue, refreshed_at: at, ...sections }, null, 2)}\n`, entityKey: 'issues' });
     return written.ok ? null : written.reason;
@@ -68,6 +72,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   if (flags.release === true) {
     const { released, kept, ...sections } = releaseMilestone(queue.issues ?? {}, queue.initiatives ?? {}, initiative, milestone);
     for (const n of released) await adapter.release(n, claimLane);
+    if (store) releaseClaims(store, released, me, Date.now());
     const refused = install(sections, new Date().toISOString());
     if (refused) throw new Error(`queue write refused: ${refused}; released ${JSON.stringify(released)}`);
     return { initiative, milestone, released, ...(kept.length ? { kept } : {}) };
@@ -76,7 +81,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
   const outcome = await claimMilestone(
-    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads },
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
     { ...args, user, hostLane },
   );
   const at = new Date().toISOString();

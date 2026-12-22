@@ -46,7 +46,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
   milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
-- blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
+- blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`), renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane) with `another lane: <label|branch>`
   (`open PR: <branch>` for renovate/dependabot); only an entry carrying exactly that note goes back.
   With a lane set (`catchup.lane`, or `--lane <name>`) ownership is the own lane label, and the
