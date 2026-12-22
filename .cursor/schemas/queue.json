@@ -1,0 +1,205 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CorentinLumineau/blackhole/schemas/queue.json",
+  "title": "Blackhole campaign queue (.blackhole/queue.json)",
+  "description": "Runtime state of a campaign: every issue it knows, where each one is, and which initiative milestone claimed it. Written by the campaign's orchestrator only; every other reader treats it as read-only. Unknown keys are allowed at every level and must be ignored.",
+  "schema_version": 1,
+  "backward_compatible_since": 1,
+  "type": "object",
+  "required": ["issues"],
+  "properties": {
+    "refreshed_at": { "type": "string", "description": "ISO 8601 time of the last write. An old value means the campaign may no longer be running." },
+    "campaign_started_at": { "type": "string" },
+    "pipeline_detection": {
+      "type": "object",
+      "properties": {
+        "actionman_workclaude": { "type": "boolean" },
+        "checked_at": { "type": ["string", "null"] }
+      }
+    },
+    "user_queue_order": { "type": "array", "items": { "$ref": "#/$defs/issueNumber" }, "description": "Issues the owner pinned ahead of the Pareto order." },
+    "initiatives": {
+      "type": "object",
+      "description": "Milestone-sized bundles of issues, keyed by initiative id.",
+      "additionalProperties": { "$ref": "#/$defs/initiative" }
+    },
+    "issues": {
+      "type": "object",
+      "description": "Every issue in the campaign, keyed by its number in the repo's forge.",
+      "propertyNames": { "pattern": "^[1-9][0-9]*$" },
+      "additionalProperties": { "$ref": "#/$defs/issue" }
+    }
+  },
+  "$defs": {
+    "issueNumber": { "type": "integer", "minimum": 1 },
+    "nullableNumber": { "type": ["integer", "null"], "minimum": 1 },
+    "issueNumbers": { "type": "array", "items": { "$ref": "#/$defs/issueNumber" } },
+    "strings": { "type": "array", "items": { "type": "string" } },
+    "initiative": {
+      "type": "object",
+      "required": ["topic", "status", "milestones"],
+      "properties": {
+        "topic": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["proposed", "active", "paused", "done"] },
+        "stop_rules": {
+          "type": "object",
+          "properties": {
+            "max_consecutive_failures": { "type": "number" },
+            "min_kpi_delta": { "type": "number" }
+          }
+        },
+        "pause_reason": { "type": "string", "description": "Set exactly while status is paused." },
+        "resumed_at": { "type": "string" },
+        "failed_prs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["pr", "at"],
+            "properties": { "pr": { "$ref": "#/$defs/issueNumber" }, "at": { "type": "string" } }
+          }
+        },
+        "brief": {
+          "type": "object",
+          "properties": {
+            "problem": { "type": "string" },
+            "goals": { "$ref": "#/$defs/strings" },
+            "not_goals": { "$ref": "#/$defs/strings" },
+            "success_kpi": { "type": "string" }
+          }
+        },
+        "milestones": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/milestone" } }
+      }
+    },
+    "milestone": {
+      "type": "object",
+      "required": ["id", "issues", "status"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "issues": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/issueNumber" } },
+        "status": { "enum": ["pending", "in-flight", "merged", "closed"] },
+        "touch_paths": { "$ref": "#/$defs/strings" },
+        "depends_on": { "$ref": "#/$defs/strings", "description": "Ids of milestones of the same initiative that must merge first." },
+        "pr": { "$ref": "#/$defs/nullableNumber" },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["issue", "reason", "at"],
+            "properties": {
+              "issue": { "$ref": "#/$defs/issueNumber" },
+              "reason": { "enum": ["closed", "claimed-elsewhere", "moved"] },
+              "at": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "description": "One issue. It is taken when status is neither merged nor closed and one of these holds: status is in-flight, dispatch is an object, pr is a number, initiative and milestone_id name a milestone whose status is pending or in-flight, labels hold an in-progress:* or agent:* entry, or notes start with \"another session:\", \"another lane:\" or \"open PR:\" (held by someone other than this campaign).",
+      "properties": {
+        "title": { "type": "string" },
+        "phase": { "enum": ["handle", "plan", "implement", "review", "done"] },
+        "status": { "enum": ["blocked", "ready", "in-flight", "merged", "closed"] },
+        "review_iteration": { "type": ["integer", "null"] },
+        "rounds_to_lgtm": { "type": "integer" },
+        "reviewed_head_shas": { "$ref": "#/$defs/strings" },
+        "notes": { "type": ["string", "null"] },
+        "park_kind": { "type": ["string", "null"] },
+        "pr": { "$ref": "#/$defs/nullableNumber" },
+        "pr_facts": {
+          "type": "object",
+          "properties": {
+            "state": { "enum": ["open", "merged", "closed-unmerged", "folded-into", "unknown"] },
+            "verdict": { "type": ["string", "null"] },
+            "mergeable": { "type": ["boolean", "null"], "description": "null means not computed or not read, never clean." },
+            "read_at": { "type": "string" }
+          }
+        },
+        "recheck_at": { "type": "string" },
+        "recheck_decision": { "type": "string" },
+        "dispatch": {
+          "type": ["object", "null"],
+          "description": "An object while a worker runs on this issue.",
+          "properties": {
+            "receipt_id": { "type": "string" },
+            "role": { "type": "string" },
+            "step": { "type": "string" },
+            "at": { "type": "string" }
+          }
+        },
+        "ac_count": { "type": "integer" },
+        "depends_on": { "$ref": "#/$defs/issueNumbers" },
+        "blocks": { "$ref": "#/$defs/issueNumbers" },
+        "forge_deps": {
+          "type": "object",
+          "properties": {
+            "synced": { "$ref": "#/$defs/strings" },
+            "body_cross": { "$ref": "#/$defs/strings" },
+            "read_at": { "type": "string" }
+          }
+        },
+        "forge_parent": {
+          "type": "object",
+          "properties": {
+            "synced": { "$ref": "#/$defs/nullableNumber" },
+            "read_at": { "type": "string" }
+          }
+        },
+        "merge_hold": { "type": "boolean" },
+        "merge_after": { "$ref": "#/$defs/issueNumbers" },
+        "stacked_on": { "$ref": "#/$defs/nullableNumber" },
+        "stacked_on_pr": { "$ref": "#/$defs/nullableNumber" },
+        "parent_branch": { "type": ["string", "null"] },
+        "parent_tip_sha": { "type": ["string", "null"] },
+        "pareto": {
+          "type": "object",
+          "required": ["gain", "effort", "priority"],
+          "properties": {
+            "gain": { "type": "number" },
+            "effort": { "type": "number" },
+            "priority": { "type": "number" }
+          }
+        },
+        "milestone": { "type": ["string", "null"], "description": "Title of the forge milestone. Not an initiative milestone; that is milestone_id." },
+        "labels": { "$ref": "#/$defs/strings" },
+        "merged_by": { "type": ["string", "null"] },
+        "merged_into": { "type": "string" },
+        "worktree": { "type": ["string", "null"] },
+        "migration_slot": { "type": ["boolean", "null"] },
+        "group_demoted": { "type": "boolean" },
+        "touch_paths": { "$ref": "#/$defs/strings" },
+        "size": { "type": ["string", "null"] },
+        "epic_parent": { "$ref": "#/$defs/nullableNumber" },
+        "kind": { "type": "string" },
+        "route": { "type": ["object", "null"], "description": "Routing flags. Internal to the campaign; their set changes without a schema_version bump." },
+        "router_attempts": { "type": "integer" },
+        "rulings_checked_at": { "type": "integer" },
+        "group_id": { "type": "string" },
+        "group_lead": { "$ref": "#/$defs/issueNumber" },
+        "group_members": { "$ref": "#/$defs/issueNumbers" },
+        "initiative": { "type": "string", "description": "Key in initiatives. Set together with milestone_id." },
+        "milestone_id": { "type": "string" },
+        "last_review": {
+          "type": ["object", "null"],
+          "properties": {
+            "status": { "enum": ["approved", "changes_requested", "rethink"] },
+            "head_sha": { "type": ["string", "null"] },
+            "at": { "type": "string" }
+          }
+        },
+        "adopted": {
+          "type": "object",
+          "properties": {
+            "pr": { "$ref": "#/$defs/issueNumber" },
+            "head_ref": { "type": "string" },
+            "at": { "type": "string" },
+            "stage": { "enum": ["plan", "carry", "done"] },
+            "plan_attempts": { "type": "integer" }
+          }
+        },
+        "milestone_plan_id": { "type": "string" }
+      }
+    }
+  }
+}

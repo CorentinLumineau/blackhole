@@ -1,0 +1,65 @@
+---
+type: reference
+summary: "Published JSON Schemas for the campaign queue, findings ledger and session heartbeat: where to find them, version rule, read-only use, and how to tell an issue is held"
+status: current
+review_trigger: "on a change to schemas/ or to the queue, ledger or session record fields"
+created: 2026-12-22
+last_updated: 2026-12-22
+related:
+  - documentation/decisions/ADR-057-peer-campaign-detection-registry.md
+---
+
+# State schemas
+
+Blackhole publishes JSON Schema 2020-12 files for the state other tools may read.
+
+| Schema | Describes |
+|---|---|
+| `schemas/queue.json` | `<repo>/.blackhole/queue.json`: issues, initiatives, milestones, claims |
+| `schemas/findings-ledger.json` | `<repo>/.blackhole/findings-ledger.json`: findings and routing decisions |
+| `schemas/campaign-session.json` | `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat per campaign session |
+
+Each file sits at the root of this repo and at the root of every bundle that ships templates, so an
+installed plugin carries the schema of its own version.
+
+## Version rule
+
+`schema_version` and `backward_compatible_since` are integers at the root of each schema. A reader
+written for version N can use a schema whose `backward_compatible_since` is N or lower. The state files
+themselves carry no version, so read it from the schema of the installed plugin. Adding an
+optional field or an enum value raises `schema_version` only. Removing or renaming a field, or
+changing its meaning, raises both.
+
+Objects stay open: a reader ignores keys it does not know. Old ledger rows can use spellings that
+nothing writes now. `legacy_aliases` beside a field maps the known ones to their current value.
+
+## Read only
+
+Only a blackhole campaign writes these files. Another tool reads them and
+never edits them. A missing file means that no campaign has run here, not that something is broken.
+
+## Is a campaign running?
+
+Yes when a session record's `heartbeat_at` is at most `lease_minutes` old (40). Records cover the
+worktrees of one clone. A campaign in another clone or on another machine does not appear.
+
+## Is an issue taken?
+
+An issue is taken when its `status` is neither `merged` nor `closed`, and at least one of these holds:
+
+- `status` is `in-flight`
+- `dispatch` is an object
+- `pr` is a number
+- `initiative` and `milestone_id` name a milestone whose `status` is `pending` or `in-flight`
+- `labels` has an entry that starts with `in-progress:` or `agent:`
+- `notes` starts with `another session:`, `another lane:` or `open PR:`
+
+The rule can report an abandoned issue as taken: releasing a milestone claim removes the forge label
+but leaves `initiative` and `milestone_id` in the queue. The last two can name a holder outside this campaign. The queue is a local cache, so check the
+issue's labels on the forge before you start work on it.
+
+## Drift
+
+`scripts/state-schemas.test.ts` fails when a status, phase, severity, role or trigger list differs
+from its constant in the code, when a documented queue, initiative, milestone or finding field is missing from its schema,
+or when an example fixture stops validating. Other fields are not checked: update their schema by hand.

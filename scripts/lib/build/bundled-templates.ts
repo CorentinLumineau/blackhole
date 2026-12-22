@@ -22,22 +22,22 @@ export const rewriteBundledTemplatePaths = (content: string, pluginRootPrefix: s
 
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** Reports any file under `repoRoot/templates/{companion-files,status-dashboard}/` missing from `destRoot`. */
+/** Reports any file under `repoRoot/templates/{companion-files,status-dashboard}/` or `repoRoot/schemas/` missing from `destRoot`. */
 export const missingBundledTemplateErrors = (
   destRoot: string,
   bundleLabel: string,
   repoRoot: string,
 ): string[] => {
   const errors: string[] = [];
-  for (const sub of BUNDLED_TEMPLATE_SUBDIRS) {
-    const srcSub = path.join(repoRoot, 'templates', sub);
+  for (const sub of [...BUNDLED_TEMPLATE_SUBDIRS.map((s) => `templates/${s}`), 'schemas']) {
+    const srcSub = path.join(repoRoot, sub);
     if (!fs.existsSync(srcSub)) continue;
     const relFiles = walkFilesAbs(srcSub)
       .map((srcFile) => path.relative(repoRoot, srcFile).split(path.sep).join('/'))
       .sort(compareStrings);
     for (const rel of relFiles) {
       if (!fs.existsSync(path.join(destRoot, rel))) {
-        errors.push(`${bundleLabel}: missing bundled template ${rel}`);
+        errors.push(`${bundleLabel}: missing bundled ${sub === 'schemas' ? 'schema' : 'template'} ${rel}`);
       }
     }
   }

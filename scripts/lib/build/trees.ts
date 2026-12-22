@@ -23,15 +23,24 @@ export const copyCursorCloudConfig = (cursorRoot: string) => {
   }
 };
 
+/** Copies the published state schemas (`schemas/*.json`, repo root) to `<destRoot>/schemas/`, so another
+ * plugin can read them from an installed copy. A repo with no `schemas/` ships nothing. */
+export const copySchemasDir = (destRoot: string, repoRoot: string = root) => {
+  const src = path.join(repoRoot, 'schemas');
+  if (fs.existsSync(src)) fs.cpSync(src, path.join(destRoot, 'schemas'), { recursive: true });
+};
+
 /** Copies templates/companion-files/ and templates/status-dashboard/ (repo root, not src/) into
  * destRoot's own templates/ subtree so all isolated plugin bundles (Antigravity, Claude, Cursor,
- * Codex, and agent-plugins) resolve bundled templates without a full Blackhole checkout. */
+ * Codex, and agent-plugins) resolve bundled templates without a full Blackhole checkout. The
+ * schemas travel with them: every bundle root that carries templates also carries `schemas/`. */
 export const copyTemplatesDir = (destRoot: string, repoRoot: string = root) => {
   const sourceTemplatesDir = repoRoot === root ? templatesDir : path.join(repoRoot, 'templates');
   for (const name of BUNDLED_TEMPLATE_SUBDIRS) {
     const src = path.join(sourceTemplatesDir, name);
     if (fs.existsSync(src)) fs.cpSync(src, path.join(destRoot, 'templates', name), { recursive: true });
   }
+  copySchemasDir(destRoot, repoRoot);
 };
 
 /** Copies the sensitive-filename pattern data (`templates/hooks/pretooluse/patterns/file-patterns.json`)

@@ -221,7 +221,7 @@ bun run build   # emits the bundle when plugins/blackhole-agent-plugins/ is git-
 
 ### Minimal harness (instructions and scripts only)
 `plugins/blackhole-minimal/` is a flat tree for a single-tool runner with no plugin system:
-`SKILL.md`, `references/`, `agents/`, `scripts/` and `templates/`. It ships no hooks, no plugin
+`SKILL.md`, `references/`, `agents/`, `scripts/`, `schemas/` and `templates/`. It ships no hooks, no plugin
 or IDE manifests and no `rules/`. Point `BLACKHOLE_PLUGIN_ROOT` at the directory and run each
 script by hand (`hook-schemas.md` § Without hooks or subagent events lists the equivalents).
 `bun run build` regenerates it on every run; `V-MINIMAL-01` validates its shape.
