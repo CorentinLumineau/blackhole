@@ -50,7 +50,7 @@
     ],
     "exit": 1,
     "stdout": "[{\"issue\":31,\"issue_status\":\"ready\",\"entry_index\":0,\"target_path\":\"documentation/plans/widget-plan.md\",\"state\":\"pending_open_issue\"}]\n",
-    "stderr": "staged-promotion-sweep: issue #31 entry[0]: uncarried staged artifact \"documentation/plans/widget-plan.md\" (pending_open_issue) — carry it via scripts/carry-staged-artifacts.ts or record a non-empty waiver_reason in .blackhole/staged/31/manifest.json\n"
+    "stderr": "staged-promotion-sweep: issue #31 entry[0]: uncarried staged artifact \"documentation/plans/widget-plan.md\" (pending_open_issue) — carry it via scripts/carry-staged-artifacts.ts or record a waiver_reason via scripts/stage-manifest.ts waive\n"
   },
   {
     "step": 5,

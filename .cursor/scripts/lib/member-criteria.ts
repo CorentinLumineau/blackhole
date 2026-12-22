@@ -21,7 +21,7 @@ export type CriteriaGap = {
 // Same "next `## ` line or EOF" boundary rule as content-gates.check.ts's parseSectionLineCounts,
 // simplified to a single heading returning section text.
 export const extractSection = (content: string, heading: string): string => {
-  const lines = content.split('\n');
+  const lines = content.split(/\r?\n/);
   const start = lines.findIndex((l) => l === `## ${heading}`);
   if (start === -1) return '';
   let end = lines.length;

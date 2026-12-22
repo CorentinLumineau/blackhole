@@ -2,7 +2,9 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { carryManifest, loadManifest } from './lib/carry-staged-artifacts.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { runStageDocument } from './stage-document.ts';
 
 const script = path.join(import.meta.dirname, 'staged-promotion-sweep.ts');
 
@@ -135,6 +137,38 @@ describe('staged-promotion-sweep CLI', () => {
     write('.blackhole/config.json', JSON.stringify({ docs_governance: { enabled: false } }));
     stage(2, { issue: 2, entries: [entry('documentation/absent.md', '.blackhole/staged/2/leftover.md')] });
     expect(sweep('--issue', '2', '--check').code).toBe(0);
+  });
+
+  test('a plan staged again after the carry is reported as out of date without blocking, until it is carried again', () => {
+    write('.blackhole/queue.json', JSON.stringify({ issues: { '7': { status: 'in-flight', title: 'Warm the pool' } } }));
+    write('.blackhole/plans/issue-7.md', '---\nissue: 7\n---\n\n# Plan\n');
+    const restage = () => runStageDocument(['plan', '--issue', '7', '--campaign-dir', campaign]);
+    const target = restage().target_path;
+    const carry = () => {
+      carryManifest(loadManifest(path.join(campaign, 'staged/7/manifest.json'))!, repo);
+      git('add', 'documentation');
+      git('commit', '-q', '-m', 'carry');
+    };
+    carry();
+    expect(sweep('--issue', '7', '--check').rows[0].state).toBe('carried');
+
+    write('.blackhole/plans/issue-7.md', '---\nissue: 7\n---\n\n# Plan\n\nRevised\n');
+    restage();
+    const stale = sweep('--issue', '7', '--check');
+    expect(stale.code).toBe(0);
+    expect(stale.rows[0].state).toBe('carried_out_of_date');
+    expect(stale.stderr).toContain(target);
+
+    fs.rmSync(path.join(repo, target));
+    carry();
+    const fresh = sweep('--issue', '7', '--check');
+    expect(fresh.rows[0].state).toBe('carried');
+    expect(fresh.stderr).toBe('');
+
+    write('.blackhole/plans/issue-7.md', '---\nissue: 7\n---\n\n# Plan\n\nAfter the merge\n');
+    restage();
+    write('.blackhole/queue.json', JSON.stringify({ issues: { '7': { status: 'merged' } } }));
+    expect(sweep('--issue', '7').rows[0].state).toBe('carried');
   });
 
   test('--check without --issue is a usage error (exit 2) so one issue cannot block every merge', () => {
