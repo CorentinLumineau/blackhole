@@ -15,16 +15,18 @@ export function parseJsonObject(raw: string, label: string): unknown {
 
 /**
  * The last `json` fence that is not an empty object: a fence before it may be a quoted example. When
- * that last one does not parse the answer is null, never an earlier fence, which would pass off the
- * example as the return. With only empty objects, one is returned.
+ * that last one does not parse and another precedes it, this throws: the caller's scan for bare objects
+ * would find the example. A first fence that does not parse gives null. With only empty objects, one is returned.
  */
 function extractFencedJson(text: string): unknown | null {
   let empty: unknown | null = null;
-  for (const [, body] of [...text.matchAll(/```json\s*\n([\s\S]*?)\n```/gi)].reverse()) {
+  const fences = [...text.matchAll(/```json\s*\n([\s\S]*?)\n```/gi)];
+  for (const [i, [, body]] of [...fences.entries()].reverse()) {
     let parsed: unknown;
     try {
       parsed = parseJsonObject(body!.trim(), 'fenced json block');
-    } catch {
+    } catch (error) {
+      if (i > 0) throw error;
       return null;
     }
     if (isObject(parsed) && Object.keys(parsed).length > 0) return parsed;
