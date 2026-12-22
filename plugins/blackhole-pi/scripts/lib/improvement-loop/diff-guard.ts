@@ -34,8 +34,9 @@ const IGNORE_KEY = /["']?\b(ignores|ignorePatterns|\w*PathIgnorePatterns|exclude
 const STRICT_FLAG = /"(strict\w*|no(?:Implicit|Unchecked|Unused|Fallthrough|PropertyAccess)\w*|exactOptionalPropertyTypes|useUnknownInCatchVariables)"\s*:\s*(true|false)/g;
 const FLOOR = /(?<![\w-])["']?(statements?|branches|functions?|lines?|break|high|low|fail_under|\w*(?:[Tt]hreshold|[Ff]loor)\w*)["']?\s*[:=]\s*(\d+(?:\.\d+)?)/g;
 const COUNT = /["']?([\w./@-]+)["']?\s*:\s*(\d+(?:\.\d+)?)\s*,?\s*$/g;
-// A bare 0-2 is a level only under a name with a dash or slash: `max: 2` and `indentWidth: 2` are options.
-const RULE_LEVEL = /["']?((?<![\w@/-])[\w@/-]+)["']?\s*:\s*\[?\s*["']?((?<=["'])(?:off|warn|error)|(?<=[-/][\w@/-]*["']?\s*:[\s[]*)[012])\b/g;
+const RULE_LEVEL = /["']?([\w@/-]+)["']?\s*:\s*\[?\s*["'](off|warn|error)\b/g;
+/** ESLint alone also takes 0-2 for a level; elsewhere `indentWidth: 2` is an option. */
+const ESLINT_LEVEL = /["']?([\w@/-]+)["']?\s*:\s*\[?\s*["']?(off|warn|error|[012])\b/g;
 const LEVEL: Record<string, number> = { off: 0, warn: 1, error: 2, '0': 0, '1': 1, '2': 2 };
 
 const OPENER = /["']?[\w@/-]+["']?\s*[:=]\s*[[{(]+\s*$/;
@@ -91,7 +92,8 @@ const configFindings = (d: FileDiff): GuardFinding[] => {
   }
   if (isLintConfig) {
     const level = (raw: string): number => LEVEL[raw];
-    out.push(...as('rule-severity-lowered', [...worsened(d, RULE_LEVEL, lower, 0, level), ...newlyOff(d, RULE_LEVEL, level)]));
+    const pattern = /eslint/.test(d.path) ? ESLINT_LEVEL : RULE_LEVEL;
+    out.push(...as('rule-severity-lowered', [...worsened(d, pattern, lower, 0, level), ...newlyOff(d, pattern, level)]));
   }
   if (BASELINE.test(d.path)) {
     // A baseline lists accepted debt, so more entries or a higher count accept more of it. The
@@ -105,7 +107,10 @@ const configFindings = (d: FileDiff): GuardFinding[] => {
   const ignores = (lines: string[]): number => lines.filter((l) => l.trim() && !COMMENT_LINE.test(l)).length;
   if (IGNORE_FILE.test(d.path) && ignores(d.added) > ignores(d.removed)) out.push(...as('scope-narrowed', ['ignore entries added']));
   if (TSCONFIG.test(d.path) || isLintConfig || isFloorConfig) {
-    const keys = d.added.flatMap((l) => IGNORE_KEY.exec(l)?.[1] ?? []);
+    // An item that only gained or lost its trailing comma is not a new exclusion.
+    const item = (l: string): string => l.trim().replace(/,$/, '');
+    const had = new Set(d.removed.map(item));
+    const keys = d.added.filter((l) => !had.has(item(l))).flatMap((l) => IGNORE_KEY.exec(l)?.[1] ?? []);
     out.push(...as('scope-narrowed', [...new Set(keys)].map((key) => `${key} changed`)));
   }
   return out;
