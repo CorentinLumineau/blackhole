@@ -127,13 +127,14 @@ export const parseAcCount = (body: string): number => {
   const lines = body.split('\n');
   const fenced = fencedLineMask(lines);
   const headings = markdownHeadings(lines);
-  let count = lines.filter((line) => CHECKBOX_LINE.test(line)).length;
+  // An Acceptance criteria heading nested under another lies inside its section, so lines are collected in a set to count each once.
+  const sectionItems = new Set<number>();
   for (const heading of headings.filter((h) => AC_HEADING.test(h.text))) {
     for (let i = heading.line + 1; i < sectionEnd(headings, heading, lines.length); i++) {
-      if (!fenced[i] && !CHECKBOX_LINE.test(lines[i]) && TOP_LEVEL_ITEM.test(lines[i])) count++;
+      if (!fenced[i] && !CHECKBOX_LINE.test(lines[i]) && TOP_LEVEL_ITEM.test(lines[i])) sectionItems.add(i);
     }
   }
-  return count;
+  return lines.filter((line) => CHECKBOX_LINE.test(line)).length + sectionItems.size;
 };
 
 function forgeFields(i: ForgeIssue, sizePrefix: string) {

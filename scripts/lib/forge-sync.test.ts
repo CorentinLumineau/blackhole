@@ -771,6 +771,12 @@ describe('syncQueue — ac_count', () => {
     expect(parseAcCount(AC_SECTION.replaceAll('\n', '\r\n'))).toBe(2);
   });
 
+  test('an Acceptance criteria heading nested under another counts each item once', () => {
+    expect(parseAcCount('## Acceptance criteria\n- a\n### Acceptance criteria (draft)\n- b\n- c')).toBe(3);
+    expect(parseAcCount('### Acceptance criteria\n- a\n#### acceptance criteria detail\n- b\n- c')).toBe(3);
+    expect(parseAcCount('## Acceptance criteria\n- [ ] a\n### Acceptance criteria\n- [ ] b\n- c')).toBe(3);
+  });
+
   test('fences follow CommonMark and never hide a checkbox line', () => {
     expect(parseAcCount('```\nfoo\n- [ ] a\n- [ ] b')).toBe(2);
     expect(parseAcCount('```\n~~~\n```\n## Acceptance criteria\n- a')).toBe(1);
