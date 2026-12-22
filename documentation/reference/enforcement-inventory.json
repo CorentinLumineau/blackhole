@@ -2711,7 +2711,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 142,
-      "expected": "Playbook prose (src/agents, src/references and its hunt/, build-input module dirs, src/SKILL.md) runs a script through a package.json script alias in any runner form instead of its source path scripts/<file>.ts; an installed plugin has no p",
+      "expected": "Playbook prose (src/agents, src/references and its hunt/, audit-modules/, gate-modules/ and planner-tracks/, build-input module dirs, src/SKILL.md) runs a script through a package.json script alias in any runner form instead of its source p",
       "severity": "BLOCK",
       "site": "scripts/checks/playbook-invocation.check.ts",
       "tier": 0,

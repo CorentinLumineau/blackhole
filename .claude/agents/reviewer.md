@@ -74,7 +74,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
 *   **New-File Test-Pairing Backstop (`V-TEST-01/02`, issue #876)**: compute `git diff --name-only
     --diff-filter=A <base>...<head>` (added files), `git diff --name-only <base>...<head>`
     (touched files), and `git ls-tree -r --name-only <base>` (base-tree files), then run
-    `scripts/new-file-test-pairing.ts --added-files <added> --touched-files <touched>
+    `bun run scripts/new-file-test-pairing.ts --added-files <added> --touched-files <touched>
     --base-tree-files <base-tree>` (`scripts/checks/new-file-test-pairing.check.ts`'s
     `findUnpairedNewSourceFiles`). It prints an advisory `CheckResult` — structurally `ok: true`
     always (never blocking on its own), mirroring the V-TEST-09 Hooks-Claim Audit's mechanical

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   checkPlaybookInvocation,
   findAliasInvocations,
+  findUnbundledBareCalls,
   findUnguardedSubstitutions,
   flaggedAliases,
   runChecks,
@@ -106,6 +107,39 @@ describe('findUnguardedSubstitutions', () => {
   });
 });
 
+// Rationale: findUnbundledBareCalls in playbook-invocation.check.ts.
+describe('findUnbundledBareCalls', () => {
+  const bundled = new Set(['scripts/campaign-status.ts']);
+  const flags = (content: string) => findUnbundledBareCalls(content, 'fixture.md', bundled);
+
+  const finding = (script: string, line = 1) =>
+    `fixture.md:${line} (bare \`${script}\` call ships no script: prefix it with \`bun run \`)`;
+
+  test.each([
+    ['bare call with a flag', 'then run `scripts/new-thing.ts --apply`.', 'scripts/new-thing.ts'],
+    ['bare call with a subcommand', '`scripts/new-thing.ts record`', 'scripts/new-thing.ts'],
+    ['bare call under scripts/lib', '`scripts/lib/new-thing.ts --repo-root <path>`', 'scripts/lib/new-thing.ts'],
+  ])('flags %s', (_name, line, script) => {
+    expect(flags(line)).toEqual([finding(script)]);
+  });
+
+  test('flags a call whose backtick span wraps onto the next line, at its first line', () => {
+    const content = ['intro', 'then run `scripts/new-thing.ts --added-files <added>', '--touched-files <touched>` and read it'].join('\n');
+    expect(flags(content)).toEqual([finding('scripts/new-thing.ts', 2)]);
+  });
+
+  test.each([
+    ['bun run call', '`bun run scripts/new-thing.ts --apply`'],
+    ['bun shorthand call', '`bun scripts/new-thing.ts --apply`'],
+    ['bare citation without arguments', 'see `scripts/new-thing.ts` for the rule'],
+    ['bare call of a bundled script', '`scripts/campaign-status.ts --data` prints the dashboard'],
+    ['maintainer-only script', 'refresh with `scripts/eval-lock.ts write`'],
+    ['shell script', '`scripts/setup.sh --force`'],
+  ])('does not flag %s', (_name, line) => {
+    expect(flags(line)).toEqual([]);
+  });
+});
+
 describe('runChecks', () => {
   test('the live playbook tree carries no package.json alias invocation', () => {
     const [result] = runChecks();
@@ -136,5 +170,11 @@ describe('checkPlaybookInvocation fails closed', () => {
 
   test('a healthy sweep with live aliases passes', () => {
     expect(checkPlaybookInvocation(PACKAGE_SCRIPTS, ['src/agents'])).toEqual({ id: 'V-INVOKE-01', ok: true });
+  });
+
+  test('a swept bare call to an unbundled script fails', () => {
+    const result = checkPlaybookInvocation(PACKAGE_SCRIPTS, ['src/agents'], new Set());
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain('call ships no script');
   });
 });

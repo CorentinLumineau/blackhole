@@ -2,31 +2,31 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
+    "head": "0ab7099cf054e3910869e72f9943109011bb3e1e",
     "refs": {
       "work": {
-        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
-        "refs/remotes/origin/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
+        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e",
+        "refs/remotes/origin/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
       },
       "remote": {
-        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
+        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
+    "head": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
-        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8",
-        "refs/remotes/origin/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
-        "refs/remotes/origin/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
+        "refs/heads/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
+        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e",
+        "refs/remotes/origin/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
+        "refs/remotes/origin/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "aadf30d083eb614e1fe11c9389ded30d8483d87e",
-        "refs/heads/main": "0386dbb01fcd39d31a3ccd1c1dba200a48ca2bf8"
+        "refs/heads/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
+        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
       }
     },
     "status": [],

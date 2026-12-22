@@ -17,14 +17,14 @@
       ],
       "assertionsHash": "sha256:65e7afbe55936291b619798627762bca9087e83b759155f1de6921ea1d597841",
       "recorded": {
-        "claudeVersion": "2.1.351 (Claude Code)",
-        "modelId": "claude-sonnet-5-5",
-        "recordedOn": "2026-12-21"
+        "claudeVersion": "2.1.353 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-22"
       },
-      "inputHash": "sha256:c64b16e81ea2558d83404f9c817ae17e62dd7ecd9b12398f76b3f8234d0db41f",
+      "inputHash": "sha256:44b00728447f9f70dec383bbd2298ac3e7a9c6b66f78a0458e21d7330cb42d0d",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:15cef856c5bcee2470d8959aad420acf936ea2cc66b5f6237bcbea880ffa102c",
-        "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
+        "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:5d46e84b192676b31b80e8eaf0c152e333f9f508ed0a4ee42386ed3febd31bd5",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
@@ -38,9 +38,9 @@
         "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:5ef98549e9c72ab5690dc9c62880d119a586cea164eee853300747d9b2f577e7",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
-        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:e09607ac1cc16d558efa2ffd11baafe3fa5182f75196e84b3b139a071c63198f",
+        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
         "src/references/audits/01-five-field-contract-plan-compliance.md": "sha256:22e168276aa5f8e00c9043c54537e0eb7fce2077ea8ebca5490dec0562463ee5",
-        "src/references/audits/02-tdd-testing-baselines.md": "sha256:5aa492cdb79abbf608d1986ce925b238c8a67e97196f632d43be48e898457aac",
+        "src/references/audits/02-tdd-testing-baselines.md": "sha256:d2b4cfd03f8bcae8e771ecb43f9547ce305a4a9204e7fc0b267702563e7db643",
         "src/references/audits/03-code-quality-conventions.md": "sha256:6ce753c12119be5b291bfa912f70eb77dd5de42e0e24f8c5b339ef2a83ebb283",
         "src/references/audits/04-security-checks.md": "sha256:488ead96b1b74b8deaf049542f23d574f61d0625b9c0703b8a9c954f0be0437a",
         "src/references/audits/05-integration-coherence.md": "sha256:0b7b11556b67c9b404ee5804f2337cb92ec70799aecc78785a0fd19aa3e9ff02",
@@ -58,7 +58,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69",
+        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
@@ -94,9 +94,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:ccd3d9bd490cb27866b7c4d33ee91ad1dc53c69227e65eb76c1867f8ca610222",
+      "inputHash": "sha256:61740448e6ddf3caafdb7f5b8f9eec03bb4a521658fce45d9803d9c2d16e0819",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
+        "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
         "fixtures/evals/incidents/god-object-swallowed-error/diff.patch": "sha256:5f4060e0a419019b6f3de034f6ee66a1843d43fd9f24077f6b85a78aa4d041b3",
         "fixtures/evals/incidents/god-object-swallowed-error/meta.json": "sha256:1630247ab27167bafa2f36090281a00e10476d75b392989d37e0e47799676009",
@@ -112,9 +112,9 @@
         "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:5ef98549e9c72ab5690dc9c62880d119a586cea164eee853300747d9b2f577e7",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
-        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:e09607ac1cc16d558efa2ffd11baafe3fa5182f75196e84b3b139a071c63198f",
+        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
         "src/references/audits/01-five-field-contract-plan-compliance.md": "sha256:22e168276aa5f8e00c9043c54537e0eb7fce2077ea8ebca5490dec0562463ee5",
-        "src/references/audits/02-tdd-testing-baselines.md": "sha256:5aa492cdb79abbf608d1986ce925b238c8a67e97196f632d43be48e898457aac",
+        "src/references/audits/02-tdd-testing-baselines.md": "sha256:d2b4cfd03f8bcae8e771ecb43f9547ce305a4a9204e7fc0b267702563e7db643",
         "src/references/audits/03-code-quality-conventions.md": "sha256:6ce753c12119be5b291bfa912f70eb77dd5de42e0e24f8c5b339ef2a83ebb283",
         "src/references/audits/04-security-checks.md": "sha256:488ead96b1b74b8deaf049542f23d574f61d0625b9c0703b8a9c954f0be0437a",
         "src/references/audits/05-integration-coherence.md": "sha256:0b7b11556b67c9b404ee5804f2337cb92ec70799aecc78785a0fd19aa3e9ff02",
@@ -132,7 +132,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69",
+        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
         "vcode:V-PAT-01": "sha256:a1d92b1fc71e9d1dc77150c48a83523ef76abda1a03a941ee6c34c80e6633ad8",
         "vcode:V-PAT-03": "sha256:efa1f3d51db287873b9a004c8c3cff77dac40ecd08d8fc46549353f406635048"
       }
@@ -165,9 +165,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:cccdd75f922ba14d9b15c10d1634d13035592f473d3a838b264924218d67f307",
+      "inputHash": "sha256:80aa9aacefa24107fb8d7e2b3b5c0f509ceebbd01fb34cf0cfa1f19b839fe4de",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
+        "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
         "fixtures/evals/incidents/sql-injection-auth-bypass/diff.patch": "sha256:11f566b6ed5f728b57f3055a439e6ecf683a47216b3c3d8655d97d6744fd0a81",
         "fixtures/evals/incidents/sql-injection-auth-bypass/meta.json": "sha256:2df0fb7176f02fed610f7886cef9e513a28fc78b8dc6e542a10efcf58e2962cc",
@@ -183,9 +183,9 @@
         "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:5ef98549e9c72ab5690dc9c62880d119a586cea164eee853300747d9b2f577e7",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
-        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:e09607ac1cc16d558efa2ffd11baafe3fa5182f75196e84b3b139a071c63198f",
+        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
         "src/references/audits/01-five-field-contract-plan-compliance.md": "sha256:22e168276aa5f8e00c9043c54537e0eb7fce2077ea8ebca5490dec0562463ee5",
-        "src/references/audits/02-tdd-testing-baselines.md": "sha256:5aa492cdb79abbf608d1986ce925b238c8a67e97196f632d43be48e898457aac",
+        "src/references/audits/02-tdd-testing-baselines.md": "sha256:d2b4cfd03f8bcae8e771ecb43f9547ce305a4a9204e7fc0b267702563e7db643",
         "src/references/audits/03-code-quality-conventions.md": "sha256:6ce753c12119be5b291bfa912f70eb77dd5de42e0e24f8c5b339ef2a83ebb283",
         "src/references/audits/04-security-checks.md": "sha256:488ead96b1b74b8deaf049542f23d574f61d0625b9c0703b8a9c954f0be0437a",
         "src/references/audits/05-integration-coherence.md": "sha256:0b7b11556b67c9b404ee5804f2337cb92ec70799aecc78785a0fd19aa3e9ff02",
@@ -203,7 +203,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69",
+        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
         "vcode:V-SEC-01/02": "sha256:a8c0a32b90e1d59fa493f8acaa620fc77a39b899bcd408a56b5c2299ce357a1c"
       }
     },
@@ -238,9 +238,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:9b7fc800a290eb0f91aa53452b7173aaa1f3ad215d09d890879a2de5f54535fc",
+      "inputHash": "sha256:67f637bd501fbe93786c49ed46f746b80b6a0bd040c2cba8081125595236bc96",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
+        "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
         "fixtures/evals/incidents/ux-slop-values-and-copy/diff.patch": "sha256:38e4509467cd762d1412b18554e86f9320850851aba0bdf49a275dba43362580",
         "fixtures/evals/incidents/ux-slop-values-and-copy/meta.json": "sha256:f7aa93edba060ad2853da593c31334cb898213d486f7e26bfca9e39ee8df00aa",
@@ -256,9 +256,9 @@
         "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:5ef98549e9c72ab5690dc9c62880d119a586cea164eee853300747d9b2f577e7",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
-        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:e09607ac1cc16d558efa2ffd11baafe3fa5182f75196e84b3b139a071c63198f",
+        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
         "src/references/audits/01-five-field-contract-plan-compliance.md": "sha256:22e168276aa5f8e00c9043c54537e0eb7fce2077ea8ebca5490dec0562463ee5",
-        "src/references/audits/02-tdd-testing-baselines.md": "sha256:5aa492cdb79abbf608d1986ce925b238c8a67e97196f632d43be48e898457aac",
+        "src/references/audits/02-tdd-testing-baselines.md": "sha256:d2b4cfd03f8bcae8e771ecb43f9547ce305a4a9204e7fc0b267702563e7db643",
         "src/references/audits/03-code-quality-conventions.md": "sha256:6ce753c12119be5b291bfa912f70eb77dd5de42e0e24f8c5b339ef2a83ebb283",
         "src/references/audits/04-security-checks.md": "sha256:488ead96b1b74b8deaf049542f23d574f61d0625b9c0703b8a9c954f0be0437a",
         "src/references/audits/05-integration-coherence.md": "sha256:0b7b11556b67c9b404ee5804f2337cb92ec70799aecc78785a0fd19aa3e9ff02",
@@ -276,7 +276,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69",
+        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
         "vcode:V-UX-09": "sha256:05fca90924be8bd3da777c560f7756a2973a99cff0f8376d0741b72a25730f75",
         "vcode:V-UX-10": "sha256:f7aed37f9bfb4eb98c26552a5f8f4c41694d71b4401c61d1ec1d9f3b9d9714f2"
       }
@@ -288,9 +288,9 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:a15ecc9627e5da27b20cb7ac57a072d4779eb73fd26b0480092a3f917695232e",
+      "inputHash": "sha256:d682d4f22ad39354650b1b36d7991e8845d0dc94034746bff24f837e3fd91925",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:0001708d1c7b99dba58770827d3021fde87c99cf5a97f8c129c3ddd77d08d7a5",
+        "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
         "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:1830b9ece26d5f3e695a3fa15b9bde8689c5c6458edbf998339cdd023fe773df",
         "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",
@@ -306,9 +306,9 @@
         "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
         "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:5ef98549e9c72ab5690dc9c62880d119a586cea164eee853300747d9b2f577e7",
         "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
-        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:e09607ac1cc16d558efa2ffd11baafe3fa5182f75196e84b3b139a071c63198f",
+        "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
         "src/references/audits/01-five-field-contract-plan-compliance.md": "sha256:22e168276aa5f8e00c9043c54537e0eb7fce2077ea8ebca5490dec0562463ee5",
-        "src/references/audits/02-tdd-testing-baselines.md": "sha256:5aa492cdb79abbf608d1986ce925b238c8a67e97196f632d43be48e898457aac",
+        "src/references/audits/02-tdd-testing-baselines.md": "sha256:d2b4cfd03f8bcae8e771ecb43f9547ce305a4a9204e7fc0b267702563e7db643",
         "src/references/audits/03-code-quality-conventions.md": "sha256:6ce753c12119be5b291bfa912f70eb77dd5de42e0e24f8c5b339ef2a83ebb283",
         "src/references/audits/04-security-checks.md": "sha256:488ead96b1b74b8deaf049542f23d574f61d0625b9c0703b8a9c954f0be0437a",
         "src/references/audits/05-integration-coherence.md": "sha256:0b7b11556b67c9b404ee5804f2337cb92ec70799aecc78785a0fd19aa3e9ff02",
@@ -326,7 +326,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:038bab49212f56809e6022ff49a32adb3127bf2b3ff0e1e5ee0f04e068655b69"
+        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021"
       }
     }
   }
