@@ -116,16 +116,25 @@ export function prHolds(
       const before = (issue.merge_after ?? []).map((n) => issues[String(n)]).filter((dep) => dep && !DONE_STATUSES.includes(dep.status ?? ''));
       return isStuck(issue.stacked_on_pr ?? issues[String(issue.stacked_on)]?.pr) || before.some((dep) => typeof dep.pr !== 'number' || held.has(dep.pr));
     });
-  for (let size = -1; size !== held.size; ) {
-    size = held.size;
-    for (const p of open) if (isHeldBack(p)) held.add(p.number);
-  }
+  const spread = (canHold: (p: ForgePr) => boolean): void => {
+    for (let size = -1; size !== held.size; ) {
+      size = held.size;
+      for (const p of open) if (canHold(p) && isHeldBack(p)) held.add(p.number);
+    }
+  };
+  spread(() => true);
 
-  // Last, so that it does not reach what merges after: a stack child still in review or in a fix round can move.
+  // A batch hold leaves reviews and fix rounds possible, so it reaches only what has no step of its own left before its parent merges.
+  const approvedPrs = new Set(live.filter(({ issue }) => reviewVerdict(issue) === 'LGTM').map(({ pr }) => pr));
+  const isOnlyWaiting = (p: ForgePr): boolean => live.every(({ pr, step }) => pr !== p.number || step === null || (step.kind === 'held' && step.reason === 'foreign' && approvedPrs.has(pr)));
+  const isApproved = (i: QueueIssue): boolean => reviewVerdict(i) === 'LGTM' || (typeof i.pr === 'number' && approvedPrs.has(i.pr));
   const scope = readScope(config);
   const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
-  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && reviewVerdict(i) !== 'LGTM');
-  if (isBatchWaiting) for (const { pr, step } of live) if (step?.kind === 'action' && step.action === 'merge-gate') held.add(pr);
+  const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && !isApproved(i));
+  if (isBatchWaiting) {
+    for (const { pr, step } of live) if (step?.kind === 'action' && step.action === 'merge-gate') held.add(pr);
+    spread(isOnlyWaiting);
+  }
   return { held, running };
 }
 

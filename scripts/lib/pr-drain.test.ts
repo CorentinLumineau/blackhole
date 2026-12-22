@@ -229,6 +229,22 @@ describe('prHolds', () => {
       expect(heldOf({ '7': approved(70), '8': approved(80, { merge_after: [7] }), '9': entry({ status: 'merged' }) }, open, { config: batch })).toEqual([]);
     });
 
+    test('a group pull request is approved once one of its issues is', () => {
+      const group = { '7': approved(70), '8': entry({ pr: 70 }) };
+      expect(heldOf(group, open, { config: batch })).toEqual([]);
+      expect(heldOf({ ...group, '9': entry({}) }, open, { config: batch })).toEqual([70]);
+    });
+
+    test.each<[string, Record<string, QueueIssue>, number[]]>([
+      ['with no queue entry', {}, [70, 80]],
+      ['of a done issue', { '8': entry({ status: 'closed', pr: 80 }) }, [70, 80]],
+      ['approved in another lane', { '8': approved(80, { notes: 'another lane: cursor' }) }, [70, 80]],
+      ['in review in another lane', { '8': entry({ pr: 80, notes: 'another lane: cursor' }) }, [70]],
+    ])('a stack child %s waits with its parent only when nothing else is left to do on it', (_name, child, held) => {
+      const stack = [pr(70), pr(80, { baseRefName: pr(70).headRefName })];
+      expect(heldOf({ '7': approved(70), '9': entry({}), ...child }, stack, { config: batch })).toEqual(held);
+    });
+
     test.each<[string, object, object, object]>([
       ['milestone', { scope_milestone: 'v1' }, { milestone: 'v1' }, { milestone: 'v2' }],
       ['label', { scope_labels: ['core'] }, { labels: ['core'] }, { labels: ['docs'] }],
