@@ -98,6 +98,9 @@ BLOCK: 1 | WARN: 3 | deferred: 2
 Awaiting implement fix for V-KISS-03 on #298.
 ```
 
+Write one bullet per worker: the resume hook and the status page read only bullets as workers. An
+empty section is `none` (or `nothing`, `n/a`, `-`), with a note in brackets if needed.
+
 ## Compaction recovery
 
 See also: [recovery-protocol.md](recovery-protocol.md) (dirty worktree / mixed-issue stash recovery).

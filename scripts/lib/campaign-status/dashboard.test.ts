@@ -143,6 +143,19 @@ describe('computeQueueHealth', () => {
   });
 });
 
+describe('formatDashboard — Active workers', () => {
+  const render = (section: string) =>
+    formatDashboard({ checkpoint: {}, checkpointBody: `## In-flight workers\n\n${section}\n`, queue: { issues: {} }, ledger: {}, forge: { ok: true, openIssues: 0, openPrs: 0 } } as never);
+
+  test.each(['- none', '- none (barrier cleared)', 'No worker is running.'])('%p prints no section', (section) => {
+    expect(render(section)).not.toContain('Active workers');
+  });
+
+  test('prints one line per bullet, without a wrapped second line', () => {
+    expect(render('* implementer on #12\n  since turn 4\n- reviewer on #3')).toContain('### Active workers\n- implementer on #12\n- reviewer on #3');
+  });
+});
+
 describe('formatDashboard — Queue health line', () => {
   test('renders a **Queue health:** line', () => {
     const out = formatDashboard({

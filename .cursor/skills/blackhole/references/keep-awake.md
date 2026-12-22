@@ -13,7 +13,7 @@ One idempotent command takes or releases the hold so it matches the campaign's s
 bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts keep-awake --workers <n> [--wake-armed]
 ```
 
-`<n>` is the number of workers in flight now (the `## In-flight workers` table of the checkpoint,
+`<n>` is the number of workers in flight now (the `## In-flight workers` list of the checkpoint,
 not queue status: a PR waiting on CI or on the owner is not a worker). `--wake-armed` says a wake
 is armed (a usage stop's `wake_at`, or a wake-up from `rearm`). Held while `n > 0` or a wake is
 armed; released otherwise. Run it:
