@@ -159,10 +159,20 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    artifact. Any gate result other than the integer 0 parks the issue, or stages its concept when a
    design flag is set, and no implementer is spawned.
 
-An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park;
-only `implement` carries a pull request. A chain whose agent threw, returned nothing or returned a
-non-`complete` investigator or planner status comes back as `{issue, outcome: "error", reason}`, never
-absent; the orchestrator treats it as a blocked issue. Campaign roles spawn under the plugin namespace
+An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park.
+From `dispatch`, an `implement` outcome carries a pull request; one whose `review` is `null` or has `status: "error"` still needs its review.
+
+An implementer that did not finish is a `park` with a `reason`, its whole return in `implementer` and, when it
+opened one, its `pr_number`. Record its `new_findings` and `filed_issues` and link the open pull request to the
+issue. Then, when `implementer.escalation_trigger` is set, follow `orchestrator-dispatch.md` § Escalation dispatch;
+otherwise park the issue. The `reason` `implementer returned nothing` means the agent died, not that it reported a blocker.
+
+A chain whose agent threw, whose router, investigator or planner returned nothing, or whose investigator or planner
+returned a non-`complete` status comes back as `{issue, outcome: "error", reason}`, never absent; the orchestrator
+treats it as a blocked issue. When the audit-modules or reviewer agent throws, the `error` outcome keeps
+`pr_number` and `implementer`: the pull request is open and still needs its review.
+
+Campaign roles spawn under the plugin namespace
 (`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
 overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
 `needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`

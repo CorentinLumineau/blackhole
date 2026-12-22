@@ -619,7 +619,38 @@ describe('the workflow cannot waive a gate', () => {
   test('an implementer that returns no PR is parked, never reported as implemented', async () => {
     const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? null : answer({ exit: 0 })(p, o));
     const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
-    expect(result.outcomes[0].outcome).toBe('park');
+    expect(result.outcomes[0]).toEqual({ issue: 9, outcome: 'park', route: {}, gate_exit: 0, reason: 'implementer returned nothing' });
+  });
+
+  test('a blocked implementer is parked with its whole return and its open pull request', async () => {
+    const blocked = {
+      status: 'blocked',
+      pr_number: 41,
+      blocked_step: 'verify',
+      escalation_trigger: 'environment',
+      new_findings: [{ title: 'flaky helper' }],
+      filed_issues: [77],
+    };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? blocked : answer({ exit: 0 })(p, o));
+    const { result, calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toEqual({
+      issue: 9,
+      outcome: 'park',
+      route: {},
+      gate_exit: 0,
+      reason: 'implementer returned blocked',
+      implementer: blocked,
+      pr_number: 41,
+    });
+    expect(byRole(calls, 'reviewer')).toHaveLength(0);
+  });
+
+  test('a complete implementer without a pull request number is parked with that reason', async () => {
+    const done = { status: 'complete', new_findings: [{ title: 'kept' }] };
+    const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('implement') ? done : answer({ exit: 0 })(p, o));
+    const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes[0]).toMatchObject({ outcome: 'park', reason: 'implementer returned complete without a pull request number', implementer: done });
+    expect(result.outcomes[0]).not.toHaveProperty('pr_number');
   });
 
   test('the workflow text passes the waiver lint', () => {
@@ -657,6 +688,18 @@ describe('agent type namespacing', () => {
 });
 
 describe('failed chains surface as error outcomes', () => {
+  test.each(['audit modules', 'review'])('a %s agent that throws keeps the open pull request and the implementer return', async (prefix) => {
+    const done = { status: 'complete', pr_number: 7, new_findings: [{ title: 'kept' }] };
+    const stub = (p: string, o: Record<string, any>) => {
+      const label = String(o.label);
+      if (label.startsWith('implement')) return done;
+      if (label.startsWith(prefix)) throw new Error('agent died');
+      return answer({ exit: 0 })(p, o);
+    };
+    const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
+    expect(result.outcomes).toEqual([{ issue: 9, outcome: 'error', reason: 'agent died', pr_number: 7, implementer: done }]);
+  });
+
   test('an agent that throws yields an error outcome, not an absent one', async () => {
     const stub = () => { throw new Error('agent type not found'); };
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 3, route: null }, { issue: 4, route: {} }] }, { agent: stub });
