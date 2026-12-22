@@ -577,6 +577,7 @@ describe('syncQueue — pareto', () => {
 describe('syncQueue — linked PR reconcile', () => {
   const queue = (entry: Record<string, unknown> = {}): QueueJson => ({ issues: { '42': { title: 't', status: 'ready', phase: 'review', pr: 5825, notes: null, ...entry } } }) as QueueJson;
   const merged = pr(5825, { state: 'MERGED', body: 'Part of #42', mergedAt: '2026-11-17T10:00:00Z' });
+  const AFTER = '2099-01-01T00:00:00Z';
   const closedUnmerged = pr(5825, { state: 'CLOSED', body: 'Part of #42' });
 
   test('a linked PR merged while the issue stays open parks the entry once, never drainable', () => {
@@ -604,6 +605,27 @@ describe('syncQueue — linked PR reconcile', () => {
     expect('pr_facts' in r.queue.issues['42']).toBe(false);
     expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
     expect(r.landed).toEqual([]);
+  });
+
+  test('a merge the campaign recorded itself clears the count too, one from before the failure does not', () => {
+    const initiatives = { a: { topic: 't', status: 'active', failed_prs: [{ pr: 5820, at: NOW }], milestones: [{ id: 'M1', issues: [42], status: 'in-flight' }] } };
+    const recorded = { issues: { '42': { title: 'Issue 42', status: 'merged', phase: 'done', pr: 5830, initiative: 'a', milestone_id: 'M1' } }, initiatives };
+    const after = (mergedAt: string) => sync({ queue: recorded, issues: [issue(42, { state: 'CLOSED' })], prs: [pr(5830, { state: 'MERGED', mergedAt, body: 'Closes #42' })] }).queue.initiatives?.a.failed_prs;
+    expect(after(AFTER)).toBeUndefined();
+    expect(after('2020-01-01T00:00:00Z')).toEqual(initiatives.a.failed_prs);
+  });
+
+  test('a pull request closed unmerged is counted on its initiative, and a merged one clears the count', () => {
+    const own = { ...queue(), initiatives: { a: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [42], status: 'in-flight' }] } } };
+    Object.assign(own.issues['42'], { initiative: 'a', milestone_id: 'M1' });
+    const failed = sync({ queue: own, issues: [issue(42)], prs: [closedUnmerged] });
+    expect(failed.queue.initiatives?.a.failed_prs).toEqual([{ pr: 5825, at: expect.any(String) }]);
+    const again = sync({ queue: failed.queue, issues: [issue(42)], prs: [closedUnmerged] });
+    expect(again.queue.initiatives?.a.failed_prs).toHaveLength(1);
+    const landed = sync({ queue: failed.queue, issues: [issue(42, { state: 'CLOSED' })], prs: [pr(5830, { state: 'MERGED', mergedAt: AFTER, body: 'Closes #42' })] });
+    expect(landed.queue.issues['42'].status).toBe('merged');
+    expect(landed.queue.initiatives?.a).toEqual(own.initiatives.a);
+    expect(sync({ queue: queue(), issues: [issue(42)], prs: [closedUnmerged] }).queue.initiatives).toBeUndefined();
   });
 
   test('a linked PR closed by fold delivery is not released when the top PR is in the window', () => {

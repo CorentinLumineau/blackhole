@@ -39,6 +39,10 @@ describe('buildInitiativeReport', () => {
     ]);
   });
 
+  test('says why a paused initiative is paused', () => {
+    expect(buildInitiativeReport({ issues: {}, initiatives: { a: { topic: 't', status: 'paused', pause_reason: 'why', milestones: [] } } })[0]).toMatchObject({ status: 'paused', pause_reason: 'why' });
+  });
+
   test('is empty for a queue without an initiatives section', () => {
     expect(buildInitiativeReport({ issues: {} })).toEqual([]);
   });

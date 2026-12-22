@@ -400,6 +400,45 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
   });
 });
 
+describe('forge-sync of an initiative with stop rules', () => {
+  const initiative = (over: object = {}) => ({ topic: 'cash', status: 'active', stop_rules: { max_consecutive_failures: 1 }, milestones: [{ id: 'M1', issues: [42, 43], status: 'in-flight' }], ...over });
+  const member = (n: number, over: object = {}) => ({ title: `Issue ${n}`, status: 'ready', phase: 'review', pr: null, notes: null, initiative: 'a', milestone_id: 'M1', ...over });
+  const seed = (a: object = initiative()) =>
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '42': member(42, { pr: 77 }), '43': member(43, { status: 'merged', phase: 'done' }) }, initiatives: { a, b: initiative({ milestones: [{ id: 'M1', issues: [50], status: 'pending' }] }) } }));
+  const forge = () => fakeForge({ issues: [issue(42), issue(43, { state: 'CLOSED' })], prs: { all: [] } });
+  const CLOSED: PrLanding = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+  const sync = (over: object = {}) => runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => CLOSED, ...over });
+  const initiatives = () => read('queue.json').initiatives as Record<string, Record<string, unknown>>;
+  const parked = () => read('pending-decisions.json').decisions as Array<Record<string, unknown>>;
+
+  test('a broken rule is written as a pause with one parked owner decision, once', async () => {
+    seed();
+    const r = await sync();
+    expect(r.paused).toEqual(['a']);
+    expect(summaryLine(r, {})).toContain('initiative a paused (max_consecutive_failures 1: 1 in a row, last: pull request #77 closed unmerged)');
+    expect(initiatives().a).toMatchObject({ status: 'paused', pause_reason: expect.stringContaining('#77') });
+    expect(initiatives().b.status).toBe('active');
+    expect(parked()).toHaveLength(1);
+    expect(parked()[0]).toMatchObject({ gate: 'initiative-paused', blocks: [42], evidence: expect.stringContaining('#77') });
+    expect((parked()[0]!.options as Array<{ label: string }>).some((o) => /^hold/i.test(o.label))).toBe(false);
+    expect((await sync()).paused).toBeUndefined();
+    expect(parked()).toHaveLength(1);
+  });
+
+  test('a dry run names the pause and writes nothing', async () => {
+    seed();
+    expect((await sync({ dryRun: true })).paused).toEqual(['a']);
+    expect(initiatives().a.status).toBe('active');
+    expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
+  });
+
+  test('an initiative within its rules is not paused', async () => {
+    seed(initiative({ stop_rules: { max_consecutive_failures: 2 } }));
+    expect((await sync()).paused).toBeUndefined();
+    expect(initiatives().a).toMatchObject({ status: 'active', failed_prs: [{ pr: 77, at: NOW }] });
+  });
+});
+
 describe('forge-sync same-lane peer PR guard (local branches)', () => {
   const git = (cwd: string, args: string[]) => {
     const out = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' });

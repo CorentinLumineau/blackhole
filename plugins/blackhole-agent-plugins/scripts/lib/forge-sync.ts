@@ -16,6 +16,7 @@ import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import { recordPrOutcomes } from './stop-rules.ts';
 
 // `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
 // has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
@@ -548,8 +549,13 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).
   const order = [...(input.queue?.user_queue_order ?? [])];
+  const merges = Object.entries(issues).flatMap(([key, e]) => {
+    const row = typeof e.pr === 'number' ? prRows.get(e.pr) : undefined;
+    return row?.state === 'MERGED' && row.mergedAt ? [{ issue: Number(key), at: row.mergedAt }] : [];
+  });
+  const initiatives = input.queue?.initiatives && recordPrOutcomes(input.queue.initiatives, issues, { merged: merges, released }, input.now);
   return {
-    queue: { ...(input.queue ?? {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
+    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
     added,
     closed: closed.sort((a, b) => a - b),
     linked: linked.sort((a, b) => a - b),

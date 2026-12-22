@@ -114,6 +114,17 @@ describe('improvement-loop next', () => {
       expect(cli('improvement-loop.ts', repo, 'next').out.loop.id).toBe('debt');
     }));
 
+  test('skips the loop of a paused initiative, and of one that broke its rule since the last sync', () =>
+    withLoop({}, (repo) => {
+      const ini = { topic: 't', milestones: [{ id: 'M1', issues: [1], status: 'pending' }] };
+      const queue = (own: object) => write(repo, '.blackhole/queue.json', JSON.stringify({ issues: {}, initiatives: { [manifestOf().initiative.id]: { ...ini, ...own } } }));
+      const skipped = { loop: null, skipped: [{ id: 'debt', reason: expect.stringContaining('paused') }] };
+      queue({ status: 'paused', pause_reason: 'r' });
+      expect(cli('improvement-loop.ts', repo, 'next').out).toEqual(skipped);
+      queue({ status: 'active', stop_rules: { max_consecutive_failures: 1 }, failed_prs: [{ pr: 9, at: '2099-01-01T00:00:00Z' }] });
+      expect(cli('improvement-loop.ts', repo, 'next').out).toEqual(skipped);
+    }));
+
   test('is silent without loops, and a broken loop does not hide the others', () =>
     withLoop({}, (repo) => {
       write(repo, LEDGER, `${JSON.stringify(entryOf({ loop: 'other' }))}\n`);
