@@ -402,6 +402,25 @@ describe('wave-plan plan --record-milestones', () => {
     expect(JSON.parse(queueOf(dir)).initiatives.a.milestones[0].dropped).toHaveLength(1);
   });
 
+  test('an initiative that broke a stop rule gets no unit from plan or check while the other one goes on, and the queue stays as it was', () => {
+    const one = (issue: number, extra: object = {}) => ({ topic: 't', status: 'active', stop_rules: { max_consecutive_failures: 1 }, milestones: [{ id: 'M1', issues: [issue], status: 'pending' }], ...extra });
+    const issues = { '1': { status: 'ready', pareto: p(10, 1) }, '2': { status: 'ready', pareto: p(8, 5) } };
+    const dir = campaign({ issues, initiatives: { a: one(1, { failed_prs: [{ pr: 9, at: '2026-12-20T00:00:00Z' }] }), b: one(2) } });
+    const before = queueOf(dir);
+    const read = run(...PLAN, '--campaign-dir', dir);
+    expect(JSON.parse(read.out).units.map((u: { id: string }) => u.id)).toEqual(['o/a#2']);
+    expect(read.err).toContain('paused initiative a: max_consecutive_failures 1: 1 in a row, last: pull request #9 closed unmerged');
+    expect(queueOf(dir)).toBe(before);
+    const { step, chain } = JSON.parse(read.out).units[0];
+    const check = (id: string) => run('check', '--campaign-dir', dir, ...GATES, '--no-pace-log', '--proposal', JSON.stringify({ units: [{ id, step, chain }], actions: [], skips: [] }));
+    expect(check('o/a#1').code).toBe(1);
+    expect(check('o/a#2').code).toBe(0);
+    expect(run('check-batch', '1', '--campaign-dir', dir).err).toContain('paused initiative a');
+
+    expect(run(...PLAN, '--record-milestones', '--campaign-dir', dir).code).toBe(0);
+    expect(queueOf(dir)).toBe(before);
+  });
+
   test('a result the guard refuses exits 1 and leaves the queue untouched', () => {
     const bad = queue();
     (bad.issues as Record<string, object>)['2'] = { status: 'ready', pareto: p(8, 5), initiative: 'a', milestone_id: 'Nope' };

@@ -1,5 +1,8 @@
 import type { OwnerDecision, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { Loop } from './improvement-loop/read-loops.ts';
+import { initiativeMembers } from './initiative-members.ts';
+import { drainStep } from './pareto-order.ts';
 
 const HOLD_ANSWER = /^hold\b/i;
 
@@ -30,8 +33,26 @@ export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions
   return out;
 }
 
-/** The queue with `applyAnsweredHolds` applied: what a reader of the drain order takes in place of the raw file. */
-export const withAnsweredHolds = (queue: QueueJson, decisions: OwnerDecision[]): QueueJson => ({
+/**
+ * An in-memory view in which the issues of a paused initiative carry an `awaiting-user:` note, the token `drainStep`
+ * reads as an owner gate. A merge needs no worker, so an issue whose next step is a merge action keeps it.
+ */
+export function holdPaused(issues: Record<string, QueueIssue>, initiatives: QueueJson['initiatives'], loops: Loop[] = []): Record<string, QueueIssue> {
+  if (!Object.values(initiatives ?? {}).some((i) => i.status === 'paused')) return issues;
+  const members = initiativeMembers(issues, initiatives, loops);
+  return Object.fromEntries(
+    Object.entries(issues).map(([key, issue]) => {
+      const id = members.get(key);
+      const free = id === undefined || initiatives?.[id]?.status !== 'paused' || DONE_STATUSES.includes(issue.status ?? '') || drainStep(issue)?.kind === 'action';
+      if (free) return [key, issue];
+      const note = `awaiting-user: initiative ${id} paused`;
+      return [key, { ...issue, notes: issue.notes ? `${issue.notes}; ${note}` : note }];
+    }),
+  );
+}
+
+/** The queue as a reader of the drain order takes it, in place of the raw file: answered owner holds and paused initiatives applied. */
+export const withAnsweredHolds = (queue: QueueJson, decisions: OwnerDecision[], loops: Loop[] = []): QueueJson => ({
   ...queue,
-  issues: applyAnsweredHolds(queue.issues ?? {}, decisions),
+  issues: holdPaused(applyAnsweredHolds(queue.issues ?? {}, decisions), queue.initiatives, loops),
 });

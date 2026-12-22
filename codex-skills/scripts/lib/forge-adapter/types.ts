@@ -41,6 +41,8 @@ export interface ForgePr {
   updatedAt?: string | null;
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   mergedAt: string | null;
+  /** When a closed or merged PR was closed; absent when the channel does not report it. */
+  closedAt?: string | null;
   /** Label names; absent when the channel does not report them. */
   labels?: string[];
   /** False when the forge reports a conflict, true when it reports none, null when it has not computed it yet; absent when the channel does not report it. */

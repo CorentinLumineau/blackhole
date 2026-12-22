@@ -26,5 +26,12 @@ describe('nextLoop', () => {
     expect(idOf([{ manifest: manifestOf({ scope_version: 2 }), entries }], [])).toBe('debt');
   });
 
+  test('skips a loop whose initiative is paused and takes the next one', () => {
+    const other = { manifest: manifestOf({ id: 'z', initiative: { id: 'speed', milestone: 'M1' } }), entries: [entryOf()] };
+    const { loop, skipped } = nextLoop([{ manifest: manifestOf(), entries: [] }, other], [], ['kpi']);
+    expect(loop?.id).toBe('z');
+    expect(skipped).toEqual([{ id: 'debt', reason: 'initiative kpi is paused' }]);
+  });
+
   test('has nothing to do without loops', () => expect(nextLoop([], [])).toEqual({ loop: null, skipped: [] }));
 });

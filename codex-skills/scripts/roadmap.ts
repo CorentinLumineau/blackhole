@@ -4,6 +4,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { campaignLoops } from './lib/initiative-pauses.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { resolveRoadmapTarget, syncRoadmap, type RoadmapConfig } from './lib/roadmap/sync.ts';
 
@@ -30,7 +31,8 @@ function main(): void {
     // No `roadmap.path` (or switched off) is a no-op before any queue read: a repo that never opted in needs no queue.
     const idle = 'skip' in resolveRoadmapTarget(config, repoRoot);
     if (!idle && !fs.existsSync(queuePath)) throw new Error(`no queue at ${queuePath}`);
-    const queue = idle ? undefined : withAnsweredHolds(readJsonFile(queuePath, queuePath) as QueueJson, readDecisions(dir, true));
+    const raw = idle ? undefined : (readJsonFile(queuePath, queuePath) as QueueJson);
+    const queue = raw && withAnsweredHolds(raw, readDecisions(dir, true), campaignLoops(dir, raw));
     console.log(JSON.stringify(syncRoadmap({ queue, config, repoRoot, date, includeSecurityText: flags['include-security-text'] !== undefined })));
   } catch (error) {
     console.error(`roadmap: ${error instanceof Error ? error.message : String(error)}`);
