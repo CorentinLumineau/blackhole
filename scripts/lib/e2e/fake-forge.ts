@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { closedIssues } from '../campaign-status/merged.ts';
 import type { RestCheckRun, RestIssueRow, RestPrRow, RestStatus } from '../forge-adapter/github-rest.ts';
 import { ISSUE_FIELDS, PR_FIELDS, jsonFields, prStateWord, project, type GhCommit, type GhFile } from './fake-forge-json.ts';
 
@@ -217,17 +218,12 @@ const REVIEW_STATE_BY_EVENT: Record<string, string> = {
   COMMENT: 'COMMENTED',
 };
 
-const CLOSED_REF = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+#(\d+)\b/gi;
-
 const markPrMerged = (state: ForgeState, prIndex: number, baseSha?: string): ForgeState => {
   const target = prRow(state.prs[prIndex], state.repo);
-  const closedNumbers = new Set<number>();
-  if ((target.base?.ref ?? 'main') === 'main') {
-    for (const m of (target.body ?? '').matchAll(CLOSED_REF)) closedNumbers.add(Number(m[1]));
-  }
+  const closed = (target.base?.ref ?? 'main') === 'main' ? closedIssues(target.body ?? '') : [];
   return {
     ...state,
-    issues: state.issues.map((i) => (closedNumbers.has(i.number) ? { ...i, state: 'closed' } : i)),
+    issues: state.issues.map((i) => (closed.includes(i.number) ? { ...i, state: 'closed' } : i)),
     prs: state.prs.map((p, n) => (n === prIndex ? { ...p, state: 'closed', merged_at: FIXED_TIME, ...(baseSha ? { base_sha_at_merge: baseSha } : {}) } : p)),
   };
 };

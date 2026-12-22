@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
-import { applyMilestoneDrops, droppedSets, milestoneUnits, proposeGroups } from './wave-group.ts';
+import { applyMilestoneDrops, droppedSets, milestoneUnits, openParents, proposeGroups } from './wave-group.ts';
 
 const sizing = (over: Partial<PrSizing> = {}): PrSizing => ({ ...PR_SIZING_DEFAULTS, ...over });
 const issue = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: ['scripts/lib/**'], ...extra });
@@ -171,6 +171,16 @@ describe('applyMilestoneDrops', () => {
   test('closes a milestone when issues are dropped permanently via closed and moved', () => {
     const out = applyMilestoneDrops(section(), [drop(3), { initiative: 'a', milestone: 'M1', issue: 4, reason: 'moved' }], 'T1');
     expect(out.a.milestones[0].status).toBe('closed');
+  });
+
+  test('a drain milestone is over by its status alone: neither its drops nor its done issues open the milestones behind it', () => {
+    const drained: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'D1', issues: [3], status: 'pending', drain: { prs: [30] } }, { id: 'M1', issues: [4], status: 'pending', depends_on: ['D1'] }] } };
+    const out = applyMilestoneDrops(drained, [{ ...drop(3), milestone: 'D1' }], 'T1');
+    const [d1, m1] = out.a.milestones;
+    expect(d1.status).toBe('pending');
+    const issues = { '3': { status: 'merged' } as QueueIssue };
+    expect(openParents('a', out.a, m1, issues)).toEqual(['D1']);
+    expect(openParents('a', { ...out.a, milestones: [{ ...d1, status: 'closed' }, m1] }, m1, issues)).toEqual([]);
   });
 
   test('the written queue passes the state write guard', () => {

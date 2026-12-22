@@ -105,7 +105,8 @@ describe('issuesWithPr', () => {
   test('lists an issue only when a logged pr-create body closes it', () => {
     const log = [
       { op: 'pr-create', number: 1, body: 'Closes #1' },
-      { op: 'pr-create', number: 2, body: 'Fixes #3' },
+      { op: 'pr-create', number: 2, body: 'Fixes: #3' },
+      { op: 'pr-create', number: 3, body: 'Drops the issue-close #2 note' },
       { op: 'comment', body: 'Closes #2' },
     ];
     expect(issuesWithPr([1, 2, 3], log)).toEqual([1, 3]);

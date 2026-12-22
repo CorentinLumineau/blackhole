@@ -128,7 +128,7 @@ Before scheduling cross-issue work as a long-lived initiative (`initiatives` in 
 
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
-bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
 bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
 ```
 
@@ -151,6 +151,32 @@ An attempt counts once its ledger line is merged and in the campaign's checkout.
 
 - **Pause**: the forge sync of every turn evaluates the rules, writes `status: paused` with its `pause_reason` and parks one owner decision. `wave-plan.ts plan` and `check` evaluate them too, so an initiative that broke one gets no unit even before the next sync. Its issues, and the issue of any of its improvement loops, read as held for the owner; a pull request that only waits for its merge still merges, and work already running finishes. Every other initiative and issue goes on.
 - **Resume**: the parked decision names the `pause_reason` and offers to leave the initiative paused, to resume, or to resume with other rules or another brief. When the owner chooses to resume, record the answer (`campaign-record.ts resolve`, `decision-parking.md`) and run the `--resume` command above. Failures from before the resume no longer count. Never resume without that answer.
+
+### Drain milestones
+
+An initiative can finish the open pull requests before it starts new issues. A drain milestone lists them in `drain` and ends on that condition, not on its issues; every milestone designed while it is open depends on it. Write them to a JSON file, grouped by area, and pass it as `--drain` with the apply:
+
+```json
+[{ "id": "D1", "issues": [301], "drain": { "prs": [310], "stale_hours": 24 } }]
+```
+
+| Field | The milestone stays open while |
+|-------|--------------------------------|
+| `prs` | One of these pull requests is open |
+| `stale_hours` | Any open agent pull request has had no activity for longer than this and no worker runs on it |
+
+A pull request that no worker can move keeps neither open, since the work that lifts its hold may sit behind the drain:
+
+- It waits on the owner: its entry has an `awaiting-*`, `blocked-escalated:`, `needs-chef`, `needs-owner` or `delivered-at-LGTM` note or `merge_hold`, belongs to a paused initiative with more than the merge left, or an answered decision that says hold names it or its issue; or the pull request has the `needs-chef` label, or the owner gate label without its approval.
+- It merges after one of those: it is stacked on it, or its `merge_after` names its issue or an issue with no pull request yet.
+- It is approved, `merge_mode` is `gated-batch` and an issue in scope is not approved yet: the batch waits for all of them, those behind the drain included. What merges after it counts only when nothing but that merge is left to do on it.
+
+The campaign's own stale notice (`forge-sync.md` § Backlog hygiene) is not activity.
+
+- **Issues**: `issues` holds the issues the pull requests close. Their fix rounds, reviews and merges run as drain work, as without an initiative. One that is still open and `ready` when the drain ends is free for the next design.
+- **End**: the forge sync of every turn checks the condition, sets the milestone `closed` when it holds, and names in its summary line what an open one still waits for. Never set the status by hand.
+- **Later drains**: the same command with a new `D<number>` puts another drain in front of every milestone that has not started.
+- **Perpetual initiative**: one that takes the whole ready backlog never becomes `done`. After a forge sync that added issues, run `--apply --activate --initiative <id>` again without the files; the sign-off that activated it covers the new milestones.
 
 ## Phase label
 

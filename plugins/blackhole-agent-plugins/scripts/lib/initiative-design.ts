@@ -4,7 +4,7 @@ import { checkGroupPlan } from './group-plan.ts';
 import { drainStep, readyHold } from './pareto-order.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
-import { proposeGroups } from './wave-group.ts';
+import { isEndedDrain, proposeGroups } from './wave-group.ts';
 
 // Initiative design step (ADR-085 § Design step): the `ready` issues that carry no initiative, clustered
 // into topic milestones, ordered by stored Pareto priority with dependencies first, each multi-issue
@@ -28,9 +28,19 @@ const LANE_LABEL = /^(?:in-progress:|agent:)/;
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 const byNumber = (a: number, b: number): number => a - b;
 
-/** A milestone that left `pending`, or one a queue entry already points at: a re-run never changes it. */
+/** A milestone that left `pending`, one a queue entry already points at, or a drain one, which no design proposes: a re-run never changes it. */
 export const isStarted = (m: InitiativeMilestone, issues: Issues): boolean =>
-  m.status !== 'pending' || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
+  m.status !== 'pending' || m.drain !== undefined || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
+
+/** The issues `m` still reserves: none once it is an ended drain. */
+export const reservedIssues = (m: InitiativeMilestone): number[] => (isEndedDrain(m) ? [] : m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n)));
+
+/** The issues with the claim of an ended drain milestone cleared, so the next design can take what it left unfinished. */
+export function withoutEndedDrainClaims(queue: QueueJson): Issues {
+  const isOver = ({ initiative, milestone_id }: QueueIssue): boolean => queue.initiatives?.[initiative ?? '']?.milestones.some((m) => m.id === milestone_id && isEndedDrain(m)) ?? false;
+  const free = ({ initiative: _initiative, milestone_id: _milestone, ...entry }: QueueIssue): QueueIssue => entry;
+  return Object.fromEntries(Object.entries(queue.issues ?? {}).map(([n, entry]) => [n, isOver(entry) ? free(entry) : entry]));
+}
 
 function exclusionOf(issue: QueueIssue): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
@@ -110,10 +120,10 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   return out;
 }
 
-/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. */
-export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = []): InitiativeProposal {
+/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
-  const kept = new Set(started.flatMap((m) => m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n))));
+  const kept = new Set(started.flatMap(reservedIssues));
   const { candidates, excluded } = candidatesOf(issues, kept);
   const groups = cluster(issues, candidates, sizing).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
   const scored = groups.map((g) => {
@@ -147,7 +157,7 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
       id: id(i),
       issues: g.members,
       touch_paths: [...new Set(g.members.flatMap((n) => issues[String(n)].touch_paths ?? []))].sort(),
-      depends_on: [...needs[i]].map(id).sort(),
+      depends_on: [...drains, ...[...needs[i]].map(id).sort()],
       pr: null,
       status: 'pending',
       topic: g.topic,
@@ -160,17 +170,20 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
   return { candidates, milestones, excluded, cycles: [...stuck].map(id).sort() };
 }
 
-/** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. The input is not mutated and no `issues` entry is touched (nothing is claimed). */
-export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules'> = {}): QueueJson {
+/** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. `drains` are new drain milestones, installed ahead of the proposed ones; with nothing proposed the pending milestones stay and wait on them too. The input is not mutated and nothing is claimed; the only `issues` entries touched are proposed ones an ended drain still claims, which lose that claim. */
+export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules'> = {}, drains: InitiativeMilestone[] = []): QueueJson {
   const current = queue.initiatives?.[id];
   const issues = queue.issues ?? {};
-  const kept = (current?.milestones ?? []).filter((m) => isStarted(m, issues));
+  const kept = [...(current?.milestones ?? []), ...drains].filter((m) => isStarted(m, issues));
   const fresh = proposal.milestones.map((m): InitiativeMilestone => ({ id: m.id, issues: m.issues, touch_paths: m.touch_paths, depends_on: m.depends_on, pr: null, status: 'pending' }));
+  const pending = fresh.length ? [] : (current?.milestones ?? []).filter((m) => !isStarted(m, issues)).map((m) => ({ ...structuredClone(m), depends_on: [...drains.map((d) => d.id), ...(m.depends_on ?? [])] }));
   // A started milestone may name a parent that was over without ever starting; that parent leaves with the old plan, and a new
   // milestone under its id is not the parent.
-  const ids = new Set(kept.map((m) => m.id));
+  const ids = new Set([...kept, ...pending].map((m) => m.id));
   const started = structuredClone(kept).map((m) => (m.depends_on ? { ...m, depends_on: m.depends_on.filter((d) => ids.has(d)) } : m));
   const next = structuredClone(queue);
-  next.initiatives = { ...next.initiatives, [id]: { ...current, topic: current?.topic ?? topic, status: 'active', ...settings, milestones: [...started, ...fresh] } };
+  const freed = withoutEndedDrainClaims(next);
+  for (const n of fresh.flatMap((m) => m.issues)) if (next.issues?.[String(n)]) next.issues[String(n)] = freed[String(n)];
+  next.initiatives = { ...next.initiatives, [id]: { ...current, topic: current?.topic ?? topic, status: 'active', ...settings, milestones: [...started, ...pending, ...fresh] } };
   return next;
 }

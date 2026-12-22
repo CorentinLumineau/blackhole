@@ -220,10 +220,25 @@ export function checkpointSection(checkpointBody: string | undefined, heading: s
   return lines.slice(start + 1, next < 0 ? undefined : next).join('\n').trim() || null;
 }
 
+const BULLET = /^[-*]\s+/;
+/** What a checkpoint writes for an empty section, a note in brackets allowed (`none (barrier cleared)`). */
+const EMPTY_MARKER = /^(?:none|\(none\)|[-–—]|n\/a|nothing)(?:\s+\([^)]*\))?\.?$/i;
+
+const sectionLines = (checkpointBody: string | undefined, heading: string): string[] =>
+  (checkpointSection(checkpointBody, heading) ?? '').split('\n').map((line) => line.trim());
+
+const itemsOf = (lines: string[]): string[] => lines.map((line) => line.replace(BULLET, '')).filter((line) => line !== '' && !EMPTY_MARKER.test(line));
+
+/** The lines of a checkpoint section without their bullets, blank lines and empty markers. */
+export const checkpointItems = (checkpointBody: string | undefined, heading: string): string[] => itemsOf(sectionLines(checkpointBody, heading));
+
+/** The workers of `## In-flight workers`: one bullet each (`checkpoint-protocol.md`), so a sentence or a wrapped line there is no worker. */
+export const checkpointWorkers = (checkpointBody: string | undefined): string[] =>
+  itemsOf(sectionLines(checkpointBody, 'In-flight workers').filter((line) => BULLET.test(line)));
+
 function renderActiveWorkersSection(checkpointBody: string | undefined): string[] {
-  const workerSection = checkpointSection(checkpointBody, 'In-flight workers');
-  if (!workerSection) return [];
-  return ['### Active workers', workerSection, ''];
+  const workers = checkpointWorkers(checkpointBody);
+  return workers.length === 0 ? [] : ['### Active workers', ...workers.map((worker) => `- ${worker}`), ''];
 }
 
 export { formatScopeLabel };

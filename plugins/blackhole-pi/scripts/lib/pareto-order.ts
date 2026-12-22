@@ -65,6 +65,9 @@ export type DrainStep =
 const worker = (step: DrainWorkerStep, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight });
 const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight: null });
 
+/** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
+export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
+
 /**
  * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
  * entry is done or has neither a PR nor a live `dispatch` stamp. An absent `pr_facts` reads as an
@@ -91,10 +94,8 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
   // An own PR with no recorded route is routed first: `route-artifacts.ts --phase pr` refuses to merge it (`V-AUTO-03`), and a review spawned before the route runs without `security_review_required` / `plan_mode`.
   if (!issue.route) return (issue.router_attempts ?? 0) >= ROUTER_ATTEMPT_LIMIT ? held('owner') : worker('router', 'light');
-  // An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels.
-  const labelVerdict = issue.pr_facts?.verdict ?? null;
-  if (labelVerdict === null && issue.last_review?.status === 'rethink') return held('owner');
-  const verdict = labelVerdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
+  if ((issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink') return held('owner');
+  const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
   if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');

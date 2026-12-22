@@ -10,6 +10,7 @@ export type GhStep = {
   name: string;
   conclusion: string | null;
   number: number;
+  completed_at?: string | null;
 };
 
 export type GhJob = {
@@ -66,7 +67,8 @@ export const ENVIRONMENT_PATTERNS: { id: string; pattern: RegExp }[] = [
   },
 ];
 
-const LOG_FALLBACK_TAIL = 200;
+/** The lines before a step's end: what stands in for a step that is not found, and where the error that ended a step is. */
+const LOG_TAIL = 200;
 
 
 export function passesContextCheck(line: string): boolean {
@@ -87,20 +89,37 @@ export function pickFailedStep(steps: GhStep[]): GhStep | null {
 /** A step-header group (`##[group]Run …`) or the post-job cleanup marker: where the previous step's output ends. */
 const NEXT_STEP = /^(?:##\[group\]Run |Post job cleanup\.)/;
 
+const STEP_FAILED = /^##\[error\]Process completed with exit code/;
+
+type FailedStep = Pick<GhStep, 'name' | 'completed_at'>;
+
+/**
+ * Where the failed step starts. GitHub heads a step with its command, so a step that has its own `name:` is not
+ * found by that name; it is then the one whose `STEP_FAILED` line carries the second the step completed in. A
+ * `continue-on-error` step writes the same line, at another time. -1 when neither is there.
+ */
+function stepStart(lines: string[], bare: string[], step: FailedStep): number {
+  const named = bare.findIndex((l) => l.startsWith('##[group]') && l.includes(step.name));
+  if (named >= 0) return named;
+  const second = step.completed_at?.slice(0, 'YYYY-MM-DDTHH:MM:SS'.length);
+  const failed = second ? lines.findLastIndex((l, i) => l.startsWith(second) && STEP_FAILED.test(bare[i]!)) : -1;
+  return failed < 0 ? -1 : bare.findLastIndex((l, i) => i < failed && l.startsWith('##[group]Run '));
+}
+
 /**
  * The failed step's slice of a job log: its `##[group]` header (with the echoed preamble), plus the output GitHub logs
- * after `##[endgroup]`, up to the next step. Falls back to the log tail when the step's header is not found.
+ * after `##[endgroup]`, up to the next step. Falls back to the log tail when the step's start is not found.
  */
-export function isolateStepLog(fullLog: string, stepName: string): string {
+export function isolateStepLog(fullLog: string, step: FailedStep): string {
   const lines = fullLog.split('\n');
   const bare = lines.map(stripLogPrefix);
-  const start = bare.findIndex((l) => l.startsWith('##[group]') && l.includes(stepName));
+  const start = stepStart(lines, bare, step);
   if (start >= 0) {
     const next = bare.findIndex((l, i) => i > start && NEXT_STEP.test(l));
     const chunk = lines.slice(start, next < 0 ? lines.length : next).join('\n').trim();
     if (chunk) return chunk;
   }
-  return lines.slice(-LOG_FALLBACK_TAIL).join('\n').trim();
+  return lines.slice(-LOG_TAIL).join('\n').trim();
 }
 
 /** Failed jobs, minus those matching the campaign's `merge_ready.ignored_checks` patterns. */
@@ -110,9 +129,10 @@ export function listFailingJobs(jobs: GhJob[], ignoredChecks: readonly string[] 
   );
 }
 
+/** `environment` when the end of a failed step names a network, disk or runner error; earlier lines are often a passing test's own output. */
 export function classifyStepLogs(stepLogs: StepLog[]): 'genuine' | 'environment' {
   for (const step of stepLogs) {
-    for (const line of step.log.split('\n')) {
+    for (const line of step.log.split('\n').slice(-LOG_TAIL)) {
       if (!passesContextCheck(line) || isPassingTestLine(line)) continue;
       for (const { pattern } of ENVIRONMENT_PATTERNS) {
         if (pattern.test(line)) return 'environment';
@@ -170,7 +190,7 @@ async function fetchStepLog(
 
   try {
     const fullLog = await runner.getJobLog(job.id, repo);
-    const isolated = isolateStepLog(fullLog, stepName);
+    const isolated = isolateStepLog(fullLog, { name: stepName, completed_at: failedStep?.completed_at });
     if (isolated) {
       return { jobId: job.id, jobName: job.name, stepName, log: isolated };
     }
@@ -182,7 +202,7 @@ async function fetchStepLog(
     `step-log fallback: using gh run view --log-failed for job ${job.id} (${job.name})`,
   );
   const fallbackLog = await runner.getFailedRunLog(job.run_id, repo);
-  const lines = fallbackLog.split('\n').slice(-LOG_FALLBACK_TAIL);
+  const lines = fallbackLog.split('\n').slice(-LOG_TAIL);
   return {
     jobId: job.id,
     jobName: job.name,

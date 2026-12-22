@@ -92,15 +92,20 @@ export function droppedSets(dropped: ReadonlyArray<{ issue: number; reason: stri
 export const movedAway = (entry: QueueIssue | undefined, initiative: string, milestone: string): boolean =>
   entry?.initiative !== undefined && (entry.initiative !== initiative || entry.milestone_id !== milestone);
 
-const canPlan = (m: InitiativeMilestone): boolean => m.status === 'pending' || m.status === 'in-flight';
+export const isMilestoneOpen = (m: InitiativeMilestone): boolean => m.status === 'pending' || m.status === 'in-flight';
+
+/** A drain milestone ends with its pull requests, so once it is over it has no say in an issue it leaves unfinished. */
+export const isEndedDrain = (m: InitiativeMilestone): boolean => m.drain !== undefined && !isMilestoneOpen(m);
 
 /**
  * The `depends_on` milestones `m` of initiative `id` still waits on. A parent is over once it is `merged` or `closed`, or once
- * each issue it lists is done or has left it for good: the recorded status follows only when the drops are written.
+ * each issue it lists is done or has left it for good: the recorded status follows only when the drops are written. A drain
+ * milestone is over by its status alone, which the forge sync sets from its exit condition (`pr-drain.ts`).
  */
 export function openParents(id: string, ini: Initiative, m: InitiativeMilestone, issues: Issues): string[] {
   const over = (parent: InitiativeMilestone): boolean => {
     if (parent.status === 'merged' || parent.status === 'closed') return true;
+    if (parent.drain) return false;
     const { permanent } = droppedSets(parent.dropped);
     const left = (n: number) => permanent.has(n) || DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || movedAway(issues[String(n)], id, parent.id);
     return parent.issues.length > 0 && parent.issues.every(left);
@@ -118,7 +123,7 @@ export function waitingOnMilestones(issues: Issues, initiatives: Record<string, 
   const needed = new Set(urgent);
   for (const [id, ini] of Object.entries(initiatives)) {
     if (ini.status !== 'active') continue;
-    for (const m of ini.milestones.filter(canPlan)) {
+    for (const m of ini.milestones.filter(isMilestoneOpen)) {
       const { permanent } = droppedSets(m.dropped);
       const members = m.issues.filter((n) => !permanent.has(n) && !movedAway(issues[String(n)], id, m.id));
       const parents = openParents(id, ini, m, issues);
@@ -146,7 +151,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
   for (const [id, ini] of Object.entries(initiatives)) {
     if (ini.status !== 'active') continue;
     for (const m of ini.milestones) {
-      if (!canPlan(m) || openParents(id, ini, m, issues).length) continue;
+      if (!isMilestoneOpen(m) ||openParents(id, ini, m, issues).length) continue;
       const { permanent, held } = droppedSets(m.dropped);
       const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
       for (const n of m.issues) {
@@ -168,7 +173,7 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
  * The `initiatives` section with each drop appended to its milestone's `dropped` as `{issue, reason, at}`.
  * `issues` is never edited, so every entry's `milestone_id` still resolves to a milestone that lists it. A
  * repeated `(issue, reason)` is skipped; a milestone whose listed issues have all left permanently (`closed`
- * or `moved`, not `claimed-elsewhere`) becomes `closed`. Pure.
+ * or `moved`, not `claimed-elsewhere`) becomes `closed`, except a drain milestone (`openParents`). Pure.
  */
 export function applyMilestoneDrops(initiatives: Record<string, Initiative>, drops: MilestoneDrop[], at: string): Record<string, Initiative> {
   const next = structuredClone(initiatives);
@@ -185,7 +190,7 @@ export function applyMilestoneDrops(initiatives: Record<string, Initiative>, dro
         else dropped.push({ issue: d.issue, reason: d.reason, at });
       }
     }
-    if (m.status !== 'merged' && m.issues.every((n) => dropped.some((x) => x.issue === n && x.reason !== 'claimed-elsewhere'))) m.status = 'closed';
+    if (m.status !== 'merged' && !m.drain && m.issues.every((n) => dropped.some((x) => x.issue === n && x.reason !== 'claimed-elsewhere'))) m.status = 'closed';
   }
   return next;
 }

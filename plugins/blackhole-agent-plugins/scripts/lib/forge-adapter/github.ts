@@ -496,7 +496,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       name: string;
       conclusion: string | null;
       run_id: number;
-      steps?: { name: string; conclusion: string | null; number: number }[];
+      steps?: { name: string; conclusion: string | null; number: number; completed_at?: string | null }[];
     }[]
   > {
     return (
@@ -506,7 +506,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
           name: string;
           conclusion: string | null;
           run_id: number;
-          steps?: { name: string; conclusion: string | null; number: number }[];
+          steps?: { name: string; conclusion: string | null; number: number; completed_at?: string | null }[];
         }[];
       }>(`repos/${this.repo}/actions/runs/${runId}/jobs?per_page=100`)
     ).jobs;

@@ -417,7 +417,7 @@ describe('buildStatusReport — state banner and recently_done', () => {
     expect(r.recently_done.map((i) => i.issue)).toEqual([7, 6, 5, 4, 3]);
   });
 
-  test.each(['none', '- none', '(none)', '-', 'N/A', '  None  '])(
+  test.each(['none', '- none', '(none)', '-', 'N/A', '  None  ', '- nothing.', '- none (barrier cleared)', 'No worker is running.'])(
     'the empty marker %p under In-flight workers is not a worker',
     (marker) => {
       const r = build(
@@ -432,7 +432,7 @@ describe('buildStatusReport — state banner and recently_done', () => {
   test('worker lines lose their list bullet in checkpoint.active_workers and still count', () => {
     const r = build(
       { issues: { '1': { title: 'a', status: 'in-flight', phase: 'plan' } } },
-      { checkpointBody: '## In-flight workers\n\n- implementer on #1\n* reviewer on #2\n' },
+      { checkpointBody: '## In-flight workers\n\n- implementer on #1\n  resumed once\n* reviewer on #2\n' },
     );
     expect(r.checkpoint.active_workers).toEqual(['implementer on #1', 'reviewer on #2']);
     expect(r.state.reason).toBe('2 workers active');

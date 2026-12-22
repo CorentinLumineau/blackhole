@@ -8,6 +8,7 @@ import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { logQueueDecisions } from './decision-events.ts';
 import { briefError } from './initiative-brief.ts';
+import { drainError } from './pr-drain.ts';
 import { stopRulesError } from './stop-rules.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
@@ -163,6 +164,8 @@ const milestoneShapeError = (name: string, raw: unknown, index: number, seen: Se
   if (m.touch_paths !== undefined && !(Array.isArray(m.touch_paths) && m.touch_paths.every((p) => typeof p === 'string'))) return `${at} touch_paths is not an array of strings`;
   if (m.pr !== undefined && m.pr !== null && !isPositiveInt(m.pr)) return `${at} pr is not a positive integer or null`;
   if (m.depends_on !== undefined && !(Array.isArray(m.depends_on) && m.depends_on.every(isNonEmptyString))) return `${at} depends_on is not an array of milestone ids`;
+  const badDrain = m.drain === undefined ? null : drainError(m.drain);
+  if (badDrain) return `${at} ${badDrain}`;
   return null;
 };
 

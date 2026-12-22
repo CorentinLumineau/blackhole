@@ -184,6 +184,15 @@ export type StaleAgentPrAction = {
   warnedDays?: number;
 };
 
+/** When the stale notice on `pr` was posted, if nothing happened on it since; the forge counts the notice itself as an update. */
+function unansweredNoticeMs(pr: ForgePr, comments: readonly IssueComment[]): number | null {
+  const updatedMs = parseEpoch(pr.updatedAt ?? pr.createdAt);
+  const at = comments.findLastIndex((c) => c.body.includes(MARKER_STALE_AGENT_PR));
+  const noticeMs = at < 0 ? null : parseEpoch(comments[at].createdAt);
+  if (updatedMs === null || noticeMs === null || at < comments.length - 1) return null;
+  return updatedMs - noticeMs > COMMENT_UPDATE_TOLERANCE_MS ? null : noticeMs;
+}
+
 /**
  * Decides whether a single open PR should receive a 7-day stale warning, be closed 3 days after
  * that warning with no further activity, or be left alone.
@@ -206,33 +215,19 @@ export function planStaleAgentPrAction(
   const warnDays = opts.warnDays ?? STALE_AGENT_PR_WARN_DAYS;
   const closeDays = opts.closeDays ?? STALE_AGENT_PR_CLOSE_DAYS;
 
-  let lastWarnIndex = -1;
-  for (let i = comments.length - 1; i >= 0; i -= 1) {
-    if (comments[i].body.includes(MARKER_STALE_AGENT_PR)) {
-      lastWarnIndex = i;
-      break;
+  const warnMs = unansweredNoticeMs(pr, comments);
+  if (warnMs !== null) {
+    const warnedMs = opts.now - warnMs;
+    if (warnedMs >= closeDays * DAY_MS) {
+      return {
+        kind: 'close',
+        pr: pr.number,
+        headRefName: pr.headRefName,
+        inactiveDays: Math.floor((opts.now - updatedMs) / DAY_MS),
+        warnedDays: Math.floor(warnedMs / DAY_MS),
+      };
     }
-  }
-
-  if (lastWarnIndex >= 0) {
-    const warnMs = parseEpoch(comments[lastWarnIndex].createdAt);
-    const hasLaterComment = comments
-      .slice(lastWarnIndex + 1)
-      .some((c) => !c.body.includes(MARKER_STALE_AGENT_PR));
-    const updatedAfterWarn = warnMs !== null && updatedMs - warnMs > COMMENT_UPDATE_TOLERANCE_MS;
-    if (warnMs !== null && !hasLaterComment && !updatedAfterWarn) {
-      const warnedMs = opts.now - warnMs;
-      if (warnedMs >= closeDays * DAY_MS) {
-        return {
-          kind: 'close',
-          pr: pr.number,
-          headRefName: pr.headRefName,
-          inactiveDays: Math.floor((opts.now - updatedMs) / DAY_MS),
-          warnedDays: Math.floor(warnedMs / DAY_MS),
-        };
-      }
-      return null;
-    }
+    return null;
   }
 
   const inactiveMs = opts.now - updatedMs;
@@ -269,6 +264,31 @@ const readPrComments = (adapter: ForgeAdapter): ((pr: number) => Promise<IssueCo
   }
   return null;
 };
+
+/**
+ * The PRs as a reader that asks "idle for more than `staleHours`?" takes them: where the last update is the campaign's own
+ * unanswered stale notice, or the comments that would tell cannot be read, `updatedAt` falls back to the creation time, since
+ * the activity before it is unknown. Reads comments only of the agent PRs a notice can make look active.
+ */
+export async function withoutStaleNotices(adapter: ForgeAdapter, prs: readonly ForgePr[], opts: { now: number; staleHours: number; lane?: string | null }): Promise<ForgePr[]> {
+  const fetchComments = readPrComments(adapter);
+  const out: ForgePr[] = [];
+  for (const pr of prs) {
+    const isRecent = opts.now - (parseEpoch(pr.updatedAt) ?? 0) <= opts.staleHours * 3_600_000;
+    const canHaveNotice = opts.now - (parseEpoch(pr.createdAt) ?? 0) >= STALE_AGENT_PR_WARN_DAYS * DAY_MS;
+    let isNotice = false;
+    if (fetchComments && isRecent && canHaveNotice && isAgentPr(pr, opts)) {
+      try {
+        isNotice = unansweredNoticeMs(pr, await fetchComments(pr.number)) !== null;
+      } catch (error) {
+        console.error(`PR #${pr.number}: comments not read, taken as idle since it was opened: ${error instanceof Error ? error.message : String(error)}`);
+        isNotice = true;
+      }
+    }
+    out.push(isNotice ? { ...pr, updatedAt: pr.createdAt } : pr);
+  }
+  return out;
+}
 
 /** Warns or closes stale agent PRs via `adapter`; never deletes branches. */
 export async function executeStaleAgentPrHygiene(
