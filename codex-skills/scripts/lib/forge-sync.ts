@@ -15,6 +15,7 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
+import { fencedLineMask, markdownHeadings, sectionEnd } from './markdown-headings.ts';
 
 // `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
 // has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
@@ -110,8 +111,31 @@ const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined)
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 
-/** Checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) of an issue body: the acceptance-criteria count. */
-export const parseAcCount = (body: string): number => (body.match(/^[ \t]*[-*][ \t]+\[[ xX]\]/gm) ?? []).length;
+const CHECKBOX_LINE = /^[ \t]*[-*][ \t]+\[[ xX]\]/;
+// A list item at the margin. Markdown nests a sub-item two or more spaces in, and a sub-item
+// elaborates one criterion rather than adding one.
+const TOP_LEVEL_ITEM = /^ ?(?:[-*]|\d+[.)])[ \t]+\S/;
+const AC_HEADING = /^acceptance criteria\b/i;
+
+/**
+ * The acceptance-criteria count of an issue body: every checkbox line, plus each other top-level list
+ * item under an `Acceptance criteria` heading, a section that runs to the next heading of the same or
+ * higher level. Most consumer issues state criteria that way, with no checkboxes. Section items inside
+ * fenced code never count.
+ */
+export const parseAcCount = (body: string): number => {
+  const lines = body.split('\n');
+  const fenced = fencedLineMask(lines);
+  const headings = markdownHeadings(lines);
+  // An Acceptance criteria heading nested under another lies inside its section, so lines are collected in a set to count each once.
+  const sectionItems = new Set<number>();
+  for (const heading of headings.filter((h) => AC_HEADING.test(h.text))) {
+    for (let i = heading.line + 1; i < sectionEnd(headings, heading, lines.length); i++) {
+      if (!fenced[i] && !CHECKBOX_LINE.test(lines[i]) && TOP_LEVEL_ITEM.test(lines[i])) sectionItems.add(i);
+    }
+  }
+  return lines.filter((line) => CHECKBOX_LINE.test(line)).length + sectionItems.size;
+};
 
 function forgeFields(i: ForgeIssue, sizePrefix: string) {
   const labels = i.labels.map((l) => l.name);
