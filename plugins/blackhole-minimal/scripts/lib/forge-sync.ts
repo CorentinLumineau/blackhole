@@ -110,8 +110,36 @@ const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined)
 
 const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 
-/** Checkbox lines (`- [ ]`, `- [x]`, `* [ ]`) of an issue body: the acceptance-criteria count. */
-export const parseAcCount = (body: string): number => (body.match(/^[ \t]*[-*][ \t]+\[[ xX]\]/gm) ?? []).length;
+const CHECKBOX_LINE = /^[ \t]*[-*][ \t]+\[[ xX]\]/;
+// A list item at the margin. Markdown nests a sub-item two or more spaces in, and a sub-item
+// elaborates one criterion rather than adding one.
+const TOP_LEVEL_ITEM = /^ ?(?:[-*]|\d+[.)])[ \t]+\S/;
+const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*)$/;
+const FENCE = /^ {0,3}(?:```|~~~)/;
+
+/**
+ * The acceptance-criteria count of an issue body: every checkbox line, plus each top-level list item
+ * under an `Acceptance criteria` heading, which runs to the next heading of the same or higher level.
+ * Most consumer issues state criteria that way, with no checkboxes. A checkbox in that section counts
+ * once, and fenced code never counts.
+ */
+export const parseAcCount = (body: string): number => {
+  let count = 0;
+  let sectionLevel = 0;
+  let fenced = false;
+  for (const line of body.split('\n')) {
+    if (FENCE.test(line)) fenced = !fenced;
+    if (fenced || FENCE.test(line)) continue;
+    const heading = HEADING.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      if (sectionLevel === 0 || level <= sectionLevel) sectionLevel = /^acceptance criteria\b/i.test(heading[2]) ? level : 0;
+      continue;
+    }
+    if (CHECKBOX_LINE.test(line) || (sectionLevel > 0 && TOP_LEVEL_ITEM.test(line))) count++;
+  }
+  return count;
+};
 
 function forgeFields(i: ForgeIssue, sizePrefix: string) {
   const labels = i.labels.map((l) => l.name);

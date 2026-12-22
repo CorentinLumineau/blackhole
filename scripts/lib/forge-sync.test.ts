@@ -733,6 +733,43 @@ describe('syncQueue — ac_count', () => {
     const again = sync({ queue: ingested.queue, issues: [issue(1, { body: '- [x] a' })] });
     expect(again.queue.issues['1'].ac_count).toBe(1);
   });
+
+  // The shape consumer issues use: plain bullets under an Acceptance criteria heading, no checkboxes.
+  const AC_SECTION = [
+    '## Problem',
+    '- context bullet, not a criterion',
+    '',
+    '## Acceptance criteria',
+    '',
+    '- PR #9033 reports `mergeable=MERGEABLE`',
+    '- Narrow local checks pass and the rebased head is pushed once.',
+    '',
+    'Pareto: gain=7 effort=2 priority=63',
+  ].join('\n');
+
+  test('counts top-level list items under an Acceptance criteria heading', () => {
+    expect(parseAcCount(AC_SECTION)).toBe(2);
+    expect(parseAcCount('### ACCEPTANCE CRITERIA\n1. one\n2) two\n* three')).toBe(3);
+    expect(parseAcCount('## Acceptance criteria (draft)\n- a')).toBe(1);
+  });
+
+  test('the section ends at a heading of the same or higher level, not a deeper one', () => {
+    expect(parseAcCount('## Acceptance criteria\n- a\n### Edge cases\n- b\n## Notes\n- c\n# Other\n- d')).toBe(2);
+  });
+
+  test('a checkbox inside the section counts once and nested plain sub-bullets do not count', () => {
+    expect(parseAcCount('## Acceptance criteria\n- [ ] a\n- b\n  - detail of b\n\t- tab detail\n    1. deeper')).toBe(2);
+  });
+
+  test('bullets outside an Acceptance criteria section, or under a bold pseudo-heading, stay uncounted', () => {
+    expect(parseAcCount('## Problem\n- a\n- b')).toBe(0);
+    expect(parseAcCount('**Acceptance criteria**\n- a')).toBe(0);
+    expect(parseAcCount('```\n## Acceptance criteria\n- a\n```')).toBe(0);
+  });
+
+  test('ingest stores the section count as ac_count', () => {
+    expect(sync({ issues: [issue(1, { body: AC_SECTION })] }).queue.issues['1'].ac_count).toBe(2);
+  });
 });
 
 describe('syncQueue — audit issues bypass the scope filter', () => {

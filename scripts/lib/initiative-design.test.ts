@@ -5,6 +5,7 @@ import { runGroupCheck } from '../group-check.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { makeTempDir } from './fs.ts';
 import { candidatesOf, designInitiative, milestoneBudget, topicOf, type DesignedMilestone } from './initiative-design.ts';
+import { parseAcCount } from './forge-sync.ts';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 import { domainsOf, unitLoc } from './unit-size.ts';
@@ -84,6 +85,11 @@ describe('topic clustering', () => {
   test('an issue with no acceptance criteria is a one-issue milestone', () => {
     const p = designInitiative(queue({ 1: { epic_parent: 3 }, 2: { epic_parent: 3, ac_count: 0 } }), sizing);
     expect(ids(p)).toEqual([[1], [2]]);
+  });
+  test('issues whose criteria are plain bullets under an Acceptance criteria heading group by topic', () => {
+    const body = (n: number) => `## Acceptance criteria\n\n- criterion ${n}a\n- criterion ${n}b`;
+    const p = designInitiative(queue({ 1: topic({ ac_count: parseAcCount(body(1)) }), 2: topic({ ac_count: parseAcCount(body(2)) }) }), sizing);
+    expect(ids(p)).toEqual([[1, 2]]);
   });
   test('distinct explicit topics never merge in pass 2 even with shared forge milestone, overlapping paths, and dependencies', () => {
     const p = designInitiative(
