@@ -16,6 +16,10 @@ import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import { loopIssueTitle } from './improvement-loop/next.ts';
+import type { Loop } from './improvement-loop/read-loops.ts';
+import { initiativeMembers } from './initiative-members.ts';
+import { recordPrOutcomes } from './stop-rules.ts';
 
 // `forge-sync.md` § Sync protocol steps 4, 5, 6 and 7 as one pure function: the queue as the forge
 // has it. `scripts/forge-sync.ts` reads the forge and writes the result through the state write
@@ -50,6 +54,8 @@ export type SyncInput = {
   landings?: Record<number, PrLanding | null>;
   /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
   closeIfUnlisted?: ReadonlySet<string>;
+  /** The improvement loops of the checkout: a loop's issue counts for the initiative of its loop. */
+  loops?: Loop[];
   /** Local branch names (`refs/heads/*`, short form) present in this clone; when set, a same-lane open PR is own only if already linked or matching a local branch. */
   localBranches?: ReadonlySet<string>;
   /**
@@ -398,6 +404,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   const linked: number[] = [];
   const landed: Array<{ issue: number; pr: number }> = [];
   const released: Array<{ issue: number; pr: number }> = [];
+  const closures: Array<{ issue: number; pr: number; at: string }> = [];
   const rechecked: SyncResult['rechecked'] = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
@@ -473,6 +480,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
         current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
         released.push({ issue: n, pr: entry.pr });
+        closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
       }
     }
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
@@ -548,8 +556,16 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).
   const order = [...(input.queue?.user_queue_order ?? [])];
+  // The pull request of a loop may carry nothing but discarded attempts: its ledger says whether it ends a run of failures, not its merge.
+  const loopTitles = new Set((input.loops ?? []).map((l) => loopIssueTitle(l.manifest.id)));
+  const merges = Object.entries(issues).flatMap(([key, e]) => {
+    if (loopTitles.has(e.title ?? '')) return [];
+    const row = typeof e.pr === 'number' ? prRows.get(e.pr) : undefined;
+    return row?.state === 'MERGED' && row.mergedAt ? [{ issue: Number(key), at: row.mergedAt }] : [];
+  });
+  const initiatives = input.queue?.initiatives && recordPrOutcomes(input.queue.initiatives, initiativeMembers(issues, input.queue.initiatives, input.loops), { merged: merges, closed: closures });
   return {
-    queue: { ...(input.queue ?? {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
+    queue: { ...(input.queue ?? {}), ...(initiatives ? { initiatives } : {}), refreshed_at: input.now, campaign_started_at: input.queue?.campaign_started_at ?? input.now, user_queue_order: order, issues },
     added,
     closed: closed.sort((a, b) => a - b),
     linked: linked.sort((a, b) => a - b),

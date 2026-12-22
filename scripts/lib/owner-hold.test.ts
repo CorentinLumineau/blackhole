@@ -1,8 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { applyAnsweredHolds, withAnsweredHolds } from './owner-hold.ts';
+import { applyAnsweredHolds, holdPaused, withAnsweredHolds } from './owner-hold.ts';
 import { launchPeerIssues } from './campaign-status/launch-peers.ts';
 import { roadmapRow } from './campaign-status/roadmap-row.ts';
 import type { OwnerDecision, QueueIssue } from './campaign-status/types.ts';
+import { manifestOf } from './improvement-loop/fixture.ts';
 
 const hold = (refs: number[], extra: Partial<OwnerDecision> = {}): OwnerDecision => ({
   date: '2026-12-18',
@@ -101,5 +102,41 @@ describe('withAnsweredHolds feeds every reader of the drain order', () => {
   test('the other queue fields pass through and the input is not changed', () => {
     expect(held).toMatchObject({ refreshed_at: queue.refreshed_at, user_queue_order: [7] });
     expect(queue.issues['7'].notes).toBe('auto-sync ingest');
+  });
+});
+
+describe('holdPaused', () => {
+  const milestone = (issues: number[], extra: object = {}) => ({ id: 'M1', issues, status: 'pending', ...extra });
+  const paused = { a: { topic: 't', status: 'paused', pause_reason: 'r', milestones: [milestone([1, 2], { dropped: [{ issue: 2, reason: 'moved', at: '2026-12-22T09:00:00Z' }] })] }, b: { topic: 't', status: 'active', milestones: [milestone([3])] } };
+
+  test('holds the issues of the paused initiative only, not one that left its milestone', () => {
+    const issues = { '1': ready(), '2': ready(), '3': ready(), '4': ready() };
+    const out = holdPaused(issues, paused);
+    expect(out['1'].notes).toBe('auto-sync ingest; awaiting-user: initiative a paused');
+    for (const n of ['2', '3', '4'] as const) expect(out[n]).toBe(issues[n]);
+    expect(issues['1'].notes).toBe('auto-sync ingest');
+  });
+
+  test('an issue another lane holds is held with its initiative: the claim may be back before the owner answers', () => {
+    const milestones = [milestone([1], { dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: '2026-12-22T09:00:00Z' }] })];
+    expect(holdPaused({ '1': ready() }, { a: { ...paused.a, milestones } })['1'].notes).toContain('initiative a paused');
+  });
+
+  test('the issue of its loop is held though no milestone lists it, the loop of another initiative is not', () => {
+    const loops = [manifestOf({ id: 'debt', initiative: { id: 'a' } } as never), manifestOf({ id: 'size', initiative: { id: 'b' } } as never)].map((manifest) => ({ manifest, entries: [] }));
+    const issues = { '7': ready({ title: '[Kaizen] loop debt' }), '8': ready({ title: '[Kaizen] loop size' }) };
+    const out = holdPaused(issues, paused, loops);
+    expect(out['7'].notes).toContain('initiative a paused');
+    expect(out['8']).toBe(issues['8']);
+  });
+
+  test('a pull request that only waits for its merge still merges', () => {
+    const lgtm = { status: 'in-flight', phase: 'merge', route: {}, pr: 9, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: '2026-12-22T09:00:00Z' } } as QueueIssue;
+    expect(holdPaused({ '1': lgtm }, paused)['1']).toBe(lgtm);
+  });
+
+  test('withAnsweredHolds applies it, so status and roadmap show the issue as held', () => {
+    const queue = { issues: { '1': ready(), '3': ready() }, initiatives: paused };
+    expect(roadmapRow(withAnsweredHolds(queue, [])).value).toContain('held: #1 owner');
   });
 });

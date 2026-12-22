@@ -88,29 +88,47 @@ export function droppedSets(dropped: ReadonlyArray<{ issue: number; reason: stri
   return { permanent, held };
 }
 
+/** Whether `entry` works for another initiative or milestone than `milestone` of `initiative`, whatever that milestone lists. */
+export const movedAway = (entry: QueueIssue | undefined, initiative: string, milestone: string): boolean =>
+  entry?.initiative !== undefined && (entry.initiative !== initiative || entry.milestone_id !== milestone);
+
+const canPlan = (m: InitiativeMilestone): boolean => m.status === 'pending' || m.status === 'in-flight';
+
 /**
- * The `depends_on` milestones `m` still waits on. A parent is over once it is `merged` or `closed`, or once each issue it lists
- * is done or has left it for good: the recorded status follows only when the drops are written.
+ * The `depends_on` milestones `m` of initiative `id` still waits on. A parent is over once it is `merged` or `closed`, or once
+ * each issue it lists is done or has left it for good: the recorded status follows only when the drops are written.
  */
-export function openParents(ini: Initiative, m: InitiativeMilestone, issues: Issues): string[] {
+export function openParents(id: string, ini: Initiative, m: InitiativeMilestone, issues: Issues): string[] {
   const over = (parent: InitiativeMilestone): boolean => {
     if (parent.status === 'merged' || parent.status === 'closed') return true;
     const { permanent } = droppedSets(parent.dropped);
-    return parent.issues.length > 0 && parent.issues.every((n) => permanent.has(n) || DONE_STATUSES.includes(issues[String(n)]?.status ?? ''));
+    const left = (n: number) => permanent.has(n) || DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || movedAway(issues[String(n)], id, parent.id);
+    return parent.issues.length > 0 && parent.issues.every(left);
   };
   return (m.depends_on ?? []).filter((d) => !ini.milestones.some((x) => x.id === d && over(x)));
 }
 
-/** Issue → the milestones it waits on, for each issue an active initiative lists in a milestone with open parents. */
+/**
+ * Issue → the open milestones it waits on, for the issues of each milestone of an active initiative that has any. An issue that a
+ * milestone free to plan lists too is not held, nor one that an issue of an open parent depends on: holding either blocks the parent.
+ */
 export function waitingOnMilestones(issues: Issues, initiatives: Record<string, Initiative>): Map<number, string[]> {
   const waiting = new Map<number, string[]>();
+  const needed = new Set<number>();
   for (const [id, ini] of Object.entries(initiatives)) {
     if (ini.status !== 'active') continue;
-    for (const m of ini.milestones) {
-      const parents = openParents(ini, m, issues).map((p) => `${id}/${p}`);
+    for (const m of ini.milestones.filter(canPlan)) {
       const { permanent } = droppedSets(m.dropped);
-      if (parents.length) for (const n of m.issues) if (!permanent.has(n) && (issues[String(n)]?.initiative ?? id) === id) waiting.set(n, parents);
+      const members = m.issues.filter((n) => !permanent.has(n) && !movedAway(issues[String(n)], id, m.id));
+      const parents = openParents(id, ini, m, issues);
+      if (!parents.length) for (const n of members) needed.add(n);
+      else for (const n of members) waiting.set(n, parents.map((p) => `${id}/${p}`));
     }
+  }
+  // The set grows while it is walked, so each issue reached through `depends_on` is visited once.
+  for (const n of needed) {
+    waiting.delete(n);
+    for (const d of issues[String(n)]?.depends_on ?? []) needed.add(d);
   }
   return waiting;
 }
@@ -127,15 +145,14 @@ export function milestoneUnits(issues: Issues, initiatives: Record<string, Initi
   for (const [id, ini] of Object.entries(initiatives)) {
     if (ini.status !== 'active') continue;
     for (const m of ini.milestones) {
-      if (m.status !== 'pending' && m.status !== 'in-flight') continue;
-      if (openParents(ini, m, issues).length) continue;
+      if (!canPlan(m) || openParents(id, ini, m, issues).length) continue;
       const { permanent, held } = droppedSets(m.dropped);
       const unit: MilestoneUnit = { initiative: id, milestone: m.id, candidates: [], drops: [] };
       for (const n of m.issues) {
         const entry = issues[String(n)];
         if (!entry || permanent.has(n)) continue;
         if (probe.done(entry)) unit.drops.push({ issue: n, reason: 'closed' });
-        else if (entry.initiative !== undefined && (entry.initiative !== id || entry.milestone_id !== m.id)) unit.drops.push({ issue: n, reason: 'moved' });
+        else if (movedAway(entry, id, m.id)) unit.drops.push({ issue: n, reason: 'moved' });
         else if (probe.foreign(entry)) {
           if (!held.has(n)) unit.drops.push({ issue: n, reason: 'claimed-elsewhere' });
         } else if (probe.candidate(entry)) unit.candidates.push(n);

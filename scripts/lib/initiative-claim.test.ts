@@ -229,6 +229,13 @@ describe('eligibility', () => {
   test('initiative not active', () => refuse(base(undefined, ini({ status: 'proposed' })), 'not active'));
   test.each(['merged', 'closed'])('milestone %s', (status) => refuse(base(undefined, ini({}, { status })), status));
   test('an open dependency', () => refuse(base(undefined, ini({}, { depends_on: ['M0'] })), 'waits on M0'));
+  test.each([
+    ['closed', { status: 'closed' }],
+    ['whose issue is done', { status: 'pending' }],
+  ])('a parent %s no longer refuses', async (_, parent) => {
+    const initiatives = ini({ milestones: [{ id: 'M0', issues: [9], ...parent }, { id: 'M1', issues: [1], status: 'pending', depends_on: ['M0'] }] });
+    expect((await claimMilestone(fake().deps, base({ 1: entry(), 9: entry({ status: 'closed' }) }, initiatives))).claimed).toEqual([1]);
+  });
   test('an unknown milestone', () => refuse({ ...base(), milestone: 'M7' }, 'unknown'));
 });
 

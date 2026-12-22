@@ -108,10 +108,20 @@ export type InitiativeMilestone = {
 /** The scope every worker of the initiative is given (`initiative-brief.ts`); each field optional. */
 export type InitiativeBrief = { problem?: string; goals?: string[]; not_goals?: string[]; success_kpi?: string };
 
+/** Limits an initiative sets on itself (`stop-rules.ts`). */
+export type StopRules = { max_consecutive_failures?: number; min_kpi_delta?: number };
+
 export type Initiative = {
   topic: string;
   status: string;
   brief?: InitiativeBrief;
+  stop_rules?: StopRules;
+  /** Set exactly while `status` is `paused`: the rule that was broken and what was observed. */
+  pause_reason?: string;
+  /** When the owner last resumed it; earlier failures no longer count. */
+  resumed_at?: string;
+  /** Pull requests of its issues closed unmerged since the last merged one, written by the forge sync. */
+  failed_prs?: Array<{ pr: number; at: string }>;
   milestones: InitiativeMilestone[];
 };
 
@@ -419,11 +429,11 @@ export type InitiativeMilestoneReport = {
   /** Listed issues neither done nor dropped; one absent from the queue counts as open. */
   open: number;
   dropped: Array<{ issue: number; reason: string; at: string }>;
-  /** `depends_on` milestone ids that are not merged. */
+  /** The `depends_on` milestones still open (`openParents`). */
   blocked_by: string[];
 };
 
-export type InitiativeReport = { id: string; topic: string; status: string; milestones: InitiativeMilestoneReport[] };
+export type InitiativeReport = { id: string; topic: string; status: string; pause_reason?: string; milestones: InitiativeMilestoneReport[] };
 
 export type StatusReport = {
   schema_version: 1;

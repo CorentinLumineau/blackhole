@@ -33,7 +33,7 @@ export const QUEUE_TRANSITIONS: readonly (readonly [string, string])[] = [
 
 // The documented `status` values of an `initiatives` entry and of one of its milestones (`queue-dag.md` § Root-level fields).
 // `state-write-guard.ts` refuses any other value.
-export const INITIATIVE_STATUSES: readonly string[] = ['proposed', 'active', 'done'];
+export const INITIATIVE_STATUSES: readonly string[] = ['proposed', 'active', 'paused', 'done'];
 export const MILESTONE_STATUSES: readonly string[] = ['pending', 'in-flight', 'merged', 'closed'];
 
 // Terminal queue statuses — single source shared by every "is this issue active?" check

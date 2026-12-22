@@ -726,6 +726,31 @@ describe('milestone units', () => {
       expect(out.units.find((u) => u.id === 'r#3')?.members).toEqual([3, 4]);
     });
 
+    test.each([
+      ['its initiative is not active', { status: 'proposed' }, {}],
+      ['its milestone is closed by hand', {}, { status: 'closed' }],
+      ['it left the milestone for good', {}, { dropped: [{ issue: 3, reason: 'moved', at: 'T' }] }],
+      ['the open parent lists it too', {}, {}, { issues: [2, 3] }],
+    ])('does not hold an issue when %s', (_, initiative, milestone, parent = {}) => {
+      const ini = waiting(parent);
+      Object.assign(ini.ini, initiative);
+      Object.assign(ini.ini.milestones[1], { issues: [3] }, milestone);
+      expect(plan({ '2': item(), '3': item() }, ini).held.filter((h) => h.reason === 'milestone-dependency')).toEqual([]);
+    });
+
+    test('does not hold what an issue of the open parent depends on, however far down', () => {
+      const out = plan({ '2': item({ depends_on: [9] }), '9': item({ depends_on: [3] }), '3': item({ depends_on: [4] }), '4': item() }, waiting());
+      expect(out.held.sort((a, b) => a.issue - b.issue)).toEqual([2, 3, 9].map((issue) => ({ id: `r#${issue}`, issue, reason: 'unmet-dependency' })));
+      expect(out.units.map((u) => u.issue)).toEqual([4]);
+    });
+
+    test('a parent whose issue now works for another milestone is over', () => {
+      const issues = { '2': item({ initiative: 'ini', milestone_id: 'B' }), '3': item() };
+      const ini = waiting();
+      ini.ini.milestones[1].issues = [2, 3];
+      expect(plan(issues, ini).units.find((u) => u.id === 'r#2')?.members).toEqual([2, 3]);
+    });
+
     test('lets through a P0 issue, the fix a red trunk waits for, an issue already started and one that moved to another initiative', () => {
       const issues = {
         '2': item(), '3': item({ labels: ['priority:P0'] }), '4': item(), '5': item({ phase: 'plan' }), '6': item({ initiative: 'other', milestone_id: 'X' }), '7': item(),

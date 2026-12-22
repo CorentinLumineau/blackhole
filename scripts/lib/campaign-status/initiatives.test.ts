@@ -39,6 +39,16 @@ describe('buildInitiativeReport', () => {
     ]);
   });
 
+  test('a closed parent, and one whose issues are all done, block nothing', () => {
+    const milestones = [{ id: 'A', issues: [6], status: 'closed' }, { id: 'B', issues: [3], status: 'pending' }, { id: 'C', issues: [4], status: 'pending', depends_on: ['A', 'B'] }];
+    const issues = { '3': { status: 'merged' }, '4': { status: 'ready' }, '6': { status: 'ready' } };
+    expect(buildInitiativeReport({ issues, initiatives: { a: { topic: 't', status: 'active', milestones } } } as QueueJson)[0].milestones[2].blocked_by).toEqual([]);
+  });
+
+  test('says why a paused initiative is paused', () => {
+    expect(buildInitiativeReport({ issues: {}, initiatives: { a: { topic: 't', status: 'paused', pause_reason: 'why', milestones: [] } } })[0]).toMatchObject({ status: 'paused', pause_reason: 'why' });
+  });
+
   test('is empty for a queue without an initiatives section', () => {
     expect(buildInitiativeReport({ issues: {} })).toEqual([]);
   });

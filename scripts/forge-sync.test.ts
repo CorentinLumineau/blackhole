@@ -6,6 +6,7 @@ import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
+import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
@@ -397,6 +398,75 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
     expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
     expect(entry()).toMatchObject({ status: 'ready' });
+  });
+});
+
+describe('forge-sync of an initiative with stop rules', () => {
+  const initiative = (over: object = {}) => ({ topic: 'cash', status: 'active', stop_rules: { max_consecutive_failures: 1 }, milestones: [{ id: 'M1', issues: [42, 43, 44], dropped: [{ issue: 44, reason: 'moved', at: NOW }], status: 'in-flight' }], ...over });
+  const member = (n: number, over: object = {}) => ({ title: `Issue ${n}`, status: 'ready', phase: 'review', pr: null, notes: null, initiative: 'a', milestone_id: 'M1', ...over });
+  const seed = (a: object = initiative()) =>
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '42': member(42, { pr: 77 }), '43': member(43, { status: 'merged', phase: 'done' }), '44': member(44, { initiative: 'b' }) }, initiatives: { a, b: initiative({ milestones: [{ id: 'M1', issues: [44, 50], status: 'pending' }] }) } }));
+  const forge = () => fakeForge({ issues: [issue(42), issue(43, { state: 'CLOSED' }), issue(44)], prs: { all: [] } });
+  const CLOSED: PrLanding = { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null };
+  const sync = (over: object = {}) => runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => CLOSED, ...over });
+  const initiatives = () => read('queue.json').initiatives as Record<string, Record<string, unknown>>;
+  const parked = () => read('pending-decisions.json').decisions as Array<Record<string, unknown>>;
+
+  test('a broken rule is written as a pause with one parked owner decision, once', async () => {
+    seed();
+    const r = await sync();
+    expect(r.paused).toEqual([{ id: 'a', issues: [42] }]);
+    expect(summaryLine(r, {})).toContain('initiative a paused (max_consecutive_failures 1: 1 in a row, last: pull request #77 closed unmerged)');
+    expect(initiatives().a).toMatchObject({ status: 'paused', pause_reason: expect.stringContaining('#77') });
+    expect(initiatives().b.status).toBe('active');
+    expect(parked()).toHaveLength(1);
+    expect(parked()[0]).toMatchObject({ gate: 'initiative-paused', blocks: [42], evidence: expect.stringContaining('#77') });
+    expect((parked()[0]!.options as Array<{ label: string }>).some((o) => /^hold/i.test(o.label))).toBe(false);
+    expect((await sync()).paused).toBeUndefined();
+    expect(parked()).toHaveLength(1);
+  });
+
+  test('a close on the issue of a loop counts before any initiative has a rule', async () => {
+    fs.mkdirSync(path.join(campaign(), 'loops'), { recursive: true });
+    fs.writeFileSync(path.join(campaign(), 'loops', 'debt.json'), JSON.stringify(manifestOf({ initiative: { id: 'a', milestone: 'M1' } })));
+    const title = '[Kaizen] loop debt';
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '7': { title, status: 'ready', phase: 'review', pr: 77, notes: null } }, initiatives: { a: initiative({ stop_rules: undefined }) } }));
+    await sync({ adapter: fakeForge({ issues: [issue(7, { title })], prs: { all: [] } }) });
+    expect(initiatives().a.failed_prs).toEqual([{ pr: 77, at: NOW }]);
+  });
+
+  test('a pause that could not be written keeps its decision when it is parked again', async () => {
+    seed();
+    const before = fs.readFileSync(path.join(campaign(), 'queue.json'));
+    await sync();
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), before);
+    await sync();
+    expect(parked().map((d) => d.id)).toEqual(['PD-1']);
+  });
+
+  test('a second pause replaces a decision still parked about the first', async () => {
+    seed();
+    await sync();
+    const queue = read('queue.json') as { issues: Record<string, Record<string, unknown>>; initiatives: Record<string, unknown> };
+    queue.initiatives.a = initiative({ resumed_at: NOW });
+    queue.issues['42']!.pr = 78;
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queue));
+    await sync({ now: '2099-01-01T00:00:00.000Z' });
+    expect(parked()).toHaveLength(1);
+    expect(parked()[0]).toMatchObject({ id: 'PD-2', evidence: expect.stringContaining('#78') });
+  });
+
+  test('a dry run names the pause and writes nothing', async () => {
+    seed();
+    expect((await sync({ dryRun: true })).paused).toEqual([{ id: 'a', issues: [42] }]);
+    expect(initiatives().a.status).toBe('active');
+    expect(fs.existsSync(path.join(campaign(), 'pending-decisions.json'))).toBe(false);
+  });
+
+  test('an initiative within its rules is not paused', async () => {
+    seed(initiative({ stop_rules: { max_consecutive_failures: 2 } }));
+    expect((await sync()).paused).toBeUndefined();
+    expect(initiatives().a).toMatchObject({ status: 'active', failed_prs: [{ pr: 77, at: NOW }] });
   });
 });
 

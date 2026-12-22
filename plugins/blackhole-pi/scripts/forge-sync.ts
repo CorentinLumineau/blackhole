@@ -13,6 +13,9 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { initiativeMembers } from './lib/initiative-members.ts';
+import { campaignLoops } from './lib/initiative-pauses.ts';
+import { pauseBroken } from './lib/stop-rules.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -48,6 +51,8 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
 
 export type ForgeSyncResult = SyncResult & {
   ledgerReconciled?: QueueReconcileSummary;
+  /** The initiatives this sync paused, each with its open issues: it broke one of its stop rules. */
+  paused?: Array<{ id: string; issues: number[] }>;
 };
 
 export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readScope>): string {
@@ -55,14 +60,15 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   const total = Object.keys(r.queue.issues).length;
   const refs = (ns: number[]) => (ns.length ? ` (${ns.map((n) => `#${n}`).join(', ')})` : '');
   const base = `Forge sync${where}: ${total} in queue, +${r.added.length} new${refs(r.added)}, ${r.closed.length} closed${refs(r.closed)}, ${r.linked.length} PR linked${refs(r.linked)}, ${r.landed.length} landed${refs(r.landed.map((l) => l.issue))}, ${r.released.length} released${refs(r.released.map((l) => l.issue))}, ${r.rechecked.length} rechecked${refs(r.rechecked.map((l) => l.issue))}`;
+  const synced = (r.paused ?? []).reduce((line, { id }) => `${line}, initiative ${id} paused (${r.queue.initiatives?.[id]?.pause_reason})`, base);
   const ledger = r.ledgerReconciled;
-  if (!ledger || ledger.changed === 0) return base;
+  if (!ledger || ledger.changed === 0) return synced;
   const resolved = ledger.deferredResolved + ledger.openResolved;
   const parts: string[] = [];
   if (resolved > 0) parts.push(`${resolved} resolved`);
   if (ledger.deferredReopened > 0) parts.push(`${ledger.deferredReopened} reopened`);
   if (ledger.openManualTriage > 0) parts.push(`${ledger.openManualTriage} manual-triage`);
-  return `${base}, ledger: ${parts.join(', ')}`;
+  return `${synced}, ledger: ${parts.join(', ')}`;
 }
 
 const readQueue = (queuePath: string): { raw: string | null; queue: QueueJson | null } => {
@@ -153,6 +159,35 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
   writePendingDecisions(campaignDir, file);
 }
 
+/** Parks one owner decision per initiative this sync paused: only the owner resumes it. Written before the queue install, as `parkLanded`. */
+function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncResult, now: string): void {
+  if (!result.paused?.length) return;
+  const stale = staleTrackedStateReason(queuePath);
+  if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
+  let file = readPendingDecisions(campaignDir);
+  for (const { id, issues } of result.paused) {
+    const ini = result.queue.initiatives![id];
+    const resume = `initiative-design.ts --resume --initiative ${id}`;
+    const question = `Initiative ${id} (${ini.topic}) is paused by its stop rule. Resume it?`;
+    // One still parked is about an earlier pause: the owner decides on this one.
+    file = { ...file, decisions: file.decisions.filter((d) => d.question !== question || d.evidence === ini.pause_reason) };
+    ({ file } = addPendingDecision(file, {
+      question,
+      options: [
+        { label: 'Leave it paused', consequence: 'none of its issues gets a worker; everything else goes on' },
+        { label: 'Resume', consequence: `${resume}: work goes on, and earlier failures no longer count` },
+        { label: 'Resume with other rules or another brief', consequence: `${resume} with --stop-rules or --brief: name the change in the answer` },
+      ],
+      recommended: 0,
+      evidence: ini.pause_reason,
+      blocks: issues,
+      gate: 'initiative-paused',
+      created_at: now,
+    }));
+  }
+  writePendingDecisions(campaignDir, file);
+}
+
 /** Local branch names (`refs/heads/*`, short form) of the clone `campaignDir` sits in; undefined outside a git repo. */
 function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined {
   const repoRoot = path.dirname(path.resolve(campaignDir));
@@ -209,7 +244,15 @@ export async function runForgeSync(
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
-  const sync = (queue: QueueJson | null) => syncQueue({ queue, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, ...peers });
+  const sync = (queue: QueueJson | null): ForgeSyncResult => {
+    const loops = campaignLoops(campaignDir, queue ?? {});
+    const synced = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, ...peers });
+    if (!synced.queue.initiatives) return synced;
+    const { initiatives, paused } = pauseBroken(synced.queue.initiatives, loops);
+    const members = initiativeMembers(synced.queue.issues, initiatives, loops);
+    const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
+    return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}) };
+  };
   if (opts.dryRun) {
     const dryResult: ForgeSyncResult = sync(first.queue);
     if (fs.existsSync(ledgerPath)) {
@@ -224,6 +267,7 @@ export async function runForgeSync(
   const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue);
   const archiveDir = path.join(campaignDir, 'archive');
   parkLanded(campaignDir, queuePath, result, now);
+  parkPaused(campaignDir, queuePath, result, now);
   install(queuePath, archiveDir, result.queue, 'issues');
   if (!fs.existsSync(ledgerPath)) {
     install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');

@@ -5,7 +5,7 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
-import { applyMilestoneDrops, droppedSets, openParents, type MilestoneDropReason } from './wave-group.ts';
+import { applyMilestoneDrops, droppedSets, movedAway, openParents, type MilestoneDropReason } from './wave-group.ts';
 
 // Just-in-time claim of one initiative milestone (ADR-085 § Claim timing): when its plan starts, each listed
 // issue is re-checked and labelled through the lane claim flow; one that left is dropped and the drop logged.
@@ -32,7 +32,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   if (!ini || !m) throw new Error(`unknown initiative or milestone: ${initiative} ${milestone}`);
   if (ini.status !== 'active') throw new Error(`initiative ${initiative} is ${ini.status}, not active`);
   if (m.status !== 'pending' && m.status !== 'in-flight') throw new Error(`milestone ${milestone} is ${m.status}`);
-  const parents = openParents(ini, m, issues);
+  const parents = openParents(initiative, ini, m, issues);
   if (parents.length) throw new Error(`milestone ${milestone} waits on ${parents.join(', ')}`);
 
   const { permanent, held } = droppedSets(m.dropped);
@@ -45,7 +45,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     if (permanent.has(n)) continue;
     if (!entry) out.unsynced.push(n);
     else if (DONE_STATUSES.includes(entry.status)) out.dropped.push({ issue: n, reason: 'closed' });
-    else if (entry.initiative !== undefined && (entry.initiative !== initiative || entry.milestone_id !== milestone)) out.dropped.push({ issue: n, reason: 'moved' });
+    else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
     else {
       heads ??= (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
       if (heads.some((b) => branchNamesIssue(b, n))) {

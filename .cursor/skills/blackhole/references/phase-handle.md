@@ -128,14 +128,29 @@ Before scheduling cross-issue work as a long-lived initiative (`initiatives` in 
 
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
-bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--campaign-dir <dir>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
 ```
 
 - **Read-only proposal** (read-only unless `--apply --activate`): clusters initiative-less `ready` issues (excluding entries with an existing initiative, PR, active claim/dispatch, hold, or unmet dependency) into topic milestones — topic first (`epic:<epic_parent>`, `plan:<milestone_plan_id>`, or `app:*` + `kind/*`), then `pr_sizing` affinity weights for remaining singletons; issues with no `ac_count` stay singletons. Orders milestones by summed stored `pareto.priority` descending with dependencies first, checks multi-issue milestones against group budgets, and prints `{candidates, milestones, excluded, cycles}` without mutating state (exit `0` clean, `1` on a cycle or over-budget milestone, `2` on usage error or unreadable queue).
 - **Idempotent re-runs**: pass `--initiative <id>` when extending an existing initiative so started milestones (non-`pending`, or already referenced by `milestone_id`) keep their issues and ids, new ids continue after the highest started `M<k>`, and pending milestones are re-designed. `--apply --activate` writes exactly the proposal `--initiative <id>` prints.
-- **Brief**: write `{problem, goals, not_goals, success_kpi}` (`queue-dag.md` `initiatives`) to a file with the proposal, show it in the sign-off gate and pass it as `--brief`. State in `not_goals` what a worker might be tempted to change on the way. The same command with a new file replaces the brief of an existing initiative and leaves its milestones as they are; to extend the initiative too, run the command again without `--brief`.
+- **Brief**: write `{problem, goals, not_goals, success_kpi}` (`queue-dag.md` `initiatives`) to a file with the proposal, show it in the sign-off gate and pass it as `--brief`. State in `not_goals` what a worker might be tempted to change on the way. The same command with a new file replaces the brief of an existing initiative and leaves its milestones as they are; to extend the initiative too, run the command again without `--brief` or `--stop-rules`.
 - **No upfront claims**: the design step never claims issues. Claims happen just in time when each milestone enters planning (`phase-plan.md` § Initiative milestone claim, `scripts/initiative-claim.ts`).
-- **One owner sign-off gate per initiative**: surface the proposal through `askOrPark()` (`clarify-gates.md` § C3 adapter) using the payload contract in `clarify-gates.md` § Initiative sign-off gate (`clarify-gates.md` § Gate Content Contract (R-003)) before activating the initiative. Only after owner approval does the orchestrator record the decision (`campaign-record.ts decision`) and persist the `initiatives.<id>` entry (`status: active`, milestones `pending`) with `scripts/initiative-design.ts --apply --activate --initiative <id>` (through `installStateFile`; exit `1` on a cycle, over-budget milestone, nothing to propose, `done` initiative or refused write, `2` on a usage error). Do not claim or plan any proposed milestone while sign-off is pending.
+- **One owner sign-off gate per initiative**: surface the proposal through `askOrPark()` (`clarify-gates.md` § C3 adapter) using the payload contract in `clarify-gates.md` § Initiative sign-off gate (`clarify-gates.md` § Gate Content Contract (R-003)) before activating the initiative. Only after owner approval does the orchestrator record the decision (`campaign-record.ts decision`) and persist the `initiatives.<id>` entry (`status: active`, milestones `pending`) with `scripts/initiative-design.ts --apply --activate --initiative <id>` (through `installStateFile`; exit `1` on a cycle, over-budget milestone, nothing to propose, `done` or `paused` initiative or refused write, `2` on a usage error). Do not claim or plan any proposed milestone while sign-off is pending.
+
+### Stop rules
+
+An initiative may set limits on itself, in a JSON file passed as `--stop-rules` with the apply that activates it. On an existing initiative the same command sets the rules and nothing else:
+
+| Rule | The initiative is paused when |
+|------|-------------------------------|
+| `max_consecutive_failures` | That many failures came in a row: a pull request of its issues closed unmerged, or an attempt discarded on one of its improvement loops. A merged pull request clears the closed ones before it, unless it is a loop's: there a kept attempt ends the run |
+| `min_kpi_delta` | The last measured attempt on one of its improvement loops gained less than this, in the unit of the loop's metric. An attempt without a number does not count |
+
+An attempt counts once its ledger line is merged and in the campaign's checkout. Rules set on an existing initiative also judge its earlier failures, back to its last resume.
+
+- **Pause**: the forge sync of every turn evaluates the rules, writes `status: paused` with its `pause_reason` and parks one owner decision. `wave-plan.ts plan` and `check` evaluate them too, so an initiative that broke one gets no unit even before the next sync. Its issues, and the issue of any of its improvement loops, read as held for the owner; a pull request that only waits for its merge still merges, and work already running finishes. Every other initiative and issue goes on.
+- **Resume**: the parked decision names the `pause_reason` and offers to leave the initiative paused, to resume, or to resume with other rules or another brief. When the owner chooses to resume, record the answer (`campaign-record.ts resolve`, `decision-parking.md`) and run the `--resume` command above. Failures from before the resume no longer count. Never resume without that answer.
 
 ## Phase label
 

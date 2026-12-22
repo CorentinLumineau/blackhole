@@ -1657,7 +1657,7 @@ describe('validateStateWrite — initiatives', () => {
   const withInitiatives = (initiatives: unknown, issues: Record<string, unknown> = { '11': { status: 'ready' } }) => ({ issues, initiatives });
 
   test('exports the status enums', () => {
-    expect(INITIATIVE_STATUSES).toEqual(['proposed', 'active', 'done']);
+    expect(INITIATIVE_STATUSES).toEqual(['proposed', 'active', 'paused', 'done']);
     expect(MILESTONE_STATUSES).toEqual(['pending', 'in-flight', 'merged', 'closed']);
   });
 
@@ -1676,6 +1676,11 @@ describe('validateStateWrite — initiatives', () => {
     ['missing topic', withInitiatives({ burn: ini({ topic: '' }) }), 'initiative "burn" topic is not a non-empty string'],
     ['bad initiative status', withInitiatives({ burn: ini({ status: 'weird' }) }), 'initiative "burn" status "weird"'],
     ['malformed brief', withInitiatives({ burn: ini({ brief: { non_goals: ['x'] } }) }), 'initiative "burn" brief has unknown field "non_goals"'],
+    ['unknown stop rule', withInitiatives({ burn: ini({ stop_rules: { max_failures: 2 } }) }), 'initiative "burn" stop_rules has unknown rule "max_failures"'],
+    ['paused without a reason', withInitiatives({ burn: ini({ status: 'paused' }) }), 'initiative "burn" pause_reason'],
+    ['a pause reason while active', withInitiatives({ burn: ini({ pause_reason: 'x' }) }), 'initiative "burn" pause_reason'],
+    ['bad resumed_at', withInitiatives({ burn: ini({ resumed_at: 'soon' }) }), 'initiative "burn" resumed_at is not a timestamp'],
+    ['bad failed_prs', withInitiatives({ burn: ini({ failed_prs: [{ pr: 0, at: '2026-12-01T00:00:00Z' }] }) }), 'initiative "burn" failed_prs is not a list'],
     ['milestones not an array', withInitiatives({ burn: ini({}, {}) }), 'initiative "burn" milestones is not a non-empty array'],
     ['milestones empty', withInitiatives({ burn: ini({}, []) }), 'initiative "burn" milestones is not a non-empty array'],
     ['milestone not an object', withInitiatives({ burn: ini({}, ['x']) }), 'initiative "burn" milestone #1 is not an object'],

@@ -9,7 +9,6 @@ import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
-import { trunkFixIssues } from './merge-next.ts';
 import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
 import { milestoneUnits, proposeGroups, waitingOnMilestones, type MilestoneDrop } from './wave-group.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
