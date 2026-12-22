@@ -149,9 +149,8 @@ describe('descendantPids', () => {
 
 describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('returns the pass exit code when it finishes inside the bound', async () => {
-    const errs: string[] = [];
-    const code = await spawnBounded(['sh', '-c', 'exit 3'], 10_000, (l) => errs.push(l));
-    expect(code, errs.join('\n')).toBe(3);
+    // Printed as it comes, so a hang after the stall report still leaves the report in the job log.
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, console.error)).toBe(3);
   });
 
   test('a killed pass whose exit event never comes is given up after the grace', async () => {
