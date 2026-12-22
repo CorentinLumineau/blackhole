@@ -82,8 +82,11 @@ export const adrStatusDetail = (docs: FrontmatterDoc[], allowed: readonly string
   return bad ? `ADR status outside ${allowed.join('|')}: ${bad}` : undefined;
 };
 
+// The audit contract fixes this type for its reports (`audit-route.ts`), whatever the doc contract lists.
+const EXEMPT_TYPES: readonly string[] = ['audit'];
+
 // Docs whose `type` the contract does not list. A missing type is V-DOC-GOV-02's finding, not this one's.
 export const docTypeDetail = (docs: FrontmatterDoc[], allowed: readonly string[]): string | undefined => {
-  const bad = outside(docs, 'type', (t) => t !== '' && !allowed.includes(t));
+  const bad = outside(docs, 'type', (t) => t !== '' && !allowed.includes(t) && !EXEMPT_TYPES.includes(t));
   return bad ? `type outside ${allowed.join('|')}: ${bad}` : undefined;
 };

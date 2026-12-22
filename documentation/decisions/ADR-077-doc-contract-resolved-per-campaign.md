@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "Every campaign resolves one versioned doc contract (consumer file, then blackhole's bundled default; installed mercure is a dormant third candidate) through scripts/lib/doc-contract.ts instead of constants scattered across doc-health, the index generator and three scripts"
+summary: "Every campaign resolves one versioned doc contract (consumer file, then the active mercure, then blackhole's bundled default) through scripts/lib/doc-contract.ts instead of constants scattered across doc-health, the index generator and three scripts"
 status: accepted
 review_trigger: "on mercure publishing documentation/schema/doc-contract.json or on a doc-contract schema_version above 4"
 created: 2026-12-01
@@ -47,7 +47,8 @@ Mercure now publishes a contract, at a later `schema_version` and with other nam
 
 1. The loader reads a file by the keys it has. `frontmatter.required`, `archive_dir` and `index.{root,decisions}.columns` are aliases of the native keys, and the native key wins.
 2. Versions 1 to 4 are supported. A newer version is read when its `backward_compatible_since` is 4 or lower.
-3. The contract also carries `frontmatter.type`, `frontmatter.status`, `adr.status` and `thresholds`. doc-health and curate read them, so `DOC_HEALTH_THRESHOLDS` is gone. What the campaign writes stays code-owned (ADR-075).
-4. A fallback is drift: doc-health reports it with its reason, also when mercure is installed without a contract file.
+3. The contract also carries `frontmatter.type`, `frontmatter.status`, `adr.status` and `thresholds`. doc-health reads all of them and curate reads the deprecation window, so `DOC_HEALTH_THRESHOLDS` is gone. What the campaign writes stays code-owned (ADR-075).
+4. A fallback is drift: doc-health reports it with its reason, also when mercure is installed without a contract file. "Installed" means the one active install: enabled, not pinned to another project, newest first. Cached leftovers no longer count.
+5. A version 1 file that already held one of these keys had them ignored; they are now read.
 
 Rejected: keying on the version number alone, which refuses every additive release until this repo changes.

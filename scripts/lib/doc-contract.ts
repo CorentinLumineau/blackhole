@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
-import { claudeConfigDir } from './rate-limit-cache.ts';
-import { compareVersions, listCachedVersions, listDirOrEmpty, readFileOrNull, readInstalledPluginRows } from './plugin-drift.ts';
+import { activeMercureRoot } from './mercure-install.ts';
+import { readFileOrNull } from './plugin-drift.ts';
 import bundledJson from './doc-contract.default.json';
 
 /**
@@ -83,7 +83,7 @@ const withNativeKeys = (raw: Record<string, unknown>): Record<string, unknown> =
   const out = { ...raw };
   for (const { section, key, at } of KEY_ALIASES) {
     const value = at.reduce<unknown>((v, k) => (isRecord(v) ? v[k] : undefined), raw);
-    const target = out[section] ?? {};
+    const target = section in out ? out[section] : {};
     if (value !== undefined && isRecord(target) && !(key in target)) out[section] = { ...target, [key]: value };
   }
   if ('archive_dir' in raw && !('archive' in raw)) {
@@ -96,7 +96,7 @@ const versionError = (raw: Record<string, unknown>): string | null => {
   const { schema_version: version, backward_compatible_since: since } = raw;
   const supported = DOC_CONTRACT_SUPPORTED_SCHEMA_VERSION;
   if (!Number.isInteger(version) || (version as number) < 1) return `schema_version ${JSON.stringify(version)} is not a positive integer`;
-  if ((version as number) <= supported || (Number.isInteger(since) && (since as number) <= supported)) return null;
+  if ((version as number) <= supported || (Number.isInteger(since) && (since as number) >= 1 && (since as number) <= supported)) return null;
   return `schema_version ${version} is newer than ${supported} and backward_compatible_since ${JSON.stringify(since)} does not cover ${supported}`;
 };
 
@@ -176,22 +176,10 @@ const parseContract = (file: unknown): Parsed => {
   };
 };
 
-const MERCURE_PLUGIN = 'mercure';
-const MERCURE_MARKETPLACES = ['mercure', 'mercure-beta'];
-
-/** Contract files of the installed mercure, newest cached version first; `[]` when none is installed. */
-export const defaultMercureContractPaths = (env: NodeJS.ProcessEnv = process.env): string[] => {
-  const pluginsDir = path.join(claudeConfigDir(env), 'plugins');
-  const installed = MERCURE_MARKETPLACES.flatMap((marketplace) =>
-    readInstalledPluginRows(readFileOrNull, path.join(pluginsDir, 'installed_plugins.json'), `${MERCURE_PLUGIN}@${marketplace}`)
-      .flatMap((r) => (typeof r.installPath === 'string' ? [r.installPath] : [])),
-  );
-  const cached = MERCURE_MARKETPLACES.flatMap((marketplace) => {
-    const cacheDir = path.join(pluginsDir, 'cache', marketplace, MERCURE_PLUGIN);
-    return listCachedVersions(cacheDir, listDirOrEmpty).sort((a, b) => compareVersions(b, a)).map((v) => path.join(cacheDir, v));
-  });
-  const roots = [...installed, ...cached];
-  return [...new Set(roots)].map((r) => path.join(r, MERCURE_CONTRACT_RELATIVE_PATH));
+/** The contract file of the mercure this repo runs, `[]` when none is active. */
+export const defaultMercureContractPaths = (repoRoot: string, env: NodeJS.ProcessEnv = process.env): string[] => {
+  const mercureRoot = activeMercureRoot(repoRoot, env);
+  return mercureRoot === null ? [] : [path.join(mercureRoot, MERCURE_CONTRACT_RELATIVE_PATH)];
 };
 
 /**
@@ -200,7 +188,7 @@ export const defaultMercureContractPaths = (env: NodeJS.ProcessEnv = process.env
  * source was expected.
  */
 export const resolveDocContract = (repoRoot: string, opts: ResolveDocContractOptions = {}): ResolvedDocContract => {
-  const mercureFiles = opts.mercureContractPaths ?? defaultMercureContractPaths();
+  const mercureFiles = opts.mercureContractPaths ?? defaultMercureContractPaths(repoRoot);
   const candidates: Array<{ source: 'consumer' | 'mercure'; file: string }> = [
     { source: 'consumer', file: path.join(repoRoot, DOC_CONTRACT_RELATIVE_PATH) },
     ...mercureFiles.map((file) => ({ source: 'mercure' as const, file })),

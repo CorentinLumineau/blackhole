@@ -1,5 +1,5 @@
 ---
-type: architecture
+type: reference
 summary: "Adaptive phase routing architecture — router-agent flag contract and re-route checkpoints"
 status: current
 review_trigger: "on ADR-004 amendment"

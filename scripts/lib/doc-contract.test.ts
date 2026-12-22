@@ -8,7 +8,6 @@ import {
   DOC_CONTRACT_SUPPORTED_SCHEMA_VERSION,
   hashDocContract,
   isArchivedDocPath,
-  MERCURE_CONTRACT_RELATIVE_PATH,
   resolveDocContract,
 } from './doc-contract.ts';
 import { ADR_STATUS_ENUM } from '../checks/adr-status.check.ts';
@@ -162,7 +161,7 @@ describe('a contract in the mercure shape', () => {
     withTempDir('doc-contract', (repo) => {
       const next = DOC_CONTRACT_SUPPORTED_SCHEMA_VERSION + 1;
       expect(resolveMercure(repo, mercureShape({ schema_version: next })).contract.thresholds.single_doc_lines).toBe(111);
-      for (const since of [next, undefined, '1']) {
+      for (const since of [next, undefined, '1', -7]) {
         const r = resolveMercure(repo, mercureShape({ schema_version: next, backward_compatible_since: since }));
         expect(r.source).toBe('bundled');
         expect(r.fellBackBecause).toMatch(/schema_version/);
@@ -193,6 +192,7 @@ describe('a contract in the mercure shape', () => {
     ['a string threshold', { thresholds: { deprecation_window_days: '90' } }, 'thresholds.deprecation_window_days'],
     ['an empty type list', { frontmatter: { required: ['type'], type: [] } }, 'frontmatter.type'],
     ['a wrong-typed required list', { frontmatter: { required: 'type' } }, 'lifecycle.required_keys'],
+    ['a null section beside its alias', { lifecycle: null }, 'lifecycle must be an object'],
     ['a non-object frontmatter', { frontmatter: 'x' }, 'frontmatter must be an object'],
     ['wrong-typed ADR statuses', { adr: { status: 'agreed' } }, 'adr.status'],
   ])('%s is rejected with a reason', (_label, over, reason) => {
@@ -273,34 +273,13 @@ describe('decision_record section', () => {
 });
 
 describe('defaultMercureContractPaths', () => {
-  test('every candidate ends with the path mercure publishes, not the consumer path', () => {
+  test('is the path the active mercure publishes, not the consumer path; empty with no install', () => {
     withTempDir('doc-contract', (cfg) => {
-      writeJson(path.join(cfg, 'plugins', 'installed_plugins.json'), { plugins: { 'mercure@mercure': [{ installPath: '/opt/m' }] } });
-      const [found] = defaultMercureContractPaths({ CLAUDE_CONFIG_DIR: cfg });
-      expect(found).toBe(path.join('/opt/m', 'schemas', 'doc-contract.json'));
-      expect(found.endsWith(DOC_CONTRACT_RELATIVE_PATH)).toBe(false);
-    });
-  });
-
-  test('reads CLAUDE_CONFIG_DIR: installed row first, then cached versions newest first', () => {
-    withTempDir('doc-contract', (cfg) => {
-      const plugins = path.join(cfg, 'plugins');
-      writeJson(path.join(plugins, 'installed_plugins.json'), {
-        plugins: { 'mercure@mercure-beta': [{ installPath: '/opt/mercure-installed' }] },
-      });
-      for (const v of ['9.2.0', '9.18.0', 'not-a-version']) fs.mkdirSync(path.join(plugins, 'cache', 'mercure', 'mercure', v), { recursive: true });
-      const found = defaultMercureContractPaths({ CLAUDE_CONFIG_DIR: cfg });
-      expect(found[0]).toBe(path.join('/opt/mercure-installed', MERCURE_CONTRACT_RELATIVE_PATH));
-      expect(found.slice(1)).toEqual([
-        path.join(plugins, 'cache', 'mercure', 'mercure', '9.18.0', MERCURE_CONTRACT_RELATIVE_PATH),
-        path.join(plugins, 'cache', 'mercure', 'mercure', '9.2.0', MERCURE_CONTRACT_RELATIVE_PATH),
-      ]);
-    });
-  });
-
-  test('an empty config dir finds nothing', () => {
-    withTempDir('doc-contract', (cfg) => {
-      expect(defaultMercureContractPaths({ CLAUDE_CONFIG_DIR: cfg })).toEqual([]);
+      const paths = () => defaultMercureContractPaths(path.join(cfg, 'repo'), { CLAUDE_CONFIG_DIR: cfg });
+      expect(paths()).toEqual([]);
+      writeJson(path.join(cfg, 'plugins', 'installed_plugins.json'), { plugins: { 'mercure@mercure': [{ installPath: '/opt/m', version: '9.18.0' }] } });
+      expect(paths()).toEqual([path.join('/opt/m', 'schemas', 'doc-contract.json')]);
+      expect(paths()[0].endsWith(DOC_CONTRACT_RELATIVE_PATH)).toBe(false);
     });
   });
 });
