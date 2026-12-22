@@ -723,6 +723,15 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
       expect(out.units.map((u: { issue: number }) => u.issue)).toContain(1);
     });
 
+    test('a session with no record (token mode) holds a labelled handle unit: fail closed until the claim is released', () => {
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      label(3, ['in-progress:acct'], { phase: 'handle' });
+      const r = Bun.spawnSync(['bun', SCRIPT, 'plan', '--campaign-dir', dirOf(), ...GATES], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: '' } });
+      const out = JSON.parse(r.stdout.toString());
+      expect(out.held).toContainEqual({ id: 'o/a#3', issue: 3, reason: 'peer-claim', detail: ['in-progress:acct'] });
+      expect(out.units.map((u: { issue: number }) => u.issue)).toEqual([1, 2]);
+    });
+
     test('another lane\'s label, an agent:* label and a labelled entry with a PR are not label holds', () => {
       fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
       label(1, ['in-progress:claude']);
