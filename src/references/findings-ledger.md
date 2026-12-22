@@ -143,7 +143,7 @@ A `recheck[]` `verdict: fixed` prior row (issue #485) transitions `open → reso
 orchestrator runs § Write protocol step 3's dedup check for the current append batch — this is
 what keeps that check's `open`/`deferred` status filter (step 3, above) from silently absorbing
 a new, distinct finding sharing the resolved row's key. When a state merge left two rows of the
-PR that answer to the cited id (`id` or `renumbered_from`), `review-aggregate.ts` clears neither and
+issue or the PR that answer to the cited id (`id` or `renumbered_from`), `review-aggregate.ts` clears neither and
 lists the id in `unresolved_recheck`, and `record-review.ts` exits 1 with nothing written. Cite every
 finding by its present id in the reviewer JSON, then aggregate and record again: a renumbered row that
 is cited by its present id no longer answers to its old one.
