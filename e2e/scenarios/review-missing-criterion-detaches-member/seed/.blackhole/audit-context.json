@@ -1,5 +1,6 @@
 {
   "changedFiles": ["src/sync/retry.ts"],
   "addedFiles": [],
-  "hasPlan": true
+  "hasPlan": true,
+  "config": { "docs_governance": { "enabled": false } }
 }

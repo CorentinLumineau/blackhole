@@ -127,7 +127,7 @@ has no `documentation/` target.
       `on issue-close #N` (`doc-governance.md` § Lifecycle Frontmatter), not free text.
    3. Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`.
       It writes the durable copy (`staged/<issue>/plan-{slug}.md`: campaign-only keys dropped, lifecycle keys of
-      the resolved doc contract added) and its manifest entry, and prints both paths. Never write either by
+      the resolved contract added, `doc-governance.md` § Doc Contract) and its manifest entry, and prints both paths. Never write either by
       hand: a manifest entry that is missing or malformed parks the issue at dispatch. Exit 1 names what to
       add. Never commit into `documentation/` — the implementer carry-step owns delivery.
    4. **Run it again after any later edit of the plan** (a revision, a critic's finding, an owner answer): it refreshes the one
