@@ -5,7 +5,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
-import { git, listStateFiles, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { git, listStateFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -413,6 +413,51 @@ describe('state branch store (ADR-049)', () => {
       const final = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
       expect(Object.keys(final.issues)).toEqual(['1', '2']);
     });
+  });
+
+  test('the lines another clone logged survive two pushes of a clone that had no log yet', () => {
+    withRemote((clone) => {
+      const [a, b] = [clone('a'), clone('b')];
+      const queue = (at: string) => `${JSON.stringify({ refreshed_at: at, issues: { '1': { status: 'ready' } } }, null, 2)}\n`;
+      const log = '.blackhole/decisions.jsonl';
+      const line = (ts: string) => `${JSON.stringify({ ts, action: 'claim' })}\n`;
+      write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z') });
+      pushState(a, 'init');
+      pullState(b, { force: true });
+      write(b, { [log]: line('2026-12-10T10:01:00.000Z') });
+      expect(pushState(b, 'b decides').status).toBe('pushed');
+      write(a, { '.blackhole/queue.json': queue('2026-12-10T10:02:00Z') });
+      expect(pushState(a, 'a without a log').status).toBe('pushed');
+      fs.appendFileSync(path.join(a, log), line('2026-12-10T10:03:00.000Z'));
+      expect(pushState(a, 'a decides').status).toBe('pushed');
+      const verify = clone('verify');
+      pullState(verify);
+      expect(fs.readFileSync(path.join(verify, log), 'utf-8')).toBe(line('2026-12-10T10:01:00.000Z') + line('2026-12-10T10:03:00.000Z'));
+    });
+  });
+
+  test('a pull keeps the lines this clone logged and has not pushed, forced or not', () => {
+    withRemote((clone) => {
+      const [a, b] = [clone('a'), clone('b')];
+      const log = '.blackhole/decisions.jsonl';
+      const line = (ts: string) => `${JSON.stringify({ ts, action: 'claim' })}\n`;
+      const [first, second, third] = ['2026-12-10T10:01:00.000Z', '2026-12-10T10:02:00.000Z', '2026-12-10T10:03:00.000Z'].map(line);
+      write(a, { '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:00:00Z', issues: {} }, null, 2)}\n`, [log]: first });
+      pushState(a, 'init');
+      write(b, { [log]: second });
+      expect(pullState(b).status).toBe('restored');
+      expect(fs.readFileSync(path.join(b, log), 'utf-8')).toBe(first + second);
+      fs.appendFileSync(path.join(b, log), third);
+      pullState(b, { force: true });
+      expect(fs.readFileSync(path.join(b, log), 'utf-8')).toBe(first + second + third);
+    });
+  });
+
+  test('two append-only logs merge to every line once, in time order', () => {
+    const line = (ts: string, action: string) => `${JSON.stringify({ ts, action })}\n`;
+    const [a, b, c] = [line('2026-12-20T10:00:00.000Z', 'claim'), line('2026-12-21T10:00:00.000Z', 'pause'), line('2026-12-22T10:00:00.000Z', 'merge')];
+    expect(mergeAppendOnlyLog(a + c, a + b)).toBe(a + b + c);
+    expect(mergeAppendOnlyLog('', a)).toBe(a);
   });
 
   test('pushState reports commit:rel context when remoteTip holds malformed JSON', () => {

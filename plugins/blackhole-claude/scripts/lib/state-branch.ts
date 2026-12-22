@@ -6,6 +6,7 @@ import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
+import { DECISIONS_LOG } from './decision-events.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -240,6 +241,13 @@ export const mergeFindingsLedgerJson = (
   return mergedTop;
 };
 
+/** Two append-only logs as one: every line of either once, in time order (each line opens with its `ts`). */
+export const mergeAppendOnlyLog = (local: string, remote: string): string => {
+  const lines = [...new Set([...remote.split('\n'), ...local.split('\n')])].filter((l) => l.trim());
+  const at = (line: string): string => /^\{"ts":"([^"]*)"/.exec(line)?.[1] ?? '';
+  return lines.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map((l) => `${l}\n`).join('');
+};
+
 const readBaseTip = (repoRoot: string): string | null => {
   const abs = path.join(repoRoot, BASE_TIP_REL);
   if (!fs.existsSync(abs)) return null;
@@ -383,6 +391,12 @@ const mergeLocalWithRemote = (
     );
     writeAtomic(abs, validated);
   }
+
+  const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
+  const logPath = path.join(repoRoot, logRel);
+  const remoteLog = spawnSync('git', ['cat-file', 'blob', `${remoteTip}:${logRel}`], { cwd: repoRoot, encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
+  // Also written when this clone has no log yet: the next push builds the tree from local files alone.
+  if (!remoteLog.error && remoteLog.status === 0) writeAtomic(logPath, mergeAppendOnlyLog(fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf-8') : '', remoteLog.stdout));
 };
 
 const remoteTreeEntries = (repoRoot: string, tip: string): Array<{ mode: string; hash: string; rel: string }> => {
@@ -553,9 +567,16 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   if (!tip) return { status: 'absent' };
 
   const paths = git(repoRoot, ['ls-tree', '-r', '--name-only', tip, '--', STATE_DIR]).split('\n').filter(Boolean);
-  const blobs = paths.map((rel) => ({ rel, content: blobContent(repoRoot, `${tip}:${rel}`) }));
+  const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
+  // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
+  const kept = (rel: string, content: Buffer): Buffer => {
+    const abs = path.join(repoRoot, rel);
+    return rel === logRel && fs.existsSync(abs) ? Buffer.from(mergeAppendOnlyLog(fs.readFileSync(abs, 'utf-8'), content.toString('utf-8'))) : content;
+  };
+  const blobs = paths.map((rel) => ({ rel, content: kept(rel, blobContent(repoRoot, `${tip}:${rel}`)) }));
   const differing = blobs
     .filter(({ rel, content }) => {
+      if (rel === logRel) return false;
       const abs = path.join(repoRoot, rel);
       return fs.existsSync(abs) && !fs.readFileSync(abs).equals(content);
     })

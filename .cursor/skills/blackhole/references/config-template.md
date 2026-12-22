@@ -222,6 +222,7 @@ Runtime state files (gitignored in consumer repos):
 | `experiment-fresh-session.json` | Opt-in fresh-session experiment segment log (`scripts/fresh-session-experiment.ts`; written only when `experiment.fresh_session_every_turns` is set) |
 | `owner-decisions.json` | The owner's decisions, one dated line each (`status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | Owner questions parked for the decide round, `/blackhole decide` (`decision-parking.md`) |
+| `decisions.jsonl` | What the campaign decided and why, append only (`blackhole-state.md` § Paths) |
 
 On first bootstrap, copy template to runtime if missing fields — do not
 overwrite existing runtime config without user confirmation.

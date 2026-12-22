@@ -144,6 +144,10 @@ else `claude`) and writes nothing.
   `initiative-design.ts --resume --initiative cashflow-v3` sets it active again. The rules live in `queue.json` only: a loop
   manifest already names its initiative, and two places could disagree. An absolute
   error-rate ceiling is not supported: an error rate can be the metric of a loop, and `min_kpi_delta` pauses on one that got worse.
+- 2026-12-22 (#2711): the write guard logs what the campaign decides, with the reason, to `.blackhole/decisions.jsonl`, and
+  `campaign-status.ts activity` sums it per initiative. The lines come from the difference between two versions of
+  `queue.json`, not from a call in each script: agents also edit the queue by hand, and every write already passes the
+  guard. A worker's run time exists nowhere else, since its `dispatch` stamp is cleared at triage.
 - 2026-12-22 (#2710): an initiative accepts an optional `brief` (`problem`, `goals`, `not_goals`, `success_kpi`).
   `scripts/initiative-design.ts --brief` sets it and `scripts/initiative-claim.ts` prints it rendered, for the prompts of
   every planner, implementer and reviewer of its milestones. It is capped at 1500 characters, since each of them pays for it.
