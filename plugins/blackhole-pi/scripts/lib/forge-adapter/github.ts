@@ -12,6 +12,7 @@ import {
   listChecksAsync,
   listPrFilesAsync,
   listIssuesAsync,
+  listPagedAsync,
   listPrsAsync,
   mapRestIssue,
   mapRestPr,
@@ -249,14 +250,14 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     return clearTargetPhase(this.phaseOps(), target);
   }
 
-  /** The first page (100) of an issue's comments, oldest first; a failed call throws. */
-  async issueComments(issue: number): Promise<IssueComment[]> {
-    return (
-      await runGhApiRestJsonAsync<Array<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }>>(
-        'GET',
-        `repos/${this.repo}/issues/${issue}/comments?per_page=100`,
-      )
-    ).map((c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }));
+  /** Every comment of an issue, oldest first; a failed call throws. */
+  issueComments(issue: number): Promise<IssueComment[]> {
+    return listPagedAsync<{ id: number; body?: string | null; created_at?: string | null; author_association?: string | null }, IssueComment>(
+      `repos/${this.repo}/issues/${issue}/comments`,
+      {},
+      Infinity,
+      (c) => ({ id: c.id, body: c.body ?? '', createdAt: c.created_at ?? null, authorAssociation: c.author_association ?? null }),
+    );
   }
 
   async upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'> {
