@@ -16,6 +16,7 @@ import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import { loopIssueTitle } from './improvement-loop/next.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
 import { initiativeMembers } from './initiative-members.ts';
 import { recordPrOutcomes } from './stop-rules.ts';
@@ -555,7 +556,10 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).
   const order = [...(input.queue?.user_queue_order ?? [])];
+  // The pull request of a loop may carry nothing but discarded attempts: its ledger says whether it ends a run of failures, not its merge.
+  const loopTitles = new Set((input.loops ?? []).map((l) => loopIssueTitle(l.manifest.id)));
   const merges = Object.entries(issues).flatMap(([key, e]) => {
+    if (loopTitles.has(e.title ?? '')) return [];
     const row = typeof e.pr === 'number' ? prRows.get(e.pr) : undefined;
     return row?.state === 'MERGED' && row.mergedAt ? [{ issue: Number(key), at: row.mergedAt }] : [];
   });

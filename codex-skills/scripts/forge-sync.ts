@@ -170,7 +170,7 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
     const resume = `initiative-design.ts --resume --initiative ${id}`;
     const question = `Initiative ${id} (${ini.topic}) is paused by its stop rule. Resume it?`;
     // One still parked is about an earlier pause: the owner decides on this one.
-    file = { ...file, decisions: file.decisions.filter((d) => d.question !== question) };
+    file = { ...file, decisions: file.decisions.filter((d) => d.question !== question || d.evidence === ini.pause_reason) };
     ({ file } = addPendingDecision(file, {
       question,
       options: [

@@ -6,6 +6,7 @@ import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
+import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
@@ -423,6 +424,24 @@ describe('forge-sync of an initiative with stop rules', () => {
     expect((parked()[0]!.options as Array<{ label: string }>).some((o) => /^hold/i.test(o.label))).toBe(false);
     expect((await sync()).paused).toBeUndefined();
     expect(parked()).toHaveLength(1);
+  });
+
+  test('a close on the issue of a loop counts before any initiative has a rule', async () => {
+    fs.mkdirSync(path.join(campaign(), 'loops'), { recursive: true });
+    fs.writeFileSync(path.join(campaign(), 'loops', 'debt.json'), JSON.stringify(manifestOf({ initiative: { id: 'a', milestone: 'M1' } })));
+    const title = '[Kaizen] loop debt';
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues: { '7': { title, status: 'ready', phase: 'review', pr: 77, notes: null } }, initiatives: { a: initiative({ stop_rules: undefined }) } }));
+    await sync({ adapter: fakeForge({ issues: [issue(7, { title })], prs: { all: [] } }) });
+    expect(initiatives().a.failed_prs).toEqual([{ pr: 77, at: NOW }]);
+  });
+
+  test('a pause that could not be written keeps its decision when it is parked again', async () => {
+    seed();
+    const before = fs.readFileSync(path.join(campaign(), 'queue.json'));
+    await sync();
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), before);
+    await sync();
+    expect(parked().map((d) => d.id)).toEqual(['PD-1']);
   });
 
   test('a second pause replaces a decision still parked about the first', async () => {

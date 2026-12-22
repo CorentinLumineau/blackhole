@@ -144,7 +144,7 @@ An initiative may set limits on itself, in a JSON file passed as `--stop-rules` 
 
 | Rule | The initiative is paused when |
 |------|-------------------------------|
-| `max_consecutive_failures` | That many failures came in a row: a pull request of its issues closed unmerged, or an attempt discarded on one of its improvement loops. A merged pull request clears the closed ones before it; a kept attempt ends the run |
+| `max_consecutive_failures` | That many failures came in a row: a pull request of its issues closed unmerged, or an attempt discarded on one of its improvement loops. A merged pull request clears the closed ones before it, unless it is a loop's: there a kept attempt ends the run |
 | `min_kpi_delta` | The last measured attempt on one of its improvement loops gained less than this, in the unit of the loop's metric. An attempt without a number does not count |
 
 An attempt counts once its ledger line is merged and in the campaign's checkout. Rules set on an existing initiative also judge its earlier failures, back to its last resume.

@@ -612,6 +612,10 @@ describe('syncQueue — linked PR reconcile', () => {
     const own = { issues: { '42': { ...queue().issues['42'], title: '[Kaizen] loop debt' } }, initiatives: { kpi: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [50], status: 'pending' }] } } };
     const r = sync({ queue: own, issues: [issue(42, { title: '[Kaizen] loop debt' })], prs: [{ ...closedUnmerged, closedAt: '2026-11-17T08:00:00Z' }], loops: [{ manifest: manifestOf(), entries: [] }] });
     expect(r.queue.initiatives?.kpi.failed_prs).toEqual([{ pr: 5825, at: '2026-11-17T08:00:00Z' }]);
+    const merged = pr(5830, { state: 'MERGED', mergedAt: AFTER, body: 'Closes #42' });
+    const landed = sync({ queue: r.queue, issues: [issue(42, { title: '[Kaizen] loop debt', state: 'CLOSED' })], prs: [merged], loops: [{ manifest: manifestOf(), entries: [] }] });
+    expect(landed.queue.issues['42'].status).toBe('merged');
+    expect(landed.queue.initiatives?.kpi.failed_prs).toHaveLength(1);
   });
 
   test('a merge the campaign recorded itself clears the count too, one from before the failure does not', () => {
