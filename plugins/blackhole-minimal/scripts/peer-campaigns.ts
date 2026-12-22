@@ -128,18 +128,30 @@ export function resolveClone(campaignDir: string, deps: RegistryDeps): Clone | n
   return { worktree: recordedWorktree(fs.realpathSync(top.stdout)), registry: path.join(common, REGISTRY_DIR) };
 }
 
-const readOptionalJson = (file: string): unknown => {
+/** A campaign file that exists but cannot be read: taken as absent, it would say "no claims" or "solo" for a session that has some. */
+class CampaignFileUnreadable extends Error {}
+
+/** A campaign file's JSON, or null when there is no such file. Throws `CampaignFileUnreadable` when it cannot be read. */
+const readCampaignFile = (campaignDir: string, name: string): unknown => {
+  const file = path.join(campaignDir, name);
   if (!fs.existsSync(file)) return null;
   try {
     return readJsonFile(file, file);
-  } catch {
-    return null;
+  } catch (error) {
+    throw new CampaignFileUnreadable(error instanceof Error ? error.message : String(error));
   }
 };
 
-const readSessionFile = (campaignDir: string, file: string): string | null => {
-  const session = (readOptionalJson(path.join(campaignDir, file)) as { session?: unknown } | null)?.session;
-  return isSessionId(session) ? session : null;
+/** The session id a session file holds; null when it is absent or torn, which the next heartbeat heals by writing a new one. */
+const readSessionFile = (campaignDir: string, name: string): string | null => {
+  const file = path.join(campaignDir, name);
+  if (!fs.existsSync(file)) return null;
+  try {
+    const session = (readJsonFile(file, file) as { session?: unknown } | null)?.session;
+    return isSessionId(session) ? session : null;
+  } catch {
+    return null;
+  }
 };
 
 /** This session's id from its token file; null when none was minted yet. */
@@ -223,7 +235,7 @@ const recordsOf = (entries: RegistryEntry[]): PeerRecord[] =>
 
 type Coordination = { role: PeerRole; manager_session: string | null };
 const readCoordination = (campaignDir: string): Coordination => {
-  const c = (readOptionalJson(path.join(campaignDir, 'config.json')) as { usage_budget?: { coordination?: Record<string, unknown> } } | null)
+  const c = (readCampaignFile(campaignDir, 'config.json') as { usage_budget?: { coordination?: Record<string, unknown> } } | null)
     ?.usage_budget?.coordination;
   const role = PEER_ROLES.includes(c?.role as PeerRole) ? (c?.role as PeerRole) : 'solo';
   const manager = isHostSession(c?.manager_session) ? c.manager_session : null;
@@ -280,7 +292,7 @@ function bestEffort(write: () => boolean): boolean {
   try {
     return write();
   } catch (error) {
-    if (error instanceof HeartbeatRefused) return false;
+    if (error instanceof HeartbeatRefused || error instanceof CampaignFileUnreadable) return false;
     const { code } = error as NodeJS.ErrnoException;
     if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return false;
     throw error;
@@ -342,6 +354,9 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
       `worktree ${JSON.stringify(clone.worktree)}, host ${JSON.stringify(host)} or --host-session cannot be recorded: peers would read the record as unreadable (no ", $, backtick, \\ or control characters)`,
     );
   }
+  // Read before the first write, so a refusal leaves the last record and its claims as they were.
+  const queue = readCampaignFile(campaignDir, 'queue.json') as QueueJson | null;
+  const coordination = readCoordination(campaignDir);
   const id = sessionIdentity(campaignDir, deps);
   let session = id.session;
   if (!session) {
@@ -362,7 +377,6 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   const own = records.find((r) => r.session === session);
   const nowMs = deps.nowMs();
   const now = new Date(nowMs).toISOString();
-  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as QueueJson | null;
   const startedAt = own?.started_at ?? now;
   // Read before the loop below deletes a predecessor's file: its claims move into this record.
   const inherited = records.filter((r) => r.session !== session && isSelf(r, self)).flatMap((r) => r.claims);
@@ -378,7 +392,7 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     host,
     host_session: hostSession ?? own?.host_session ?? null,
     host_pid: deps.hostPid(),
-    ...readCoordination(campaignDir),
+    ...coordination,
     turn,
     started_at: startedAt,
     heartbeat_at: now,
@@ -424,18 +438,16 @@ export function run(argv: string[], deps: RegistryDeps = realDeps): { code: numb
 }
 
 function runIn(sub: string, campaignDir: string, clone: Clone, turn: number, hostSession: string | null, deps: RegistryDeps): { code: number; out?: string; err?: string } {
-  if (sub === 'heartbeat') {
-    try {
-      return { code: 0, out: heartbeat(campaignDir, clone, turn, hostSession, deps) };
-    } catch (error) {
-      if (error instanceof HeartbeatRefused) return { code: 1, err: `peer-campaigns: ${error.message}` };
-      const { code } = error as NodeJS.ErrnoException;
-      if (typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return { code: 1, err: `peer-campaigns: heartbeat could not be written (${code}): ${clone.registry}` };
-      throw error;
-    }
+  try {
+    if (sub === 'heartbeat') return { code: 0, out: heartbeat(campaignDir, clone, turn, hostSession, deps) };
+    if (sub === 'release') return { code: 0, out: release(campaignDir, clone, deps) };
+    return { code: 0, out: JSON.stringify(detectIn(campaignDir, clone, deps), null, 2) };
+  } catch (error) {
+    if (error instanceof HeartbeatRefused || error instanceof CampaignFileUnreadable) return { code: 1, err: `peer-campaigns: ${error.message}` };
+    const { code } = error as NodeJS.ErrnoException;
+    if (sub === 'heartbeat' && typeof code === 'string' && /^E[A-Z0-9]+$/.test(code)) return { code: 1, err: `peer-campaigns: heartbeat could not be written (${code}): ${clone.registry}` };
+    throw error;
   }
-  if (sub === 'release') return { code: 0, out: release(campaignDir, clone, deps) };
-  return { code: 0, out: JSON.stringify(detectIn(campaignDir, clone, deps), null, 2) };
 }
 
 /** The most issues one forge leg probes (one forge read each, serial), so a caller's wave stays bounded. */

@@ -120,7 +120,7 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
   }
 }
 
-/** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
+/** The `planWave` input from the campaign dirs and gate flags; a missing queue or an unreadable `run-context.json` exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
@@ -170,7 +170,13 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
         ? usage.workers
         : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
   // A checkout that cannot add worktrees (run-context.json `worker_cap`) bounds the wave whatever was requested.
-  const caps = dirs.map(readRecordedWorkerCap).filter((cap): cap is number => cap !== null);
+  let recorded: Array<number | null>;
+  try {
+    recorded = dirs.map(readRecordedWorkerCap);
+  } catch (error) {
+    return fail(noQueueCode, `wave-plan: cannot read the recorded worker cap: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const caps = recorded.filter((cap): cap is number => cap !== null);
   const parallelMax = capWorkersByRoute(requested, caps.length ? Math.min(...caps) : null).workers;
   const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
   if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);

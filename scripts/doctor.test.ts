@@ -712,6 +712,25 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
     }
   });
 
+  test('does not pass when the peer campaigns could not be read', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-peers-'));
+    try {
+      const repo = path.join(dir, 'repo');
+      const campaignDir = path.join(repo, '.blackhole');
+      fs.mkdirSync(campaignDir, { recursive: true });
+      expect(Bun.spawnSync(['git', 'init', '-q', repo]).exitCode).toBe(0);
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), '{not json');
+
+      const check = checkStateProtection(repo, { homeDir: path.join(dir, 'home'), env: {}, platform: 'darwin' });
+      expect(check).toMatchObject({ id: 'D-SANDBOX-01', severity: 'WARN', ok: false });
+      expect(check.detail).toContain('peer campaigns not checked');
+      expect(check.detail).toContain('config.json');
+      expect(exitCodeFromChecks([check])).toBe(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('runDoctorChecks includes D-SANDBOX-01', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-sandbox-run-'));
     try {

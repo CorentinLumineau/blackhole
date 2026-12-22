@@ -359,6 +359,50 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
   });
 });
 
+describe('peer-campaigns: a campaign file that does not parse', () => {
+  const dir = () => campaign(wt1);
+  const ownRecord = () => {
+    const { session } = JSON.parse(fs.readFileSync(path.join(dir(), '.tmp', 'campaign-session.json'), 'utf-8'));
+    return JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8'));
+  };
+  /** Heartbeats once with #7 in flight, breaks `file`, runs `check`, then restores both campaign files. */
+  const withBroken = (file: string, check: () => void) => {
+    const files = ['queue.json', 'config.json'].map((f) => path.join(dir(), f));
+    const before = files.map((f) => (fs.existsSync(f) ? fs.readFileSync(f) : null));
+    writeJson(files[0], { issues: { '7': { status: 'in-flight' } } });
+    try {
+      expect(run(['heartbeat', '--turn', '1', '--campaign-dir', dir()]).code).toBe(0);
+      fs.writeFileSync(path.join(dir(), file), '{not json');
+      check();
+    } finally {
+      run(['release', '--campaign-dir', dir()]);
+      files.forEach((f, i) => {
+        const content = before[i];
+        if (content === null) fs.rmSync(f, { force: true });
+        else fs.writeFileSync(f, content);
+      });
+    }
+  };
+
+  test.each(['queue.json', 'config.json'])('%s: the heartbeat is refused and the last record keeps its claims', (file) => {
+    withBroken(file, () => {
+      const r = run(['heartbeat', '--turn', '2', '--campaign-dir', dir()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(file);
+      expect(refreshHeartbeatForCampaign(dir())).toBe(false);
+      expect(ownRecord()).toMatchObject({ turn: 1, claims: [7] });
+    });
+  });
+
+  test('config.json: detect exits 1 naming the file', () => {
+    withBroken('config.json', () => {
+      const r = run(['detect', '--campaign-dir', dir()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('config.json');
+    });
+  });
+});
+
 describe('peer-campaigns: entries that are not plain record files', () => {
   const detectWt2 = () => JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)]).stdout);
 

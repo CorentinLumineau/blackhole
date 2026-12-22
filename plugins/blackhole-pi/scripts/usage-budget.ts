@@ -40,7 +40,8 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // queue backlog beyond idle runners and the allowance (default 1), and with every runner busy caps them at
 // idle runners plus the allowance, never below one, never above the verdict's own count. It fails open:
 // no flag, a flag without a value, both flags, an unreadable file or a malformed reading warns and changes nothing.
-// A `route.worker_cap` that run-context.json beside the config records (git worktree add blocked) caps `workers` on every verdict.
+// A `route.worker_cap` that run-context.json beside the config records (git worktree add blocked) caps `workers` on every verdict;
+// a run-context.json that cannot be read exits 2, since the cap is then unknown.
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
@@ -120,7 +121,9 @@ const main = (): void => {
   let budget;
   let preset: CatchupConfig | null = null;
   let source: UsageSource;
+  let workerCap: number | null;
   try {
+    workerCap = readRecordedWorkerCap(path.dirname(configPath));
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     budget = resolveUsageBudget(config);
     if (floor !== null) {
@@ -188,7 +191,7 @@ const main = (): void => {
     verdict = workersAllowed(limits, now as number, budget, parallelMax as number);
     if (reason) verdict.reasons.unshift(reason);
   }
-  const route = capWorkersByRoute(verdict.workers, readRecordedWorkerCap(path.dirname(configPath)));
+  const route = capWorkersByRoute(verdict.workers, workerCap);
   if (route.reason) {
     verdict.workers = route.workers;
     verdict.reasons.push(route.reason);

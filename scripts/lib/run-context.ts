@@ -146,15 +146,10 @@ export const workerCapOf = (record: unknown): number | null => {
   return typeof cap === 'number' && Number.isInteger(cap) && cap >= 1 ? cap : null;
 };
 
-/** `workerCapOf` for `run-context.json` in `campaignDir`; null when the file is absent or unreadable. */
+/** `workerCapOf` for `run-context.json` in `campaignDir`; null when the file is absent. Throws when it cannot be read: "no cap" would start more workers than the checkout may hold. */
 export const readRecordedWorkerCap = (campaignDir: string): number | null => {
   const file = path.join(campaignDir, 'run-context.json');
-  if (!fs.existsSync(file)) return null;
-  try {
-    return workerCapOf(readJsonFile(file, file));
-  } catch {
-    return null;
-  }
+  return fs.existsSync(file) ? workerCapOf(readJsonFile(file, file)) : null;
 };
 
 /** Lowers `workers` to the route's `worker_cap`, never raises them; `reason` is set only when it lowered them. */

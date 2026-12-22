@@ -193,7 +193,8 @@ It is advisory: `claim.ts` stays the dispatch gate. It fails closed: a
 registry entry whose mtime is within one lease of now and that cannot be read or trusted (not a
 regular file, unparseable, another version, misnamed, dated too far ahead) counts in `unreadable`
 and is named in `unreadable_files`, and the verdict is `unknown`, never `solo`. `heartbeat` refuses
-(exit 1, nothing written) a worktree or host its peers could not read. A peer counts as coordinated when it names this session as
+(exit 1, nothing written) a worktree or host its peers could not read, and a `queue.json` or `config.json` that
+cannot be read, so the last record keeps its claims; `detect` also exits 1 on such a `config.json`. A peer counts as coordinated when it names this session as
 manager, it is the manager this session joined, or it is a peer of that same manager; the launch
 gate asks only about the others (`launch-gate.md` § Questions).
 

@@ -383,8 +383,8 @@ export function checkStateProtection(
     try {
       const detected = fs.existsSync(campaignDir) ? detectForCampaign(campaignDir) : null;
       peerWorktrees = detected ? detected.peers.map((p) => p.worktree) : [];
-    } catch {
-      peerWorktrees = [];
+    } catch (error) {
+      return { id, severity: 'WARN', ok: false, detail: `peer campaigns not checked: ${error instanceof Error ? error.message : String(error)}` };
     }
   }
 

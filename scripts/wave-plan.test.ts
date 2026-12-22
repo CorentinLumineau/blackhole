@@ -114,6 +114,15 @@ describe('wave-plan plan', () => {
     expect(plan.units).toHaveLength(1);
   });
 
+  test('a run-context.json that does not parse plans no wave, since its worker_cap is unknown', () => {
+    const dir = campaign(light);
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
+    const r = run('plan', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toBe('');
+    expect(r.err).toContain('wave-plan: cannot read the recorded worker cap');
+  });
+
   test('two --campaign-dir share one slot pool and name units repo#issue', () => {
     const a = campaign(light, { repo: 'o/a', parallel_max: 3 });
     const b = campaign({ issues: { '1': { status: 'ready', pareto: p(9, 1) } } }, { repo: 'o/b', parallel_max: 3 });
