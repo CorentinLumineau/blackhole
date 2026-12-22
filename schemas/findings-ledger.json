@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/CorentinLumineau/blackhole/schemas/findings-ledger.json",
   "title": "Blackhole findings ledger (.blackhole/findings-ledger.json)",
-  "description": "Every finding a campaign raised, with what became of it, plus the routing decisions and the progress of the improvement hunts. Written by the campaign's orchestrator only; every other reader treats it as read-only. Unknown keys are allowed at every level and must be ignored.",
+  "description": "Every finding a campaign raised, with what became of it, plus the routing decisions and the progress of the improvement hunts. Written by the campaign's orchestrator only; every other reader treats it as read-only. Unknown keys are allowed at every level and must be ignored. legacy_aliases maps a spelling that only old rows carry to the current value.",
   "schema_version": 1,
   "backward_compatible_since": 1,
   "type": "object",
@@ -24,13 +24,16 @@
     "nullableNumber": { "type": ["integer", "null"] },
     "finding": {
       "type": "object",
-      "description": "One finding. To avoid filing it twice, compare vcode, file, line and summary against rows of every status: a row closed as wrong, intentional or not-worth was judged and is not to be raised again.",
-      "required": ["id", "vcode", "severity", "status"],
+      "description": "One finding. Before another tool raises the same finding, it should compare vcode, file, line and summary against rows of every status: a row closed as wrong, intentional or not-worth was already judged.",
+      "required": ["id"],
       "properties": {
         "id": { "type": ["string", "integer"], "description": "F-NNNNN. A ledger from before that format can hold bare numbers." },
-        "vcode": { "type": "string", "pattern": "^V-" },
-        "severity": { "enum": ["BLOCK", "WARN", "INFO"] },
-        "phase": { "enum": ["handle", "plan", "implement", "review", "hunt"], "description": "hunt marks a finding of an improvement hunt." },
+        "vcode": { "type": ["string", "null"], "description": "V-<FAMILY>-<NN> on a current row. Old rows can hold other text, null or no key." },
+        "severity": {
+          "enum": ["BLOCK", "WARN", "INFO", "NOTE", "CRITICAL", "HIGH", "MEDIUM", "LOW"],
+          "legacy_aliases": {"NOTE": "INFO", "CRITICAL": "BLOCK", "HIGH": "BLOCK", "MEDIUM": "WARN", "LOW": "WARN"}
+        },
+        "phase": { "type": ["string", "null"], "description": "Where it was raised: handle, plan, implement, review, or hunt for an improvement hunt. An open set, because the write guard does not check it." },
         "issue_ref": { "$ref": "#/$defs/nullableNumber" },
         "pr_ref": { "$ref": "#/$defs/nullableNumber" },
         "external_issue_ref": { "type": "string" },
@@ -38,11 +41,19 @@
         "file": { "type": ["string", "null"] },
         "line": { "type": ["integer", "null"] },
         "summary": { "type": "string" },
-        "status": { "enum": ["open", "fixed-in-pr", "deferred", "resolved", "wrong", "intentional", "not-worth"] },
+        "status": {
+          "type": ["string", "null"],
+          "examples": ["open", "fixed-in-pr", "deferred", "resolved", "wrong", "intentional", "not-worth"],
+          "description": "examples lists every value the write guard lets in. An old row can hold one that is in neither list: treat it as unknown, never as open.",
+          "legacy_aliases": {"archived": "resolved", "retracted": "wrong", "wontfix": "not-worth", "fixed": "fixed-in-pr", "superseded": "resolved", "accepted": "intentional", "noted": "not-worth", "deferred_to_issue": "deferred"}
+        },
         "reason": { "type": ["string", "null"], "description": "Required on wrong, intentional and not-worth." },
         "deferred_to_issue": { "$ref": "#/$defs/nullableNumber", "description": "The issue that carries a deferred finding." },
         "rounds_to_lgtm": { "type": "integer" },
-        "verification_mode": { "enum": ["executed", "reasoned"] },
+        "verification_mode": {
+          "enum": ["executed", "reasoned", "read", "static"],
+          "legacy_aliases": {"read": "reasoned", "static": "reasoned"}
+        },
         "created_at": { "type": "string" },
         "resolved_at": { "type": ["string", "null"] },
         "reconciled_at": { "type": "string" },
@@ -54,14 +65,14 @@
     },
     "routingDecision": {
       "type": "object",
-      "required": ["id", "issue_ref", "trigger"],
+      "required": ["id"],
       "properties": {
         "id": { "type": "string" },
-        "issue_ref": { "type": "integer" },
-        "trigger": { "enum": ["initial", "clarify-resolved", "research-landed", "investigation-landed", "analysis-landed", "adoption"] },
-        "route": { "type": "object" },
-        "rationale": { "type": "string" },
-        "local_analyze": { "type": ["object", "null"] },
+        "issue_ref": { "type": ["integer", "string", "null"] },
+        "trigger": { "type": "string", "examples": ["initial", "clarify-resolved", "research-landed", "investigation-landed", "analysis-landed", "adoption"], "description": "examples lists every current value; old rows can hold others." },
+        "route": { "type": ["object", "null"] },
+        "rationale": { "type": ["string", "null"] },
+        "local_analyze": { "type": ["object", "string", "null"] },
         "created_at": { "type": "string" }
       }
     },

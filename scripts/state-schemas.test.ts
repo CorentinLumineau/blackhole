@@ -6,7 +6,9 @@ import { MINIMAL_ALLOWED_TOP_LEVEL, root } from './lib/build/paths.ts';
 import { copySchemasDir } from './lib/build/trees.ts';
 import { PEER_LEASE_MINUTES, PEER_ROLES, parseRecord } from './lib/peer-campaigns.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
-import { LEDGER_STATUSES, SEVERITIES, TRIGGERS, VERIFICATION_MODES } from './lib/worker-json/constants.ts';
+import {
+  LEDGER_STATUSES, LEGACY_SEVERITY_ALIASES, LEGACY_STATUS_ALIASES, LEGACY_VERIFICATION_MODE_ALIASES, SEVERITIES, TRIGGERS, VERIFICATION_MODES,
+} from './lib/worker-json/constants.ts';
 
 type Schema = Record<string, any>;
 const readJson = (rel: string): any => JSON.parse(fs.readFileSync(path.join(root, rel), 'utf-8'));
@@ -17,7 +19,7 @@ const session: Schema = readJson('schemas/campaign-session.json');
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
 /** The JSON Schema keywords the published schemas use, and no others: an unknown one throws, so a new keyword cannot pass unchecked. */
-const ANNOTATIONS = ['$schema', '$id', '$defs', 'title', 'description', 'schema_version', 'backward_compatible_since', 'lease_minutes'];
+const ANNOTATIONS = ['$schema', '$id', '$defs', 'title', 'description', 'schema_version', 'backward_compatible_since', 'lease_minutes', 'legacy_aliases', 'examples'];
 const errorsOf = (schema: Schema, value: any, doc: Schema, at = '$'): string[] => {
   const out: string[] = [];
   for (const [key, rule] of Object.entries(schema)) {
@@ -73,10 +75,16 @@ describe('published state schemas', () => {
     expect(queue.$defs.initiative.properties.status.enum).toEqual([...INITIATIVE_STATUSES]);
     expect(queue.$defs.milestone.properties.status.enum).toEqual([...MILESTONE_STATUSES]);
     const finding = ledger.$defs.finding.properties;
-    expect(finding.status.enum).toEqual([...LEDGER_STATUSES]);
-    expect(finding.severity.enum).toEqual([...SEVERITIES]);
-    expect(finding.verification_mode.enum).toEqual([...VERIFICATION_MODES]);
-    expect(ledger.$defs.routingDecision.properties.trigger.enum).toEqual([...TRIGGERS]);
+    for (const [field, current, legacy] of [
+      ['severity', SEVERITIES, LEGACY_SEVERITY_ALIASES],
+      ['verification_mode', VERIFICATION_MODES, LEGACY_VERIFICATION_MODE_ALIASES],
+    ] as const) {
+      expect(finding[field].enum).toEqual([...current, ...Object.keys(legacy)]);
+      expect(finding[field].legacy_aliases).toEqual(legacy);
+    }
+    expect(finding.status.examples).toEqual([...LEDGER_STATUSES]);
+    expect(finding.status.legacy_aliases).toEqual(LEGACY_STATUS_ALIASES);
+    expect(ledger.$defs.routingDecision.properties.trigger.examples).toEqual([...TRIGGERS]);
     expect(session.properties.role.enum).toEqual([...PEER_ROLES]);
     expect(session.lease_minutes).toBe(PEER_LEASE_MINUTES);
   });
@@ -101,7 +109,17 @@ describe('published state schemas', () => {
     expect(errors(queue, { issues: { '7': { status: 'paused' } } })).toEqual(['$.issues.7.status: "paused" not in enum']);
     expect(errors(queue, { issues: { 'repo#7': {} } })).toEqual(['$.issues key repo#7: pattern']);
     expect(errors(queue, { issues: { '7': { pr: '12' } } })).toEqual(['$.issues.7.pr: string is not integer|null']);
-    expect(errors(ledger, { findings: [{ id: 'F-00001', vcode: 'V-X-01', severity: 'BLOCK' }] })).toEqual(['$.findings[0]: status missing']);
+    expect(errors(ledger, { findings: [{ vcode: 'V-X-01' }] })).toEqual(['$.findings[0]: id missing']);
+  });
+
+  test('rows the write guard leaves alone validate: legacy spellings, nulls and absent keys', () => {
+    const findings = [
+      { id: 'F-00001', status: 'fixed', severity: 'NOTE', verification_mode: 'read', phase: 'loop', vcode: null },
+      { id: 2, vcode: 'free text', status: 'some-old-status' },
+    ];
+    const routing_decisions = [{ id: 'R-00001', issue_ref: '#7', trigger: 'manual', rationale: null, route: null, local_analyze: 'skipped' }];
+    expect(errors(ledger, { findings, routing_decisions })).toEqual([]);
+    expect(errors(queue, { issues: { '7': { status: 'merged', route: null, merged_by: null, dispatch: null, review_iteration: null, migration_slot: null } } })).toEqual([]);
   });
 
   test('a record the session registry accepts validates', () => {

@@ -25,15 +25,17 @@ installed plugin carries the schema of its own version.
 ## Version rule
 
 `schema_version` and `backward_compatible_since` are integers at the root of each schema. A reader
-that knows version N can read a file whose `backward_compatible_since` is N or lower. Adding an
+written for version N can use a schema whose `backward_compatible_since` is N or lower. The state files
+themselves carry no version, so read it from the schema of the installed plugin. Adding an
 optional field or an enum value raises `schema_version` only. Removing or renaming a field, or
 changing its meaning, raises both.
 
-Objects stay open: a reader ignores keys it does not know.
+Objects stay open: a reader ignores keys it does not know. Old ledger rows can use spellings that
+nothing writes now. `legacy_aliases` beside a field maps the known ones to their current value.
 
 ## Read only
 
-Only a blackhole campaign writes these files, through its write guard. Another tool reads them and
+Only a blackhole campaign writes these files. Another tool reads them and
 never edits them. A missing file means that no campaign has run here, not that something is broken.
 
 ## Is a campaign running?
@@ -46,17 +48,18 @@ worktrees of one clone. A campaign in another clone or on another machine does n
 An issue is taken when its `status` is neither `merged` nor `closed`, and at least one of these holds:
 
 - `status` is `in-flight`
-- `dispatch` is present
+- `dispatch` is an object
 - `pr` is a number
-- `initiative` and `milestone_id` are both set
+- `initiative` and `milestone_id` name a milestone whose `status` is `pending` or `in-flight`
 - `labels` has an entry that starts with `in-progress:` or `agent:`
-- `notes` starts with `another session:` or `another lane:`
+- `notes` starts with `another session:`, `another lane:` or `open PR:`
 
-The last two can name a holder outside this campaign. The queue is a local cache, so check the
+The rule can report an abandoned issue as taken: releasing a milestone claim removes the forge label
+but leaves `initiative` and `milestone_id` in the queue. The last two can name a holder outside this campaign. The queue is a local cache, so check the
 issue's labels on the forge before you start work on it.
 
 ## Drift
 
-`scripts/state-schemas.test.ts` fails when an enum differs from the constant the write guard uses,
-when a field documented in the references is missing from a schema, or when an example fixture stops
-validating.
+`scripts/state-schemas.test.ts` fails when a status, phase, severity, role or trigger list differs
+from its constant in the code, when a documented queue or finding field is missing from its schema,
+or when an example fixture stops validating. Other fields are not checked: update their schema by hand.
