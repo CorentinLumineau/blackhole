@@ -34,6 +34,14 @@ describe('worker-slots CLI', () => {
     expect(run('status', '--json').out.live).toEqual([]);
   });
 
+  test('a slot file that cannot be read exits 2, never 1: exit 1 means the cap is held', () => {
+    fs.mkdirSync(path.join(dir, 'acct@host.json'));
+    const r = acquire('a', 1);
+    expect(r.status).toBe(2);
+    expect(r.err).toContain('worker-slots:');
+    expect(run('status').status).toBe(2);
+  });
+
   test('bad usage exits 2', () => {
     expect(run('acquire', '--session', 'a').status).toBe(2);
     expect(run('bogus').status).toBe(2);

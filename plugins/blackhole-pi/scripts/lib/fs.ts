@@ -59,17 +59,21 @@ export const readJsonFile = (filePath: string, label: string): unknown => {
   }
 };
 
+/** The file's text, or null when there is no such file. Any other read error throws: a writer that took it for an empty file would replace what the file holds. */
+export const readTextIfPresent = (filePath: string): string | null => {
+  try {
+    return fs.readFileSync(filePath, 'utf-8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
 // JSON-lines log read: one parsed value per line that passes `isValid`. A missing file reads as
 // no lines; a torn or foreign line is skipped, and dropped on the next `writeJsonlCapped`.
 export const readJsonl = <T>(filePath: string, isValid: (v: unknown) => v is T): T[] => {
-  let raw: string;
-  try {
-    raw = fs.readFileSync(filePath, 'utf-8');
-  } catch {
-    return [];
-  }
   const out: T[] = [];
-  for (const line of raw.split('\n')) {
+  for (const line of (readTextIfPresent(filePath) ?? '').split('\n')) {
     if (!line.trim()) continue;
     try {
       const parsed: unknown = JSON.parse(line);

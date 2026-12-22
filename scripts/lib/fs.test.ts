@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile, writeJsonAtomic } from './fs.ts';
+import { walkFilesAbs, makeTempDir, cleanupDirEntries, readJsonFile, readJsonl, writeJsonAtomic } from './fs.ts';
 import { supportsSymlinks } from './test-fixtures.ts';
 
 // #216 regression: a subdirectory entry must never reach fs.readFileSync()/be misread as a
@@ -308,6 +308,20 @@ describe('writeJsonAtomic', () => {
       expect(() => writeJsonAtomic(targetDir, { a: 1 }, { cleanupTmpOnError: true })).toThrow();
       expect(fs.existsSync(`${targetDir}.tmp`)).toBe(false);
       expect(fs.readFileSync(sentinel, 'utf-8')).toBe('untouched');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('readJsonl', () => {
+  test('a missing log has no lines, one that cannot be read throws instead of reading as empty', () => {
+    const dir = makeTempDir('fs-readjsonl');
+    const isAny = (v: unknown): v is unknown => v !== undefined;
+    try {
+      expect(readJsonl(path.join(dir, 'absent.jsonl'), isAny)).toEqual([]);
+      fs.mkdirSync(path.join(dir, 'log.jsonl'));
+      expect(() => readJsonl(path.join(dir, 'log.jsonl'), isAny)).toThrow();
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

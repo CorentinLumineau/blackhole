@@ -42,9 +42,9 @@ describe('conceptApprovalsFor', () => {
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);
   });
 
-  test('fails closed on invalid JSON or non-array decisions', () => {
+  test('a file that does not parse throws and names itself; non-array decisions hold no approval', () => {
     writeDecisions('{bad json');
-    expect(conceptApprovalsFor(dir, 7)).toEqual([]);
+    expect(() => conceptApprovalsFor(dir, 7)).toThrow(/owner-decisions\.json/);
 
     writeDecisions({ decisions: 'oops' });
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);

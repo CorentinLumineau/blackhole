@@ -2,7 +2,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { writeJsonAtomic } from './fs.ts';
+import { readTextIfPresent, writeJsonAtomic } from './fs.ts';
 
 // Cross-session worker-slot lock. Two campaign sessions on one account and one workstation share a
 // 5-hour quota and the host's RAM, so their worker caps are one pool. The pool is one JSON file in
@@ -89,11 +89,8 @@ const sleep = (ms: number): void => {
 export const liveSlots = (slots: Slot[], nowMs: number): Slot[] => slots.filter((s) => Date.parse(s.lease_until) > nowMs);
 
 const readSlots = (s: SlotStore): Slot[] => {
-  try {
-    return parseSlotFile(fs.readFileSync(filePath(s), 'utf-8'));
-  } catch {
-    return [];
-  }
+  const text = readTextIfPresent(filePath(s));
+  return text === null ? [] : parseSlotFile(text);
 };
 
 const writeSlots = (s: SlotStore, slots: Slot[]): void => {

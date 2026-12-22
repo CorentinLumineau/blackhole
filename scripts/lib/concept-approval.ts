@@ -4,7 +4,7 @@ import { readJsonFile } from './fs.ts';
 
 // V-AUTO-03 — concept approval reader (`owner-decisions.json`). One approved `(issue, body_hash)`
 // covers both `needs_design` and `needs_brainstorm` and invalidates only when `route.body_hash`
-// changes. Malformed files or rows return no approvals (fail closed, never pass).
+// changes. A malformed file or row never passes.
 
 export type ConceptApproval = {
   issue: number;
@@ -24,19 +24,14 @@ export const parseConceptApproval = (raw: unknown): ConceptApproval | null => {
 
 /**
  * Valid concept approvals recorded for `issue` in `<campaignDir>/owner-decisions.json`.
- * Absent, unreadable, or malformed files/rows fail closed as an empty list.
+ * An absent file and malformed rows hold no approval. A file that does not parse throws: reported as
+ * "no approval", it would have the owner asked again for one the file may hold.
  */
 export function conceptApprovalsFor(campaignDir: string, issue: number): ConceptApproval[] {
   if (!Number.isInteger(issue) || issue <= 0) return [];
   const file = path.join(campaignDir, 'owner-decisions.json');
   if (!fs.existsSync(file)) return [];
-  let parsed: unknown;
-  try {
-    parsed = readJsonFile(file, file);
-  } catch {
-    return [];
-  }
-  const list = (parsed as { decisions?: unknown } | null)?.decisions;
+  const list = (readJsonFile(file, file) as { decisions?: unknown } | null)?.decisions;
   if (!Array.isArray(list)) return [];
 
   const out: ConceptApproval[] = [];
