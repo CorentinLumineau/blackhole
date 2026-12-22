@@ -4,7 +4,7 @@ summary: "One release model for blackhole and the monorepo, zero model tokens: b
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-12-03
+last_updated: 2026-12-22
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -501,3 +501,9 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   M4 remain the model for the monorepo until that repo adopts the same parameters. `bun run
   release-policy` still classifies immediate / age / cooldown for offline inspection; the live
   cut does not read them.
+
+- **2026-12-22, #2750: M6 stands again, notes are deterministic only.** Slice 1b (#1972) removed the
+  model call that the 2026-11-29 amendment allowed, and the notes kept its grouping and plain
+  sentences. The workflow no longer passes `CLAUDE_CODE_OAUTH_TOKEN` to the cut or installs the
+  Claude Code CLI, and the line checker of model-written notes is gone. No Actions secret is set
+  in this repository.
