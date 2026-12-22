@@ -4,6 +4,7 @@ import * as path from 'path';
 import { readJsonl } from './fs.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue, QueueJson } from './campaign-status/types.ts';
+import type { Refusal } from './lifecycle.ts';
 import { accountKey } from './worker-slots.ts';
 
 // `.blackhole/decisions.jsonl`: what the campaign decided on its own, and why, one JSON line each, only ever appended.
@@ -12,7 +13,7 @@ import { accountKey } from './worker-slots.ts';
 
 export const DECISIONS_LOG = 'decisions.jsonl';
 
-export const DECISION_ACTIONS = ['activate', 'claim', 'pause', 'resume', 'replan', 'demote', 'reprioritize', 'merge', 'pr-closed', 'run'] as const;
+export const DECISION_ACTIONS = ['activate', 'claim', 'pause', 'resume', 'replan', 'demote', 'reprioritize', 'merge', 'pr-closed', 'run', 'refuse'] as const;
 export type DecisionAction = (typeof DECISION_ACTIONS)[number];
 
 export type DecisionEvent = {
@@ -136,6 +137,23 @@ export const readDecisionEvents = (campaignDir: string): DecisionEvent[] => read
 
 const identity = ({ initiative_id, action, reason, base, refs: { seconds: _seconds, ...refs } }: DecisionEvent): string => JSON.stringify([initiative_id, action, reason, base, refs]);
 
+/** Appends `events` on lines of their own, after a line a crash cut short. */
+function appendEvents(campaignDir: string, events: DecisionEvent[]): void {
+  const file = path.join(campaignDir, DECISIONS_LOG);
+  const torn = fs.existsSync(file) && !/(^|\n)$/.test(fs.readFileSync(file, 'utf-8').slice(-1));
+  fs.appendFileSync(file, `${torn ? '\n' : ''}${events.map((e) => `${JSON.stringify(e)}\n`).join('')}`);
+}
+
+/** Appends the moves the write guard refused. Like the decisions, a failure to log is reported on stderr and costs nothing else. */
+export function logRefusals(campaignDir: string, refusals: Refusal[], now: Date = new Date()): void {
+  try {
+    const initiativeOf = (r: Refusal): string | null => (r.machine === 'initiative' || r.machine === 'milestone' ? r.id.split('/')[0] : null);
+    appendEvents(campaignDir, refusals.map((r) => ({ ts: now.toISOString(), initiative_id: initiativeOf(r), action: 'refuse', reason: r.reason, actor: accountKey(), refs: { issues: r.issues } })));
+  } catch (error) {
+    console.error(`decisions.jsonl: not logged: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 /**
  * Appends the decisions between two queue versions. A caller that only validates a write may do so twice before it installs: the
  * same decision taken on the same version (`base`) is logged once, while one taken again later starts from another version. The
@@ -149,9 +167,7 @@ export function logQueueDecisions(campaignDir: string, before: QueueJson, after:
     const logged = new Set(readDecisionEvents(campaignDir).filter((e) => e.base === base).map(identity));
     const fresh = events.filter((e) => !logged.has(identity(e)));
     if (!fresh.length) return;
-    const file = path.join(campaignDir, DECISIONS_LOG);
-    const torn = fs.existsSync(file) && !/(^|\n)$/.test(fs.readFileSync(file, 'utf-8').slice(-1));
-    fs.appendFileSync(file, `${torn ? '\n' : ''}${fresh.map((e) => `${JSON.stringify(e)}\n`).join('')}`);
+    appendEvents(campaignDir, fresh);
   } catch (error) {
     console.error(`decisions.jsonl: not logged: ${error instanceof Error ? error.message : String(error)}`);
   }

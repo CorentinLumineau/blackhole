@@ -1,23 +1,24 @@
 ---
 type: reference
-summary: "Published JSON Schemas for the campaign queue, findings ledger and session heartbeat: where to find them, version rule, read-only use, and how to tell an issue is held"
+summary: "Published JSON Schemas for the campaign queue, findings ledger, session heartbeat and lifecycle: where to find them, version rule, read-only use, and how to tell an issue is held"
 status: current
 review_trigger: "on a change to schemas/ or to the queue, ledger or session record fields"
 created: 2026-12-22
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-057-peer-campaign-detection-registry.md
 ---
 
 # State schemas
 
-Blackhole publishes JSON Schema 2020-12 files for the state other tools may read.
+Blackhole publishes JSON Schema 2020-12 files for the state other tools may read, and one data file, `schemas/lifecycle.json`, that lists the state machines (`documentation/reference/lifecycle.md` shows them as diagrams).
 
 | Schema | Describes |
 |---|---|
 | `schemas/queue.json` | `<repo>/.blackhole/queue.json`: issues, initiatives, milestones, claims |
 | `schemas/findings-ledger.json` | `<repo>/.blackhole/findings-ledger.json`: findings and routing decisions |
 | `schemas/campaign-session.json` | `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat per campaign session |
+| `schemas/lifecycle.json` | every state machine of the campaign as data: states, final states and allowed moves |
 
 Each file sits at the root of this repo and at the root of every bundle that ships templates, so an
 installed plugin carries the schema of its own version.

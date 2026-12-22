@@ -1,4 +1,5 @@
 import type { LedgerFinding, QueueIssue, Route, StatusCounts } from './types.ts';
+import { MACHINES, statesOf, terminalOf } from '../lifecycle.ts';
 import { normalizeSeverity } from '../worker-json/constants.ts';
 
 export function countLedgerByStatus(findings: LedgerFinding[]) {
@@ -8,38 +9,19 @@ export function countLedgerByStatus(findings: LedgerFinding[]) {
   return { open: open.length, deferred: deferred.length, block: tier('BLOCK'), warn: tier('WARN'), info: tier('INFO') };
 }
 
-// The documented `status` and `phase` values of a queue entry (`queue-dag.md` § Per-issue fields).
-// `state-write-guard.ts` refuses any other value; `groupIssuesByPhase` lists one it meets anyway
-// as `unclassified`, so an entry outside the set is never silently dropped from the status page.
-export const QUEUE_STATUSES: readonly string[] = ['blocked', 'ready', 'in-flight', 'merged', 'closed'];
-export const QUEUE_PHASES: readonly string[] = ['handle', 'plan', 'implement', 'review', 'done'];
-
-// The legal `status` edges of a queue entry, `[from, to]`, declared once so the e2e coverage matrix
-// (`scripts/lib/e2e/coverage.ts`) can require that a scenario takes every one. Review is a phase of
-// `in-flight`, so no edge carries a phase. `forge-sync` reconcileMerged moves any open entry to `merged` when its PR is merged. Terminal statuses (`merged`, `closed`) have no outgoing edge.
-export const QUEUE_TRANSITIONS: readonly (readonly [string, string])[] = [
-  ['blocked', 'ready'],
-  ['blocked', 'merged'],
-  ['blocked', 'closed'],
-  ['ready', 'blocked'],
-  ['ready', 'in-flight'],
-  ['ready', 'merged'],
-  ['ready', 'closed'],
-  ['in-flight', 'ready'],
-  ['in-flight', 'blocked'],
-  ['in-flight', 'merged'],
-  ['in-flight', 'closed'],
-];
-
-// The documented `status` values of an `initiatives` entry and of one of its milestones (`queue-dag.md` § Root-level fields).
-// `state-write-guard.ts` refuses any other value.
-export const INITIATIVE_STATUSES: readonly string[] = ['proposed', 'active', 'paused', 'done'];
-export const MILESTONE_STATUSES: readonly string[] = ['pending', 'in-flight', 'merged', 'closed'];
+// The `status` and `phase` values and the legal `status` edges, read off the one declaration in `lifecycle.ts`.
+// `state-write-guard.ts` refuses any other value or edge; `groupIssuesByPhase` lists an unknown value it meets
+// anyway as `unclassified`, so an entry outside the set is never silently dropped from the status page.
+export const QUEUE_STATUSES: readonly string[] = statesOf('issue');
+export const QUEUE_PHASES: readonly string[] = statesOf('phase');
+export const QUEUE_TRANSITIONS: readonly (readonly [string, string])[] = MACHINES.issue.edges.map((e) => [e.from, e.to] as const);
+export const INITIATIVE_STATUSES: readonly string[] = statesOf('initiative');
+export const MILESTONE_STATUSES: readonly string[] = statesOf('milestone');
 
 // Terminal queue statuses — single source shared by every "is this issue active?" check
 // (groupIssuesByPhase, computeWaves). Adding a new terminal status here keeps the dashboard
 // sections and the wave computation in agreement (prevents a silent active/done split).
-export const DONE_STATUSES = ['merged', 'closed'];
+export const DONE_STATUSES: string[] = [...terminalOf('issue')];
 
 const isDone = (issue: QueueIssue) => DONE_STATUSES.includes(issue.status ?? '');
 const SECTIONED_ACTIVE_STATUSES = ['in-flight', 'blocked', 'ready'];

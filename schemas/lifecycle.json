@@ -1,0 +1,849 @@
+{
+  "title": "Campaign lifecycle",
+  "description": "The state machines of a campaign: states, final states and every allowed move. Data, not a JSON Schema. An added state or move raises schema_version; a removed or renamed one also raises backward_compatible_since.",
+  "schema_version": 1,
+  "backward_compatible_since": 1,
+  "machines": {
+    "issue": {
+      "title": "Issue",
+      "stored": true,
+      "source": "`queue.json` `issues.<n>.status`",
+      "states": [
+        {
+          "id": "blocked",
+          "meaning": "waits for a person, a dependency or another holder"
+        },
+        {
+          "id": "ready",
+          "meaning": "can be dispatched"
+        },
+        {
+          "id": "in-flight",
+          "meaning": "a worker, a review or an open pull request holds it"
+        },
+        {
+          "id": "merged",
+          "meaning": "its pull request landed"
+        },
+        {
+          "id": "closed",
+          "meaning": "ended without a merge"
+        }
+      ],
+      "initial": [
+        "blocked",
+        "ready"
+      ],
+      "terminal": [
+        "merged",
+        "closed"
+      ],
+      "edges": [
+        {
+          "from": "blocked",
+          "to": "ready",
+          "trigger": "blocker cleared",
+          "guard": "no open dependency, owner question or foreign claim",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "blocked",
+          "to": "merged",
+          "trigger": "pull request merged outside the flow",
+          "guard": "the forge reports the merge",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "blocked",
+          "to": "closed",
+          "trigger": "issue closed on the forge",
+          "guard": "the forge reports it closed",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "ready",
+          "to": "blocked",
+          "trigger": "owner gate, dependency or foreign claim",
+          "guard": "the reason is in `notes`",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "ready",
+          "to": "in-flight",
+          "trigger": "worker dispatched",
+          "guard": "the claim is won and the wave receipt holds the unit",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "ready",
+          "to": "merged",
+          "trigger": "pull request merged outside the flow",
+          "guard": "the forge reports the merge",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "ready",
+          "to": "closed",
+          "trigger": "issue closed on the forge",
+          "guard": "the forge reports it closed",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "ready",
+          "trigger": "worker or claim lost, or pull request closed unmerged",
+          "guard": "no live worker; branch and pull request are kept when they exist",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "blocked",
+          "trigger": "owner gate, or a linked pull request landed with the issue open",
+          "guard": "the reason is in `notes`",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "merged",
+          "trigger": "pull request merged",
+          "guard": "the forge reports the merge",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "closed",
+          "trigger": "issue closed on the forge",
+          "guard": "the forge reports it closed",
+          "by": [
+            "forge-sync"
+          ]
+        }
+      ]
+    },
+    "phase": {
+      "title": "Issue phase",
+      "stored": true,
+      "source": "`queue.json` `issues.<n>.phase`",
+      "states": [
+        {
+          "id": "handle",
+          "meaning": "triage, routing and clarification"
+        },
+        {
+          "id": "plan",
+          "meaning": "the plan is being written or waits for approval"
+        },
+        {
+          "id": "implement",
+          "meaning": "code is being written, a fix round included"
+        },
+        {
+          "id": "review",
+          "meaning": "a pull request is open and under review"
+        },
+        {
+          "id": "done",
+          "meaning": "no work left; also a split parent that only tracks its children"
+        }
+      ],
+      "initial": [
+        "handle",
+        "review"
+      ],
+      "terminal": [
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "handle",
+          "to": "plan",
+          "trigger": "routed",
+          "guard": "the route is recorded",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "handle",
+          "to": "implement",
+          "trigger": "routed without a plan",
+          "guard": "the route skips the plan",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "handle",
+          "to": "review",
+          "trigger": "open pull request found",
+          "guard": "the pull request links the issue",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "handle",
+          "to": "done",
+          "trigger": "issue finished or split",
+          "guard": "the status is terminal, or `blocked` for a split parent",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "plan",
+          "to": "handle",
+          "trigger": "routed again",
+          "guard": "the plan showed another route",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "plan",
+          "to": "implement",
+          "trigger": "plan ready",
+          "guard": "the plan passes its checks",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "plan",
+          "to": "review",
+          "trigger": "open pull request found",
+          "guard": "the pull request links the issue",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "plan",
+          "to": "done",
+          "trigger": "issue finished",
+          "guard": "the status is terminal",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "implement",
+          "to": "handle",
+          "trigger": "routed again, or pull request closed unmerged",
+          "guard": "no open pull request",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "implement",
+          "to": "plan",
+          "trigger": "plan no longer fits",
+          "guard": "the plan drifted from the target branch",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "implement",
+          "to": "review",
+          "trigger": "pull request open",
+          "guard": "the pull request links the issue",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "implement",
+          "to": "done",
+          "trigger": "issue finished",
+          "guard": "the status is terminal",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "review",
+          "to": "handle",
+          "trigger": "routed again, or pull request closed unmerged",
+          "guard": "no open pull request",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "review",
+          "to": "plan",
+          "trigger": "plan no longer fits",
+          "guard": "the plan drifted from the target branch",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "review",
+          "to": "implement",
+          "trigger": "changes requested or checks failing",
+          "guard": "the verdict or the failing check is recorded",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "review",
+          "to": "done",
+          "trigger": "issue finished",
+          "guard": "the status is terminal",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        }
+      ]
+    },
+    "milestone": {
+      "title": "Milestone",
+      "stored": true,
+      "source": "`queue.json` `initiatives.<id>.milestones[].status`",
+      "states": [
+        {
+          "id": "pending",
+          "meaning": "planned, nobody works on it"
+        },
+        {
+          "id": "in-flight",
+          "meaning": "claimed; its issues are being worked"
+        },
+        {
+          "id": "merged",
+          "meaning": "every issue is finished and at least one merged"
+        },
+        {
+          "id": "closed",
+          "meaning": "every issue ended without a merge, or was dropped"
+        }
+      ],
+      "initial": [
+        "pending"
+      ],
+      "terminal": [
+        "merged",
+        "closed"
+      ],
+      "edges": [
+        {
+          "from": "pending",
+          "to": "in-flight",
+          "trigger": "milestone claimed",
+          "guard": "every `depends_on` milestone is terminal and the initiative is active",
+          "by": [
+            "claim"
+          ]
+        },
+        {
+          "from": "pending",
+          "to": "merged",
+          "trigger": "last issue finished outside the flow",
+          "guard": "every issue is terminal, one merged",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "pending",
+          "to": "closed",
+          "trigger": "last issue closed or dropped",
+          "guard": "no issue is left and none merged",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "pending",
+          "trigger": "released, or its claim expired",
+          "guard": "no issue of it is in flight or has an open pull request",
+          "by": [
+            "claim",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "merged",
+          "trigger": "last issue finished",
+          "guard": "every issue is terminal, one merged",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "in-flight",
+          "to": "closed",
+          "trigger": "last issue closed or dropped",
+          "guard": "no issue is left and none merged",
+          "by": [
+            "orchestrator",
+            "forge-sync"
+          ]
+        }
+      ]
+    },
+    "initiative": {
+      "title": "Initiative",
+      "stored": true,
+      "source": "`queue.json` `initiatives.<id>.status`",
+      "states": [
+        {
+          "id": "proposed",
+          "meaning": "designed, not approved"
+        },
+        {
+          "id": "active",
+          "meaning": "its milestones can be claimed"
+        },
+        {
+          "id": "paused",
+          "meaning": "nothing new starts; running work finishes"
+        },
+        {
+          "id": "done",
+          "meaning": "finished"
+        }
+      ],
+      "initial": [
+        "proposed",
+        "active"
+      ],
+      "terminal": [
+        "done"
+      ],
+      "edges": [
+        {
+          "from": "proposed",
+          "to": "active",
+          "trigger": "approved",
+          "guard": "the owner signed off, or the autonomy setting allows it",
+          "by": [
+            "owner",
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "proposed",
+          "to": "done",
+          "trigger": "rejected",
+          "guard": "none",
+          "by": [
+            "owner"
+          ]
+        },
+        {
+          "from": "active",
+          "to": "paused",
+          "trigger": "owner request or stop rule",
+          "guard": "`pause_reason` is set",
+          "by": [
+            "owner",
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "paused",
+          "to": "active",
+          "trigger": "resumed",
+          "guard": "`resumed_at` is set",
+          "by": [
+            "owner"
+          ]
+        },
+        {
+          "from": "active",
+          "to": "active",
+          "trigger": "planned again",
+          "guard": "it is perpetual and every milestone is terminal",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "active",
+          "to": "done",
+          "trigger": "last milestone finished",
+          "guard": "every milestone is terminal and it is not perpetual",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "paused",
+          "to": "done",
+          "trigger": "ended by the owner, or last milestone finished",
+          "guard": "it is not perpetual",
+          "by": [
+            "owner",
+            "forge-sync"
+          ]
+        }
+      ]
+    },
+    "pull_request": {
+      "title": "Pull request",
+      "stored": false,
+      "source": "the forge: state, checks, reviews and labels",
+      "states": [
+        {
+          "id": "open",
+          "meaning": "waits for checks or for a reviewer"
+        },
+        {
+          "id": "checks-failing",
+          "meaning": "a check failed or the branch conflicts"
+        },
+        {
+          "id": "in-review",
+          "meaning": "a review is running"
+        },
+        {
+          "id": "changes-requested",
+          "meaning": "the verdict asks for a fix"
+        },
+        {
+          "id": "mergeable",
+          "meaning": "approved with green checks"
+        },
+        {
+          "id": "held",
+          "meaning": "waits for a person"
+        },
+        {
+          "id": "stale",
+          "meaning": "no activity past the age limit"
+        },
+        {
+          "id": "superseded",
+          "meaning": "another pull request finished its issue"
+        },
+        {
+          "id": "merged",
+          "meaning": "landed"
+        },
+        {
+          "id": "closed",
+          "meaning": "closed without a merge"
+        }
+      ],
+      "initial": [
+        "open"
+      ],
+      "terminal": [
+        "merged",
+        "closed"
+      ],
+      "edges": [
+        {
+          "from": "open",
+          "to": "checks-failing",
+          "trigger": "check failed",
+          "guard": "the result is for the current head",
+          "by": [
+            "forge"
+          ]
+        },
+        {
+          "from": "checks-failing",
+          "to": "open",
+          "trigger": "fix pushed",
+          "guard": "the claim is still held",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "open",
+          "to": "in-review",
+          "trigger": "reviewer dispatched",
+          "guard": "checks are green",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "in-review",
+          "to": "changes-requested",
+          "trigger": "verdict NEEDS_CHANGES",
+          "guard": "the verdict is for the current head",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "changes-requested",
+          "to": "in-review",
+          "trigger": "fix pushed",
+          "guard": "the claim is still held",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "in-review",
+          "to": "mergeable",
+          "trigger": "verdict LGTM",
+          "guard": "the verdict is for the current head and checks are green",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "mergeable",
+          "to": "open",
+          "trigger": "head moved",
+          "guard": "a new commit makes the verdict stale",
+          "by": [
+            "forge"
+          ]
+        },
+        {
+          "from": "mergeable",
+          "to": "merged",
+          "trigger": "merge",
+          "guard": "the claim is still held and the merge gate passes",
+          "by": [
+            "orchestrator",
+            "owner"
+          ]
+        },
+        {
+          "from": "open",
+          "to": "held",
+          "trigger": "owner gate",
+          "guard": "a hold label or note is set",
+          "by": [
+            "orchestrator",
+            "owner"
+          ]
+        },
+        {
+          "from": "held",
+          "to": "open",
+          "trigger": "answered",
+          "guard": "the hold is removed",
+          "by": [
+            "owner"
+          ]
+        },
+        {
+          "from": "open",
+          "to": "stale",
+          "trigger": "age limit passed",
+          "guard": "not held, own lane",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "stale",
+          "to": "open",
+          "trigger": "adopted",
+          "guard": "its issue is still queued",
+          "by": [
+            "orchestrator"
+          ]
+        },
+        {
+          "from": "stale",
+          "to": "closed",
+          "trigger": "hygiene pass",
+          "guard": "its issue is no longer queued",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "open",
+          "to": "superseded",
+          "trigger": "issue finished by another pull request",
+          "guard": "the issue is terminal",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "superseded",
+          "to": "closed",
+          "trigger": "hygiene pass",
+          "guard": "own lane, not held",
+          "by": [
+            "forge-sync"
+          ]
+        },
+        {
+          "from": "open",
+          "to": "closed",
+          "trigger": "closed by a person",
+          "guard": "none",
+          "by": [
+            "owner"
+          ]
+        }
+      ]
+    },
+    "claim": {
+      "title": "Claim",
+      "stored": false,
+      "source": "the claim ref on the forge",
+      "states": [
+        {
+          "id": "free",
+          "meaning": "nobody holds it"
+        },
+        {
+          "id": "held",
+          "meaning": "one holder, renewed within the lease"
+        },
+        {
+          "id": "expired",
+          "meaning": "not renewed within the lease"
+        }
+      ],
+      "initial": [
+        "free"
+      ],
+      "terminal": [],
+      "edges": [
+        {
+          "from": "free",
+          "to": "held",
+          "trigger": "acquired",
+          "guard": "the forge accepted the create-only push",
+          "by": [
+            "claim"
+          ]
+        },
+        {
+          "from": "held",
+          "to": "held",
+          "trigger": "renewed",
+          "guard": "the ref did not move since the holder read it",
+          "by": [
+            "claim"
+          ]
+        },
+        {
+          "from": "held",
+          "to": "free",
+          "trigger": "released",
+          "guard": "the caller is the holder",
+          "by": [
+            "claim"
+          ]
+        },
+        {
+          "from": "held",
+          "to": "expired",
+          "trigger": "lease passed",
+          "guard": "no renewal",
+          "by": [
+            "session"
+          ]
+        },
+        {
+          "from": "expired",
+          "to": "held",
+          "trigger": "renewed by its holder, or taken over",
+          "guard": "another holder waits for the grace period",
+          "by": [
+            "claim"
+          ]
+        }
+      ]
+    },
+    "session": {
+      "title": "Session",
+      "stored": false,
+      "source": "the peer registry heartbeat",
+      "states": [
+        {
+          "id": "live",
+          "meaning": "its heartbeat is younger than the lease"
+        },
+        {
+          "id": "orphaned",
+          "meaning": "its heartbeat is older than the lease"
+        },
+        {
+          "id": "ended",
+          "meaning": "stopped cleanly"
+        }
+      ],
+      "initial": [
+        "live"
+      ],
+      "terminal": [
+        "ended"
+      ],
+      "edges": [
+        {
+          "from": "live",
+          "to": "orphaned",
+          "trigger": "crashed or lost",
+          "guard": "the lease passed without a heartbeat",
+          "by": [
+            "session"
+          ]
+        },
+        {
+          "from": "live",
+          "to": "ended",
+          "trigger": "stopped",
+          "guard": "no worker is left running",
+          "by": [
+            "session"
+          ]
+        },
+        {
+          "from": "orphaned",
+          "to": "live",
+          "trigger": "resumed",
+          "guard": "a session continues from the phase, branch and pull request of each entry",
+          "by": [
+            "session"
+          ]
+        }
+      ]
+    }
+  }
+}
