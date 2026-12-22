@@ -688,6 +688,52 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
   });
 
+  describe('a same-lane label with no registry record', () => {
+    const label = (n: number, labels: string[], extra: Record<string, unknown> = {}) => {
+      const queue = JSON.parse(fs.readFileSync(path.join(dirOf(), 'queue.json'), 'utf-8'));
+      queue.issues[String(n)] = { ...queue.issues[String(n)], labels, ...extra };
+      fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
+    };
+
+    test('test_2686_linked_worktree_peer_without_record_is_held_by_its_label', () => {
+      git('worktree', 'add', '-q', '-b', 'blackhole/issue-1', path.join(repo, 'wt-peer'));
+      fs.mkdirSync(path.join(repo, 'wt-peer', '.blackhole'));
+      label(1, ['kind/bug', 'in-progress:claude']);
+      const r = runAs('plan', '--campaign-dir', dirOf(), ...GATES);
+      expect(r.code).toBe(0);
+      const out = JSON.parse(r.out);
+      expect(out.units.map((u: { issue: number }) => u.issue)).toEqual([2, 3]);
+      expect(out.held).toContainEqual({ id: 'o/a#1', issue: 1, reason: 'peer-claim', detail: ['in-progress:claude'] });
+      expect(fs.existsSync(registry) ? fs.readdirSync(registry) : []).toEqual([]);
+    });
+
+    test('a labelled unit this session claims is still offered', () => {
+      label(1, ['in-progress:claude']);
+      ensureHeartbeatForCampaign(dirOf(), deps(OWN, process.pid), { claim: 1 });
+      expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
+    });
+
+    test('a session with no record (token mode) keeps its labelled mid-chain and initiative units', () => {
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      label(1, ['in-progress:acct'], { phase: 'plan', route: { task_type: 'feature' } });
+      label(2, ['in-progress:acct'], { initiative: 'ini', milestone_id: 'm1' });
+      const r = Bun.spawnSync(['bun', SCRIPT, 'plan', '--campaign-dir', dirOf(), ...GATES], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: '' } });
+      const out = JSON.parse(r.stdout.toString());
+      expect(out.held.filter((h: { reason: string }) => h.reason === 'peer-claim')).toEqual([]);
+      expect(out.units.map((u: { issue: number }) => u.issue)).toContain(1);
+    });
+
+    test('another lane\'s label, an agent:* label and a labelled entry with a PR are not label holds', () => {
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      label(1, ['in-progress:claude']);
+      label(2, ['agent:acct']);
+      label(3, ['in-progress:acct'], { pr: 30, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } });
+      const out = plan();
+      expect(out.units.map((u: { issue: number }) => u.issue).sort()).toEqual([1, 2, 3]);
+      expect(out.held.filter((h: { reason: string }) => h.reason === 'peer-claim')).toEqual([]);
+    });
+  });
+
   test('an another-session note naming this session does not hold its own unit', () => {
     const queue = JSON.parse(fs.readFileSync(path.join(dirOf(), 'queue.json'), 'utf-8'));
     queue.issues['1'] = { status: 'blocked', pr: 11, route: {}, notes: `another session: ${OWN}`, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } };
