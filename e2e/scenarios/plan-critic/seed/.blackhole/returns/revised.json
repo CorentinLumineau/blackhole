@@ -1,0 +1,42 @@
+{
+  "audits": [
+    {
+      "critic_status": "completed",
+      "findings": [
+        {
+          "lens": "reuse",
+          "severity": "blocker",
+          "plan_section": "T1",
+          "evidence": "src/cache.ts:12",
+          "note": "the cache helper already exists"
+        },
+        {
+          "lens": "implementation-readiness",
+          "severity": "major",
+          "plan_section": "T2",
+          "evidence": "src/cache.ts:12",
+          "note": "what a miss returns is left open"
+        },
+        {
+          "lens": "comprehension",
+          "severity": "nit",
+          "plan_section": "Objective",
+          "evidence": "src/cache.ts:12",
+          "note": "names the old module"
+        }
+      ]
+    },
+    {
+      "critic_status": "completed",
+      "findings": [
+        {
+          "lens": "implementation-readiness",
+          "severity": "major",
+          "plan_section": "T2",
+          "evidence": "src/cache.ts:12",
+          "note": "what a miss returns is left open"
+        }
+      ]
+    }
+  ]
+}

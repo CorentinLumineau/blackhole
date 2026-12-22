@@ -202,12 +202,14 @@ order — each step is a hard gate over the ones below it:
 4. **`route.ui: true` condition (ADR-017, additional independent requirement — not an
    alternative to 1–3)**: when the issue's resolved `route.ui` is `true`, the plan file's
    frontmatter at `{repo_root}/.blackhole/plans/issue-N.md` must also carry `ui_gate:
-   approved`. A `route.ui: true` issue must satisfy conditions 1, 2, 3, **and** condition 4,
-   all four, before `implementer` dispatch — this is a conjunction, never an `OR`
+   approved`. A `route.ui: true` issue must satisfy conditions 1, 2, 3, **and** condition 4
+   before `implementer` dispatch — this is a conjunction, never an `OR`
    substitute for 1–3. Covers the case where the planner under-runs the UI screen (e.g.
    a stale `route.ui` classification, or a planner bug): even a `status: ready` plan
    without the approved stamp refuses dispatch. `route.ui: false`, or no `route` object
    — condition 4 is vacuously satisfied (no additional requirement).
+5. **Plan critic recorded** — for a standard or group plan, `plan-critic.ts record` has written `## Plan Critic Results` in the plan
+   (`orchestrator-dispatch.md` § Plan Critic). Vacuously satisfied when `plan-critic.ts due` prints `"due": false`.
 
 **Explicit skip exception (ADR-004):** (i) when `route.plan_mode: skip` selected the
 `planner` `skip` track, this gate is satisfied by the skip track's own deliverable — a

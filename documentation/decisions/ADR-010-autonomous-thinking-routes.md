@@ -290,3 +290,11 @@ Phased delivery (each phase independently shippable, config-gated):
 4. **P4 — Brainstorm route**: planner `brainstorm` track + `needs_brainstorm` +
    child-issue terminal semantics.
 5. **P5 — Retrospective**: hunter kind + loop-phase dispatch.
+
+## Post-acceptance amendments
+
+- 2026-12-22 (#2714): D4's fresh critic also reads standard and group plans, which nobody but their author saw before the
+  implementer built them. It is one critic with three lenses and one revision, not two scorers and a computed verdict: a plan
+  has no options to rank, and its gaps are cheap to settle before the first commit. It never blocks: what the re-audit still
+  reports is recorded in the plan and the ledger as an accepted trade-off. It adds no agent and no V-code (its rows carry
+  `V-DOCFACT-01`, `V-API-01` or `V-INT-02`). `autonomy.plan_critic: false` turns it off.

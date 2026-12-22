@@ -31,7 +31,7 @@ export const LAUNCH_ROW_CLAIMS: Record<LaunchRowKey, readonly RowClaim[]> = {
     { block: 'docs_governance', keys: ['enabled'] },
   ],
   release_contract: ['release'],
-  autonomy: [{ block: 'autonomy', keys: ['mode', 'design_autonomy'] }],
+  autonomy: [{ block: 'autonomy', keys: ['mode', 'design_autonomy', 'plan_critic'] }],
   resource_policy: [],
   wave_scheduling: [{ block: 'wave_scheduling', keys: ['hot_files_max_one_per_wave'] }],
   peers: [{ block: 'usage_budget', keys: ['coordination'] }],
@@ -107,7 +107,7 @@ export function autonomyRow(config: Obj): LaunchRow {
   const a = sub(config, 'autonomy');
   const mode = typeof a.mode === 'string' ? a.mode : null;
   const design = a.design_autonomy !== false;
-  const value = [`mode ${mode ?? 'unset'}`, `confidence threshold ${CONFIDENCE_THRESHOLD}`, `design autonomy ${design ? 'on' : 'off'}`, `${plural(NEVER_BYPASS.length, 'never-bypass trigger')}`].join(' · ');
+  const value = [`mode ${mode ?? 'unset'}`, `confidence threshold ${CONFIDENCE_THRESHOLD}`, `design autonomy ${design ? 'on' : 'off'}`, ...(a.plan_critic === false ? ['plan critic off'] : []), `${plural(NEVER_BYPASS.length, 'never-bypass trigger')}`].join(' · ');
   const consequence =
     mode === 'full'
       ? 'Design approvals, split sign-offs, plan waivers and BLOCK remedies are decided without asking you.'

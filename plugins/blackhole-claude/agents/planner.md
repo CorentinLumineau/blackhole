@@ -20,6 +20,11 @@ authoritative; never plan `shadcn apply` or `init --preset` without owner OK.
 
 The orchestrator does **not** inject a `<PLAN_CONTEXT>` block when spawning you — you are the *producer* of that artifact, not a consumer. You read the issue body and codebase directly to derive Touch-Paths and Codebase Conventions, then write them into `plans/issue-N.md`. Downstream workers (`implementer`, `reviewer`) receive PLAN_CONTEXT extracted from your output.
 
+## Critique-only spawns
+
+A prompt that asks you to critique a plan or score design options is not a planning task: follow `worker-schemas.md` § Plan Critic or
+§ Design Track Critic, write nothing, spawn nothing, and skip the steps below.
+
 ## Workflow & Planning Steps
 
 **Staging scope** (issue #782 near-miss): every staging obligation named below (Steps 4 and 7,

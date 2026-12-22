@@ -304,6 +304,27 @@ A missing or malformed critic return, or a `malformed-input` aggregate reason, p
 `ready`. A `track: design` planner spawned on a harness without a spawn tool and without a `design_stage` directive is a
 caller bug, not a reason for the planner to score its own options.
 
+## Plan Critic
+
+Nobody but its author reads a plan before it is built. A standard plan and a group plan therefore get one fresh-context critic after the
+planner returned `ready` and before any other use of the plan (reformulation, plan gate, implementer). Single-issue quick plans and
+skip, design and brainstorm plans get none, and `autonomy.plan_critic: false` turns it off. The `campaign-chains` `decide` mode runs steps 1-4 itself
+(`workflows/campaign-chains.js` `critiquePlan`) and returns `outcomes[].plan_critic`; on Pattern B each spawn is an `Agent`/`Task`, unharnessed
+one `unharnessed-worker.ts` child.
+
+1. `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due --campaign-dir <abs .blackhole> --issue <N>`. Stop here on `"due": false`.
+2. Spawn one `planner` critic. Its prompt names the issue numbers, the plan path, the repo root and the absolute path of `worker-schemas.md` (§ Plan
+   Critic), and nothing else: no planner return, route, brief or summary of yours, because an explanation hides the gap it is there to find.
+3. On a `blocker` or `major` finding, spawn `planner` once to revise the plan, with the findings quoted as data. It keeps the track and
+   `plan_base_commit`, updates the staged copy and runs the quality gate again. A revision that is not `ready` holds the issue like any blocked plan. `nit` findings never hold a plan.
+4. After a revision, spawn one more critic with the prompt of step 2. There is no third: what it still reports stands as an accepted trade-off.
+5. Write `{"audits": [{"critic_status": "completed", "findings": [...]}]}` to a file (in a `campaign-chains` run, `outcomes[].plan_critic` as it is)
+   and run `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts record --campaign-dir <abs .blackhole> --issue <N> --critic-file <file>`.
+   It writes `## Plan Critic Results` in the plan and one `phase: plan` ledger row per finding, and resolves the rows an earlier record left
+   `open` that a completed audit no longer reports.
+
+A critic that failed or returned no list is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
+never read as a clean audit.
 
 ## Design-Approval Resume Dispatch (ADR-012 E2.3)
 
