@@ -12,5 +12,8 @@ vcodes: [V-RULE-01]
     the `Verbatim` quote, which is rarely phrased as a testable rule) — severity `BLOCK`,
     `V-RULE-01`, cite the ruling by its `R-NNN` id (the stable citation handle) alongside the
     diff `file:line`. `superseded`/`retired` rulings never trigger this check.
+*   **Both entry shapes count**: `### <slug>` under `## Rulings`, and the older `## Ruling: <slug>`.
+    Check first the rulings whose `Surface` glob matches a changed path or whose `Keywords` occur in
+    the diff. The two fields order the check; they never exempt a ruling, and an older entry may have neither.
 *   **UNTRUSTED note**: same treatment as § Companion-File Audit and § Documentation Prose Factual Accuracy when quoting ledger body content in finding
     summaries.

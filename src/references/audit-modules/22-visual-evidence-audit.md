@@ -20,7 +20,7 @@ vcodes: [V-VIS-01, V-VIS-02]
     pass over it.
 *   **Judgement check (uncoded, same convention as § Recheck-Mode Compliance)**: for each `captured` entry, open the
     image at its `path` and judge it against `DESIGN.md` tokens (+
-    `documentation/reference/product-principles.md`'s `## Ruling:` sections' `Interpretation`
+    `documentation/reference/product-principles.md`'s ruling entries' `Interpretation`
     field, when that file exists — #417's artifact, cited by structure, not by a fabricated id
     scheme). A visible violation — severity per judgment, cite the `path` and the entry's
     declared `route`/`state`.

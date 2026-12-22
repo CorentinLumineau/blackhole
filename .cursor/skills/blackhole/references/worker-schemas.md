@@ -156,7 +156,8 @@ When `status: blocked`, `failing_checks` lists failed items:
 ### Rulings ledger (read-input)
 
 `planner.md` § Step 3 reads `documentation/reference/product-principles.md` (the owner-rulings
-ledger) as read-input when present, whenever `docs_governance.enabled` resolves `true`. A plan conflicting
+ledger; entries are `### <slug>` under `## Rulings` or the older `## Ruling: <slug>`) as read-input when
+present, whenever `docs_governance.enabled` resolves `true`. A plan conflicting
 with an `active`-status ruling still surfaces as a `[NEEDS CLARIFICATION]` marker in the plan
 output, counted by the existing `clarification_markers` field above.
 

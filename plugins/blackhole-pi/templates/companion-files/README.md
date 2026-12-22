@@ -34,6 +34,13 @@ after the `/` for every `{project-name}` placeholder. When `config.repo` is
 absent or does not contain a `/`, it falls back to `basename "$(pwd)"` (the repo
 root directory's own name).
 
+## Shared-format templates
+
+`product-principles.md` and `DESIGN.md` are also written by mercure. When mercure is active its own
+template is read at runtime from its install directory (`SHARED_FORMAT_TEMPLATES` in
+`scripts/lib/companion-file-sync.ts`), and the file here is the fallback. `scripts/record-ruling.ts`
+takes the ruling entry layout from the same place.
+
 ## Skip-if-exists, never overwrite
 
 The scaffold step creates `ARCHITECTURE.md` / `AGENTS.md` / `DESIGN.md` /

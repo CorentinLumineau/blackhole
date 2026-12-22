@@ -151,11 +151,13 @@ silently pick a branch.
 3. If queue reorder → update `user_queue_order` after user confirms
 4. If correction to in-flight issue → resume implement worker with scope update
 5. If a durable owner statement (chat message, issue comment, or clarify-gate answer) reads as a
-   ruling rather than a one-off task (per the classification fork above) → append a `## Ruling:`
-   section to `documentation/reference/product-principles.md` in the same turn — quote
-   (`Verbatim`) first, paraphrase (`Interpretation`) second, `Status: active`, assigned the next
-   sequential `R-NNN` id, and increment the file's frontmatter `rulings_revision` by 1 in the
-   same edit. `coordinator.md` § Chat Feedback Intake Protocol item 2 recognizes the resulting
+   ruling rather than a one-off task (per the classification fork above) → append it to
+   `documentation/reference/product-principles.md` in the same turn:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source <chat | issue #N comment | clarify-gate answer> --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.
+   `--surface` (repeatable) names the files the ruling constrains, `--keywords` the terms in a diff
+   that hint it applies. The script assigns the id, raises `rulings_revision` and takes the entry
+   layout from the active mercure's template, else the bundled one; never write an entry by hand.
+   `coordinator.md` § Chat Feedback Intake Protocol item 2 recognizes the resulting
    `awaiting-ruling-recheck` holds and drives the per-item close/amend/proceed disposition.
 
 6. Every owner answer — to a gate (clarify, plan, design, ruling, merge escalation, blocker) or as
