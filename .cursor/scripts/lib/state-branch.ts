@@ -183,7 +183,7 @@ const LEDGER_ARRAYS = [
 /**
  * Merges one ledger array row by row. Each clone numbers rows from its own counter, so two clones can
  * mint one id for two rows: the remote row keeps it, because it is already published, and the local
- * one takes the next free id, with its old id in `renumbered_from` for the texts that cite it.
+ * one takes the next free id, with its old id added to `renumbered_from` for the texts that cite it.
  */
 const mergeLedgerRows = (
   { key, prefix, counter, same }: (typeof LEDGER_ARRAYS)[number],
@@ -241,7 +241,7 @@ const mergeLedgerRows = (
   const counterOf = (side: Record<string, unknown>): number => (Number.isFinite(side[counter]) ? (side[counter] as number) : 0);
   let next = Math.max(counterOf(local), counterOf(remote), numbers.reduce((max, n) => Math.max(max, n), 0) + 1);
   for (const row of displaced) {
-    merged.push({ ...row, id: `${prefix}-${String(next).padStart(5, '0')}`, renumbered_from: row.renumbered_from ?? row.id });
+    merged.push({ ...row, id: `${prefix}-${String(next).padStart(5, '0')}`, renumbered_from: [...(Array.isArray(row.renumbered_from) ? row.renumbered_from : []), String(row.id)] });
     next += 1;
   }
   return { [key]: merged, [counter]: next };

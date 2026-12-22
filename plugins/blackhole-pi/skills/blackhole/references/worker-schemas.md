@@ -515,7 +515,7 @@ Orchestrator invokes after `reviewer` completes. Not a worker agent — determin
 | `blockers_count` | number | yes |
 | `lgtm` | boolean | yes |
 | `pareto_candidates` | `{ summary, priority, file }[]` | yes (may be empty) |
-| `unresolved_recheck` | `{ finding_id, verdict, reason }[]` | yes (may be empty) — issue #485: a `recheck[]` `verdict: fixed` entry whose `finding_id` could not be linked to any prior finding's ledger `id`; non-empty forces `lgtm: false` |
+| `unresolved_recheck` | `{ finding_id, verdict, reason }[]` | yes (may be empty) — issue #485: a `recheck[]` `verdict: fixed` entry whose `finding_id` could not be linked to one prior finding: none has that ledger `id`, or a state merge renumbered findings and it can name two (`findings-ledger.md` § Status transitions); non-empty forces `lgtm: false` |
 | `criteria_gaps` | `{ issue, reason, criterion? }[]` | only on a batch PR (two or more members from `--pr-body-file` and `--group-members`) — `reason` is `no-verdicts` (member has no `criteria[]` row), `missing-criterion` (a criterion the plan's `## Issues` lists has no row) or `unmet` (row `verdict: FAIL`); non-empty forces `lgtm: false`. A group member with no `Closes` line is a `V-GIT-01` BLOCK finding instead |
 | `rechecked` | `{ ledger_id, vcode, file }[]` | only with `--review-iteration` — fresh findings dropped as repeats of an already-ledgered root cause |
 | `error` | string | when `status: error` |

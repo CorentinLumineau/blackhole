@@ -7,7 +7,7 @@ import { severityRank } from './lib/worker-json/constants.ts';
 import { isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { attributionLines } from './lib/attribution.ts';
-import { ledgerIdKey } from './lib/ledger-id.ts';
+import { ambiguousIdReason, citedRows } from './lib/ledger-id.ts';
 import { auditMemberCriteria, parseMemberCriteria, type CriteriaGap, type CriterionRow } from './lib/member-criteria.ts';
 import { GIT_CAPABLE_REVIEWER_AGENTS, isGitCapableReviewer } from './lib/merge-gate/review-independence.ts';
 import { directReviewBlockers, findUnloadedAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
@@ -29,6 +29,8 @@ export type Finding = {
   root_cause?: string;
   // Ledger status on prior rows; absent on fresh reviewer findings.
   status?: string;
+  // Ids a prior row had before a state-branch merge gave them to another finding.
+  renumbered_from?: string[];
   // V-UX-09/10 citation (ADR-134): the literal value, and for V-UX-09 `<set file>#<axis>`.
   cited_value?: string;
   declared_set_ref?: string;
@@ -191,7 +193,7 @@ export function applyConfidenceGate(findings: Finding[]): Finding[] {
  * Exclusion happens before dedup and before the LGTM computation, so a
  * recheck-fixed finding never collides with or suppresses a fresh one at the
  * same file:line. A `recheck` entry whose `finding_id` matches no prior
- * finding's `id` is fail-loud, not silently dropped: it is returned in
+ * finding (`citedRows`), or more than one, is fail-loud, not silently dropped: it is returned in
  * `unresolved`, and the caller forces `lgtm: false` when `unresolved` is
  * non-empty — an unresolvable linkage must escalate, never pass silently.
  */
@@ -199,28 +201,25 @@ function resolveRecheckExclusions(
   prior: Finding[],
   recheck: RecheckEntry[],
 ): { resolvedPrior: Finding[]; unresolved: UnresolvedRecheckEntry[] } {
-  const fixedIds = recheck.filter((r) => r.verdict === 'fixed').map((r) => r.finding_id);
-  const matchedKeys = new Set(
-    prior
-      .map((f) => ledgerIdKey(f.id))
-      .filter((key): key is string => key !== undefined && fixedIds.some((id) => ledgerIdKey(id) === key)),
-  );
-  const unresolved = [...new Set(fixedIds)]
-    .filter((id) => !matchedKeys.has(ledgerIdKey(id) ?? ''))
-    .map((finding_id) => ({
-      finding_id,
-      verdict: 'fixed',
-      reason: 'no prior finding matched finding_id — linkage could not be resolved',
-    }));
-  const resolvedPrior = prior.filter((f) => {
-    if (CLOSED_PRIOR_STATUSES.has(f.status ?? '')) return false;
-    const key = ledgerIdKey(f.id);
-    return key === undefined || !matchedKeys.has(key);
-  });
+  const citedIds = recheck.map((r) => r.finding_id);
+  const fixed = new Set<Finding>();
+  const unresolved: UnresolvedRecheckEntry[] = [];
+  for (const finding_id of new Set(recheck.filter((r) => r.verdict === 'fixed').map((r) => r.finding_id))) {
+    const named = citedRows(prior, finding_id, citedIds);
+    if (named.length === 1) fixed.add(named[0]!);
+    else {
+      unresolved.push({
+        finding_id,
+        verdict: 'fixed',
+        reason: named.length === 0
+          ? 'no prior finding matched finding_id — linkage could not be resolved'
+          : ambiguousIdReason(named),
+      });
+    }
+  }
+  const resolvedPrior = prior.filter((f) => !CLOSED_PRIOR_STATUSES.has(f.status ?? '') && !fixed.has(f));
   return { resolvedPrior, unresolved };
 }
-
-export { ledgerIdKey };
 
 /**
  * Downgrades a primary finding when the independent verification spawn (V-SEC-07,
