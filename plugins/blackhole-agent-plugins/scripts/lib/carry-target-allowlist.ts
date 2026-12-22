@@ -2,21 +2,6 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { planPackageRoot } from './stack-parent.ts';
 
-/**
- * Legal carry targets (issue #784 AC1). Bounding a manifest entry's `target_path` at `repoRoot`
- * (PR #783 / issue #752) closes traversal *outside* the repo but leaves every in-repo path
- * writable — `package.json`, `.github/workflows/*.yml`, and `.git/hooks/pre-commit` all pass
- * containment and reach an unconditional write, and each is executed by the campaign or CI
- * immediately after the carry step. `artifact-contract.md`'s route→artifact table shows every
- * route ever declares only two target families — `documentation/**` and the root-level
- * `ARCHITECTURE.md` `## Active Constraints` append — so this allowlist is exhaustive against
- * current usage, not a guess.
- *
- * Named glob-array constant + boolean predicate, no glob library — same shape as
- * `OPS_TOUCH_PATH_GLOBS` / `touchPathsHitOpsSurface()` in `ops-touch-paths.ts` (V-INT-01).
- */
-export const CARRY_TARGET_ALLOWLIST = ['documentation/**', 'ARCHITECTURE.md'] as const;
-
 /** Known monorepo workspace parent directories whose immediate subdirectories may host package docs. */
 const WORKSPACE_PARENTS = new Set(['apps', 'services', 'packages']);
 
@@ -67,6 +52,12 @@ export const inferWorkspacePackageRoot = (normalizedTargetPath: string, repoRoot
 };
 
 /**
+ * Whether the carry step may write `targetPath`. Staying inside the repo is not enough:
+ * `package.json`, `.github/workflows/*.yml` and `.git/hooks/pre-commit` are all inside it, and the
+ * campaign or CI executes them right after the carry. So only two root families are legal,
+ * `documentation/**` and `ARCHITECTURE.md`, the only ones `artifact-contract.md`'s route→artifact
+ * table declares.
+ *
  * `packageRoot` (a monorepo plan's `package_root`) additionally admits that package's own
  * `documentation/**` and `ARCHITECTURE.md`; without an explicit `packageRoot`, passing `repoRoot`
  * infers a verified workspace package root on disk (`apps/<pkg>`, `services/<pkg>`, `packages/<pkg>`).
