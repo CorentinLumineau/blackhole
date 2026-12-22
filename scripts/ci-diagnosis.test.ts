@@ -97,6 +97,35 @@ describe('isolateStepLog', () => {
     expect(failingPaths(b)).toEqual(['src/b.test.ts']);
   });
 
+  describe('a step whose name is not in the log', () => {
+    const RUN_NEXT = '2026-08-12T10:00:05.2000000Z ##[group]Run ./upload-report.sh\n2026-08-12T10:00:05.3000000Z uploading src/unrelated.ts\n';
+    const withLaterStep = readLogFixture('log-job-realistic.txt').replace('2026-08-12T10:00:06.0000000Z Post job', `${RUN_NEXT}2026-08-12T10:00:06.0000000Z Post job`);
+
+    test('is the step that ended in the exit-code error, without the steps around it', () => {
+      const isolated = isolateStepLog(withLaterStep, 'Run test suite');
+      expect(isolated).toBe(isolateStepLog(withLaterStep, 'Run bun test --fail-fast'));
+      expect(isolated).toContain('##[group]Run bun test --fail-fast');
+      expect(isolated).not.toContain('Syncing repository');
+      expect(isolated).not.toContain('upload-report');
+      expect(failingPaths(isolated)).toEqual(['src/a.test.ts']);
+    });
+
+    test('names the file of a failure that lies further up than the tail', () => {
+      const long = withLaterStep.replace('##[error]Process', () => `${'(pass) one more\n'.repeat(400)}##[error]Process`);
+      expect(failingPaths(isolateStepLog(long, 'Run test suite'))).toEqual(['src/a.test.ts']);
+    });
+
+    test('is the first failed one when a later step fails too', () => {
+      const twice = withLaterStep.replace('uploading src/unrelated.ts', '##[error]Process completed with exit code 2.');
+      expect(isolateStepLog(twice, 'Run test suite')).toContain('FAIL src/a.test.ts');
+    });
+
+    test('falls back to the tail when no command header precedes the error', () => {
+      const log = 'line1\n##[error]Process completed with exit code 1.';
+      expect(isolateStepLog(log, 'Run test suite')).toBe(log);
+    });
+  });
+
   test('returns tail when step group is missing', () => {
     const full = 'line1\nline2\nerror happened';
     const isolated = isolateStepLog(full, 'Missing Step');

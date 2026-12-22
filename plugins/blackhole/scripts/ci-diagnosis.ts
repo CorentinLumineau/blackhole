@@ -87,14 +87,27 @@ export function pickFailedStep(steps: GhStep[]): GhStep | null {
 /** A step-header group (`##[group]Run …`) or the post-job cleanup marker: where the previous step's output ends. */
 const NEXT_STEP = /^(?:##\[group\]Run |Post job cleanup\.)/;
 
+const STEP_FAILED = /^##\[error\]Process completed with exit code/;
+
+/**
+ * Where the failed step starts. GitHub heads a step with its command, so a step that has its own `name:` is not
+ * found by that name; it is then the one whose output ends in the first `STEP_FAILED` line. -1 when neither is there.
+ */
+function stepStart(bare: string[], stepName: string): number {
+  const named = bare.findIndex((l) => l.startsWith('##[group]') && l.includes(stepName));
+  if (named >= 0) return named;
+  const failed = bare.findIndex((l) => STEP_FAILED.test(l));
+  return failed < 0 ? -1 : bare.findLastIndex((l, i) => i < failed && l.startsWith('##[group]Run '));
+}
+
 /**
  * The failed step's slice of a job log: its `##[group]` header (with the echoed preamble), plus the output GitHub logs
- * after `##[endgroup]`, up to the next step. Falls back to the log tail when the step's header is not found.
+ * after `##[endgroup]`, up to the next step. Falls back to the log tail when the step's start is not found.
  */
 export function isolateStepLog(fullLog: string, stepName: string): string {
   const lines = fullLog.split('\n');
   const bare = lines.map(stripLogPrefix);
-  const start = bare.findIndex((l) => l.startsWith('##[group]') && l.includes(stepName));
+  const start = stepStart(bare, stepName);
   if (start >= 0) {
     const next = bare.findIndex((l, i) => i > start && NEXT_STEP.test(l));
     const chunk = lines.slice(start, next < 0 ? lines.length : next).join('\n').trim();
