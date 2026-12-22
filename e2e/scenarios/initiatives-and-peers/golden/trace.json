@@ -87,7 +87,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "initiative-claim: unknown initiative or milestone: missing M1\nusage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n"
+    "stderr": "initiative-claim: unknown initiative or milestone: missing M1\nusage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]\n"
   },
   {
     "step": 7,

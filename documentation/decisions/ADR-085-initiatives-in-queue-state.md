@@ -131,6 +131,9 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2710): an initiative accepts an optional `brief` (`problem`, `goals`, `not_goals`, `success_kpi`).
+  `scripts/initiative-design.ts --brief` sets it and `scripts/initiative-claim.ts` prints it rendered, for the prompts of
+  every planner, implementer and reviewer of its milestones. It is capped at 1500 characters, since each of them pays for it.
 - 2026-12-22 (#2707): a milestone member with `group_demoted` is planned alone, one issue and one pull request, and the
   other members stay one unit. Point 7 still holds for wave planning, which never splits a milestone to fit a budget: only
   the over-budget demotion after a plan does (`phase-plan.md` § Checklist).

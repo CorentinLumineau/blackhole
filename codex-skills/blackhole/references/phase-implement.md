@@ -19,7 +19,7 @@
 - [ ] Branch Tracking Sweep clean before this wave's dispatch → orchestrator-dispatch.md § Branch Tracking Sweep (issue #516)
 - [ ] install dependencies in worktree (e.g. `npm install`, `bun install`, etc.)
 - [ ] Target-repo setup (existence-gated allowlist — first present wins; see § Target-repo setup below)
-- [ ] Spawn implementer worker (run_in_background: true)
+- [ ] Spawn implementer worker (run_in_background: true); an entry with an `initiative` ends the prompt with that initiative's brief → phase-plan.md § Initiative milestone claim
 - [ ] Fix round (`review_iteration >= 1`): continue the warm implementer via `SendMessage` when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds, else spawn fresh with a lean brief; a fix-round respawn has no new router return, so skip the Record step
 - [ ] Worker returns new_findings[] — orchestrator appends to ledger
 - [ ] Worker returns companion_repairs[] — orchestrator matches (vcode, file) against open/deferred V-ADA-01/V-ADA-05 ledger rows and sets fixed-in-pr (findings-ledger.md § Status transitions)

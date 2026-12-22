@@ -1675,6 +1675,7 @@ describe('validateStateWrite — initiatives', () => {
     ['initiative not an object', withInitiatives({ burn: 'x' }), 'initiative "burn" is not an object'],
     ['missing topic', withInitiatives({ burn: ini({ topic: '' }) }), 'initiative "burn" topic is not a non-empty string'],
     ['bad initiative status', withInitiatives({ burn: ini({ status: 'weird' }) }), 'initiative "burn" status "weird"'],
+    ['malformed brief', withInitiatives({ burn: ini({ brief: { non_goals: ['x'] } }) }), 'initiative "burn" brief has unknown field "non_goals"'],
     ['milestones not an array', withInitiatives({ burn: ini({}, {}) }), 'initiative "burn" milestones is not a non-empty array'],
     ['milestones empty', withInitiatives({ burn: ini({}, []) }), 'initiative "burn" milestones is not a non-empty array'],
     ['milestone not an object', withInitiatives({ burn: ini({}, ['x']) }), 'initiative "burn" milestone #1 is not an object'],
