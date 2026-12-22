@@ -98,9 +98,9 @@ Never change the manifest, the metric or a guard here; file that as its own issu
 
 With `kaizen.enabled`, an empty backlog starts a loop before it starts a hunt (`phase-loop.md`
 § Campaign complete). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/improvement-loop.ts next` picks the loop left alone the
-longest. It skips a loop whose issue is open, one whose manifest or ledger is invalid, and one whose
-last `max_budget.attempts` attempts were all discarded; that loop rests until its `scope_version`
-changes.
+longest. It skips a loop whose issue is open, one whose manifest or ledger is invalid, one whose
+initiative is paused (`phase-handle.md` § Stop rules), and one whose last
+`max_budget.attempts` attempts were all discarded; that loop rests until its `scope_version` changes.
 
 ## Verifier
 

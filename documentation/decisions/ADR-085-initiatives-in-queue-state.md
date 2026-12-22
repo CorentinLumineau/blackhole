@@ -131,6 +131,14 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2709): an initiative accepts `stop_rules` (`max_consecutive_failures`, `min_kpi_delta`) and the status
+  `paused`. Example: with `{ "max_consecutive_failures": 2 }`, pull requests #310 and #314 of `cashflow-v3` are closed
+  unmerged. The next forge sync records `paused` with "max_consecutive_failures 2: 2 in a row, last: pull request #314
+  closed unmerged" and parks one owner decision; the wave plan holds its issues and still plans the other initiatives.
+  The sync writes the pause because it runs every turn, while a wave plan may be read-only. The owner answers and
+  `initiative-design.ts --resume --initiative cashflow-v3` sets it active again. The rules live in `queue.json` only: a loop
+  manifest already names its initiative, and two places could disagree. An absolute
+  error-rate ceiling is not supported: an error rate can be the metric of a loop, and `min_kpi_delta` pauses on one that got worse.
 - 2026-12-22 (#2710): an initiative accepts an optional `brief` (`problem`, `goals`, `not_goals`, `success_kpi`).
   `scripts/initiative-design.ts --brief` sets it and `scripts/initiative-claim.ts` prints it rendered, for the prompts of
   every planner, implementer and reviewer of its milestones. It is capped at 1500 characters, since each of them pays for it.

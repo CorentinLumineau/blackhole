@@ -7,9 +7,11 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { bodyRow, runAttempt } from './lib/improvement-loop/attempt.ts';
 import { gitIo, type GitIo } from './lib/improvement-loop/git-io.ts';
-import { appendedEntries, isKept, withdrawLastKept } from './lib/improvement-loop/ledger.ts';
-import { LEDGER_DIR, LOOPS_DIR, parseLoopManifest } from './lib/improvement-loop/manifest.ts';
-import { nextLoop, type NextLoop } from './lib/improvement-loop/next.ts';
+import { isKept, withdrawLastKept } from './lib/improvement-loop/ledger.ts';
+import { LEDGER_DIR } from './lib/improvement-loop/manifest.ts';
+import { nextLoop } from './lib/improvement-loop/next.ts';
+import { ledgerPath, readLoops, readText } from './lib/improvement-loop/read-loops.ts';
+import { pauseBroken } from './lib/stop-rules.ts';
 
 // Usage: bun run scripts/improvement-loop.ts next [--repo-root <dir>] [--campaign-dir <dir>]
 //        bun run scripts/improvement-loop.ts attempt --loop <id> --base <rev> [--head <rev>] [--pr <n>] [--repo-root <dir>]
@@ -22,33 +24,14 @@ import { nextLoop, type NextLoop } from './lib/improvement-loop/next.ts';
 const USAGE =
   'usage: improvement-loop.ts next [--repo-root <dir>] [--campaign-dir <dir>] | attempt --loop <id> --base <rev> [--head <rev>] [--pr <n>] [--repo-root <dir>] | withdraw --loop <id> --base <rev> [--repo-root <dir>]';
 
-const ledgerPath = (root: string, id: string): string => path.join(root, LEDGER_DIR, `${id}.jsonl`);
-const readText = (file: string): string => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
-/** The parsed file, or null for text that is not JSON: the manifest check then says so. */
-const readJson = (file: string): unknown => {
-  try {
-    return JSON.parse(readText(file));
-  } catch {
-    return null;
-  }
-};
-
 function next(root: string, campaignDir: string): number {
-  const dir = path.join(root, LOOPS_DIR);
-  const ids = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).filter((f) => f.endsWith('.json')).map((f) => f.slice(0, -5)).sort();
-  const invalid: NextLoop['skipped'] = [];
-  const loops = ids.flatMap((id) => {
-    const parsed = parseLoopManifest(readJson(path.join(dir, `${id}.json`)), id);
-    const ledger = appendedEntries('', readText(ledgerPath(root, id)), id);
-    const errors = [...parsed.errors, ...ledger.errors];
-    if (parsed.manifest && !errors.length) return [{ manifest: parsed.manifest, entries: ledger.entries }];
-    invalid.push({ id, reason: `invalid: ${errors.join('; ')}` });
-    return [];
-  });
+  const { loops, invalid } = readLoops(root);
   const queuePath = path.join(campaignDir, 'queue.json');
   const queue = (loops.length && fs.existsSync(queuePath) ? readJsonFile(queuePath, queuePath) : {}) as QueueJson;
   const open = Object.values(queue.issues ?? {}).filter((i) => !DONE_STATUSES.includes(i.status ?? ''));
-  const { loop, skipped } = nextLoop(loops, open.map((i) => i.title ?? ''));
+  const { initiatives } = pauseBroken(queue.initiatives ?? {}, loops);
+  const paused = Object.keys(initiatives).filter((id) => initiatives[id].status === 'paused');
+  const { loop, skipped } = nextLoop(loops, open.map((i) => i.title ?? ''), paused);
   console.log(JSON.stringify({ loop, skipped: [...invalid, ...skipped] }));
   return 0;
 }

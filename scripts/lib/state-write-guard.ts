@@ -7,6 +7,7 @@ import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { briefError } from './initiative-brief.ts';
+import { stopRulesError } from './stop-rules.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
@@ -132,6 +133,19 @@ const groupError = (entries: unknown): string | null => {
 const isPositiveInt = (v: unknown): v is number => Number.isInteger(v) && (v as number) > 0;
 const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v !== '';
 
+const isTimestamp = (v: unknown): v is string => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+
+/** The first malformed stop-rule field of an initiative (`stop-rules.ts`), as a refusal reason. */
+const pauseError = (ini: Record<string, unknown>): string | null => {
+  const badRules = ini.stop_rules === undefined ? null : stopRulesError(ini.stop_rules);
+  if (badRules) return badRules;
+  if (ini.status === 'paused' ? !isNonEmptyString(ini.pause_reason) : ini.pause_reason !== undefined) return 'pause_reason is not a non-empty string exactly while status is paused';
+  if (ini.resumed_at !== undefined && !isTimestamp(ini.resumed_at)) return 'resumed_at is not a timestamp';
+  const failed = ini.failed_prs;
+  if (failed !== undefined && !(Array.isArray(failed) && failed.every((f) => isPositiveInt(asRecord(f)?.pr) && isTimestamp(asRecord(f)?.at)))) return 'failed_prs is not a list of {pr, at}';
+  return null;
+};
+
 /** The first initiative milestone that is malformed, as a refusal reason. */
 const milestoneShapeError = (name: string, raw: unknown, index: number, seen: Set<string>): string | null => {
   const m = asRecord(raw);
@@ -191,6 +205,8 @@ const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
       const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
       if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
+      const badPause = pauseError(ini);
+      if (badPause) return `initiative ${JSON.stringify(name)} ${badPause}`;
       if (!Array.isArray(ini.milestones) || ini.milestones.length === 0) return `initiative ${JSON.stringify(name)} milestones is not a non-empty array`;
       const seen = new Set<string>();
       for (const [i, m] of ini.milestones.entries()) {

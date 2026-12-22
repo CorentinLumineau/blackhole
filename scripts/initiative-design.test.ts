@@ -318,12 +318,70 @@ describe('initiative-design CLI --apply --activate', () => {
       const bad = path.join(dir, 'brief.json');
       fs.writeFileSync(bad, JSON.stringify({ non_goals: ['x'] }));
       const target = ['--campaign-dir', dir, '--initiative', 'a'];
-      expect(run([...target, '--brief', bad]).err).toContain('--brief need');
+      expect(run([...target, '--brief', bad]).err).toContain('--brief and --stop-rules need them');
       expect(run([...target, ...APPLY, '--brief']).err).toContain('--brief needs a file');
       const r = run([...target, ...APPLY, '--brief', bad]);
       expect(r.code).toBe(2);
       expect(r.err).toContain('unknown field "non_goals"');
       expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  const paused = (over: object = {}) => ({ topic: 'T', status: 'paused', pause_reason: 'max_consecutive_failures 1: 1 in a row', stop_rules: { max_consecutive_failures: 1 }, failed_prs: [{ pr: 9, at: '2026-12-20T00:00:00Z' }], milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }], ...over });
+
+  test('--resume sets a paused initiative active again with its milestones as they were, and takes new rules', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const rules = path.join(dir, 'rules.json');
+      fs.writeFileSync(file, JSON.stringify({ issues: epic(), initiatives: { a: paused(), b: paused() } }));
+      fs.writeFileSync(rules, JSON.stringify({ max_consecutive_failures: 4 }));
+      const r = run(['--campaign-dir', dir, '--resume', '--initiative', 'a', '--stop-rules', rules]);
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out)).toEqual({ resumed: true, initiative: 'a', was: paused().pause_reason });
+      const { a, b } = readQueue(file).initiatives;
+      expect(a).toEqual({ topic: 'T', status: 'active', resumed_at: expect.any(String), stop_rules: { max_consecutive_failures: 4 }, milestones: paused().milestones });
+      expect(b).toEqual(paused());
+      expect(snapshots(dir)).toHaveLength(1);
+    });
+  });
+
+  test('--resume takes an initiative the plan already holds though no sync recorded the pause', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const { pause_reason: _reason, ...broken } = paused({ status: 'active' });
+      fs.writeFileSync(file, JSON.stringify({ issues: epic(), initiatives: { a: broken } }));
+      const r = run(['--campaign-dir', dir, '--resume', '--initiative', 'a']);
+      expect(JSON.parse(r.out)).toMatchObject({ resumed: true, was: expect.stringContaining('#9') });
+      const { a } = readQueue(file).initiatives;
+      expect(a).toMatchObject({ status: 'active', resumed_at: expect.any(String) });
+      expect(a.failed_prs).toBeUndefined();
+    });
+  });
+
+  test('an apply on a paused initiative, a resume of an active one, and mixed modes write nothing', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const { pause_reason: _reason, ...active } = paused({ status: 'active', failed_prs: undefined });
+      fs.writeFileSync(file, JSON.stringify({ issues: { ...epic(), '3': ready() }, initiatives: { a: paused(), b: active } }));
+      const before = fs.readFileSync(file);
+      const target = ['--campaign-dir', dir, '--initiative'];
+      const refused = run([...target, 'a', ...APPLY]);
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('--resume sets it active again');
+      const notPaused = run([...target, 'b', '--resume']);
+      expect(notPaused.code).toBe(1);
+      expect(notPaused.err).toContain('is active, not paused');
+      for (const args of [[...target, 'a', '--resume', ...APPLY], [...target, 'nope', '--resume'], ['--campaign-dir', dir, '--resume'], [...target, 'a', '--stop-rules', file], [...target, 'a', '--resume', '--stop-rules', file]]) expect(run(args).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
+  test('--stop-rules is set with the apply that activates the initiative', () => {
+    withQueue(epic(), (dir, file) => {
+      const rules = path.join(dir, 'rules.json');
+      fs.writeFileSync(rules, JSON.stringify({ min_kpi_delta: 1 }));
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--stop-rules', rules]).code).toBe(0);
+      expect(readQueue(file).initiatives.a.stop_rules).toEqual({ min_kpi_delta: 1 });
     });
   });
 
