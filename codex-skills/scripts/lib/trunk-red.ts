@@ -54,10 +54,10 @@ const ERROR_LINE = /error|fail|✗|✕|expected|not assignable|cannot|unexpected
 const GENERIC_LINE = /exited with code|Process completed with exit code|^\s*\d+ tests? failed:?\s*$/i;
 /**
  * How a runner names what failed, the surest form first. They win over `ERROR_LINE`, whose words also
- * stand in what a passing test prints. `●` comes last: Jest also heads
- * notices with it (`● Console`, `● Validation Warning:`), and names each failed file on a `FAIL` line.
+ * stand in what a passing test prints. Jest's `●` is none: it also heads
+ * notices (`● Console`, `● Validation Warning:`), and each failed file has a `FAIL` line.
  */
-const FAILURE_MARKERS = [/^\s*\(fail\) /, /^\s*(?:[✗✕✘×]|FAIL\b|--- FAIL:|not ok\b)/, /^\s*●/];
+const FAILURE_MARKERS = [/^\s*\(fail\) /, /^\s*(?:[✗✕✘×]|FAIL\b|--- FAIL:|not ok\b)/];
 /** A test runner's line for a test that passed or was skipped, or its count of no failures. Its words come from a test title. */
 const PASSING_LINE = /^\s*(?:\((?:pass|skip|todo)\)|[✓✔√]|PASS\b|--- (?:PASS|SKIP):|ok \d+\b|0 (?:fail|failed|errors?)\b)/;
 const WINDOW_RADIUS = 3;

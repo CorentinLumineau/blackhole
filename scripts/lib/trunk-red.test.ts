@@ -191,6 +191,11 @@ describe('fingerprintLog / pathsInLog', () => {
       expect(failingPaths(log('src/b.test.ts', 'tax › rounds'))).toContain('src/b.test.ts');
     });
 
+    test('a Jest notice in a step that fails after Jest is not the failure', () => {
+      const compile = 'src/b.ts(3,1): error TS2345: not assignable';
+      expect(fingerprintLog(`● Validation Warning:\n\nPASS src/a.test.ts\n${compile}`)).toBe(fingerprintLog(compile));
+    });
+
     test('two PRs that share a passing line and fail differently are per-pr, and with one shared failure trunk-red', () => {
       const pr = (n: number, failure: string) => ({
         pr: n,
