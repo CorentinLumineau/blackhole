@@ -124,6 +124,10 @@ describe('unit keys', () => {
       fs.writeFileSync(path.join(withConfig, 'config.json'), JSON.stringify({ repo: 'o/a' }));
       expect(campaignRepo(withConfig)).toBe('o/a');
       expect(campaignRepo(without)).toBe('b');
+      const torn = path.join(root, 'c', '.blackhole');
+      fs.mkdirSync(torn, { recursive: true });
+      fs.writeFileSync(path.join(torn, 'config.json'), '{not json');
+      expect(() => campaignRepo(torn)).toThrow('config.json');
       const plain = build([unit('o/a#7', 'implement', ['implement'])]);
       expect(unitKeys(withConfig, 7, plain)).toEqual(['o/a#7']);
       expect(unitKeys(without, 7, plain)).toEqual(['b#7']);

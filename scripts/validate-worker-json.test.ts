@@ -1784,6 +1784,15 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     expect(result.stderr).toContain('receipt_id does not match');
   });
 
+  test('a config.json that does not parse refuses the return by name', async () => {
+    const receipt = writeReceipt([IMPLEMENT_77]);
+    fs.writeFileSync(path.join(dir, 'config.json'), '{not json');
+    const result = await cli(receipt, '--issue', '77');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain('V-WAVE-02: issue #77 return refused');
+    expect(result.stderr).toContain('config.json');
+  });
+
   test('a live dispatch stamp for the role passes after the receipt moved on', async () => {
     fs.writeFileSync(
       path.join(dir, 'queue.json'),

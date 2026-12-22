@@ -389,7 +389,8 @@ current directory and reads `repo` and `target_branch` from `.blackhole/config.j
 repo it fetches only that branch and refuses (exit 1) when `origin/<branch>` has commits touching
 `.blackhole/` that HEAD lacks, with `Refusing to write tracked .blackhole state in <repo>: it is <n>
 commit(s) behind origin/<branch>. Run git pull --rebase origin <branch> in <path>, then retry.` A
-fetch failure also refuses, since an unverified state is not a fresh one. Uncommitted edits and
+fetch failure also refuses, since an unverified state is not a fresh one, and so does every guarded write while
+`config.json` does not parse, since the branch to compare with is then unknown. Uncommitted edits and
 origin commits on other paths never count as behind. A `local` repo is never fetched and never
 refused. `doctor` reports the same result as a `state-kind` WARN row at every start. This is not
 the `state_store: local | branch` axis (ADR-049), which says whether the disk outlives the session.

@@ -51,11 +51,15 @@ const isExcludedDocPath = (relPath: string, rule: ArchiveRule): boolean =>
 /**
  * Bounded walk of `repoRoot` outside `documentation/`, skipping dot-directories, `node_modules`,
  * files larger than 1 MB, and binary files. Returns the first citing repo-relative path per
- * candidate needle (`documentation/<relPath>`).
+ * candidate needle (`documentation/<relPath>`), and the paths that could not be read: any of them may
+ * hold a citation, so a candidate without one is not known to be uncited.
  */
-const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<string, string> => {
+const findOutsideCitations = (repoRoot: string, candidates: string[]): { citations: Map<string, string>; readErrors: string[] } => {
   const citations = new Map<string, string>();
-  if (candidates.length === 0) return citations;
+  const readErrors: string[] = [];
+  if (candidates.length === 0) return { citations, readErrors };
+  const relOf = (abs: string): string => toPosix(path.relative(repoRoot, abs));
+  const failed = (abs: string, error: unknown): string => `${relOf(abs)} (${(error as NodeJS.ErrnoException).code ?? String(error)})`;
 
   const remaining = new Set(candidates);
   const stack = [repoRoot];
@@ -65,7 +69,8 @@ const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<strin
     let entries: fs.Dirent[];
     try {
       entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    } catch {
+    } catch (error) {
+      readErrors.push(failed(dir, error));
       continue;
     }
 
@@ -80,18 +85,17 @@ const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<strin
       }
       if (!entry.isFile()) continue;
 
-      let stat: fs.Stats;
+      let buf: Buffer;
       try {
-        stat = fs.statSync(abs);
-      } catch {
+        if (fs.statSync(abs).size > MAX_SCAN_FILE_BYTES) continue;
+        buf = fs.readFileSync(abs);
+      } catch (error) {
+        readErrors.push(failed(abs, error));
         continue;
       }
-      if (stat.size > MAX_SCAN_FILE_BYTES) continue;
-
-      const buf = fs.readFileSync(abs);
       if (buf.includes(0)) continue;
       const text = buf.toString('utf-8');
-      const rel = toPosix(path.relative(repoRoot, abs));
+      const rel = relOf(abs);
 
       for (const candidate of [...remaining]) {
         if (text.includes(`documentation/${candidate}`)) {
@@ -102,7 +106,7 @@ const findOutsideCitations = (repoRoot: string, candidates: string[]): Map<strin
     }
   }
 
-  return citations;
+  return { citations, readErrors };
 };
 
 /**
@@ -138,11 +142,14 @@ export const planArchive = (repoRoot: string, now: Date = new Date()): ArchivePl
     }
   }
 
-  const citations = findOutsideCitations(repoRoot, needsCitationScan);
+  const { citations, readErrors } = findOutsideCitations(repoRoot, needsCitationScan);
   for (const relPath of needsCitationScan) {
     const citingFile = citations.get(relPath);
     if (citingFile !== undefined) {
       skipped.push({ path: relPath, reason: `cited outside documentation/ by ${citingFile}` });
+    } else if (readErrors.length > 0) {
+      const more = readErrors.length > 1 ? ` and ${readErrors.length - 1} more` : '';
+      skipped.push({ path: relPath, reason: `citation scan could not read ${readErrors[0]}${more}` });
     } else {
       archivable.push({
         path: relPath,
