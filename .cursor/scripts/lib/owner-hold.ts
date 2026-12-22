@@ -1,4 +1,4 @@
-import type { OwnerDecision, QueueIssue } from './campaign-status/types.ts';
+import type { OwnerDecision, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 
 const HOLD_ANSWER = /^hold\b/i;
@@ -29,3 +29,9 @@ export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions
   }
   return out;
 }
+
+/** The queue with `applyAnsweredHolds` applied: what a reader of the drain order takes in place of the raw file. */
+export const withAnsweredHolds = (queue: QueueJson, decisions: OwnerDecision[]): QueueJson => ({
+  ...queue,
+  issues: applyAnsweredHolds(queue.issues ?? {}, decisions),
+});

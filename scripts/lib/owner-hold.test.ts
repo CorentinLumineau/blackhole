@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
-import { applyAnsweredHolds } from './owner-hold.ts';
+import { applyAnsweredHolds, withAnsweredHolds } from './owner-hold.ts';
+import { launchPeerIssues } from './campaign-status/launch-peers.ts';
+import { roadmapRow } from './campaign-status/roadmap-row.ts';
 import type { OwnerDecision, QueueIssue } from './campaign-status/types.ts';
 
 const hold = (refs: number[], extra: Partial<OwnerDecision> = {}): OwnerDecision => ({
@@ -67,5 +69,29 @@ describe('applyAnsweredHolds', () => {
     expect(held.notes).toBe('auto-sync ingest');
     expect(out['1']).not.toBe(held);
     expect(out['2']).toBe(other);
+  });
+});
+
+describe('withAnsweredHolds feeds every reader of the drain order', () => {
+  const queue = {
+    refreshed_at: '2026-12-22T09:00:00Z',
+    user_queue_order: [7],
+    issues: { '5': ready({ pr: 50 }), '7': ready(), '8': ready() },
+  };
+  const held = withAnsweredHolds(queue, [hold([50, 7])]);
+
+  test('the Roadmap row lists a held PR and a held new issue as held, not next', () => {
+    expect(roadmapRow(queue).value).toStartWith('#5 router · #7 unscored · #8 unscored');
+    expect(roadmapRow(held).value).toStartWith('#8 unscored · held: #5 owner, #7 owner');
+  });
+
+  test('the Peers row spends no forge read on a held entry', () => {
+    expect(launchPeerIssues(queue)).toEqual([5, 7, 8]);
+    expect(launchPeerIssues(held)).toEqual([8]);
+  });
+
+  test('the other queue fields pass through and the input is not changed', () => {
+    expect(held).toMatchObject({ refreshed_at: queue.refreshed_at, user_queue_order: [7] });
+    expect(queue.issues['7'].notes).toBe('auto-sync ingest');
   });
 });

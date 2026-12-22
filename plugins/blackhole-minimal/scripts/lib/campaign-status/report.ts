@@ -47,6 +47,8 @@ export { classifyBlocked, CLASS_PREVIEW };
 export type StatusReportInput = {
   config: ConfigSummaryInput & { repo?: string; forge?: string; catchup?: unknown };
   queue: QueueJson;
+  /** `queue` with answered owner holds applied (`withAnsweredHolds`), for the Roadmap row; absent ⇒ `queue`. */
+  heldQueue?: QueueJson;
   ledger: LedgerJson;
   checkpoint: CheckpointMeta;
   checkpointBody?: string;
@@ -496,7 +498,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     moves,
     streams: buildStreams(board),
     links: buildLinks(repoWebUrl(forgeKind, forgeHost, config.repo ?? ''), forgeKind, config.status_page),
-    config_rows: buildConfigRows(config, input.pluginVersion ?? null, queue, input.pluginUpdateDetail ?? null, workerCapOf(input.runContext)),
+    config_rows: buildConfigRows(config, input.pluginVersion ?? null, input.heldQueue ?? queue, input.pluginUpdateDetail ?? null, workerCapOf(input.runContext)),
     budget: input.budget ?? NOT_PROBED,
     run: buildRunPanel({
       config: config as Record<string, unknown>,
