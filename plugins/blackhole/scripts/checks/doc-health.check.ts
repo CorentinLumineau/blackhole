@@ -4,9 +4,8 @@ import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content
 import { parseIndexTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
 import { BUNDLED_DOC_CONTRACT, resolveDocContract, type ArchiveRule, type DocContract } from '../lib/doc-contract.ts';
 import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
-import { DOC_HEALTH_THRESHOLDS } from '../lib/build/facts.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
-import { nonEnumStatusDetail } from '../lib/doc-status-vocabulary.ts';
+import { adrStatusDetail, docTypeDetail, nonEnumStatusDetail } from '../lib/doc-status-vocabulary.ts';
 import { malformedTriggerDetail } from '../lib/review-trigger-grammar.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
@@ -120,7 +119,7 @@ export const evaluateOrphanFiles = (docsDir: string, rule?: ArchiveRule): CheckR
 
 // V-DOCHEALTH-03 (new, advisory — never blocking, mirrors mercure's own framing): aggregated
 // doc-tree health — line ceiling, row ceiling, tree-size advisory, deprecation window.
-// Thresholds from facts.ts (Numeric-fact SSOT — never hardcoded here).
+// Thresholds, types and statuses come from the doc contract, never hardcoded here.
 export const findOversizedDocs = (files: { relPath: string; lineCount: number }[], ceiling: number): string[] =>
   files.filter((f) => !isIndexFile(f.relPath) && f.lineCount > ceiling).map((f) => f.relPath);
 
@@ -140,15 +139,16 @@ export const findStaleDeprecatedDocs = (
     .filter((f) => f.status === 'deprecated' && !Number.isNaN(f.updatedAt) && (now.getTime() - f.updatedAt) / 86_400_000 > windowDays)
     .map((f) => f.relPath);
 
-export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): CheckResult => {
+export const evaluateDocTreeHealth = (docsDir: string, contract: DocContract = BUNDLED_DOC_CONTRACT): CheckResult => {
+  const { thresholds, archive: rule } = contract;
   const files = collectDocFiles(docsDir);
   const details: string[] = [];
 
   const oversized = findOversizedDocs(
     files.map((f) => ({ relPath: f.relPath, lineCount: f.content.split('\n').length })),
-    DOC_HEALTH_THRESHOLDS.singleDocLineCeiling
+    thresholds.single_doc_lines
   );
-  if (oversized.length) details.push(`over ${DOC_HEALTH_THRESHOLDS.singleDocLineCeiling}-line ceiling: ${oversized.join(', ')}`);
+  if (oversized.length) details.push(`over ${thresholds.single_doc_lines}-line ceiling: ${oversized.join(', ')}`);
 
   const indexAbs = path.join(docsDir, 'INDEX.md');
   if (fs.existsSync(indexAbs)) {
@@ -156,25 +156,30 @@ export const evaluateDocTreeHealth = (docsDir: string, rule?: ArchiveRule): Chec
     // A foreign index is not blackhole's table, so counting its rows would invent a number.
     const rowCount = isRegenerableRootIndex(indexContent) ? parseRootIndexRows(indexContent).length : null;
     if (rowCount === null) details.push(FOREIGN_INDEX_NOTE);
-    else if (isRootIndexRowCeilingExceeded(rowCount, DOC_HEALTH_THRESHOLDS.rootIndexRowCeiling))
-      details.push(`INDEX.md row count ${rowCount} exceeds ${DOC_HEALTH_THRESHOLDS.rootIndexRowCeiling}`);
+    else if (isRootIndexRowCeilingExceeded(rowCount, thresholds.root_index_rows))
+      details.push(`INDEX.md row count ${rowCount} exceeds ${thresholds.root_index_rows}`);
   }
   const noRow = findAdrsMissingIndexRow(docsDir);
   if (noRow.length) details.push(`ADR files with no decisions/INDEX.md row: ${noRow.join(', ')}`);
 
-  if (isTreeSizeAdvisoryExceeded(files.length, DOC_HEALTH_THRESHOLDS.treeSizeAdvisory)) details.push(`tree file count ${files.length} exceeds ${DOC_HEALTH_THRESHOLDS.treeSizeAdvisory}`);
+  if (isTreeSizeAdvisoryExceeded(files.length, thresholds.tree_files_advisory)) details.push(`tree file count ${files.length} exceeds ${thresholds.tree_files_advisory}`);
 
   const docs = files.map((f) => ({ relPath: f.relPath, fm: parseFrontmatterFields(parseMdFrontmatter(f.content).frontmatter) }));
   const stale = findStaleDeprecatedDocs(
     docs.map((d) => ({ relPath: d.relPath, status: d.fm.status ?? '', lastUpdated: d.fm.last_updated ?? '' })),
-    DOC_HEALTH_THRESHOLDS.deprecationWindowDays,
+    thresholds.deprecation_window_days,
     new Date(),
     rule
   );
-  if (stale.length) details.push(`deprecated past ${DOC_HEALTH_THRESHOLDS.deprecationWindowDays}-day window: ${stale.join(', ')}`);
+  if (stale.length) details.push(`deprecated past ${thresholds.deprecation_window_days}-day window: ${stale.join(', ')}`);
 
   const live = docs.filter((d) => !isIndexFile(d.relPath) && !isArchivedDocPath(d.relPath, rule));
-  for (const detail of [malformedTriggerDetail(live), nonEnumStatusDetail(live)]) if (detail) details.push(detail);
+  for (const detail of [
+    malformedTriggerDetail(live),
+    nonEnumStatusDetail(live, contract.frontmatter.status),
+    adrStatusDetail(live, contract.adr.status),
+    docTypeDetail(live, contract.frontmatter.type),
+  ]) if (detail) details.push(detail);
 
   return details.length ? { id: 'V-DOCHEALTH-03', ok: true, detail: details.join('; ') } : { id: 'V-DOCHEALTH-03', ok: true };
 };
@@ -200,7 +205,7 @@ const checkFrontmatterPresence = (): CheckResult => evaluateFrontmatterPresence(
 const checkCanonicalNaming = (): CheckResult => evaluateCanonicalNaming(DOCS_DIR);
 const checkIndexDangling = (): CheckResult => evaluateIndexDangling(DOCS_DIR, CONTRACT.archive);
 const checkOrphanFiles = (): CheckResult => evaluateOrphanFiles(DOCS_DIR, CONTRACT.archive);
-const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR, CONTRACT.archive);
+const checkDocTreeHealth = (): CheckResult => evaluateDocTreeHealth(DOCS_DIR, CONTRACT);
 const checkStaleIndexContent = (): CheckResult => evaluateStaleIndexContent(DOCS_DIR, CONTRACT.archive);
 
 // ADR-007 T5/R2': domain entrypoint — see adr-status.check.ts's runChecks doc comment for the

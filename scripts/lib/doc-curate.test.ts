@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { DOC_HEALTH_THRESHOLDS } from './build/facts.ts';
+import { BUNDLED_DOC_CONTRACT } from './doc-contract.ts';
 import { renderRootIndexFile } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
 import { applyArchive, planArchive } from './doc-curate.ts';
@@ -41,7 +41,7 @@ const makeDoc = (fields: Record<string, string>, body = '# Title\n\nBody.\n'): s
 
 describe('doc-curate lib (planArchive & applyArchive)', () => {
   const now = new Date('2026-12-01T00:00:00Z');
-  const window = DOC_HEALTH_THRESHOLDS.deprecationWindowDays;
+  const window = BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days;
 
   test('moves stale deprecated doc at window+1 days, flips status/last_updated, updates regenerable INDEX.md', () => {
     const repo = makeRepo();
@@ -105,7 +105,7 @@ describe('doc-curate lib (planArchive & applyArchive)', () => {
     expect(updatedIndex).toContain('reference/live.md');
   });
 
-  test('respects DOC_HEALTH_THRESHOLDS.deprecationWindowDays boundary (at window stays, window+1 archives)', () => {
+  test('respects the thresholds.deprecation_window_days boundary (at window stays, window+1 archives)', () => {
     const repo = makeRepo();
     write(
       repo,
@@ -442,7 +442,7 @@ describe('doc-curate with a consumer archive segment', () => {
     const repo = makeRepo();
     const now = new Date('2026-12-01T00:00:00Z');
     write(repo, 'documentation/schema/doc-contract.json', JSON.stringify({ schema_version: 1, archive: { segment: '_old', legacy_prefixes: [] } }));
-    write(repo, 'documentation/notes/stale.md', makeDoc({ type: 'reference', status: 'deprecated', last_updated: daysAgoIso(now, DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) }));
+    write(repo, 'documentation/notes/stale.md', makeDoc({ type: 'reference', status: 'deprecated', last_updated: daysAgoIso(now, BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days + 5) }));
     write(repo, 'documentation/_old/already.md', makeDoc({ type: 'reference', status: 'deprecated', last_updated: '2020-01-01' }));
     const plan = planArchive(repo, now);
     expect(plan.archivable.map((a) => a.to)).toEqual(['documentation/_old/notes/stale.md']);

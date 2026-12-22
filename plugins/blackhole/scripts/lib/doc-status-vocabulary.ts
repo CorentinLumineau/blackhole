@@ -60,17 +60,30 @@ export const archivePlanInContent = (content: string): string => archiveDocInCon
 
 export const isAdrPath = (relPath: string): boolean => /(^|\/)decisions\/ADR-[^/]*\.md$/.test(relPath);
 
-// Detail string for the doc-health advisory, or undefined when every doc is in the enum.
-// ADRs use their own enum (adr-status.check.ts) and `template` is exempt.
 // Per-doc predicate: a non-empty status outside the lifecycle enum that is not exempt (`template`).
-export const isNonEnumStatus = (status: string): boolean =>
-  status !== '' && !(LIFECYCLE_STATUSES as readonly string[]).includes(status) && !EXEMPT_STATUSES.includes(status);
+export const isNonEnumStatus = (status: string, allowed: readonly string[] = LIFECYCLE_STATUSES): boolean =>
+  status !== '' && !allowed.includes(status) && !EXEMPT_STATUSES.includes(status);
 
-export const nonEnumStatusDetail = (docs: { relPath: string; fm: Record<string, string | undefined> }[]): string | undefined => {
-  const bad = docs
-    .filter((d) => !isAdrPath(d.relPath))
-    .map((d) => ({ relPath: d.relPath, status: unquote(d.fm.status ?? '') }))
-    .filter((d) => isNonEnumStatus(d.status))
-    .map((d) => `${d.relPath} (${d.status})`);
-  return bad.length ? `status outside current|deprecated|archived (see doc-governance.md § Status Vocabulary and Transitions): ${bad.join(', ')}` : undefined;
+type FrontmatterDoc = { relPath: string; fm: Record<string, string | undefined> };
+const outside = (docs: FrontmatterDoc[], key: 'status' | 'type', isBad: (value: string) => boolean): string =>
+  docs.map((d) => ({ relPath: d.relPath, value: unquote(d.fm[key] ?? '') })).filter((d) => isBad(d.value)).map((d) => `${d.relPath} (${d.value})`).join(', ');
+
+// Detail string for the doc-health advisory, or undefined when every doc is in `allowed`.
+// ADRs use their own list (`adrStatusDetail`) and `template` is exempt.
+export const nonEnumStatusDetail = (docs: FrontmatterDoc[], allowed: readonly string[] = LIFECYCLE_STATUSES): string | undefined => {
+  const bad = outside(docs.filter((d) => !isAdrPath(d.relPath)), 'status', (s) => isNonEnumStatus(s, allowed));
+  return bad ? `status outside ${allowed.join('|')} (see doc-governance.md § Status Vocabulary and Transitions): ${bad}` : undefined;
+};
+
+// The same detail for ADR files, against the contract's ADR statuses, compared without case.
+export const adrStatusDetail = (docs: FrontmatterDoc[], allowed: readonly string[]): string | undefined => {
+  const lower = allowed.map((s) => s.toLowerCase());
+  const bad = outside(docs.filter((d) => isAdrPath(d.relPath)), 'status', (s) => s !== '' && !lower.includes(s.toLowerCase()));
+  return bad ? `ADR status outside ${allowed.join('|')}: ${bad}` : undefined;
+};
+
+// Docs whose `type` the contract does not list. A missing type is V-DOC-GOV-02's finding, not this one's.
+export const docTypeDetail = (docs: FrontmatterDoc[], allowed: readonly string[]): string | undefined => {
+  const bad = outside(docs, 'type', (t) => t !== '' && !allowed.includes(t));
+  return bad ? `type outside ${allowed.join('|')}: ${bad}` : undefined;
 };

@@ -406,7 +406,8 @@ The signal also publishes the resolved doc contract (`doc-governance.md` § Doc 
 the contract content alone (`hashDocContract`), so the same content from another source hashes
 equal. The previous `doc-health.json` is the last-seen store: when its `doc_contract_hash` is
 present and differs, `detail` gains one `V-DOCHEALTH-03: doc contract changed (<old> -> <new>,
-source <source>)` entry for that run only. A first run, or an unreadable previous file, is silent.
+source <source>)` entry for that run only. A non-null `fellBackBecause` adds a
+`doc contract fell back` entry on every run until its cause is gone. A first run, or an unreadable previous file, is silent.
 
 `doc_debt: "yes"` is visibility only: no ledger append, no phase gate. `V-DOCHEALTH-03` stays
 advisory. `lifecycle_debt` is likewise advisory visibility, except that post-merge `phase-loop.md` § Ledger cleanup on merge records one deferred ledger row per repo root when it is `> 0`. Full rationale for this turn-start mechanism over a literal `SessionStart` hook:

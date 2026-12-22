@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
+import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 const scriptPath = path.resolve(import.meta.dirname, 'doc-curate.ts');
@@ -34,7 +34,7 @@ const write = (rootDir: string, relPath: string, content: string): void => {
 };
 
 const staleDate = (): string =>
-  new Date(Date.now() - (DOC_HEALTH_THRESHOLDS.deprecationWindowDays + 5) * 86_400_000)
+  new Date(Date.now() - (BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days + 5) * 86_400_000)
     .toISOString()
     .slice(0, 10);
 

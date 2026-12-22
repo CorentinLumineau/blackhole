@@ -8,7 +8,6 @@ import {
   writeDocHealthSignalAtomic,
   type DocHealthSignal,
 } from './doc-health-signal.ts';
-import { DOC_HEALTH_THRESHOLDS } from './lib/build/facts.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { BUNDLED_DOC_CONTRACT, DOC_CONTRACT_RELATIVE_PATH, hashDocContract } from './lib/doc-contract.ts';
 
@@ -55,7 +54,7 @@ const FM = (fields: Record<string, string>): string =>
 describe('computeDocHealthSignal', () => {
   test('a clean fixture tree yields doc_debt: no, detail: null, decision_log_silent_prs: 0', () => {
     withFixtureDir((dir) => {
-      write(dir, 'audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, 'audits/foo.md', FM({ type: 'analysis', status: 'current' }));
       const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), '', { contractOptions: NO_MERCURE });
       expect(signal).toEqual({
         version: 1,
@@ -93,7 +92,7 @@ describe('computeDocHealthSignal', () => {
           },
         }),
       );
-      const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), queueJsonPath);
+      const signal = computeDocHealthSignal(dir, new Date('2026-08-11T00:00:00.000Z'), queueJsonPath, { contractOptions: NO_MERCURE });
       expect(signal.decision_log_silent_prs).toBe(1);
       expect(signal.doc_debt).toBe('no');
       expect(signal.detail).toBe(null);
@@ -110,7 +109,7 @@ describe('computeDocHealthSignal', () => {
 
   test('a doc past the single-doc line ceiling yields doc_debt: yes with the offending path in detail', () => {
     withFixtureDir((dir) => {
-      const lineCount = DOC_HEALTH_THRESHOLDS.singleDocLineCeiling + 5;
+      const lineCount = BUNDLED_DOC_CONTRACT.thresholds.single_doc_lines + 5;
       const bigDoc = Array.from({ length: lineCount }, (_, i) => `line ${i}`).join('\n');
       write(dir, 'audits/big.md', bigDoc);
       const signal = computeDocHealthSignal(dir);
@@ -126,7 +125,7 @@ describe('computeDocHealthSignal', () => {
   test('a clean tree with a foreign root INDEX keeps the note visible but is not doc_debt', () => {
     withFixtureDir((dir) => {
       write(dir, 'INDEX.md', '# Docs\n\n| doc | owner |\n|---|---|\n| a.md | me |\n');
-      const signal = computeDocHealthSignal(dir);
+      const signal = computeDocHealthSignal(dir, new Date(), '', { contractOptions: NO_MERCURE });
       expect(signal.doc_debt).toBe('no');
       expect(signal.detail).toContain('foreign root INDEX, row ceiling not evaluated');
     });
@@ -159,7 +158,7 @@ describe('computeDocHealthSignal', () => {
       const missingDir = path.join(dir, 'documentation');
       expect(fs.existsSync(missingDir)).toBe(false);
       expect(() => computeDocHealthSignal(missingDir)).not.toThrow();
-      expect(computeDocHealthSignal(missingDir).doc_debt).toBe('no');
+      expect(computeDocHealthSignal(missingDir, new Date(), '', { contractOptions: NO_MERCURE }).doc_debt).toBe('no');
     });
   });
 });
@@ -249,7 +248,7 @@ describe('resolveRepoRoot', () => {
 describe('runDocHealthSignal against a consumer root', () => {
   test('writes <repo-root>/.blackhole/doc-health.json with doc_debt yes for an over-ceiling tree', () => {
     withFixtureDir((dir) => {
-      const lineCount = DOC_HEALTH_THRESHOLDS.singleDocLineCeiling + 5;
+      const lineCount = BUNDLED_DOC_CONTRACT.thresholds.single_doc_lines + 5;
       write(dir, 'documentation/audits/big.md', Array.from({ length: lineCount }, (_, i) => `line ${i}`).join('\n'));
       const signal = runDocHealthSignal(dir);
       expect(signal.doc_debt).toBe('yes');
@@ -281,7 +280,7 @@ const countChangeLines = (detail: string | null): number => (detail ?? '').split
 
 describe('doc contract publication', () => {
   const consumerRepo = (dir: string): string => {
-    write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+    write(dir, 'documentation/audits/foo.md', FM({ type: 'analysis', status: 'current' }));
     write(dir, DOC_CONTRACT_RELATIVE_PATH, CONSUMER_CONTRACT);
     return path.join(dir, 'documentation');
   };
@@ -327,7 +326,7 @@ describe('doc contract publication', () => {
 
   test('an invalid consumer file falls back to bundled and names the rejected file', () => {
     withFixtureDir((dir) => {
-      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'analysis', status: 'current' }));
       write(dir, DOC_CONTRACT_RELATIVE_PATH, '{ not json');
       const signal = computeDocHealthSignal(path.join(dir, 'documentation'), new Date(), '', { contractOptions: NO_MERCURE });
       expect(signal.doc_contract.source).toBe('bundled');
@@ -336,9 +335,36 @@ describe('doc contract publication', () => {
     });
   });
 
+  test('a fallback is one drift line with its reason and doc_debt yes; no expected source means no line', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'analysis', status: 'current' }));
+      const docs = path.join(dir, 'documentation');
+      const absent = path.join(dir, 'mercure', 'schemas', 'doc-contract.json');
+      const drifted = computeDocHealthSignal(docs, new Date(), '', { contractOptions: { mercureContractPaths: [absent] } });
+      expect(drifted.detail).toBe(`V-DOCHEALTH-03: doc contract fell back to bundled (mercure is installed but has no contract file: ${absent})`);
+      expect(drifted.doc_debt).toBe('yes');
+      expect(computeDocHealthSignal(docs, new Date(), '', { contractOptions: NO_MERCURE }).detail).toBeNull();
+    });
+  });
+
+  test('the resolved contract decides the line ceiling, types and statuses the signal reports', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'memo', status: 'live' }) + 'x\n'.repeat(12));
+      write(dir, 'documentation/decisions/ADR-001-a.md', FM({ type: 'adr', status: 'Agreed' }));
+      const docs = path.join(dir, 'documentation');
+      const file = (over: object) => JSON.stringify({ schema_version: 4, thresholds: { single_doc_lines: 10 }, ...over });
+      write(dir, DOC_CONTRACT_RELATIVE_PATH, file({}));
+      const strict = computeDocHealthSignal(docs, new Date(), '', { contractOptions: NO_MERCURE }).detail ?? '';
+      for (const part of ['over 10-line ceiling: audits/foo.md', 'audits/foo.md (live)', 'audits/foo.md (memo)', 'decisions/ADR-001-a.md (Agreed)']) expect(strict).toContain(part);
+      write(dir, DOC_CONTRACT_RELATIVE_PATH, file({ thresholds: { single_doc_lines: 99 }, frontmatter: { type: ['memo', 'adr'], status: ['live'] }, adr: { status: ['agreed'] } }));
+      const loose = computeDocHealthSignal(docs, new Date(), '', { contractOptions: NO_MERCURE }).detail ?? '';
+      for (const part of ['ceiling', 'outside']) expect(loose).not.toContain(part);
+    });
+  });
+
   test('runDocHealthSignal reports a contract edit once: silent, then the line, then silent again', () => {
     withFixtureDir((dir) => {
-      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'analysis', status: 'current' }));
       const runs = [] as Array<string | null>;
       runs.push(runDocHealthSignal(dir, NO_MERCURE).detail);
       write(dir, DOC_CONTRACT_RELATIVE_PATH, CONSUMER_CONTRACT);
@@ -350,7 +376,7 @@ describe('doc contract publication', () => {
 
   test('an unparseable previous doc-health.json counts as no prior hash', () => {
     withFixtureDir((dir) => {
-      write(dir, 'documentation/audits/foo.md', FM({ type: 'audit', status: 'current' }));
+      write(dir, 'documentation/audits/foo.md', FM({ type: 'analysis', status: 'current' }));
       write(dir, '.blackhole/doc-health.json', '{ truncated');
       expect(countChangeLines(runDocHealthSignal(dir, NO_MERCURE).detail)).toBe(0);
     });

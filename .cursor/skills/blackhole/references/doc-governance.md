@@ -33,7 +33,7 @@ Every doc under `documentation/` carries this frontmatter:
 
 ```yaml
 ---
-type: brainstorm | research | adr | analysis | plan | reference | implementation | review | runbook
+type: brainstorm | research | adr | analysis | plan | reference | implementation | review | runbook | diagnosis
 summary: "One-line summary — the same text as this doc's documentation/INDEX.md row"   # optional — falls back to the first H1
 status: current | deprecated | archived
 supersedes: <path>          # optional — only when replacing an earlier doc
@@ -46,7 +46,7 @@ related: [<path>, ...]      # optional
 
 | Field | Required | Notes |
 |-------|----------|-------|
-| `type` | Yes | Drives folder placement and search heuristics |
+| `type` | Yes | Drives folder placement and search heuristics. The allowed values are `frontmatter.type` in the resolved contract; `diagnosis` is a root-cause report |
 | `summary` | No | One-line summary, JSON-quoted (same convention as `review_trigger` below) — ADR-031 Phase 1 (issue #811): the doc's own copy of its `documentation/INDEX.md` row summary, source-derived for `scripts/generate-doc-index.ts`; when absent or empty the row falls back to the doc's first H1 (`\|` replaced with `/`) |
 | `status` | Yes | `current` = live; `deprecated` = superseded but kept for traceability; `archived` = historical only |
 | `supersedes` | Conditional | Required when replacing an existing doc's content with a different approach |
@@ -85,8 +85,8 @@ never delete it — then create or update the new doc with `supersedes: <path-to
 its frontmatter. Skipping this on a substantive replacement is `V-DOC-GOV-04`.
 
 **Archival terminus (curate-equivalent)**: both docs remain indexed while the old doc is
-`status: deprecated`. When `last_updated` on a deprecated doc exceeds the deprecation window
-in `DOC_HEALTH_THRESHOLDS` (`scripts/lib/build/facts.ts`, currently 90 days — issue #442),
+`status: deprecated`. When `last_updated` on a deprecated doc exceeds
+`thresholds.deprecation_window_days` (§ Doc Contract, 90 days by default),
 transition it to `status: archived` and update its root `documentation/INDEX.md` row to match.
 `archived` is a status, not a location: the doc may stay in place and keep its index row.
 Relocating it to `documentation/<archive segment>/<original path under documentation/>` (the
@@ -99,14 +99,16 @@ interactive tool for a human.
 
 ## Doc Contract
 
-The lifecycle keys, the archive terminus and the index columns are data, not prose:
+The lifecycle keys, doc types, statuses, health thresholds, the archive terminus and the index columns are data, not prose:
 `scripts/lib/doc-contract.ts` (`resolveDocContract`) resolves one contract per campaign. The
 first valid file wins, in this order: the consumer's own `documentation/schema/doc-contract.json`,
 the installed mercure's `schemas/doc-contract.json` under its plugin root (located through
 `scripts/lib/plugin-drift.ts` and the host config directory), then the bundled `scripts/lib/doc-contract.default.json`. A file that is not
-valid JSON, carries a wrong type, a higher major `schema_version` or an absolute or `..` archive
+valid JSON, carries a wrong type, an unsupported `schema_version` or an absolute or `..` archive
 prefix is rejected with a reason and the next candidate is tried; it never fails the run. Unknown
-keys are ignored, and a section a file omits takes the bundled value. The optional
+keys are ignored, and a section a file omits takes the bundled value. Falling back is drift: the reason
+is one `V-DOCHEALTH-03: doc contract fell back` entry in `doc-health.json` `detail`, also when mercure is
+installed but has no contract file. The optional
 `decision_record` section declares the decision record's fields, kinds, per-kind outcomes and
 decision-log columns that `scripts/decision-journal.ts` checks each projected row against.
 
@@ -114,14 +116,17 @@ Agents read the resolved contract from `doc_contract` (`source`, `path`) in `.bl
 
 | Field | Meaning |
 |---|---|
-| `schema_version` | Integer major; the loader supports 1 |
-| `lifecycle.required_keys` | Frontmatter keys whose absence is `V-DOC-GOV-02` |
-| `archive.segment`, `archive.legacy_prefixes` | A path is archived when any segment equals `segment` or it starts with a legacy prefix (defaults `_archive`, `milestones/_archived/`) |
-| `index.root_columns`, `index.adr_columns` | Declared for the contract's schema; the bundled default is pinned by test and `scripts/detect-doc-schema.sh` keeps its own hard-coded headers, so nothing reads a consumer override yet |
+| `schema_version` | Integer; the loader supports 1 to 4, and a newer one whose `backward_compatible_since` is 4 or lower |
+| `lifecycle.required_keys`, or `frontmatter.required` | Frontmatter keys whose absence is `V-DOC-GOV-02` |
+| `frontmatter.type`, `frontmatter.status` | Allowed values; doc-health lists a doc outside them |
+| `adr.status` | Allowed ADR statuses, compared without case |
+| `thresholds.*` | `single_doc_lines`, `root_index_rows`, `tree_files_advisory`, `deprecation_window_days` (§ Doc-Tree Health Signal) |
+| `archive.segment`, `archive.legacy_prefixes`, or `archive_dir` | A path is archived when any segment equals `segment` or it starts with a legacy prefix (defaults `_archive`, `milestones/_archived/`) |
+| `index.root_columns`, `index.adr_columns`, or `index.root.columns`, `index.decisions.columns` | Declared for the contract's schema; the bundled default is pinned by test and `scripts/detect-doc-schema.sh` keeps its own hard-coded headers, so nothing reads a consumer override yet |
 
-`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health, carry step, roadmap sync, own-tree root-index generator CLI without installed-mercure candidates); the lifecycle sweep and health signal still use the bundled default.
-Status enums (`LIFECYCLE_STATUSES`, `STATUS_ALIASES`, `ADR_STATUS_ENUM`) stay code-owned until a
-later slice moves them into the contract; decision record in ADR-077.
+`isArchivedDocPath(relPath, rule?)` is the single archive predicate; callers pass the resolved rule where they have one (curate, related, migrate, doc-health, carry step, roadmap sync, own-tree root-index generator CLI without installed-mercure candidates); the lifecycle sweep still uses the bundled default.
+The contract decides what doc-health reports. What the campaign writes stays code-owned
+(`LIFECYCLE_STATUSES`, `STATUS_ALIASES`, `ADR_STATUS_ENUM`); decision record in ADR-077.
 
 ## Status Vocabulary and Transitions
 
@@ -190,9 +195,8 @@ repo's `documentation/` tree, which is gated). **Scope-2** enforcement — the r
 audit for consumer-repo trees (supersession-chain coherence, `V-DOC-GOV-01..04`) — is the sibling
 section `reviewer.md` § Doc-Governance Judgment Audit, not implemented by this section.
 
-Four thresholds, numeric values declared once in `scripts/lib/build/facts.ts`'s
-`DOC_HEALTH_THRESHOLDS` export (Numeric-fact SSOT — never restated as an inline literal in the
-check or here without citing that export):
+Four thresholds, read from the resolved contract's `thresholds` (§ Doc Contract). The numbers below are
+the bundled defaults, declared once in `scripts/lib/doc-contract.default.json`:
 
 - A single doc past the **400-line single-doc ceiling** is oversized. `INDEX.md` files are
   exempt — they have their own row ceiling below instead.
