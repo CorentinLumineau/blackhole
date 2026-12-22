@@ -58,6 +58,46 @@ describe('evaluateSpike', () => {
   });
 });
 
+describe('the CLI arguments', () => {
+  /** Runs the CLI with a `claude` that only leaves a mark, so a call that would spend usage shows. */
+  const cli = (args: string[]) =>
+    withTempDir('e2e-live-args-', (dir) => {
+      const mark = path.join(dir, 'spawned');
+      fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\ntouch ${mark}\nexit 1\n`, { mode: 0o755 });
+      const files = ['baseline', 'plugin'].map((name) => path.join(dir, `${name}.jsonl`));
+      fs.writeFileSync(files[0]!, CLEAN_BASELINE);
+      fs.writeFileSync(files[1]!, PLUGIN_STREAM);
+      for (const file of files) fs.writeFileSync(file.replace('.jsonl', '.exit'), '0\n');
+      const argv = args.flatMap((arg) => (arg === '<captures>' ? files : [arg]));
+      const res = spawnSync(process.execPath, ['run', path.join(CHECKOUT_ROOT, 'scripts', 'e2e-live.ts'), ...argv], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}:/usr/bin:/bin` }, cwd: dir });
+      return { status: res.status, stdout: res.stdout, stderr: res.stderr, spawned: fs.existsSync(mark) };
+    });
+
+  test.each([
+    ['spike --pritn', '--pritn'],
+    ['spike --model=opus', '--model=opus'],
+    ['spike print', 'print'],
+    ['spike --max-budget-usd', '--max-budget-usd'],
+    ['run --max-cost-usd 1 --model m --abaltion with-without', '--abaltion'],
+    ['run --max-cost-usd 1 --model m --print', '--print'],
+    ['mini --max-budget-usd 1 --model m --out f', '--out'],
+  ])('%p exits 2, names %p and spawns nothing', (args, named) => {
+    const res = cli(args.split(' '));
+    expect(res).toMatchObject({ status: 2, spawned: false });
+    expect(res.stderr.split('\n')[0]).toContain(named);
+  });
+
+  test('spike --check reads the two captures, with a flag after them', () => {
+    const res = cli(['spike', '--check', '<captures>', '--plugin-dir', path.join(CHECKOUT_ROOT, 'plugins', 'blackhole-claude')]);
+    expect(res).toMatchObject({ status: 0, spawned: false });
+    expect(res.stdout).toContain('spike: pass');
+  });
+
+  test('known flags still reach the run', () => {
+    expect(cli(['spike', '--model', 'opus', '--max-budget-usd', '0.5']).spawned).toBe(true);
+  });
+});
+
 describe('declaredHookEvents', () => {
   test('reads the event names from the plugin hooks.json', () => {
     withTempDir('e2e-live-plugin', (tmp) => {
