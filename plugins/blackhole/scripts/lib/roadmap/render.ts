@@ -47,19 +47,25 @@ const NONE = '-';
 const oneLine = (text: string): string => clip(text.replace(/\s+/g, ' ').trim(), CELL_MAX);
 
 /** What an open own PR needs, or what holds a `ready` issue, as the `Why` prefix; empty for one free to take. */
-function drainPrefix(issue: QueueIssue, ownerGateLabel?: string): string {
+function drainPrefix(issue: QueueIssue, holdLabel: string | null): string {
   const step = drainStep(issue);
   if (!step) {
-    const hold = issue.status === 'ready' ? readyHold(issue, ownerGateLabel) : null;
+    const hold = issue.status === 'ready' ? readyHold(issue, holdLabel) : null;
     return hold ? `held: ${hold}` : '';
   }
   return step.kind === 'worker' ? `drain: ${step.step}` : step.kind === 'action' ? `action: ${step.action}` : `held: ${step.reason}`;
 }
 
-export type BuildRoadmapOptions = { includeSecurityText?: boolean; ownerGateLabel?: string };
+export type BuildRoadmapOptions = {
+  includeSecurityText?: boolean;
+  /** `ownerGateLabelOf`: the label a blocked issue waits on the owner under. */
+  ownerGateLabel?: string;
+  /** `ownerGateHoldLabelOf`: the label that also holds a `ready` issue; absent or null, no label does. */
+  holdLabel?: string | null;
+};
 
-const whyOf = (issue: QueueIssue, { includeSecurityText = false, ownerGateLabel }: BuildRoadmapOptions): string => {
-  const prefix = drainPrefix(issue, ownerGateLabel);
+const whyOf = (issue: QueueIssue, { includeSecurityText = false, holdLabel = null }: BuildRoadmapOptions): string => {
+  const prefix = drainPrefix(issue, holdLabel);
   const rationale = !includeSecurityText && isSecuritySensitive(issue as unknown as Record<string, unknown>) ? '' : issue.pareto?.rationale ?? '';
   return oneLine(prefix && rationale ? `${prefix} - ${rationale}` : prefix || rationale);
 };

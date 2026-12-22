@@ -191,6 +191,12 @@ describe('owner-only detection', () => {
     expect(buildRoadmap(queue({ '1': issue })).owner).toEqual([]);
   });
 
+  test('a label holds a ready issue only when it is the configured hold label', () => {
+    const labelled = queue({ '1': { title: 'T', status: 'ready', labels: ['needs-owner'] } });
+    expect(buildRoadmap(labelled).rows[0].why).toBe('');
+    expect(buildRoadmap(labelled, { holdLabel: 'needs-owner' }).rows[0].why).toBe('held: owner');
+  });
+
   test('owner notes on an issue that is not blocked do not move it to the owner table', () => {
     const model = buildRoadmap(queue({ '1': { title: 'T', status: 'ready', notes: 'owner: look at this' } }));
     expect(model.owner).toEqual([]);
