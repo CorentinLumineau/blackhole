@@ -312,6 +312,67 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  describe('--drain', () => {
+    const drainOf = (id: string, issue: number) => ({ id, issues: [issue], drain: { prs: [issue * 10], stale_hours: 24 } });
+    const apply = (dir: string, drains?: unknown, ...more: string[]) => {
+      const drainFile = path.join(dir, 'drain.json');
+      if (drains) fs.writeFileSync(drainFile, JSON.stringify(drains));
+      return run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', ...(drains ? ['--drain', drainFile] : []), ...more]);
+    };
+    const shape = (file: string) => readQueue(file).initiatives.a.milestones.map((m: { id: string; depends_on: string[] }) => [m.id, m.depends_on]);
+    const issues = () => ({ '1': ready(), '2': ready({ depends_on: [1] }), '7': ready({ pr: 70 }), '8': ready({ pr: 80 }) });
+
+    test('puts the drain milestones first and every designed milestone behind them, also on a later run', () => {
+      withQueue(issues(), (dir, file) => {
+        expect(JSON.parse(apply(dir, [drainOf('D1', 7), drainOf('D2', 8)]).out)).toEqual({ applied: true, initiative: 'a', milestones: ['D1', 'D2', 'M1', 'M2'] });
+        expect(shape(file)).toEqual([['D1', []], ['D2', []], ['M1', ['D1', 'D2']], ['M2', ['D1', 'D2', 'M1']]]);
+        expect(readQueue(file).initiatives.a.milestones[0]).toMatchObject({ status: 'pending', pr: null, drain: { prs: [70], stale_hours: 24 } });
+        expect(JSON.parse(apply(dir).out).applied).toBe(false);
+
+        const q = readQueue(file);
+        q.initiatives.a.milestones[0].status = 'closed';
+        fs.writeFileSync(file, JSON.stringify({ ...q, issues: { ...q.issues, '3': ready() } }));
+        expect(apply(dir).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['D2', []], ['M1', ['D2']], ['M2', ['D2', 'M1']], ['M3', ['D2']]]);
+      });
+    });
+
+    test('adds one to an existing initiative with no ready issue, and refuses an id that is taken', () => {
+      withQueue({ '7': ready({ pr: 70 }), '8': ready({ pr: 80 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const before = fs.readFileSync(file);
+        const again = apply(dir, [drainOf('D1', 8)]);
+        expect(again.code).toBe(2);
+        expect(again.err).toContain('already has a milestone D1');
+        expect(fs.readFileSync(file).equals(before)).toBe(true);
+        expect(apply(dir, [drainOf('D2', 8)]).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['D2', []]]);
+      });
+    });
+
+    test('goes with --brief and --stop-rules in one write', () => {
+      withQueue(issues(), (dir, file) => {
+        const brief = path.join(dir, 'brief.json');
+        fs.writeFileSync(brief, JSON.stringify({ goals: ['g'] }));
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        expect(apply(dir, [drainOf('D2', 8)], '--brief', brief).code).toBe(0);
+        expect(readQueue(file).initiatives.a.brief).toEqual({ goals: ['g'] });
+        expect(shape(file)[2]).toEqual(['M1', ['D1', 'D2']]);
+      });
+    });
+
+    test('without --apply, or with a malformed file, exits 2 and writes nothing', () => {
+      withQueue(issues(), (dir, file) => {
+        const before = fs.readFileSync(file);
+        const bad = apply(dir, [{ ...drainOf('M1', 7) }]);
+        expect(bad.code).toBe(2);
+        expect(bad.err).toContain('is not D<number>');
+        expect(run(['--campaign-dir', dir, '--initiative', 'a', '--drain', path.join(dir, 'drain.json')]).code).toBe(2);
+        expect(fs.readFileSync(file).equals(before)).toBe(true);
+      });
+    });
+  });
+
   test('--brief without --apply, with no file, or with a file that holds no brief exits 2 and writes nothing', () => {
     withQueue(epic(), (dir, file) => {
       const before = fs.readFileSync(file);

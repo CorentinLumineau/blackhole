@@ -1,0 +1,158 @@
+import { describe, expect, test } from 'bun:test';
+import type { Initiative, InitiativeMilestone, OwnerDecision, QueueIssue } from './campaign-status/types.ts';
+import { prRow } from './campaign-status/forge-fake.ts';
+import type { ForgePr } from './forge-adapter/types.ts';
+import { drainError, drainMilestones, drainMilestonesError, openDrainIds, prHolds, settleDrains, type DrainView } from './pr-drain.ts';
+
+const NOW = '2026-12-22T12:00:00.000Z';
+const hoursAgo = (h: number): string => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
+const pr = (number: number, over: Partial<ForgePr> = {}): ForgePr => prRow(number, { headRefName: `claude/issue-${number}`, createdAt: hoursAgo(72), updatedAt: hoursAgo(48), ...over });
+const view = (open: ForgePr[], over: Partial<DrainView> = {}): DrainView => ({ open, ownerHeld: new Set(), running: new Set(), now: NOW, ...over });
+const milestone = (drain: InitiativeMilestone['drain'], over: Partial<InitiativeMilestone> = {}): InitiativeMilestone => ({ id: 'D1', issues: [1], status: 'pending', ...(drain ? { drain } : {}), ...over });
+const active = (...milestones: InitiativeMilestone[]): Record<string, Initiative> => ({ a: { topic: 'T', status: 'active', milestones } });
+const blockers = (drain: InitiativeMilestone['drain'], v: DrainView): number[] | undefined => settleDrains(active(milestone(drain)), v).drains[0]?.open;
+
+describe('drainError', () => {
+  test.each([
+    [{ prs: [1, 2] }],
+    [{ stale_hours: 24 }],
+    [{ prs: [1], stale_hours: 0.5 }],
+  ])('accepts %j', (drain) => expect(drainError(drain)).toBeNull());
+
+  test.each([
+    [[], 'drain is not an object'],
+    [{}, 'drain is empty'],
+    [{ pr: [1] }, 'unknown field "pr"'],
+    [{ prs: [] }, 'drain prs is not'],
+    [{ prs: [1, 1] }, 'drain prs is not'],
+    [{ prs: ['1'] }, 'drain prs is not'],
+    [{ stale_hours: 0 }, 'drain stale_hours is not a positive number'],
+    [{ stale_hours: '24' }, 'drain stale_hours is not a positive number'],
+  ])('refuses %j', (drain, reason) => expect(drainError(drain)).toContain(reason));
+});
+
+describe('the --drain file', () => {
+  const file = [{ id: 'D1', issues: [7], drain: { prs: [70] } }];
+
+  test('becomes pending milestones that wait on nothing', () => {
+    expect(drainMilestonesError(file)).toBeNull();
+    expect(drainMilestones(file)).toEqual([{ id: 'D1', issues: [7], depends_on: [], pr: null, status: 'pending', drain: { prs: [70] } }]);
+  });
+
+  test.each([
+    [{}, 'not a non-empty list'],
+    [[], 'not a non-empty list'],
+    [[{ ...file[0], id: 'M1' }], 'id "M1" is not D<number>'],
+    [[file[0], file[0]], 'id "D1" is there twice'],
+    [[{ ...file[0], status: 'merged' }], 'unknown field "status"'],
+    [[{ id: 'D1', drain: { prs: [70] } }], 'D1 has no issues'],
+    [[{ id: 'D1', issues: [7] }], 'D1 drain is not an object'],
+  ])('refuses %j', (raw, reason) => expect(drainMilestonesError(raw)).toContain(reason));
+});
+
+describe('settleDrains, listed pull requests', () => {
+  test('an open one keeps the milestone open whatever its age', () => {
+    const fresh = pr(70, { createdAt: hoursAgo(1), updatedAt: hoursAgo(1) });
+    const input = active(milestone({ prs: [70, 71] }));
+    const r = settleDrains(input, view([fresh]));
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [70] }]);
+    expect(r.initiatives).toEqual(input);
+  });
+
+  test('one that merged or closed is no longer in the open list, and the milestone closes', () => {
+    const input = active(milestone({ prs: [70, 71] }));
+    const r = settleDrains(input, view([]));
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [] }]);
+    expect(r.initiatives.a!.milestones[0]!.status).toBe('closed');
+    expect(input.a!.milestones[0]!.status).toBe('pending');
+  });
+
+  test('one that waits on the owner does not block', () => {
+    expect(blockers({ prs: [70] }, view([pr(70)], { ownerHeld: new Set([70]) }))).toEqual([]);
+  });
+
+  test('an unlisted pull request is not its business', () => {
+    expect(blockers({ prs: [70] }, view([pr(71)]))).toEqual([]);
+  });
+});
+
+describe('settleDrains, stale_hours', () => {
+  const stale = { stale_hours: 24 };
+
+  test('an open agent pull request with no activity for longer than that blocks', () => {
+    expect(blockers(stale, view([pr(70)]))).toEqual([70]);
+  });
+
+  test.each([
+    ['younger than the limit', pr(70, { createdAt: hoursAgo(2), updatedAt: hoursAgo(1) }), {}],
+    ['old but updated inside the limit', pr(70, { updatedAt: hoursAgo(3) }), {}],
+    ['with a worker running on it', pr(70), { running: new Set([70]) }],
+    ['waiting on the owner', pr(70), { ownerHeld: new Set([70]) }],
+    ['on a branch of no agent lane', pr(70, { headRefName: 'fix/typo' }), {}],
+    ['from a fork', pr(70, { headRepoIsFork: true }), {}],
+  ])('one %s does not', (_name, row, over) => expect(blockers(stale, view([row], over))).toEqual([]));
+
+  test('the branch of a configured lane is an agent branch', () => {
+    const row = pr(70, { headRefName: 'nightly/issue-7' });
+    expect(blockers(stale, view([row]))).toEqual([]);
+    expect(blockers(stale, view([row], { lane: 'nightly' }))).toEqual([70]);
+  });
+
+  test('one whose times the forge does not report counts as stale', () => {
+    expect(blockers(stale, view([pr(70, { createdAt: null, updatedAt: null })]))).toEqual([70]);
+  });
+
+  test('both conditions hold together and name each pull request once', () => {
+    expect(blockers({ prs: [71, 70], stale_hours: 24 }, view([pr(70), pr(71, { updatedAt: hoursAgo(1) }), pr(72)]))).toEqual([70, 71, 72]);
+  });
+});
+
+describe('settleDrains, which milestones it judges', () => {
+  test('only an open drain milestone of an active initiative', () => {
+    const drain = { prs: [70] };
+    const initiatives = {
+      ...active(milestone(undefined, { id: 'M1' }), milestone(drain, { id: 'D1', status: 'closed' }), milestone(drain, { id: 'D2', status: 'in-flight' })),
+      b: { topic: 'B', status: 'paused', pause_reason: 'x', milestones: [milestone(drain)] },
+    };
+    const r = settleDrains(initiatives, view([]));
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D2', open: [] }]);
+    expect(r.initiatives.b).toEqual(initiatives.b);
+  });
+
+  test('one that waits on another milestone stays open until that one is over', () => {
+    const r = settleDrains(active(milestone({ prs: [70] }), milestone({ stale_hours: 24 }, { id: 'D2', depends_on: ['D1'] })), view([pr(70, { updatedAt: hoursAgo(1) })]));
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [70] }]);
+    expect(r.initiatives.a!.milestones.map((m) => m.status)).toEqual(['pending', 'pending']);
+  });
+
+  test('openDrainIds names the ones still open', () => {
+    expect(openDrainIds([milestone(undefined, { id: 'M1' }), milestone({ prs: [1] }), milestone({ prs: [2] }, { id: 'D2', status: 'closed' })])).toEqual(['D1']);
+  });
+});
+
+describe('prHolds', () => {
+  const decision: OwnerDecision = { id: 'PD-1', date: '2026-12-17', text: 'hold', answer: 'hold until the suite is complete', refs: [70] };
+  const issues: Record<string, QueueIssue> = {
+    '7': { status: 'ready', phase: 'review', pr: 70 },
+    '8': { status: 'in-flight', pr: 80, dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: NOW } } as QueueIssue,
+    '9': { status: 'ready', phase: 'review', pr: 90, notes: 'awaiting-user: PD-9' },
+    '10': { status: 'ready', phase: 'review', pr: 100 },
+  };
+
+  test('reads owner holds from the notes, from an answered hold and from the gate label, and running workers from the dispatch stamp', () => {
+    const open = [pr(70), pr(80), pr(90), pr(100), pr(110, { labels: ['needs-owner'] }), pr(120, { labels: ['needs-owner', 'owner-approved'] })];
+    const r = prHolds(issues, [decision], open, {});
+    expect([...r.ownerHeld].sort((a, b) => a - b)).toEqual([70, 90, 110]);
+    expect([...r.running]).toEqual([80]);
+  });
+
+  test('a later answer that is no hold releases the pull request', () => {
+    expect(prHolds({ '7': issues['7']! }, [decision, { ...decision, id: 'PD-2', answer: 'merge it' }], [pr(70)], {}).ownerHeld.size).toBe(0);
+  });
+
+  test('the configured gate labels replace the defaults', () => {
+    const config = { decisions: { owner_gate: { pending_label: 'ask-me', approved_label: 'go' } } };
+    const open = [pr(1, { labels: ['ask-me'] }), pr(2, { labels: ['ask-me', 'go'] }), pr(3, { labels: ['needs-owner'] })];
+    expect([...prHolds({}, [], open, config).ownerHeld]).toEqual([1]);
+  });
+});

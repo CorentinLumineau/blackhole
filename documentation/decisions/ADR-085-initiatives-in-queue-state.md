@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-14
+last_updated: 2026-12-22
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -131,6 +131,13 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-22 (#2689): a milestone accepts `drain` (`prs`, `stale_hours`) and is then a drain milestone: it finishes open
+  pull requests before the milestones that depend on it start. `initiative-design.ts --drain` adds one, every milestone
+  designed while it is open depends on it, and a re-design never drops it. Point 7's rule that a parent is over once its
+  issues are done does not hold for it: the forge sync sets it `closed` when its exit condition holds, because an old pull
+  request may belong to no listed issue. "No activity" reads the pull request's update time, as the claim lease does. A
+  pull request that waits on the owner does not count. Counting it was rejected: a release gate held until the test
+  coverage is complete would then block the coverage work that lifts the hold.
 - 2026-12-22 (#2713): point 7's `depends_on` opens when the parent milestone is over: `merged`, `closed`, or every issue it
   lists done or moved away. No script writes `merged`, so a parent that delivered everything ended `closed` and blocked its
   dependents for good. Until then an unstarted issue of the waiting milestone is held `milestone-dependency`, except a

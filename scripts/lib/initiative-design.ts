@@ -28,9 +28,9 @@ const LANE_LABEL = /^(?:in-progress:|agent:)/;
 const isDone = (i: QueueIssue | undefined): boolean => DONE_STATUSES.includes(i?.status ?? '');
 const byNumber = (a: number, b: number): number => a - b;
 
-/** A milestone that left `pending`, or one a queue entry already points at: a re-run never changes it. */
+/** A milestone that left `pending`, one a queue entry already points at, or a drain one, which no design proposes: a re-run never changes it. */
 export const isStarted = (m: InitiativeMilestone, issues: Issues): boolean =>
-  m.status !== 'pending' || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
+  m.status !== 'pending' || m.drain !== undefined || m.issues.some((n) => issues[String(n)]?.milestone_id === m.id);
 
 function exclusionOf(issue: QueueIssue): ExcludeReason | null {
   if (issue.initiative !== undefined || issue.milestone_id !== undefined) return 'has-initiative';
@@ -110,8 +110,8 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   return out;
 }
 
-/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. */
-export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = []): InitiativeProposal {
+/** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap((m) => m.issues.filter((n) => !(m.dropped ?? []).some((d) => d.issue === n))));
   const { candidates, excluded } = candidatesOf(issues, kept);
@@ -147,7 +147,7 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
       id: id(i),
       issues: g.members,
       touch_paths: [...new Set(g.members.flatMap((n) => issues[String(n)].touch_paths ?? []))].sort(),
-      depends_on: [...needs[i]].map(id).sort(),
+      depends_on: [...drains, ...[...needs[i]].map(id).sort()],
       pr: null,
       status: 'pending',
       topic: g.topic,
@@ -160,11 +160,11 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
   return { candidates, milestones, excluded, cycles: [...stuck].map(id).sort() };
 }
 
-/** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. The input is not mutated and no `issues` entry is touched (nothing is claimed). */
-export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules'> = {}): QueueJson {
+/** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. `drains` are new drain milestones, installed ahead of the proposed ones. The input is not mutated and no `issues` entry is touched (nothing is claimed). */
+export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules'> = {}, drains: InitiativeMilestone[] = []): QueueJson {
   const current = queue.initiatives?.[id];
   const issues = queue.issues ?? {};
-  const kept = (current?.milestones ?? []).filter((m) => isStarted(m, issues));
+  const kept = [...(current?.milestones ?? []), ...drains].filter((m) => isStarted(m, issues));
   const fresh = proposal.milestones.map((m): InitiativeMilestone => ({ id: m.id, issues: m.issues, touch_paths: m.touch_paths, depends_on: m.depends_on, pr: null, status: 'pending' }));
   // A started milestone may name a parent that was over without ever starting; that parent leaves with the old plan, and a new
   // milestone under its id is not the parent.

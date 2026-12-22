@@ -93,6 +93,9 @@ export type QueueIssue = {
   pareto?: { gain: number; effort: number; priority: number; scored_at?: string; rationale?: string; basis?: ScoreBasis };
 };
 
+/** The exit condition of a drain milestone (`pr-drain.ts`); at least one field. */
+export type PrDrain = { prs?: number[]; stale_hours?: number };
+
 export type InitiativeMilestone = {
   id: string;
   issues: number[];
@@ -103,6 +106,8 @@ export type InitiativeMilestone = {
   status: string;
   /** Listed issues that left the milestone (closed, claimed elsewhere, moved); `issues` is never edited. */
   dropped?: Array<{ issue: number; reason: string; at: string }>;
+  /** Makes it a drain milestone: it is over once this holds, whatever its issues do. */
+  drain?: PrDrain;
 };
 
 /** The scope every worker of the initiative is given (`initiative-brief.ts`); each field optional. */

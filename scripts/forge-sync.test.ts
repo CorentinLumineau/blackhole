@@ -401,6 +401,56 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
   });
 });
 
+describe('forge-sync of an initiative with a drain milestone', () => {
+  const drainPr = (n: number) => prRow(n, { headRefName: `claude/issue-${n}`, createdAt: '2026-11-10T00:00:00Z', updatedAt: '2026-11-10T00:00:00Z' });
+  const seed = (status = 'active') =>
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({
+        issues: { '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 77, notes: null } },
+        initiatives: { a: { topic: 'T', status, milestones: [{ id: 'D1', issues: [42], status: 'pending', drain: { prs: [77], stale_hours: 24 } }, { id: 'M1', issues: [43], status: 'pending', depends_on: ['D1'] }] } },
+      }),
+    );
+  const forge = (open = [drainPr(77)]) => fakeForge({ issues: [issue(42), issue(43)], prs: { all: [drainPr(77)], open } });
+  const statuses = () => (read('queue.json').initiatives as Record<string, { milestones: Array<{ status: string }> }>).a!.milestones.map((m) => m.status);
+
+  test('names what the drain waits for and leaves it open', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge([drainPr(77), drainPr(78)]), now: NOW });
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [77, 78] }]);
+    expect(summaryLine(r, {})).toContain('drain a/D1 waits for (#77, #78)');
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('closes the drain once no pull request blocks it', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge([]), now: NOW });
+    expect(summaryLine(r, {})).toContain('drain a/D1 closed');
+    expect(statuses()).toEqual(['closed', 'pending']);
+  });
+
+  test('a pull request an answered decision holds does not keep it open', async () => {
+    seed();
+    fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-11-10', text: 'hold', answer: 'hold until the suite is complete', refs: [77] }] }));
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW });
+    expect(statuses()).toEqual(['closed', 'pending']);
+  });
+
+  test('a list cut at its limit judges nothing', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge(Array.from({ length: 1000 }, (_, i) => drainPr(1000 + i))), now: NOW });
+    expect(r.drains).toBeUndefined();
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('the open list is read only while an active initiative has an open drain', async () => {
+    seed('proposed');
+    const adapter = forge([]);
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(adapter.calls.filter((c) => c.startsWith('prList:open'))).toEqual([]);
+  });
+});
+
 describe('forge-sync of an initiative with stop rules', () => {
   const initiative = (over: object = {}) => ({ topic: 'cash', status: 'active', stop_rules: { max_consecutive_failures: 1 }, milestones: [{ id: 'M1', issues: [42, 43, 44], dropped: [{ issue: 44, reason: 'moved', at: NOW }], status: 'in-flight' }], ...over });
   const member = (n: number, over: object = {}) => ({ title: `Issue ${n}`, status: 'ready', phase: 'review', pr: null, notes: null, initiative: 'a', milestone_id: 'M1', ...over });
