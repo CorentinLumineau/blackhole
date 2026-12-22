@@ -458,12 +458,11 @@ describe('carry-staged-artifacts CLI — docs_governance gate (issue #1400)', ()
     expect(JSON.parse(stdout)).toContain('documentation/plans/plan-x.md');
   });
 
-  test('absent config.json is inert: prints [] and exits 0 without writing anything', async () => {
+  test('an absent config.json carries, since docs governance is on by default', async () => {
     const manifestPath = writeStagedPlan(dir);
     const { code, stdout } = await collect(runRaw(['--manifest', manifestPath, '--repo-root', dir]));
     expect(code).toBe(0);
-    expect(JSON.parse(stdout)).toEqual([]);
-    expect(fs.existsSync(path.join(dir, 'documentation'))).toBe(false);
+    expect(JSON.parse(stdout)).toContain('documentation/plans/plan-x.md');
   });
 
   test('--config overrides the default path: an enabling --config wins over a disabling default config', async () => {

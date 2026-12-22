@@ -5,6 +5,7 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
+import { landedPlan } from './stage-document.ts';
 import { applyMilestoneDrops, droppedSets, movedAway, openParents, type MilestoneDropReason } from './wave-group.ts';
 
 // Just-in-time claim of one initiative milestone (ADR-085 § Claim timing): when its plan starts, each listed
@@ -82,7 +83,9 @@ export function applyClaim(args: Pick<ClaimArgs, 'issues' | 'initiatives' | 'ini
   return { issues, initiatives: applyMilestoneDrops(flown, drops, at) };
 }
 
-/** The earlier plan, design note and staged manifest of `issue` that exist in the campaign dir, for the milestone planner to read. */
+/** The earlier plan, design note and staged manifest of `issue` that exist in the campaign dir, else its plan under `documentation/plans/`, for the milestone planner to read. */
 export function reusableArtifacts(campaignDir: string, issue: number): string[] {
-  return [`plans/issue-${issue}.md`, `plans/issue-${issue}-design.md`, `staged/${issue}/manifest.json`].map((p) => path.join(campaignDir, p)).filter((p) => fs.existsSync(p));
+  const working = [`plans/issue-${issue}.md`, `plans/issue-${issue}-design.md`, `staged/${issue}/manifest.json`].map((p) => path.join(campaignDir, p)).filter((p) => fs.existsSync(p));
+  const landed = working.length ? null : landedPlan(path.dirname(campaignDir), issue);
+  return landed ? [landed] : working;
 }

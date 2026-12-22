@@ -16,11 +16,12 @@ const baseFinding = (overrides: Partial<Finding> = {}): Finding => ({
   ...overrides,
 });
 
+const DOCS_OFF = { docs_governance: { enabled: false } };
 // The audit-context gate is fail-closed, so a CLI test about anything else declares itself a
 // direct review of a docs-only diff (the only shape `--direct-review` accepts); the gate's own
 // tests pass `strict` to see the real behaviour.
 const docsOnlyContextFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ra-docs-ctx-')), 'ctx.json');
-fs.writeFileSync(docsOnlyContextFile, JSON.stringify({ changedFiles: ['documentation/a.md'] }));
+fs.writeFileSync(docsOnlyContextFile, JSON.stringify({ changedFiles: ['documentation/a.md'], config: DOCS_OFF }));
 
 async function runReviewAggregateCli(args: string[], { strict = false, withAgent = true } = {}) {
   const gate = strict || args.includes('--audit-context-file') ? [] : ['--audit-context-file', docsOnlyContextFile, '--direct-review'];
@@ -1328,7 +1329,7 @@ describe('review-aggregate --audit-context-file (on-demand audit modules)', () =
     fs.writeFileSync(p, JSON.stringify(v));
     return p;
   };
-  const ctx = write('ctx.json', { changedFiles: ['a.ts'], planText: '## Threat Model\nx' });
+  const ctx = write('ctx.json', { changedFiles: ['a.ts'], planText: '## Threat Model\nx', config: DOCS_OFF });
   const args = (reviewer: string, extra: string[] = []) => ['--reviewer-file', reviewer, '--issue-ref', '1', ...extra];
 
   test('exits 1 naming the module when loaded_modules omits a module whose trigger holds', async () => {
@@ -1347,7 +1348,7 @@ describe('review-aggregate --audit-context-file (on-demand audit modules)', () =
 
   test('--direct-review is accepted for a docs-only diff with no other module trigger', async () => {
     const reviewer = write('r0b.json', { status: 'complete', findings: [] });
-    const docs = write('ctx-docs.json', { changedFiles: ['README.md', 'documentation/x.md'] });
+    const docs = write('ctx-docs.json', { changedFiles: ['README.md', 'documentation/x.md'], config: DOCS_OFF });
     const r = await runReviewAggregateCli(args(reviewer, ['--audit-context-file', docs, '--direct-review']), { strict: true });
     expect(r.exitCode).toBe(0);
   });

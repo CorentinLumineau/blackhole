@@ -82,9 +82,25 @@ describe('route-artifacts CLI — governance gate', () => {
     expect(r.code).toBe(0);
     expect(r.stdout).toContain('skipped');
   });
-  test('absent docs_governance block skips manifest check with exit 0 for plain issue', async () => {
+  test('an absent docs_governance block checks the manifest, and names the command when the plan only has to be staged', async () => {
     config(undefined); route();
-    expect((await dispatch()).stdout).toContain('skipped');
+    const gap = 'route-artifacts: issue #7 (V-AUTO-03): route "plan" has no staged manifest entry';
+    expect((await dispatch()).stderr.trim()).toBe(gap);
+    write('plans/issue-7.md', '# Plan\n');
+    const r = await dispatch();
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain(gap);
+    expect(r.stderr).toContain('run scripts/stage-document.ts plan --issue 7');
+  });
+  test('a plan edited after it was staged is refused until it is staged again', async () => {
+    config(undefined); route(); manifest(['plan', 'documentation/plans/p.md']);
+    write('staged/7/plan.md', '---\ntype: plan\n---\n\n# Plan\n');
+    write('plans/issue-7.md', '---\ntrack: quick\n---\n\n# Plan\n');
+    expect((await dispatch()).code).toBe(0);
+    write('plans/issue-7.md', '---\ntrack: quick\n---\n\n# Plan\n\n## Plan Critic Results\n');
+    const r = await dispatch();
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('older than its working copy: run scripts/stage-document.ts plan --issue 7');
   });
   test('a legacy write_governance false is ignored: the gate stays active and does not skip', async () => {
     config({ enabled: true, write_governance: false }); route();
@@ -124,8 +140,9 @@ describe('route-artifacts CLI — governance gate', () => {
   });
   // Same truth table as the shared resolver (carry-staged-artifacts.test.ts) so the call sites cannot drift.
   test.each([
-    ['empty block', {}, true],
-    ['enabled unset, legacy write_governance true', { write_governance: true }, true],
+    ['empty block', {}, false],
+    ['enabled not a boolean', { enabled: 'yes' }, true],
+    ['enabled unset, legacy write_governance true', { write_governance: true }, false],
     ['enabled true', { enabled: true }, false],
     ['enabled true, legacy write_governance false', { enabled: true, write_governance: false }, false],
   ] as Array<[string, Record<string, unknown>, boolean]>)('%s: skipped=%p', async (_n, block, skipped) => {

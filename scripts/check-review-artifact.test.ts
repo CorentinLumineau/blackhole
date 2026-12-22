@@ -34,8 +34,9 @@ describe('reviewArtifactPresent', () => {
     expect(reviewArtifactPresent(title, 688, [target], legacy)).toBe(true);
   });
 
-  test('enabled unset (block present) is inert even with a legacy write_governance true', () => {
-    expect(reviewArtifactPresent('Inert', 689, [], ({ write_governance: true } as object))).toBe(true);
+  test('enabled unset (block present or not) asks for the artifact, whatever a legacy write_governance says', () => {
+    expect(reviewArtifactPresent('Missing', 689, [], ({ write_governance: false } as object))).toBe(false);
+    expect(reviewArtifactPresent('Missing', 689, [], undefined)).toBe(false);
   });
 });
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import * as fs from 'fs';
 import * as path from 'path';
 import { carryManifest, loadManifest, resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
 import { targetOwnership } from './lib/carry-target-ownership.ts';
@@ -48,7 +49,7 @@ function parseArgs(argv: string[]): CliArgs {
 }
 
 function defaultBaseRef(configPath: string): string {
-  const { target_branch: branch } = readJsonFile(configPath, configPath) as { target_branch?: unknown };
+  const { target_branch: branch } = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { target_branch?: unknown };
   return `origin/${typeof branch === 'string' && branch !== '' ? branch : 'main'}`;
 }
 
@@ -67,7 +68,7 @@ function main(): void {
     process.exit(1);
   }
   if (!docsGovernanceActive) {
-    console.error('carry-staged-artifacts: docs_governance inactive (absent block or enabled not true) — nothing carried');
+    console.error('carry-staged-artifacts: docs_governance is switched off in the config — nothing carried');
     process.stdout.write('[]\n');
     return;
   }

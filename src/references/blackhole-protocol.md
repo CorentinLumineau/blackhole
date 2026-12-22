@@ -161,4 +161,4 @@ Load these references only when their trigger applies (never paste whole tables 
 
 - **V-codes** (`{{AGENT_DIR}}/skills/blackhole/references/blackhole-vcodes.md`): when citing or looking up a V-code severity or rule — query via `grep -nF 'V-<FAMILY>-' {{VCODES_PATH}}` rather than reading the full table.
 - **Campaign state protocol** (`{{AGENT_DIR}}/skills/blackhole/references/blackhole-state.md`): when reading or mutating `.blackhole/` state (`queue.json`, `findings-ledger.json`, `config.json`, `staged/`, or `archive/`).
-- **Documentation governance** (`{{AGENT_DIR}}/skills/blackhole/references/doc-governance.md`): only when `docs_governance.enabled` is `true` and creating or updating files under `documentation/` (inert when disabled).
+- **Documentation governance** (`{{AGENT_DIR}}/skills/blackhole/references/doc-governance.md`): when creating or updating files under `documentation/` (inert when `docs_governance.enabled` is `false`).

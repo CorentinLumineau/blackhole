@@ -1,0 +1,114 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "route-artifacts",
+    "args": [
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--phase",
+      "dispatch"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "route-artifacts: issue #31 (V-AUTO-03): route \"plan\" has no staged manifest entry\nroute-artifacts: issue #31 (V-AUTO-03): route \"research\" has no staged manifest entry\nroute-artifacts: issue #31 (V-AUTO-03): its working copy exists: run scripts/stage-document.ts plan --issue 31\nroute-artifacts: issue #31 (V-AUTO-03): its working copy exists: run scripts/stage-document.ts note --kind research --issue 31\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "stage-document",
+    "args": [
+      "plan",
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"staged_path\":\".blackhole/staged/31/plan-cache-the-widget-list.md\",\"target_path\":\"documentation/plans/plan-cache-the-widget-list.md\",\"entry\":\"added\"}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "stage-document",
+    "args": [
+      "note",
+      "--issue",
+      "31",
+      "--kind",
+      "research",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"staged_path\":\".blackhole/staged/31/research-cache-the-widget-list.md\",\"target_path\":\"documentation/investigations/research-cache-the-widget-list.md\",\"entry\":\"added\"}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "route-artifacts",
+    "args": [
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--phase",
+      "dispatch"
+    ],
+    "exit": 0,
+    "stdout": "route-artifacts: issue #31 dispatch ok\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "stage-document",
+    "args": [
+      "plan",
+      "--issue",
+      "31",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"staged_path\":\".blackhole/staged/31/plan-cache-the-widget-list.md\",\"target_path\":\"documentation/plans/plan-cache-the-widget-list.md\",\"entry\":\"kept\"}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "stage-document",
+    "args": [
+      "hunt-report",
+      "--issue",
+      "31",
+      "--kind",
+      "perf",
+      "--wave",
+      "1",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"staged_path\":\".blackhole/staged/31/hunt-perf-wave-1.md\",\"target_path\":\"documentation/audits/hunt-perf-wave-1.md\",\"entry\":\"added\"}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "stage-document",
+    "args": [
+      "hunt-report",
+      "--issue",
+      "31",
+      "--kind",
+      "../perf",
+      "--wave",
+      "1",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "stage-document: hunt kind \"../perf\" is not kebab-case\n"
+  }
+]

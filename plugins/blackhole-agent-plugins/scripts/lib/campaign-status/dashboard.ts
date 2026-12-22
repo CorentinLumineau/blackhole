@@ -3,6 +3,7 @@ import { buildSecurityLookup, redactFindingSummary, redactItemNotes, type Securi
 import type { CrossRepoBlocker } from '../../forge-deps.ts';
 import { readScope, type CampaignScope } from '../../forge-scope.ts';
 import { classPreview, groupBlockedRows, waitReason } from './blocked-classes.ts';
+import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { formatStackMergeOrder, stackMergeOrder } from '../stack-parent.ts';
 import { budgetRows, parallelMaxOf } from './budget.ts';
@@ -249,9 +250,7 @@ export function renderConfigSummary(config: ConfigSummaryInput): string {
     `**Merge mode:** ${config.merge_mode ?? 'unset (bootstrap-blocking)'}`,
     `**Parallel max:** ${parallelMaxOf(config)}`,
     `**Kaizen:** ${enabledLabel(kz, false)}`,
-    // Absent block, absent field, or explicit `false` all render "disabled" — SSOT:
-    // config-template.md's `docs_governance.enabled` row (issue #477).
-    `**Docs governance:** ${enabledLabel(config.docs_governance?.enabled, false)}`,
+    `**Docs governance:** ${enabledLabel(writeGovernanceActive(config.docs_governance), true)}`,
     `**Incident mode:** ${enabledLabel(config.incident_mode?.enabled, false)}`,
   ].join('\n');
 }

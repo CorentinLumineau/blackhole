@@ -16,6 +16,7 @@ Committed template: `.blackhole/config.json`
   },
   "scope_milestone": "v0.4.0",
   "scope_labels": ["blackhole/backlog", "size:m"],
+  "docs_governance": { "enabled": true },
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
   "experiment": { "fresh_session_every_turns": null },
@@ -46,10 +47,10 @@ Committed template: `.blackhole/config.json`
 | `scope_milestone` | no | Milestone **title** (not number). When set, only issues in this milestone are in campaign scope |
 | `scope_labels` | no | When set, issue must have **all** listed labels (AND). Empty array treated as unset |
 | `audit_scope_labels` | no | Labels whose issues bypass `scope_milestone` and `scope_labels` at ingest (default `["audit"]`; `[]` turns the bypass off). An ingested audit issue carries `kind: "audit"` in `queue.json`; claim labels (`in-progress:*`, `agent:*`) still apply. A non-array or non-string entry throws `audit_scope_labels must be a string array` |
-| `docs_governance` | no | Nested object for the companion-file, docs-impact-routing, and write-governance features: the one key `enabled`, which turns all three on together; absent block = current behavior preserved (see the row below) |
-| `docs_governance.enabled` | no | Emergency kill switch for the whole `docs_governance` block. **SSOT for the absent-block default (issue #477)** — this flag must resolve to the literal `true` for any dependent feature to run: an absent `docs_governance` block, a present block with `enabled` unset, and an explicit `enabled: false` all resolve to the same inert state (current/pre-feature behavior preserved). The block has no per-field toggles: companion files, docs-impact routing and write governance are always on whenever `enabled` resolves to `true` (§ Retired config keys) — an entirely absent block is never read as `enabled: true`. Every other surface that reads this flag resolves it the same way and references this row rather than restating its own copy of the default (V-DRY-01) — see the contract note below for the full no-op scope and consumer list |
+| `docs_governance` | no | Nested object for the companion-file, docs-impact-routing, and write-governance features: the one key `enabled`, which switches all three together; absent block = on (see the row below) |
+| `docs_governance.enabled` | no | Switch for the whole `docs_governance` block (default `true`). **SSOT for the absent-block default**: an absent `docs_governance` block and a present block with `enabled` unset resolve to `true`; an explicit `false`, or a value that is not a boolean, resolves to `false` and every dependent feature is a no-op. The block has no per-field toggles: companion files, docs-impact routing and write governance are always on whenever `enabled` resolves to `true` (§ Retired config keys). An issue planned while the switch was off has no staged documents: `scripts/route-artifacts.ts` refuses its dispatch and names the `scripts/stage-document.ts` command that stages them. Every other surface that reads this flag resolves it the same way and references this row rather than restating its own copy of the default (V-DRY-01) — see the contract note below for the full no-op scope and consumer list |
 | `roadmap.path` | no | Repo-relative `.md` path of the generated roadmap (e.g. `documentation/plans/roadmap.md`). **No default, and the framework never picks one**: absent = `scripts/roadmap.ts` is a no-op and writes nothing. A path that is absolute, leaves the repo, or is not `.md` throws with the key path. The file carries lifecycle frontmatter (`doc-governance.md`), so the script upserts its row into an existing blackhole-shaped `documentation/INDEX.md` (never creating the index, never touching a consumer-owned shape); it rewrites the roadmap only when the ranking body changed |
-| `roadmap.enabled` | no | Switch for the roadmap. **Resolution**: an explicit boolean wins; unset ⇒ follows `docs_governance.enabled` resolving to the literal `true` (SSOT row above), so an absent block is off. A wrong type throws with the key path. Only read when `roadmap.path` is set |
+| `roadmap.enabled` | no | Switch for the roadmap. **Resolution**: an explicit boolean wins; unset ⇒ follows `docs_governance.enabled` (SSOT row above), so an absent block is on. A wrong type throws with the key path. Only read when `roadmap.path` is set |
 | `kaizen` | no | Nested object gating the kaizen improvement-hunt loop (ADR-006): `enabled`, `kinds`, `trigger`, `max_waves`; the hunt interval, priority floor and per-wave cap are fixed (§ Retired config keys); absent block = current behavior preserved (hunting is opt-in, see contract note below) |
 | `kaizen.enabled` | no | Kill switch for the whole `kaizen` block (default `false` — hunting is opt-in, unlike `docs_governance` which defaults `true`); when `false`, hunt dispatch never fires regardless of sub-field values |
 | `kaizen.kinds` | no | Array of hunt territory kinds to scan (default `["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"]`); `retrospective`, `parity`, `ux-coherence`, `docs`, `backlog`, `ci`, `deps`, and `perf` are all included by default whenever `kaizen.enabled: true` |
@@ -124,9 +125,8 @@ Committed template: `.blackhole/config.json`
 | `catchup.five_hour.stop_workers_at` | no | 5-hour `used_percentage` at or above which a catchup stops its workers (default `80`; number in (0, 100]). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 | `catchup.lane` | no | Name of this account's lane, matching `[a-z0-9][a-z0-9._-]*` (default `null` = unset; read by `scripts/claim.ts`, `forge-sync` and the status surfaces). **Resolution**: absent block or key ⇒ the default; a wrong type throws with the key path |
 
-**`docs_governance` contract note**: **Resolution**: absent block, absent field, or explicit
-`false` ⇒ inert. When the block is absent, or
-`docs_governance.enabled` resolves to anything other than the literal `true` (see the SSOT row
+**`docs_governance` contract note**: **Resolution**: absent block or absent field ⇒ on; explicit
+`false` ⇒ inert. When `docs_governance.enabled` does not resolve to `true` (see the SSOT row
 above), every dependent feature (reviewer
 V-ADA companion-file audit, router `docs_impact` flag, write-governance remedies —
 `docs_impact`'s dispatch consumer is `src/references/orchestrator-delegation.md` §
@@ -320,7 +320,7 @@ or `forge`.
 | `autonomy.confidence_threshold`, `autonomy.design_dominance_delta`, `autonomy.never_bypass` | A decision proceeds alone at composite confidence `80` or more (`CONFIDENCE_THRESHOLD`, `scripts/lib/config-defaults.ts`); autonomous design promotion needs a `30`% dominance margin (`DESIGN_DOMINANCE_DELTA`); `destructive`, `credentials` and `epic-go-no-go` always ask (`NEVER_BYPASS`) |
 
 Two switches stay config because no single value fits every consumer: `docs_governance.enabled`
-(an absent block is off, so writing into a consumer's `documentation/` tree is opt-in) and
+(on by default, since a campaign's documents belong in the repo; a repo that wants none switches it off) and
 `usage_budget.enabled` (pacing campaigns turn it on).
 
 ## Status page coverage

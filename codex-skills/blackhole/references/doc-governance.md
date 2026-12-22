@@ -1,6 +1,6 @@
 # Doc Governance
 
-Gated by `docs_governance.enabled`: inert when it does not resolve to `true` (per
+Gated by `docs_governance.enabled` (on by default): inert when it does not resolve to `true` (per
 `config-template.md` § `docs_governance` resolution — this whole file is inert). Every obligation below is
 advisory (`V-DOC-GOV-01..04`) — see `blackhole-vcodes.md` for enforcement weight.
 

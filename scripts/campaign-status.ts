@@ -348,7 +348,7 @@ function readDocHealthSummary(campaignDir: string): {
 
 /**
  * Archivable deprecated-doc counts (`planArchive`), open `docs-lifecycle: archive` task, and synced
- * `.blackhole/doc-health.json` metrics; null when `docs_governance.enabled` is not `true` or
+ * `.blackhole/doc-health.json` metrics; null when docs governance is off or
  * `documentation/` is absent.
  */
 export function readDocLifecycle(
@@ -359,7 +359,7 @@ export function readDocLifecycle(
   openIssues?: OpenIssueRead | null,
 ): DocLifecycleRead {
   const docs = config.docs_governance;
-  if (docs?.enabled !== true) return null;
+  if (!writeGovernanceActive(docs)) return null;
   try {
     const repoRoot = path.dirname(campaignDir);
     const docsDir = path.join(repoRoot, 'documentation');

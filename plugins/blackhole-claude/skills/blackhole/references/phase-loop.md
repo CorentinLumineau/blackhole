@@ -196,7 +196,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    is not `true`. Exit `1` **blocks merge and issue closure**: do not call `gh pr merge` or close
    the issue; route back to the worker to carry each missing `target_path` named in stderr via
    `scripts/carry-staged-artifacts.ts` (or record an explicit `waiver_reason` on the manifest
-   entry). When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
+   entry; an issue closed without a PR has nothing to carry its documents, so record
+   `closed without a pull request` on each). When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
@@ -478,7 +479,10 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,
    above-floor findings stay `status: open` in the ledger — never dropped, never
    silently moved to a terminal status — to be filed in a future wave once the cap resets.
-5. **Watermark.** Update `hunt_state.kinds.<kind>` atomically in the same write: merge this
+5. **Keep the report, then watermark.** When the wave filed at least one issue and `docs_governance.enabled`
+   resolves `true`, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts hunt-report --issue <first filed issue> --kind <kind> --wave <n> --campaign-dir <abs repo-root>/.blackhole`:
+   that issue's pull request carries the report into `documentation/audits/`. A wave that filed nothing keeps its
+   findings in the ledger only. Then update `hunt_state.kinds.<kind>` atomically in the same write: merge this
    wave's `territory.bands_scanned` into `bands_done`, increment `waves`, set
    `last_wave_at` to now. Same atomic write protocol as every other `hunt_state`/ledger
    mutation (`blackhole-state.md` § Write protocol): validate via `state-write-guard.ts`

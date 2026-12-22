@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { landedPlan } from './lib/stage-document.ts';
 import { isFrontendPath, loadFrontendPathSet } from './lib/frontend-paths.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import { requiredAuditModules, type AuditContext } from './lib/audit-module-triggers.ts';
@@ -69,19 +70,23 @@ const routeFor = (
   return { ...(route as AuditContext['route']), ...(size ? { size } : {}) };
 };
 
-const planArtifactsNextTo = (queueFile: string, issueRef: string): string[] =>
-  [`issue-${issueRef}.md`, `issue-${issueRef}-design.md`]
-    .map((n) => path.join(path.dirname(queueFile), 'plans', n))
-    .filter((p) => fs.existsSync(p));
+/** The working plan and design note, and the plan document the pull request itself carries. */
+const planArtifacts = (queueFile: string, repoDir: string, issueRef: string): string[] => {
+  const working = [`issue-${issueRef}.md`, `issue-${issueRef}-design.md`].map((n) => path.join(path.dirname(queueFile), 'plans', n)).filter((p) => fs.existsSync(p));
+  const landed = landedPlan(repoDir, Number(issueRef));
+  return landed ? [...working, landed] : working;
+};
 
 export const buildAuditContext = (input: AuditContextInput): AuditContext => {
   if (!input.issueRef) throw new Error('issue-ref is required');
   if (!!input.planFile === !!input.noPlanReason) throw new Error('pass exactly one of plan-file or no-plan-reason (a declared absence needs its reason)');
   if (input.noPlanReason) {
-    const found = planArtifactsNextTo(input.queueFile, input.issueRef);
+    const found = planArtifacts(input.queueFile, input.repoDir, input.issueRef);
     if (found.length > 0) throw new Error(`--no-plan-reason refused: plan artifact(s) exist for issue ${input.issueRef}: ${found.join(', ')}; pass --plan-file`);
   }
-  const planText = input.planFile ? readInput(input.planFile, 'plan file') : undefined;
+  // The working copy may be gone on this machine; the pull request carries the durable one.
+  const planFile = input.planFile && !fs.existsSync(input.planFile) ? (landedPlan(input.repoDir, Number(input.issueRef)) ?? input.planFile) : input.planFile;
+  const planText = planFile ? readInput(planFile, 'plan file') : undefined;
   const config = readJsonFile(input.configFile, `config file ${input.configFile}`) as AuditContext['config'];
   const queue = readJsonFile(input.queueFile, `queue file ${input.queueFile}`) as Queue;
   const ledgerFile = input.ledgerFile ?? path.join(path.dirname(input.queueFile), 'findings-ledger.json');

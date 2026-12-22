@@ -106,8 +106,8 @@ describe('effectiveConfig', () => {
     });
   });
 
-  test('an unset setting reads as null, the whole backlog, or its off default', () => {
+  test('an unset setting reads as null, the whole backlog, or its default', () => {
     const out = effectiveConfig({ repo: 'a/b' }, []);
-    expect(out).toMatchObject({ merge_mode: null, scope_milestone: null, scope_labels: [], 'kaizen.enabled': false, 'docs_governance.enabled': false, 'decisions.mode': 'park', overridden: [] });
+    expect(out).toMatchObject({ merge_mode: null, scope_milestone: null, scope_labels: [], 'kaizen.enabled': false, 'docs_governance.enabled': true, 'decisions.mode': 'park', overridden: [] });
   });
 });

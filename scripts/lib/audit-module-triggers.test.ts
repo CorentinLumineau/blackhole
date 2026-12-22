@@ -1,12 +1,14 @@
 import { describe, expect, test } from 'bun:test';
 import { AUDIT_MODULE_TRIGGERS, directReviewBlockers, findUnloadedAuditModules, requiredAuditModules, type AuditContext } from './audit-module-triggers.ts';
 
-const base: AuditContext = { changedFiles: ['scripts/a.ts'] };
+const docsOff = { docs_governance: { enabled: false } };
+const base: AuditContext = { changedFiles: ['scripts/a.ts'], config: docsOff };
 const docsOn = { docs_governance: { enabled: true } };
 
 describe('requiredAuditModules', () => {
-  test('a plain backend diff in a repo without docs_governance requires no module', () => {
+  test('a plain backend diff in a repo that switched docs governance off requires no module', () => {
     expect(requiredAuditModules(base)).toEqual([]);
+    expect(requiredAuditModules({ changedFiles: base.changedFiles })).toEqual(requiredAuditModules({ ...base, config: docsOn }));
   });
 
   test('a plan with a Threat Model heading requires the threat-model module (V-THREAT-02 BLOCK)', () => {
@@ -38,9 +40,9 @@ describe('requiredAuditModules', () => {
   });
 
   test('display_targets plus a UI route requires the visual-evidence module', () => {
-    const ctx = { ...base, config: { display_targets: [412] }, route: { ui: true, size: 'size:xs' } };
+    const ctx = { ...base, config: { ...docsOff, display_targets: [412] }, route: { ui: true, size: 'size:xs' } };
     expect(requiredAuditModules(ctx)).toEqual(['22-visual-evidence-audit.md']);
-    expect(requiredAuditModules({ ...ctx, config: { display_targets: [] } })).toEqual([]);
+    expect(requiredAuditModules({ ...ctx, config: { ...docsOff, display_targets: [] } })).toEqual([]);
   });
 
   test('docs_governance enabled requires the companion, owner-ruling and carry modules', () => {
@@ -71,29 +73,29 @@ describe('requiredAuditModules', () => {
   });
 
   test('a templates/hooks diff requires the V-TEST-09 claim audit only when it is the sole source change', () => {
-    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).toEqual([]);
-    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts'] })).toEqual(['30-v-test09-hooks-claim-audit.md']);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).toEqual([]);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['templates/hooks/a.ts'] })).toEqual(['30-v-test09-hooks-claim-audit.md']);
   });
 
   test('a hooks PR that also changes a test file (and docs) still requires the V-TEST-09 claim audit', () => {
     const files = ['templates/hooks/a.ts', 'scripts/hooks-validate-file.test.ts', 'documentation/x.md', 'plugins/blackhole-claude/scripts/gen.ts'];
-    expect(requiredAuditModules({ changedFiles: files })).toEqual(['30-v-test09-hooks-claim-audit.md']);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: files })).toEqual(['30-v-test09-hooks-claim-audit.md']);
   });
 
   test('a hooks PR that also changes non-hooks source does not require the V-TEST-09 claim audit', () => {
-    expect(requiredAuditModules({ changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).not.toContain('30-v-test09-hooks-claim-audit.md');
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['templates/hooks/a.ts', 'scripts/b.ts'] })).not.toContain('30-v-test09-hooks-claim-audit.md');
   });
 
   test('a codex-agents mirror alongside docs counts as documentation for the no-plan docs-only trigger', () => {
-    expect(requiredAuditModules({ changedFiles: ['src/agents/x.md', 'codex-agents/x.yaml'] })).toEqual(['08-docs-only-execution-mode.md']);
-    expect(requiredAuditModules({ changedFiles: ['codex-agents/x.yaml', 'scripts/a.ts'] })).toEqual([]);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['src/agents/x.md', 'codex-agents/x.yaml'] })).toEqual(['08-docs-only-execution-mode.md']);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['codex-agents/x.yaml', 'scripts/a.ts'] })).toEqual([]);
   });
 
   test('docs-only plan, docs task_type, or an all-documentation diff with no plan requires the docs-only module', () => {
     expect(requiredAuditModules({ ...base, planText: '---\nexecution_mode: docs-only\n---\nx' })).toEqual(['08-docs-only-execution-mode.md']);
     expect(requiredAuditModules({ ...base, route: { task_type: 'docs' } })).toEqual(['08-docs-only-execution-mode.md']);
-    expect(requiredAuditModules({ changedFiles: ['README.md'] })).toEqual(['08-docs-only-execution-mode.md']);
-    expect(requiredAuditModules({ changedFiles: ['README.md'], planText: 'plan' })).toEqual([]);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['README.md'] })).toEqual(['08-docs-only-execution-mode.md']);
+    expect(requiredAuditModules({ config: docsOff, changedFiles: ['README.md'], planText: 'plan' })).toEqual([]);
   });
 
   test('recheck, actionman and frontend signals each require their own module', () => {
@@ -126,18 +128,18 @@ describe('findUnloadedAuditModules', () => {
 describe('directReviewBlockers', () => {
   test('a plan-bearing non-docs-only PR whose diff is only .md is blocked; a docs-only plan is allowed', () => {
     const featurePlan = '---\ntrack: standard\n---\n## Objective\n';
-    expect(directReviewBlockers({ changedFiles: ['README.md'], planText: featurePlan }).join()).toContain('docs-only module trigger does not hold');
-    expect(directReviewBlockers({ changedFiles: ['README.md'], planText: '---\nexecution_mode: docs-only\n---\n' })).toEqual([]);
-    expect(directReviewBlockers({ changedFiles: ['README.md'], planText: featurePlan, route: { task_type: 'docs' } })).toEqual([]);
+    expect(directReviewBlockers({ config: docsOff, changedFiles: ['README.md'], planText: featurePlan }).join()).toContain('docs-only module trigger does not hold');
+    expect(directReviewBlockers({ config: docsOff, changedFiles: ['README.md'], planText: '---\nexecution_mode: docs-only\n---\n' })).toEqual([]);
+    expect(directReviewBlockers({ config: docsOff, changedFiles: ['README.md'], planText: featurePlan, route: { task_type: 'docs' } })).toEqual([]);
   });
 
   test('a docs-only diff with no other trigger is allowed', () => {
-    expect(directReviewBlockers({ changedFiles: ['README.md', 'documentation/a.md', 'codex-agents/x.yaml'] })).toEqual([]);
+    expect(directReviewBlockers({ config: docsOff, changedFiles: ['README.md', 'documentation/a.md', 'codex-agents/x.yaml'] })).toEqual([]);
   });
 
   test('an empty diff, a source path, or a holding module trigger each block', () => {
-    expect(directReviewBlockers({ changedFiles: [] })[0]).toContain('empty');
-    expect(directReviewBlockers({ changedFiles: ['README.md', 'scripts/a.ts'] }).join()).toContain('scripts/a.ts');
+    expect(directReviewBlockers({ config: docsOff, changedFiles: [] })[0]).toContain('empty');
+    expect(directReviewBlockers({ config: docsOff, changedFiles: ['README.md', 'scripts/a.ts'] }).join()).toContain('scripts/a.ts');
     const gated = directReviewBlockers({ changedFiles: ['README.md'], config: docsOn });
     expect(gated.join()).toContain('10-companion-file-audit.md');
     expect(gated.join()).not.toContain('08-docs-only');

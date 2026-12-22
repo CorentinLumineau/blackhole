@@ -61,8 +61,8 @@ from it. Worked example (PR #602 / issue #573):
 ## [If docs_governance.enabled] Documentation Impact
 List companion/consumer docs the Touch-Paths affect — e.g. `ARCHITECTURE.md`, `DESIGN.md`,
 `documentation/decisions/INDEX.md`, or a specific consumer doc/README — or write
-`None — <justification>`. Populate only when `docs_governance.enabled` is `true`; omit the
-heading entirely when the config block is absent or `enabled` is `false`. When naming a new
+`None — <justification>`. Omit the heading entirely when `docs_governance.enabled`
+resolves to `false`. When naming a new
 `documentation/` file, apply `doc-governance.md`'s search-before-write and canonical-naming
 obligations, gated by `docs_governance.enabled`.
 

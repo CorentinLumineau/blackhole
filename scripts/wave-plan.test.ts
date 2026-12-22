@@ -10,7 +10,7 @@ const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
 
 const p = (gain: number, effort: number) => ({ gain, effort, priority: gain * (11 - effort) });
-function campaign(queue: unknown, config: unknown = { repo: 'o/a', parallel_max: 4 }): string {
+function campaign(queue: unknown, config: unknown = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4 }): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wave-plan-'));
   dirs.push(dir);
   if (queue !== null) fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify(queue));
@@ -82,7 +82,7 @@ describe('wave-plan plan', () => {
       '1': { status: 'ready', pareto: p(9, 1), touch_paths: ['*.ts'] },
       '2': { status: 'ready', pareto: p(8, 1), touch_paths: ['x.*'] },
     } };
-    const config = { repo: 'o/a', parallel_max: 4, wave_scheduling: { hot_files_max_one_per_wave: ['x.ts'] } };
+    const config = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { hot_files_max_one_per_wave: ['x.ts'] } };
     const r = run('plan', '--campaign-dir', campaign(queue, config));
     expect(JSON.parse(r.out).units.map((u: { issue: number }) => u.issue)).toEqual([1]);
     expect(r.err).toContain('held o/a#2: hot-file');
@@ -137,7 +137,7 @@ describe('wave-plan plan', () => {
         '2': { status: 'ready', pareto: p(8, 2), labels: ['blackhole/backlog'] },
       },
     };
-    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4, decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved' } } }));
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, decisions: { owner_gate: { pending_label: 'needs-owner', approved_label: 'owner-approved' } } }));
     expect(r.code).toBe(0);
     const plan = JSON.parse(r.out);
     expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([2]);
@@ -147,7 +147,7 @@ describe('wave-plan plan', () => {
 
   test('a ready issue still carrying the park label needs-owner is scheduled when no owner_gate block is configured', () => {
     const queue = { issues: { '1': { status: 'ready', pareto: p(10, 1), labels: ['needs-owner'] } } };
-    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', parallel_max: 4 }));
+    const r = run('plan', '--campaign-dir', campaign(queue, { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4 }));
     expect(r.code).toBe(0);
     const plan = JSON.parse(r.out);
     expect(plan.units.map((u: { issue: number }) => u.issue)).toEqual([1]);
@@ -224,7 +224,7 @@ describe('wave-plan check', () => {
 });
 
 describe('wave-plan check R6', () => {
-  const dirWithPlan = (paths: number, config: unknown = { repo: 'o/a', parallel_max: 4 }) => {
+  const dirWithPlan = (paths: number, config: unknown = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4 }) => {
     const dir = campaign(heavy, config);
     fs.mkdirSync(path.join(dir, 'plans'));
     const touch = Array.from({ length: paths }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
@@ -254,14 +254,14 @@ describe('wave-plan check R6', () => {
   });
 
   test('a retired max_files in the campaign config is ignored, so the 13-file plan is still refused', () => {
-    const dir = dirWithPlan(13, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
+    const dir = dirWithPlan(13, { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { max_files: 20 } } });
     const r = run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dir));
     expect(r.code).toBe(1);
     expect(r.err).toContain('max_files');
   });
 
   test('an invalid pr_sizing block exits 2', () => {
-    const dir = dirWithPlan(3, { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { mode: 'both' } } });
+    const dir = dirWithPlan(3, { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { mode: 'both' } } });
     // `plan` reads the same block, so the proposal comes from a valid campaign and only `check` meets the bad one.
     expect(run('check', '--campaign-dir', dir, ...GATES, ...implementProposal(dirWithPlan(3))).code).toBe(2);
   });
@@ -318,8 +318,8 @@ describe('wave-plan check multi-repo receipt', () => {
 });
 
 describe('wave-plan check groups (R6)', () => {
-  const MILESTONE = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
-  const ISSUE_MODE = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: false, ac_tag_pattern: 'x' } } };
+  const MILESTONE = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
+  const ISSUE_MODE = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: false, ac_tag_pattern: 'x' } } };
   const member = (paths: string[]) => ({ status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' }, ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: paths });
   const pair = { issues: { '1': member(['scripts/a/**']), '2': member(['src/b/**']) } };
   const separate = (dir: string) => {
@@ -675,7 +675,7 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     git('init', '-q', '-b', 'main');
     git('-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'init');
     fs.mkdirSync(dirOf());
-    fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4 }));
+    fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4 }));
     fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify({ issues: { '1': { status: 'ready', pareto: p(9, 2) }, '2': { status: 'ready', pareto: p(8, 2) }, '3': { status: 'ready', pareto: p(7, 2) } } }));
     registry = path.join(repo, '.git', 'blackhole', 'campaigns');
   });
@@ -733,7 +733,7 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     });
 
     test('a session with no record (token mode) keeps its labelled mid-chain and initiative units', () => {
-      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, catchup: { lane: 'acct' } }));
       label(1, ['in-progress:acct'], { phase: 'plan', route: { task_type: 'feature' } });
       label(2, ['in-progress:acct'], { initiative: 'ini', milestone_id: 'm1' });
       const r = Bun.spawnSync(['bun', SCRIPT, 'plan', '--campaign-dir', dirOf(), ...GATES], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: '' } });
@@ -743,7 +743,7 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     });
 
     test('a session with no record (token mode) holds a labelled handle unit: fail closed until the claim is released', () => {
-      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, catchup: { lane: 'acct' } }));
       label(3, ['in-progress:acct'], { phase: 'handle' });
       const r = Bun.spawnSync(['bun', SCRIPT, 'plan', '--campaign-dir', dirOf(), ...GATES], { stderr: 'pipe', stdout: 'pipe', env: { ...process.env, CLAUDE_CODE_SESSION_ID: '' } });
       const out = JSON.parse(r.stdout.toString());
@@ -752,7 +752,7 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     });
 
     test('another lane\'s label, an agent:* label and a labelled entry with a PR are not label holds', () => {
-      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', parallel_max: 4, catchup: { lane: 'acct' } }));
+      fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, catchup: { lane: 'acct' } }));
       label(1, ['in-progress:claude']);
       label(2, ['agent:acct']);
       label(3, ['in-progress:acct'], { pr: 30, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } });
@@ -777,7 +777,7 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
   });
 
   test('an accepted check claims every member of a group unit', () => {
-    const milestone = { repo: 'o/a', parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
+    const milestone = { repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, wave_scheduling: { pr_sizing: { consumer_gate_ready: true, ac_tag_pattern: 'x' } } };
     fs.writeFileSync(path.join(dirOf(), 'config.json'), JSON.stringify(milestone));
     const member = (paths: string[]) => ({ status: 'ready', phase: 'implement', pareto: p(8, 5), route: { task_type: 'feature' }, ac_count: 2, size: 'size:s', epic_parent: 10, touch_paths: paths });
     fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify({ issues: { '1': member(['scripts/a/**']), '2': member(['src/b/**']) } }));

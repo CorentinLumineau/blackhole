@@ -185,9 +185,8 @@ artifact paths (worktree rule)" already uses for the plan file
 exists. `phase-plan.md`, `phase-handle.md`, and `orchestrator-dispatch.md` each point back to
 this section for that absolute-path-passing convention rather than restating it.
 
-Gated by `docs_governance.enabled`, "absent or false ⇒ inert" — identical phrasing to
-`artifact-contract.md`'s existing kill switch: when it resolves absent or `false`, no staging
-write happens and no manifest entry is appended.
+Gated by `docs_governance.enabled`, the same switch as `artifact-contract.md`: when it resolves to
+`false`, no staging write happens and no manifest entry is appended.
 
 **Scratch-file naming (issue #911)**: every heredoc-authored write under this staging
 convention — including the plan file itself (`{repo_root}/.blackhole/plans/issue-N.md`) —
@@ -304,9 +303,9 @@ by `reviewer` (ADR-021 A2). `plan` and `review` extend the `route` enum; `implem
 |---|---|---|
 | `issue` | number | Matches the `<issue>` directory name |
 | `updated_at` | ISO8601 | Bumped on every append |
-| `entries[].route` | `analyze` \| `investigate` \| `design` \| `brainstorm` \| `plan` \| `review` \| `runbook` \| `research` | Matches `artifact-contract.md`'s route→artifact table; `brainstorm` is reserved for schema completeness — it is **not** populated yet (brainstorm already has its own working `.blackhole/plans/issue-N-brainstorm.md` → docs-only-implementer mechanism, untouched here); `plan` and `review` are ADR-021 D3 durable promotion routes (issue #445); `runbook` is docs_impact/ops touch-path staging (issue #689); `research` is the ADR-033 durable-research-notes route (issue #807), targeting `documentation/investigations/research-{concern-slug}.md` |
+| `entries[].route` | `analyze` \| `investigate` \| `design` \| `brainstorm` \| `plan` \| `review` \| `runbook` \| `research` \| `hunt` | Matches `artifact-contract.md`'s route→artifact table; `brainstorm` is reserved for schema completeness — it is **not** populated yet (brainstorm already has its own working `.blackhole/plans/issue-N-brainstorm.md` → docs-only-implementer mechanism, untouched here); `plan` and `review` are ADR-021 D3 durable promotion routes (issue #445); `runbook` is docs_impact/ops touch-path staging (issue #689); `research` is the ADR-033 durable-research-notes route (issue #807), targeting `documentation/investigations/research-{concern-slug}.md`; `hunt` is a hunt report on an issue the wave filed, targeting `documentation/audits/hunt-<kind>-wave-<n>.md` |
 | `entries[].sub_mode` | `research` \| `investigate` \| `analyze` \| `null` | Set by `investigator` entries: `research` now targets `documentation/investigations/research-{concern-slug}.md` (ADR-033, issue #807) — it is no longer forbidden; also set to `"analyze"` by `planner`'s Step 4 Trigger B entries (issue #474), since those derive from an investigator analyze note even though `planner` stages them; `null` for `planner`/design/plan/review entries otherwise |
-| `entries[].produced_by` | `planner` \| `investigator` \| `implementer` | Which agent staged the artifact; `implementer` is review-artifact-only (generated at merge-readiness per ADR-021 A2, issue #445) |
+| `entries[].produced_by` | `planner` \| `investigator` \| `implementer` \| `orchestrator` | Which agent staged the artifact; `implementer` is review-artifact-only (generated at merge-readiness per ADR-021 A2, issue #445); `orchestrator` stages hunt reports, through `scripts/stage-document.ts` |
 | `entries[].declared_at` | ISO8601 | When the entry was staged |
 | `entries[].staged_path` | string | Repo-relative path under `.blackhole/staged/<issue>/` |
 | `entries[].target_path` | string | Repo-relative target path. Usually under `documentation/`, per `artifact-contract.md`'s route table. For `target_kind: append_row` this is `documentation/decisions/INDEX.md` (`design` route, `planner-tracks/04-design-track.md` §4.8) or `ARCHITECTURE.md` **at the repo root** — not under `documentation/` — for the Active Constraints append (`design`/`analyze` routes, `planner-tracks/04-design-track.md` §4.8 Trigger A / Step 4 Trigger B, issue #474). `documentation/INDEX.md` is no longer a valid `append_row` target for any route (issue #832, ADR-031 Phase 2) — the root index is regenerated automatically at carry time instead |

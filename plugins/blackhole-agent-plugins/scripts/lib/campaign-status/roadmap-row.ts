@@ -1,3 +1,4 @@
+import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { drainStep, heldOf, orderReady } from '../pareto-order.ts';
 import { ownerGateHoldLabelOf } from './blocked-classes.ts';
 import type { LaunchRow, QueueJson } from './types.ts';
@@ -17,7 +18,7 @@ export function roadmapDocLine(config: RoadmapRowConfig | undefined): string | n
   const declared = config.roadmap?.enabled;
   if (declared === false) return `doc off at ${path}`;
   if (declared === true) return `doc on at ${path}`;
-  const docsOn = config.docs_governance?.enabled === true;
+  const docsOn = writeGovernanceActive(config.docs_governance);
   return `doc default ${docsOn ? 'on' : 'off'} at ${path}`;
 }
 

@@ -1455,11 +1455,11 @@ describe('docs_governance kill switch (issue #1400)', () => {
     return result;
   };
 
-  test('absent config file, absent block, or enabled unset all resolve inert (config-template.md SSOT row)', () => {
-    expect(resolveWith(null)).toBe(false);
-    expect(resolveWith({})).toBe(false);
-    expect(resolveWith({ docs_governance: {} })).toBe(false);
-    expect(resolveWith({ docs_governance: { write_governance: true } })).toBe(false);
+  test('absent config file, absent block, or enabled unset all resolve active (config-template.md SSOT row)', () => {
+    expect(resolveWith(null)).toBe(true);
+    expect(resolveWith({})).toBe(true);
+    expect(resolveWith({ docs_governance: {} })).toBe(true);
+    expect(resolveWith({ docs_governance: { write_governance: false } })).toBe(true);
   });
 
   test('explicit false on enabled resolves inert', () => {

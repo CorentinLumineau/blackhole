@@ -4,7 +4,7 @@ summary: "Durable artifact staging — repairs ADR-010 D5's unexecutable deliver
 status: accepted
 review_trigger: "on mercure release"
 created: 2026-08-06
-last_updated: 2026-08-11
+last_updated: 2026-12-22
 related:
   - documentation/audits/documentation-framework-alignment.md
   - documentation/decisions/ADR-010-autonomous-thinking-routes.md
@@ -407,6 +407,32 @@ what was known when.
   semantics instead of naming `"## Worker prompt must include"` specifically, which is no longer
   the section driving the trip. This coexists with, and does not replace, A1-A4 above. See
   `scripts/checks/adr-watch.check.ts` (`V-WATCH-01`).
+
+### Staging command and default (2026-12-22)
+
+Two things about D1 and the consumer opt-in changed.
+
+- **The documents are on by default.** `docs_governance.enabled` used to be off unless a campaign
+  set it, so plans, analyses and investigations stayed in the gitignored `.blackhole/plans/`. The
+  owner's rule is that every project document lives under `documentation/`. An absent key, or an
+  absent config file, now means on; `false` still turns it off.
+- **A script stages the document.** `scripts/stage-document.ts` copies a plan or a hunt report, or an
+  investigator note its agent did not stage, to `.blackhole/staged/<issue>/`, adds the frontmatter and writes the manifest
+  entry. Before, the planner did this by hand from prose, and a missed step dropped the document
+  silently. `scripts/route-artifacts.ts` now refuses to dispatch an issue whose working copy exists
+  but is not staged, or whose staged plan is out of date, and names the command to run.
+
+A hunt report is carried by the first issue its wave files, to
+`documentation/audits/hunt-<kind>-wave-<n>.md`.
+
+**Alternative rejected**: write each document straight into `documentation/` when it is produced.
+No branch exists at that point; creating one makes other campaigns treat the issue as claimed, and
+writing to the main checkout leaves it dirty. The draft stage stays until a branch can exist at
+plan time.
+
+**Consequence**: a running campaign with the key unset must stage the plans it already has. The
+dispatch refusal names the command for each issue. Every path, and the state that stays in
+`.blackhole/`: `src/references/document-locations.md`.
 
 ## References
 
