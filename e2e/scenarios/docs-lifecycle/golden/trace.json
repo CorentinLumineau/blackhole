@@ -72,5 +72,47 @@
     ],
     "exit": 0,
     "stdout": "{\n  \"archivable\": [],\n  \"skipped\": []\n}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "analysis-path",
+    "args": [
+      "--title",
+      "[size:s] Parse the retry header",
+      "--issue",
+      "31",
+      "--repo-root",
+      ".blackhole/docs-repo"
+    ],
+    "exit": 0,
+    "stdout": "documentation/audits/analysis-parse-the-retry-header.md\n"
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "analysis-path",
+    "args": [
+      "--title",
+      "[size:s] Parse the retry header",
+      "--issue",
+      "31",
+      "--repo-root",
+      ".blackhole/numbered-repo"
+    ],
+    "exit": 0,
+    "stdout": "documentation/audits/analysis-issue-31.md\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "analysis-path",
+    "args": [
+      "--title",
+      "Parse the retry header"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "missing required flag --issue\nusage: analysis-path.ts --title <issue title> --issue <n> [--repo-root <path>]\n"
   }
 ]

@@ -27,8 +27,8 @@ grid:
     tablet: 8
     desktop: 12
   measure: "70ch"
-# Optional: list every colour scheme the project ships, for example [light, dark].
-# themes: []
+# Every colour scheme the project ships, for example [light, dark]; empty means one.
+themes: []
 ---
 
 > Visual design system / token registry for this project.
@@ -51,7 +51,7 @@ grid:
 
 ## Display Targets
 
-{List the screens this project is designed for. Every layout is checked at each `display_targets` width.}
+{List the screens this project is designed for. Keep the widths equal to `display_targets` in `.blackhole/config.json`, which decides where screenshots are taken.}
 
 ## Grid
 
