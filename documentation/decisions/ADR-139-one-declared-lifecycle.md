@@ -202,7 +202,11 @@ The commit message holds the lane, a hash of host and campaign directory, and th
 
 The lease is 2 hours after the last renewal, and another holder may take over after 4 more hours. The sum is above five hours on purpose: a campaign waiting for a five-hour usage window does not lose its work. A holder checks its claim before a push and before a merge, and stops when it lost it.
 
-Checked before this decision: on a local bare repository, concurrent creates and concurrent takeovers each had one winner; on GitHub, a second create of an existing ref was refused. A concurrent takeover on GitHub was not tried. Gitea and GitLab were not tried. When a forge refuses the ref, the claim falls back to labels and says so, because the label rule is what exists today.
+Two campaigns that share one state branch are one line of work: a new cloud container continues what the last one left. Such a successor takes an expired claim over at once, without the grace.
+
+An issue that had a claim before keeps its history: whoever holds it next continues the branch of the last holder. An issue branch with no claim behind it still blocks, since it may belong to a tool that knows no claim ref.
+
+Checked: on a local bare repository and on GitHub, concurrent creates and concurrent updates of one ref each had exactly one winner. Gitea and GitLab were not tried. When a forge refuses the ref, the claim falls back to labels and says so, because the label rule is what exists today.
 
 ## Best-option checks
 
@@ -234,7 +238,7 @@ Dropped from the first draft:
 |------------------|-----|
 | ADR-053 kept `QUEUE_TRANSITIONS` as documentation of the e2e suite | It is derived from the lifecycle and enforced at write |
 | ADR-057 accepted that two clones on two hosts can take the same work | The claim ref closes it, on a forge that accepts the ref |
-| ADR-085 left milestones without a lane owner | A milestone claim holds the refs of all its issues, or none |
+| ADR-085 left milestones without a lane owner | A milestone claim wins the refs of every issue nobody else holds in one write; an issue held elsewhere is dropped from the milestone and named |
 | `forge-sync` ignored a reopened issue | It stays terminal and is reported |
 
 ## Alternatives Considered

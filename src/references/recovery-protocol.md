@@ -335,5 +335,5 @@ the reconcile rows of `forge-sync.md` § 5. The summary line names each repair.
 | `in-flight` with no stamp, no PR and no worktree | Unchanged. When no worker of this session holds it, move it with `scripts/lifecycle.ts move` |
 | Finished entry whose issue is open again | Unchanged, `merged` and `closed` are final. Read what the person wrote, then file the rest as a new issue |
 | Every issue of a milestone finished, dropped or moved away | Milestone `merged` when one of them merged, else `closed` |
-| `in-flight` milestone with no issue worked on, no open PR and no claim label left | Milestone `pending`, free to claim again |
+| `in-flight` milestone with no issue worked on, no open PR and no claim label of this campaign left | Milestone `pending`, free to claim again |
 | Every milestone of an active initiative over | Initiative `done`; a `perpetual` one stays `active` and the summary line asks for a new design once an issue is free (`phase-handle.md`); one with an improvement loop stays `active` |

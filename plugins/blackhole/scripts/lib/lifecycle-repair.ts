@@ -1,6 +1,7 @@
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { candidatesOf } from './initiative-design.ts';
+import { isLaneNote } from './forge-sync.ts';
 import { LANE_LABEL_PREFIX } from './lane.ts';
 import { finishedAs, isMilestoneOpen, movedAway } from './wave-group.ts';
 
@@ -81,9 +82,13 @@ export const workedIssues = (id: string, milestone: string, members: number[], i
     return e.status === 'in-flight' || e.dispatch !== undefined || typeof e.pr === 'number';
   });
 
-/** Whether nothing holds a milestone any more: no issue of it is worked on, and none carries a claim label. */
+/** Whether nothing of this campaign holds a milestone any more: no issue of it is worked on, and none carries a claim label of its own. */
 const isAbandoned = (id: string, m: Initiative['milestones'][number], issues: Issues): boolean =>
-  !workedIssues(id, m.id, m.issues, issues).length && !m.issues.some((n) => !movedAway(issues[String(n)], id, m.id) && issues[String(n)]?.labels?.some((l) => l.startsWith(LANE_LABEL_PREFIX)));
+  !workedIssues(id, m.id, m.issues, issues).length &&
+  !m.issues.some((n) => {
+    const e = issues[String(n)];
+    return e !== undefined && !movedAway(e, id, m.id) && !(e.status === 'blocked' && isLaneNote(e.notes)) && e.labels?.some((l) => l.startsWith(LANE_LABEL_PREFIX));
+  });
 
 /**
  * Gives milestone `milestone` back: the issues nobody works on lose their claim fields and the milestone is `pending`, or ends

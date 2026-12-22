@@ -117,7 +117,7 @@
         {
           "from": "in-flight",
           "to": "blocked",
-          "trigger": "owner gate, or a linked pull request landed with the issue open",
+          "trigger": "owner gate, a linked pull request landed with the issue open, or the claim lost to another holder",
           "guard": "the reason is in `notes`",
           "by": [
             "orchestrator",

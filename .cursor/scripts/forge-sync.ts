@@ -13,6 +13,9 @@ import { DONE_STATUSES } from './lib/campaign-status/queue.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { installStateFile, staleTrackedStateReason } from './lib/state-write-guard.ts';
+import { claimHolder, gitClaimStore, type ClaimStore, type ClaimTip } from './lib/claim-ref.ts';
+import { claimView, tendClaims } from './lib/claim-sync.ts';
+import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
@@ -81,6 +84,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   const { moved = [], finished = [], replan = [] } = r.settled ?? {};
   const repaired = [
     r.orphans?.length ? `${r.orphans.length} lost worker${refs(r.orphans.map((o) => o.issue))}` : '',
+    r.lost.length ? `claim lost to another holder${refs(r.lost)}` : '',
     r.unproven?.length ? `in-flight with no worker, pull request or worktree${refs(r.unproven)}` : '',
     r.reopened.length ? `reopened on the forge, still finished here${refs(r.reopened)}` : '',
     ...moved.map((m) => `milestone ${m.initiative}/${m.milestone} ${m.status}`),
@@ -230,6 +234,17 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
   writePendingDecisions(campaignDir, file);
 }
 
+/** The claim refs of the campaign, read once per sync; null when they cannot be read, undefined when there are none. */
+function readClaims(store: ClaimStore | null): Map<number, ClaimTip> | null | undefined {
+  if (!store) return undefined;
+  try {
+    return store.read();
+  } catch (error) {
+    console.error(`forge-sync: ${oneLine(error instanceof Error ? error.message : String(error))}; holds of other campaigns are kept as they are`);
+    return null;
+  }
+}
+
 /** Local branch names (`refs/heads/*`, short form) of the clone `campaignDir` sits in; undefined outside a git repo. */
 function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined {
   const repoRoot = path.dirname(path.resolve(campaignDir));
@@ -243,7 +258,7 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
 /**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
- * read-only), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
+ * read-only), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
  * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window, and
  * `signs` what this host shows of a worker (its worktrees and the session registry), for a test. Outside a git repo there is no registry or local branch set.
  */
@@ -255,6 +270,7 @@ export async function runForgeSync(
     dryRun?: boolean;
     lane?: string;
     peers?: DetectResult | null;
+    claimRefs?: ClaimStore;
     localBranches?: ReadonlySet<string> | null;
     readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
     signs?: Pick<RepairView, 'activityAt' | 'ownerGone'>;
@@ -283,6 +299,10 @@ export async function runForgeSync(
     selfSession: sessionIdentity(campaignDir).session ?? undefined,
     livePeerSessions: otherPeers.map((p) => p.session),
   };
+  const store = opts.claimRefs ?? (opts.adapter ? null : gitClaimStore(path.dirname(path.resolve(campaignDir))));
+  const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
+  const tips = readClaims(store);
+  const claims = tips && claimView(tips, me, Date.parse(now));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
   const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
@@ -292,7 +312,7 @@ export async function runForgeSync(
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
   const sync = (queue: QueueJson | null): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, claims, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
@@ -321,6 +341,13 @@ export async function runForgeSync(
   parkLanded(campaignDir, queuePath, result, now);
   parkPaused(campaignDir, queuePath, result, now);
   install(queuePath, archiveDir, result.queue, 'issues');
+  if (store && tips) {
+    try {
+      tendClaims(store, tips, result.queue, me, Date.parse(now));
+    } catch (error) {
+      console.error(`forge-sync: claims not renewed: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    }
+  }
   if (!fs.existsSync(ledgerPath)) {
     install(ledgerPath, archiveDir, { refreshed_at: now, next_id: 1, findings: [] }, 'findings');
   } else {

@@ -32,7 +32,7 @@ stateDiagram-v2
     ready --> merged: pull request merged outside the flow
     ready --> closed: issue closed on the forge
     in_flight --> ready: worker or claim lost, or pull request closed unmerged
-    in_flight --> blocked: owner gate, or a linked pull request landed with the issue open
+    in_flight --> blocked: owner gate, a linked pull request landed with the issue open, or the claim lost to another holder
     in_flight --> merged: pull request merged
     in_flight --> closed: issue closed on the forge
     merged --> [*]
@@ -57,7 +57,7 @@ stateDiagram-v2
 | `ready` | `merged` | pull request merged outside the flow | the forge reports the merge | forge-sync |
 | `ready` | `closed` | issue closed on the forge | the forge reports it closed | forge-sync |
 | `in-flight` | `ready` | worker or claim lost, or pull request closed unmerged | no live worker; branch and pull request are kept when they exist | orchestrator, forge-sync |
-| `in-flight` | `blocked` | owner gate, or a linked pull request landed with the issue open | the reason is in `notes` | orchestrator, forge-sync |
+| `in-flight` | `blocked` | owner gate, a linked pull request landed with the issue open, or the claim lost to another holder | the reason is in `notes` | orchestrator, forge-sync |
 | `in-flight` | `merged` | pull request merged | the forge reports the merge | orchestrator, forge-sync |
 | `in-flight` | `closed` | issue closed on the forge | the forge reports it closed | forge-sync |
 
