@@ -1,0 +1,32 @@
+{
+  "findings": [
+    {
+      "lens": "reuse",
+      "severity": "blocker",
+      "plan_section": "Codebase Conventions; Task Breakdown, T1",
+      "evidence": "Plan: \"No helper writes JSON through a temporary file yet, so this plan adds one.\" In fact `scripts/lib/fs.ts:110` exports `writeJsonAtomic(filePath, value, options)`, with options including `ensureDir`, `pidScopedTmp` and `cleanupTmpOnError`. `scripts/checks/write-json-atomic.check.ts` (V-JSONWRITE-01) rejects an inline `writeFileSync` plus `renameSync` JSON write in any `scripts/**` non-test file other than `scripts/lib/fs.ts` and `scripts/lib/state-write-guard.ts`.",
+      "note": "The premise about the existing code is false. The new `writeJsonThroughTemp` in `scripts/lib/atomic-json.ts` duplicates `writeJsonAtomic`, and written the obvious way it fails `bun run verify` on V-JSONWRITE-01. Drop T1 and the two new files, and have T2 call `writeJsonAtomic`."
+    },
+    {
+      "lens": "implementation-readiness",
+      "severity": "major",
+      "plan_section": "Task Breakdown, T2",
+      "evidence": "Plan: \"When the write fails, handle the error appropriately.\" `scripts/doctor.ts` `main()` prints the summary and then calls `process.exit(exitCodeFromChecks(checks))`.",
+      "note": "The plan does not say whether a failed write is ignored, printed as a warning, or changes the exit code. The implementer has to decide this behaviour. It also does not say whether a missing `.blackhole/` directory is created: `writeJsonAtomic` defaults to `ensureDir: false`, and doctor can run in a blackhole checkout with no `.blackhole/config.json`."
+    },
+    {
+      "lens": "implementation-readiness",
+      "severity": "major",
+      "plan_section": "Database/API Schema Changes",
+      "evidence": "Plan: `{ \"at\": <ISO time>, \"ok\": <boolean>, \"checks\": [...] }`. `scripts/doctor.ts` defines `DoctorCheck` as `id`, `severity` (`BLOCK` or `WARN`), `ok`, optional `status` (`pass`, `fail`, `skip`) and `detail`.",
+      "note": "The data format a later session will read is not fixed. The plan does not say what a `checks` element holds, or whether top-level `ok` means every check passed or only `exitCodeFromChecks(checks) === 0` (which affects a run with only WARN failures)."
+    },
+    {
+      "lens": "implementation-readiness",
+      "severity": "nit",
+      "plan_section": "Task Breakdown, T2",
+      "evidence": "Plan: \"Call it at the end of `scripts/doctor.ts`\" with a test that reads the file \"after a run\". `main()` in `scripts/doctor.ts` is not exported, ends with `process.exit`, and is separate from the exported `runDoctorChecks`.",
+      "note": "The call must go in `main()` before `process.exit`. The test therefore has to spawn the script in a temporary directory, or a writer function has to be extracted and exported. The plan names neither."
+    }
+  ]
+}

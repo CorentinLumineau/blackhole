@@ -246,6 +246,43 @@ alongside the primary's own weighted matrix — never as free-text critique. A `
 `CRITICAL` finding on the winner does not (see the `design-aggregate` schema's reasons vocabulary
 below).
 
+## Plan Critic (fresh-context sub-invocation)
+
+A `planner` spawned to critique a plan it did not write (`orchestrator-dispatch.md` § Plan Critic). Critique-only, like the Design Track
+Critic: it writes no file, changes no state and spawns nothing. It reads the title and body of the issue (each issue of a group plan), the
+plan file, and the repo at the plan's `plan_base_commit`; the planner's return and reasoning are not in its prompt. One pass, three lenses:
+
+| `lens` | What to report |
+|--------|----------------|
+| `comprehension` | Write for yourself, in 2-5 sentences, what the plan proposes and how it says the existing code works. A paraphrase that contradicts the issue or the code is a finding |
+| `implementation-readiness` | A step where the implementer must still make a design decision (API shape, error handling, data format, migration), or a claim about existing code you cannot confirm by reading it |
+| `reuse` | A new helper, module or abstraction whose equivalent already exists (cite its path), and scope beyond the issue |
+
+```json
+{
+  "findings": [
+    {
+      "lens": "implementation-readiness",
+      "severity": "major",
+      "plan_section": "Task Breakdown, T2",
+      "evidence": "src/sync/client.ts:41 throws on a 429; the plan calls it without naming a retry or a caller that catches",
+      "note": "What the sync does on a 429 is left to the implementer"
+    }
+  ]
+}
+```
+
+| Field | Values | Required |
+|-------|--------|----------|
+| `lens` | `comprehension` \| `implementation-readiness` \| `reuse` | yes |
+| `severity` | `blocker` (built as written, the plan does the wrong thing) \| `major` (the implementer has to guess, or duplicates code) \| `nit`; stored in the ledger as `BLOCK`, `WARN` and `INFO` | yes |
+| `plan_section`, `evidence`, `note` | non-empty string; `evidence` quotes the plan or cites `path:line` | yes |
+
+An empty `findings` list means the plan holds. The record step (`orchestrator-dispatch.md` § Plan Critic) refuses any other shape; the
+SubagentStop hook accepts a critic return in place of the planner contract. A ledger row names the lens's V-code (`comprehension`
+`V-DOCFACT-01`, `implementation-readiness` `V-API-01`, `reuse` `V-INT-02`) but keeps the severity the critic gave, not the one of the V-code
+table: that table rates a defect in delivered code, the critic a gap in a plan.
+
 ## Router (`router`)
 
 <!-- shape: exhaustive -->

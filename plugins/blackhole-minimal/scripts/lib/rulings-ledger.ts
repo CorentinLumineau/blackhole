@@ -25,7 +25,11 @@ const RULINGS_HEADING = /^## Rulings[ \t]*$/m;
 const REQUIRED_FIELDS = ['Id', 'Status', 'Date', 'Source', 'Interpretation', 'Surface', 'Keywords'];
 const blankOut = (s: string): string => s.replace(/[^\n]/g, ' ');
 /** Comments and code fences blanked at equal length: they hold sample entries whose ids and headings are not real. */
-const mask = (text: string): string => text.replace(/^<!--[\s\S]*?-->/gm, blankOut).replace(/^```[\s\S]*?^```/gm, blankOut);
+const mask = (text: string): string => text.replace(/^<!--[\s\S]*?-->/gm, blankOut).replace(/^(```|~~~)[\s\S]*?^\1/gm, blankOut);
+const idNumber = (id: string | null): number => Number(/^R-(\d+)/.exec(id ?? '')?.[1] ?? 0);
+/** Only field, quote and continuation lines: an entry somebody wrote prose under is theirs, not a sample. */
+const isSample = (slug: string, body: string): boolean =>
+  /^\{[^{}]*\}$/.test(slug) && idNumber(fieldOf(body, 'Id')) === 0 && body.split('\n').slice(1).every((l) => /^(?:$|- \*\*|>|[ \t])/.test(l));
 
 /** `[start, end)` of the `## Rulings` section body, or null. */
 const rulingsSection = (masked: string): { start: number; end: number } | null => {
@@ -45,10 +49,12 @@ const entriesOf = (text: string): Entry[] => {
     const slug = h[1] === '###' && inSection ? h[2].trim() : h[1] === '##' ? /^Ruling:\s*(.+)$/.exec(h[2])?.[1].trim() : undefined;
     if (!slug) return [];
     const next = headings.slice(i + 1).find((n) => n[1].length <= h[1].length)?.index ?? text.length;
-    // A comment after a placeholder is the template's guidance, not part of the entry.
+    // A comment after a sample entry is the template's guidance, not part of the entry.
     const comment = /^<!--/m.exec(text.slice(h.index, next));
-    const end = comment ? h.index + comment.index : next;
-    return [{ slug, start: h.index, end, body: masked.slice(h.index, end), placeholder: slug.includes('{') }];
+    const cut = comment ? h.index + comment.index : next;
+    const placeholder = isSample(slug, masked.slice(h.index, cut));
+    const end = placeholder ? cut : next;
+    return [{ slug, start: h.index, end, body: masked.slice(h.index, end), placeholder }];
   });
 };
 
@@ -86,7 +92,7 @@ const renderEntry = (layout: RulingLayout, input: RulingInput, id: string): stri
     Keywords: `\`${input.keywords.join(', ')}\``,
     Related: input.related === undefined ? undefined : oneLine(input.related),
   };
-  const quote = `"${input.verbatim.trim()}"`.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
+  const quote = `"${input.verbatim.replace(/\r\n?/g, '\n').trim()}"`.split('\n').map((l) => `> ${l}`.trimEnd()).join('\n');
   const body = layout.flatMap((l) => {
     if (l.kind === 'blank') return [''];
     if (l.kind === 'quote') return [quote];
@@ -99,7 +105,10 @@ const inputError = (input: RulingInput): string | null => {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug)) return 'slug must be kebab-case';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return 'date must be YYYY-MM-DD';
   for (const key of ['source', 'verbatim', 'interpretation'] as const) if (input[key].trim() === '') return `${key} is empty`;
-  for (const key of ['surface', 'keywords'] as const) if (input[key].length === 0) return `${key} is empty`;
+  for (const key of ['surface', 'keywords'] as const) {
+    if (input[key].length === 0) return `${key} is empty`;
+    if (input[key].some((v) => /[`\r\n]/.test(v))) return `${key} holds a backtick or a line break`;
+  }
   return null;
 };
 
@@ -111,17 +120,26 @@ const setFrontmatter = (text: string, key: string, update: (old: string | null) 
   return `---\n${block}\n---${text.slice(m[0].length)}`;
 };
 
+const revisionOf = (old: string | null): number => {
+  const value = (old ?? '0').replace(/["']/g, '').trim();
+  if (!/^\d+$/.test(value)) throw new Error(`rulings_revision ${JSON.stringify(old)} is not a number`);
+  return Number(value);
+};
+
 /**
  * `text` with the ruling appended under `## Rulings` (created at the end when absent), the next free
  * id across both shapes, `rulings_revision` + 1 and `last_updated` set. A template's placeholder entry
- * is replaced by the first real one. Throws on bad input or a slug already in the ledger. Pure.
+ * is replaced by the first real one. A file in CRLF stays in CRLF. Throws on bad input or a slug already in the ledger. Pure.
  */
-export const appendRuling = (text: string, input: RulingInput, layout: RulingLayout): { text: string; id: string; revision: number } => {
+export const appendRuling = (source: string, input: RulingInput, layout: RulingLayout): { text: string; id: string; revision: number } => {
+  const crlf = /\r\n/.test(source);
+  if (crlf && /(?:^|[^\r])\n/.test(source)) throw new Error('the rulings ledger mixes CRLF and LF line endings');
+  const text = crlf ? source.replaceAll('\r\n', '\n') : source;
   const bad = inputError(input);
   if (bad) throw new Error(bad);
   const rulings = parseRulings(text);
   if (rulings.some((r) => r.slug === input.slug)) throw new Error(`ruling "${input.slug}" already exists`);
-  const id = `R-${String(Math.max(0, ...rulings.map((r) => Number(/^R-(\d+)$/.exec(r.id ?? '')?.[1] ?? 0))) + 1).padStart(3, '0')}`;
+  const id = `R-${String(Math.max(0, ...rulings.map((r) => idNumber(r.id))) + 1).padStart(3, '0')}`;
   const entry = renderEntry(layout, input, id);
 
   let body = text;
@@ -136,7 +154,7 @@ export const appendRuling = (text: string, input: RulingInput, layout: RulingLay
   }
 
   let revision = 0;
-  body = setFrontmatter(body, 'rulings_revision', (old) => String((revision = (Number.parseInt(old ?? '0', 10) || 0) + 1)));
+  body = setFrontmatter(body, 'rulings_revision', (old) => String((revision = revisionOf(old) + 1)));
   body = setFrontmatter(body, 'last_updated', (old) => (old?.startsWith('"') ? `"${input.date}"` : input.date));
-  return { text: body, id, revision };
+  return { text: crlf ? body.replaceAll('\n', '\r\n') : body, id, revision };
 };

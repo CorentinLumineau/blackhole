@@ -15,6 +15,7 @@
 - [ ] Ruling re-check evaluated before the phase transition (issue #422 — `orchestrator.md` § Ruling Re-Check Gate)
 - [ ] Plan artifact exists: `{repo_root}/.blackhole/plans/issue-N.md`
 - [ ] Planner JSON `status: ready` — do NOT spawn implementer if `blocked`
+- [ ] Standard or group plan: run the plan critic and record its audits (`orchestrator-dispatch.md` § Plan Critic; in a `campaign-chains` run, only the `record` step is left)
 - [ ] Group plan (`group_members` has two or more entries): run `bun run scripts/group-check.ts --plan-file <abs plan> --queue <abs queue.json> --issue <lead> --config <abs config.json>`. On exit 1 with an `over-budget` finding, demote the group with `bun run scripts/record-group.ts --campaign-dir <abs .blackhole> --demote <lead>`, then set every former member `phase: plan`, `status: ready` so each one is planned and shipped alone (one issue, one PR)
 - [ ] Reformulation posting (issue #456) — when planner JSON validates with `status: ready` and `track` is `quick` or `standard`, format `reformulation` via `scripts/lib/reformulation-surface.ts` `formatReformulationComment()` and post to the issue thread before implement spawn: `gh issue comment <issue_number> --body "$(cat <<'EOF' ... EOF)"` (skip when `status: blocked`, `track: skip|design|brainstorm`, or `reformulation` fails validation — treat as validation failure, do not advance). See `confidence-gates.md` § Async Two-Band Mapping.
 - [ ] queue.json: phase implement, status ready OR blocked (awaiting-plan-approval); in the same atomic write, set `touch_paths` to the output of `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <issue>` when it is not `null` (the plan's `## Touch-Paths` plus `## Scope Amendments`), so the Step 3 overlap deferral (`queue-dag.md`) stops reading the config default globs
@@ -78,6 +79,7 @@ classes.
 | Any AskQuestion during handle/plan | User confirms plan → unblock |
 | Split filed during plan | User confirms child breakdown |
 | Epic / PO gate | User sign-off per runbook |
+| Plan critic reported a `blocker` or `major` | One revision and one re-audit, no AskQuestion; what is left is recorded and the issue proceeds (`orchestrator-dispatch.md` § Plan Critic) |
 | Design track (ADR-004) | ALWAYS AskQuestion — no confidence bypass, regardless of AC clarity |
 | Design track, autonomy gate ready (`design_autonomy`, `design-aggregate.ts` verdict `ready`) | No AskQuestion — proceeds like standard/quick `status: ready` |
 | Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a human gate, unlike Design track's unconditional block |
