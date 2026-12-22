@@ -114,6 +114,15 @@ describe('wave-plan plan', () => {
     expect(plan.units).toHaveLength(1);
   });
 
+  test('a run-context.json that does not parse plans no wave, since its worker_cap is unknown', () => {
+    const dir = campaign(light);
+    fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
+    const r = run('plan', '--campaign-dir', dir);
+    expect(r.code).toBe(1);
+    expect(r.out).toBe('');
+    expect(r.err).toContain('wave-plan: cannot read the recorded worker cap');
+  });
+
   test('two --campaign-dir share one slot pool and name units repo#issue', () => {
     const a = campaign(light, { repo: 'o/a', parallel_max: 3 });
     const b = campaign({ issues: { '1': { status: 'ready', pareto: p(9, 1) } } }, { repo: 'o/b', parallel_max: 3 });
@@ -213,10 +222,15 @@ describe('wave-plan check', () => {
     expect(fs.readdirSync(a).filter((f) => f.endsWith('.tmp'))).toEqual([]);
   });
 
-  test('a missing proposal or unknown flag exits 2; a missing queue or a missing gate for a heavy step exits 3', () => {
+  test('a missing proposal or unknown flag exits 2; a missing or unparseable queue or a missing gate for a heavy step exits 3', () => {
     expect(run('check', '--campaign-dir', campaign(drain)).code).toBe(2);
     expect(run('check', '--bogus', '--proposal', '{}').code).toBe(2);
     expect(run('check', '--campaign-dir', campaign(null), ...proposal([])).code).toBe(3);
+    const torn = campaign(drain);
+    fs.writeFileSync(path.join(torn, 'queue.json'), '{not json');
+    const unread = run('check', '--campaign-dir', torn, ...proposal([]));
+    expect(unread.code).toBe(3);
+    expect(unread.err).toContain('wave-plan: cannot read the queue');
     const r = run('check', '--campaign-dir', campaign(drain), ...proposal([fixRound]));
     expect(r.code).toBe(3);
     expect(r.err).toContain('--pace');

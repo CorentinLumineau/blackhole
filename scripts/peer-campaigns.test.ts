@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -356,6 +356,93 @@ describe('peer-campaigns fails closed on unreadable registry content', () => {
     } finally {
       fs.chmodSync(registry, 0o755);
     }
+  });
+});
+
+describe('peer-campaigns: a campaign file that does not parse', () => {
+  const dir = () => campaign(wt1);
+  const ownRecord = () => {
+    const { session } = JSON.parse(fs.readFileSync(path.join(dir(), '.tmp', 'campaign-session.json'), 'utf-8'));
+    return JSON.parse(fs.readFileSync(path.join(registry, `${session}.json`), 'utf-8'));
+  };
+  /** Heartbeats once with #7 in flight, breaks `file`, runs `check`, then restores both campaign files. */
+  const withBroken = (file: string, check: () => void) => {
+    const files = ['queue.json', 'config.json'].map((f) => path.join(dir(), f));
+    const before = files.map((f) => (fs.existsSync(f) ? fs.readFileSync(f) : null));
+    writeJson(files[0], { issues: { '7': { status: 'in-flight' } } });
+    try {
+      expect(run(['heartbeat', '--turn', '1', '--campaign-dir', dir()]).code).toBe(0);
+      fs.writeFileSync(path.join(dir(), file), '{not json');
+      check();
+    } finally {
+      run(['release', '--campaign-dir', dir()]);
+      files.forEach((f, i) => {
+        const content = before[i];
+        if (content === null) fs.rmSync(f, { force: true });
+        else fs.writeFileSync(f, content);
+      });
+    }
+  };
+
+  test.each(['queue.json', 'config.json'])('%s: the heartbeat exits 1 naming the file and renews the record with its claims', (file) => {
+    withBroken(file, () => {
+      const r = run(['heartbeat', '--turn', '2', '--campaign-dir', dir()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain(file);
+      expect(r.out).toContain('turn 2, 1 claim.');
+      expect(ownRecord()).toMatchObject({ turn: 2, claims: [7] });
+    });
+  });
+
+  test.each(['queue.json', 'config.json'])('%s: a refresh past the first lease keeps the claims visible to a peer', (file) => {
+    withBroken(file, () => {
+      const later = { ...realDeps, nowMs: () => Date.now() + 60 * 60_000 };
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(refreshHeartbeatForCampaign(dir(), { ...realDeps, nowMs: () => Date.now() + 30 * 60_000 })).toBe(true);
+        expect(errors.mock.calls.flat().join('\n')).toContain(file);
+      } finally {
+        errors.mockRestore();
+      }
+      expect(detectForCampaign(campaign(wt2), later)?.peers.map((p) => p.claims)).toEqual([[7]]);
+    });
+  });
+
+  test('config.json: the renewed record keeps its role and manager', () => {
+    const config = path.join(dir(), 'config.json');
+    withBroken('config.json', () => {
+      const coordination = { role: 'peer', manager_session: 'manager-1' };
+      writeJson(config, { usage_budget: { coordination } });
+      expect(run(['heartbeat', '--turn', '2', '--campaign-dir', dir()]).code).toBe(0);
+      expect(ownRecord()).toMatchObject(coordination);
+      fs.writeFileSync(config, '{not json');
+      expect(run(['heartbeat', '--turn', '3', '--campaign-dir', dir()]).code).toBe(1);
+      expect(ownRecord()).toMatchObject({ turn: 3, ...coordination });
+    });
+  });
+
+  test('queue.json: a host-scoped session still captures a new claim', () => {
+    withBroken('queue.json', () => {
+      const deps = { ...realDeps, hostSessionId: () => 'host-capture' };
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(ensureHeartbeatForCampaign(dir(), deps, { claim: 9 })).toBe(true);
+        const record = JSON.parse(fs.readFileSync(path.join(registry, 'host-capture.json'), 'utf-8'));
+        expect(record.claims).toContain(9);
+      } finally {
+        errors.mockRestore();
+        run(['release', '--campaign-dir', dir()], deps);
+        fs.rmSync(path.join(dir(), '.tmp', 'campaign-last-session.json'), { force: true });
+      }
+    });
+  });
+
+  test('config.json: detect exits 1 naming the file', () => {
+    withBroken('config.json', () => {
+      const r = run(['detect', '--campaign-dir', dir()]);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain('config.json');
+    });
   });
 });
 
@@ -880,6 +967,45 @@ describe('per-session claims', () => {
     expect(readRecord('sess_pred').claims).toEqual([10]);
     expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], depsFor('sess_succ', process.pid, T0 + 60_000)).code).toBe(0);
     expect(readRecord('sess_succ').claims).toEqual([10]);
+    expect(registryFiles()).toEqual(['sess_succ.json']);
+  });
+
+  /** Runs `check` with `file` of wt1's campaign dir set to `text`, then restores it. */
+  const withFile = (file: string, text: string, check: (full: string) => void) => {
+    const full = path.join(campaign(wt1), file);
+    const before = fs.existsSync(full) ? fs.readFileSync(full) : null;
+    fs.writeFileSync(full, text);
+    try {
+      check(full);
+    } finally {
+      if (before === null) fs.rmSync(full, { force: true });
+      else fs.writeFileSync(full, before);
+    }
+  };
+
+  test('with a queue that does not parse, a unit an older session holds still stays with it', () => {
+    ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_old', process.pid, T0), { claim: 10 });
+    withFile('queue.json', '{not json', () => {
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_new', process.ppid, T0 + 1000), { claim: 10 });
+        ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_new', process.ppid, T0 + 1000), { claim: 11 });
+      } finally {
+        errors.mockRestore();
+      }
+    });
+    expect(readRecord('sess_old').claims).toEqual([10]);
+    expect(readRecord('sess_new').claims).toEqual([11]);
+  });
+
+  test('with a config that does not parse, a successor keeps its predecessor role and manager', () => {
+    const coordination = { role: 'peer', manager_session: 'manager-1' };
+    withFile('config.json', JSON.stringify({ usage_budget: { coordination } }), (config) => {
+      ensureHeartbeatForCampaign(campaign(wt1), depsFor('sess_pred', deadPid(), T0), { claim: 10 });
+      fs.writeFileSync(config, '{not json');
+      expect(run(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '2'], depsFor('sess_succ', process.pid, T0 + 60_000)).code).toBe(1);
+    });
+    expect(readRecord('sess_succ')).toMatchObject({ claims: [10], ...coordination });
     expect(registryFiles()).toEqual(['sess_succ.json']);
   });
 

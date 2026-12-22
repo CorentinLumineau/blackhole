@@ -235,5 +235,5 @@ const existsInRepo = (repoRoot: string, rel: string): boolean => fs.existsSync(p
 export const publishLine = (r: PublishResult): string => {
   if (r.status === 'none' || r.status === 'unchanged') return '';
   if (r.status === 'local') return `State: local ${r.target}: left uncommitted; land it with your checkpoint PR`;
-  return `State: ${r.status} ${r.target}${r.reason ? `: ${r.reason}` : ''}`;
+  return `State: ${r.status}${r.target ? ` ${r.target}` : ''}${r.reason ? `: ${r.reason}` : ''}`;
 };

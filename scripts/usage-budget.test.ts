@@ -140,6 +140,15 @@ describe('usage-budget CLI', () => {
     });
   });
 
+  test('a run-context.json that does not parse gives no worker count, since its worker_cap is unknown', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
+      const r = run(dir, ['--usage', usageJson(10, 10)]);
+      expect(r.code).toBe(2);
+      expect(r.err).toContain('run-context.json');
+    });
+  });
+
   test('a bad --slot-cap fails open: warns, exit 0, workers unchanged', () => {
     withTempDir('usage-budget-cli', (dir) => {
       const r = run(dir, ['--usage', usageJson(10, 10), '--slot-cap', 'many']);

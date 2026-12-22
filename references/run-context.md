@@ -62,7 +62,8 @@ carries a `warn: worktrees: …` line and one of two answers. Where the Agent to
 implementer gets an Agent isolation worktree (`phase-implement.md` § Blocked worktrees). Otherwise it
 carries `worker_cap: 1`: workers take turns on `blackhole/issue-N` branches in this one checkout instead
 of each getting its own `wt-<issue>`, a V-BRANCH-02 deviation the line records. `usage-budget.ts` (every verdict) and `wave-plan.ts`
-read the cap from `run-context.json` and never size a round above it. The status page shows it in the
+read the cap from `run-context.json` and never size a round above it; when the file cannot be read they give
+no count and exit non-zero (run `run-context.ts` again to rewrite it). The status page shows it in the
 **Run route** row and lowers the **Concurrency** row to it, and the launch summary's **Budget** row
 shows the capped count.
 

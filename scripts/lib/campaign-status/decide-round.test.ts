@@ -422,6 +422,15 @@ describe('publishDecideState', () => {
     expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Split #30? → No');
   });
 
+  test.each(['run-context.json', 'config.json'])('%s does not parse: the decision is recorded, and the publish fails by name instead of guessing where to', (file) => {
+    const { campaign } = trackedRepo();
+    fs.writeFileSync(path.join(campaign, file), '{not json');
+    const line = runRecord(['decision', '--text', 'Ship it', '--campaign-dir', campaign], NOW);
+    expect(line).toContain('State: failed: ');
+    expect(line).toContain(file);
+    expect(fs.readFileSync(path.join(campaign, 'owner-decisions.json'), 'utf-8')).toContain('Ship it');
+  });
+
   test('the default tracked path never calls commitAndPush', () => {
     const { campaign } = trackedRepo();
     const result = publishDecideState(

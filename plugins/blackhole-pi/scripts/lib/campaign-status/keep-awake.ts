@@ -70,26 +70,24 @@ export function resolvePersistentDisk(campaignDir: string, env: Record<string, s
       if (typeof persistent === 'boolean') return persistent;
       const store = parsed.route?.state_store;
       if (store === 'local' || store === 'branch') return store === 'local';
-    } catch {
-      // An unreadable run context falls through to the environment.
+    } catch (error) {
+      console.error(`keep-awake: judging the disk from the environment: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value;
 }
 
 /**
- * `route.state_store` from `run-context.json`; with no readable run context, the disk-persistence
- * rule `detectRunContext` applies to the environment (a cloud, Project or CI container is reclaimed).
+ * `route.state_store` from `run-context.json`; with no run context, the disk-persistence rule
+ * `detectRunContext` applies to the environment (a cloud, Project or CI container is reclaimed).
+ * Throws when the file cannot be read: a linked worktree on a persistent disk may route to `branch`,
+ * which the environment does not show.
  */
 export function resolveStateStore(campaignDir: string, env: Record<string, string | undefined>): StateStore {
   const file = path.join(campaignDir, 'run-context.json');
   if (fs.existsSync(file)) {
-    try {
-      const store = (readJsonFile(file, file) as { route?: { state_store?: unknown } }).route?.state_store;
-      if (store === 'local' || store === 'branch') return store;
-    } catch {
-      // An unreadable run context falls through to the environment.
-    }
+    const store = (readJsonFile(file, file) as { route?: { state_store?: unknown } }).route?.state_store;
+    if (store === 'local' || store === 'branch') return store;
   }
   return detectRunContext(env, { ghAuthenticated: false }, []).persistent_disk.value ? 'local' : 'branch';
 }

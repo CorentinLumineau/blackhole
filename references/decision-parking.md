@@ -150,7 +150,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    committing only those two files and pushing them fast-forward to the target branch. That push
    is `refused` (the decision stays written locally) when HEAD is another branch, origin has newer
    `.blackhole/` commits (run `git pull --rebase`), or HEAD carries unpushed commits, because a
-   push sends every commit on HEAD: push or rebase them first. `failed` (git error) never undoes
+   push sends every commit on HEAD: push or rebase them first. `failed` (git error, or a `run-context.json` or `config.json` that cannot be read) never undoes
    the decision; after a rejected push the local commit stays on the target branch: run
    `git pull --rebase`, then push it. A decision file a gitignore rule covers is left out, and
    nothing is printed when neither file is publishable or the repo keeps local state. A protected

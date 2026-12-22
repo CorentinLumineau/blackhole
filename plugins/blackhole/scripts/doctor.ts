@@ -379,19 +379,28 @@ export function checkStateProtection(
   const campaignDir = path.join(repoRoot, '.blackhole');
 
   let peerWorktrees = opts.peerWorktrees;
+  let peerError: string | null = null;
   if (peerWorktrees === undefined) {
     try {
       const detected = fs.existsSync(campaignDir) ? detectForCampaign(campaignDir) : null;
       peerWorktrees = detected ? detected.peers.map((p) => p.worktree) : [];
-    } catch {
+    } catch (error) {
+      peerError = `peer campaigns not checked: ${error instanceof Error ? error.message : String(error)}`;
       peerWorktrees = [];
     }
   }
+  /** A peer list that could not be read leaves state paths unchecked, so the check never passes on it. */
+  const result = (ok: boolean, detail: string): DoctorCheck => ({
+    id,
+    severity: 'WARN',
+    ok: ok && peerError === null,
+    detail: peerError === null ? detail : `${detail}; ${peerError}`,
+  });
 
   const dirs = collectCampaignDirs(repoRoot, { peerWorktrees });
   const protectedPaths = resolveProtectedStatePaths(dirs);
   if (protectedPaths.length === 0) {
-    return { id, severity: 'WARN', ok: true, detail: 'no .blackhole state files present' };
+    return result(true, 'no .blackhole state files present');
   }
 
   const settingsPath = path.join(homeDir, '.claude', 'settings.json');
@@ -404,12 +413,10 @@ export function checkStateProtection(
     platform,
   });
 
-  return {
-    id,
-    severity: 'WARN',
-    ok: evaluation.posture === 'kernel-protected',
-    detail: `${evaluation.posture} (${evaluation.protectedPaths.length} state path(s); ${evaluation.reason})`,
-  };
+  return result(
+    evaluation.posture === 'kernel-protected',
+    `${evaluation.posture} (${evaluation.protectedPaths.length} state path(s); ${evaluation.reason})`,
+  );
 }
 
 const readSettings = (file: string): Record<string, unknown> | null => {

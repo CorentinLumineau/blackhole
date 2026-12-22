@@ -270,10 +270,11 @@ const startedBefore = (a: Pick<PeerRecord, 'session' | 'started_at'>, b: Pick<Pe
  * The units a host-scoped session publishes as its own: what it recorded, inherited from a
  * superseded predecessor or just captured, kept only while the queue entry exists, is not done and is
  * not held for a peer, minus a unit a live older record also claims. A unit no live record claims is
- * published by no session (orphans stay unpublished, ADR-057).
+ * published by no session (orphans stay unpublished, ADR-057). An `undefined` queue could not be read:
+ * it drops no unit, since publishing none would offer this session's units to its peers.
  */
 export function sessionClaims(input: {
-  queue: QueueJson | null;
+  queue: QueueJson | null | undefined;
   recorded: number[];
   inherited: number[];
   captured: number[];
@@ -283,11 +284,12 @@ export function sessionClaims(input: {
   const entries = input.queue?.issues ?? {};
   const older = input.liveRecords.filter((r) => startedBefore(r, input.self));
   const own = new Set([...input.recorded, ...input.inherited, ...input.captured]);
+  const heldInQueue = (n: number): boolean => {
+    const e = entries[String(n)];
+    return e !== undefined && !DONE_STATUSES.includes(e.status ?? '') && !isPeerHold(e.notes);
+  };
   return [...own]
-    .filter((n) => {
-      const e = entries[String(n)];
-      return e !== undefined && !DONE_STATUSES.includes(e.status ?? '') && !isPeerHold(e.notes) && !older.some((r) => r.claims.includes(n));
-    })
+    .filter((n) => (input.queue === undefined || heldInQueue(n)) && !older.some((r) => r.claims.includes(n)))
     .sort((a, b) => a - b);
 }
 

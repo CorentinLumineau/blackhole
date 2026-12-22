@@ -240,18 +240,23 @@ function coordinationRole(config: Record<string, unknown>): string {
 /** Publishes the decide-round state files after a write (`decision-parking.md` § Decide round); tests pass a fake. */
 export type Publisher = (campaignDir: string, message: string) => PublishResult;
 
+/** Never throws, like `publishDecideState`: a campaign file that does not say where to publish is a `failed` publish with no target. */
 export const systemPublisher: Publisher = (campaignDir, message) => {
   const repoRoot = path.dirname(campaignDir);
-  const config = readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown; decide_publish?: unknown } | null;
-  const configured = config?.target_branch;
-  return publishDecideState({
-    campaignDir,
-    store: resolveStateStore(campaignDir, process.env),
-    kind: detectStateKind(repoRoot),
-    targetBranch: typeof configured === 'string' && configured ? configured : 'main',
-    direct: config?.decide_publish === 'direct',
-    message,
-  });
+  try {
+    const config = readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown; decide_publish?: unknown } | null;
+    const configured = config?.target_branch;
+    return publishDecideState({
+      campaignDir,
+      store: resolveStateStore(campaignDir, process.env),
+      kind: detectStateKind(repoRoot),
+      targetBranch: typeof configured === 'string' && configured ? configured : 'main',
+      direct: config?.decide_publish === 'direct',
+      message,
+    });
+  } catch (error) {
+    return { status: 'failed', target: null, reason: error instanceof Error ? error.message : String(error) };
+  }
 };
 
 /** `output` plus the publish line; a JSON output stays parseable, so its line goes to stderr. */

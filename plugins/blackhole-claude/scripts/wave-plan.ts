@@ -26,12 +26,13 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 // the plan to `wave-plan.json` beside the first campaign's queue, a per-machine scratch signal.
 // An active initiative that broke one of its `stop_rules` is planned as `paused`: its issues get no worker. The next forge sync records it.
 // `--record-milestones` appends the plan's initiative-milestone drops to each queue's `initiatives` through the
-// state write guard; exit 1 when the guard refuses and the queue stays as it was.
+// state write guard; exit 1 when the guard refuses and the queue stays as it was, or when `plan` cannot read
+// the queue or the recorded worker cap (`run-context.json`).
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 // `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
 // `wave-receipt.json` into every covered campaign dir, exit 1 prints the expected plan, exit 3 means
-// the queue or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
+// the queue, the recorded worker cap or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
   'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
@@ -120,7 +121,7 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
   }
 }
 
-/** The `planWave` input from the campaign dirs and gate flags; a missing queue exits `noQueueCode`. */
+/** The `planWave` input from the campaign dirs and gate flags; a missing or unreadable queue, or an unreadable `run-context.json`, exits `noQueueCode`. */
 function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number) {
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
@@ -142,7 +143,12 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     if (!fs.existsSync(queuePath)) fail(noQueueCode, `wave-plan: no queue at ${queuePath}`);
     const configPath = path.join(dir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
-    const queue = readJsonFile(queuePath, queuePath) as QueueJson;
+    let queue: QueueJson;
+    try {
+      queue = readJsonFile(queuePath, queuePath) as QueueJson;
+    } catch (error) {
+      return fail(noQueueCode, `wave-plan: cannot read the queue: ${error instanceof Error ? error.message : String(error)}`);
+    }
     const base = baseOf(dir, config);
     // Every dir of a shared repo name is qualified, so a bare `repo#N` unit key is never ambiguous between two dirs.
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
@@ -170,7 +176,13 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
         ? usage.workers
         : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
   // A checkout that cannot add worktrees (run-context.json `worker_cap`) bounds the wave whatever was requested.
-  const caps = dirs.map(readRecordedWorkerCap).filter((cap): cap is number => cap !== null);
+  let recorded: Array<number | null>;
+  try {
+    recorded = dirs.map(readRecordedWorkerCap);
+  } catch (error) {
+    return fail(noQueueCode, `wave-plan: cannot read the recorded worker cap: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const caps = recorded.filter((cap): cap is number => cap !== null);
   const parallelMax = capWorkersByRoute(requested, caps.length ? Math.min(...caps) : null).workers;
   const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
   if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);

@@ -67,8 +67,8 @@ A recorded pid counts as the hold only while its start time and command line sti
 - When the process table cannot be read (`ps` fails), the hold's state is unknown: the record is
   kept, nothing is killed, and no second inhibitor starts.
 
-With no `run-context.json`, the host is judged from the environment the same way
-`run-context.ts` judges it. `run-context.ts` records the hold's state as `keep_awake`
+With no `run-context.json`, or one that cannot be read (named on stderr), the host is judged from
+the environment the same way `run-context.ts` judges it. `run-context.ts` records the hold's state as `keep_awake`
 (`run-context.md`).
 
 ## Wake-ups

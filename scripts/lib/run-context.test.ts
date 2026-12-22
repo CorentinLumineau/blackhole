@@ -324,7 +324,7 @@ describe('git worktree add capability (sandboxed checkouts)', () => {
       fs.writeFileSync(file, JSON.stringify({ route: { worker_cap: 0 } }));
       expect(readRecordedWorkerCap(dir)).toBeNull();
       fs.writeFileSync(file, '{not json');
-      expect(readRecordedWorkerCap(dir)).toBeNull();
+      expect(() => readRecordedWorkerCap(dir)).toThrow('run-context.json');
     });
   });
 

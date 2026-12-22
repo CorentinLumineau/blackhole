@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -363,9 +363,20 @@ describe('resolvePersistentDisk (decoupled from state_store: branch)', () => {
     expect(resolvePersistentDisk(dir, {})).toBe(false);
     fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route: { state_store: 'local' } }));
     expect(resolvePersistentDisk(dir, {})).toBe(true);
+  });
+
+  test('a run-context.json that does not parse falls back to the environment and says so', () => {
+    const dir = campaignDir();
     fs.writeFileSync(path.join(dir, 'run-context.json'), '{not json');
-    expect(resolvePersistentDisk(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe(false);
-    expect(resolvePersistentDisk(dir, {})).toBe(true);
+    const warn = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(resolvePersistentDisk(dir, { CLAUDE_CODE_REMOTE: 'true' })).toBe(false);
+      expect(resolvePersistentDisk(dir, {})).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(String(warn.mock.calls[0][0])).toContain('run-context.json');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
