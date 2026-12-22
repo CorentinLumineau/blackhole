@@ -9,6 +9,25 @@ const looksLikeFilePath = (token: string): boolean =>
 export const extractBacktickPaths = (sectionContent: string): string[] =>
   [...sectionContent.matchAll(/`([^`]+)`/g)].map((m) => m[1]).filter(looksLikeFilePath);
 
+// Opens at the start of a line (list marker allowed) or of a sentence, so a conditional
+// "`x.ts` only if needed; otherwise not touched" keeps its path.
+const EXCLUSION_LABEL =
+  /(?:^[ \t]*(?:(?:[-*+]|\d+\.)[ \t]+)?|[.!?]\s+)(?:\*\*)?(?:(?:explicitly|deliberately)\s+)?(?:\*\*)?(?:not touched|out of scope|no changes? to|do not (?:edit|touch))\b/im;
+
+/** Before each blank line and each list item: the ends of a paragraph or list item. */
+const BLOCK_BOUNDARY = /\n(?=[ \t]*(?:\n|(?:[-*+]|\d+\.)[ \t]))/;
+
+/**
+ * The paths a `## Touch-Paths` section declares. Within a paragraph or list item, everything from an
+ * exclusion label (plan-template.md § Touch-Paths) to the end of that block names files the plan
+ * leaves alone, so it declares nothing.
+ */
+export const declaredTouchPaths = (touchPathsSection: string): string[] =>
+  touchPathsSection.split(BLOCK_BOUNDARY).flatMap((block) => {
+    const label = EXCLUSION_LABEL.exec(block);
+    return extractBacktickPaths(label ? block.slice(0, label.index) : block);
+  });
+
 export type TouchPathSsotPair = {
   triggerDescription: string;
   companionPath: string;
@@ -44,7 +63,7 @@ export const findTouchPathSsotGaps = (
   touchPathsSection: string,
   planBody: string
 ): TouchPathSsotGap[] => {
-  const declared = new Set(extractBacktickPaths(touchPathsSection));
+  const declared = new Set(declaredTouchPaths(touchPathsSection));
   if (declared.has(FACTS_PATH)) return [];
 
   const gaps: TouchPathSsotGap[] = [];
