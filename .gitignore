@@ -1,6 +1,8 @@
 node_modules/
 .blackhole/*
 !.blackhole/status-artifact.json
+!.blackhole/loops/
+!.blackhole/metrics/
 .bc-campaign/
 .DS_Store
 /dist/

@@ -45,4 +45,4 @@ Option 3. `scripts/improvement-loop-verify.ts` treats each `kept` ledger line a 
 
 ## Consequences
 
-A claiming pull request pays for `2 x runs` measurements per loop and guard metric. A metric that needs secrets, a device or production data cannot be verified this way. A repo without `.blackhole/loops/` sees no change.
+A claiming pull request pays for `2 x runs` measurements per loop and guard metric. A metric that needs secrets, a device or production data cannot be verified this way. A repo without `.blackhole/loops/` sees no change. This repo declares `silent-catches` and runs the verifier in `.github/workflows/improvement-loop.yml`.
