@@ -22,7 +22,11 @@ export type Reformulation = {
   [REFORMULATION_FIELD_IF_WRONG]: string;
 };
 
-const TRACKS_REQUIRING_REFORMULATION = new Set(['quick', 'standard']);
+const TRACKS_REQUIRING_REFORMULATION = new Set<unknown>(['quick', 'standard']);
+
+/** Whether a planner return is one whose reformulation is validated and posted; any other return may carry an unchecked one. */
+export const postsReformulation = (data: Record<string, unknown>): boolean =>
+  data.status === 'ready' && TRACKS_REQUIRING_REFORMULATION.has(data.track);
 
 export function validateReformulation(
   data: Record<string, unknown>,

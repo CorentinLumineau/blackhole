@@ -207,8 +207,8 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
 
 1. **Phase**: leave `queue.json`'s `phase` at `partial_result.phase_reached` — never advance on
    a partial return, however much work looks done.
-2. **Status & notes**: set `status: blocked`, `notes:` the string built by
-   `scripts/lib/worker-json/partial-ingest.ts`'s `buildPartialFlushNotes()` — reusing the
+2. **Status & notes**: set `status: blocked`, `notes:` the line that `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/validate-worker-json.ts
+   --role <role> --file <return JSON> --print partial-notes` prints — reusing the
    existing free-form `notes` convention (`queue-dag.md`), same pattern as
    `awaiting-ruling-recheck`/`blocked-escalated:Permanent:<reason>`, not a new queue schema
    field. `status: blocked` is a scheduling label ("needs a human or a resumed worker"), not a
