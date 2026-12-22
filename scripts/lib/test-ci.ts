@@ -24,6 +24,8 @@ export const DEFAULT_WORKERS = 4;
 export const PASS_TIMEOUT_MS = 600_000;
 /** Exit code of a pass killed by `PASS_TIMEOUT_MS`, the `timeout(1)` convention. */
 export const PASS_TIMEOUT_EXIT = 124;
+/** How long a killed pass may take to report its exit. The event can be missed, so the wait for it is bounded too. */
+export const KILL_GRACE_MS = 5_000;
 
 /**
  * Test files that mutate the repo checkout tree in-place and must never overlap with parallel
@@ -183,8 +185,9 @@ export const spawnBounded = async (
   cmd: string[],
   timeoutMs: number,
   error: (line: string) => void = console.error,
+  { start = spawnChild, graceMs = KILL_GRACE_MS }: { start?: typeof spawnChild; graceMs?: number } = {},
 ): Promise<number> => {
-  const child = spawnChild(cmd[0], cmd.slice(1), { stdio: 'inherit', detached: true });
+  const child = start(cmd[0], cmd.slice(1), { stdio: 'inherit', detached: true });
   const failed = new Promise<number>((resolve) =>
     child.once('error', (err) => {
       error(`[test-ci] could not run ${cmd.join(' ')}: ${err.message}`);
@@ -218,7 +221,10 @@ export const spawnBounded = async (
   const stall = describeStall(pgid);
   error(stall.report);
   killTree(pgid, 'SIGKILL', stall.pids);
-  await exited;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  const gone = await Promise.race([exited.then(() => true), new Promise<false>((resolve) => (grace = setTimeout(() => resolve(false), graceMs)))]);
+  clearTimeout(grace);
+  if (!gone) error(`[test-ci] no exit event ${graceMs} ms after the kill, giving up on pid ${pgid}`);
   return PASS_TIMEOUT_EXIT;
 };
 
