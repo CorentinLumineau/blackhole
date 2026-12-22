@@ -72,9 +72,6 @@ try {
       }
       fail(`queue write refused (ledger restored): ${queueInstall.reason}`);
     }
-    for (const id of plan.ambiguous) {
-      console.error(`record-review: ${id} names more than one finding of issue #${issue} since a state merge; none was resolved. Repeat the recheck with their current ids.`);
-    }
     ensureHeartbeatForCampaign(dir, undefined, { claim: issue });
     console.log(JSON.stringify({ recorded: true, issue, status: plan.status, appended: plan.appended, resolved: plan.resolved }));
   }

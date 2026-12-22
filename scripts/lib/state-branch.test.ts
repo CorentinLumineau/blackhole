@@ -386,7 +386,7 @@ describe('state branch store (ADR-049)', () => {
       const remote = { next_id: 3, findings: [shared, finding('F-00002', 'remote two')] };
       const merged = mergeFindingsLedgerJson(base, local, remote);
       expect(summaries(merged)).toEqual([['F-00001', 'shared'], ['F-00002', 'remote two'], ['F-00003', 'local three'], ['F-00004', 'local two']]);
-      expect((merged.findings as unknown[]).at(-1)).toMatchObject({ renumbered_from: 'F-00002' });
+      expect((merged.findings as unknown[]).at(-1)).toMatchObject({ renumbered_from: ['F-00002'] });
       expect(merged.next_id).toBe(5);
     });
 
@@ -402,10 +402,10 @@ describe('state branch store (ADR-049)', () => {
       expect(mergeFindingsLedgerJson(base, side, { ...side, next_id: 3 }).findings).toEqual([shared, noId]);
     });
 
-    test('a second collision keeps the first id it was cited under', () => {
-      const local = { next_id: 3, findings: [shared, finding('F-00002', 'local', { renumbered_from: 'F-00001' })] };
+    test('a second collision keeps every id it was cited under', () => {
+      const local = { next_id: 3, findings: [shared, finding('F-00002', 'local', { renumbered_from: ['F-00001'] })] };
       const remote = { next_id: 3, findings: [shared, finding('F-00002', 'remote')] };
-      expect((mergeFindingsLedgerJson(base, local, remote).findings as unknown[]).at(-1)).toMatchObject({ id: 'F-00003', renumbered_from: 'F-00001' });
+      expect((mergeFindingsLedgerJson(base, local, remote).findings as unknown[]).at(-1)).toMatchObject({ id: 'F-00003', renumbered_from: ['F-00001', 'F-00002'] });
     });
 
     test('one finding edited on both sides stays one row, with or without a base', () => {

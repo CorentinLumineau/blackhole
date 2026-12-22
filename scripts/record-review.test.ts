@@ -104,15 +104,16 @@ describe('record-review CLI', () => {
     expect(row.recheck[0]).toMatchObject({ verdict: 'fixed', reviewer_agent: 'blackhole:reviewer', head: HEAD });
   });
 
-  test('a recheck id that two findings answer to is reported on stderr', async () => {
-    const rows = [{ id: 'F-00001', ...finding, issue_ref: 7, status: 'open' }, { id: 'F-00002', ...finding, line: 99, issue_ref: 7, status: 'open', renumbered_from: 'F-00001' }];
+  test('a recheck id that two findings answer to exits 1 and writes nothing', async () => {
+    const rows = [{ id: 'F-00001', ...finding, issue_ref: 7, status: 'open' }, { id: 'F-00002', ...finding, line: 99, issue_ref: 7, status: 'open', renumbered_from: ['F-00001'] }];
     fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ refreshed_at: 'x', next_id: 3, findings: rows }));
     const reviewer = path.join(dir, 'reviewer.json');
     fs.writeFileSync(reviewer, JSON.stringify({ status: 'complete', findings: [], recheck: [{ finding_id: 'F-00001', verdict: 'fixed', evidence: 'gone' }] }));
+    const before = [read('queue.json'), read('findings-ledger.json')];
     const r = await record(aggFile({ status: 'approved', findings: [] }), ['--reviewer-file', reviewer]);
-    expect(r.code).toBe(0);
-    expect(r.stderr).toContain('F-00001 names more than one finding of issue #7');
-    expect(JSON.parse(r.stdout)).toMatchObject({ recorded: true, resolved: 0 });
+    expect(r.code).toBe(1);
+    expect(r.stderr).toContain('recheck F-00001: a state merge renumbered findings, so it can name any of F-00001, F-00002');
+    expect([read('queue.json'), read('findings-ledger.json')]).toEqual(before);
   });
 
   test('a second identical record exits 0 with recorded:false and writes nothing', async () => {
