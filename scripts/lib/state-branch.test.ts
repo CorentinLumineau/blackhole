@@ -509,38 +509,9 @@ describe('state branch store (ADR-049)', () => {
       );
     });
 
-    test('a file the other clone deleted leaves the branch and this disk, unless this clone changed it', () => {
-      const other = '.blackhole/plans/issue-2.md';
-      twoPushes(
-        { [plan]: 'v1\n', [other]: 'v1\n' },
-        (a) => [plan, other].forEach((rel) => fs.rmSync(path.join(a, rel))),
-        (b) => write(b, { [other]: 'v2 of b\n' }),
-        (branch, b) => {
-          expect([read(branch, plan), read(b, plan)]).toEqual([null, null]);
-          expect(read(branch, other)).toBe('v2 of b\n');
-        },
-      );
-    });
-
-    test('a file taken from the other clone and then deleted there does not come back', () => {
-      withRemote((clone) => {
-        const [a, b] = [clone('a'), clone('b')];
-        write(a, { '.blackhole/queue.json': queue('2026-12-10T10:00:00Z') });
-        pushState(a, 'init');
-        pullState(b);
-        write(a, { [plan]: 'v1\n' });
-        pushState(a, 'a adds');
-        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
-        pushState(b, 'b takes it');
-        expect(read(b, plan)).toBe('v1\n');
-        pullState(a, { force: true });
-        fs.rmSync(path.join(a, plan));
-        pushState(a, 'a deletes');
-        write(b, { '.blackhole/queue.json': queue('2026-12-10T10:02:00Z') });
-        pushState(b, 'b again');
-        const branch = clone('verify');
-        pullState(branch);
-        expect([read(branch, plan), read(b, plan)]).toEqual([null, null]);
+    test('a file that left the branch stays on this disk and returns with the next push', () => {
+      twoPushes({ [plan]: 'v1\n' }, (a) => fs.rmSync(path.join(a, plan)), () => {}, (branch, b) => {
+        expect([read(branch, plan), read(b, plan)]).toEqual(['v1\n', 'v1\n']);
       });
     });
 
@@ -579,7 +550,10 @@ describe('state branch store (ADR-049)', () => {
       });
     });
 
-    test('nothing is written through a symlinked directory', () => {
+    test.each([
+      ['a directory', '.blackhole/plans'],
+      ['a file', plan],
+    ])('a push is refused while %s the branch holds is a symlink here', (_name, link) => {
       withRemote((clone) => {
         const [a, b] = [clone('a'), clone('b')];
         const outside = path.join(path.dirname(b), 'outside');
@@ -587,12 +561,16 @@ describe('state branch store (ADR-049)', () => {
         pushState(a, 'init');
         pullState(b);
         fs.mkdirSync(outside);
-        fs.symlinkSync(outside, path.join(b, '.blackhole/plans'));
+        fs.mkdirSync(path.dirname(path.join(b, link)), { recursive: true });
+        fs.symlinkSync(outside, path.join(b, link));
         write(a, { [plan]: 'v1\n' });
         pushState(a, 'a adds');
         write(b, { '.blackhole/queue.json': queue('2026-12-10T10:01:00Z') });
-        expect(pushState(b, 'b').status).toBe('pushed');
+        expect(() => pushState(b, 'b')).toThrow(`${plan} is on blackhole/state but behind a symlink here`);
         expect(fs.readdirSync(outside)).toEqual([]);
+        const branch = clone('verify');
+        pullState(branch);
+        expect(read(branch, plan)).toBe('v1\n');
       });
     });
 

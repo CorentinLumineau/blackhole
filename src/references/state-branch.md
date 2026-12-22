@@ -33,12 +33,13 @@ before committing, then retries, at most 3 times. Entities that only the remote 
 a field changed on one side wins, and an entity deleted on one side (an issue removed with
 `--allow-shrink`, findings rotated to `archive/`) stays deleted unless the other side edited it.
 With no base, the merge is two-way and cannot see deletions, so remote-only entities are kept.
-`decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed or deleted it since the base wins, and a file
-changed on both sides keeps the local copy. A deletion never wins against a change on the other side. The push also applies
-what it takes from the remote to the local `.blackhole/`, deletions included, and records the tip it merged, so a
-push that fails can be repeated. With no base, only files missing here are taken. `queue.json`,
-`findings-ledger.json` and `decisions.jsonl` missing here are restored from the branch, never deleted from it. A push neither
-reads nor writes through a symlinked directory under `.blackhole/`.
+`decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
+keeps the local copy, and one deleted here leaves the branch unless the remote changed it. A file that is gone from the branch is
+kept here and returns with the next push, because an older build or a recreated branch drops files nobody deleted: to
+delete one for good, delete it on every machine. What the push takes from the remote is also written to the local
+`.blackhole/`, and the tip it merged is recorded, so a push that fails can be repeated. With no base, only files missing
+here are taken. `queue.json`, `findings-ledger.json` and `decisions.jsonl` missing here are restored from the branch, never
+deleted from it. A push is refused while a file the branch holds is behind a symlink here.
 The merged result must pass `state-write-guard.ts`; a refusal stops the push with its reason.
 Stop and report it after the retries are spent.
 
