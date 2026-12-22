@@ -336,12 +336,17 @@ describe('JSON-lines logs', () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain(log);
   });
 
-  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a log that cannot be read is never replaced', () => {
+  test('a log that cannot be read is never replaced', () => {
     const log = path.join(dir, 'log.jsonl');
     writeJsonlCapped(log, [{ n: 1 }, { n: 2 }], 10);
-    fs.chmodSync(log, 0o000);
-    expect(() => writeJsonlCapped(log, [{ n: 3 }], 10)).toThrow();
-    fs.chmodSync(log, 0o600);
+    const denied = spyOn(fs, 'readFileSync').mockImplementation(() => {
+      throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    });
+    try {
+      expect(() => writeJsonlCapped(log, [{ n: 3 }], 10)).toThrow(/EACCES/);
+    } finally {
+      denied.mockRestore();
+    }
     expect(readJsonl(log, isAny)).toEqual([{ n: 1 }, { n: 2 }]);
   });
 });
