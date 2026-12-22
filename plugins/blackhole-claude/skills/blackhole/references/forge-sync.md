@@ -172,6 +172,7 @@ For each issue in `queue.json`:
 | `blocked` entry, issue open, owner-gated (`awaiting-*`, `blocked-escalated:`) with an `Owner decision PD-NN` comment from an OWNER, MEMBER or COLLABORATOR whose id is no longer in `pending-decisions.json`, is not the entry's `recheck_decision`, is newer than the entry's `recheck_at` when it has one, and is not held by a pending decision's `blocks` | `status: ready`, `notes: recheck-released owner-decision PD-NN`, `recheck_decision: PD-NN`; Gitea and GitLab derive the comment author's association from their repo permission (Gitea collaborator permission, GitLab project access level), because their comments carry none |
 | `blocked` entry, issue open, not owner-gated, every blocker landed (each `depends_on` number and same-repo `#N` in `notes`, other than the entry's own `pr`: issue closed or done in the queue, or PR merged) and no pending decision blocks it | `status: ready`, `notes: recheck-released blocker-landed #N,#M` |
 | No open PR blocks an open drain milestone of an active initiative (`phase-handle.md` § Drain milestones) | Set the milestone `closed`; one that is still blocked stays as it is, and the summary line names the PRs. All open PRs are read for this, only while such a milestone exists |
+| Lost worker, finished entry whose issue is open again, or a milestone or initiative status that no longer follows from its issues | Repaired or named in the summary line, per `recovery-protocol.md` § 11 |
 | Title, labels or milestone changed | Update `title`, `size`, `labels` (label names array) and `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
 
@@ -235,7 +236,6 @@ matching GitHub issue body so the next forge sync does not drop inferred deps.
 - After handle infers or updates `depends_on`
 - After issue split sets child `depends_on`
 - After epic orchestration assigns child deps
-
 
 **Idempotent merge rules:**
 

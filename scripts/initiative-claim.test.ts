@@ -109,22 +109,33 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'pending', dropped: [{ issue: 1, reason: 'claimed-elsewhere' }] });
   });
 
-  test('--release releases each entry of the milestone under the resolved host lane and leaves queue.json byte-identical', async () => {
-    write({ issues: { 1: { status: 'in-flight', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } } });
-    const before = fs.readFileSync(queuePath(), 'utf8');
+  test('--release gives the milestone back: labels off under the resolved host lane, claim fields cleared, milestone pending', async () => {
+    const claimed = (over: object) => ({ issues: { 1: { status: 'ready', phase: 'implement', initiative: 'x', milestone_id: 'M1', ...over }, 2: { status: 'ready' } }, initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight' }] } } });
+    const queue = () => JSON.parse(fs.readFileSync(queuePath(), 'utf8'));
+    write(claimed({}));
     const f = fakeAdapter();
     expect(await runInitiativeClaim(args('--release'), { adapter: f.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
     expect(f.calls).toEqual([['release', 1, 'claude']]);
-    expect(fs.readFileSync(queuePath(), 'utf8')).toBe(before);
+    expect(queue().issues[1]).toEqual({ status: 'ready', phase: 'implement' });
+    expect(queue().initiatives.x.milestones[0].status).toBe('pending');
 
-    write({ issues: { 1: { status: 'in-flight', initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } } }, {}, { catchup: { lane: 'antigravity' } });
+    write(claimed({}), {}, { catchup: { lane: 'antigravity' } });
     const fCfg = fakeAdapter();
-    expect(await runInitiativeClaim(args('--release'), { adapter: fCfg.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
+    await runInitiativeClaim(args('--release'), { adapter: fCfg.adapter });
     expect(fCfg.calls).toEqual([['release', 1, 'antigravity']]);
 
+    write(claimed({}), {}, { catchup: { lane: 'antigravity' } });
     const fFlag = fakeAdapter();
-    expect(await runInitiativeClaim(args('--release', '--lane', 'cursor'), { adapter: fFlag.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [1] });
+    await runInitiativeClaim(args('--release', '--lane', 'cursor'), { adapter: fFlag.adapter });
     expect(fFlag.calls).toEqual([['release', 1, 'cursor']]);
+  });
+
+  test('--release keeps an issue with an open pull request, and the milestone with it', async () => {
+    write({ issues: { 1: { status: 'in-flight', phase: 'review', pr: 9, initiative: 'x', milestone_id: 'M1' }, 2: { status: 'ready' } }, initiatives: { x: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'in-flight' }] } } });
+    const f = fakeAdapter();
+    expect(await runInitiativeClaim(args('--release'), { adapter: f.adapter })).toEqual({ initiative: 'x', milestone: 'M1', released: [], kept: [1] });
+    expect(f.calls).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(queuePath(), 'utf8')).initiatives.x.milestones[0].status).toBe('in-flight');
   });
 
   test.each([

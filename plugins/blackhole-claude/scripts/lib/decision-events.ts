@@ -13,7 +13,7 @@ import { accountKey } from './worker-slots.ts';
 
 export const DECISIONS_LOG = 'decisions.jsonl';
 
-export const DECISION_ACTIONS = ['activate', 'claim', 'pause', 'resume', 'replan', 'demote', 'reprioritize', 'merge', 'pr-closed', 'run', 'refuse'] as const;
+export const DECISION_ACTIONS = ['activate', 'claim', 'pause', 'resume', 'replan', 'demote', 'reprioritize', 'merge', 'pr-closed', 'run', 'refuse', 'release', 'finish'] as const;
 export type DecisionAction = (typeof DECISION_ACTIONS)[number];
 
 export type DecisionEvent = {
@@ -45,6 +45,7 @@ function initiativeDrafts(id: string, was: Initiative | undefined, now: Initiati
     if (now.status === 'paused') out.push({ initiative_id: id, action: 'pause', reason: now.pause_reason ?? 'no reason recorded', refs: { issues: members } });
     else if (now.status === 'active' && was?.status === 'paused') out.push({ initiative_id: id, action: 'resume', reason: `was paused: ${was.pause_reason}`, actor: 'owner', refs: { issues: members } });
     else if (now.status === 'active') out.push({ initiative_id: id, action: 'activate', reason: now.topic, actor: 'owner', refs: { issues: members } });
+    else if (now.status === 'done' && was) out.push({ initiative_id: id, action: 'finish', reason: was.status === 'active' ? 'every milestone is over' : `was ${was.status}`, refs: { issues: members } });
   }
   if (was?.status === 'active' || was?.status === 'paused') {
     // Only a new design changes which issues a milestone lists: a claim or a dropped issue leaves the list as it is.
@@ -62,6 +63,8 @@ function initiativeDrafts(id: string, was: Initiative | undefined, now: Initiati
     const isNew = (d: { issue: number; reason: string }) => starts || !before?.dropped?.some((x) => x.issue === d.issue && x.reason === d.reason);
     const dropped = (m.dropped ?? []).filter((d) => !claimed.includes(d.issue) && isNew(d));
     const left = dropped.map((d) => `#${d.issue} ${d.reason}`).join(', ');
+    if (before?.status === 'in-flight' && m.status === 'pending') out.push({ initiative_id: id, action: 'release', reason: `milestone ${m.id} is free again`, refs: { issues: m.issues, milestone: m.id } });
+    if (m.status === 'merged' && before && before.status !== 'merged') out.push({ initiative_id: id, action: 'finish', reason: `milestone ${m.id} merged`, refs: { issues: m.issues, milestone: m.id } });
     if (starts || claimed.length) {
       out.push({ initiative_id: id, action: 'claim', reason: `milestone ${m.id} ${starts ? 'starts' : 'takes more issues'}${left && `; left out: ${left}`}`, refs: { issues: claimed, milestone: m.id } });
     } else if (before && (left || (m.status === 'closed' && before.status !== 'closed'))) {

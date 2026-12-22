@@ -171,7 +171,7 @@ export function designInitiative(issues: Issues, sizing: PrSizing, existing: Ini
 }
 
 /** The queue with `initiatives.<id>` installed from a proposal (ADR-085 § Design step): started milestones of an existing initiative stay verbatim, every proposed milestone lands `pending` without its design-only fields. `drains` are new drain milestones, installed ahead of the proposed ones; with nothing proposed the pending milestones stay and wait on them too. The input is not mutated and nothing is claimed; the only `issues` entries touched are proposed ones an ended drain still claims, which lose that claim. */
-export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules'> = {}, drains: InitiativeMilestone[] = []): QueueJson {
+export function applyInitiative(queue: QueueJson, id: string, topic: string, proposal: InitiativeProposal, settings: Pick<Initiative, 'brief' | 'stop_rules' | 'perpetual'> = {}, drains: InitiativeMilestone[] = []): QueueJson {
   const current = queue.initiatives?.[id];
   const issues = queue.issues ?? {};
   const kept = [...(current?.milestones ?? []), ...drains].filter((m) => isStarted(m, issues));

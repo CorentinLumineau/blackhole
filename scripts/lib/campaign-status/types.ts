@@ -122,6 +122,8 @@ export type StopRules = { max_consecutive_failures?: number; min_kpi_delta?: num
 export type Initiative = {
   topic: string;
   status: string;
+  /** It never becomes `done`: with every milestone over it is designed again. */
+  perpetual?: true;
   brief?: InitiativeBrief;
   stop_rules?: StopRules;
   /** Set exactly while `status` is `paused`: the rule that was broken and what was observed. */

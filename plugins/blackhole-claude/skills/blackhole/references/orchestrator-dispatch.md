@@ -459,7 +459,9 @@ labels the survivors `in-progress:<lane>` under the host lane (`--lane`, `catchu
 replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
 only for issues the output lists as `claimed`. Release with
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
-when the milestone's PR merges or the milestone is abandoned.
+when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
+status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an
+open PR and holds the milestone: finish it, or reset its entry first (`phase-stop.md`), then release again.
 
 ## Contract claim labels
 

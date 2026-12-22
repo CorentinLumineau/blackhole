@@ -213,6 +213,7 @@ const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
       const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
       if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
+      if (ini.perpetual !== undefined && ini.perpetual !== true) return `initiative ${JSON.stringify(name)} perpetual is not true; leave it out instead`;
       const badPause = pauseError(ini);
       if (badPause) return `initiative ${JSON.stringify(name)} ${badPause}`;
       if (!Array.isArray(ini.milestones) || ini.milestones.length === 0) return `initiative ${JSON.stringify(name)} milestones is not a non-empty array`;

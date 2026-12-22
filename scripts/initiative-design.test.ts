@@ -154,6 +154,25 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--perpetual marks a new initiative, and is absent without the flag', () => {
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--perpetual']).code).toBe(0);
+      expect(readQueue(file).initiatives.a.perpetual).toBe(true);
+    });
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      expect('perpetual' in readQueue(file).initiatives.a).toBe(false);
+    });
+  });
+
+  test('--perpetual without --apply exits 2 and writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, '--initiative', 'a', '--perpetual']).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
   test('--apply --activate leaves the queue unchanged and exits non-zero when the guard refuses', () => {
     withQueue({ ...epic(), '9': ready({ initiative: 'ghost', milestone_id: 'M1', status: 'blocked' }) }, (dir, file) => {
       const before = fs.readFileSync(file);
