@@ -15,6 +15,7 @@ import {
   type ForgeIssue,
 } from './forge-scope';
 import { makeTempDir } from './lib/fs.ts';
+import { GH_CMD_STUB_UNRESOLVED, IS_WINDOWS, writeBunCliStub } from './lib/test-fixtures.ts';
 
 const SCRIPT_PATH = path.join(import.meta.dir, 'forge-scope.ts');
 
@@ -233,7 +234,7 @@ describe('forge-scope CLI', () => {
       });
       const result = runCli('list-args', { cwd: fixtureDir, env: { CAMPAIGN_CONFIG: undefined } });
       expect(result.status).toBe(0);
-      expect(result.stdout.trim()).toBe('--milestone v0.4.0 --label blackhole/backlog');
+      expect(result.stdout.trim().split('\n')).toEqual(['--milestone', 'v0.4.0', '--label', 'blackhole/backlog']);
       expect(result.stderr).toBe('');
     } finally {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
@@ -253,9 +254,7 @@ describe('forge-scope CLI', () => {
         env: { CAMPAIGN_CONFIG: configPath },
       });
       expect(result.status).toBe(0);
-      expect(result.stdout.trim()).toBe(
-        '--milestone v0.4.0 --label blackhole/backlog --label blackhole/campaign',
-      );
+      expect(result.stdout.trim().split('\n')).toEqual(['--milestone', 'v0.4.0', '--label', 'blackhole/backlog', '--label', 'blackhole/campaign']);
     } finally {
       fs.rmSync(fixtureDir, { recursive: true, force: true });
     }
@@ -264,7 +263,7 @@ describe('forge-scope CLI', () => {
   test('unknown subcommand prints usage and exits 1', () => {
     const result = runCli('not-a-command');
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Usage: bun scripts/forge-scope.ts <list-args|create-args>');
+    expect(result.stderr).toContain('Usage: bun scripts/forge-scope.ts <list|create>');
     expect(result.stdout).toBe('');
   });
 });
@@ -347,5 +346,80 @@ describe('openAuditIssue', () => {
   test('ignores closed issues and other keys', () => {
     expect(openAuditIssue(key, [{ number: 9, title: t(1), state: 'CLOSED' }, { number: 12, title: '[audit] x-analyze full — mercure (run après 1 PRs)', state: 'OPEN' }])).toBeNull();
     expect(openAuditIssue(key, [{ number: 9, title: t(1), state: 'CLOSED' }, { number: 11, title: t(2), state: 'OPEN' }])).toBe(11);
+  });
+});
+
+// A real shell parses the playbook line, so word splitting is the shell's own, not a simulation.
+describe('forge-scope list/create run the forge CLI with one argument per value (#2905)', () => {
+  const milestone = `Release "2" o'neil`;
+  const label = 'good first issue';
+  const shells = ['bash', 'zsh'].filter((shell) => Bun.which(shell) !== null);
+
+  const inShell = (shell: string, line: string, config: object) => {
+    const dir = makeTempDir('forge-scope-run');
+    const argvFile = path.join(dir, 'argv.json');
+    for (const cli of ['gh', 'glab', 'gt']) {
+      writeBunCliStub(
+        path.join(dir, 'bin'),
+        cli,
+        `const argv = process.argv.slice(2);
+if (argv[0] === '--version') { console.log('gitea.com/gitea/cli'); process.exit(0); }
+require('fs').writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(argv));
+console.log('out');
+console.error('err');
+process.exit(argv.includes('--boom') ? 4 : 0);`,
+      );
+    }
+    const proc = Bun.spawnSync({
+      cmd: [shell, '-c', `bun '${SCRIPT_PATH}' ${line}`],
+      cwd: dir,
+      env: {
+        ...process.env,
+        CAMPAIGN_CONFIG: writeCampaignConfig(dir, config),
+        PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}`,
+      },
+    });
+    return {
+      status: proc.exitCode,
+      stdout: proc.stdout.toString('utf-8'),
+      stderr: proc.stderr.toString('utf-8'),
+      argv: fs.existsSync(argvFile) ? (JSON.parse(fs.readFileSync(argvFile, 'utf-8')) as string[]) : null,
+    };
+  };
+
+  const scoped = { scope_milestone: milestone, scope_labels: [label], issue_labels: { campaign: 'blackhole/campaign' } };
+
+  test.skipIf(IS_WINDOWS || GH_CMD_STUB_UNRESOLVED).each(shells)('%s: scope values with spaces and quotes arrive whole', (shell) => {
+    for (const cli of ['gh', 'glab', 'gt']) {
+      const run = inShell(shell, `list ${cli} issue list --state open`, scoped);
+      expect(run.argv).toEqual(['issue', 'list', '--state', 'open', '--milestone', milestone, '--label', label]);
+      expect(run.status).toBe(0);
+    }
+    const created = inShell(shell, `create gh issue create --title 'a b' --body 'line 1\nline 2'`, scoped);
+    expect(created.argv).toEqual([
+      'issue', 'create', '--title', 'a b', '--body', 'line 1\nline 2',
+      '--milestone', milestone, '--label', label, '--label', 'blackhole/campaign',
+    ]);
+  });
+
+  test.skipIf(IS_WINDOWS || GH_CMD_STUB_UNRESOLVED).each(shells)('%s: an empty scope adds no argument', (shell) => {
+    expect(inShell(shell, 'list gh issue list', {}).argv).toEqual(['issue', 'list']);
+  });
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('the CLI exit status and both streams pass through', () => {
+    const run = inShell('bash', 'list gh issue list --boom', {});
+    expect({ status: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ status: 4, stdout: 'out\n', stderr: 'err\n' });
+  });
+
+  test('list-args prints one argument per line', () => {
+    const dir = makeTempDir('forge-scope-lines');
+    const run = runCli('list-args', { cwd: dir, env: { CAMPAIGN_CONFIG: writeCampaignConfig(dir, scoped) } });
+    expect(run.stdout).toBe(`--milestone\n${milestone}\n--label\n${label}\n`);
+  });
+
+  test('a command that is not a forge CLI is refused', () => {
+    const run = inShell('bash', 'list echo hi', {});
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain('Usage:');
   });
 });
