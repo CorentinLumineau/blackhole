@@ -18,6 +18,8 @@ import {
   type ReleaseCadenceDeps,
 } from './release-cadence.ts';
 import { MANIFEST_PATHS } from './release.ts';
+import * as forgeCli from './lib/forge-adapter/cli.ts';
+import { withTempDir, withTempDirAsync } from './lib/test-fixtures.ts';
 import {
   detectCutState,
   parseFirstParentLog,
@@ -886,4 +888,362 @@ describe('detectCutState exhaustiveness', () => {
       openPendingCount: 0,
     })).toBe('nothing-pending');
   });
+});
+
+const exitsOne = async (run: () => unknown) => {
+  await withExitMocked(async (exitSpy) => {
+    await expect(Promise.resolve().then(run)).rejects.toBeInstanceOf(ProcessExitError);
+    expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+};
+
+const captured = (bits: MockBits = {}) => {
+  const errors: string[] = [];
+  const logs: string[] = [];
+  const deps = mockDeps({ ...bits, logs });
+  deps.error = (msg) => void errors.push(msg);
+  return Object.assign(deps, { errors });
+};
+
+const prepareSubject = 'chore(release): prepare v0.31.0 [skip release]';
+const prepareCommit = logCommits({ subject: prepareSubject, paths: ['package.json', '.github/releases/v0.31.0.md'] });
+const oldTag = '2020-01-01T00:00:00Z';
+
+describe('CLI argument refusal', () => {
+  test('--help and an unknown flag print usage and exit 1', async () => {
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await exitsOne(() => parseCadenceArgs(['--help']));
+      expect(String(log.mock.calls[0]![0])).toContain('bun run release-cadence --cut');
+      await exitsOne(() => parseCadenceArgs(['--dry']));
+      expect(error.mock.calls.map((c) => String(c[0]))).toContain('Unknown argument: --dry');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+    }
+  });
+});
+
+describe('dry-run text report', () => {
+  const textArgs = { prepare: false, cut: false, force: false, json: false };
+
+  test('lists the class, pending count, proposed tag and no-cut reasons', async () => {
+    const deps = mockDeps({ prs: nPrs(CADENCE_THRESHOLD), tagDate: oldTag });
+    await dryRunStatus(textArgs, deps);
+    expect(deps.bits.logs![1]).toStartWith('  Class: batch (');
+    expect(deps.bits.logs).toContain(`  Pending shipped PRs since v0.30.1: ${CADENCE_THRESHOLD}`);
+    expect(deps.bits.logs).toContain('  Would cut release: yes');
+    expect(deps.bits.logs).toContain('  Proposed tag: v0.31.0 (minor)');
+  });
+
+  test('says nothing to release, and names the Sunday skip', async () => {
+    const empty = mockDeps({ prs: [], latestTag: null });
+    await dryRunStatus(textArgs, empty);
+    expect(empty.bits.logs).toContain('  Pending shipped PRs since beginning: 0');
+    expect(empty.bits.logs).toContain('  Nothing to release.');
+
+    const sunday = mockDeps({ now: () => new Date('2026-12-06T12:00:00Z') });
+    await dryRunStatus(textArgs, sunday);
+    expect(sunday.bits.logs!.some((l) => l.includes('Sunday'))).toBe(true);
+    expect(sunday.bits.logs).toContain('  Would cut release: no');
+  });
+
+  test('a Verify listing that throws is reported as not fresh', async () => {
+    const deps = mockDeps();
+    deps.listVerifyRuns = () => {
+      throw new Error('gh api 502');
+    };
+    const status = await dryRunStatus({ ...textArgs, json: true }, deps);
+    expect(status.freshness).toEqual({ ok: false, sha: null, reason: 'gh api 502' });
+    expect(status.cut).toBe(false);
+  });
+});
+
+describe('prepareCadenceRelease refusals', () => {
+  const prepareArgs = { prepare: true, cut: false, force: false, json: false };
+
+  test('nothing pending and a below-threshold batch return null without writing', async () => {
+    const empty = mockDeps({ prs: [] });
+    expect(await prepareCadenceRelease(prepareArgs, empty)).toBeNull();
+    expect(empty.bits.logs).toContain('Nothing to release.');
+    const few = mockDeps({ prs: nPrs(1), tagDate: oldTag });
+    expect(await prepareCadenceRelease(prepareArgs, few)).toBeNull();
+    expect(few.bits.logs!.some((l) => l.startsWith('No cut: none'))).toBe(true);
+    expect([...empty.bits.notes!.keys(), ...few.bits.notes!.keys()]).toEqual([]);
+  });
+
+  test.each([
+    ['no baseline tag', { latestTag: null }, 'No v* tag found'],
+    ['the tag already exists', { remoteTags: new Set(['v0.31.0']) }, 'Tag v0.31.0 already exists'],
+    ['the notes already exist', { notes: new Map([['v0.31.0', 'x']]) }, 'Release notes already exist: .github/releases/v0.31.0.md'],
+  ])('refuses when %s', async (_name, bits, message) => {
+    const deps = captured({ tagDate: oldTag, ...bits });
+    await exitsOne(() => prepareCadenceRelease(prepareArgs, deps, { skipPolicyCheck: true }));
+    expect(deps.errors.join('\n')).toContain(message);
+    expect(deps.bits.builtVersions).toEqual([]);
+  });
+});
+
+describe('cutRelease state handling', () => {
+  test('a tag without a GitHub Release is left for the workflow', async () => {
+    const deps = mockDeps({ prs: [], localTags: new Set(['v0.30.1']) });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.logs).toContain('M8 cut state: tag-without-release');
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('a manifest ahead of the tags with nothing pending refuses', async () => {
+    const deps = captured({ prs: [], pkgVersion: '0.31.0' });
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors[0]).toContain('Manifest version disagrees with release tags');
+  });
+
+  test('an untagged prepare commit at HEAD is tagged at its own sha and pushed', async () => {
+    const revs: Array<string | undefined> = [];
+    const deps = mockDeps({ headSubject: prepareSubject, commits: prepareCommit, pkgVersion: '0.31.0' });
+    deps.tagRelease = (tag, rev) => {
+      deps.bits.tagged!.push(tag);
+      revs.push(rev);
+    };
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+    expect(deps.bits.pushed).toEqual(['v0.31.0']);
+    expect(revs).toEqual(['0'.repeat(40)]);
+  });
+
+  test('a prepare commit already released is a no-op', async () => {
+    const deps = mockDeps({ headSubject: prepareSubject, commits: prepareCommit, localTags: new Set(['v0.31.0']) });
+    deps.releaseExists = () => true;
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.logs!.some((l) => l.includes('v0.31.0 is already released'))).toBe(true);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('a tagged but unreleased prepare commit refuses to retag', async () => {
+    const deps = captured({ headSubject: prepareSubject, commits: prepareCommit, localTags: new Set(['v0.31.0']), pkgVersion: '0.31.0', notes: new Map([['v0.31.0', 'n']]) });
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors).toEqual(['Tag already exists. Refusing to retag.']);
+  });
+
+  test('a tagged, unfinished prepare commit with a full batch pending refuses to retag', async () => {
+    const deps = captured({ headSubject: prepareSubject, localTags: new Set(['v0.31.0']) });
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors).toEqual(['Tag already exists. Refusing to retag.']);
+    expect(deps.bits.builtVersions).toEqual([]);
+  });
+
+  test('a tagged prepare commit with few pending PRs honours [skip release]', async () => {
+    const deps = mockDeps({ headSubject: prepareSubject, commits: prepareCommit, localTags: new Set(['v0.31.0']) });
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.logs!.some((l) => l.includes('[skip release] and only 0 shipped PR(s)'))).toBe(true);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('force past a red Verify is stopped by the freshness gate', async () => {
+    const deps = mockDeps({ verify: false, tagDate: oldTag });
+    await cutRelease({ ...cutArgs, force: true }, deps);
+    expect(deps.bits.logs!.some((l) => l.startsWith('Verify freshness not satisfied:'))).toBe(true);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('the post-lock re-check stops when another run released meanwhile', async () => {
+    const deps = mockDeps({ tagDate: oldTag });
+    let reads = 0;
+    deps.pendingCommits = () => (++reads <= 2 ? prsToCommits(nPrs(CADENCE_THRESHOLD)) : []);
+    await cutRelease(cutArgs, deps);
+    expect(deps.bits.logs!.some((l) => l.startsWith('Post-lock re-check: none'))).toBe(true);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('pre-existing notes for the target tag refuse before any commit', async () => {
+    const deps = captured({ tagDate: oldTag, notes: new Map([['v0.31.0', 'x']]) });
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors[0]).toContain('Release notes already exist');
+    expect(deps.bits.gitCalls!.some((c) => c.startsWith('git commit'))).toBe(false);
+  });
+
+  test('a failed release commit exits without tagging', async () => {
+    const deps = captured({ tagDate: oldTag });
+    const { git } = deps;
+    deps.git = (cmd) => {
+      if (cmd.startsWith('git commit')) throw new Error('hook rejected');
+      return git(cmd);
+    };
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors).toEqual(['Failed to commit release artifacts: hook rejected']);
+    expect(deps.bits.tagged).toEqual([]);
+  });
+
+  test('a failed tag creation exits without pushing', async () => {
+    const deps = captured({ tagDate: oldTag });
+    deps.tagRelease = () => {
+      throw new Error('tag exists');
+    };
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors[0]).toBe('Failed to create tag v0.31.0: tag exists');
+    expect(deps.bits.pushed).toEqual([]);
+  });
+
+  test.each([
+    ['deletes the local tag', false, true],
+    ['survives a tag that cannot be deleted', true, false],
+  ])('a failed push %s', async (_name, deleteFails, deletedMessage) => {
+    const deps = captured({ tagDate: oldTag });
+    const { git } = deps;
+    deps.git = (cmd) => {
+      if (deleteFails && cmd.startsWith('git tag -d')) throw new Error('gone');
+      return git(cmd);
+    };
+    deps.pushRelease = () => {
+      throw new Error('rejected');
+    };
+    await exitsOne(() => cutRelease(cutArgs, deps));
+    expect(deps.errors[0]).toBe('git push failed for tag v0.31.0: rejected');
+    expect(deps.errors.some((e) => e.startsWith('Deleted local tag v0.31.0'))).toBe(deletedMessage);
+  });
+});
+
+describe('default deps', () => {
+  /** A `git` on PATH that records each argv and answers from a small table. */
+  const withFakeGit = async (fn: (dir: string, calls: () => string[]) => unknown) => {
+    await withTempDirAsync('cadence-defaults-', async (dir) => {
+      const bin = path.join(dir, 'bin');
+      const logFile = path.join(dir, 'git.log');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(
+        path.join(bin, 'git'),
+        `#!/bin/sh\necho "$*" >> '${logFile}'\ncase "$1 $2" in\n  'remote get-url') echo 'git@github.com:acme/widgets.git';;\n  'log -1') echo '2026-11-01T00:00:00Z';;\n  'rev-parse HEAD') echo abc;;\nesac\n`,
+        { mode: 0o755 },
+      );
+      const saved = { PATH: process.env.PATH, CI: process.env.CI, GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY };
+      process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
+      delete process.env.GITHUB_REPOSITORY;
+      try {
+        await fn(dir, () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf-8').trim().split('\n') : []));
+      } finally {
+        for (const [key, value] of Object.entries(saved)) {
+          if (value === undefined) delete process.env[key];
+          else process.env[key] = value;
+        }
+      }
+    });
+  };
+
+  const gh = (stdout: string, status = 0, stderr = '') => ({ stdout, stderr, status }) as never;
+
+  test('reads the version and writes the notes under the given repo root', async () => {
+    await withTempDirAsync('cadence-root-', async (dir) => {
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ version: '1.2.3' }));
+      const deps = createDefaultReleaseCadenceDeps(dir);
+      expect(deps.readPkgVersion()).toBe('1.2.3');
+      expect(deps.notesExist('v1.3.0')).toBe(false);
+      deps.writeNotes('v1.3.0', 'notes');
+      expect(fs.readFileSync(path.join(dir, '.github', 'releases', 'v1.3.0.md'), 'utf-8')).toBe('notes\n');
+      expect(deps.notesExist('v1.3.0')).toBe(true);
+      deps.writeNotes('v1.3.1', 'kept\n');
+      expect(fs.readFileSync(path.join(dir, '.github', 'releases', 'v1.3.1.md'), 'utf-8')).toBe('kept\n');
+      expect(deps.now!().getTime()).toBeGreaterThan(0);
+      fs.rmSync(path.join(dir, 'package.json'));
+      expect(() => deps.bumpVersionAndBuild('9.9.9')).toThrow();
+    });
+  });
+
+  test('git reads go through git with the expected arguments, and the identity is only set in CI', async () => {
+    await withFakeGit(async (dir, calls) => {
+      const deps = createDefaultReleaseCadenceDeps(dir);
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await exitsOne(() => deps.tagRelease('v1.1.0'));
+        await exitsOne(() => deps.validateRelease('v1.1.0'));
+        await exitsOne(() => deps.pushRelease('v1.1.0'));
+        expect(calls().some((c) => c.startsWith('push'))).toBe(false);
+        const said = error.mock.calls.map((c) => String(c[0])).join('\n');
+        expect(said).toContain('.github/releases/v1.1.0.md');
+        expect(said).toContain('Tag v1.1.0 does not exist locally');
+      } finally {
+        error.mockRestore();
+      }
+      expect(deps.headSha()).toBe('abc');
+      expect(deps.tagDateIso('v1.0.0')).toBe('2026-11-01T00:00:00Z');
+      expect(deps.pendingCommits('v1.0.0')).toEqual([]);
+      expect(deps.pendingCommits(null)).toEqual([]);
+      process.env.CI = 'false';
+      deps.configureGitIdentity();
+      expect(calls().some((c) => c.startsWith('config'))).toBe(false);
+      process.env.CI = 'true';
+      deps.configureGitIdentity();
+      expect(calls()).toContain('config user.name github-actions[bot]');
+      expect(calls()).toContain('config user.email github-actions[bot]@users.noreply.github.com');
+      expect(calls().some((c) => c.startsWith('log --first-parent') && c.endsWith(' v1.0.0..HEAD'))).toBe(true);
+    });
+  });
+
+  test('releaseExists asks gh and treats only not-found as absent', async () => {
+    const runGh = spyOn(forgeCli, 'runGh').mockReturnValue(gh('false\n'));
+    try {
+      const deps = createDefaultReleaseCadenceDeps();
+      expect(deps.releaseExists('v1.0.0')).toBe(true);
+      expect(runGh.mock.calls[0]![0]).toEqual(['release', 'view', 'v1.0.0', '--json', 'isDraft', '--jq', '.isDraft']);
+      runGh.mockReturnValue(gh('', 1, 'release not found'));
+      expect(deps.releaseExists('v1.0.0')).toBe(false);
+      runGh.mockReturnValue(gh('', 1, 'HTTP 401'));
+      expect(() => deps.releaseExists('v1.0.0')).toThrow('HTTP 401');
+      runGh.mockReturnValue(gh('', 4));
+      expect(() => deps.releaseExists('v1.0.0')).toThrow('failed (exit 4)');
+      runGh.mockReturnValue({ error: new Error('spawn gh ENOENT') } as never);
+      expect(() => deps.releaseExists('v1.0.0')).toThrow('ENOENT');
+    } finally {
+      runGh.mockRestore();
+    }
+  });
+
+  test('Verify runs are read from the origin repo and drive isVerified', async () => {
+    const api = spyOn(forgeCli, 'runGhApi').mockReturnValue(gh(JSON.stringify({ workflow_runs: [{ status: 'completed', conclusion: 'success', head_sha: 'abc' }, {}] })));
+    try {
+      await withFakeGit((dir, calls) => {
+        const deps = createDefaultReleaseCadenceDeps(dir);
+        expect(deps.listVerifyRuns()).toEqual([
+          { status: 'completed', conclusion: 'success', headSha: 'abc' },
+          { status: '', conclusion: null, headSha: '' },
+        ]);
+        expect(api.mock.calls[0]![1]).toStartWith('repos/acme/widgets/actions/workflows/verify.yml/runs?branch=main');
+        expect(calls()).toContain('remote get-url origin');
+        process.env.GITHUB_REPOSITORY = 'other/repo';
+        deps.listVerifyRuns();
+        expect(api.mock.calls[1]![1]).toStartWith('repos/other/repo/');
+        expect(typeof deps.isVerified('abc')).toBe('boolean');
+        api.mockReturnValue(gh('', 1, 'boom'));
+        expect(() => deps.listVerifyRuns()).toThrow('boom');
+        expect(deps.isVerified('abc')).toBe(false);
+        api.mockReturnValue(gh('', 2));
+        expect(() => deps.listVerifyRuns()).toThrow('failed (exit 2)');
+        api.mockReturnValue({ error: new Error('no gh') } as never);
+        expect(() => deps.listVerifyRuns()).toThrow('no gh');
+      });
+    } finally {
+      api.mockRestore();
+    }
+  });
+});
+
+describe('release-cadence CLI', () => {
+  test('a dry run prints the status JSON, and a bad flag exits 1', () => {
+    withTempDir('cadence-cli-', (bin) => {
+      fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho '{"workflow_runs":[]}'\n`, { mode: 0o755 });
+      const run = (...args: string[]) =>
+        childProcess.spawnSync('bun', ['run', CLI_SRC, ...args], {
+          cwd: REPO,
+          encoding: 'utf-8',
+          timeout: 60_000,
+          env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'acme/widgets' },
+        });
+      const dry = run('--json');
+      expect(dry.status).toBe(0);
+      expect(JSON.parse(dry.stdout)).toMatchObject({ threshold: CADENCE_THRESHOLD, freshness: { ok: false } });
+      const bad = run('--nope');
+      expect(bad.status).toBe(1);
+      expect(bad.stderr).toContain('Unknown argument: --nope');
+    });
+  }, 60_000);
 });
