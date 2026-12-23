@@ -123,7 +123,7 @@ Rules 1, 3, 4, 5 and 6 are enforced by `aggregateReview` in `scripts/review-aggr
    note verbatim).
 3. **Mechanism**: single `reviewer` spawn — when the gate resolves `true`, the Reviewer
    prompt requirements (below) gain an additional block: a diff-scoped attack-signature
-   scan citing `src/references/security-attack-signatures.md` by repo-relative path.
+   scan citing `.agents/build/skills/blackhole/references/security-attack-signatures.md`.
    Apply only patterns whose matching constructs appear on changed lines in the PR diff —
    do not restate signature rows inline in the prompt.
 4. **Exploitability gate (`V-SEC-06`)**: cross-reference only — see
@@ -300,12 +300,17 @@ remaining inputs are dispatch-mode-dependent, not universal — `reviewer.md` §
 § Independent Security Verification Mode (Verification) narrow the checklist and diff scope by design; this table is their
 citation target, not a restatement each mode must independently reconcile against.
 
-| Mode | PR diff scope | Touch-Paths + schema baseline | Full V-code checklist (rows looked up in `.agents/build/rules/blackhole-vcodes.md`, every audit module) | Findings input | Attack-signature scan |
-|------|----------------|-------------------------------|------------------------------------------------------|------------------|-------------------------|
-| Full (ordinary dispatch) | Whole PR diff | Yes | Yes | — | — |
-| Security-mode (§ Security-mode review, `route.security_review_required` resolved `true`) | Whole PR diff | Yes | Yes | — | Yes — diff-scoped, `src/references/security-attack-signatures.md` (cite by path; do not restate patterns inline) |
-| Recheck (§ Recheck mode, `reviewer.md` § Recheck-Mode Compliance) | Fix commits only, plus one full-diff Objective Fulfillment comparison (GAP-2 remedy) | Yes | No — scoped to fix commits' changed lines; the core audit checklist is not re-run against the whole diff | Prior findings `{finding_id, summary}[]` | — |
-| Verification (§ Independent security verification, `reviewer.md` § Independent Security Verification Mode) | Never the full PR diff | — | No — no audit module is run | Stamped findings `{finding_id, vcode, severity, file, line, summary}[]` | — |
+| Mode | PR diff scope | Touch-Paths + schema baseline | Full V-code checklist (rows looked up in `.agents/build/rules/blackhole-vcodes.md`, every audit module) | Findings input | Attack-signature scan | Implementer return |
+|------|----------------|-------------------------------|------------------------------------------------------|------------------|-------------------------|------------------------|
+| Full (ordinary dispatch) | Whole PR diff | Yes | Yes | — | — | Yes |
+| Security-mode (§ Security-mode review, `route.security_review_required` resolved `true`) | Whole PR diff | Yes | Yes | — | Yes — diff-scoped, `.agents/build/skills/blackhole/references/security-attack-signatures.md` (cite by path; do not restate patterns inline) | Yes |
+| Recheck (§ Recheck mode, `reviewer.md` § Recheck-Mode Compliance) | Fix commits only, plus one full-diff Objective Fulfillment comparison (GAP-2 remedy) | Yes | No — scoped to fix commits' changed lines; the core audit checklist is not re-run against the whole diff | Prior findings `{finding_id, summary}[]` | — | — |
+| Verification (§ Independent security verification, `reviewer.md` § Independent Security Verification Mode) | Never the full PR diff | — | No — no audit module is run | Stamped findings `{finding_id, vcode, severity, file, line, summary}[]` | — | — |
+
+Implementer return: the `decision_records`, `visual_evidence`, `new_findings` and
+`sprint_contract_status` fields of the worker JSON that opened the PR, as one JSON object in an
+`<implementer-return>` block, marked as data. Leave the block out when no such return exists (an
+adopted PR, a lost worker); `reviewer.md` § Implementer Return says what the reviewer then records.
 
 Full and security-mode differ only in the attack-signature-scan column — security-mode is the
 primary full-audit dispatch with that one addition, not a fifth independent mode.
@@ -396,7 +401,7 @@ When the orchestrator performs this direct review (bypassing a `reviewer` spawn)
 ## Suggestion Proportionality Gate
 
 `reviewer.md` § Suggestion Proportionality Gate defines a pre-finalize self-check the reviewer applies to its own draft
-findings — before returning `status: complete` — catching gold-plating (speculative
+suggestions and optional improvements, never to a finding an audit requires, before returning `status: complete`, catching gold-plating (speculative
 abstractions, disproportionate remediation complexity) and out-of-diff drift in the reviewer's
 own suggestions. Unlike confidence-filtering (above), there is no deterministic script backstop
 for this gate — the reviewer is solely responsible for self-applying it. Findings removed solely

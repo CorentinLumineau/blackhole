@@ -23,13 +23,16 @@ export interface GateScope {
 /** The steps of a campaign worker, for a run whose sandbox holds a campaign, or one script a fixture names. */
 export type RunPermission = 'campaign-gates' | PluginScript;
 
+/** A ref name. It cannot start as an option does. It holds no `:` and is not the word `tag`, which would both write a local ref. */
+const REF = /^(?!tag$)\w[\w@+./-]*$/;
+
 /**
  * The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form.
  * `claim.ts` may only check. A path or campaign flag must be there: left out, a script can fall back to its own directory,
  * which is in the host checkout. A campaign directory is never the sandbox itself, since the scripts run git in its parent.
  */
 const GATES: Record<string, Record<string, 'path' | 'campaign' | 'read' | RegExp>> = {
-  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read' },
+  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read', '--base-ref': REF },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
   'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
   'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'read' },
@@ -43,9 +46,6 @@ const REMOTE_READS: Record<string, readonly string[]> = {
   fetch: ['-q', '--quiet', '-p', '--prune'],
   'ls-remote': ['-q', '--quiet', '--heads', '--refs', '--exit-code'],
 };
-
-/** A ref name. It cannot start as an option does. It holds no `:` and is not the word `tag`, which would both write a local ref. */
-const REF = /^(?!tag$)\w[\w@+./-]*$/;
 
 /** The ways an agent writes the plugin root: the expression the build compiles in, and the variable it reads. */
 const PLUGIN_ROOT_FORMS = [PLUGIN_ROOT_SHELL_EXPR.slice(1, -1), '${BLACKHOLE_PLUGIN_ROOT}', '$BLACKHOLE_PLUGIN_ROOT'];

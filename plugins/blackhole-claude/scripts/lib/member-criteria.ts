@@ -36,13 +36,12 @@ export const extractSection = (content: string, heading: string): string => {
 
 const MEMBER_HEADING = /^###\s+#(\d+)\s*$/;
 const CRITERION_BULLET = /^\s*[-*]\s+(AC\d+)\s*:/;
-// A group plan's `## Issues` numbers criteria `#N.k`; the reviewer audit knows them as `AC<k>`.
-const ISSUES_CRITERION_BULLET = /^\s*[-*]\s+#\d+\.(\d+)\s*:/;
+const ISSUES_CRITERION_BULLET = /^\s*[-*]\s+(#\d+\.\d+)\s*:/;
 
 /**
- * Criterion ids a group plan lists per member: `## Issues` first (`### #N` blocks of `- #N.k: ...`
- * bullets, id `AC<k>`), else the older `## Member Criteria` (`- AC<k>: ...` bullets). `null` when
- * the plan has neither section.
+ * Criterion ids a group plan lists per member, as the plan writes them: `## Issues` first (`### #N`
+ * blocks of `- #N.k: ...` bullets), else the older `## Member Criteria` (`- AC<k>: ...` bullets).
+ * `null` when the plan has neither section.
  */
 export function parseMemberCriteria(planText: string): Record<number, string[]> | null {
   const issues = extractSection(planText, 'Issues');
@@ -59,14 +58,14 @@ export function parseMemberCriteria(planText: string): Record<number, string[]> 
       continue;
     }
     const bullet = bulletPattern.exec(line);
-    if (bullet && current !== null) byMember[current].push(issues !== '' ? `AC${bullet[1]}` : bullet[1]);
+    if (bullet && current !== null) byMember[current].push(bullet[1]);
   }
   return byMember;
 }
 
-// A reviewer row names its criterion as `AC1` or `AC1: text`; `AC1` must not match `AC10`.
+// A reviewer row names criterion k of issue N as `#N.k` or `AC<k>`, alone or before its text; `AC1` must not match `AC10`.
 const rowMatches = (row: CriterionRow, id: string): boolean =>
-  new RegExp(`^${id}(?!\\d)`, 'i').test(row.criterion.trim());
+  new RegExp(`^(?:AC|#${row.issue}\\.)${/\d+$/.exec(id)?.[0]}(?!\\d)`, 'i').test(row.criterion.trim());
 
 /**
  * Gaps between the members of a batch PR and the reviewer's `criteria[]`: a member with no row at

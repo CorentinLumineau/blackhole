@@ -1,0 +1,20 @@
+{
+  "issues": {
+    "41": {
+      "title": "Drain the pool",
+      "phase": "handle",
+      "status": "ready",
+      "touch_paths": [
+        "src/drain/**"
+      ]
+    },
+    "42": {
+      "title": "Refill the pool",
+      "phase": "handle",
+      "status": "ready",
+      "touch_paths": [
+        "src/refill/**"
+      ]
+    }
+  }
+}

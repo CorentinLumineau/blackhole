@@ -236,6 +236,8 @@ export interface ClaimGuard {
 export interface ForgeAdapterConfig {
   repo: string;
   forge?: ForgeType;
+  /** The working copy whose origin names a Gitea instance when `repo` carries no host; the working directory by default. */
+  checkout?: string;
 }
 
 /** One open GitHub native stack: its members in API order (never trusted as stack order) and their head refs. */

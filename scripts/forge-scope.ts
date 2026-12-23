@@ -18,6 +18,7 @@ export type ForgeIssue = {
 };
 
 type CampaignConfig = {
+  repo?: string;
   scope_milestone?: string;
   scope_labels?: string[];
   audit_scope_labels?: string[];
@@ -142,7 +143,7 @@ const readsStdin = (arg: string): boolean => /^(?:-|-F=?-|--[\w-]+=-)$/.test(arg
 const FORGE_CLIS = {
   gh: (args: string[]) => runGh(args, args.some(readsStdin) ? { input: fs.readFileSync(0, 'utf-8') } : {}),
   glab: (args: string[]) => runGlab(args),
-  gt: (args: string[]) => runGt(args),
+  gt: (args: string[]) => runGt(args, { repo: loadConfig().repo ?? '', checkout: path.dirname(path.dirname(path.resolve(resolveConfigPath()))) }),
 };
 
 const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <args…> | <list-args|create-args>';

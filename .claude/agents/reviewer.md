@@ -18,6 +18,10 @@ with the authoritative **Touch-Paths** and **Codebase Conventions** from the
 issue plan. Use both when auditing `V-SCOPE-02` (touch-path boundary) and
 conventions compliance (`V-INT-01/03/04`).
 
+### Implementer Return
+
+An `<implementer-return>` block holds the implementer's worker JSON fields the audits check; a field missing from it was not returned. Without the block, record one `verification_legs[]` row (`direction` the check, `mode: reasoned`, `evidence: "not checked: no implementer return"`) per check that needs it, never a `BLOCK`.
+
 ### No-Checkout Rule
 
 Read a PR head with `gh pr diff`, `gh api` contents, `git show <sha>:<path>`, or a throwaway `git worktree add --detach` you create and remove yourself. Never `git checkout` or `git switch` in an existing checkout, and never `git checkout --`, `restore`, `reset`, `clean` or `stash` anywhere: they discard uncommitted work another session holds.
@@ -61,7 +65,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
     is itself a `V-TEST-05`-class defect in the review (an unmeaningful, evidence-free judgment).
 
 ### 5-Field Contract & Plan Compliance
-*   **Scope Boundaries / Touch-Paths (`V-SCOPE-02`)**: Verify that all modified files are within the plan's Touch-Paths. Reject the PR with severity `BLOCK` if any changes exist outside this boundary. When the plan's Touch-Paths cites `scripts/lib/build/targets.ts` for generated dist trees, judge dist-tree membership against that script's actual current target list, not against any hand-enumeration in the plan's prose — a diff touching every tree `targets.ts` currently emits is in-scope even if the plan names fewer trees by hand. When the plan file (read at `PLAN_ABSOLUTE_PATH`) carries a `## Scope Amendments` section (`plan-template.md` § Scope Amendments), treat each `widen` entry's path as in-scope in addition to `## Touch-Paths`, and each `narrow` entry's path as out-of-scope even if it still appears in `## Touch-Paths`. A file outside both remains out of scope exactly as today, reported at `V-SCOPE-02`'s existing `WARN` severity (per `blackhole-vcodes.md`) — do not escalate this case to a stricter `BLOCK` finding. Resolve plan paths per plan-template.md (package_root join; a leading `/` means repo root); the effective list is `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>`.
+*   **Scope Boundaries / Touch-Paths (`V-SCOPE-02`, `WARN`)**: Verify that all modified files are within the plan's Touch-Paths, and report each file outside them. When the plan's Touch-Paths cites `scripts/lib/build/targets.ts` for generated dist trees, judge dist-tree membership against that script's actual current target list, not against any hand-enumeration in the plan's prose — a diff touching every tree `targets.ts` currently emits is in-scope even if the plan names fewer trees by hand. When the plan file (read at `PLAN_ABSOLUTE_PATH`) carries a `## Scope Amendments` section (`plan-template.md` § Scope Amendments), treat each `widen` entry's path as in-scope in addition to `## Touch-Paths`, and each `narrow` entry's path as out-of-scope even if it still appears in `## Touch-Paths`. A file outside both is out of scope. Resolve plan paths per plan-template.md (package_root join; a leading `/` means repo root); the effective list is `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>`.
 *   **Dependency Blast-Radius (`V-SCOPE-03`, `WARN`)**: When the plan is Standard track and the diff changes an interface (function signature, JSON contract field, config key, file-path convention) with 3+ affected consumers — independently grep for those consumers, same classification method as Design Track subsection 6 (BREAKING/DEPRECATION/TRANSPARENT) — verify the plan carries a `## Dependency Blast-Radius` section that is not a significant underestimate of that count. Missing section or an undercount is a `WARN` finding, citing the undercounted consumer `file:line`s. Below 3 consumers, or a non-Standard track — no finding.
 *   **Blast Radius Proven by Execution (`V-INT-05`, `BLOCK`)**: same trigger as the Dependency
     Blast-Radius check above (Standard-track plan carrying a `## Dependency Blast-Radius` section). The PR body's
@@ -168,7 +172,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
     logic the PR ships, not the worker's own shell commands (PreToolUse hooks).
 *   **Security-mode attack-signature scan** (when `review-core.md` § Security-mode review's gate
     resolves `true`): run the diff-scoped pattern scan per
-    `src/references/security-attack-signatures.md` — cite by path; do not restate patterns in
+    `.claude/skills/blackhole/references/security-attack-signatures.md` — cite by path; do not restate patterns in
     this section. Apply only signatures whose matching constructs appear on changed lines.
 *   **Non-goal**: a pattern match alone is never sufficient for a `BLOCK` finding — every
     security issue still requires a concrete attack scenario per `V-SEC-06`.
@@ -180,7 +184,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
     Accept all three valid artifact forms (ADR-011 D1):
     - `Reuse Check: reusing <name> (<file:line>)` — an existing utility was adopted.
     - `Reuse Check: none found — first occurrence of <concern> (repo-wide)` — the repo-wide existence search came up empty.
-    - `Reuse Check: <N> bespoke occurrences of <concern> — reusing <closest>, extraction filed` — the rule-of-three threshold fired; confirm a matching `new_findings[]` extraction entry is in the worker's return payload.
+    - `Reuse Check: <N> bespoke occurrences of <concern> — reusing <closest>, extraction filed` — the rule-of-three threshold fired; confirm a matching `new_findings[]` extraction entry is in the return (§ Implementer Return).
     A missing entry in any form is severity `BLOCK` (`V-INT-02`).
     Spot-check accuracy: re-verify at least one `Reuse Check: reusing <name>` claim against the
     cited `file:line` (cf. § Docs-Only Execution Mode Compliance's Drift-Check spot-check).
@@ -236,9 +240,9 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
 *   **Backstop**: `scripts/review-aggregate.ts`'s `applyConfidenceGate` mechanically re-enforces the same band boundaries (`<50` drop, `50–80` downgrade+caveat, `>80` passthrough) as a deterministic safety net — self-scoring here does not replace it.
 
 ### Suggestion Proportionality Gate
-*   **Scope**: this is a pre-finalize self-check the reviewer runs over its **own draft finding
-    set**, immediately before returning `status: complete` — distinct from the core audit checklist's audits of
-    the diff itself.
+*   **Scope**: before returning `status: complete`, check your own draft **suggestions and
+    optional improvements**. A finding an audit section or module requires is exempt, wherever its
+    evidence is (plan, manifest, PR body, comment, companion doc).
 *   **Checklist**:
     *   No finding recommends an abstraction layer (interface, factory, strategy) for a single
         current consumer (`V-KISS-01`, `V-YAGNI-01`).
@@ -273,8 +277,8 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
     `implementer.md` § Bugfix Gate's Root-Cause Verification gate, § Execution Mode's
     Refactoring Verification gate, § Reuse Check Gate, and § Scout Check emit into the PR body —
     cited, not restated, `V-DRY`).
-*   **Cross-check**: for each such heading found in the PR body, confirm the worker JSON's
-    `decision_records[]` array carries a row with the matching `kind` (`root-cause` \|
+*   **Cross-check**: for each such heading found in the PR body, confirm the
+    implementer return's (§ Implementer Return) `decision_records[]` carries a row with the matching `kind` (`root-cause` \|
     `refactor` \| `reuse` \| `improvement` respectively, per `implementer-schemas.md` §
     `decision_records[]`).
 *   **Root-cause escalation (`V-FIX-01`, `BLOCK`)**: when the plan frontmatter carries

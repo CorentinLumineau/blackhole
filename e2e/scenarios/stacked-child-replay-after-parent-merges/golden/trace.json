@@ -9,6 +9,17 @@
   },
   {
     "step": 2,
+    "kind": "git_commit",
+    "name": "blackhole/issue-11",
+    "args": [
+      "Add the base retry client (#11)",
+      "blackhole/issue-11"
+    ],
+    "exit": 0,
+    "stdout": "<sha:1>"
+  },
+  {
+    "step": 3,
     "kind": "forge_event",
     "name": "open-pr",
     "args": [
@@ -19,7 +30,18 @@
     "stdout": ""
   },
   {
-    "step": 3,
+    "step": 4,
+    "kind": "git_commit",
+    "name": "blackhole/issue-12",
+    "args": [
+      "Add jitter to the retry client (#12)",
+      "blackhole/issue-12"
+    ],
+    "exit": 0,
+    "stdout": "<sha:4>"
+  },
+  {
+    "step": 5,
     "kind": "forge_event",
     "name": "open-pr",
     "args": [
@@ -30,7 +52,7 @@
     "stdout": ""
   },
   {
-    "step": 4,
+    "step": 6,
     "kind": "run",
     "name": "forge-sync",
     "args": [],
@@ -38,7 +60,30 @@
     "stdout": "Forge sync: 2 in queue, +0 new, 0 closed, 2 PR linked (#11, #12), 0 landed, 0 released, 0 rechecked\n"
   },
   {
-    "step": 5,
+    "step": 7,
+    "kind": "run",
+    "name": "stack-repair",
+    "args": [
+      "capture",
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--repo-root",
+      "<repo>",
+      "--child-issue",
+      "12",
+      "--parent-issue",
+      "11",
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--apply"
+    ],
+    "exit": 0,
+    "stdout": "WARNING: this repo allows squash merges. Squash-merging the parent will break this stack unless the post-merge repair runs; merging the parent with a merge commit avoids the whole problem.\n#12: stacked_on = 11, parent_tip_sha = <sha:1> (blackhole/issue-11)\nqueue.json updated.\n"
+  },
+  {
+    "step": 8,
     "kind": "run",
     "name": "stack-repair",
     "args": [
@@ -55,7 +100,7 @@
     "stderr": ""
   },
   {
-    "step": 6,
+    "step": 9,
     "kind": "forge_event",
     "name": "check-run",
     "args": [
@@ -67,7 +112,7 @@
     "stdout": ""
   },
   {
-    "step": 7,
+    "step": 10,
     "kind": "forge_event",
     "name": "review",
     "args": [
@@ -78,7 +123,7 @@
     "stdout": ""
   },
   {
-    "step": 8,
+    "step": 11,
     "kind": "forge_event",
     "name": "merge-pr",
     "args": [
@@ -89,7 +134,7 @@
     "stdout": ""
   },
   {
-    "step": 9,
+    "step": 12,
     "kind": "run",
     "name": "stack-repair",
     "args": [
@@ -105,18 +150,44 @@
     "stdout": "{\"parentPr\":13,\"state\":\"merged\",\"landed\":true,\"mergedAt\":\"<ts>\",\"mergeCommitSha\":null}\n"
   },
   {
-    "step": 10,
+    "step": 13,
+    "kind": "run",
+    "name": "stack-repair",
+    "args": [
+      "repair",
+      "--queue",
+      "<repo>/.blackhole/queue.json",
+      "--repo-root",
+      "<repo>/.worktrees/wt-12",
+      "--repo-slug",
+      "acme/widgets",
+      "--base",
+      "main",
+      "--parent-issue",
+      "11",
+      "--child-issue",
+      "12",
+      "--forge",
+      "github",
+      "--apply"
+    ],
+    "exit": 0,
+    "stdout": "#12: parent tip <sha:1> (recorded in queue.json)\n#12: git -C <repo>/.worktrees/wt-12 fetch origin main\n#12: gh api -X PATCH repos/acme/widgets/pulls/14 -f base=main\n#12: gh api repos/acme/widgets/pulls/14 --jq .base.ref\n#12: git -C <repo>/.worktrees/wt-12 merge-tree --write-tree --name-only --merge-base=<sha:1> blackhole/issue-12 origin/main\n#12: git -C <repo>/.worktrees/wt-12 commit-tree <tree> -p blackhole/issue-12 -p origin/main -m \"Merge main into blackhole/issue-12 (replay from recorded parent tip)\"\n#12: git -C <repo>/.worktrees/wt-12 push origin <merge-commit>:refs/heads/blackhole/issue-12\n#12: recorded tip used; parent PR head not readable, so not cross-checked\n#12: parent landing is \"rewrite\" — action replay\n#12: retarget — base.ref == main\n#12: repair — changed-file count 1 matches the pre-merge value; pushed <sha:3> as a fast-forward\n#12: review_carry: true\nRepaired 1 stacked child(ren) of #11.\n"
+  },
+  {
+    "step": 14,
     "kind": "forge_event",
-    "name": "rebase",
+    "name": "check-run",
     "args": [
       14,
-      "main"
+      "ci",
+      "success"
     ],
     "exit": 0,
     "stdout": ""
   },
   {
-    "step": 11,
+    "step": 15,
     "kind": "run",
     "name": "forge-sync",
     "args": [],

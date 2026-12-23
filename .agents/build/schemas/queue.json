@@ -3,7 +3,7 @@
   "$id": "https://github.com/CorentinLumineau/blackhole/schemas/queue.json",
   "title": "Blackhole campaign queue (.blackhole/queue.json)",
   "description": "Runtime state of a campaign: every issue it knows, where each one is, and which initiative milestone claimed it. Written by the campaign's orchestrator only; every other reader treats it as read-only. Unknown keys are allowed at every level and must be ignored.",
-  "schema_version": 1,
+  "schema_version": 2,
   "backward_compatible_since": 1,
   "type": "object",
   "required": ["issues"],
@@ -41,6 +41,7 @@
       "properties": {
         "topic": { "type": "string", "minLength": 1 },
         "status": { "enum": ["proposed", "active", "paused", "done"] },
+        "plan_file": { "type": "string", "minLength": 1, "description": "The plan file its milestones were taken from (schemas/initiative-plan.json). That file then owns the plan, and the queue only the run." },
         "stop_rules": {
           "type": "object",
           "properties": {

@@ -5,14 +5,87 @@
       "number": 31,
       "title": "Add widget cache",
       "state": "open",
-      "labels": ["blackhole/backlog", "ready"]
+      "labels": [
+        "blackhole/backlog",
+        "ready"
+      ]
     },
     {
       "number": 32,
       "title": "Add widget metrics",
       "state": "open",
-      "labels": ["blackhole/backlog", "ready"]
+      "labels": [
+        "blackhole/backlog",
+        "ready"
+      ]
     }
   ],
-  "prs": []
+  "prs": [
+    {
+      "number": 21,
+      "title": "Resolve #41",
+      "body": "Closes #41",
+      "head": {
+        "ref": "blackhole/issue-41",
+        "sha": "2121212121212121212121212121212121212121",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true
+    },
+    {
+      "number": 22,
+      "title": "Resolve #42",
+      "body": "Closes #42",
+      "head": {
+        "ref": "blackhole/issue-42",
+        "sha": "2222222222222222222222222222222222222222",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": false
+    },
+    {
+      "number": 23,
+      "title": "Resolve #43",
+      "body": "Closes #43",
+      "head": {
+        "ref": "blackhole/issue-43",
+        "sha": "2323232323232323232323232323232323232323",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true,
+      "draft": true
+    }
+  ],
+  "checkRuns": {
+    "2121212121212121212121212121212121212121": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "2222222222222222222222222222222222222222": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "2323232323232323232323232323232323232323": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  }
 }

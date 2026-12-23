@@ -95,6 +95,14 @@ describe('globsMatchFiles', () => {
     expect(globsMatchFiles(['src/a/*.ts'], ['src/a/x.ts'])).toBe(true);
     expect(globsMatchFiles(['src/a/*.ts'], ['src/a/x.md'])).toBe(false);
   });
+
+  test('a path that names a directory covers the files below it, with or without the trailing slash', () => {
+    for (const dir of ['src/a', 'src/a/']) {
+      expect(globsMatchFiles([dir], ['src/a/b/x.ts'])).toBe(true);
+      expect(globsMatchFiles([dir], ['src/ab/x.ts', 'lib/src/a/x.ts'])).toBe(false);
+    }
+    expect(globsMatchFiles(['src/a/x.ts'], ['src/a/x.ts'])).toBe(true);
+  });
 });
 
 describe('pickStackParent', () => {
@@ -207,6 +215,14 @@ describe('pickStackParent', () => {
     };
     expect(pickStackParent(q, 11, { parentFiles: { '10': ['src/a/x.md'] } })).toBeNull();
   });
+  test('a touch path that names a directory stacks on the open PR changing a file below it', () => {
+    for (const dir of ['scripts/lib/gate', 'scripts/lib/gate/']) {
+      const issues = { '1': { pr: 10, touch_paths: ['scripts/lib/gate/x.ts'] }, '2': { touch_paths: [dir] } };
+      expect(pickStackParent(issues, 2, { parentFiles: { '1': ['scripts/lib/gate/x.ts'] } })?.parent).toBe(1);
+      expect(pickStackParent(issues, 2, { parentFiles: { '1': ['scripts/lib/gateway.ts'] } })).toBeNull();
+    }
+  });
+
   test('#1303 a parent PR changing only documentation/INDEX.md is a known no-overlap', () => {
     const q = {
       '10': { status: 'in-flight', pr: 100, touch_paths: ['documentation/INDEX.md'] },

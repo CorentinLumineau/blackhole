@@ -12,5 +12,23 @@
         "mode": "issue"
       }
     }
+  },
+  ".blackhole/findings-ledger.json": {
+    "refreshed_at": "<ts>",
+    "next_id": 1,
+    "findings": [],
+    "next_routing_id": 1,
+    "routing_decisions": [],
+    "hunt_state": {
+      "kinds": {
+        "coverage": {
+          "bands_done": [],
+          "waves": 0,
+          "dry_waves": 0,
+          "exhausted": false,
+          "last_wave_at": "<ts>"
+        }
+      }
+    }
   }
 }

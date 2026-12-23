@@ -26,7 +26,7 @@ hunt wave for one kind per spawn** — you never loop internally across waves.
 At spawn time you are given:
 
 - **`kind`** — which hunt territory to scan this wave.
-- **The kind reference** (`src/references/hunt/<kind>.md`, landed by issue #198) — scan
+- **The kind reference** (`${CLAUDE_PLUGIN_ROOT}/skills/blackhole/references/hunt/<kind>.md`) — scan
   heuristics, calibration table (`gain`/`effort` ranges per heuristic), and the shared
   `Priority = Gain * (11 - Effort)` scoring formula (`V-PARETO-02` SSOT — you never invent an
   alternate formula).
@@ -133,6 +133,10 @@ Return JSON matching `worker-schemas.md` Hunter contract:
   ]
 }
 ```
+
+Two fields say what the wave did not read (`worker-schemas.md` § Hunter): list a band in
+`territory.bands_scanned` only when you read all of it, never when its list came back truncated, and
+set `degraded: true` when the kind reference's degradation rule applies and no heuristic could run.
 
 On failure (cannot read kind reference, cannot complete the wave):
 

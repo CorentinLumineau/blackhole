@@ -454,9 +454,10 @@ signaled through this field's presence or absence.
 | `status` | `complete` \| `error` | yes |
 | `kind` | one of `kaizen.kinds` (e.g. `quickwins`, `best-practices`, `coverage`, `refactor`, `bug`) | yes |
 | `wave` | number | yes — matches `hunt_state.kinds.<kind>.waves` at spawn time + 1 |
-| `territory.bands_scanned` | string[] | yes — bands scanned during this wave, merged into `hunt_state.kinds.<kind>.bands_done` on completion |
+| `territory.bands_scanned` | string[] | yes — only a band whose rows or files you read in full this wave, merged into `hunt_state.kinds.<kind>.bands_done` on completion; leave out a band whose list came back truncated or failed to load |
 | `territory.exhausted` | boolean | yes — whether no unscanned bands remain for this kind |
 | `findings` | finding[] | yes (empty array = nothing found this wave) |
+| `degraded` | boolean | when `true`: no heuristic of the kind could run (e.g. no test runner), so `findings` and `territory.bands_scanned` are empty and `territory.exhausted` is `false`. Such a wave is not a dry one (`phase-loop.md` § Kaizen hunt dispatch, step 5) |
 | `error` | string | when `status: error` |
 
 ### Finding shape (Hunter)
@@ -531,7 +532,7 @@ CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-aggregate.ts --review
 
 `--base-ref` (ADR-134) enables the slop citation check. Without it, or when it does not resolve, every `V-UX-09`/`V-UX-10` `BLOCK` downgrades with an `[unverified slop citation: no-base-ref]` or `ref-unresolved` caveat.
 
-`--pr-body-file` names the PR description, passed on every PR: an AI attribution line in it, or in a commit message on `--base-ref..--head` (read from `origin/<base>` when that resolves), is a `V-GITATTR-01` BLOCK finding. Only a line that starts with the attribution counts; in the PR body a closed fenced code block is skipped, while a commit message is read whole. A source the script cannot scan (no `--pr-body-file`, an unresolvable base) is a stderr warning, not a pass. To clear a commit hit, reword that commit and push the PR branch with `--force-with-lease`; GitHub's squash merge would otherwise carry the trailer onto `main`. Its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Issues` (`#N.k` is `AC<k>`; the older `## Member Criteria` is still read). Both are omitted for a single-issue PR, whose one-member set audits nothing.
+`--pr-body-file` names the PR description, passed on every PR: an AI attribution line in it, or in a commit message on `--base-ref..--head` (read from `origin/<base>` when that resolves), is a `V-GITATTR-01` BLOCK finding. Only a line that starts with the attribution counts; in the PR body a closed fenced code block is skipped, while a commit message is read whole. A source the script cannot scan (no `--pr-body-file`, an unresolvable base) is a stderr warning, not a pass. To clear a commit hit, reword that commit and push the PR branch with `--force-with-lease`; GitHub's squash merge would otherwise carry the trailer onto `main`. Its `Closes`/`Fixes`/`Resolves #N` lines (one keyword per issue) are the member set. `--group-members` adds the queue's `group_members`; `--plan-file` supplies the criterion ids from the plan's `## Issues` (a row may name `#N.k` or `AC<k>`; the older `## Member Criteria` is still read). Both are omitted for a single-issue PR, whose one-member set audits nothing.
 
 `--verification-file` (issue #439, § `verification` above) points to the independent security
 verification spawn's own `verification[]` array, serialized as a plain JSON array — omitted

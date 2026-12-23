@@ -395,6 +395,7 @@
 | plans/plan-implementer-refuse-dispatch-reverify.md | Slice S2 of #1688: implementer refuses unapproved dispatch and validate-worker-json re-evaluates dispatchVerdict | plan | archived | on issue-close #1705 |
 | plans/plan-initiative-claim-drops-issues-labelled-with-the-host-s-own-agent-lane-as-claimed.md | Initiative claim treats the campaign's own lane labels as own and keeps a milestone open when its only issue was dropped as claimed-elsewhere | plan | archived | on issue-close #2353 |
 | plans/plan-initiative-design-apply-activate-installs-an-initiative-through-installstatefile.md | initiative-design.ts --apply --activate installs initiatives.<id> through installStateFile (issue #2692) | plan | archived | on issue-close #2692 |
+| plans/plan-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Initiatives: take milestones from a plan file in the repo and write their results back | plan | archived | on issue-close #2724 |
 | plans/plan-journal-de-d-cisions-consultable.md | Plan for the docs-only design slice of the shared mercure and blackhole decision-record contract: ADR-083 with three follow-up slices, brainstorm, index rows and Active Constraints | plan | archived | on issue-close #2046 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
@@ -808,6 +809,7 @@
 | reviews/review-fix-workflows-gate-exit-126-127-is-an-environment-error-not-a-park-2601.md | Review artifact for issue #2601 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-implement-issuecomments-for-the-gitea-and-gitlab-adapters-blocked-ent.md | Review artifact for issue #2124 (LGTM) | review | current | on file change |
 | reviews/review-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Review artifact for issue #2608 (LGTM) | review | current | on file change |
+| reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |

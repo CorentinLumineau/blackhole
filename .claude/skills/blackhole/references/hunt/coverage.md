@@ -56,14 +56,15 @@ Hunter, Finding shape).
 
 If step 1 detects **no test runner**, the wave degrades to a **logged no-op** — it is
 explicitly **not** a failure, and it is **not** an empty `CONFIRMED` findings list to be
-read as "coverage is fine." The wave note must say plainly that no runner was found and no
-coverage analysis ran.
+read as "coverage is fine." Return `degraded: true`. The wave note must say plainly that no
+runner was found and no coverage analysis ran.
 
 This distinction matters for the orchestrator's dry-wave counting: ADR-006's stop condition
 ("3 consecutive waves filing zero issues → territory exhausted") is about *waves that ran
 and genuinely found nothing to file*. A degraded, non-running wave (no runner detected) must
 not be conflated with a dry wave — a repo that later adds a test runner should get a fresh
-`coverage` wave, not one that was already counted toward exhaustion by a runner-less no-op.
+`coverage` wave, not one that was already counted toward exhaustion by a runner-less no-op. No-op waves
+still count toward `max_waves`: once they reach it, the fresh wave comes with a higher cap or the next campaign.
 
 ## Scoring — V-PARETO-02 SSOT
 

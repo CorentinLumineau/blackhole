@@ -1,0 +1,72 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "initiative-plan",
+    "args": [
+      "--initiative",
+      "tidal-pool",
+      "--repo-root",
+      "<repo>/.blackhole/plan-repo",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"initiative\":\"tidal-pool\",\"topic\":\"Tidal pool\",\"plan_file\":\"documentation/milestones/tidal-pool/plan.json\",\"milestones\":[{\"id\":\"drain\",\"issues\":[41],\"touch_paths\":[\"src/drain/**\"],\"depends_on\":[],\"pr\":null,\"status\":\"pending\"},{\"id\":\"refill\",\"issues\":[42],\"touch_paths\":[\"src/refill/**\"],\"depends_on\":[\"drain\"],\"pr\":null,\"status\":\"pending\"}],\"skipped\":[{\"milestone\":\"opening\",\"title\":\"Open\",\"reason\":\"no-issues\",\"detail\":\"documentation/milestones/tidal-pool/opening.md\"}],\"unrecorded\":[]}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "initiative-plan",
+    "args": [
+      "--initiative",
+      "tidal-pool",
+      "--repo-root",
+      "<repo>/.blackhole/plan-repo",
+      "--apply",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"initiative\":\"tidal-pool\",\"topic\":\"Tidal pool\",\"plan_file\":\"documentation/milestones/tidal-pool/plan.json\",\"milestones\":[{\"id\":\"drain\",\"issues\":[41],\"touch_paths\":[\"src/drain/**\"],\"depends_on\":[],\"pr\":null,\"status\":\"pending\"},{\"id\":\"refill\",\"issues\":[42],\"touch_paths\":[\"src/refill/**\"],\"depends_on\":[\"drain\"],\"pr\":null,\"status\":\"pending\"}],\"skipped\":[{\"milestone\":\"opening\",\"title\":\"Open\",\"reason\":\"no-issues\",\"detail\":\"documentation/milestones/tidal-pool/opening.md\"}],\"unrecorded\":[],\"applied\":true}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "initiative-plan",
+    "args": [
+      "--initiative",
+      "tidal-pool",
+      "--milestone",
+      "drain",
+      "--pr",
+      "50",
+      "--closes",
+      "41",
+      "--worktree",
+      "<repo>/.blackhole/plan-repo",
+      "--notes",
+      "The pool is dry",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"initiative\":\"tidal-pool\",\"milestone\":\"drain\",\"state\":\"done\",\"open\":[],\"file\":\"documentation/milestones/tidal-pool/plan.json\"}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "initiative-plan",
+    "args": [
+      "--initiative",
+      "coral",
+      "--repo-root",
+      "<repo>/.blackhole/plan-repo",
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "initiative-plan: initiative coral has no plan file; there is one for tidal-pool\n"
+  }
+]
