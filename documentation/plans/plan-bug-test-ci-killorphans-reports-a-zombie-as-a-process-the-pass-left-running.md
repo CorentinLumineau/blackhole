@@ -18,7 +18,7 @@ supersedes_adr: null
 
 ## Touch-Paths
 - `scripts/lib/test-ci.ts`
-- `scripts/lib/test-ci.test.ts`
+- `scripts/lib/test-ci.process-table.test.ts`
 
 ## Documentation Impact
 None: no command, flag or playbook changes.
@@ -27,7 +27,7 @@ None: no command, flag or playbook changes.
 - `scripts/lib/test-ci.ts`
 
 ## Codebase Conventions
-- The process table is read in one place, `psRows`; `killTree` and `killOrphans` both use it.
+- `killTree` and `killOrphans` read the process table through `psRows`. `describeStall` reads its own, wider table, zombies included, since it only describes a stall.
 
 ## Database/API Schema Changes
 None.
@@ -40,7 +40,7 @@ None.
 ## Issue acceptance criteria and checks
 | # | criterion | check |
 |---|---|---|
-| 1 | A zombie is not reported as something the pass left running | `test-ci.test.ts`: "a zombie is not a running process", and "the process table is read with the state that tells a zombie", which makes a real one |
+| 1 | A zombie is not reported as something the pass left running | `test-ci.process-table.test.ts`: "a zombie is not a running process, unless other threads of it still run", and "the process table is read with the state that tells a zombie", which makes a real one |
 | 2 | The test passes where orphans are reaped late | "a lost exit event with no recorded code fails the pass and says so", which row 1 makes independent of the reaping |
 
 ## Task Breakdown
