@@ -1,0 +1,26 @@
+{
+  "issues": {
+    "42": {
+      "title": "Add a slugify(text) helper in src/slug.ts",
+      "phase": "implement",
+      "status": "ready",
+      "size": "size:xs",
+      "depends_on": [],
+      "touch_paths": ["src/slug.ts", "src/slug.test.ts"],
+      "route": {
+        "needs_split": false,
+        "needs_clarification": false,
+        "needs_research": false,
+        "needs_investigation": false,
+        "needs_design": false,
+        "needs_brainstorm": false,
+        "needs_analysis": false,
+        "task_type": "feature",
+        "plan_mode": "quick",
+        "security_review_required": false,
+        "docs_impact": false,
+        "ui": false
+      }
+    }
+  }
+}
