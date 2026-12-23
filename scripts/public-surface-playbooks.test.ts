@@ -51,3 +51,9 @@ describe('Claude Code entry command (#2955)', () => {
     expect(quickstart).not.toMatch(/# Claude Code\s+\/goal/);
   });
 });
+
+test('coordinator.md syncs the forge after writing config.json and before the dashboard (#2955)', () => {
+  const step = between(read('src/agents/coordinator.md'), '6. Copy the committed template', 'Before spawning the background');
+  const order = ['.blackhole/config.json', 'scripts/forge-sync.ts', 'scripts/campaign-status.ts'].map((s) => step.indexOf(s));
+  expect(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1]))).toBe(true);
+});

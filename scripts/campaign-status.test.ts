@@ -2103,3 +2103,35 @@ describe('release-contract subcommand', () => {
     }
   });
 });
+
+describe('status before the first sync (#2955)', () => {
+  const cli = path.join(root, 'scripts', 'campaign-status.ts');
+  const run = (dir: string, ...args: string[]) =>
+    childProcess.spawnSync('bun', [cli, ...args, '--campaign-dir', path.join(dir, '.blackhole')], { cwd: dir, encoding: 'utf-8', env: hermeticEnv() });
+
+  test('a campaign directory without config.json says it is not configured, without a stack trace', () => {
+    withTempDir('status-unconfigured', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      for (const args of [['--no-gh'], ['--json', '--no-gh'], ['config-summary'], ['--summary', '--no-gh']]) {
+        const out = run(dir, ...args);
+        expect({ args, status: out.status, stderr: out.stderr }).toEqual({ args, status: 0, stderr: '' });
+        expect(out.stdout).toContain('not configured yet');
+      }
+    });
+  });
+
+  test('a config without queue or ledger renders, and the dashboard says to run forge-sync', () => {
+    withTempDir('status-unsynced', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ repo: 'a/b', target_branch: 'main' }));
+      const html = path.join(dir, 'status.html');
+      for (const args of [['--no-gh'], ['--json', '--no-gh'], ['config-summary'], ['--summary', '--no-gh'], ['--html', '--out', html, '--no-gh']]) {
+        const out = run(dir, ...args);
+        expect({ args, status: out.status }).toEqual({ args, status: 0 });
+      }
+      const dashboard = run(dir, '--no-gh').stdout;
+      expect(dashboard).toMatch(/Not synced yet: run .*forge-sync\.ts/);
+      expect(dashboard).not.toContain('checkpoint may have stopped');
+    });
+  });
+});

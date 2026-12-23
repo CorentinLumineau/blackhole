@@ -126,7 +126,8 @@ The full 6-step form follows:
    use gated-batch across all open issues anyway". Only proceed to step 3 with
    `merge_mode: gated-batch` + unscoped after explicit confirmation.
 
-3. **Dependency setup** — only when step 2's answer is "Gated batch": present
+3. **Dependency setup** — only when step 2's answer is "Gated batch", after
+   step 6's forge sync: present
    the planned `merge_after` ordering for the in-scope issue set (derived
    from `depends_on` edges already synced via `forge-sync.md` into the queue
    DAG) via `AskQuestion`: "Confirm the ordering as shown" | "Adjust an
@@ -193,7 +194,8 @@ The full 6-step form follows:
    then write the confirmed `scope_labels`/`scope_milestone`/
    `merge_mode`/`parallel_max`/`kaizen` values, the `usage_budget` block step 4
    printed (and any adjusted `merge_after` arrays from step 3) into it atomically (`blackhole-state.md` § Write
-   protocol). Record the confirmed scope in words, then each answer of the form
+   protocol). Then run `bun run scripts/forge-sync.ts`, so the queue exists
+   before the dashboard, and ask step 3's ordering question when it applies. Record the confirmed scope in words, then each answer of the form
    as a decision (`status-page.md` § What the orchestrator records):
    `bun scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,
    plus one `scope` line per thing the owner named as parked, deferred, blocked
