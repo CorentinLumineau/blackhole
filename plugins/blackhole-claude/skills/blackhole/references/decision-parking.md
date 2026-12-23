@@ -136,8 +136,11 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      When `gate` is `concept-approval` (and the answer is not a rejection), `resolve` also records
      `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash`, covering
      both `needs_design` and `needs_brainstorm` until `route.body_hash` changes.
-   - `PR-<n>` **Approve**: the orchestrator adds the gate's `approved_label` on the PR's current head (when it is
-     already there, removes it first, so that the forge records a new time) and comments on the PR citing the answer. `decide` never adds the label itself, and nothing is
+   - `PR-<n>` **Approve**: the orchestrator reads the PR's head again. When it is still the one the card names, it adds
+     the gate's `approved_label` (when the label is already there, removes it first, so that the forge records a new time)
+     and comments on the PR citing the answer. When the head moved, nothing is labelled: the answer covered other
+     commits, and the next round asks again. The label is the orchestrator's; a gate that accepts only one made by the
+     owner needs § Re-applying an owner approval. `decide` never adds the label itself, and nothing is
      labelled without the owner's answer. **Hold**: nothing changes.
    - `BR-<n>` **Approve** (or the owner's own text): the orchestrator hands the answer to the item
      and promotes it `blocked → ready`. **Hold**: it stays blocked.
