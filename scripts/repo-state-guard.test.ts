@@ -237,6 +237,23 @@ describe('repo-state-guard fast-forward (#2868)', () => {
     });
   });
 
+  test('a local dispatch stamp is merged, its receipt not judged again (#2936)', () => {
+    withTempDir('state-ff-stamp-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      const queue = (issues: Record<string, unknown>) => `${JSON.stringify({ issues }, null, 2)}\n`;
+      const ready = { status: 'ready', phase: 'implement' };
+      const flying = { ...ready, status: 'in-flight', dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-12-04T00:00:01.000Z' } };
+      upstream({ [QUEUE]: queue({ '1': ready }) });
+      expect(run(['fast-forward'], a).status).toBe(0);
+      upstream({ [QUEUE]: queue({ '1': ready, '2': ready }) });
+      write(a, QUEUE, queue({ '1': flying }));
+
+      const result = run(['fast-forward'], a);
+      expect(result.stdout).toContain(`Merged local and incoming state: ${QUEUE}`);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': flying, '2': ready });
+    });
+  });
+
   test('a dirty code file upstream also changed fails closed with HEAD and state untouched', () => {
     withTempDir('state-ff-code-', (dir) => {
       const { a, upstream } = fixture(dir);

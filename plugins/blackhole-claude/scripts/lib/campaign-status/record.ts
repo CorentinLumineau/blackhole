@@ -1,9 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
-import { parseConceptApproval } from '../concept-approval.ts';
+import { isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
+import { holdInForce, isHold, isInForce, stampRuling } from '../hold-rulings.ts';
 
 // The two owner-written records the status page shows: the campaign scope (`config.json` →
 // `campaign_scope.entries`) and the owner's decisions (`owner-decisions.json`). Both are written only
@@ -22,9 +23,7 @@ export const SCOPE_LABELS: Record<ScopeKind, string> = {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** An answer that declines: the owner did not approve, so nothing is recorded against it. */
-export const isConceptRejection = (answer: string): boolean =>
-  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+export { isConceptRejection };
 
 /** An answer that approves; anything else, a rejection included, is not an approval. */
 export const isAffirmativeAnswer = (answer: string): boolean =>
@@ -127,14 +126,20 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
   });
 }
 
-/** Appends a decision; the same text on the same date (and matching concept approval, if any) is recorded once. */
+/**
+ * Appends a decision as `stampRuling` marks it. The same text on the same date (and matching id and concept approval, if
+ * any) is recorded once, unless the earlier row no longer does the job: a released hold, or a number held since.
+ */
 export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision[] {
   const sameApproval = (a: OwnerDecision, b: OwnerDecision) =>
     (a.concept_approval?.issue ?? null) === (b.concept_approval?.issue ?? null) &&
     (a.concept_approval?.body_hash ?? null) === (b.concept_approval?.body_hash ?? null);
-  return decisions.some((d) => d.date === next.date && d.text === next.text && sameApproval(d, next))
-    ? decisions
-    : [...decisions, next];
+  const twins = decisions.filter((d) => d.date === next.date && d.text === next.text && d.id === next.id && sameApproval(d, next));
+  const inForce = (ref: number) => holdInForce(decisions, [ref]);
+  const stands = isHold(next)
+    ? twins.some((twin) => (next.refs ?? []).every((ref) => isInForce(decisions, twin, ref)))
+    : twins.length > 0 && !(next.refs ?? []).some(inForce);
+  return stands ? decisions : [...decisions, stampRuling(decisions, next)];
 }
 
 /** Installs `owner-decisions.json` through `state-write-guard.ts`. */

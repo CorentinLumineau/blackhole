@@ -232,6 +232,10 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
+  nonce?: string;
+  /** On a release: the holds it saw in force (`holdInForce`). */
+  releases?: string[];
 };
 
 /** One decision-journal record as the status page lists it; store locators and Pareto scores stay off the page. */

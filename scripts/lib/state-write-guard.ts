@@ -39,7 +39,8 @@ export type StateWriteGuardParams = {
    *  archive/). Widens the non-regression check to allow a smaller-but-non-zero count; it never
    *  waives the zero-entity refusal below — a declared shrink is not a declared wipe. */
   allowShrink?: boolean;
-  /** Set for a merge of two copies of the state, which can cross several declared edges at once. */
+  /** Set for a merge of two copies of the state, which can cross several declared edges at once and carries stamps
+   *  that older receipts authorized: neither the transition table nor the wave receipt is judged. */
   allowJumps?: boolean;
 };
 
@@ -628,7 +629,7 @@ export const validateStateWrite = ({
   }
 
   // A first write has no live state to advance and no live file whose directory holds a receipt.
-  if (entityKey === QUEUE_ENTITY_KEY && liveExists) {
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists && !allowJumps) {
     const bindingError = receiptBindingError(
       (parsed as Record<string, unknown>)[entityKey],
       (liveParsed as Record<string, unknown> | null)?.[entityKey],

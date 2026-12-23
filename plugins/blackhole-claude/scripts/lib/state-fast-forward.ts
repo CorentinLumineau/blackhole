@@ -99,7 +99,7 @@ const jsonMerger =
     if (remoteObj === undefined) throw new Error('deleted upstream');
     const localObj = asState(readJsonFile(localPath, file));
     const merged = combine(tryBlobJson(repoPath, base, file), localObj, asState(remoteObj), report);
-    return validateMergedJson(repoPath, file, entityKey, merged, remoteObj);
+    return validateMergedJson(file, entityKey, merged, remoteObj);
   };
 
 const MERGERS: Record<string, Merger> = {

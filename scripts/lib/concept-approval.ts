@@ -13,6 +13,21 @@ export type ConceptApproval = {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** An answer that declines: the owner did not approve, so nothing is recorded against it. */
+export const isConceptRejection = (answer: string): boolean =>
+  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+
+/**
+ * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
+ * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.
+ */
+export const latestAnswers = <T extends { id?: unknown; date?: unknown }>(rows: T[], id: string, approves: (row: T) => boolean): { latest?: T; refusal?: T } => {
+  const of = rows.filter((row) => row.id === id);
+  const date = of.reduce((max, row) => (String(row.date) > max ? String(row.date) : max), '');
+  const today = of.filter((row) => String(row.date) === date);
+  return { latest: today.at(-1), refusal: today.find((row) => !approves(row)) };
+};
+
 /** Validates a `concept_approval` object; returns null on any malformed input. */
 export const parseConceptApproval = (raw: unknown): ConceptApproval | null => {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
@@ -34,13 +49,15 @@ export function conceptApprovalsFor(campaignDir: string, issue: number): Concept
   const list = (readJsonFile(file, file) as { decisions?: unknown } | null)?.decisions;
   if (!Array.isArray(list)) return [];
 
+  const rows = list.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
+  const notRejected = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || !isConceptRejection(row.answer);
   const out: ConceptApproval[] = [];
-  for (const row of list) {
-    if (typeof row !== 'object' || row === null || Array.isArray(row)) continue;
-    const d = row as Record<string, unknown>;
+  for (const d of rows) {
     if (typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE_RE.test(d.date)) continue;
     const approval = parseConceptApproval(d.concept_approval);
-    if (approval && approval.issue === issue) out.push(approval);
+    if (!approval || approval.issue !== issue) continue;
+    if (typeof d.id === 'string' && latestAnswers(rows, d.id, notRejected).refusal) continue;
+    out.push(approval);
   }
   return out;
 }

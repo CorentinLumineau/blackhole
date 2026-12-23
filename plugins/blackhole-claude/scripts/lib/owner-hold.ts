@@ -3,18 +3,10 @@ import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
 import { initiativeMembers } from './initiative-members.ts';
 import { drainStep } from './pareto-order.ts';
+import { holdInForce } from './hold-rulings.ts';
 
-const HOLD_ANSWER = /^hold\b/i;
-
-/** Looks up the answered decision that holds an issue or pull request, given its numbers: the latest decision naming one of them wins, so a later non-hold answer releases it. */
-export function answeredHolds(decisions: OwnerDecision[]): (...refs: number[]) => OwnerDecision | undefined {
-  const latest = new Map<number, number>();
-  decisions.forEach((d, at) => d.refs?.forEach((ref) => latest.set(ref, at)));
-  return (...refs) => {
-    const d = decisions[Math.max(...refs.map((ref) => latest.get(ref) ?? -1))];
-    return d && typeof d.answer === 'string' && HOLD_ANSWER.test(d.answer.trim()) ? d : undefined;
-  };
-}
+/** Looks up the answered decision that holds an issue or pull request, given its numbers (`holdInForce`). */
+export const answeredHolds = (decisions: OwnerDecision[]) => (...refs: number[]): OwnerDecision | undefined => holdInForce(decisions, refs);
 
 /**
  * An in-memory view of the queue in which every entry an answered owner decision still holds carries
