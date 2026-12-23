@@ -85,10 +85,40 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
     test('closes when the open list was read whole', async () => {
       await seed();
-      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW });
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], issueViews: { 2: issue(2, { state: 'CLOSED' }) }, prs: { all: [] } }), now: NOW });
       expect(r.closed).toEqual([2]);
       expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
       expect(status(1)).toMatchObject({ status: 'ready' });
+    });
+
+    test('#2871 an open issue a shifted list page skipped survives, and is synced from its own read', async () => {
+      await seed();
+      const adapter = fakeForge({ issues: [issue(1)], issueViews: { 2: issue(2, { title: 'Renamed' }) }, prs: { all: [] } });
+      const r = await runForgeSync(campaign(), { adapter, now: NOW });
+      expect(r.closed).toEqual([]);
+      expect(status(2)).toMatchObject({ status: 'ready', title: 'Renamed' });
+      expect(adapter.calls.filter((c) => c.startsWith('issueView'))).toEqual(['issueView:2']);
+    });
+
+    test('closes when the forge says the issue is gone', async () => {
+      await seed();
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], issueViews: { 2: null }, prs: { all: [] } }), now: NOW });
+      expect(r.closed).toEqual([2]);
+      expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
+    });
+
+    test('#2871 stays unchanged, and is named, when its own read fails', async () => {
+      await seed();
+      const before = status(2);
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW });
+        expect(r.closed).toEqual([]);
+        expect(status(2)).toEqual(before);
+        expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith('forge-sync: #2 not read'))).toHaveLength(1);
+      } finally {
+        errors.mockRestore();
+      }
     });
 
     test('stays live when the open list filled its limit', async () => {
@@ -1050,5 +1080,44 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     seed(...queue({ perpetual: true }));
     expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a needs a new design');
     expect((read('queue.json').initiatives as Record<string, { status: string }>).a).toMatchObject({ status: 'active', perpetual: true });
+  });
+});
+
+describe('forge-sync agent wait record', () => {
+  const merged = prRow(10, { state: 'MERGED', headRefName: 'blackhole/issue-1', body: 'Closes #1', createdAt: '2026-11-17T12:05:00Z', mergedAt: '2026-11-17T13:00:00Z' });
+  const adapter = () => fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [merged] } });
+  const tenMinutes = () => ({
+    runs: [{ name: 'CI', head_branch: 'blackhole/issue-1', head_sha: 'sha10', event: 'pull_request', status: 'completed', created_at: '2026-11-17T12:10:00Z', run_started_at: '2026-11-17T12:10:00Z', updated_at: '2026-11-17T12:20:00Z', run_attempt: 1 }],
+    truncated: false,
+  });
+  const recorded = () => fs.existsSync(path.join(campaign(), 'agent-wait.json'));
+
+  test('a sync with a run reader writes the reading', async () => {
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: tenMinutes });
+    expect(read('agent-wait.json')).toMatchObject({ schema_version: 1, readings: [{ issue: 1, pr: 10, agent_wait_ms: 600000, reason: null }] });
+  });
+
+  test('a throwing reader or an unreadable record leaves the sync as it was', async () => {
+    const expected = (await runForgeSync(campaign(), { adapter: adapter(), now: NOW, dryRun: true })).queue;
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failed = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: () => { throw new Error('HTTP 502'); } });
+      expect(failed.queue).toEqual(expected);
+      expect(recorded()).toBe(false);
+      fs.writeFileSync(path.join(campaign(), 'agent-wait.json'), '{');
+      const again = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: tenMinutes });
+      expect(Object.keys(again.queue.issues)).toEqual(['1']);
+      expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('agent wait'))).toHaveLength(2);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test('a dry run, or an injected forge without a run reader, records nothing', async () => {
+    let calls = 0;
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW, dryRun: true, readRuns: () => { calls += 1; return tenMinutes(); } });
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW });
+    expect(calls).toBe(0);
+    expect(recorded()).toBe(false);
   });
 });

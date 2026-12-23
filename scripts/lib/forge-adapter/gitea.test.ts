@@ -44,6 +44,19 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
+  test('issueView reads one issue, answers null on 404 and throws otherwise', async () => {
+    const spy = gtApi((_m, endpoint) => {
+      if (endpoint.endsWith('/7')) return { stdout: apiRow(7, { state: 'closed' }) };
+      return { status: 1, stderr: endpoint.endsWith('/8') ? 'gt api: HTTP 404: Not Found' : 'gt api: HTTP 500' };
+    });
+    const adapter = new GiteaForgeAdapter('host/owner/repo');
+    expect(await adapter.issueView(7)).toMatchObject({ number: 7, state: 'CLOSED' });
+    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/issues/7']);
+    expect(await adapter.issueView(8)).toBeNull();
+    await expect(adapter.issueView(9)).rejects.toThrow('HTTP 500');
+    spy.mockRestore();
+  });
+
   test('issueList pins the endpoint: type=issues, the state, the page and the limit', async () => {
     const spy = gtApi(() => ({ stdout: [], stderr: 'X-Total-Count: 0\n' }));
     const adapter = new GiteaForgeAdapter('host/owner/repo');

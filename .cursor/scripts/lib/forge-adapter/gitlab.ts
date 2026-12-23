@@ -268,6 +268,15 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return listCli<GlabIssueRow>(args, filter.limit ?? 200).map(mapIssue);
   }
 
+  async issueView(number: number): Promise<ForgeIssue | null> {
+    try {
+      return mapIssue(glabApiJson<GlabIssueRow>(`projects/${encodeURIComponent(this.repo)}/issues/${number}`));
+    } catch (error) {
+      if (isUnavailable(String(error))) return null;
+      throw error;
+    }
+  }
+
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
     const args = [
       'issue',
