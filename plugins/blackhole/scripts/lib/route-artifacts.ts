@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import {
   loadManifest,
   resolveDocsGovernanceActive,
@@ -8,7 +9,8 @@ import {
   type Manifest,
 } from './carry-staged-artifacts.ts';
 import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
-import { unquote } from './doc-status-vocabulary.ts';
+import { isAdrPath, unquote } from './doc-status-vocabulary.ts';
+import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
 import { checkCampaignPlanBase } from './plan-base.ts';
 import { NOTE_KINDS, planBody, stagedPlanIsStale } from './stage-document.ts';
@@ -77,14 +79,20 @@ export const checkRouteArtifacts = (
     .map((e) => e.target_path);
 };
 
-/** Whether `ref` holds the text staged for `entry`. A missing or empty document on either side is a no. */
+const adrStatus = (text: string): string => unquote(parseFrontmatterFields(parseMdFrontmatter(text).frontmatter).status ?? '').toLowerCase();
+
+/**
+ * Whether `ref` holds the text staged for `entry`. A missing or empty document on either side is a no, and so is an ADR
+ * the base still proposes and the staged copy has decided. Any other status may have moved on since the document landed.
+ */
 export const landedOn = (campaignDir: string, ref: string) => (entry: { staged_path: string; target_path: string }): boolean => {
   const repoRoot = path.dirname(campaignDir);
   const file = path.resolve(repoRoot, entry.staged_path);
-  const staged = fs.existsSync(file) ? planBody(fs.readFileSync(file, 'utf-8')) : '';
-  if (!staged) return false;
-  const shown = spawnSync('git', ['-C', repoRoot, 'show', `${ref}:${entry.target_path}`], { encoding: 'utf-8' });
-  return shown.status === 0 && planBody(shown.stdout) === staged;
+  const staged = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+  if (!planBody(staged)) return false;
+  const shown = spawnSync('git', ['-C', repoRoot, 'show', `${ref}:${entry.target_path}`], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
+  if (shown.status !== 0 || planBody(shown.stdout) !== planBody(staged)) return false;
+  return !(isAdrPath(entry.target_path) && adrStatus(shown.stdout) === 'proposed' && adrStatus(staged) !== 'proposed');
 };
 
 /** Counts of staged `new_file` docs and how many `isCarried` reports as present. */
