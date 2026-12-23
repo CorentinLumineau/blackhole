@@ -4,8 +4,11 @@ import { root } from './checks/check-utils.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter/github-rest.ts';
-import { readOriginUrl } from './lib/forge-detection.ts';
-import { parseFlags } from './lib/argv-flags.ts';
+import { readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { promoteFindings, tagPattern, type PromotionAdapter } from './lib/finding-promotion.ts';
+import { createForgeAdapter } from './lib/forge-adapter/index.ts';
+import type { ForgeAdapterConfig } from './lib/forge-adapter/types.ts';
 
 // Issue #809 — triage of `findings-ledger.json`'s `deferred` backlog: reconciles every
 // `deferred` row whose `deferred_to_issue` target has closed with no `reconciled_at` recorded
@@ -389,6 +392,69 @@ function main(): number {
   return 0;
 }
 
+// `--tag-pattern <slug> --ids <a>,<b>` and `--promote` (lib/finding-promotion.ts) take an absolute
+// `--ledger`: this script's default ledger sits in its own checkout, and the playbooks run it from
+// the plugin root. The repository and forge of `--promote` likewise come from the campaign that
+// holds the ledger, never from the working directory, or a consumer's findings would be filed on
+// the plugin's repository. A token that no flag takes is refused, so a misspelt `--dry-run` cannot file.
+const PATTERN_FLAGS = ['tag-pattern', 'ids', 'promote'];
+const USAGE = [
+  'Usage: bun run scripts/triage-deferred-findings.ts [--dry-run] [--offline] [--ledger <path>] [--queue <path>]',
+  '       bun run scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs path>',
+  '       bun run scripts/triage-deferred-findings.ts --promote [--dry-run] --ledger <abs path>',
+].join('\n');
+
+export async function runPatternMode(
+  argv: string[],
+  createAdapter: (target: ForgeAdapterConfig) => PromotionAdapter = createForgeAdapter,
+): Promise<number> {
+  const flags = parseFlags(argv);
+  try {
+    const unknown = unknownFlagKeys(flags, [...PATTERN_FLAGS, 'ledger', 'dry-run']);
+    if (unknown.length) throw new Error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+    const stray = argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+    if ('promote' in flags && flags.promote !== true) stray.push(flags.promote);
+    if (stray.length) throw new Error(`unexpected argument(s): ${stray.join(', ')}`);
+    const ledgerPath = flags.ledger;
+    if (typeof ledgerPath !== 'string' || !path.isAbsolute(ledgerPath)) throw new Error('--ledger <absolute path> is required');
+    const dryRun = 'dry-run' in flags;
+
+    if ('tag-pattern' in flags || 'ids' in flags) {
+      if ('promote' in flags || dryRun) throw new Error('--tag-pattern takes only --ids and --ledger');
+      const { 'tag-pattern': slug, ids } = flags;
+      if (typeof slug !== 'string' || typeof ids !== 'string') throw new Error('--tag-pattern <slug> and --ids <a>,<b> go together');
+      const list = ids.split(',').map((id) => id.trim()).filter(Boolean);
+      tagPattern(ledgerPath, list, slug);
+      console.log(`Tagged ${list.join(', ')} as ${slug}.`);
+      return 0;
+    }
+
+    const campaignDir = path.dirname(ledgerPath);
+    const configPath = path.join(campaignDir, 'config.json');
+    const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: string; scope_milestone?: string };
+    if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${configPath} has no repo`);
+    const forge = resolveForgeForRepo(path.dirname(campaignDir), config.forge);
+    if (!forge.ok) throw new Error(forge.detail);
+    const adapter = createAdapter({ repo: config.repo, forge: forge.forge });
+
+    const { due, filed, reused } = await promoteFindings({ ledgerPath, adapter, config, dryRun });
+    if (due.length === 0) console.log('No pattern is due for promotion.');
+    else if (dryRun) console.log(`Due (dry run): ${due.join(', ')}`);
+    for (const { pattern, number } of reused) console.log(`Promotion of ${pattern} reuses #${number}.`);
+    for (const { pattern, number } of filed) console.log(`Filed #${number} to promote ${pattern}.`);
+    // A reused issue too: the run that filed it may have died before this line.
+    for (const { number } of [...filed, ...reused]) {
+      if (config.scope_milestone) console.log(`Set milestone ${config.scope_milestone} on #${number}.`);
+    }
+    return 0;
+  } catch (error) {
+    console.error(`${error instanceof Error ? error.message : String(error)}\n${USAGE}`);
+    return 1;
+  }
+}
+
 if (import.meta.main) {
-  process.exit(main());
+  const argv = process.argv.slice(2);
+  const flags = parseFlags(argv);
+  process.exit(PATTERN_FLAGS.some((name) => name in flags) ? await runPatternMode(argv) : main());
 }

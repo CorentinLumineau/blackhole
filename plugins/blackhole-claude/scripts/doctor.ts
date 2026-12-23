@@ -565,8 +565,9 @@ export function checkRetiredConfigKeys(
   };
 }
 
-/** WARN row for the state kind of the campaign repo (blackhole-state.md § State kind per repo):
- * `tracked` or `local`, or the refusal `checkStateWrite` would give. Null outside a git work tree. */
+/** Row for the state kind of the campaign repo (blackhole-state.md § State kind per repo):
+ * `tracked` or `local`, or the refusal `checkStateWrite` would give. Null outside a git work tree.
+ * Only a checkout known to be behind blocks: a failed fetch means offline, not stale. */
 export function checkStateKind(repoRoot: string, config: Record<string, unknown>): DoctorCheck | null {
   const inside = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: repoRoot, encoding: 'utf-8' });
   if (inside.status !== 0) return null;
@@ -576,7 +577,7 @@ export function checkStateKind(repoRoot: string, config: Record<string, unknown>
     targetBranch: config.target_branch as string,
   });
   if (result.ok) return { id: 'state-kind', severity: 'WARN', ok: true, detail: result.kind };
-  return { id: 'state-kind', severity: 'WARN', ok: false, detail: result.message };
+  return { id: 'state-kind', severity: result.reason === 'behind' ? 'BLOCK' : 'WARN', ok: false, detail: result.message };
 }
 
 function checkForgeResolution(

@@ -402,4 +402,11 @@ describe('truncated listing fails closed', () => {
     });
   });
 
+  test('a campaign whose forge cannot be resolved is refused with the reason', async () => {
+    await withTempDirAsync('pilot-forge-', async (dir) => {
+      seedDir(dir);
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'svn' }));
+      await expect(runForgeMode(dir, {})).rejects.toThrow('invalid forge "svn"');
+    });
+  });
 });
