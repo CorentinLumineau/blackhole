@@ -63,7 +63,9 @@ delete one for good, delete it on every machine. What the push takes from the re
 `.blackhole/`, and the tip it merged is recorded, so a push that fails can be repeated. With no base, only files missing
 here are taken. `queue.json`, `findings-ledger.json`, `owner-decisions.json`, `pending-decisions.json` and `decisions.jsonl`
 missing here are restored from the branch, never deleted from it. A push is refused while a file the branch holds is behind a symlink here.
-The merged queue and ledger must pass `state-write-guard.ts`; a refusal stops the push with its reason. That check
+The merged queue and ledger must pass `state-write-guard.ts`; a refusal stops the push with its reason. A push is also
+refused when `queue.json`, `findings-ledger.json` or a decision file does not parse, or the queue or ledger is empty
+while the branch tip still holds entries. That check
 judges neither queue transitions nor the wave receipt, which bound the local writes the merge combines.
 Stop and report it after the retries are spent.
 
@@ -79,7 +81,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/state-branch.ts pull
 | Exit | Meaning |
 |------|---------|
 | `0` | Restored, already matching, or no `blackhole/state` branch yet (a first run) |
-| `1` | A local file differs from the branch; nothing was written. The disk may be newer than the last push: keep it unless the user says otherwise, then `--force` takes the branch copy |
+| `1` | A local file differs from the branch; nothing was written. The disk may be newer than the last push: keep it unless the user says otherwise, then `--force` takes the branch copy. Also `1`: the tip holds a malformed queue, ledger or decision file, which is never installed (`--force` included). The other files are restored and the message names the last commit where it parses; the next push publishes the local copy over it |
 | `2` | Malformed call |
 
 ## What travels

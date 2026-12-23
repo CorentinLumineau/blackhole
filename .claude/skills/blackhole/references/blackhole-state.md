@@ -93,7 +93,7 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    pull or rebase the repo as the message says, then restart this protocol from step 1. Every
    script that installs state through `installStateFile` is checked there, before the snapshot;
    the CLI stays for writers that bypass it. The exemptions are `owner-decisions.json` and
-   `pending-decisions.json`: their writers stay local-first, and only `decide-round`'s `decide_publish: "direct"` opt-in gates their freshness (by default a stale tracked clone writes both ungated). `forge-sync` parks a landed-PR decision only after the same freshness check as its queue install.
+   `pending-decisions.json`: their writers stay local-first, and only `decide-round`'s `decide_publish: "direct"` opt-in gates their freshness (by default a stale tracked clone writes both ungated). `forge-sync` parks a landed-PR decision only after the same freshness check as its queue install. Every script writing either file holds `.blackhole/.tmp/decisions.lock` across its read and write; one that cannot get it within 10 s exits non-zero naming the holder.
 1. Snapshot the live file to `archive/<file>-<timestamp>.json` before mutating it (queue and
    ledger alike) — recovery must never depend on a scratchpad `.tmp` file surviving by luck.
    `installStateFile` then prunes older snapshots of the same file, keeping the newest 2
