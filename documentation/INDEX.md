@@ -506,6 +506,7 @@
 | plans/plan-status-page-prints-the-full-local-path-of-the-rate-limit-cache.md | Status page prints the full local path of the rate-limit cache | plan | archived | on issue-close #2852 |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | archived | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
+| plans/plan-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | test: apply the kept release-cadence tests once the release pull requests land | plan | archived | on issue-close #2954 |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | archived | on ADR acceptance |
 | plans/plan-test-ci-a-pass-whose-exit-event-is-lost-is-reported-as-a-10-minute-stall.md | test-ci: a pass whose exit event is lost is reported as a 10-minute stall | plan | archived | on issue-close #2839 |
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
@@ -846,6 +847,7 @@
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
 | reviews/review-state-write-guard-exemption-rationale-misstates-decide-round-freshness-gate-park.md | Review artifact for issue #2619 (LGTM) | review | current | on file change |
 | reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
+| reviews/review-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | Review artifact for issue #2954 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
