@@ -120,6 +120,7 @@ describe('buildStatusReport — JSON shape against the fixtures', () => {
   test('ready set and open ledger in dashboard order', () => {
     expect(report.ready).toEqual([]);
     expect(report.ledger_open.map((f) => f.id)).toEqual(['F-00001', 'F-00003']);
+    expect(report.ledger_manual_triage).toBe(0);
     expect(report.ledger_open[0]).toEqual({
       id: 'F-00001',
       vcode: 'V-DRY-01',
