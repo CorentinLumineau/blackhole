@@ -195,6 +195,64 @@ describe('drainStep', () => {
   });
 });
 
+// Every `notes` token a playbook or script writes (`queue-dag.md` § notes and the parks outside it), on an open LGTM own PR.
+describe('drainStep notes tokens (#2901)', () => {
+  const merge = action('merge-gate');
+  test.each([
+    // [notes, step while `blocked`, step once no longer `blocked`]
+    ['awaiting-user-clarification', held('owner'), held('owner')],
+    ['awaiting-plan-approval', held('owner'), held('owner')],
+    [PARK_REASON, held('owner'), held('owner')],
+    ['linked-pr-landed #10', held('owner'), held('owner')],
+    ['awaiting-design-approval', held('owner'), merge],
+    ['awaiting-ruling-recheck', held('owner'), merge],
+    ['awaiting-recovery-approval', held('owner'), merge],
+    ['awaiting-investigation', held('owner'), merge],
+    ['awaiting-po-sign-off', held('owner'), merge],
+    ['blocked-escalated:Permanent:ci', held('owner'), merge],
+    ['blocked-escalated:Transient:flaky', held('owner'), merge],
+    ['merge-order cycle with #9', held('owner'), merge],
+    ['recheck-released blocker-landed #3; merge-order cycle with #9', held('owner'), merge],
+    ['waiting-on-trunk-fix #9', held('trunk-fix'), held('trunk-fix')],
+    ['another lane: in-progress:cursor', held('foreign'), held('foreign')],
+    ['another session: abc', held('foreign'), held('foreign')],
+    ['open PR: renovate/foo', held('foreign'), held('foreign')],
+    ['delivered-at-LGTM (leave-open)', held('owner-merge'), held('owner-merge')],
+    ['needs-chef: workflows', held('owner-merge'), held('owner-merge')],
+    ['needs-owner: workflow gate', held('owner-merge'), held('owner-merge')],
+    ['merge-conflict-semantic:a.ts', worker('rebase', 'heavy'), worker('rebase', 'heavy')],
+    ['restack', worker('rebase', 'heavy'), worker('rebase', 'heavy')],
+    ['ci-red', worker('ci-fix', 'heavy'), worker('ci-fix', 'heavy')],
+    ['artifact-unpromoted', worker('promote-artifact', 'light'), worker('promote-artifact', 'light')],
+    ['label-missing', action('fix-metadata'), action('fix-metadata')],
+    ['overlap with #9', merge, merge],
+    ['pr-closed-unmerged #8', merge, merge],
+    ['recheck-released owner-decision PD-01', merge, merge],
+    ['recheck-released blocker-landed #3', merge, merge],
+    ['dispatch-refused', merge, merge],
+    ['environmental-blocker:implement', merge, merge],
+    ['investigator-escalated', merge, merge],
+  ] as Array<[string, DrainStep, DrainStep]>)('%s', (notes, whileBlocked, after) => {
+    const issue = openPr({ notes, labels: ['needs-owner'], ...facts('LGTM') });
+    expect(drainStep({ ...issue, status: 'blocked' })).toEqual(whileBlocked);
+    expect(drainStep({ ...issue, status: 'in-flight' })).toEqual(after);
+  });
+
+  test.each([[null], ['NEEDS_CHANGES']])('an owner-parked PR with verdict %s gets no review or fix-round', (verdict) => {
+    expect(drainStep(openPr({ status: 'blocked', notes: 'blocked-escalated:Permanent:ci', ...facts(verdict) }))).toEqual(held('owner'));
+  });
+
+  test('an adopted PR parked on the owner gets no adoption step', () => {
+    expect(drainStep(adoptedPr('plan', { notes: 'awaiting-ruling-recheck' }))).toEqual(held('owner'));
+  });
+
+  test('merge_hold holds the merge and nothing before it', () => {
+    expect(drainStep(openPr({ merge_hold: true, ...facts('LGTM') }))).toEqual(held('owner-merge'));
+    expect(drainStep(openPr({ merge_hold: true, ...facts('NEEDS_CHANGES') }))).toEqual(worker('fix-round', 'heavy'));
+    expect(drainStep(openPr({ merge_hold: false, ...facts('LGTM') }))).toEqual(merge);
+  });
+});
+
 describe('readyHold', () => {
   test('names the gate that holds a ready entry, null when none does', () => {
     expect(readyHold(ready({ notes: 'awaiting-user-clarification' }))).toBe('owner');

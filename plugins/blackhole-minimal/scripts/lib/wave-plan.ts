@@ -81,8 +81,8 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
     const batch = mine.map((id) => Number(id.slice(c.repo.length + 1)));
     const declared = new Set(skips.map((s) => s.id));
     const { offenders, skipped } = checkBatch(c.issues, batch, expected.lightOnly);
-    // A drain item `planWave` defers for test slots cannot run in this wave (R4), so leaving it out is not a drain-first breach.
-    const left = skipped.map((n) => `${c.repo}#${n}`).filter((id) => !declared.has(id) && !deferred.has(id));
+    // A drain item `planWave` defers for test slots (R4) or holds for a peer cannot run in this wave, so leaving it out is not a drain-first breach.
+    const left = skipped.map((n) => `${c.repo}#${n}`).filter((id) => !declared.has(id) && !deferred.has(id) && heldBy.get(id) !== 'peer-claim');
     if (offenders.length && left.length) add('R2', left, `drain first: ${list(left)} need a worker and are left out while ${list(offenders.map((n) => `${c.repo}#${n}`))} start`);
   }
 
