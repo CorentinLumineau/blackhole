@@ -141,7 +141,7 @@ describe('sandbox campaign', () => {
 
       const manifest = path.join(sb.repoPath, '.blackhole', 'staged', '42', 'manifest.json');
       const carry = gate(sb.repoPath, 'carry-staged-artifacts.ts', ['--manifest', manifest, '--repo-root', sb.repoPath, '--staging-root', sb.repoPath]);
-      expect(JSON.parse(carry.stdout)).toEqual(['documentation/plans/plan-add-a-slugify-helper.md']);
+      expect(JSON.parse(carry.stdout)).toEqual(['documentation/plans/plan-add-a-slugify-helper.md', 'documentation/INDEX.md']);
     });
   });
 
