@@ -32,7 +32,7 @@ export type FakeMergeAsyncEntry = {
   uuid?: string;
   pollsUntilMerged?: number;
   pollCount?: number;
-  status?: 'enqueued' | 'pending' | 'merged' | 'failed';
+  status?: 'enqueued' | 'pending' | 'merged' | 'failed' | 'refused';
   message?: string;
 };
 
@@ -688,6 +688,7 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     const body = input();
     const mergeMethod = String(body.merge_method ?? 'squash');
     const configured = state.mergeAsync?.[id];
+    if (configured?.status === 'refused') return { state, status: 1, stdout: '', stderr: 'gh: Pull request cannot be merged (HTTP 409)\n' };
     const uuid = configured?.uuid ?? `merge-async-${id}`;
     if (configured?.status === 'failed') {
       const message = configured.message ?? 'merge-async failed';
