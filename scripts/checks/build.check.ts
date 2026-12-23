@@ -18,10 +18,6 @@ export const BUILD_OUTPUT_PATTERNS = [
   'plugins/',
   'SKILL.md',
   'marketplace.json',
-  '.codex-plugin/',
-  'codex-agents/',
-  'codex-skills/',
-  'codex-marketplace.json',
 ];
 
 export const detectBuildOutputDrift = (porcelainStdout: string): string[] =>

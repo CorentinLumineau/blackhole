@@ -12,7 +12,6 @@ import {
 const PACKAGE_SCRIPTS = {
   build: 'bun run scripts/build.ts',
   verify: 'bun run scripts/verify.ts',
-  'verify:codex': 'bun run scripts/verify.ts',
   test: 'bun test',
   'test:workflows': 'bun test --timeout 60000 workflows/',
   status: 'bun run scripts/campaign-status.ts',

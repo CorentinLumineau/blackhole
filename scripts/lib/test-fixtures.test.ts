@@ -5,7 +5,6 @@ import * as path from 'path';
 import {
   expectLinearTime,
   populateClaudeFixtureTree,
-  populateCodexFixtureTree,
   populateGeminiDistributionTree,
   runGit,
   withLinkedWorktree,
@@ -32,18 +31,6 @@ describe('populateGeminiDistributionTree', () => {
       const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
       expect(manifest).toHaveProperty('name');
       expect(manifest).toHaveProperty('version');
-    });
-  });
-});
-
-describe('populateCodexFixtureTree', () => {
-  test('populates .codex-plugin/plugin.json', () => {
-    withTempDir('test-fixtures-codex', (destRoot) => {
-      populateCodexFixtureTree(destRoot);
-      const manifestPath = path.join(destRoot, '.codex-plugin', 'plugin.json');
-      expect(fs.existsSync(manifestPath)).toBe(true);
-      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
-      expect(manifest).toHaveProperty('name');
     });
   });
 });

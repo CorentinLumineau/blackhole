@@ -15,11 +15,11 @@ import { BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES } from './lib/build/facts.t
 
 // ADR-034 T4 — V-INCLUDE-01: two-sided verification (ADR-007's binding rejection of
 // single-source derivation). Leg A (findLeakedBuildInputDirs): the declared side
-// (BUILD_INPUT_ONLY_DIRS) vs. an independent filesystem scan of the 9 compiled reference trees.
+// (BUILD_INPUT_ONLY_DIRS) vs. an independent filesystem scan of the 7 compiled reference trees.
 // Leg B (findUndeclaredIncludeMarkers): every {{INCLUDE:<dir>/*}} marker in src/agents/**
 // /src/references/** names a directory that is actually declared. `makeTempDir` (scripts/lib/fs.ts)
 // stands in for "fixture helpers in scripts/lib/test-fixtures.ts" here — that module's own
-// fixtures are all build-pipeline-shaped (compileGeminiTree/compileCodexTree wiring), which this
+// fixtures are all build-pipeline-shaped (compileGeminiTree wiring), which this
 // leg's pure functions don't need; a bare temp dir is the minimal fixture for a filesystem-
 // presence check.
 
@@ -134,8 +134,8 @@ describe('findMarkersAtUndeclaredSites (V-INCLUDE-02, leg B)', () => {
 });
 
 describe('REFERENCE_TREE_ROOTS', () => {
-  test('names exactly the 9 compiled reference-tree roots, all existing on disk (ADR-034)', () => {
-    expect(REFERENCE_TREE_ROOTS.length).toBe(10);
+  test('names exactly the 7 compiled reference-tree roots, all existing on disk (ADR-034)', () => {
+    expect(REFERENCE_TREE_ROOTS.length).toBe(7);
     for (const rel of REFERENCE_TREE_ROOTS) {
       expect(fs.existsSync(path.join(root, rel)), `missing reference tree: ${rel}`).toBe(true);
     }

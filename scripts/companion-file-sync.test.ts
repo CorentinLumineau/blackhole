@@ -60,10 +60,9 @@ describe('companion-file-sync helpers', () => {
     expect(hasCodeSurfaceTrigger(['package.json'])).toBe(true);
   });
 
-  test('hasAgentSurfaceTrigger matches src/agents/ and codex-agents/ but rejects nonexistent codex-skills/blackhole/agents/', () => {
+  test('hasAgentSurfaceTrigger matches src/agents/ but rejects a path outside the agent surfaces', () => {
     expect(hasAgentSurfaceTrigger(['src/agents/foo.md'])).toBe(true);
-    expect(hasAgentSurfaceTrigger(['codex-agents/orchestrator.yaml'])).toBe(true);
-    expect(hasAgentSurfaceTrigger(['codex-skills/blackhole/agents/orchestrator.md'])).toBe(false);
+        expect(hasAgentSurfaceTrigger(['skills/blackhole/agents/orchestrator.md'])).toBe(false);
     expect(hasAgentSurfaceTrigger(['src/foo.ts'])).toBe(false);
   });
 

@@ -1,9 +1,10 @@
 ---
 type: adr
 summary: "agent-plugins.org v1.0.0 distribution target — Target F skills-only conformant shell at `plugins/blackhole-agent-plugins/` (`plugin.json` + `skills/blackhole/{SKILL.md,references/}`); campaign agents and protocol rules remain on vendor targets B–E until the spec adds portable component types; opt-in git-tracked gating; alternatives B (client-extensions) and C (defer) rejected; owner-approved Option (a)"
-status: accepted
+status: superseded
+superseded_by: ADR-144
 created: 2026-08-12
-last_updated: 2026-08-12
+last_updated: 2026-12-23
 review_trigger: "on ADR acceptance"
 related:
   - documentation/decisions/ADR-009-claude-marketplace-bundle-isolation.md
@@ -240,6 +241,8 @@ On approval (`resume_context: design_approved`), implementation proceeds on **St
 - `src/**`, `PLATFORM_TARGETS`, client extension directories
 
 ## Status
+
+Superseded by ADR-144 - 2026-12-23. The target this ADR describes is removed; the original acceptance follows.
 
 Accepted — owner-approved Option (a) skills-only shell at `plugins/blackhole-agent-plugins/`,
 rejecting Options (b) and (c), `resume_context: design_approved` per ADR-012 E2.3. The `## Gate`

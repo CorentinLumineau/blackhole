@@ -44,7 +44,7 @@ false (no drive-by repairs).
 **Code-surface prefixes** (repo-relative):
 
 - `src/`, `scripts/`, `lib/`, `apps/`, `packages/`, `services/`
-- `.cursor/`, `.claude/`, `codex-skills/`, `codex-agents/`, `templates/hooks/`, `plugins/`
+- `.cursor/`, `.claude/`, `templates/hooks/`, `plugins/`
 - Root manifests: `package.json`, `tsconfig.json`, `bun.lock`, `bun.lockb`, `Cargo.toml`, `go.mod`, `pyproject.toml`
 
 Helper: `needsArchitectureRepair(repoRoot, diffPaths)` in `scripts/lib/companion-file-sync.ts`.
@@ -63,7 +63,6 @@ Helper: `needsArchitectureRepair(repoRoot, diffPaths)` in `scripts/lib/companion
 **Agent-surface prefixes**:
 
 - `src/agents/`, `.cursor/agents/`, `.cursor/rules/`, `.claude/agents/`
-- `codex-agents/`
 - Root `AGENTS.md`, `CLAUDE.md`
 
 Helper: `needsAgentsSymlinkRepair(repoRoot)` for file state; agent-surface diff check is

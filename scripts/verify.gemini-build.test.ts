@@ -141,21 +141,20 @@ describe('evaluateAntigravityRules (V-GEMINI-01 workspace rules guard)', () => {
   });
 });
 
-// Regression for issue #327: checkGeminiBuild/checkCodexAgentFiles previously only tested for a
-// leaked {{#cursor}} or {{#claude}} marker (2 of 5 platforms) — a leaked {{#skills}} or
-// {{#gemini}} block in Codex output, or a leaked {{#skills}} block in Gemini output, went
+// Regression for issue #327: checkGeminiBuild previously only tested for a
+// leaked {{#cursor}} or {{#claude}} marker (two platforms) — a leaked {{#skills}} or
+// {{#gemini}} block in Cursor output, or a leaked {{#skills}} block in Gemini output, went
 // silently undetected. leakedPlatformConditionalMarkers is PLATFORM_TARGETS-driven and closes
-// that gap; it's exported for direct unit coverage for the same reason isAgentCountError in
-// codex-build.check.ts is — its callers close over the repo-root filesystem and can't be
-// exercised in isolation.
-describe('leakedPlatformConditionalMarkers (V-GEMINI-01/V-CODEX-04 gap — #327)', () => {
+// that gap; it's exported for direct unit coverage because its callers close over the repo-root
+// filesystem and can't be exercised in isolation.
+describe('leakedPlatformConditionalMarkers (V-GEMINI-01 gap — #327)', () => {
   test('detects a leaked {{#skills}} marker in Gemini output — previously undetected', () => {
     const leaked = leakedPlatformConditionalMarkers('before {{#skills}}leftover{{/skills}} after', 'gemini');
     expect(leaked).toContain('skills');
   });
 
-  test('detects a leaked {{#gemini}} marker in Codex output — previously undetected', () => {
-    const leaked = leakedPlatformConditionalMarkers('before {{#gemini}}leftover{{/gemini}} after', 'codex');
+  test('detects a leaked {{#gemini}} marker in Cursor output — previously undetected', () => {
+    const leaked = leakedPlatformConditionalMarkers('before {{#gemini}}leftover{{/gemini}} after', 'cursor');
     expect(leaked).toContain('gemini');
   });
 

@@ -765,13 +765,9 @@ describe('isGeneratedBuildPath', () => {
       'references/x.md',
       'agents/x.md',
       'rules/x.mdc',
-      'codex-skills/x/SKILL.md',
-      'codex-agents/x.toml',
-      '.codex-plugin/plugin.json',
       '.agents/build/rules/x.md',
       '.gemini-plugin/x.json',
       '.claude-plugin/marketplace.json',
-      'codex-marketplace.json',
       'SKILL.md',
     ];
     for (const f of generated) expect(isGeneratedBuildPath(f)).toBe(true);

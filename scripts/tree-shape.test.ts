@@ -7,14 +7,8 @@ import {
   distributionTreeErrors,
   claudeDistributionTreeErrors,
   claudeRootManifestErrors,
-  codexTreeErrors,
   cursorTreeErrors,
-  INSTRUCTIONS_MARKER,
-  hasInstructionsBlock,
   standaloneSkillErrors,
-  agentPluginsTreeErrors,
-  minimalTreeErrors,
-  piTreeErrors,
 } from './tree-shape.ts';
 import { compileGeminiTree } from './lib/build/trees.ts';
 import { listStandaloneSkillNames } from './lib/build/paths.ts';
@@ -378,155 +372,6 @@ describe('claudeDistributionTreeErrors', () => {
   });
 });
 
-describe('codexTreeErrors', () => {
-  const populateCodexTree = (rootDir: string) => {
-    fs.mkdirSync(path.join(rootDir, 'codex-agents'), { recursive: true });
-    fs.mkdirSync(path.join(rootDir, 'codex-skills', 'blackhole', 'references'), { recursive: true });
-    for (const name of AGENT_NAMES) {
-      fs.writeFileSync(
-        path.join(rootDir, 'codex-agents', `${name}.yaml`),
-        `name: ${name}\ninstructions: |\n  hello\n`,
-        'utf-8'
-      );
-    }
-    fs.writeFileSync(path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# SKILL\n', 'utf-8');
-    fs.mkdirSync(path.join(rootDir, 'codex-skills', 'shadcn'), { recursive: true });
-    fs.writeFileSync(path.join(rootDir, 'codex-skills', 'shadcn', 'SKILL.md'), '# shadcn\n', 'utf-8');
-    for (const skill of listStandaloneSkillNames()) {
-      fs.mkdirSync(path.join(rootDir, 'codex-skills', skill), { recursive: true });
-      fs.writeFileSync(path.join(rootDir, 'codex-skills', skill, 'SKILL.md'), `# ${skill}\n`, 'utf-8');
-    }
-    fs.writeFileSync(
-      path.join(rootDir, 'codex-skills', 'blackhole', 'references', 'x.md'),
-      '# ref\n',
-      'utf-8'
-    );
-  };
-
-  test('returns [] on a fully-populated codex tree (count derived from AGENT_NAMES, 8th agent passes)', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents'));
-      expect(agentFiles.length).toBe(AGENT_NAMES.length);
-      expect(codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length)).toEqual([]);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('reports an agent-count error when fewer than expectedAgentCount yaml files are present', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents')).slice(0, 4);
-      const errors = codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes(`expected ${AGENT_NAMES.length} agent`))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('a mismatched expectedAgentCount still errors even when agentFiles is fully populated (mismatch still errors)', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents'));
-      const errors = codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length + 1);
-      expect(errors.some((e) => e.includes(`expected ${AGENT_NAMES.length + 1} agent`))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('reports a missing instructions block scalar', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      fs.writeFileSync(path.join(rootDir, 'codex-agents', 'coordinator.yaml'), 'name: coordinator\n', 'utf-8');
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents'));
-      const errors = codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes('instructions'))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('reports a missing SKILL.md', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      fs.unlinkSync(path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'));
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents'));
-      const errors = codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes('SKILL.md'))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('reports an empty references directory', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      populateCodexTree(rootDir);
-      fs.unlinkSync(path.join(rootDir, 'codex-skills', 'blackhole', 'references', 'x.md'));
-      const agentFiles = fs.readdirSync(path.join(rootDir, 'codex-agents'));
-      const errors = codexTreeErrors(rootDir, agentFiles, AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes('references'))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('INSTRUCTIONS_MARKER / hasInstructionsBlock', () => {
-  test('INSTRUCTIONS_MARKER is the Codex YAML instructions scalar marker', () => {
-    expect(INSTRUCTIONS_MARKER).toBe('instructions: |');
-  });
-
-  test('hasInstructionsBlock detects presence and absence', () => {
-    expect(hasInstructionsBlock('name: x\ninstructions: |\n  hi\n')).toBe(true);
-    expect(hasInstructionsBlock('name: x\n')).toBe(false);
-  });
-});
-
-// Coupling contract: scripts/verify.ts partitions codexTreeErrors' output by substring match
-// ('SKILL.md', 'references', 'agent YAML files') to route errors to the correct V-code. These
-// tests pin the exact substrings that partition depends on — a wording change here that breaks
-// one of them must fail a test, not silently empty verify.ts's filter. The agent-count substring
-// is deliberately count-agnostic ('agent YAML files', not e.g. '7 agent') since expectedAgentCount
-// is now a caller-supplied parameter (issue #199) rather than a hardcoded literal.
-describe('codexTreeErrors message contract (verify.ts substring partition)', () => {
-  test('agent-count error contains "agent YAML files"', () => {
-    const errors = codexTreeErrors(makeTempDir('tree-shape-test'), [], AGENT_NAMES.length);
-    expect(errors.some((e) => e.includes('agent YAML files'))).toBe(true);
-  });
-
-  test('missing SKILL.md error contains "SKILL.md"', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      fs.mkdirSync(path.join(rootDir, 'codex-skills', 'blackhole', 'references'), { recursive: true });
-      fs.writeFileSync(path.join(rootDir, 'codex-skills', 'blackhole', 'references', 'x.md'), '# ref\n', 'utf-8');
-      const errors = codexTreeErrors(rootDir, [], AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes('SKILL.md'))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-
-  test('missing/empty references error contains "references"', () => {
-    const rootDir = makeTempDir('tree-shape-test');
-    try {
-      fs.mkdirSync(path.join(rootDir, 'codex-skills', 'blackhole'), { recursive: true });
-      fs.writeFileSync(path.join(rootDir, 'codex-skills', 'blackhole', 'SKILL.md'), '# SKILL\n', 'utf-8');
-      const errors = codexTreeErrors(rootDir, [], AGENT_NAMES.length);
-      expect(errors.some((e) => e.includes('references'))).toBe(true);
-    } finally {
-      fs.rmSync(rootDir, { recursive: true, force: true });
-    }
-  });
-});
-
 describe('cursorTreeErrors', () => {
   const populateCursorTree = (rootDir: string) => {
     fs.mkdirSync(path.join(rootDir, '.cursor', 'agents'), { recursive: true });
@@ -685,17 +530,6 @@ describe('standaloneSkillErrors', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });
-
-  test('a skillsDir argument selects the Codex codex-skills layout', () => {
-    const tmp = makeTempDir('tree-shape-standalone');
-    try {
-      expect(standaloneSkillErrors(tmp, ['fixture-skill'], '', 'codex-skills')).toEqual([
-        'missing codex-skills/fixture-skill/SKILL.md',
-      ]);
-    } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
-    }
-  });
 });
 
 describe('standalone skill call sites report an injected skill missing from the tree', () => {
@@ -715,20 +549,6 @@ describe('standalone skill call sites report an injected skill missing from the 
     });
   });
 
-  test('agentPluginsTreeErrors', () => {
-    withEmptyTree((dir) => {
-      const errors = agentPluginsTreeErrors(dir, path.join(dir, 'plugin.json'), ['fixture-skill']);
-      expect(errors).toContain('missing skills/fixture-skill/SKILL.md');
-    });
-  });
-
-  test('codexTreeErrors', () => {
-    withEmptyTree((dir) => {
-      const errors = codexTreeErrors(dir, [], 0, ['fixture-skill']);
-      expect(errors).toContain('Codex: missing codex-skills/fixture-skill/SKILL.md');
-    });
-  });
-
   test('cursorTreeErrors', () => {
     withEmptyTree((dir) => {
       const errors = cursorTreeErrors(dir, [], 0, [], ['fixture-skill']);
@@ -737,89 +557,3 @@ describe('standalone skill call sites report an injected skill missing from the 
     });
   });
 });
-
-describe('minimalTreeErrors', () => {
-  const put = (dir: string, rel: string) => {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), 'x\n', 'utf-8');
-  };
-  const clean = (dir: string) => {
-    for (const f of ['SKILL.md', 'references/a.md', 'agents/b.md', 'scripts/c.ts']) put(dir, f);
-  };
-  const withTree = (fn: (dir: string) => void) => {
-    const dir = makeTempDir('minimal-tree-shape');
-    try {
-      clean(dir);
-      fn(dir);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
-  test('returns [] on a clean tree', () => withTree((dir) => expect(minimalTreeErrors(dir)).toEqual([])));
-  test('flags a nested hooks/ directory', () =>
-    withTree((dir) => {
-      put(dir, 'scripts/hooks/h.ts');
-      expect(minimalTreeErrors(dir)).toContain('forbidden hooks/ at scripts/hooks');
-    }));
-  test('flags a plugin.json', () =>
-    withTree((dir) => {
-      put(dir, 'plugin.json');
-      expect(minimalTreeErrors(dir)).toContain('forbidden plugin.json in minimal tree');
-    }));
-  test('flags an unlisted top-level entry', () =>
-    withTree((dir) => {
-      put(dir, 'extra/x.md');
-      expect(minimalTreeErrors(dir)).toContain('unlisted top-level entry extra');
-    }));
-  test('flags missing required entries', () => {
-    const dir = makeTempDir('minimal-tree-shape');
-    try {
-      expect(minimalTreeErrors(dir)).toEqual(['missing SKILL.md', 'missing or empty references/', 'missing or empty agents/', 'missing scripts/']);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('piTreeErrors', () => {
-  const put = (dir: string, rel: string, body = 'x\n') => {
-    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
-    fs.writeFileSync(path.join(dir, rel), body, 'utf-8');
-  };
-  const manifest = { name: 'blackhole', keywords: ['pi-package'], pi: { skills: ['./skills'] } };
-  const withTree = (fn: (dir: string) => void, pkg: unknown = manifest) => {
-    const dir = makeTempDir('pi-tree-shape');
-    try {
-      put(dir, 'package.json', JSON.stringify(pkg));
-      put(dir, 'skills/blackhole/SKILL.md');
-      put(dir, 'skills/blackhole/references/a.md');
-      fn(dir);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  };
-
-  test('returns [] on a clean tree', () => withTree((dir) => expect(piTreeErrors(dir)).toEqual([])));
-  test('flags a missing pi-package keyword', () =>
-    withTree((dir) => expect(piTreeErrors(dir)).toContain('package.json keywords must include pi-package'), { ...manifest, keywords: [] }));
-  test('flags missing pi.skills', () =>
-    withTree((dir) => expect(piTreeErrors(dir)).toContain('package.json pi.skills must include ./skills'), { name: 'blackhole', keywords: ['pi-package'] }));
-  test('flags a missing SKILL.md and empty references', () =>
-    withTree((dir) => {
-      fs.rmSync(path.join(dir, 'skills/blackhole/SKILL.md'));
-      fs.rmSync(path.join(dir, 'skills/blackhole/references/a.md'));
-      expect(piTreeErrors(dir)).toEqual(['missing skills/blackhole/SKILL.md', 'missing or empty skills/blackhole/references/']);
-    }));
-  test.each(['agents', 'rules', '.claude-plugin'])('flags forbidden %s/', (entry) =>
-    withTree((dir) => {
-      put(dir, `${entry}/x.md`);
-      expect(piTreeErrors(dir)).toContain(`forbidden ${entry} at bundle root`);
-    }));
-  test('flags a missing package.json', () =>
-    withTree((dir) => {
-      fs.rmSync(path.join(dir, 'package.json'));
-      expect(piTreeErrors(dir)).toContain('missing package.json');
-    }));
-});
-

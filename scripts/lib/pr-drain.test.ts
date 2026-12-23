@@ -168,6 +168,17 @@ describe('prHolds', () => {
     expect(heldOf({ '7': { status: 'blocked', pr: 70, notes } }, [pr(70)])).toEqual([70]);
   });
 
+  test('a cycle note left behind by an unblock does not', () => {
+    const entry = (status: string): QueueIssue => ({ status, pr: 70, route: {}, notes: 'merge-order cycle with #8', last_review: { status: 'changes_requested' } }) as unknown as QueueIssue;
+    expect(heldOf({ '7': entry('blocked') }, [pr(70)])).toEqual([70]);
+    expect(heldOf({ '7': entry('in-flight') }, [pr(70)])).toEqual([]);
+  });
+
+  test('a note that says someone is on it, with no worker stamp, does not count as running', () => {
+    const entry = { status: 'blocked', pr: 70, route: {}, notes: 'investigator-escalated', last_review: { status: 'changes_requested' } } as unknown as QueueIssue;
+    expect([...prHolds({ issues: { '7': entry } }, [], [pr(70)], {}).running]).toEqual([]);
+  });
+
   test.each(['another lane: cursor', 'waiting-on-trunk-fix', 'ci-red'])('one noted %s does not', (notes) => {
     expect(heldOf({ '7': { status: 'ready', pr: 70, notes } }, [pr(70)])).toEqual([]);
   });

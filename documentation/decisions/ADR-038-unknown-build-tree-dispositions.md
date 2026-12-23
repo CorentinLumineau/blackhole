@@ -4,7 +4,7 @@ summary: "Dispositions for the three Unknown committed build trees left by the #
 status: accepted
 review_trigger: "on build target change"
 created: 2026-09-04
-last_updated: 2026-09-04
+last_updated: 2026-12-23
 related:
   - documentation/audits/build-tree-install-resolution.md
   - documentation/decisions/ADR-009-claude-marketplace-bundle-isolation.md
@@ -200,3 +200,7 @@ nothing and cannot stall.
 - `documentation/audits/build-tree-install-resolution.md` § Classification summary still reads
   "Unknown (3)". That file is outside this issue's Touch-Paths and is not edited here; updating
   it to cite this record is filed as a follow-up.
+
+## Post-acceptance amendments
+
+- 2026-12-23 (ADR-144): D3 no longer applies, because the Codex target and `codex-agents/` are removed. D1 and D2 stand.

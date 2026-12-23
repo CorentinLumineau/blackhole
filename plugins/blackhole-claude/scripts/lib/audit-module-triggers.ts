@@ -29,7 +29,7 @@ export type AuditContext = {
 // One home for every path set a predicate uses. `AUDIT_TRIGGER_GLOBS` is also what
 // `findTriggerGlobDrift` (audit-modules.check.ts, Leg E) requires each reviewer stub to spell out,
 // so the stub wording and the predicate cannot name different paths.
-const DOC_GLOBS = ['**/*.md', 'documentation/**', 'codex-agents/*.yaml'] as const;
+const DOC_GLOBS = ['**/*.md', 'documentation/**'] as const;
 export const HOOKS_GLOB = 'templates/hooks/**';
 const TEST_GLOBS = ['**/*.test.{ts,tsx,js,mjs}', '**/__tests__/**'] as const;
 // Hand-authored roots: a changed path outside them is a generated mirror, not source.

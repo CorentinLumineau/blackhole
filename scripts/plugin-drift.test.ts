@@ -141,8 +141,6 @@ describe('detectMultiHarnessDrift', () => {
   const claudeManifest = path.join(homeDir, '.claude', 'plugins', 'installed_plugins.json');
   const geminiManifest = path.join(homeDir, '.gemini', 'config', 'plugins', 'blackhole', 'plugin.json');
   const cursorManifest = path.join(homeDir, '.cursor', 'plugins', 'local', 'blackhole', '.cursor-plugin', 'plugin.json');
-  const codexDirectManifest = path.join(homeDir, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json');
-  const codexCacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', 'blackhole-codex', 'blackhole');
   const skillsManifest = path.join(homeDir, '.agents', 'skills', 'blackhole', 'package.json');
 
   const run = (
@@ -189,13 +187,12 @@ describe('detectMultiHarnessDrift', () => {
     expect(run({ [vendoredPkg]: JSON.stringify({ name: 'blackhole' }) }).status).toBe('error');
   });
 
-  test('matches all five harnesses when versions align', () => {
+  test('matches all four harnesses when versions align', () => {
     const report = run({
       [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
       [claudeManifest]: claudeFile([{ scope: 'user', version: '1.8.1' }]),
       [geminiManifest]: JSON.stringify({ version: '1.8.1' }),
       [cursorManifest]: JSON.stringify({ version: '1.8.1' }),
-      [codexDirectManifest]: JSON.stringify({ version: '1.8.1' }),
       [skillsManifest]: JSON.stringify({ version: '1.8.1' }),
     });
     expect(report.status).toBe('ok');
@@ -204,7 +201,6 @@ describe('detectMultiHarnessDrift', () => {
       ['claude', 'match'],
       ['gemini', 'match'],
       ['cursor', 'match'],
-      ['codex', 'match'],
       ['skills', 'match'],
     ]);
   });
@@ -219,12 +215,11 @@ describe('detectMultiHarnessDrift', () => {
       ['claude', 'skip'],
       ['gemini', 'match'],
       ['cursor', 'skip'],
-      ['codex', 'skip'],
       ['skills', 'skip'],
     ]);
   });
 
-  test('detects drift across Claude, Gemini, Cursor, Codex, and skills.sh naming both versions', () => {
+  test('detects drift across Claude, Gemini, Cursor, and skills.sh naming both versions', () => {
     const report = run({
       [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
       [claudeManifest]: claudeFile([
@@ -233,7 +228,6 @@ describe('detectMultiHarnessDrift', () => {
       ]),
       [geminiManifest]: JSON.stringify({ version: '1.6.0' }),
       [cursorManifest]: JSON.stringify({ version: '1.5.0' }),
-      [codexDirectManifest]: JSON.stringify({ version: '1.4.0' }),
       [skillsManifest]: JSON.stringify({ version: '1.9.0' }),
     });
     expect(report.status).toBe('drift');
@@ -251,29 +245,9 @@ describe('detectMultiHarnessDrift', () => {
     expect(byHarness.cursor.detail).toContain('1.8.1');
     expect(byHarness.cursor.detail).toContain('1.5.0');
 
-    expect(byHarness.codex).toMatchObject({ status: 'drift', mismatchedVersions: ['1.4.0'] });
-    expect(byHarness.codex.detail).toContain('1.8.1');
-    expect(byHarness.codex.detail).toContain('1.4.0');
-
     expect(byHarness.skills).toMatchObject({ status: 'drift', mismatchedVersions: ['1.9.0'] });
     expect(byHarness.skills.detail).toContain('1.8.1');
     expect(byHarness.skills.detail).toContain('1.9.0');
-  });
-
-  test('reads Codex plugin version from cached marketplace directory when direct install is absent', () => {
-    const cachedManifest = path.join(codexCacheRoot, '1.3.0', '.codex-plugin', 'plugin.json');
-    const report = run(
-      {
-        [vendoredPkg]: JSON.stringify({ version: '1.8.1' }),
-        [cachedManifest]: JSON.stringify({ version: '1.3.0' }),
-      },
-      { [codexCacheRoot]: ['1.3.0'] },
-    );
-    const codex = report.harnesses.find((h) => h.harness === 'codex');
-    expect(report.status).toBe('drift');
-    expect(codex).toMatchObject({ status: 'drift', mismatchedVersions: ['1.3.0'] });
-    expect(codex?.detail).toContain('1.8.1');
-    expect(codex?.detail).toContain('1.3.0');
   });
 
   test('reads the Cursor marketplace cache layout (<sha>/.claude-plugin/plugin.json) and reports drift', () => {

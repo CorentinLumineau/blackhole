@@ -151,13 +151,12 @@ const DRIFT_CHECK_IDS: Record<HarnessName, string> = {
   claude: 'D-DRIFT-CLAUDE',
   gemini: 'D-DRIFT-GEMINI',
   cursor: 'D-DRIFT-CURSOR',
-  codex: 'D-DRIFT-CODEX',
   skills: 'D-DRIFT-SKILLS',
 };
 
 /**
  * WARN when a project vendors blackhole (vendor/blackhole) at a different version from installed
- * Claude, Gemini, Cursor, Codex, or skills.sh plugins, or when `.gitmodules` declares
+ * Claude, Gemini, Cursor, or skills.sh plugins, or when `.gitmodules` declares
  * `vendor/blackhole` as an uninitialized submodule. Marks non-vendored repos and absent harnesses
  * as `skip`.
  */

@@ -14,7 +14,7 @@ Campaign protocol state lives **only** under `.blackhole/*`:
 The following are **not** blackhole protocol state:
 
 - `.agents/orchestrator/`, `.agents/worker_*/`, `.agents/explorer_*/` — ephemeral session handoff dirs
-- All build-output trees (`.cursor/`, `.claude/`, `skills/`, `codex-*`, `.agents/build/`, etc.)
+- All build-output trees (`.cursor/`, `.claude/`, `skills/`, `.agents/build/`, etc.)
 
 Full harness-wide rule: `blackhole-protocol.md` § Campaign state vs. agent handoff dirs.
 

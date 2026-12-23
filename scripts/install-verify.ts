@@ -14,13 +14,6 @@ const root = path.resolve(import.meta.dirname, '..');
 export type InstallStatus = 'PASS' | 'PARTIAL' | 'FAIL';
 export type InstallCheck = { platform: string; status: InstallStatus; detail?: string };
 
-const CODEX_ARTIFACTS = [
-  '.codex-plugin',
-  'codex-skills',
-  'codex-agents',
-  'codex-marketplace.json',
-] as const;
-
 const OWN_SYMLINK_NAME_PATTERN = /blackhole|bc-campaign|backlog-campaign/;
 
 export function checkCursorRow(repoRoot: string): InstallCheck {
@@ -80,24 +73,6 @@ export function checkGeminiRow(homeDir: string): InstallCheck {
     };
   }
   return { platform: 'Gemini', status: 'PASS', detail: 'not installed' };
-}
-
-export function checkCodexRow(repoRoot: string): InstallCheck {
-  const present = CODEX_ARTIFACTS.filter((name) => fs.existsSync(path.join(repoRoot, name)));
-
-  if (present.length === CODEX_ARTIFACTS.length) return { platform: 'Codex', status: 'PASS' };
-  if (present.length === 0) {
-    return {
-      platform: 'Codex',
-      status: 'FAIL',
-      detail: 'no Codex artifacts committed — run `bun run build`',
-    };
-  }
-  return {
-    platform: 'Codex',
-    status: 'PARTIAL',
-    detail: `${present.length}/${CODEX_ARTIFACTS.length} Codex artifacts present`,
-  };
 }
 
 export function checkSkillsShGlobalRow(homeDir: string): InstallCheck {
@@ -209,7 +184,6 @@ export function runInstallChecks(repoRoot: string, homeDir: string): InstallChec
     checkCursorRow(repoRoot),
     checkClaudeRow(repoRoot),
     checkGeminiRow(homeDir),
-    checkCodexRow(repoRoot),
     checkSkillsShGlobalRow(homeDir),
     checkAgentsSkillsDirRow(homeDir),
     checkUnharnessedRow(homeDir),

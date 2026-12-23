@@ -1,5 +1,5 @@
 // § facts — machine-checkable ground truth, declared exactly once (ADR-007 T3/R1′). Direct
-// consumers: scripts/checks/{ground-truth,vocabulary,playbook,codex-build,
+// consumers: scripts/checks/{ground-truth,vocabulary,playbook,
 // claude-dist,gemini-build,agent-dir-citations}.check.ts, scripts/{verify,doctor,install-verify}.ts,
 // scripts/lib/check-common.ts, and verify.* / build / tree-shape tests. verify.ts's
 // facts-conformance check (V-GROUND-01) compares an independent filesystem/doc scan against
@@ -20,7 +20,6 @@ export const CLAUDE_RULES_BYTE_CEILING = 14_000;
 /** The 8 agent files — bare names (no prefix) since the Blackhole rename (#64). */
 export const AGENT_NAMES = ['coordinator', 'orchestrator', 'planner', 'implementer', 'reviewer', 'router', 'investigator', 'hunter', 'auditor'] as const;
 export const AGENT_MD_FILES = new Set(AGENT_NAMES.map((n) => `${n}.md`));
-export const AGENT_YAML_FILES = new Set(AGENT_NAMES.map((n) => `${n}.yaml`));
 
 /** Exact phase strings used in `queue.json` `issues.*.phase` (V-PHASE-01). */
 export const PHASE_NAMES = ['handle', 'plan', 'implement', 'review', 'done'] as const;
@@ -183,7 +182,7 @@ export const HUNT_KINDS = ['quickwins', 'best-practices', 'coverage', 'refactor'
 
 /** Platform build targets (V-VOCAB-01) — see `PLATFORM_TARGETS` above `type Target`; also the
  *  declared side of the scripts/**\/*.ts scan for any stray re-hardcoded copy of this array. */
-export const PLATFORM_TARGETS = ['cursor', 'claude', 'skills', 'gemini', 'codex'] as const;
+export const PLATFORM_TARGETS = ['cursor', 'claude', 'skills', 'gemini'] as const;
 
 export type Target = (typeof PLATFORM_TARGETS)[number];
 
