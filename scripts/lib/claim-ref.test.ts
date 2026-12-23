@@ -46,6 +46,17 @@ describe('standingOf', () => {
     expect(standingOf(before, A, T0)).toBe('held');
     expect(standingOf(held({ ...B, shared: true }, T0 - HOUR), { ...A, shared: true }, T0)).toBe('held');
   });
+
+  test.each([
+    ['same lane and host, past the lease', { host: 'h1' }, { host: 'h1' }, CLAIM_LEASE_MS + 1, 'expired'],
+    ['same lane and host, still renewed', { host: 'h1' }, { host: 'h1' }, CLAIM_LEASE_MS, 'held'],
+    ['another host, in the grace', { host: 'h1' }, { host: 'h2' }, CLAIM_LEASE_MS + CLAIM_GRACE_MS, 'held'],
+    ['another host, past the grace', { host: 'h1' }, { host: 'h2' }, CLAIM_LEASE_MS + CLAIM_GRACE_MS + 1, 'expired'],
+    ['another lane on the same host', { host: 'h1', lane: 'antigravity' }, { host: 'h1' }, CLAIM_LEASE_MS + 1, 'held'],
+    ['records without a host', {}, {}, CLAIM_LEASE_MS + 1, 'held'],
+  ])('a stopped session, local state: %s', (_name, before, after, idle, expected) => {
+    expect(standingOf(held({ ...B, ...before }, T0 - idle), { ...A, ...after }, T0)).toBe(expected as never);
+  });
 });
 
 describe('acquireClaims', () => {
@@ -144,7 +155,10 @@ describe('claimHolder', () => {
     const me = claimHolder(dir, 'claude');
     expect(me.holder).toMatch(/^[0-9a-f]{12}$/);
     expect(claimHolder(dir, 'claude')).toEqual(me);
-    expect(claimHolder(path.join(dir, 'other'), 'claude').holder).not.toBe(me.holder);
+    const other = claimHolder(path.join(dir, 'other'), 'claude');
+    expect(other.holder).not.toBe(me.holder);
+    expect(other.host).toBe(me.host as string);
+    expect(me.host).toMatch(/^[0-9a-f]{12}$/);
     expect(me.shared).toBeUndefined();
   });
 
@@ -187,6 +201,14 @@ describe('gitClaimStore on a real remote', () => {
     expect([...a.read()].map(([n, t]) => [n, t.record.holder])).toEqual([[7, B.holder], [8, A.holder]]);
   });
 
+  test('a new worktree on the same host takes over the claim of a stopped session after the lease', () => {
+    const [old, next] = ['a', 'b'].map((name) => ({ store: clone(name), me: claimHolder(path.join(dir, name), 'claude') }));
+    acquireClaims(old.store, [7], old.me, T0);
+    expect(acquireClaims(next.store, [7], next.me, T0 + CLAIM_LEASE_MS).won).toEqual([]);
+    expect(acquireClaims(next.store, [7], next.me, T0 + CLAIM_LEASE_MS + 1).won).toEqual([7]);
+    expect(checkClaim(old.store, 7, old.me, T0 + CLAIM_LEASE_MS + 2).verdict).toBe('LOST');
+  });
+
   test('an atomic write lands on every ref or on none', () => {
     const a = clone('a');
     const b = clone('b');
@@ -204,6 +226,7 @@ describe('gitClaimStore on a real remote', () => {
     expect(shown).toMatch(/^blackhole \S+ blackhole \S+ \{"v":1,/);
     expect(shown).not.toContain(os.hostname());
     expect(shown).not.toContain(dir);
+    expect(shown).not.toContain(os.homedir());
   });
 
   test('a ref whose message is not a claim holds from its commit time', () => {
