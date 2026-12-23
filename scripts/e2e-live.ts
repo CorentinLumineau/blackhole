@@ -2,9 +2,11 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
+import { assertPluginBuilt, BUILD_INPUTS } from './eval-record.ts';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
+import { ATTESTATION_REL } from './lib/release-gate.ts';
 import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, miniHeld, runLive, runMiniCampaign, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
 
 // The live tier (ADR-053 D3, T5): `spike` proves how `claude -p` is isolated from the host, `run`
@@ -66,6 +68,22 @@ function checkCaptures(baseline: string | undefined, plugin: string | undefined,
   return evaluateSpike({ baseline: side(baseline), plugin: side(plugin), declaredEvents: declaredHookEvents(pluginDir) });
 }
 
+/**
+ * An attestation names HEAD, so the plugin that runs has to be HEAD's: built from this checkout's sources, with neither
+ * edited since the commit. A plugin tree elsewhere cannot be checked and may only be attested to another file.
+ */
+export function assertRunsHead(repoRoot: string, pluginDir: string, outPath: string): void {
+  const relative = path.relative(repoRoot, path.resolve(pluginDir));
+  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+    if (path.resolve(outPath) !== path.join(repoRoot, ATTESTATION_REL)) return;
+    throw new Error(`--plugin-dir ${pluginDir} is outside the checkout; pass --out to attest it elsewhere than ${ATTESTATION_REL}`);
+  }
+  const status = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', relative, ...BUILD_INPUTS], { encoding: 'utf8' });
+  if (status.status !== 0) throw new Error(`git status failed: ${status.stderr}`);
+  if (status.stdout.trim()) throw new Error(`uncommitted changes in the plugin tree or a build input; commit them first:\n${status.stdout.trimEnd()}`);
+  assertPluginBuilt(repoRoot, path.resolve(pluginDir));
+}
+
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
   if (!command || !Object.hasOwn(VALUE_FLAGS, command)) {
@@ -94,8 +112,7 @@ function main(argv: string[]): number {
     const k = Number(flag('k') ?? 3);
     const model = flag('model');
     if (!model) throw new Error('--model is required: pin the model the attestation names');
-    const commit = spawnSync('git', ['-C', CHECKOUT_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
-    const attestation = runLive({
+    const options = {
       pluginDir,
       model,
       maxCostUsd: number(flag('max-cost-usd'), '--max-cost-usd'),
@@ -103,8 +120,10 @@ function main(argv: string[]): number {
       k,
       evalsDir: flag('evals-dir') ?? DEFAULT_EVALS_DIR,
       outPath: flag('out') ?? DEFAULT_ATTESTATION_PATH,
-      commit,
-    });
+    };
+    assertRunsHead(CHECKOUT_ROOT, pluginDir, options.outPath);
+    const commit = spawnSync('git', ['-C', CHECKOUT_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+    const attestation = runLive({ ...options, commit });
     console.log(`live run: ${attestation.verdict}${attestation.fail_reasons.length ? ` (${attestation.fail_reasons.join(', ')})` : ''}`);
     return attestation.verdict === 'pass' ? 0 : 1;
   }
