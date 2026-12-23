@@ -22,7 +22,7 @@ binding rule it comes from.
    workflows and wait unreviewed).
 2. **Generated trees.** Edit `src/`, `templates/` or `scripts/`, then run `bun run build` and commit
    the regenerated output with it. Never hand-edit the build outputs (`.cursor/`, `.claude/`, `.agents/build/`,
-   `plugins/`, `skills/`, `agents/`, `rules/`, `references/`, `codex-skills/`, `codex-agents/`,
+   `plugins/`, `skills/`, `agents/`, `rules/`, `references/`,
    `.claude-plugin/`).
 3. **Campaign state and releases**: `.blackhole/**`, the `version` in `package.json`, `cliff.toml`.
    Releases are cut by the cadence workflow only (ADR-060, ADR-063).

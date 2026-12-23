@@ -7,7 +7,6 @@ import {
   checkAgentsSkillsDirRow,
   checkBrokenSymlinksRow,
   checkClaudeRow,
-  checkCodexRow,
   checkCursorRow,
   checkGeminiRow,
   checkSkillsShGlobalRow,
@@ -15,17 +14,6 @@ import {
   exitCodeFromInstallChecks,
   type InstallCheck,
 } from './install-verify';
-
-const CODEX_ARTIFACTS = ['.codex-plugin', 'codex-skills', 'codex-agents', 'codex-marketplace.json'];
-
-function writeCodexArtifact(repoRoot: string, name: string): void {
-  const target = path.join(repoRoot, name);
-  if (name.endsWith('.json')) {
-    fs.writeFileSync(target, '{}');
-  } else {
-    fs.mkdirSync(target, { recursive: true });
-  }
-}
 
 describe('checkCursorRow', () => {
   test('PASS when all expected bc agents present', () => {
@@ -160,34 +148,6 @@ describe('checkGeminiRow', () => {
     withTempDir('install-verify-gemini-', (home) => {
       const check = checkGeminiRow(home);
       expect(check.status).toBe('PASS');
-    });
-  });
-});
-
-describe('checkCodexRow', () => {
-  test('PASS when all 4 committed artifacts present', () => {
-    withTempDir('install-verify-codex-', (root) => {
-      for (const name of CODEX_ARTIFACTS) writeCodexArtifact(root, name);
-
-      const check = checkCodexRow(root);
-      expect(check.status).toBe('PASS');
-    });
-  });
-
-  test('PARTIAL when some artifacts present', () => {
-    withTempDir('install-verify-codex-', (root) => {
-      writeCodexArtifact(root, '.codex-plugin');
-      writeCodexArtifact(root, 'codex-marketplace.json');
-
-      const check = checkCodexRow(root);
-      expect(check.status).toBe('PARTIAL');
-    });
-  });
-
-  test('FAIL when no artifacts present', () => {
-    withTempDir('install-verify-codex-', (root) => {
-      const check = checkCodexRow(root);
-      expect(check.status).toBe('FAIL');
     });
   });
 });

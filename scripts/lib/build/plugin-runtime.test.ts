@@ -3,9 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
 import {
-  AGENT_PLUGINS_ROOT_NOTE,
-  CODEX_PLUGIN_ROOT_SHELL_EXPR,
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
+  CURSOR_PLUGIN_ROOT_NOTE,
   CURSOR_PLUGIN_ROOT_SHELL_EXPR,
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
@@ -59,13 +58,13 @@ describe('rewriteDirScriptInvocations & unrewrittenInvocationErrorsForDir', () =
       expect(beforeErrors.some((e) => e.includes('rule.mdc:1'))).toBe(true);
       expect(beforeErrors.some((e) => e.includes('agent.yaml:2'))).toBe(true);
 
-      rewriteDirScriptInvocations(dir, CODEX_PLUGIN_ROOT_SHELL_EXPR);
+      rewriteDirScriptInvocations(dir, CURSOR_PLUGIN_ROOT_SHELL_EXPR);
       expect(unrewrittenInvocationErrorsForDir(dir, 'Test')).toEqual([]);
       expect(fs.readFileSync(path.join(dir, 'rule.mdc'), 'utf-8')).toContain(
-        `bash ${CODEX_PLUGIN_ROOT_SHELL_EXPR}/scripts/detect-frontend.sh`,
+        `bash ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/detect-frontend.sh`,
       );
       expect(fs.readFileSync(path.join(dir, 'agent.yaml'), 'utf-8')).toContain(
-        `bun ${CODEX_PLUGIN_ROOT_SHELL_EXPR}/scripts/forge-scope.ts`,
+        `bun ${CURSOR_PLUGIN_ROOT_SHELL_EXPR}/scripts/forge-scope.ts`,
       );
     });
   });
@@ -108,7 +107,7 @@ describe('finalizePluginRuntimeBundle & pluginRuntimeErrors', () => {
         extraEntrypoints: CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
         copyPatterns: true,
         skillPath,
-        skillNote: AGENT_PLUGINS_ROOT_NOTE,
+        skillNote: CURSOR_PLUGIN_ROOT_NOTE,
       });
 
       expect(
@@ -116,29 +115,29 @@ describe('finalizePluginRuntimeBundle & pluginRuntimeErrors', () => {
           label: 'Test bundle',
           destRoot: dir,
           extraEntrypoints: CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
-          forbiddenCitationPrefix: 'plugins/blackhole-agent-plugins/',
+          forbiddenCitationPrefix: 'plugins/blackhole-claude/',
         }),
       ).toEqual([]);
 
       expect(fs.existsSync(path.join(dir, 'scripts', 'validate-worker-json.ts'))).toBe(true);
       expect(fs.existsSync(path.join(dir, 'scripts', 'campaign-resume-signal.ts'))).toBe(true);
       expect(fs.existsSync(path.join(dir, 'hooks', 'patterns', 'file-patterns.json'))).toBe(true);
-      expect(fs.readFileSync(skillPath, 'utf-8')).toContain(AGENT_PLUGINS_ROOT_NOTE.trim());
+      expect(fs.readFileSync(skillPath, 'utf-8')).toContain(CURSOR_PLUGIN_ROOT_NOTE.trim());
     });
   });
 
   test('reports missing patterns, missing scripts, unrewritten calls, and forbidden citations', () => {
     withTempDir('plugin-runtime-errors', (dir) => {
-      fs.writeFileSync(path.join(dir, 'bad.yaml'), 'cmd: bun run scripts/usage.ts\nref: plugins/blackhole-agent-plugins/skills/x.md\n');
+      fs.writeFileSync(path.join(dir, 'bad.yaml'), 'cmd: bun run scripts/usage.ts\nref: plugins/blackhole-claude/skills/x.md\n');
       const errors = pluginRuntimeErrors({
         label: 'Broken bundle',
         destRoot: dir,
-        forbiddenCitationPrefix: 'plugins/blackhole-agent-plugins/',
+        forbiddenCitationPrefix: 'plugins/blackhole-claude/',
       });
       expect(errors.some((e) => e.includes('missing hooks/patterns/file-patterns.json'))).toBe(true);
       expect(errors.some((e) => e.includes('missing runtime script scripts/usage.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('bad.yaml:1 runs repo-relative scripts/usage.ts'))).toBe(true);
-      expect(errors.some((e) => e.includes('bad.yaml cites repo-relative plugins/blackhole-agent-plugins/'))).toBe(true);
+      expect(errors.some((e) => e.includes('bad.yaml cites repo-relative plugins/blackhole-claude/'))).toBe(true);
     });
   });
 });

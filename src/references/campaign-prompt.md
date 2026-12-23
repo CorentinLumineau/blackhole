@@ -12,9 +12,6 @@ Use when not invoking the orchestrator via native `/goal`.
 {{#gemini}}
 Antigravity has no `/goal` command — this prompt replaces it when the coordinator spawns the background orchestrator.
 {{/gemini}}
-{{#codex}}
-Codex supports native `/goal run blackhole until empty` — use this prompt when the coordinator spawns the background orchestrator instead.
-{{/codex}}
 
 ```
 Implement ALL open issues on the forge until zero open issues and zero open
@@ -153,10 +150,3 @@ owns the in-turn barrier for its background worker batches.
 
 **Resume (orchestrator completed/failed):** spawn a fresh orchestrator with campaign-prompt + filled SESSION_HANDOFF block.
 {{/gemini}}
-{{#codex}}
-**First spawn:** invoke the `orchestrator` agent (`codex-agents/orchestrator.yaml`) in background with the campaign prompt above (or use `/goal run blackhole until empty` directly).
-
-**Resume (user feedback):** resume the orchestrator session with the user's message — do not re-paste the full campaign prompt.
-
-**Resume (orchestrator completed/failed):** spawn a fresh `orchestrator` with campaign-prompt + filled SESSION_HANDOFF block.
-{{/codex}}

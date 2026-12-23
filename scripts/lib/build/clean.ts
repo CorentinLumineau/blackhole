@@ -7,11 +7,6 @@ import {
   CLAUDE_DISTRIBUTION_ROOT,
   DISTRIBUTION_ROOT,
   GEMINI_TARGET_DIRS,
-  CODEX_TARGET_DIRS,
-  AGENT_PLUGINS_DISTRIBUTION_ROOT,
-  AGENT_PLUGINS_TARGET_DIRS,
-  MINIMAL_DISTRIBUTION_ROOT,
-  PI_DISTRIBUTION_ROOT,
   DEPRECATED_BUILD_FLAGS,
   CLAUDE_NATIVE_GENERATED_DIRS,
 } from './paths.ts';
@@ -42,9 +37,7 @@ export const cleanDir = (dirPath: string) => {
 const args = new Set(process.argv.slice(2));
 
 // 1. Resolve deprecated-flag warnings and decide which targets build this run.
-export const determineBuildTargets = (
-  cliArgs: Set<string> = args
-): { gemini: boolean; codex: boolean; agentPlugins: boolean } => {
+export const determineBuildTargets = (cliArgs: Set<string> = args): { gemini: boolean } => {
   for (const flag of DEPRECATED_BUILD_FLAGS) {
     if (cliArgs.has(flag)) {
       console.error(
@@ -55,30 +48,18 @@ export const determineBuildTargets = (
   }
 
   const geminiTracked = isTargetTracked(root, GEMINI_TARGET_DIRS);
-  const codexTracked = isTargetTracked(root, CODEX_TARGET_DIRS);
-  const agentPluginsTracked = isTargetTracked(root, AGENT_PLUGINS_TARGET_DIRS);
   if (!geminiTracked) {
     console.error(
       '[build] gemini build targets are not tracked in git — gemini output dirs will be skipped until git-tracked.'
     );
   }
-  if (!codexTracked) {
-    console.error(
-      '[build] codex build targets are not tracked in git — codex output dirs will be skipped until git-tracked.'
-    );
-  }
-  if (!agentPluginsTracked) {
-    console.error(
-      '[build] agent-plugins build targets are not tracked in git — agent-plugins output dirs will be skipped until git-tracked.'
-    );
-  }
 
   // Tracked ⇒ built (ADR-007 T2/R5′). Deprecated CLI flags are ignored for gating — only
-  // git tracking decides whether gemini/codex targets compile (deprecation notice above).
-  return { gemini: geminiTracked, codex: codexTracked, agentPlugins: agentPluginsTracked };
+  // git tracking decides whether the gemini targets compile (deprecation notice above).
+  return { gemini: geminiTracked };
 };
 
-export const cleanBuildDirectories = (targets: { gemini: boolean; codex: boolean; agentPlugins: boolean }) => {
+export const cleanBuildDirectories = (targets: { gemini: boolean }) => {
   console.log('Cleaning existing build directories...');
   cleanDir(path.join(root, 'rules'));
   cleanDir(path.join(root, 'agents'));
@@ -96,30 +77,15 @@ export const cleanBuildDirectories = (targets: { gemini: boolean; codex: boolean
   for (const dir of CLAUDE_NATIVE_GENERATED_DIRS) cleanDir(path.join(root, dir));
   cleanDir(path.join(root, '.claude-plugin'));
   // Claude marketplace distribution bundle (ADR-009) — unconditional like the rest of Target C
-  // above, not gated behind the Gemini/Codex tracked-target opt-in flags: it is the redistributable
+  // above, not gated behind the Gemini tracked-target check: it is the redistributable
   // form of the always-built repo-root .claude/ Target C, not an optional bonus target.
   cleanDir(path.join(root, CLAUDE_DISTRIBUTION_ROOT));
-  // Minimal-harness bundle: unconditional, a committed target like the Claude bundle.
-  cleanDir(path.join(root, MINIMAL_DISTRIBUTION_ROOT));
-  // Pi package tree: unconditional for the same reason.
-  cleanDir(path.join(root, PI_DISTRIBUTION_ROOT));
   if (targets.gemini) {
     cleanDir(path.join(root, AGENTS_BUILD_ROOT));
     cleanDir(path.join(root, '.gemini-plugin'));
     cleanDir(path.join(root, DISTRIBUTION_ROOT));
   }
-  if (targets.agentPlugins) {
-    cleanDir(path.join(root, AGENT_PLUGINS_DISTRIBUTION_ROOT));
-  }
-  if (targets.codex) {
-    cleanDir(path.join(root, 'codex-agents'));
-    cleanDir(path.join(root, 'codex-skills'));
-    cleanDir(path.join(root, '.codex-plugin'));
-  }
   if (fs.existsSync(path.join(root, 'SKILL.md'))) {
     fs.unlinkSync(path.join(root, 'SKILL.md'));
-  }
-  if (targets.codex && fs.existsSync(path.join(root, 'codex-marketplace.json'))) {
-    fs.unlinkSync(path.join(root, 'codex-marketplace.json'));
   }
 };

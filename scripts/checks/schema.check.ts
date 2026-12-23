@@ -21,31 +21,6 @@ export const validateGeminiPluginFixture = (label: string, data: Record<string, 
   return errors;
 };
 
-export const validateCodexPluginFixture = (label: string, data: Record<string, unknown>): string[] => {
-  const errors: string[] = [];
-  for (const key of ['name', 'interface', 'skills']) {
-    if (!data[key]) errors.push(`${label}: missing ${key}`);
-  }
-  const iface = data.interface as Record<string, unknown> | undefined;
-  if (iface && !iface.displayName) {
-    errors.push(`${label}: interface missing displayName`);
-  }
-  return errors;
-};
-
-export const validateCodexMarketplaceFixture = (label: string, data: Record<string, unknown>): string[] => {
-  const errors: string[] = [];
-  const plugins = data.plugins as Array<Record<string, unknown>> | undefined;
-  const source = plugins?.[0]?.source as Record<string, unknown> | undefined;
-  if (!source?.source) {
-    errors.push(`${label}: plugins[0].source.source missing`);
-  }
-  if (source?.source !== 'git') {
-    errors.push(`${label}: plugins[0].source.source must be git`);
-  }
-  return errors;
-};
-
 export const validateQueueIssuesShape = (queue: Record<string, unknown>): string[] => {
   const errors: string[] = [];
   if (!queue.issues || typeof queue.issues !== 'object') {
@@ -87,8 +62,6 @@ const checkFixtures = (): CheckResult => {
     'fixtures/queue.example.json',
     'fixtures/findings-ledger.example.json',
     'fixtures/gemini-plugin.example.json',
-    'fixtures/codex-plugin.example.json',
-    'fixtures/codex-marketplace.example.json',
   ]) {
     try {
       const data = JSON.parse(read(fixture));
@@ -97,12 +70,6 @@ const checkFixtures = (): CheckResult => {
       }
       if (fixture.includes('gemini-plugin')) {
         errors.push(...validateGeminiPluginFixture(fixture, data));
-      }
-      if (fixture.includes('codex-plugin')) {
-        errors.push(...validateCodexPluginFixture(fixture, data));
-      }
-      if (fixture.includes('codex-marketplace')) {
-        errors.push(...validateCodexMarketplaceFixture(fixture, data));
       }
     } catch (e) {
       errors.push(`${fixture}: invalid JSON`);

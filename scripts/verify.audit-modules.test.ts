@@ -382,9 +382,9 @@ describe('findTriggerGlobDrift', () => {
   const stubSrc = (load: string) => `### Docs Stub\n*   **Load when**: ${load}\n`;
   const docs = [{ file: 'a.md', vcodes: [], section: 'Docs Stub' }];
 
-  test('red: a stub that omits a predicate glob (codex-agents/*.yaml) is reported', () => {
-    expect(findTriggerGlobDrift(stubSrc('docs: `**/*.md`, `documentation/**`'), docs, { 'a.md': ['**/*.md', 'documentation/**', 'codex-agents/*.yaml'] })).toEqual([
-      'a.md: stub does not spell the predicate path glob `codex-agents/*.yaml`',
+  test('red: a stub that omits a predicate glob (config/*.yaml) is reported', () => {
+    expect(findTriggerGlobDrift(stubSrc('docs: `**/*.md`, `documentation/**`'), docs, { 'a.md': ['**/*.md', 'documentation/**', 'config/*.yaml'] })).toEqual([
+      'a.md: stub does not spell the predicate path glob `config/*.yaml`',
     ]);
   });
 
@@ -393,7 +393,7 @@ describe('findTriggerGlobDrift', () => {
   });
 
   test('green: a stub spelling every glob reports nothing', () => {
-    expect(findTriggerGlobDrift(stubSrc('`**/*.md`, `codex-agents/*.yaml`'), docs, { 'a.md': ['**/*.md', 'codex-agents/*.yaml'] })).toEqual([]);
+    expect(findTriggerGlobDrift(stubSrc('`**/*.md`, `config/*.yaml`'), docs, { 'a.md': ['**/*.md', 'config/*.yaml'] })).toEqual([]);
   });
 });
 

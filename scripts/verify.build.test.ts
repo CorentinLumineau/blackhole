@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import {
-  buildCodexPluginManifest,
+  buildGeminiPluginManifest,
 } from './lib/build/manifests.ts';
 import {
   detectBuildOutputDrift,
@@ -15,22 +15,22 @@ describe('detectBuildOutputDrift', () => {
     expect(detectBuildOutputDrift(porcelain)).toEqual([]);
   });
 
-  test('flags dirty .codex-plugin/plugin.json and .gemini-plugin/plugin.json lines', () => {
-    const porcelain = ' M .codex-plugin/plugin.json\n M .gemini-plugin/plugin.json\n';
+  test('flags dirty .claude-plugin/plugin.json and .gemini-plugin/plugin.json lines', () => {
+    const porcelain = ' M .claude-plugin/plugin.json\n M .gemini-plugin/plugin.json\n';
     expect(detectBuildOutputDrift(porcelain)).toEqual([
-      ' M .codex-plugin/plugin.json',
+      ' M .claude-plugin/plugin.json',
       ' M .gemini-plugin/plugin.json',
     ]);
   });
 
   test('regression: #57 stale plugin manifest version scenario is detected', () => {
-    const before = JSON.stringify(buildCodexPluginManifest('0.4.1'));
-    const after = JSON.stringify(buildCodexPluginManifest('0.4.2'));
+    const before = JSON.stringify(buildGeminiPluginManifest('0.4.1'));
+    const after = JSON.stringify(buildGeminiPluginManifest('0.4.2'));
     expect(before).not.toEqual(after);
 
-    const porcelain = ' M .codex-plugin/plugin.json\n M .gemini-plugin/plugin.json\n';
+    const porcelain = ' M .claude-plugin/plugin.json\n M .gemini-plugin/plugin.json\n';
     const dirty = detectBuildOutputDrift(porcelain);
-    expect(dirty).toContain(' M .codex-plugin/plugin.json');
+    expect(dirty).toContain(' M .claude-plugin/plugin.json');
     expect(dirty).toContain(' M .gemini-plugin/plugin.json');
   });
 
@@ -54,7 +54,7 @@ describe('evaluateBuildCheck', () => {
       skip: true,
       buildOk: false,
       buildOutput: 'boom',
-      afterPorcelain: ' M .codex-plugin/plugin.json\n',
+      afterPorcelain: ' M .claude-plugin/plugin.json\n',
     });
     expect(result).toEqual({ id: 'V-BUILD-01', ok: true });
   });
@@ -76,11 +76,11 @@ describe('evaluateBuildCheck', () => {
       skip: false,
       buildOk: true,
       buildOutput: '',
-      afterPorcelain: ' M .codex-plugin/plugin.json\n',
+      afterPorcelain: ' M .claude-plugin/plugin.json\n',
     });
     expect(result.id).toBe('V-BUILD-01');
     expect(result.ok).toBe(false);
-    expect(result.detail).toContain('.codex-plugin/plugin.json');
+    expect(result.detail).toContain('.claude-plugin/plugin.json');
     expect(result.detail).toContain('bun run build');
   });
 
