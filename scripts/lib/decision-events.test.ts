@@ -70,6 +70,10 @@ describe('decisionEvents', () => {
     expect(events(queue(both({ pr: 7 })), queue(both({ pr: 7, status: 'merged' })))).toMatchObject([{ initiative_id: 'a', action: 'merge', reason: 'pull request #7 merged', refs: { issues: [1, 2], pr: 7 } }]);
     expect(events(queue(both({ pr: 7 })), queue(both({ pr: null, notes: 'pr-closed-unmerged #7' })))).toMatchObject([{ action: 'pr-closed', refs: { issues: [1, 2], pr: 7 } }]);
     expect(events(queue(both({})), queue({ '1': own({ group_demoted: true }), '2': own({ group_demoted: true }) }))).toMatchObject([{ action: 'demote', refs: { issues: [1, 2] } }]);
+    const lead = member({ group_lead: 1, pr: 7 });
+    expect(events(queue({ '1': lead, '2': lead }), queue({ '1': own({ pr: 7 }), '2': own({ status: 'ready', pr: null, group_demoted: true }) }))).toEqual([
+      { ts: AT, initiative_id: 'a', action: 'demote', reason: 'split out of the group of #1; planned alone from now on', actor: 'acct', refs: { issues: [2] } },
+    ]);
     expect(events(queue(both({ dispatch })), queue(both({})))).toEqual([
       { ts: AT, initiative_id: 'a', action: 'run', reason: 'implementer run ended (implement)', actor: 'acct', refs: { issues: [1, 2], started: dispatch.at, seconds: 1800 } },
     ]);

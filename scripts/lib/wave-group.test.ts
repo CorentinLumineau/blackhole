@@ -81,6 +81,71 @@ describe('proposeGroups', () => {
     expect(proposeGroups(issues, sizing(), [1, 2, 3, 4]).map((g) => g.members)).toEqual([[1], [2, 4], [3]]);
   });
 
+  describe('small issues that name the same file', () => {
+    const small = (extra: QueueIssue = {}): QueueIssue => issue({ epic_parent: undefined, size: 's', touch_paths: ['scripts/lib/a.ts'], ...extra });
+    const members = (a: QueueIssue, b: QueueIssue, over: Partial<PrSizing> = {}) => proposeGroups({ '1': a, '2': b }, sizing(over), [1, 2]).map((g) => g.members);
+
+    test('join without a shared epic', () => {
+      expect(members(small(), small({ size: 'size:xs', touch_paths: ['src/b.md', 'scripts/lib/a.ts'] }))).toEqual([[1, 2]]);
+    });
+
+    test.each<[string, QueueIssue, QueueIssue]>([
+      ['only the same pattern, as two issues on the default paths do', small({ touch_paths: ['scripts/**'] }), small({ touch_paths: ['scripts/**'] })],
+      ['only the same directory', small({ touch_paths: ['scripts/lib'] }), small({ touch_paths: ['scripts/lib'] })],
+      ['two files of one directory', small(), small({ touch_paths: ['scripts/lib/b.ts'] })],
+      ['the same file, one of them with no size', small(), small({ size: undefined })],
+    ])('do not when they name %s', (_name, a, b) => {
+      expect(members(a, b)).toEqual([[1], [2]]);
+    });
+
+    test('do not join on a file that is only the default path', () => {
+      const groups = (defaultTouchPaths?: string[]) => proposeGroups({ '1': small(), '2': small() }, sizing(), [1, 2], { defaultTouchPaths }).map((g) => g.members);
+      expect(groups()).toEqual([[1, 2]]);
+      expect(groups(['scripts/lib/a.ts'])).toEqual([[1], [2]]);
+    });
+
+    test('stay inside the budgets', () => {
+      expect(members(small({ ac_count: 8 }), small({ ac_count: 8 }))).toEqual([[1], [2]]);
+    });
+  });
+
+  describe('work that stays alone, whatever it shares', () => {
+    const members = (other: QueueIssue, over: Partial<PrSizing> = {}, opts = {}) => proposeGroups({ '1': issue(), '2': issue(other), '3': issue() }, sizing(over), [1, 2, 3], opts).map((g) => g.members);
+
+    test.each<[string, QueueIssue]>([
+      ['a route that asks for a security review', { route: { security_review_required: true } } as QueueIssue],
+      ['a wait on the owner', { notes: 'awaiting-user: PD-9' }],
+      ['an escalation', { status: 'blocked', notes: 'blocked-escalated:Permanent:x' }],
+      ['size m', { size: 'size:m' }],
+      ['size M in capitals', { size: 'M' }],
+      ['size xl', { size: 'xl' }],
+    ])('%s', (_name, extra) => {
+      expect(members(extra)).toEqual([[1, 3], [2]]);
+    });
+
+    test('the owner label alone does not count: it outlives a park', () => {
+      expect(members({ labels: ['needs-owner'] })).toEqual([[1, 2, 3]]);
+    });
+
+    test('a size above s joins when the caller groups by a chosen topic; the other rules still hold', () => {
+      expect(members({ size: 'size:m' }, {}, { anySize: true })).toEqual([[1, 2, 3]]);
+      expect(members({ route: { security_review_required: true } } as QueueIssue, {}, { anySize: true })).toEqual([[1, 3], [2]]);
+    });
+
+    test('a path of solo_paths, and an issue that names no path once solo_paths is set', () => {
+      const zones = { solo_paths: ['db/**'] };
+      expect(members({ touch_paths: ['scripts/lib/**', 'db/users.ts'] }, zones)).toEqual([[1, 3], [2]]);
+      expect(members({ touch_paths: undefined }, zones)).toEqual([[1, 3], [2]]);
+      expect(members({ touch_paths: undefined })).toEqual([[1, 2, 3]]);
+    });
+
+    test('an issue still on a default path, once solo_paths is set', () => {
+      const defaults = { defaultTouchPaths: ['src/**'] };
+      expect(members({ touch_paths: ['src/**'] }, { solo_paths: ['db/**'] }, defaults)).toEqual([[1, 3], [2]]);
+      expect(members({ touch_paths: ['src/**'] }, {}, defaults)).toEqual([[1, 2, 3]]);
+    });
+  });
+
   test('a pair below join_threshold does not join', () => {
     const issues = { '1': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }), '2': issue({ touch_paths: undefined, epic_parent: undefined, milestone: 'M' }) };
     expect(proposeGroups(issues, sizing(), [1, 2]).map((g) => g.members)).toEqual([[1], [2]]);

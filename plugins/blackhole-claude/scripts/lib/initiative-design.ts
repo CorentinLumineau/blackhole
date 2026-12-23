@@ -101,7 +101,7 @@ export function milestoneBudget(members: number[], issues: Issues, sizing: PrSiz
 // Pass 1 packs one topic by the budgets alone (thresholds 0), so affinity only picks among groups that fit.
 const relaxed = (sizing: PrSizing): PrSizing => ({ ...sizing, join_threshold: 0, mean_threshold: 0 });
 
-function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<{ members: number[]; topic: string | null }> {
+function cluster(issues: Issues, candidates: number[], sizing: PrSizing, defaultTouchPaths: readonly string[]): Array<{ members: number[]; topic: string | null }> {
   const byTopic = new Map<string, number[]>();
   for (const n of candidates) {
     const topic = topicOf(issues[String(n)]);
@@ -110,22 +110,22 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   const out: Array<{ members: number[]; topic: string | null }> = [];
   const left: number[] = candidates.filter((n) => topicOf(issues[String(n)]) === null);
   for (const [topic, members] of byTopic) {
-    for (const g of proposeGroups(issues, relaxed(sizing), members)) {
+    for (const g of proposeGroups(issues, relaxed(sizing), members, { anySize: true, defaultTouchPaths })) {
       out.push({ members: g.members, topic });
     }
   }
-  for (const g of proposeGroups(issues, sizing, left)) {
+  for (const g of proposeGroups(issues, sizing, left, { defaultTouchPaths })) {
     out.push({ members: g.members, topic: null });
   }
   return out;
 }
 
 /** Cluster, check and order the initiative-less `ready` issues; see ADR-085 § Design step for the rules. `existing` is the target initiative's milestones: a started one keeps its issues and its id, and new ids continue after the highest started one, since a pending one is re-designed and its id reused. Every proposed milestone also depends on `drains`, the open drain milestones of the target initiative. */
-export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = []): InitiativeProposal {
+export function designInitiative(issues: Issues, sizing: PrSizing, existing: InitiativeMilestone[] = [], drains: string[] = [], defaultTouchPaths: readonly string[] = []): InitiativeProposal {
   const started = existing.filter((m) => isStarted(m, issues));
   const kept = new Set(started.flatMap(reservedIssues));
   const { candidates, excluded } = candidatesOf(issues, kept);
-  const groups = cluster(issues, candidates, sizing).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
+  const groups = cluster(issues, candidates, sizing, defaultTouchPaths).map((g) => ({ ...g, members: [...g.members].sort(byNumber) }));
   const scored = groups.map((g) => {
     const stored = g.members.map((n) => issues[String(n)].pareto);
     return {

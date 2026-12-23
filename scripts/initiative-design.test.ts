@@ -27,6 +27,22 @@ describe('initiative-design CLI', () => {
     });
   });
 
+  test('reads the protected zones and the default paths from config.json, and refuses a malformed block', () => {
+    const issues = { '1': ready({ epic_parent: 5, touch_paths: ['a/x.ts'] }), '2': ready({ epic_parent: 5, touch_paths: ['db/u.ts'] }), '3': ready({ epic_parent: 5, touch_paths: ['src/**'] }) };
+    withQueue(issues, (dir) => {
+      const milestones = (config: object) => {
+        fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+        const r = run(['--campaign-dir', dir]);
+        return { code: r.code, issues: r.code === 0 ? JSON.parse(r.out).milestones.map((m: { issues: number[] }) => m.issues).sort((a: number[], b: number[]) => a[0] - b[0]) : null };
+      };
+      const zones = (solo_paths: unknown) => ({ wave_scheduling: { pr_sizing: { solo_paths } } });
+      expect(milestones({})).toEqual({ code: 0, issues: [[1, 2, 3]] });
+      expect(milestones(zones(['db/**']))).toEqual({ code: 0, issues: [[1, 3], [2]] });
+      expect(milestones({ ...zones(['db/**']), default_touch_paths: ['src/**'] })).toEqual({ code: 0, issues: [[1], [2], [3]] });
+      expect(milestones(zones('db/**'))).toEqual({ code: 2, issues: null });
+    });
+  });
+
   test('an empty candidate set prints no milestones and exits 0', () => {
     withQueue({ '1': { status: 'merged' } }, (dir) => {
       const r = run(['--campaign-dir', dir]);
