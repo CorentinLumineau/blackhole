@@ -495,6 +495,7 @@ describe('repo-state-guard fast-forward (#2868)', () => {
         expect(rowsOf(a, PENDING)).toMatchObject([{ id: 'PD-1', question: 'merge PR 9?' }]);
         expect(() => recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve')).toThrow('PD-1 names "merge PR 9?"');
         expect(rowsOf(a, OWNER)).toEqual([]);
+        write(a, QUEUE, queueAt(T(1), {}));
         recordIn(a, 'decide');
         recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve');
         expect(rowsOf(a, OWNER)).toMatchObject([{ text: 'merge PR 9? → Approve', refs: [9] }]);
