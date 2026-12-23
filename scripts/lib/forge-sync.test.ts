@@ -759,6 +759,22 @@ describe('syncQueue — last_review', () => {
   });
 });
 
+describe('syncQueue — a dated ai-review label', () => {
+  const stale = { label: 'LGTM', head: 'bbb', current: false, updated_at: null };
+  const run = (notes: string | null) =>
+    sync({
+      queue: { issues: { '42': { title: 't', status: 'in-flight', phase: 'review', pr: 5825, notes, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 'old' } } } } as QueueJson,
+      issues: [issue(42)],
+      prs: [pr(5825, { body: 'Closes #42', headRefName: 'blackhole/issue-42', headRefOid: 'bbb', labels: ['ai-review:LGTM'] })],
+      verdictReads: { 5825: stale },
+    }).queue.issues['42'].pr_facts?.verdict;
+
+  test('#2939 a stale LGTM is no verdict, except while the entry awaits the artifact promotion', () => {
+    expect(run('ci-red')).toBeNull();
+    expect(run('artifact-unpromoted')).toBe('LGTM');
+  });
+});
+
 describe('syncQueue — ac_count', () => {
   test('counts every checkbox line of the body, 0 when none, and refreshes on reconcile', () => {
     const ingested = sync({ issues: [issue(1, { body: '- [ ] a\n- [x] b\n* [ ] c' }), issue(2, { body: 'no boxes' })] });
