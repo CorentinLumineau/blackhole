@@ -110,7 +110,7 @@ function cluster(issues: Issues, candidates: number[], sizing: PrSizing): Array<
   const out: Array<{ members: number[]; topic: string | null }> = [];
   const left: number[] = candidates.filter((n) => topicOf(issues[String(n)]) === null);
   for (const [topic, members] of byTopic) {
-    for (const g of proposeGroups(issues, relaxed(sizing), members)) {
+    for (const g of proposeGroups(issues, relaxed(sizing), members, { anySize: true })) {
       out.push({ members: g.members, topic });
     }
   }
