@@ -11,6 +11,7 @@ import {
   claimHolder,
   claimRef,
   gitClaimStore,
+  isClaimAbandoned,
   releaseClaims,
   renewClaims,
   standingOf,
@@ -19,6 +20,7 @@ import {
   type ClaimTip,
 } from './claim-ref.ts';
 import { claimRecord as held, memoryStore } from './claim-ref-fake.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS } from './lane.ts';
 
 const T0 = Date.parse('2026-12-22T10:00:00Z');
 const HOUR = 3_600_000;
@@ -38,6 +40,17 @@ describe('standingOf', () => {
     ['a clock far in the future does not hold for ever', held(B, T0 + 90 * HOUR), 'expired'],
   ])('%s', (_name, record, expected) => {
     expect(standingOf(record, A, T0)).toBe(expected as never);
+  });
+
+  test.each([
+    ['a released one: its label came later', { ...held(B, T0 - 90 * HOUR), state: 'free' as const }, false],
+    ['an own one inside the lease: another session of this folder may work under it', held(A, T0 - HOUR), false],
+    ['an own one past the lease', held(A, T0 - CLAIM_LEASE_MS - 1), true],
+    ['another holder in the grace', held(B, T0 - CLAIM_LEASE_MS - HOUR), false],
+    ['another holder past the grace', held(B, T0 - CLAIM_LEASE_MS - CLAIM_GRACE_MS - 1), true],
+    ['one older than the label lease: its own label is swept by then, so this label came later', held(B, T0 - DEFAULT_CLAIM_LEASE_HOURS * HOUR - 1), false],
+  ])('isClaimAbandoned: %s', (_name, record, expected) => {
+    expect(isClaimAbandoned(record, A, T0)).toBe(expected);
   });
 
   test('a session that shares its state through the state branch resumes the claim of the one before it after the lease, without the grace', () => {

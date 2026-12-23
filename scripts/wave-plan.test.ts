@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { acquireClaims, claimHolder, gitClaimStore, releaseClaims } from './lib/claim-ref.ts';
 import { ensureHeartbeatForCampaign, realDeps, type RegistryDeps } from './peer-campaigns.ts';
 
 const SCRIPT = path.join(import.meta.dir, 'wave-plan.ts');
@@ -881,6 +882,44 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
       expect(out.units.map((u: { issue: number }) => u.issue)).toEqual([2, 3]);
       expect(out.held).toContainEqual({ id: 'o/a#1', issue: 1, reason: 'peer-claim', detail: ['in-progress:claude'] });
       expect(fs.existsSync(registry) ? fs.readdirSync(registry) : []).toEqual([]);
+    });
+
+    test('the label of a stopped session holds its unit only as long as its claim', () => {
+      const origin = `${repo}-origin.git`;
+      dirs.push(origin);
+      git('init', '-q', '--bare', origin);
+      git('remote', 'add', 'origin', origin);
+      const store = gitClaimStore(repo)!;
+      const HOUR = 3_600_000;
+      const stoppedDir = path.join(repo, 'wt-stopped', '.blackhole');
+      fs.mkdirSync(stoppedDir, { recursive: true });
+      const stopped = claimHolder(stoppedDir, 'claude');
+      for (const n of [1, 2, 3]) label(n, ['in-progress:claude']);
+      acquireClaims(store, [1], stopped, Date.now() - 3 * HOUR);
+      acquireClaims(store, [2], stopped, Date.now() - HOUR);
+      const out = plan();
+      expect(out.units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+      expect(out.held.filter((h: { reason: string }) => h.reason === 'peer-claim').map((h: { issue: number }) => h.issue)).toEqual([2, 3]);
+
+      expect(runAs('check', '--campaign-dir', dirOf(), ...GATES, ...proposal(2)).code).toBe(1);
+
+      // A label beside a released claim was put there later, by a tool that keeps no ref; another machine has its grace.
+      releaseClaims(store, [2], stopped, Date.now());
+      acquireClaims(store, [3], { ...stopped, holder: 'elsewhere', host: 'elsewhere' }, Date.now() - 3 * HOUR);
+      expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+
+      // An expired claim nobody freed says nothing about a label that came after its own was swept.
+      acquireClaims(store, [3], stopped, Date.now() - 7 * 24 * HOUR);
+      expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+
+      fs.renameSync(origin, `${origin}.gone`);
+      const blind = runAs('plan', '--campaign-dir', dirOf(), ...GATES);
+      expect(JSON.parse(blind.out).units).toEqual([]);
+      expect(blind.err).toContain('claims unreadable, every label holds');
+
+      // Last, because an accepted wave claims its units for this session.
+      fs.renameSync(`${origin}.gone`, origin);
+      expect(runAs('check', '--campaign-dir', dirOf(), ...GATES, ...proposal(1)).code).toBe(0);
     });
 
     test('a labelled unit this session claims is still offered', () => {

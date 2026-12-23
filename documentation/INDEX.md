@@ -408,6 +408,7 @@
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
+| plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
 | plans/plan-launch-gate-config-coverage.md | Plan for issue 1277: launch summary shows every config block before the first spawn - run Pacing row (usage_budget absent vs disabled, thresholds, pace gate, reading source and age), Autonomy, Resource policy and Wave scheduling rows, an Other config catch-all listing unclaimed keys by name, and a V-CONFIG-03 launch-summary leg; two PRs | plan | archived | on file change |
 | plans/plan-ledger-12-deferred-findings-point-at-closed-issues-with-no-reconciliation-v-defe.md | Fixes the missing archive-snapshot step in scripts/triage-deferred-findings.ts (blackhole-state.md § Write protocol) discovered while re-measuring issue #958's stale 12-finding premise against the live 39-finding V-DEFER-01 backlog | plan | archived | on triage-deferred-findings.ts change |
 | plans/plan-ledger-status-enum-guard.md | Plan: refuse out-of-enum findings-ledger status in state-write-guard, with legacy-status migration | plan | archived | on issue-close #1734 |
@@ -827,6 +828,7 @@
 | reviews/review-pareto-order-bound-router-re-spawn-for-own-lane-pr-whose-route-never-records.md | Review artifact for issue #2624 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
+| reviews/review-perf-agents-deny-the-skill-tool-to-the-six-agents-that-never-use-it-so-they-stop.md | Review artifact for issue #3015 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |

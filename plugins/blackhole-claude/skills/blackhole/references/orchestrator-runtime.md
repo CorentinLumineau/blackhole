@@ -39,7 +39,8 @@ reason `clarify-pending`, `owner-instruction` or `peer-claim`. `wave-plan` itsel
 `campaign_dir` is not read), and a unit this campaign never moved (no PR, phase absent or `handle`, no initiative milestone)
 whose own-lane `in-progress:*` label no record of this session claims (detail: the label; a
 same-lane session that publishes no record, such as one in a linked worktree with no queue), so
-that skip needs no hand-written row. Exit 0 writes
+that skip needs no hand-written row. Such a label stops holding once its claim is still held, past
+its lease and open to this session. Exit 0 writes
 `.blackhole/wave-receipt.json`, the approved set, into every campaign dir and claims each unit of
 it in this session's registry record (best effort): spawn that set and nothing else; the same call appends the round's `pace-log.jsonl` row (`--no-pace-log` skips it; step 3). Exit 1 prints the
 violated rules (R1 unit not runnable, R2 drain first, R3 Pareto prefix, R4 slots and test slots,
