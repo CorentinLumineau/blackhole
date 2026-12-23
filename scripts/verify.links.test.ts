@@ -7,7 +7,9 @@ import {
   findCompiledDeadMarkdownLinks,
   findDeadMarkdownLinks,
   findAdrCrossReferenceErrors,
+  findLinkErrors,
 } from './checks/links.check.ts';
+import { PATHS_OUTSIDE_THIS_REPO } from './lib/cited-paths.ts';
 import { makeTempDir } from './lib/fs.ts';
 
 // The recursive walk itself (nested/symlink/hidden/empty cases, incl. the #216 EISDIR
@@ -94,6 +96,23 @@ describe('findDeadMarkdownLinks', () => {
       const content = '# Title\n\n[missing](./does-not-exist.md)';
       const errors = findDeadMarkdownLinks(path.join(dir, 'a.md'), content, 'src/a.md');
       expect(errors).toEqual(['src/a.md:3: dead link -> ./does-not-exist.md']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('findLinkErrors', () => {
+  test('a dead link is found once in each living document, inside and outside src/, and in no history', () => {
+    const dir = makeTempDir('blackhole-verify-living-links-test');
+    try {
+      const cited = Object.keys(PATHS_OUTSIDE_THIS_REPO).map((p) => `\`${p}\``).join(' ');
+      const judged = ['README.md', 'documentation/runbooks/a.md', 'src/references/b.md'];
+      for (const rel of [...judged, 'documentation/plans/plan-c.md']) {
+        fs.mkdirSync(path.join(dir, path.dirname(rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), `${cited}\n[gone](./gone.md)\n`);
+      }
+      expect(findLinkErrors(dir).sort()).toEqual(judged.map((rel) => `${rel}:2: dead link -> ./gone.md`));
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
