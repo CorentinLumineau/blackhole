@@ -365,14 +365,18 @@ export function installTriagedLedger(
   });
 }
 
+/** Tokens that are neither a flag nor the value of one: `-dry-run`, `manual-batch 5`. */
+const strayArguments = (argv: string[]): string[] => argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+
 function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledgerPath: string; queuePath: string } {
   const flags = parseFlags(argv);
+  const refuse = (message: string): never => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  };
   return {
-    dryRun: booleanFlag(flags, 'dry-run', (message) => {
-      console.error(`${message}\n${USAGE}`);
-      return process.exit(2);
-    }),
-    offline: flags.offline === true,
+    dryRun: booleanFlag(flags, 'dry-run', refuse),
+    offline: booleanFlag(flags, 'offline', refuse),
     ledgerPath: typeof flags.ledger === 'string' ? flags.ledger : path.join(root, '.blackhole', 'findings-ledger.json'),
     queuePath: typeof flags.queue === 'string' ? flags.queue : path.join(root, '.blackhole', 'queue.json'),
   };
@@ -382,8 +386,9 @@ function main(): number {
   const argv = process.argv.slice(2);
   // This mode writes, so a misspelt read-only flag must not land in it.
   const unknown = unknownFlagKeys(parseFlags(argv), ['dry-run', 'offline', 'ledger', 'queue']);
-  if (unknown.length) {
-    console.error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}\n${USAGE}`);
+  const refused = [...unknown.map((k) => `--${k}`), ...strayArguments(argv)];
+  if (refused.length) {
+    console.error(`unknown argument(s): ${refused.join(', ')}\n${USAGE}`);
     return 2;
   }
   const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(argv);
@@ -482,7 +487,7 @@ export async function runPatternMode(
   try {
     const unknown = unknownFlagKeys(flags, [...PATTERN_FLAGS, 'ledger', 'dry-run']);
     if (unknown.length) throw new Error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-    const stray = argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+    const stray = strayArguments(argv);
     if ('promote' in flags && flags.promote !== true) stray.push(flags.promote);
     if (stray.length) throw new Error(`unexpected argument(s): ${stray.join(', ')}`);
     const ledgerPath = flags.ledger;
