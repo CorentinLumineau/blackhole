@@ -757,6 +757,28 @@ describe('milestone units', () => {
     }
   });
 
+  describe('a member that needs a pull request of its own', () => {
+    const zones: PrSizing = { ...PR_SIZING_DEFAULTS, solo_paths: ['db/**'] };
+    const units = (four: QueueIssue, sizing?: PrSizing, campaign: object = {}) => {
+      const issues = { '3': item({ touch_paths: ['a/x.ts'] }), '4': item({ touch_paths: ['b/y.ts'], ...four }), '5': item({ touch_paths: ['c/z.ts'] }) };
+      return planWave({ campaigns: [{ repo: 'r', issues, initiatives: initiatives(), ...campaign }], parallelMax: 4, sizing }).units.map((u) => [u.issue, u.members]).sort((a, b) => (a[0] as number) - (b[0] as number));
+    };
+    const together = [[3, [3, 4, 5]]];
+    const apart = [[3, [3, 5]], [4, undefined]];
+
+    test('is planned alone beside the rest of its milestone', () => {
+      expect(units({}, zones)).toEqual(together);
+      expect(units({ route: { security_review_required: true } } as QueueIssue)).toEqual(apart);
+      expect(units({ touch_paths: ['db/u.ts'] }, zones)).toEqual(apart);
+      expect(units({ touch_paths: ['src/**'] }, zones, { defaultTouchPaths: ['src/**'] })).toEqual(apart);
+    });
+
+    test('is judged by the zones of its own campaign', () => {
+      expect(units({ touch_paths: ['db/u.ts'] }, zones, { soloPaths: [] })).toEqual(together);
+      expect(units({ touch_paths: ['db/u.ts'] }, PR_SIZING_DEFAULTS, { soloPaths: ['db/**'] })).toEqual(apart);
+    });
+  });
+
   test('the unit merges its members touch paths and migration slot into the lead', () => {
     const issues = { '3': item({ touch_paths: ['a/**'] }), '4': item({ touch_paths: ['b/**'], migration_slot: true }), '6': item({ touch_paths: ['b/y'], pareto: p(1, 9) }) };
     const out = plan(issues, initiatives({}, [3, 4]));

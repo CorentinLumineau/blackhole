@@ -98,6 +98,12 @@ describe('proposeGroups', () => {
       expect(members(a, b)).toEqual([[1], [2]]);
     });
 
+    test('do not join on a file that is only the default path', () => {
+      const groups = (defaultTouchPaths?: string[]) => proposeGroups({ '1': small(), '2': small() }, sizing(), [1, 2], { defaultTouchPaths }).map((g) => g.members);
+      expect(groups()).toEqual([[1, 2]]);
+      expect(groups(['scripts/lib/a.ts'])).toEqual([[1], [2]]);
+    });
+
     test('stay inside the budgets', () => {
       expect(members(small({ ac_count: 8 }), small({ ac_count: 8 }))).toEqual([[1], [2]]);
     });
@@ -111,6 +117,7 @@ describe('proposeGroups', () => {
       ['a wait on the owner', { notes: 'awaiting-user: PD-9' }],
       ['an escalation', { status: 'blocked', notes: 'blocked-escalated:Permanent:x' }],
       ['size m', { size: 'size:m' }],
+      ['size M in capitals', { size: 'M' }],
       ['size xl', { size: 'xl' }],
     ])('%s', (_name, extra) => {
       expect(members(extra)).toEqual([[1, 3], [2]]);
@@ -130,6 +137,12 @@ describe('proposeGroups', () => {
       expect(members({ touch_paths: ['scripts/lib/**', 'db/users.ts'] }, zones)).toEqual([[1, 3], [2]]);
       expect(members({ touch_paths: undefined }, zones)).toEqual([[1, 3], [2]]);
       expect(members({ touch_paths: undefined })).toEqual([[1, 2, 3]]);
+    });
+
+    test('an issue still on a default path, once solo_paths is set', () => {
+      const defaults = { defaultTouchPaths: ['src/**'] };
+      expect(members({ touch_paths: ['src/**'] }, { solo_paths: ['db/**'] }, defaults)).toEqual([[1, 3], [2]]);
+      expect(members({ touch_paths: ['src/**'] }, {}, defaults)).toEqual([[1, 2, 3]]);
     });
   });
 

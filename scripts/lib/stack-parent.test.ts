@@ -34,6 +34,15 @@ describe('mayTouch', () => {
     ['src/lib', 'src/secret/**', false],
     ['.github', '.github/workflows/**', true],
     ['apps/web', 'apps/**/migrations/*', true],
+    ['db/x.sql', 'db/', true],
+    ['a/migrations/1.sql', '**/migrations', true],
+    ['a/secrets/k.ts', '**/secrets', true],
+    ['a/secretsx/k.ts', '**/secrets', false],
+    ['DB/x.ts', 'db/**', true],
+    ['db/x.ts', 'DB/**', true],
+    ['src/../db/a.ts', 'db/**', true],
+    ['db/../src/a.ts', 'db/**', false],
+    ['.', 'db/**', true],
   ])('%s against %s: %p', (declared, glob, expected) => {
     expect(mayTouch(declared, glob)).toBe(expected);
   });

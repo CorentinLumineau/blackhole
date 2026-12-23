@@ -75,3 +75,7 @@ Done means the acceptance criteria of the three tasks above.
 ## Scope Amendments
 
 - 2026-12-23 — widen — `e2e/scenarios/initiatives-and-peers/golden/trace.json` — its seed has two small issues that name the same file; the design pass now puts them in one milestone.
+- 2026-12-23 — widen — `scripts/lib/pareto-order.ts`, `scripts/lib/pareto-order.test.ts`, `scripts/wave-plan.ts` — a milestone unit also groups issues, so it must keep risky members apart, with the zones of their own campaign.
+- 2026-12-23 — widen — `scripts/initiative-design.ts`, `scripts/initiative-design.test.ts`, `scripts/lib/initiative-design.test.ts` — the design reads the protected zones and the default paths from the config.
+- 2026-12-23 — widen — `scripts/lib/group-plan.ts`, `scripts/lib/group-plan.test.ts`, `src/references/phase-plan.md` — the threat model relies on `group-check.ts` to judge the paths of the plan, which it did not do for protected zones.
+- 2026-12-23 — widen — `scripts/lib/unit-size.ts`, `scripts/lib/unit-size.test.ts` — a size label in capitals passed as no size.

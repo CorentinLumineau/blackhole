@@ -71,6 +71,15 @@ describe('topic clustering', () => {
     const apart = designInitiative(queue({ 1: { touch_paths: ['a/x.ts'] }, 2: { touch_paths: ['b/y.ts'] } }), sizing);
     expect(ids(apart)).toEqual([[1], [2]]);
   });
+  test('size m issues of one topic share a milestone; risky ones get one each', () => {
+    const m = { epic_parent: 7, size: 'm', touch_paths: ['a/x.ts'] };
+    const design = (other: Record<string, unknown>, solo_paths: string[] = [], defaults: string[] = []) =>
+      ids(designInitiative(queue({ 1: m, 2: { ...m, ...other } }), { ...sizing, solo_paths }, [], [], defaults)).sort((a, b) => a[0] - b[0]);
+    expect(design({})).toEqual([[1, 2]]);
+    expect(design({ route: { security_review_required: true } })).toEqual([[1], [2]]);
+    expect(design({ touch_paths: ['db/u.ts'] }, ['db/**'])).toEqual([[1], [2]]);
+    expect(design({ touch_paths: ['src/**'] }, ['db/**'], ['src/**'])).toEqual([[1], [2]]);
+  });
   test('a 7-issue topic splits inside every budget', () => {
     const spec = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map((n) => [n, { epic_parent: 3, size: 's' }]));
     const p = designInitiative(queue(spec), sizing);
