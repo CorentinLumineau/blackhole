@@ -1,13 +1,9 @@
 # GENERATED, do not edit: change the source and regenerate.
-# Source: CorentinLumineau/monorepo tools/antigravity-dispatch/agent_claim_core.py
+# Source: CorentinLumineau/monorepo tools/antigravity-dispatch/agent_claim.py
 # Regenerate from that checkout: python3 tools/antigravity-dispatch/agent_claim_sync.py generate <this checkout>
-# Source-SHA256: 1c9c693bd94a8fb5ae4e7be73cdbebed30b7af7a4d2f6173ef8e9cc680cbf019
-"""Shared core of the work-claim helpers: lane names, issue-link parsing, claim labels.
-
-Standard library only: every copy of agent_claim.py needs this file beside it.
-"""
-from __future__ import annotations
-
+# Source-SHA256: 0bca3515d2bf7c30c2f9063618db94593e35fa021d31ca6d3705ae46d9f99870
+# Lane names, issue-link parsing and claim labels. Blackhole, which is public, runs a generated copy
+# of this section (agent_claim_sync.py): it uses nothing defined outside the markers.
 import re
 from typing import Optional
 
