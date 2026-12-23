@@ -1,5 +1,4 @@
 import * as path from 'path';
-import { scriptCommand } from './script-command.ts';
 import * as fs from 'fs';
 import { parseMdFrontmatter, parseFrontmatterFields } from './build/content.ts';
 import { isArchivedDocPath, type ArchiveRule } from './doc-contract.ts';
@@ -150,7 +149,7 @@ export const isRegenerableRootIndex = (existing: string | null): boolean => {
 // `misordered` = every row is there and correct, but the table is not the generated one: rows swapped or repeated.
 export type DocIndexDiff = { dangling: string[]; orphan: string[]; stale: string[]; misordered?: true };
 
-export const MISORDERED_INDEX = `INDEX.md rows out of the generated order or repeated: run ${scriptCommand('generate-doc-index.ts')} --write`;
+export const MISORDERED_INDEX = 'INDEX.md rows out of the generated order or repeated: run bun scripts/generate-doc-index.ts --write';
 
 export const diffDocIndexRows = (committed: RootIndexRow[], generated: RootIndexRow[]): DocIndexDiff => {
   const committedByPath = new Map(committed.map((r) => [r.path, r]));

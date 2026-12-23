@@ -574,7 +574,7 @@ describe('evaluateStaleIndexContent (V-DOCHEALTH-04, blocking)', () => {
       write(dir, 'INDEX.md', `# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n${rows}`);
       const result = evaluateStaleIndexContent(dir);
       expect(result.ok).toBe(false);
-      expect(result.detail).toContain('generate-doc-index.ts" --write');
+      expect(result.detail).toContain('bun scripts/generate-doc-index.ts --write');
     });
   });
 
