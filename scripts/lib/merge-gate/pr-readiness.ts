@@ -104,12 +104,17 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
 /**
  * Drops CANCELLED checks of a producer that also ran to success on this head. Concurrency cancels
  * duplicate runs in either id order, and a cancelled job can carry a name no successful run has (an
- * unexpanded expression), so the match is by producer alone. Failures and timeouts are untouched.
+ * unexpanded expression), so the match is by producer. A job that producer only ever skipped here
+ * stays: its cancelled run is the one time it was meant to run. Failures are untouched.
  */
 const withoutCancelledDuplicates = (checks: readonly ForgeCheck[], runs: readonly RestWorkflowRunRow[]): ForgeCheck[] => {
   const suites = rest.suiteProducers({ workflow_runs: runs });
   const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
-  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer)));
+  const onlySkipped = ({ name, producer }: ForgeCheck): boolean => {
+    const siblings = checks.filter((c) => c.name === name && c.producer === producer).map((c) => c.conclusion);
+    return siblings.includes('SKIPPED') && !siblings.includes('SUCCESS');
+  };
+  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && !onlySkipped(c)));
 };
 
 /** True when a run's jobs hold failures and `ignored_checks` covers every one of them. */

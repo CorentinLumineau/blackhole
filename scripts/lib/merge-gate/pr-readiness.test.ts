@@ -291,6 +291,18 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(otherProducer).blocking_reasons).toEqual(['checks-failed:tests']);
   });
 
+  test('#2872 a cancelled job that the successful run only skipped still blocks', () => {
+    const rows = (e2eInFirstRun: string) => ({
+      listCheckRunsSnapshot: () => ({
+        check_runs: [gateRow, checkRun(1, 10, 'success', 'unit'), checkRun(2, 10, e2eInFirstRun, 'e2e'), checkRun(3, 11, 'cancelled', 'e2e')],
+        check_runs_total_count: 4,
+      }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success'), suiteRun(102, 11, 'cancelled')],
+    });
+    expect(check(rows('skipped')).blocking_reasons).toEqual(['checks-failed:e2e']);
+    expect(check(rows('success')).blocking_reasons).toEqual([]);
+  });
+
   const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
     prReadiness(
       { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^full-gate$'] } },
