@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { acquireClaims, checkClaim, claimGit, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { receiptId } from './lib/wave-plan.ts';
 
 // CLI contract for scripts/record-group.ts against a tmp campaign dir.
@@ -24,9 +26,10 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+const git = (...args: string[]) => claimGit(dir, args);
 const read = (name: string): string => fs.readFileSync(path.join(dir, name), 'utf-8');
-const run = async (args: string[]) => {
-  const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+const run = async (args: string[], env: Record<string, string> = {}) => {
+  const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, env: { ...process.env, ...env }, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code, stdout, stderr };
 };
@@ -93,7 +96,69 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
+  const claimedGroup = (lane: string, inMilestone = false) => {
+    git('init', '-q', '--bare', 'origin.git');
+    git('init', '-q', '.');
+    git('remote', 'add', 'origin', path.join(dir, 'origin.git'));
+    const campaign = path.join(dir, '.blackhole');
+    fs.mkdirSync(campaign);
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13], ...(inMilestone ? { initiative: 'ini', milestone_id: 'M1' } : {}) };
+    const initiatives = { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [11, 12, 13], status: 'in-flight' }] } };
+    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member }, ...(inMilestone ? { initiatives } : {}) }));
+    const store = gitClaimStore(dir) as ClaimStore;
+    const me = claimHolder(campaign, lane);
+    acquireClaims(store, [11, 12, 13], me, Date.now());
+    return { campaign, store, me };
+  };
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each<[string, string, object, string[], string[]]>([
+    ['the configured lane', 'acct-a', { catchup: { lane: 'acct-a' } }, [], ['in-progress:acct-a']],
+    ['the lane it is given', 'acct-a', {}, ['--lane', 'acct-a'], ['in-progress:acct-a']],
+    ['the default lane of a milestone', 'claude', {}, [], ['in-progress:claude']],
+    ['the lane, and the claim labels of the config,', 'acct-a', { catchup: { lane: 'acct-a' }, claim_labels: ['agent:bot'] }, [], ['in-progress:acct-a', 'agent:bot']],
+  ])('--split takes the label of %s off the member alone, and keeps what else changed meanwhile', async (_name, lane, config, extra, labels) => {
+    const { campaign, store, me } = claimedGroup(lane, lane === 'claude');
+    const queueFile = path.join(campaign, 'queue.json');
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...config }));
+    const log = path.join(dir, 'gh.log');
+    const bin = path.join(dir, 'bin');
+    writeBunCliStub(
+      bin,
+      'gh',
+      `const args = process.argv.slice(2).join(' ');
+require('fs').appendFileSync(${JSON.stringify(log)}, args + '\\n');
+if (args.includes('DELETE')) {
+  const file = ${JSON.stringify(queueFile)};
+  const queue = JSON.parse(require('fs').readFileSync(file, 'utf-8'));
+  queue.issues['11'].title = 'changed meanwhile';
+  require('fs').writeFileSync(file, JSON.stringify(queue));
+}
+const issue = { number: 12, title: 'x', body: '', state: 'open', labels: [{ name: 'in-progress:${lane}' }], assignees: [], updated_at: '2026-12-01T00:00:00Z' };
+console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.includes('labels') ? [] : issue));`,
+    );
+    const r = await run(['--campaign-dir', campaign, '--split', '12', ...extra], { PATH: prependPath(bin) });
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toMatchObject({ claim: 'RELEASED', written: true });
+    const removed = fs.readFileSync(log, 'utf-8').split('\n').filter((line) => line.includes('DELETE'));
+    expect(removed.map((line) => decodeURIComponent(line).match(/issues\/\S+/)?.[0])).toEqual(labels.map((label) => `issues/12/labels/${label}`));
+    expect(JSON.parse(fs.readFileSync(queueFile, 'utf-8')).issues).toMatchObject({ '11': { title: 'changed meanwhile', group_members: [11, 13] }, '12': { status: 'ready' } });
+    expect([11, 12, 13].map((n) => checkClaim(store, n, me, Date.now()).verdict)).toEqual(['OWN', 'NONE', 'OWN']);
+  });
+
+  test('--split takes one member out, frees its claim alone, and a rerun writes nothing', async () => {
+    const { campaign, store, me } = claimedGroup('claude');
+    const r = await run(['--campaign-dir', campaign, '--split', '12']);
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toMatchObject({ split: { issue: 12, lead: 11, members: [11, 13] }, written: true });
+    expect([11, 12, 13].map((n) => checkClaim(store, n, me, Date.now()).verdict)).toEqual(['OWN', 'NONE', 'OWN']);
+    expect(JSON.parse(fs.readFileSync(path.join(campaign, 'queue.json'), 'utf-8')).issues['12']).toMatchObject({ status: 'ready', pr: null, group_demoted: true });
+    expect(JSON.parse((await run(['--campaign-dir', campaign, '--split', '12'])).stdout).written).toBe(false);
+  });
+
   test('bad usage exits 2', async () => {
+    expect((await run(['--campaign-dir', dir, '--split', 'x'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--split', '12', '--demote', '11'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--lane', 'a'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote', 'x'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote'])).code).toBe(2);
     expect((await run([])).code).toBe(2);
