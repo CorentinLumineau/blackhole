@@ -113,23 +113,3 @@ export function verifyPostMergeLanding(opts: {
     opts.wait(opts.intervalMs);
   }
 }
-
-/**
- * Three-way reading of a `merged` row's `merged_into`: the campaign base, some other branch, or
- * nothing recorded. `unknown` is a distinct answer, not a default that collapses into `base`.
- */
-export type MergedIntoVerdict = 'base' | 'other' | 'unknown';
-
-/**
- * `queue.json` `status: merged` semantics. `merged_into` records the branch the PR actually
- * landed on; its absence is reported as `unknown` rather than assumed to be the campaign base,
- * so a row predating the field is never mistaken for a verified base-ref merge.
- */
-export function mergedIntoVerdict(
-  issue: { status?: string; merged_into?: string | null },
-  targetBranch: string,
-): MergedIntoVerdict {
-  if (issue.status !== 'merged') return 'unknown';
-  if (!issue.merged_into) return 'unknown';
-  return issue.merged_into === targetBranch ? 'base' : 'other';
-}
