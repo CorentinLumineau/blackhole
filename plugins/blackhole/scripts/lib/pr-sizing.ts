@@ -153,7 +153,7 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
     sizing.gate_tiers = raw.gate_tiers as string[];
   }
   if (raw.solo_paths !== undefined) {
-    if (!Array.isArray(raw.solo_paths) || !raw.solo_paths.every((g) => typeof g === 'string' && g.trim() !== '' && !/^(?:\.{0,2}\/|!)/.test(g))) {
+    if (!Array.isArray(raw.solo_paths) || !raw.solo_paths.every((g) => typeof g === 'string' && g !== '' && !/^(?:\.{0,2}\/|!)|^\s|\s$|\\/.test(g))) {
       throw new Error(`${ROOT}.solo_paths: expected an array of globs relative to the repository root, got ${describe(raw.solo_paths)}`);
     }
     sizing.solo_paths = raw.solo_paths as string[];

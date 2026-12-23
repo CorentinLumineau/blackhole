@@ -11,6 +11,11 @@ import { bareSize, domainsOf, unitLoc } from './unit-size.ts';
 // reaches `mean_threshold`, and the group stays inside `max_issues`, `max_criteria`, `max_loc`,
 // `max_files` and `max_domains`. `staysAlone` names the issues that are never grouped.
 
+export type GroupOptions = {
+  /** For a caller that groups by a topic somebody chose: there the budgets alone limit the size. */
+  anySize?: boolean;
+  defaultTouchPaths?: readonly string[];
+};
 export type ProposedGroup = { lead: number; members: number[]; score: number };
 
 type Issues = Record<string, QueueIssue>;
@@ -26,28 +31,33 @@ const criteria = (issues: Issues, members: number[]): number => members.reduce((
 const SMALL: ReadonlySet<string> = new Set(['xs', 's']);
 const isSmall = (issue: QueueIssue | undefined): boolean => SMALL.has(bareSize(issue?.size));
 
-/** An issue with no paths may touch anything, so with `solo_paths` set it counts as touching them. */
-const touchesSoloPath = (issue: QueueIssue, solo: readonly string[]): boolean =>
-  solo.length > 0 && (!issue.touch_paths?.length || issue.touch_paths.some((p) => solo.some((g) => mayTouch(p, g))));
+/** The protected globs, and the config's `default_touch_paths`: an issue that carries one of those has no known paths. */
+export type SoloZones = { solo_paths: readonly string[]; defaultTouchPaths?: readonly string[] };
+
+/** An issue with unknown paths may touch anything, so with `solo_paths` set it counts as touching them. */
+const touchesSoloPath = (issue: QueueIssue, { solo_paths: solo, defaultTouchPaths = [] }: SoloZones): boolean =>
+  solo.length > 0 && (!issue.touch_paths?.length || issue.touch_paths.some((p) => defaultTouchPaths.includes(p) || solo.some((g) => mayTouch(p, g))));
+
+/** Risky work is reviewed in a pull request of its own, whoever proposes to group it: a security review, a wait on the owner, or a path of `solo_paths`. */
+export const needsOwnPr = (issue: QueueIssue, issues: Issues, zones: SoloZones): boolean =>
+  issue.route?.security_review_required === true || waitReason(issue, issues, null).owner || touchesSoloPath(issue, zones);
 
 /**
  * Work that gets a pull request of its own: no parsed acceptance criteria, a separate revert unit (`migration_slot`), a demoted
- * group (`planDemoteGroup`), a security review, a wait on the owner, a path of `solo_paths`, or a size label above `s`
+ * group (`planDemoteGroup`), risky work (`needsOwnPr`), or a size label above `s`
  * unless `anySize`. The owner label is not read: it is also the park label, which outlives the park.
  */
-const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, anySize: boolean): boolean =>
+const staysAlone = (issue: QueueIssue | undefined, issues: Issues, sizing: PrSizing, { anySize, defaultTouchPaths }: GroupOptions): boolean =>
   !issue ||
   (issue.ac_count ?? 0) <= 0 ||
   issue.migration_slot === true ||
   issue.group_demoted === true ||
-  issue.route?.security_review_required === true ||
-  waitReason(issue, issues, null).owner ||
-  touchesSoloPath(issue, sizing.solo_paths) ||
+  needsOwnPr(issue, issues, { solo_paths: sizing.solo_paths, defaultTouchPaths }) ||
   (!anySize && !isSmall(issue) && Object.hasOwn(sizing.size_loc, bareSize(issue.size)));
 
 /** Both small and naming one same file: they would wait for each other in separate pull requests anyway. A shared pattern, such as a default path, is no evidence of that. */
-const shareFile = (a: QueueIssue | undefined, b: QueueIssue | undefined): boolean =>
-  isSmall(a) && isSmall(b) && (a?.touch_paths ?? []).some((p) => isFilePath(p) && (b?.touch_paths ?? []).includes(p));
+const shareFile = (a: QueueIssue | undefined, b: QueueIssue | undefined, defaults: readonly string[] = []): boolean =>
+  isSmall(a) && isSmall(b) && (a?.touch_paths ?? []).some((p) => isFilePath(p) && !defaults.includes(p) && (b?.touch_paths ?? []).includes(p));
 
 const pair = (issues: Issues, a: number, b: number, sizing: PrSizing): number => affinityScore(issues[String(a)], issues[String(b)], sizing.weights, [a, b]);
 
@@ -72,10 +82,10 @@ const fits = (issues: Issues, members: number[], sizing: PrSizing): boolean =>
 
 /**
  * Every candidate lands in exactly one group, lead = lowest member; a lone issue is a group of one with score 0. Groups come back
- * ordered by lead. `anySize` is for a caller that groups by a topic somebody chose: there the budgets alone limit the size.
+ * ordered by lead.
  */
-export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: number[], { anySize = false }: { anySize?: boolean } = {}): ProposedGroup[] {
-  const alone = (n: number): boolean => staysAlone(issues[String(n)], issues, sizing, anySize);
+export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: number[], opts: GroupOptions = {}): ProposedGroup[] {
+  const alone = (n: number): boolean => staysAlone(issues[String(n)], issues, sizing, opts);
   const groups: Array<{ members: number[]; score: number }> = [];
   for (const n of [...candidates].sort((a, b) => a - b)) {
     let best: { group: (typeof groups)[number]; link: number } | null = null;
@@ -84,7 +94,7 @@ export function proposeGroups(issues: Issues, sizing: PrSizing, candidates: numb
         if (group.members.some(alone)) continue;
         const link = Math.max(...group.members.map((m) => pair(issues, m, n, sizing)));
         const members = [...group.members, n];
-        const related = link >= sizing.join_threshold || group.members.some((m) => shareFile(issues[String(m)], issues[String(n)]));
+        const related = link >= sizing.join_threshold || group.members.some((m) => shareFile(issues[String(m)], issues[String(n)], opts.defaultTouchPaths));
         if (!related || meanPairwise(issues, members, sizing) < sizing.mean_threshold || !fits(issues, members, sizing)) continue;
         if (!best || link > best.link) best = { group, link };
       }

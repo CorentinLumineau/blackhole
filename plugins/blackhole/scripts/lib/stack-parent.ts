@@ -51,16 +51,18 @@ const looksLikeFile = (path: string): boolean => /[^/]\.[^/.]+$/.test(path);
 
 /**
  * Whether a declared path can reach a file that `glob` matches. It says yes when it cannot tell: a pattern or a directory
- * reaches the glob when the literal directories of either lie inside the other.
+ * reaches the glob when the literal directories of either lie inside the other. A glob that names a directory means all of
+ * it, and case is not looked at, since a disk may ignore it.
  */
-export const mayTouch = (declared: string, glob: string): boolean => {
-  const path = declared.replace(/^\.?\//, '').replace(/\/+$/, '');
+export const mayTouch = (declared: string, pattern: string): boolean => {
+  const clean = (name: string): string => path.posix.normalize(name).replace(/^\.$|^\/+|\/+$/g, '').toLowerCase();
+  const [file, glob] = [clean(declared), clean(pattern)];
   const zone = literalDir(glob);
-  if (hasWildcard(path) || !looksLikeFile(path)) {
-    const from = hasWildcard(path) ? literalDir(path) : path;
+  if (hasWildcard(file) || !looksLikeFile(file)) {
+    const from = hasWildcard(file) ? literalDir(file) : file;
     return contains(from, zone) || contains(zone, from);
   }
-  return new Bun.Glob(glob).match(path) || contains(glob.replace(/\/+$/, ''), path) || contains(path, zone);
+  return new Bun.Glob(glob).match(file) || new Bun.Glob(`${glob}/**`).match(file) || contains(file, zone);
 };
 
 /** A path that names one file, not a pattern or a directory. */
