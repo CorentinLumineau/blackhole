@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { scriptCommand } from './lib/script-command.ts';
 import path from 'node:path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownsBuildOutput } from './lib/build/paths.ts';
@@ -127,7 +128,7 @@ const main = async (): Promise<number> => {
   if (result.exit === 1 && flags.fix === true) {
     const parentBranch = result.parentBranch ?? '<parent-branch>';
     console.error(
-      `fix: bun run scripts/stack-repair.ts restack --queue ${queue ?? '.blackhole/queue.json'} --repo-slug <owner/repo> --repo-root <abs> --forge ${typeof flags.forge === 'string' ? flags.forge : 'github'} --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch}${result.parentPr === undefined ? '' : ` --parent-pr ${result.parentPr}`} --apply`,
+      `fix: ${scriptCommand('stack-repair.ts')} restack --queue ${queue ?? '.blackhole/queue.json'} --repo-slug <owner/repo> --repo-root <abs> --forge ${typeof flags.forge === 'string' ? flags.forge : 'github'} --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch}${result.parentPr === undefined ? '' : ` --parent-pr ${result.parentPr}`} --apply`,
     );
   }
   return result.exit;
