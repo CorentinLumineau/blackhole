@@ -15,6 +15,9 @@ import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
+import { claimHolder, gitClaimStore } from './lib/claim-ref.ts';
+import { claimView } from './lib/claim-sync.ts';
+import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
@@ -113,21 +116,33 @@ function sizingOf(config: Config): PrSizing {
   }
 }
 
+/** The issues whose claim ref another holder holds; refs that cannot be read add none, since `claim.ts` still refuses the dispatch. */
+function refClaims(dir: string, config: Config): Record<string, string> {
+  try {
+    const store = gitClaimStore(path.dirname(dir));
+    return store ? claimView(store.read(), claimHolder(dir, resolveInitiativeLane(readLaneConfig(config).lane)), Date.now()).held : {};
+  } catch (error) {
+    console.error(`wave-plan: claim refs unreadable, planning without them: ${error instanceof Error ? error.message : String(error)}`);
+    return {};
+  }
+}
+
 /**
- * The live peers' claims on this campaign dir, then the same-lane labels no own record claims
+ * The claim refs other holders hold, the live peers' claims on this campaign dir, then the same-lane labels no own record claims
  * (`labelClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
  * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
  * plan: an unreadable one adds no record claim and says so on stderr, and every own-lane label holds.
  */
 function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config): { claims: Record<string, string>; own: string[] } {
   const lanes = ownLanes(readLaneConfig(config).lane);
+  const refs = refClaims(dir, config);
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     const own = ownViewForCampaign(dir);
-    return { claims: { ...labelClaims(issues, lanes, own.claims), ...peerClaims(peers) }, own: own.sessions };
+    return { claims: { ...labelClaims(issues, lanes, own.claims), ...refs, ...peerClaims(peers) }, own: own.sessions };
   } catch (error) {
     console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: labelClaims(issues, lanes, []), own: [] };
+    return { claims: { ...labelClaims(issues, lanes, []), ...refs }, own: [] };
   }
 }
 

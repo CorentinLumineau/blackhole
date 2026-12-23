@@ -35,7 +35,7 @@ flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a v
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
 reason `clarify-pending`, `owner-instruction` or `peer-claim`. `wave-plan` itself holds as
-`peer-claim` a unit a live peer on the same campaign dir claims (a peer record with no
+`peer-claim` a unit whose claim ref another holder holds, one a live peer on the same campaign dir claims (a peer record with no
 `campaign_dir` is not read), and a unit this campaign never moved (no PR, phase absent or `handle`, no initiative milestone)
 whose own-lane `in-progress:*` label no record of this session claims (detail: the label; a
 same-lane session that publishes no record, such as one in a linked worktree with no queue), so

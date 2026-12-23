@@ -8,7 +8,8 @@ import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
-import { claimHolder, type ClaimStore } from './lib/claim-ref.ts';
+import { acquireClaims, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
+import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
@@ -1094,6 +1095,9 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     const at = (hoursAgo: number) => Date.parse(NOW) - hoursAgo * 3_600_000;
     const other = { lane: 'antigravity', holder: 'bbbbbbbbbbbb' };
     const own = () => claimHolder(campaign(), 'claude');
+    // Whether the state travels to other holders: pinned, since the default differs between a cloud session and CI.
+    const stateStore = (store: 'local' | 'branch') => fs.writeFileSync(path.join(campaign(), 'run-context.json'), JSON.stringify({ route: { state_store: store } }));
+    beforeEach(() => stateStore('local'));
     const labelled = () => forge([issue(1, { labels: [{ name: 'in-progress:antigravity' }], updatedAt: NOW }), issue(2)]);
 
     test('an issue another holder claimed is held by name, and free again once that claim ends, whatever label it left', async () => {
@@ -1123,18 +1127,19 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
       expect(entry(1).dispatch).toBeUndefined();
     });
 
-    test('a new container on the state branch waits for the lease of the one before it, then continues the work where it stood', async () => {
-      fs.writeFileSync(path.join(campaign(), 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
-      seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(1) } });
+    test('a new container on the state branch leaves the worker of the one before it until its claim lapses, then frees it', async () => {
+      stateStore('branch');
+      seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(3) } });
       const { store: claimRefs, refs } = memoryStore();
       const sync = (hoursAgo: number) => {
         refs.set(1, { oid: `s${hoursAgo}`, record: claimRecord({ lane: 'claude', holder: 'bbbbbbbbbbbb', shared: true }, at(hoursAgo)) });
         return runForgeSync(campaign(), { adapter: forge([issue(1)], [prRow(10, { headRefName: 'claude/issue-1', body: 'Closes #1' })]), now: NOW, signs, claimRefs });
       };
       await sync(1);
-      expect(entry(1)).toMatchObject({ status: 'blocked', phase: 'review', pr: 10, notes: 'another lane: in-progress:claude@bbbbbbbb' });
+      expect(entry(1)).toMatchObject({ status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(3) });
       await sync(3);
-      expect(entry(1)).toMatchObject({ status: 'ready', phase: 'review', pr: 10, notes: null });
+      expect(entry(1)).toMatchObject({ status: 'in-flight', phase: 'review', pr: 10 });
+      expect(entry(1).dispatch).toBeUndefined();
     });
 
     test('a sync renews the claims behind running work and frees those of finished issues; a dry run writes none', async () => {
@@ -1357,5 +1362,77 @@ describe('#2956 a dependency the queue does not list is read from the forge', ()
     await run({ issues: [dependsOn(5)], issueViews: { 5: issue(5, { state: 'CLOSED' }) }, prs: { all: [] } });
     await run({ issues: [dependsOn(5), issue(5, { milestone: { title: 'other' } })], prs: { all: [] } });
     expect((read('queue.json') as unknown as QueueJson).issues!['10'].landed_deps).toBeUndefined();
+  });
+});
+
+describe('two holders on one shared queue, with real claim refs', () => {
+  const HOUR = 3_600_000;
+  const script = path.join(import.meta.dir, 'wave-plan.ts');
+  const git = (cwd: string, ...args: string[]) => {
+    const env = { ...process.env };
+    for (const name of GIT_REPO_ENV_VARS) delete env[name];
+    const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8', env });
+    if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  };
+  let now: number;
+  beforeEach(() => {
+    now = Date.now();
+    git(dir, 'init', '--bare', '-q', 'origin.git');
+    for (const clone of ['a', 'b']) {
+      git(dir, 'clone', '-q', 'origin.git', clone);
+      fs.mkdirSync(path.join(dir, clone, '.blackhole'));
+      fs.writeFileSync(path.join(dir, clone, '.blackhole', 'config.json'), JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', merge_mode: 'leave-open' }));
+      fs.writeFileSync(path.join(dir, clone, '.blackhole', 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
+    }
+  });
+  const home = (clone: string) => path.join(dir, clone, '.blackhole');
+  const store = (clone: string) => gitClaimStore(path.join(dir, clone)) as ClaimStore;
+  const holder = (clone: string) => claimHolder(home(clone), 'claude');
+  const stamp = (hoursAgo: number) => ({ receipt_id: 'r', role: 'implementer', step: 'implement', at: new Date(now - hoursAgo * HOUR).toISOString() });
+  const running = (at: ReturnType<typeof stamp>) => ({ title: 'Issue 7', status: 'in-flight', phase: 'implement', pr: null, dispatch: at });
+  const write = (clone: string, issues: unknown) => fs.writeFileSync(path.join(home(clone), 'queue.json'), JSON.stringify({ issues }));
+  const entries = (clone: string) => (JSON.parse(fs.readFileSync(path.join(home(clone), 'queue.json'), 'utf8')) as QueueJson).issues ?? {};
+  const push = (from: string, to: string) => fs.copyFileSync(path.join(home(from), 'queue.json'), path.join(home(to), 'queue.json'));
+  const sync = (clone: string) =>
+    runForgeSync(home(clone), { adapter: fakeForge({ issues: [7, 8].map((n) => issue(n, { body: 'Pareto: gain=6 effort=5 priority=36' })), prs: { all: [] } }), now: new Date(now).toISOString(), claimRefs: store(clone), signs: { activityAt: () => null } });
+  const plan = (clone: string): { units: Array<{ issue: number }>; held: Array<{ issue: number; reason: string }> } => {
+    const r = spawnSync(process.execPath, [script, 'plan', '--campaign-dir', home(clone)], { encoding: 'utf8' });
+    expect(r.stderr).not.toContain('wave-plan:');
+    return JSON.parse(r.stdout);
+  };
+
+  test("a second holder's sync and push leave the running worker's status and stamp, and neither plans a held issue", async () => {
+    const at = stamp(3);
+    acquireClaims(store('a'), [7, 8], holder('a'), now);
+    write('a', { '7': running(at), '8': { title: 'Issue 8', status: 'ready', phase: 'handle' } });
+    push('a', 'b');
+    const seen = await sync('b');
+    expect(seen.lost).toEqual([]);
+    expect(entries('b')['7']).toMatchObject({ status: 'in-flight', dispatch: at });
+    expect(entries('b')['8']).toMatchObject({ status: 'ready' });
+    expect(entries('b')['8'].notes).toBeUndefined();
+    expect(plan('b').units.map((u) => u.issue)).toEqual([]);
+    expect(plan('b').held).toContainEqual(expect.objectContaining({ issue: 8, reason: 'peer-claim' }));
+    push('b', 'a');
+    write('a', { ...entries('a'), '7': running(stamp(0)) });
+    await sync('a');
+    expect(entries('a')['7']).toMatchObject({ status: 'in-flight' });
+    expect(plan('a').units.map((u) => u.issue)).toEqual([8]);
+  });
+
+  test('a claim that was taken over is reported to its old holder, which stops its own stamp and leaves the newer one', async () => {
+    acquireClaims(store('a'), [7], holder('a'), now - 9 * HOUR);
+    expect(acquireClaims(store('b'), [7], holder('b'), now - HOUR).won).toEqual([7]);
+    write('a', { '7': running(stamp(9)) });
+    expect((await sync('a')).lost).toEqual([7]);
+    expect(entries('a')['7']).toMatchObject({ status: 'ready', phase: 'implement' });
+    expect(entries('a')['7'].dispatch).toBeUndefined();
+    expect(entries('a')['7'].notes ?? null).toBeNull();
+    expect(plan('a').held).toContainEqual(expect.objectContaining({ issue: 7, reason: 'peer-claim' }));
+
+    const newer = stamp(0.5);
+    write('a', { '7': running(newer) });
+    expect((await sync('a')).lost).toEqual([]);
+    expect(entries('a')['7']).toMatchObject({ status: 'in-flight', dispatch: newer });
   });
 });

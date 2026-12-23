@@ -32,7 +32,7 @@ test('isInheritedBranch names only a worker branch of that issue', () => {
 
 test('claimView: a live foreign claim holds, an ended one names the lane it leaves behind, an own one says nothing', () => {
   const view = claimView(tips({ 1: record(OTHER, T0), 2: record(OTHER, T0 - 9 * HOUR), 3: record(OTHER, T0, 'free'), 4: record(ME, T0 - 9 * HOUR) }), ME, T0);
-  expect(view).toEqual({ held: { '1': 'in-progress:antigravity@bbbbbbbb' }, lapsed: { '2': 'antigravity', '3': 'antigravity' }, takeable: new Set(['2', '3', '4']) });
+  expect(view).toEqual({ held: { '1': 'in-progress:antigravity@bbbbbbbb' }, lapsed: { '2': 'antigravity', '3': 'antigravity' }, takeable: new Set(['2', '3', '4']), takenOver: {}, shared: false });
 });
 
 test('tendClaims renews what is worked on, frees what is finished and leaves the rest to expire', () => {

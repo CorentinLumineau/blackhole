@@ -27,16 +27,22 @@ export const isInheritedBranch = (branch: string, issue: number, before: ClaimRe
   return before !== undefined && parsed !== null && parsed.issue === issue && inheritedLanes(before, me).has(parsed.lane);
 };
 
-/** What the refs say per queue key: who else holds the issue, the other lane whose claim on it ended, and every issue with a claim nobody else holds. */
-export type ClaimView = { held: Record<string, string>; lapsed: Record<string, string>; takeable: ReadonlySet<string> };
+/**
+ * What the refs say per queue key: who else holds the issue, the other lane whose claim on it ended, and every issue with a
+ * claim nobody else holds. `takenOver`: of the held ones, those `me` held before, with when the holder got the claim.
+ * `shared`: the queue travels between holders, so its entries must read the same for each of them: who holds an issue is
+ * taken from the refs when it is asked, never written into an entry, and another holder's worker stays as it is.
+ */
+export type ClaimView = { held: Record<string, string>; lapsed: Record<string, string>; takeable: ReadonlySet<string>; takenOver: Record<string, string>; shared: boolean };
 
 export function claimView(tips: Map<number, ClaimTip>, me: ClaimHolder, now: number): ClaimView {
   const takeable = new Set<string>();
-  const view: ClaimView = { held: {}, lapsed: {}, takeable };
+  const view: ClaimView = { held: {}, lapsed: {}, takeable, takenOver: {}, shared: me.shared === true };
   for (const [issue, { record }] of tips) {
     const standing = standingOf(record, me, now);
     if (standing === 'held') {
       view.held[issue] = `${LANE_LABEL_PREFIX}${holderName(record)}`;
+      if (record.replaced?.includes(me.holder)) view.takenOver[issue] = record.since ?? record.at;
       continue;
     }
     takeable.add(String(issue));
