@@ -125,12 +125,20 @@ function pendingPrs(prs: ForgePr[], queue: QueueJson, known: ReadonlyMap<string,
     .slice(0, MAX_PRS_PER_SYNC);
 }
 
-/** The recorded readings, or null when the campaign has no record yet. */
+const isReading = (r: unknown): r is AgentWaitReading => {
+  if (typeof r !== 'object' || r === null) return false;
+  const { issue, pr, merged_at, agent_wait_ms } = r as Partial<AgentWaitReading>;
+  return Number.isInteger(issue) && Number.isInteger(pr) && Number.isFinite(Date.parse(String(merged_at))) && (agent_wait_ms === null || Number.isFinite(agent_wait_ms));
+};
+
+/** The recorded readings, or null when the campaign has no record yet. Throws on a record that a summary would misread. */
 export function readAgentWait(campaignDir: string): AgentWaitReading[] | null {
   const file = path.join(campaignDir, AGENT_WAIT_FILE);
   if (!fs.existsSync(file)) return null;
   const { readings } = readJsonFile(file, file) as { readings?: unknown };
   if (!Array.isArray(readings)) throw new Error(`${file}: no readings array; delete it to have it read again`);
+  const bad = readings.findIndex((r) => !isReading(r));
+  if (bad >= 0) throw new Error(`${file}: reading ${bad + 1} is malformed; delete the file to have it read again`);
   return readings as AgentWaitReading[];
 }
 

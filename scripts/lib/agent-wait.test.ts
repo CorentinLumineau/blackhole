@@ -125,6 +125,18 @@ describe('the record', () => {
     expect(readAgentWait(dir)).toBeNull();
   });
 
+  test.each([
+    ['null', null],
+    ['no wait', { issue: 1, pr: 1, merged_at: at('12:00') }],
+    ['a wait that is text', { issue: 1, pr: 1, merged_at: at('12:00'), agent_wait_ms: '5' }],
+    ['no merge time', { issue: 1, pr: 1, agent_wait_ms: 5 }],
+    ['no pull request', { issue: 1, merged_at: at('12:00'), agent_wait_ms: 5 }],
+  ])('a record with a malformed reading is refused: %s', (_, reading) => {
+    const good = { issue: 2, pr: 2, merged_at: at('12:00'), agent_wait_ms: null };
+    fs.writeFileSync(path.join(dir, 'agent-wait.json'), JSON.stringify({ schema_version: 1, readings: [good, reading] }));
+    expect(() => readAgentWait(dir)).toThrow('reading 2 is malformed');
+  });
+
   test('another forge, a fork head and too many runs are null with their reason', async () => {
     let calls = 0;
     const truncated: ReadRuns = () => {
