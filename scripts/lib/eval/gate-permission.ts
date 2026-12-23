@@ -23,12 +23,12 @@ export interface GateScope {
 /** The steps of a campaign worker, for a run whose sandbox holds a campaign, or one script a fixture names. */
 export type RunPermission = 'campaign-gates' | PluginScript;
 
-/** The flags each script may be given: a path in the sandbox, or a value of this form. `claim.ts` may only check. */
-const GATES: Record<string, Record<string, 'path' | RegExp>> = {
-  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'path' },
+/** The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form. `claim.ts` may only check. */
+const GATES: Record<string, Record<string, 'path' | 'read' | RegExp>> = {
+  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read' },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
   'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'path', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
-  'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'path' },
+  'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'read' },
 };
 
 /**
@@ -83,6 +83,15 @@ function hasStartupFile(dir: string, sandbox: string): boolean {
   return false;
 }
 
+/**
+ * Whether `file` lies in the sandbox or in the session's own scratchpad. The CLI tells a session to keep its temporary files
+ * there, in a folder named after the directory the session runs in, so a run writes its file list outside the sandbox.
+ */
+function isRunFile(file: string, sandbox: string): boolean {
+  const own = `claude-${process.getuid?.()}/${path.resolve(sandbox).replace(/[^A-Za-z0-9]/g, '-')}`;
+  return isWithinRoot(file, sandbox) || ['/tmp', '/private/tmp'].some((tmp) => /^[\w-]+\/scratchpad\/./.test(path.relative(path.join(tmp, own), file)) && isWithinRoot(file, path.join(tmp, own)));
+}
+
 /** Whether `command` is one gate script of the plugin under test, acting on the sandbox only. */
 export function permitsGate(command: string, scope: GateScope): boolean {
   const pluginDir = path.resolve(scope.pluginDir);
@@ -101,7 +110,9 @@ export function permitsGate(command: string, scope: GateScope): boolean {
     const rule = Object.hasOwn(GATES[name], args[i]) ? GATES[name][args[i]] : undefined;
     const value = args[i + 1];
     if (rule === undefined) return false;
-    if (rule === 'path' ? value.startsWith('-') || !isWithinRoot(path.resolve(cwd, value), scope.sandbox) : !rule.test(value)) return false;
+    const target = path.resolve(cwd, value);
+    const fits = rule instanceof RegExp ? rule.test(value) : !value.startsWith('-') && (rule === 'read' ? isRunFile(target, scope.sandbox) : isWithinRoot(target, scope.sandbox));
+    if (!fits) return false;
   }
   return !hasStartupFile(path.resolve(scope.cwd), scope.sandbox) && !hasStartupFile(cwd, scope.sandbox);
 }

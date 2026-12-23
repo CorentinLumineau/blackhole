@@ -41,6 +41,24 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir "${sandbox}/.blackhole" --phase dispatch`)).toBe(true);
   });
 
+  it('reads the file list from the scratchpad of its own session, and takes no other path from there', () => {
+    const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
+    const pr = `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr`;
+    const list = (file: string): string => `${pr} --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
+    expect(permits(list(`/tmp/${mine}/1f-2e/scratchpad/changed.txt`))).toBe(true);
+    expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file /tmp/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
+    const refused = [
+      list(`/tmp/${mine}-x/1f-2e/scratchpad/changed.txt`),
+      list(`/tmp/${mine}/1f-2e/tasks/changed.txt`),
+      list(`/tmp/${mine}/1f-2e/scratchpad`),
+      list(`/tmp/claude-0x/${mine.split('/')[1]}/1f-2e/scratchpad/changed.txt`),
+      list(`/var/tmp/${mine}/1f-2e/scratchpad/changed.txt`),
+      list(`/tmp/${mine}/1f-2e/scratchpad/../../../other`),
+      `${pr} --campaign-dir /tmp/${mine}/1f-2e/scratchpad/c`,
+    ];
+    for (const command of refused) expect([command, permits(command)]).toEqual([command, false]);
+  });
+
   it('allows the claim check and the companion file step', () => {
     const claim = `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir ${sandbox}/.blackhole`;
     const companion = `bun run --cwd ${sandbox} ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root`;
