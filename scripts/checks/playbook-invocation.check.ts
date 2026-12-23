@@ -13,9 +13,7 @@ import { read, root, type CheckResult } from './check-utils.ts';
 // other `package.json` script key is flagged, so a new alias is caught without editing this file.
 const MAINTAINER_ALIASES = new Set([
   'build',
-  'build:codex',
   'verify',
-  'verify:codex',
   'release',
   'install:verify',
   'sync:shadcn',
@@ -29,7 +27,7 @@ export const flaggedAliases = (scripts: Record<string, string>): string[] =>
     .sort();
 
 // Runner forms an agent could type: `bun run [--cwd <x>] <alias>`, `bun <alias>`, `npm run <alias>`.
-// The trailing lookahead keeps `status-page` or `verify:codex` from matching a shorter alias.
+// The trailing lookahead keeps `status-page` or `verify:x` from matching a shorter alias.
 const aliasRegex = (aliases: string[]): RegExp =>
   new RegExp(
     String.raw`\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|\`[^\`]*\`|"[^"]*"|\S+))?)?|npm\s+run)\s+(?:${aliases

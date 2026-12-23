@@ -1150,14 +1150,14 @@ describe('checkout mode and multi-harness drift integration', () => {
     }
   });
 
-  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, Codex, and skills.sh and skips absent harnesses', () => {
+  test('checkPluginVersionDriftChecks checks Claude, Gemini, Cursor, and skills.sh and skips absent harnesses', () => {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-repo-'));
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-multi-drift-home-'));
     try {
       fs.mkdirSync(path.join(repo, 'vendor', 'blackhole'), { recursive: true });
       fs.writeFileSync(path.join(repo, 'vendor', 'blackhole', 'package.json'), JSON.stringify({ version: '1.8.1' }));
 
-      // Claude matches, Gemini drifts, Cursor absent, Codex drifts, skills.sh absent initially
+      // Claude matches, Gemini drifts, Cursor absent, skills.sh absent initially
       fs.mkdirSync(path.join(home, '.claude', 'plugins'), { recursive: true });
       fs.writeFileSync(
         path.join(home, '.claude', 'plugins', 'installed_plugins.json'),
@@ -1168,12 +1168,6 @@ describe('checkout mode and multi-harness drift integration', () => {
         path.join(home, '.gemini', 'config', 'plugins', 'blackhole', 'plugin.json'),
         JSON.stringify({ version: '1.7.0' }),
       );
-      fs.mkdirSync(path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin'), { recursive: true });
-      fs.writeFileSync(
-        path.join(home, '.codex', 'plugins', 'blackhole', '.codex-plugin', 'plugin.json'),
-        JSON.stringify({ version: '1.6.0' }),
-      );
-
       const checks = checkPluginVersionDriftChecks(repo, home);
       const byId = Object.fromEntries(checks.map((c) => [c.id, c]));
 
@@ -1182,9 +1176,6 @@ describe('checkout mode and multi-harness drift integration', () => {
       expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.8.1');
       expect(byId['D-DRIFT-GEMINI'].detail).toContain('1.7.0');
       expect(byId['D-DRIFT-CURSOR']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
-      expect(byId['D-DRIFT-CODEX']).toMatchObject({ severity: 'WARN', ok: false, status: 'fail' });
-      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.8.1');
-      expect(byId['D-DRIFT-CODEX'].detail).toContain('1.6.0');
       expect(byId['D-DRIFT-SKILLS']).toMatchObject({ severity: 'WARN', ok: true, status: 'skip' });
       expect(exitCodeFromChecks(checks)).toBe(0);
 

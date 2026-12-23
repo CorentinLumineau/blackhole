@@ -18,10 +18,10 @@ describe('evaluateClaudeLeak', () => {
     ['CLAUDE_CODE_SESSION_ID', 'id is $CLAUDE_CODE_SESSION_ID'],
   ])('flags %s in a non-claude compiled tree with file, line and token', (token, line) => {
     withTempDir('claude-leak-', (dir) => {
-      put(dir, 'codex-skills/blackhole/references/x.md', `# x\n${line}\n`);
+      put(dir, 'skills/blackhole/references/x.md', `# x\n${line}\n`);
       const errors = evaluateClaudeLeak(dir, []);
       expect(errors.length).toBeGreaterThanOrEqual(1);
-      expect(errors[0]).toContain('codex-skills/blackhole/references/x.md:2');
+      expect(errors[0]).toContain('skills/blackhole/references/x.md:2');
       expect(errors.some((e) => e.includes(token))).toBe(true);
     });
   });

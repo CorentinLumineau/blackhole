@@ -22,7 +22,7 @@ A rigid pipeline spends the same effort on a typo fix and on an architectural de
 - Kaizen hunts: opt-in proactive discovery of bugs, coverage gaps, dependency and doc issues (`src/references/hunt/`).
 - Merge gate, CI diagnosis and conflict protocol for unattended merging.
 - Status page and owner-decision parking, so a human is asked only when needed.
-- Multi-target builds: Claude Code, Cursor, Antigravity, Codex CLI and the skills.sh registry.
+- Multi-target builds: Claude Code, Cursor, Antigravity and the skills.sh registry.
 
 ## What it does for coding procedures
 

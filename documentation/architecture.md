@@ -30,19 +30,15 @@ flowchart LR
         O1[skills.sh flat root<br/>skills/ agents/ references/ rules/]
         O2[.cursor/ mirror]
         O3[.claude/ + .claude-plugin/]
-        O4[codex-agents/ codex-skills/<br/>.codex-plugin/ codex-marketplace.json]
         O5[".agents/build/ + .gemini-plugin/<br/>(bun run build --gemini)"]
         O6["plugins/blackhole/<br/>(bun run build --gemini)"]
-        O7["plugins/blackhole-agent-plugins/<br/>(git-tracked opt-in)"]
     end
 
     SRC --> BUILD --> O1
     BUILD --> O2
     BUILD --> O3
-    BUILD --> O4
     BUILD -. "--gemini flag only" .-> O5
     BUILD -. "--gemini flag only" .-> O6
-    BUILD -. "git-tracked opt-in" .-> O7
 
     subgraph RUNTIME["Gitignored runtime — not build output"]
         direction TB
@@ -90,11 +86,7 @@ A standalone skill authored under `src/skills/<name>/` ships verbatim as `skills
 | `.cursor/` | Cursor | Cursor IDE agent/rules/skills loader | Edit via `src/` only — never hand-edit. `.cursor/environment.json` and `.cursor/settings.json` are copied from `templates/cursor-cloud/` during Target B (`copyCursorCloudConfig`) so `cleanDir(.cursor)` cannot drop the Cloud Agent plugin bootstrap. |
 | `.claude/` | Claude Code | maintainer-local, not an install path (ADR-009) — auto-discovered only when this repo itself is opened in Claude Code, never redistributed | Edit via `src/` only — never hand-edit. |
 | `.claude-plugin/` (`plugin.json`, `marketplace.json`) + `plugins/blackhole-claude/` | Claude Code | Claude Code marketplace install (`/plugin marketplace add` + `/plugin install`) — `marketplace.json`'s `source` resolves to `plugins/blackhole-claude/`, the isolated bundle that ships `agents/` (ADR-009). The root `plugin.json` beside it is **maintainer-surface**: an install-trace shows it never reaches the installed plugin, and it is retained for the release version-parity gate (ADR-038) | Edit via `src/` only — never hand-edit. |
-| `codex-agents/` + `codex-skills/` + `.codex-plugin/` + `codex-marketplace.json` | Codex CLI | Codex plugin + marketplace manifest — the marketplace `source` is the repository itself, so all four ship together. `.codex-plugin/plugin.json`'s `skills` key resolves `codex-skills/`; `codex-agents/` is **shipped-unreferenced** — delivered by the same install, referenced by no manifest, kept (ADR-038) | Edit via `src/` only — never hand-edit. |
 | `.agents/build/` + `.gemini-plugin/` | Antigravity / Gemini (workspace) | Workspace customization (`@coordinator` / Multitask Mode); `.gemini-plugin/plugin.json` mirrors marketplace metadata and is **maintainer-surface** — it sits outside the `plugins/blackhole` symlink the Antigravity install targets, so no consumer install reaches it (ADR-038) | Edit via `src/` only — never hand-edit. |
-| `plugins/blackhole-agent-plugins/` | agent-plugins.org (distribution) | Portable skills-only shell — root `plugin.json` (agent-plugins schema) + `skills/blackhole/{SKILL.md,references/}` + bundled `skills/shadcn/` (verbatim from `vendor/shadcn/`); no `agents/`, `rules/`, or `mcp.json` (ADR-021, issue #484). Full campaign harness remains on vendor targets B–E. | Edit via `src/` only — never hand-edit. |
-| `plugins/blackhole-pi/` | Pi (distribution) | Skills-only Pi package (#2381) — root `package.json` (`pi-package` keyword, `pi.skills`) + `skills/blackhole/{SKILL.md,references/}` + bundled `skills/shadcn/` + `scripts/` + `templates/` + `schemas/`; no `agents/`, `rules/` or manifests of other harnesses (`V-PI-01`) | Edit via `src/` only — never hand-edit. |
-| `plugins/blackhole-minimal/` | Any single-tool runner (minimal harness) | Instructions and scripts only (#2380): flat `SKILL.md` + `references/` + `agents/` + `scripts/` + `templates/` + `schemas/`; no hooks, no plugin or IDE manifests, no `rules/`. Run each script by hand with `BLACKHOLE_PLUGIN_ROOT` set (`V-MINIMAL-01`) | Edit via `src/` only — never hand-edit. |
 | `plugins/blackhole/` | Antigravity / Gemini (distribution) | Redistributable plugin bundle — co-located `plugin.json` + `skills/` + `rules/`, no `agents/` (AC4: not part of the plugin schema) | Edit via `src/` only — never hand-edit. |
 
 The repo-root `workflows/*.js` runtime scripts (the `Workflow` tool is Claude Code's) are not compiled from `src/`: the build copies them verbatim, through `copyWorkflows` in `scripts/lib/build/trees.ts`, into `.claude/workflows/` and `plugins/blackhole-claude/workflows/` only, and no `.test.ts` ships. `claudePluginRuntimeErrors` fails the bundle when one is missing.
@@ -103,8 +95,8 @@ The repo-root `workflows/*.js` runtime scripts (the `Workflow` tool is Claude Co
 
 ```bash
 bun run build            # compiles src/ -> every git-tracked target: Cursor, Claude, skills.sh,
-                         # Codex, Antigravity/Gemini (tracked ⇒ built by default, ADR-007 T2;
-                         # --gemini/--all/--no-codex are deprecated no-op aliases)
+                         # Antigravity/Gemini (tracked ⇒ built by default, ADR-007 T2;
+                         # --gemini/--all are deprecated no-op aliases)
 bun run verify           # validates plugin coherence across all compiled targets
 ```
 

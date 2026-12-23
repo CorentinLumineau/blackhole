@@ -31,14 +31,14 @@ Narrow local command per change type; CI runs the full suites. Durations measure
 | `/blackhole run` | Start or resume the campaign loop |
 | `@blackhole status` | Sync forge, show queue dashboard, refresh the status page (`bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/campaign-status.ts --json` / `--html`, [status-page.md](.cursor/skills/blackhole/references/status-page.md)) |
 | `@coordinator run the campaign` | Multitask Mode entry (Cursor, Gemini) |
-| `/goal run blackhole until empty` | Native background loop (Claude Code, Codex CLI) |
+| `/goal run blackhole until empty` | Native background loop (Claude Code) |
 | `/skill:blackhole run` | Unharnessed entry (Pattern C, workers via `scripts/unharnessed-worker.ts`; `run until empty` creates the goal loop) |
 
 ## Skill namespace
 
 **`blackhole`** — modes: `run`, `catchup`, `status`, `handle`, `plan`, `implement`, `review`, `hunt [kind]`, `stop`, `decide`, `campaign-audit`
 
-Skill entry: [`SKILL.md`](SKILL.md) (skills.sh), [`.cursor/skills/blackhole/SKILL.md`](.cursor/skills/blackhole/SKILL.md) (Cursor), or [`codex-skills/blackhole/SKILL.md`](codex-skills/blackhole/SKILL.md) (Codex).
+Skill entry: [`SKILL.md`](SKILL.md) (skills.sh) or [`.cursor/skills/blackhole/SKILL.md`](.cursor/skills/blackhole/SKILL.md) (Cursor).
 
 The plugin also ships the official **shadcn** skill (`skills/shadcn/`, vendored
 at `vendor/shadcn/`) for UI work in projects that have `components.json`. Policy:
@@ -76,7 +76,7 @@ cache) via `scripts/cloud-agent-plugins.sh`, driven by `.cursor/environment.json
 
 ## Installation
 
-See [README.md](README.md#-installation-paths) for Cursor submodule, Claude marketplace, Codex CLI, and skills.sh setup.
+See [README.md](README.md#-installation-paths) for Cursor submodule, Claude marketplace, and skills.sh setup.
 
 ## Maintainer — releases & milestones
 

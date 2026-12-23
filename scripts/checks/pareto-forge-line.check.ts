@@ -15,7 +15,6 @@ export { findParetoLineViolations, type ForgeIssueView, type ParetoViolation } f
 export const BUILD_REFERENCE_DIRS = [
   'skills/blackhole/references',
   'plugins/blackhole-claude/skills/blackhole/references',
-  'codex-skills/blackhole/references',
 ] as const;
 
 // Instruction tokens (not section titles) that make filing (`pareto-file.ts`) and ingest

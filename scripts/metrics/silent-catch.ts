@@ -62,7 +62,6 @@ const EXCLUDED_DIRS = new Set([
   ".claude",
   ".cursor",
   ".blackhole",
-  "codex-skills",
   "skills",
 ]);
 

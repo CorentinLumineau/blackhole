@@ -16,9 +16,8 @@ describe('loadRetiredRegistry candidate paths', () => {
   // One row per build target layout (scripts/lib/build/targets.ts): the registry sits next to the scripts/ dir the loader runs from.
   const LAYOUTS: Array<[string, string]> = [
     ['source tree', 'src/references/retired-config-keys.json'],
-    ['claude / cursor / agent-plugins skill tree', 'skills/blackhole/references/retired-config-keys.json'],
+    ['claude / cursor skill tree', 'skills/blackhole/references/retired-config-keys.json'],
     ['flat install', 'references/retired-config-keys.json'],
-    ['codex skills tree', 'blackhole/references/retired-config-keys.json'],
   ];
 
   for (const [name, rel] of LAYOUTS) {
@@ -60,7 +59,7 @@ describe('loadRetiredRegistry candidate paths', () => {
   });
 
   test('every shipped build tree resolves a non-empty registry', () => {
-    for (const tree of ['.', '.cursor', 'codex-skills', 'plugins/blackhole', 'plugins/blackhole-claude', 'plugins/blackhole-agent-plugins']) {
+    for (const tree of ['.', '.cursor', 'plugins/blackhole', 'plugins/blackhole-claude']) {
       const root = path.join(REPO, tree);
       if (!fs.existsSync(root)) continue;
       expect({ tree, keys: loadRetiredConfigKeys(root).length > 0 }).toEqual({ tree, keys: true });

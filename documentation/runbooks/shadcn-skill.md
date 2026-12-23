@@ -13,7 +13,7 @@ Every Blackhole plugin install includes the official
 [shadcn/ui skill](https://ui.shadcn.com/docs/skills) (`SKILL.md` plus references
 such as `cli.md`). Source of truth is `vendor/shadcn/` at the commit in
 `upstream.json`. `bun run build` copies it into each plugin `skills/shadcn/`
-tree (Codex: `codex-skills/shadcn/`).
+tree.
 
 ## Campaign wiring
 

@@ -9,11 +9,10 @@ import { copySensitiveFilePatterns, copyTemplatesDir } from './trees.ts';
 export { REWRITABLE_EXTENSIONS, isRewritableFile };
 
 // Shared runtime script-closure, invocation-rewriting, and parity-check helpers used by all
-// harness plugin targets (Claude, Antigravity, Cursor, Codex, and agent-plugins).
+// harness plugin targets (Claude, Antigravity and Cursor).
 
 export const DEFAULT_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
 export const CURSOR_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.cursor}"';
-export const CODEX_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"';
 
 /** Cursor SubagentStop hook scripts bundled into `.cursor/scripts/` even if prose references change. */
 export const CURSOR_HOOK_SCRIPT_ENTRYPOINTS = [
@@ -24,17 +23,6 @@ export const CURSOR_HOOK_SCRIPT_ENTRYPOINTS = [
 export const CURSOR_PLUGIN_ROOT_NOTE =
   '\nScript invocations default to `.cursor/scripts/...` via `"${BLACKHOLE_PLUGIN_ROOT:-.cursor}"`. ' +
   'Set `BLACKHOLE_PLUGIN_ROOT` if this plugin is installed outside `.cursor/`.\n';
-
-export const CODEX_PLUGIN_ROOT_NOTE =
-  '\nIn consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to this plugin\'s `codex-skills/` install directory ' +
-  '(the directory two levels above this `SKILL.md`, i.e. `dirname "$(dirname <path-to-SKILL.md>)"`). ' +
-  'Every `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/...` command resolves to the bundled scripts there.\n';
-
-export const AGENT_PLUGINS_ROOT_NOTE =
-  '\nPaths that start with `${BLACKHOLE_PLUGIN_ROOT}` mean this plugin\'s install directory ' +
-  '(the directory three levels above this `SKILL.md`, i.e. `dirname "$(dirname "$(dirname <path-to-SKILL.md>)")"`). ' +
-  'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` ' +
-  'command resolves to the bundled scripts there.\n';
 
 export { INVOCATION_RE, SHELL_INVOCATION_RE };
 
@@ -119,8 +107,6 @@ export const injectSkillRootNote = (skillPath: string, note: string): void => {
 export interface FinalizePluginRuntimeOptions {
   /** Destination root receiving `scripts/` (and optionally `hooks/patterns/file-patterns.json`). */
   destRoot: string;
-  /** Directories whose `.md`, `.mdc`, and `.yaml` files have script invocations rewritten. Defaults to `[destRoot]`. */
-  rewriteDirs?: readonly string[];
   /** Shell expression substituting the plugin root (e.g. `"${BLACKHOLE_PLUGIN_ROOT:-.}"`). */
   shellExpr: string;
   /** Source repo root. Defaults to blackhole's repo root. */
@@ -143,9 +129,7 @@ export const finalizePluginRuntimeBundle = (opts: FinalizePluginRuntimeOptions):
   copyRuntimeScripts(opts.destRoot, repoRoot, opts.extraEntrypoints);
   if (opts.copyPatterns) copySensitiveFilePatterns(opts.destRoot);
   if (opts.templateRootPrefix) copyTemplatesDir(opts.destRoot, repoRoot);
-  for (const dir of opts.rewriteDirs ?? [opts.destRoot]) {
-    rewriteDirScriptInvocations(dir, opts.shellExpr, opts.templateRootPrefix);
-  }
+  rewriteDirScriptInvocations(opts.destRoot, opts.shellExpr, opts.templateRootPrefix);
   if (opts.skillPath && opts.skillNote) {
     injectSkillRootNote(opts.skillPath, opts.skillNote);
   }
@@ -187,8 +171,6 @@ export interface PluginRuntimeCheckOptions {
   checkBundledTemplates?: boolean;
   /** Optional repo-relative prefix that must not be cited in compiled files. */
   forbiddenCitationPrefix?: string;
-  /** When false, a bundle without `hooks/patterns/file-patterns.json` is valid (hookless targets). Default true. */
-  requirePatterns?: boolean;
 }
 
 /** Shared runtime parity validator: checks bundled scripts, `hooks/patterns/file-patterns.json`,
@@ -205,7 +187,7 @@ export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] =
       errors.push(`${opts.label}: missing runtime script ${rel}`);
     }
   }
-  if (opts.requirePatterns !== false && !fs.existsSync(path.join(opts.destRoot, 'hooks', 'patterns', 'file-patterns.json'))) {
+  if (!fs.existsSync(path.join(opts.destRoot, 'hooks', 'patterns', 'file-patterns.json'))) {
     errors.push(`${opts.label}: missing hooks/patterns/file-patterns.json`);
   }
   const citationRe = opts.forbiddenCitationPrefix
@@ -241,30 +223,4 @@ export const finalizeCursorBundle = (cursorRoot: string, repoRoot: string = root
     copyPatterns: true,
     skillPath: path.join(cursorRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: CURSOR_PLUGIN_ROOT_NOTE,
-  });
-
-/** Finalizes Codex (`codex-skills/` + `codex-agents/`): bundles scripts and templates in `codex-skills/`, rewrites `.md`/`.yaml`, and adds SKILL.md note. */
-export const finalizeCodexBundle = (rootDir: string, repoRoot: string = root): void => {
-  const codexSkillsRoot = path.join(rootDir, 'codex-skills');
-  finalizePluginRuntimeBundle({
-    destRoot: codexSkillsRoot,
-    rewriteDirs: [codexSkillsRoot, path.join(rootDir, 'codex-agents')],
-    shellExpr: CODEX_PLUGIN_ROOT_SHELL_EXPR,
-    repoRoot,
-    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-codex-skills}',
-    skillPath: path.join(codexSkillsRoot, 'blackhole', 'SKILL.md'),
-    skillNote: CODEX_PLUGIN_ROOT_NOTE,
-  });
-};
-
-/** Finalizes `plugins/blackhole-agent-plugins/`: bundles scripts and templates, copies file-patterns.json, rewrites `.md`, and adds SKILL.md note. */
-export const finalizeAgentPluginsBundle = (destRoot: string, repoRoot: string = root): void =>
-  finalizePluginRuntimeBundle({
-    destRoot,
-    shellExpr: DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
-    repoRoot,
-    templateRootPrefix: '${BLACKHOLE_PLUGIN_ROOT:-.}',
-    copyPatterns: true,
-    skillPath: path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
-    skillNote: AGENT_PLUGINS_ROOT_NOTE,
   });

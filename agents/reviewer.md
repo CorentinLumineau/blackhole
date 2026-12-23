@@ -218,7 +218,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
 *   **Branch Commits (`V-BRANCH-02`)**: Ensure all changes are isolated in the feature branch and no direct commits were pushed to protected branches.
 
 ### Public-API / Docs Currency (`V-DOCSYNC-01`)
-*   **Detection**: the diff touches the public-API/schema/config surface defined in § 5-Field Contract & Plan Compliance's `V-API-01` bullet (public interfaces, configurations, or database schemas) in a file outside § Docs-Only Execution Mode Compliance's documentation path patterns (`**/*.md`, `documentation/**`, `codex-agents/*.yaml`).
+*   **Detection**: the diff touches the public-API/schema/config surface defined in § 5-Field Contract & Plan Compliance's `V-API-01` bullet (public interfaces, configurations, or database schemas) in a file outside § Docs-Only Execution Mode Compliance's documentation path patterns (`**/*.md`, `documentation/**`).
 *   **Check**: when detection is true, the diff must include a same-PR update to a doc file matching § Docs-Only Execution Mode Compliance's globs (`**/*.md`, `documentation/**`) or an inline docstring/comment on the changed symbol. A missing update — severity `BLOCK`, V-code `V-DOCSYNC-01`, cite the `file:line` of the undocumented change.
 *   **Docstring check (`V-DOC-01`, `WARN`)**: when detection is true, every newly exported public symbol (function, class, type, or module boundary) added or modified in the diff must carry a docstring/JSDoc on that symbol. A public symbol with no docstring — severity `WARN`, cite `file:line`.
 
@@ -497,7 +497,7 @@ file you Read only when its trigger holds. When unsure whether a trigger holds, 
 Each module keeps the `###` heading shown here, so `§ <Section>` citations resolve to its stub.
 
 ### Docs-Only Execution Mode Compliance
-*   **Load when**: the plan at `PLAN_ABSOLUTE_PATH` declares `execution_mode: docs-only`, or the queue entry's `route.task_type` is `docs`, or no plan exists and every changed file is a documentation path (`**/*.md`, `documentation/**`, `codex-agents/*.yaml`).
+*   **Load when**: the plan at `PLAN_ABSOLUTE_PATH` declares `execution_mode: docs-only`, or the queue entry's `route.task_type` is `docs`, or no plan exists and every changed file is a documentation path (`**/*.md`, `documentation/**`).
 *   **Read**: `skills/blackhole/references/audit-modules/08-docs-only-execution-mode.md`
 
 ### Companion-File Audit (`V-ADA-01/02/03/04/05/06/07/08`)

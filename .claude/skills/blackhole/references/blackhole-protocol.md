@@ -114,7 +114,7 @@ The following are **not** blackhole protocol state:
   mutations.
 - `.agents/build/agents/`, `.agents/build/rules/`, `.agents/build/skills/` — **build
   outputs** from `bun run build` (Antigravity workspace target, built by default —
-  ADR-007 T2; `--gemini`/`--all`/`--no-codex` are deprecated no-op aliases scheduled for
+  ADR-007 T2; `--gemini`/`--all` are deprecated no-op aliases scheduled for
   removal next release); edit `src/` and rebuild, do not hand-edit.
 
 Handoff dirs share the `.agents/` parent with build output but are separate namespaces.

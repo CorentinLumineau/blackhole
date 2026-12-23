@@ -2,8 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import {
   validateRefreshedAtFixture,
   validateGeminiPluginFixture,
-  validateCodexPluginFixture,
-  validateCodexMarketplaceFixture,
   validateQueueIssuesShape,
   validateConfigFixtureShape,
 } from './checks/schema.check.ts';
@@ -37,44 +35,6 @@ describe('validateGeminiPluginFixture', () => {
       'fixtures/gemini-plugin.example.json: missing $schema',
       'fixtures/gemini-plugin.example.json: missing version',
       'fixtures/gemini-plugin.example.json: missing description',
-    ]);
-  });
-});
-
-describe('validateCodexPluginFixture', () => {
-  test('accepts a fixture with name/interface/skills and interface.displayName present', () => {
-    const data = { name: 'blackhole', interface: { displayName: 'Blackhole' }, skills: './codex-skills/' };
-    expect(validateCodexPluginFixture('fixtures/codex-plugin.example.json', data)).toEqual([]);
-  });
-
-  test('rejects a fixture missing top-level keys and interface.displayName', () => {
-    const data = { interface: {} };
-    expect(validateCodexPluginFixture('fixtures/codex-plugin.example.json', data)).toEqual([
-      'fixtures/codex-plugin.example.json: missing name',
-      'fixtures/codex-plugin.example.json: missing skills',
-      'fixtures/codex-plugin.example.json: interface missing displayName',
-    ]);
-  });
-});
-
-describe('validateCodexMarketplaceFixture', () => {
-  test('accepts a fixture whose plugins[0].source.source is git', () => {
-    const data = { plugins: [{ source: { source: 'git' } }] };
-    expect(validateCodexMarketplaceFixture('fixtures/codex-marketplace.example.json', data)).toEqual([]);
-  });
-
-  test('rejects a fixture with a non-git source', () => {
-    const data = { plugins: [{ source: { source: 'npm' } }] };
-    expect(validateCodexMarketplaceFixture('fixtures/codex-marketplace.example.json', data)).toEqual([
-      'fixtures/codex-marketplace.example.json: plugins[0].source.source must be git',
-    ]);
-  });
-
-  test('rejects a fixture with no plugins[0].source.source at all (both checks fire — missing is also not "git")', () => {
-    const data = { plugins: [{}] };
-    expect(validateCodexMarketplaceFixture('fixtures/codex-marketplace.example.json', data)).toEqual([
-      'fixtures/codex-marketplace.example.json: plugins[0].source.source missing',
-      'fixtures/codex-marketplace.example.json: plugins[0].source.source must be git',
     ]);
   });
 });
