@@ -47,9 +47,9 @@ else {
 
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (script: string, args: string[], cwd = REPO_ROOT): { hosts: string[]; stdout: string; stderr: string } => {
+  const run = (script: string, args: string[], cwd = REPO_ROOT, bin = dir): { hosts: string[]; stdout: string; stderr: string } => {
     fs.rmSync(log(), { force: true });
-    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` };
+    const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}` };
     for (const name of ['GITEA_CLI_HOST', 'GITEA_INSTANCE_URL', 'GITEA_SERVER_URL', 'GITEA_TOKEN']) delete env[name];
     const { stdout, stderr } = spawnSync(process.execPath, ['run', path.join(REPO_ROOT, 'scripts', script), ...args], { cwd, env, encoding: 'utf-8' });
     return { hosts: fs.existsSync(log()) ? fs.readFileSync(log(), 'utf-8').trim().split('\n') : [], stdout, stderr };
@@ -82,6 +82,32 @@ else {
     ['stack-repair.ts', () => ['repair', '--apply', '--queue', namedQueue(), '--repo-root', named, '--base', 'main', '--parent-issue', '7', '--child-issue', '9', ...forge]],
   ])('is the one config.repo names before the origin: %s %#', (script, args) => {
     expect([...new Set(run(script, args()).hosts)]).toEqual([CORP]);
+  });
+
+  test('is the one the config beside the queue names when the checkout holds none, as a linked worktree does', () => {
+    const worktree = path.join(dir, 'worktree');
+    fs.mkdirSync(worktree);
+    spawnSync('git', ['init', '--quiet'], { cwd: worktree });
+    spawnSync('git', ['remote', 'add', 'origin', 'https://gitea.com/team/app.git'], { cwd: worktree });
+    const args = ['--pr', '70', '--repo-root', worktree, ...forge];
+    expect(run('stack-check.ts', [...args, '--queue', namedQueue()]).hosts).toEqual([CORP]);
+  });
+
+  test('is the one the config of --repo-root names when the queue is a copy with no config beside it', () => {
+    const copy = path.join(dir, 'copy', 'queue.json');
+    fs.mkdirSync(path.dirname(copy));
+    fs.copyFileSync(queue, copy);
+    expect(run('stack-repair.ts', ['merge-method', '--queue', copy, '--issue', '7', '--repo-root', named, ...forge]).hosts).toEqual([CORP]);
+  });
+
+  test('a dry run with the gt of Graphite on PATH prints its plan and starts nothing but gt --version', () => {
+    const graphite = path.join(dir, 'graphite');
+    const started = path.join(dir, 'graphite.log');
+    fs.mkdirSync(graphite);
+    writeBunCliStub(graphite, 'gt', `require('fs').appendFileSync(${JSON.stringify(started)}, process.argv.slice(2).join(' ') + '\\n'); console.log('1.4.3');`);
+    const { stdout } = run('stack-repair.ts', ['restack', '--queue', queue, '--repo-root', checkout, '--child-issue', '9', '--parent-branch', 'b', ...forge], REPO_ROOT, graphite);
+    expect(stdout).toContain('PATCH repos/team/app/pulls/90');
+    expect([...new Set(fs.readFileSync(started, 'utf-8').trim().split('\n'))]).toEqual(['--version']);
   });
 
   test('is the one of the working directory when the queue lies outside a checkout', () => {
