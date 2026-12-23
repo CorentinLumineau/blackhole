@@ -50,6 +50,12 @@ describe('runClaim', () => {
     expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toEqual({ verdict: 'HELD', held_by: 'open-pr', issue: 12, lane: null });
   });
 
+  test('no lane and a closed issue prints CLOSED, so nothing is dispatched', async () => {
+    writeConfig();
+    const f = fakeAdapter({ verdict: 'CLOSED' });
+    expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toEqual({ verdict: 'CLOSED', issue: 12, lane: null });
+  });
+
   test('the queue entry and remote refs feed the guard', async () => {
     writeConfig({ catchup: { lane: 'acct-a' } });
     writeQueue({ '12': { pr: 40 }, '13': {} });
@@ -120,8 +126,10 @@ describe('runClaim', () => {
     test('a ref just won is freed when the label write fails', async () => {
       writeConfig({ catchup: { lane: 'acct-a' } });
       const { store, refs } = memoryStore();
-      const adapter = { viewerLogin: async () => 'me', claim: async () => { throw new Error('gh down'); } } as unknown as ForgeAdapter;
+      const released: number[] = [];
+      const adapter = { viewerLogin: async () => 'me', claim: async () => { throw new Error('gh down'); }, release: async (n: number) => (released.push(n), { verdict: 'RELEASED' }) } as unknown as ForgeAdapter;
       await expect(runClaim(args('--claim', '12', ...at()), { adapter, git: noGit, store })).rejects.toThrow('gh down');
+      expect(released).toEqual([12]);
       expect(refs.get(12)?.record.state).toBe('free');
     });
 
@@ -161,7 +169,7 @@ describe('runClaim', () => {
   describe('a group claimed as one', () => {
     const T0 = 1_766_000_000_000;
     const rival = { lane: 'claude', holder: 'bbbbbbbbbbbb' };
-    const claimGroup = async (answers: Record<number, string>, setup: (refs: ReturnType<typeof memoryStore>['refs']) => void = () => {}, lane: string | null = 'acct-a') => {
+    const claimGroup = async (answers: Record<number, string>, setup: (refs: ReturnType<typeof memoryStore>['refs']) => void = () => {}, lane: string | null = 'acct-a', stuck: number[] = []) => {
       writeConfig(lane ? { catchup: { lane } } : {});
       const { store, refs } = memoryStore();
       setup(refs);
@@ -173,7 +181,11 @@ describe('runClaim', () => {
           if (answers[n] === 'DOWN') throw new Error('gh down');
           return { verdict: answers[n] ?? (lane ? 'CLAIMED' : 'CLEAR') };
         },
-        release: async (n: number) => (calls.push(`release ${n}`), { verdict: 'RELEASED' }),
+        release: async (n: number) => {
+          calls.push(`release ${n}`);
+          if (stuck.includes(n)) throw new Error('no answer');
+          return { verdict: 'RELEASED' };
+        },
       } as unknown as ForgeAdapter;
       const out = await runClaim(args('--claim', '12,11,13', '--now', String(T0)), { adapter, git: noGit, store }).catch((e: Error) => e);
       return { out, calls, held: [11, 12, 13].filter((n) => refs.get(n)?.record.state === 'held') };
@@ -200,17 +212,43 @@ describe('runClaim', () => {
       expect(held).toEqual([]);
     });
 
-    test('a label write that fails does the same and reports the failure', async () => {
-      const { out, calls, held } = await claimGroup({ 13: 'DOWN' });
+    test('a label write that fails does the same, its own half-written label included, and reports the failure', async () => {
+      const { out, calls, held } = await claimGroup({ 12: 'DOWN' });
       expect((out as Error).message).toBe('gh down');
-      expect(calls.slice(3)).toEqual(['release 11', 'release 12']);
+      expect(calls).toEqual(['claim 11', 'claim 12', 'release 11', 'release 12']);
+      expect(held).toEqual([]);
+    });
+
+    test('a label that cannot be taken back is named, and the others are still released', async () => {
+      const { out, calls, held } = await claimGroup({ 13: 'DOWN' }, undefined, 'acct-a', [11]);
+      expect((out as Error).message).toBe('gh down; the claim was not fully undone: #11 may keep its label (no answer)');
+      expect(calls.slice(3)).toEqual(['release 11', 'release 12', 'release 13']);
       expect(held).toEqual([]);
     });
 
     test('a claim this campaign had before the call survives a failed one', async () => {
-      const { calls, held } = await claimGroup({ 11: 'ALREADY-OWN', 12: 'HELD' }, (refs) => refs.set(11, { oid: 'x', record: claimRecord(claimHolder(dir, 'acct-a'), T0) }));
-      expect(calls).toEqual(['claim 11', 'claim 12']);
-      expect(held).toEqual([11]);
+      const ours = (refs: ReturnType<typeof memoryStore>['refs']) => refs.set(11, { oid: 'x', record: claimRecord(claimHolder(dir, 'acct-a'), T0) });
+      for (const answer of ['ALREADY-OWN', 'CLAIMED']) {
+        const { calls, held } = await claimGroup({ 11: answer, 12: 'HELD' }, ours);
+        expect([answer, calls, held]).toEqual([answer, ['claim 11', 'claim 12'], [11]]);
+      }
+      expect((await claimGroup({ 11: 'DOWN' }, ours)).calls).toEqual(['claim 11']);
+    });
+
+    test.each<[string, object, string]>([
+      ['no member has a pull request', { body: 'Closes #90' }, 'CAP-REACHED'],
+      ['an open pull request closes a member that is not the lead', { body: 'Closes #12' }, 'CLAIMED'],
+      ['the queue gives a member that open pull request', { body: '', number: 201 }, 'CLAIMED'],
+      ['a member that is not the lead is P0', { body: '', p0: 13 }, 'CLAIMED'],
+    ])('at the cap, when %s', async (_name, { body, number = 200, p0 }: { body?: string; number?: number; p0?: number }, verdict) => {
+      writeConfig({ catchup: { lane: 'acct-a' }, wave_scheduling: { max_open_agent_prs: 1 } });
+      writeQueue({ '12': { pr: 201 } });
+      const adapter = {
+        ...fakeAdapter().adapter,
+        prList: async () => [{ number, title: 'x', body, headRefName: 'acct-a/issue-90', state: 'OPEN', mergedAt: null }],
+        issueList: async () => (p0 ? [{ number: p0, title: 'x', body: '', labels: [{ name: 'priority:P0' }], milestone: null, state: 'OPEN' }] : []),
+      } as unknown as ForgeAdapter;
+      expect(await runClaim(args('--claim', '11,12,13'), { adapter, git: noGit })).toMatchObject({ verdict, issues: [11, 12, 13] });
     });
 
     test('without a lane it probes each issue', async () => {

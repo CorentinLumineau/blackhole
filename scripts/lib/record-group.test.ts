@@ -224,6 +224,14 @@ describe('planSplitMember', () => {
     expect(plan.queue.issues['11']).toEqual({ ...alone, title: 'Issue 11' });
   });
 
+  test('a blocked member stays blocked with its note', () => {
+    const queue = groupOf(11, 12);
+    Object.assign(queue.issues['12'], { status: 'blocked', notes: 'needs-owner: which format?' });
+    const plan = split(queue, 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status: 'blocked', phase: 'plan', pr: null, worktree: null, notes: 'needs-owner: which format?', group_demoted: true });
+  });
+
   test('an issue in no group writes nothing', () => {
     expect(split({ refreshed_at: 'x', issues: { '12': { status: 'ready' } } }, 12)).toMatchObject({ ok: true, written: false });
   });

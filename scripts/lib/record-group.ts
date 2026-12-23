@@ -124,9 +124,9 @@ export type SplitMemberPlan =
   | { ok: true; written: boolean; split: { issue: number; lead: number | null; members: number[] }; queue: State };
 
 /**
- * Takes `member` out of its group: it goes back to `ready` in phase `plan` with no pull request, marked `group_demoted`, and the
- * others keep their group, or are a singleton when one is left. The lead cannot leave: the branch, the plan and the pull request
- * carry its number, so the others leave instead. An issue that carries no group writes nothing.
+ * Takes `member` out of its group: it goes back to `ready` and phase `plan` with no pull request, marked `group_demoted`, and the
+ * others keep their group, or are a singleton when one is left. A blocked member stays blocked, with its note: leaving the group answers nothing. The lead cannot leave: the branch, the plan and the pull request
+ * carry its number. An issue that carries no group writes nothing.
  */
 export const planSplitMember = ({ queue, member, now }: { queue: State; member: number; now: string }): SplitMemberPlan => {
   const issues: State = queue.issues ?? {};
@@ -134,7 +134,7 @@ export const planSplitMember = ({ queue, member, now }: { queue: State; member: 
   if (!entry) return { ok: false, reason: `issue #${member} is not in queue.json` };
   if (!GROUP_FIELDS.some((key) => key in entry)) return { ok: true, written: false, split: { issue: member, lead: null, members: [] }, queue };
   const lead = entry.group_lead;
-  if (lead === member) return { ok: false, reason: `issue #${member} leads its group: split the other members out instead` };
+  if (lead === member) return { ok: false, reason: `issue #${member} leads its group, whose branch, plan and pull request carry its number: fix it there` };
   if (!issues[String(lead)]) return { ok: false, reason: `issue #${member} names the lead #${lead}, which is not in queue.json` };
   const group = readGroup(issues, lead);
   if (!group.ok) return group;
@@ -148,6 +148,7 @@ export const planSplitMember = ({ queue, member, now }: { queue: State; member: 
   for (const n of members) next.issues[String(n)] = members.length > 1 ? { ...issues[String(n)], group_members: members } : withoutGroup(issues[String(n)]);
   const own = withoutGroup(entry);
   for (const key of SHARED_WORK_FIELDS) delete own[key];
-  next.issues[String(member)] = { ...own, status: 'ready', phase: 'plan', pr: null, worktree: null, notes: null, group_demoted: true };
+  const standing = entry.status === 'blocked' ? {} : { status: 'ready', notes: null };
+  next.issues[String(member)] = { ...own, ...standing, phase: 'plan', pr: null, worktree: null, group_demoted: true };
   return { ok: true, written: true, split: { issue: member, lead, members }, queue: next };
 };

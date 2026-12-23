@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { acquireClaims, checkClaim, claimGit, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { GH_CMD_STUB_UNRESOLVED, prependPath, writeBunCliStub } from './lib/test-fixtures.ts';
 import { receiptId } from './lib/wave-plan.ts';
 
 // CLI contract for scripts/record-group.ts against a tmp campaign dir.
@@ -27,8 +28,8 @@ afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const git = (...args: string[]) => claimGit(dir, args);
 const read = (name: string): string => fs.readFileSync(path.join(dir, name), 'utf-8');
-const run = async (args: string[]) => {
-  const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
+const run = async (args: string[], env: Record<string, string> = {}) => {
+  const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, env: { ...process.env, ...env }, stdout: 'pipe', stderr: 'pipe' });
   const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
   return { code, stdout, stderr };
 };
@@ -95,7 +96,7 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
-  test('--split takes one member out, frees its claim alone, and a rerun writes nothing', async () => {
+  const claimedGroup = (lane: string) => {
     git('init', '-q', '--bare', 'origin.git');
     git('init', '-q', '.');
     git('remote', 'add', 'origin', path.join(dir, 'origin.git'));
@@ -104,9 +105,38 @@ describe('record-group CLI', () => {
     const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
     fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
     const store = gitClaimStore(dir) as ClaimStore;
-    const me = claimHolder(campaign, 'claude');
+    const me = claimHolder(campaign, lane);
     acquireClaims(store, [11, 12, 13], me, Date.now());
+    return { campaign, store, me };
+  };
 
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each<[string, object, string[]]>([
+    ['the configured lane', { catchup: { lane: 'acct-a' } }, []],
+    ['the lane it is given', {}, ['--lane', 'acct-a']],
+  ])('--split takes the label of %s off the member alone', async (_name, config, extra) => {
+    const { campaign, store, me } = claimedGroup('acct-a');
+    fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...config }));
+    const log = path.join(dir, 'gh.log');
+    const bin = path.join(dir, 'bin');
+    writeBunCliStub(
+      bin,
+      'gh',
+      `const args = process.argv.slice(2).join(' ');
+require('fs').appendFileSync(${JSON.stringify(log)}, args + '\\n');
+const issue = { number: 12, title: 'x', body: '', state: 'open', labels: [{ name: 'in-progress:acct-a' }], assignees: [], updated_at: '2026-12-01T00:00:00Z' };
+console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.includes('labels') ? [] : issue));`,
+    );
+    const r = await run(['--campaign-dir', campaign, '--split', '12', ...extra], { PATH: prependPath(bin) });
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toMatchObject({ claim: 'RELEASED', written: true });
+    const removed = fs.readFileSync(log, 'utf-8').split('\n').filter((line) => line.includes('DELETE'));
+    expect(removed).toHaveLength(1);
+    expect(decodeURIComponent(removed[0])).toContain('issues/12/labels/in-progress:acct-a');
+    expect([11, 12, 13].map((n) => checkClaim(store, n, me, Date.now()).verdict)).toEqual(['OWN', 'NONE', 'OWN']);
+  });
+
+  test('--split takes one member out, frees its claim alone, and a rerun writes nothing', async () => {
+    const { campaign, store, me } = claimedGroup('claude');
     const r = await run(['--campaign-dir', campaign, '--split', '12']);
     expect(r.stderr).toBe('');
     expect(JSON.parse(r.stdout)).toMatchObject({ split: { issue: 12, lead: 11, members: [11, 13] }, written: true });
