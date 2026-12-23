@@ -14,6 +14,7 @@ import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import { drainStep, planWave } from './lib/pareto-order.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
+import * as gtCli from './lib/forge-adapter/gt-cli.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
 import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
@@ -21,6 +22,15 @@ import { run as peerCampaigns } from './peer-campaigns.ts';
 
 const NOW = '2026-11-17T12:00:00.000Z';
 const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body: '', labels: [], milestone: null, state: 'OPEN', ...extra });
+
+// The landing read of a PR outside the list goes past the fake adapter: without this it would call the instance `gt` is logged in to.
+let gt: ReturnType<typeof spyOn<typeof gtCli, 'runGtApiJson'>>;
+beforeAll(() => {
+  gt = spyOn(gtCli, 'runGtApiJson').mockImplementation(() => {
+    throw new Error('HTTP 404');
+  });
+});
+afterAll(() => gt.mockRestore());
 
 let dir: string;
 beforeEach(() => {
@@ -166,6 +176,13 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(facts()).toMatchObject({ state: 'open', mergeable: answer });
       expect(answers).toEqual([]);
       expect(waits).toHaveLength(1);
+    });
+
+    test('is read from the PR when the list row leaves it unknown (Gitea), except for a draft', async () => {
+      expect(await sync([linked({ mergeable: null })], { 10: linked({ mergeable: false }) })).toEqual(['prView:10']);
+      expect(facts()).toMatchObject({ mergeable: false });
+      expect(await sync([linked({ mergeable: null, draft: true })])).toEqual([]);
+      expect(facts()).toMatchObject({ mergeable: null });
     });
 
     test('is taken from the list when it is there', async () => {

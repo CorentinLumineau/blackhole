@@ -1,13 +1,13 @@
 import { runGh, runGhApi } from './forge-adapter/cli.ts';
 import { runGlab } from './forge-adapter/glab-cli.ts';
-import { probeGt } from './forge-adapter/gt-cli.ts';
+import { probeGt, type GtTarget } from './forge-adapter/gt-cli.ts';
 import type { ForgeType } from './forge-adapter/types.ts';
 
 /** `channel` (GitHub only): `gh` when the CLI is logged in, `rest` when only `gh api` works (ADR-048). */
 export type ForgeAuthCheck = { ok: boolean; detail?: string; host?: string | null; channel?: 'gh' | 'rest' };
 
-/** Synchronous forge auth probe for doctor.ts (wraps adapter CLI modules). */
-export function checkForgeAuthSync(forge: ForgeType): ForgeAuthCheck {
+/** Synchronous forge auth probe for doctor.ts (wraps adapter CLI modules). `target` names the Gitea instance the login must be for. */
+export function checkForgeAuthSync(forge: ForgeType, target?: GtTarget): ForgeAuthCheck {
   if (forge === 'github') {
     const result = runGh(['auth', 'status']);
     if (result.error?.code === 'ENOENT') {
@@ -27,7 +27,7 @@ export function checkForgeAuthSync(forge: ForgeType): ForgeAuthCheck {
   }
 
   if (forge === 'gitea') {
-    const probe = probeGt();
+    const probe = probeGt(target);
     return probe.ok ? { ok: true } : { ok: false, detail: probe.detail };
   }
 

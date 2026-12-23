@@ -182,17 +182,134 @@ describe('gt-cli', () => {
       expect(probeGt()).toEqual({ ok: true });
     });
 
-    test('a bare repo host matches an https entry host, case and trailing slash ignored', () => {
+    test('a bare repo host matches an https entry host, case ignored', () => {
       probeWith(fixture('auth-status.json'));
-      expect(probeGt('forge.example.test')).toEqual({ ok: true });
-      expect(probeGt('Forge.Example.Test/')).toEqual({ ok: true });
+      expect(probeGt({ repo: 'forge.example.test/o/r' })).toEqual({ ok: true });
+      expect(probeGt({ repo: 'Forge.Example.Test/o/r' })).toEqual({ ok: true });
     });
 
     test('a host with no entry is reported with the login hint', () => {
       probeWith(fixture('auth-status.json'));
-      const probe = probeGt('other.example.test');
-      expect(!probe.ok && probe.detail).toContain('other.example.test');
+      const probe = probeGt({ repo: 'other.example.test/o/r' });
+      expect(!probe.ok && probe.detail).toContain('no gt login for other.example.test');
       expect(!probe.ok && probe.detail).toContain('gt auth login --host URL');
+    });
+
+    test('a login on another instance does not make this one ready', () => {
+      probeWith(JSON.stringify([
+        { host: 'https://a.test', active: true, credential_available: true },
+        { host: 'https://b.test', active: true, credential_available: false },
+      ]));
+      expect(probeGt({ repo: 'a.test/o/r' })).toEqual({ ok: true });
+      expect(probeGt({ repo: 'b.test/o/r' }).ok).toBe(false);
+    });
+  });
+
+  describe('the instance a call goes to', () => {
+    const HOST_VARS = ['GITEA_CLI_HOST', 'GITEA_INSTANCE_URL', 'GITEA_SERVER_URL', 'GITHUB_SERVER_URL', 'GITEA_ACTIONS', 'GITEA_TOKEN'];
+    const saved = HOST_VARS.map((name) => [name, process.env[name]] as const);
+    const restore = () => saved.forEach(([name, value]) => (value === undefined ? delete process.env[name] : (process.env[name] = value)));
+    beforeEach(() => HOST_VARS.forEach((name) => delete process.env[name]));
+    afterEach(restore);
+
+    /** Calls the API for `repo` with these logins and this origin, and returns the GITEA_CLI_HOST each `gt api` got. */
+    const hostsFor = (repo: string, { logins = ['https://a.test', 'https://b.test:3000'], origin = '' } = {}, calls = 1): Array<string | undefined> => {
+      spy = spyOn(childProcess, 'spawnSync').mockImplementation(((tool: string, args: string[]) => {
+        if (tool === 'git') return origin ? spawned(`${origin}\n`, 0) : spawned('', 2, 'no origin');
+        if (args[0] === '--version') return spawned(GITEA_VERSION, 0);
+        return spawned(args[0] === 'auth' ? JSON.stringify(logins.map((host) => ({ host }))) : '{}', 0);
+      }) as never);
+      for (let i = 0; i < calls; i++) runGtApi('POST', 'repos/o/r/issues', { title: 't' }, { repo, checkout: '/work' });
+      return spy.mock.calls.filter((c) => (c[1] as string[])[0] === 'api').map((c) => (c[2] as { env: NodeJS.ProcessEnv }).env.GITEA_CLI_HOST);
+    };
+
+    test('is the host the repo names, spelled as its login', () => {
+      expect(hostsFor('B.test:3000/o/r')).toEqual(['https://b.test:3000']);
+    });
+
+    test.each([
+      ['https', 'https://a.test/o/r.git', 'https://a.test'],
+      ['https with a user', 'https://me@a.test/o/r.git', 'https://a.test'],
+      ['scp-like SSH', 'git@b.test:o/r.git', 'https://b.test:3000'],
+      ['SSH with its own port', 'ssh://git@b.test:2222/o/r.git', 'https://b.test:3000'],
+    ])('is the origin\'s when the repo names none: %s', (_label, origin, host) => {
+      expect(hostsFor('o/r', { origin })).toEqual([host]);
+    });
+
+    test('keeps the sub-path an instance is served under', () => {
+      expect(hostsFor('o/r', { origin: 'https://c.test/git/o/r.git', logins: ['https://c.test/git'] })).toEqual(['https://c.test/git']);
+      spy.mockRestore();
+      resetGtIdentityCache();
+      expect(hostsFor('c.test/git/o/r', { logins: ['https://c.test/git'] })).toEqual(['https://c.test/git']);
+    });
+
+    test.each([
+      ['a named host', 'c.test/o/r', ''],
+      ['an https origin, even with one login elsewhere', 'o/r', 'https://c.test/o/r.git'],
+      ['an https origin on another port', 'o/r', 'https://a.test:8443/o/r.git'],
+      ['an SSH origin', 'o/r', 'git@c.test:o/r.git'],
+    ])('is refused before the request when gt has no login for it: %s', (_label, repo, origin) => {
+      expect(() => hostsFor(repo, { origin, logins: ['https://a.test'] })).toThrow(/no gt login for .*gt auth login --host URL/);
+      expect(spy.mock.calls.some((c) => (c[1] as string[])[0] === 'api')).toBe(false);
+    });
+
+    test.each([
+      [['https://a.test:1', 'https://a.test:2']],
+      [['https://a.test', 'https://a.test:3000']],
+    ])('is refused when an SSH origin fits two logins: %j', (logins) => {
+      expect(() => hostsFor('o/r', { origin: 'git@a.test:o/r.git', logins })).toThrow('no gt login for a.test');
+    });
+
+    test('is the one the user set for gt when an SSH origin fits no login, or two', () => {
+      process.env.GITEA_CLI_HOST = 'https://b.test:3000';
+      expect(hostsFor('o/r', { origin: 'git@ssh.b.test:o/r.git' })).toEqual(['https://b.test:3000']);
+      spy.mockRestore();
+      resetGtIdentityCache();
+      expect(hostsFor('o/r', { origin: 'git@b.test:o/r.git', logins: ['https://b.test', 'https://b.test:3000'] })).toEqual(['https://b.test:3000']);
+    });
+
+    test.each([
+      ['a login the origin fits', 'git@a.test:o/r.git', 'https://a.test'],
+      ['an https origin gt has no login for', 'https://c.test/o/r.git', null],
+      ['an SSH origin that fits two other logins', 'git@c.test:o/r.git', null, 'https://b.test:3000', ['https://c.test', 'https://c.test:3000', 'https://b.test:3000']],
+      ['an SSH origin, when gt has no login for it either', 'git@c.test:o/r.git', null, 'https://d.test'],
+    ])('is not changed by what the user set for gt: %s', (_label, origin, host, chosen = 'https://b.test:3000', logins = undefined) => {
+      process.env.GITEA_CLI_HOST = chosen as string;
+      if (host) expect(hostsFor('o/r', { origin })).toEqual([host]);
+      else expect(() => hostsFor('o/r', { origin, logins: logins as string[] | undefined })).toThrow('no gt login for c.test');
+    });
+
+    test.each([
+      ['no origin', ''],
+      ['a local origin', '/srv/git/r.git'],
+      ['an origin on another forge', 'https://github.com/o/r.git'],
+    ])('is left to gt when nothing names it: %s', (_label, origin) => {
+      expect(hostsFor('o/r', { origin })).toEqual([undefined]);
+    });
+
+    test('is looked up once per process', () => {
+      expect(hostsFor('a.test/o/r', {}, 3)).toEqual(Array(3).fill('https://a.test'));
+      expect(spy.mock.calls.filter((c) => (c[1] as string[])[0] === 'auth')).toHaveLength(1);
+    });
+
+    test('takes the instance of the token from GITHUB_SERVER_URL in Gitea Actions only, as gt does', () => {
+      process.env.GITEA_TOKEN = 'secret';
+      process.env.GITHUB_SERVER_URL = 'https://a.test';
+      expect(hostsFor('b.test:3000/o/r')).toEqual([undefined]);
+      spy.mockRestore();
+      resetGtIdentityCache();
+      process.env.GITEA_ACTIONS = 'true';
+      expect(() => hostsFor('b.test:3000/o/r')).toThrow('GITEA_TOKEN is for https://a.test, not for b.test:3000');
+    });
+
+    test('never sends GITEA_TOKEN to an instance it is not for', () => {
+      process.env.GITEA_TOKEN = 'secret';
+      process.env.GITEA_INSTANCE_URL = 'https://a.test';
+      expect(hostsFor('a.test/o/r')).toEqual(['https://a.test']);
+      spy.mockRestore();
+      resetGtIdentityCache();
+      expect(() => hostsFor('b.test:3000/o/r')).toThrow('GITEA_TOKEN is for https://a.test, not for b.test:3000');
+      expect(spy.mock.calls.some((c) => (c[1] as string[])[0] === 'api')).toBe(false);
     });
   });
 });

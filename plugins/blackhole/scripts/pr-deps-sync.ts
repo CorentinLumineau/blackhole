@@ -53,9 +53,10 @@ async function main(): Promise<number> {
     console.error('config.json has no repo');
     return 2;
   }
-  const resolved = resolveForgeForRepo(path.dirname(path.resolve(dir)), config.forge);
+  const checkout = path.dirname(path.resolve(dir));
+  const resolved = resolveForgeForRepo(checkout, config.forge);
   const forge = resolved.ok ? resolved.forge : config.forge && isForgeType(config.forge) ? config.forge : 'github';
-  const adapter = createForgeAdapter({ repo: config.repo, forge });
+  const adapter = createForgeAdapter({ repo: config.repo, forge, checkout });
   // Gitea's repo string may carry the host; dependency refs name `owner/name`.
   const repo = config.repo.split('/').slice(-2).join('/');
   const result = await syncPrDependencies(adapter, queue, { apply, repo, queuePath });

@@ -46,6 +46,11 @@ describe('handleGitea', () => {
     expect(res.stderr).toContain('HTTP 404');
   });
 
+  test('auth status --json lists the login of the scenario origin, which the adapter needs to pick the instance', () => {
+    const rows = JSON.parse(handleGitea(state(), ['auth', 'status', '--json', 'host,user']).stdout) as Array<{ host: string }>;
+    expect(rows.map((r) => r.host)).toEqual(['https://gitea.e2e.invalid']);
+  });
+
   test('any other argv exits 97 and logs an unscripted row naming gt', () => {
     const res = handleGitea(state(), ['auth', 'status']);
     expect(res.status).toBe(97);

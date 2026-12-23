@@ -427,8 +427,9 @@ Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/
 `refs/blackhole/claims/issue-<N>` on `origin` names one campaign in one clone, so two hosts, two lanes, two clones or
 two cloud containers of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
 milestone in flight. Not renewed for 2 hours it is expired, and 4 hours later another campaign may take it over
-and continue its branch; one of the same lane on the same state branch, such as a restarted container, needs only the
-2 hours. `held_by` is then `<lane>@<holder>`.
+and continue its branch; one of the same lane on the same state branch, such as a restarted container, or of the same lane,
+account and machine need not wait those 4 hours. So two sessions of one lane on one machine can take a claim from each
+other once one was silent for 2 hours: give parallel sessions their own lanes. `held_by` is then `<lane>@<holder>`.
 
 **The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
 also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed
@@ -457,8 +458,8 @@ forge refuses one, the refs and labels won for the others are given back, and `i
 row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
 
 **Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
-renews the claim and answers `OWN`; an expired claim an earlier container of this lane left on the shared state
-branch is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
+renews the claim and answers `OWN`; an expired claim that this session may take over without the 4 hours
+is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after

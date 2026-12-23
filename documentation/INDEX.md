@@ -143,6 +143,7 @@
 | plans/plan-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Run verify on ubuntu, macOS and Windows with a Windows portable-subset test step and path-separator portability fixes | plan | archived | on issue-close #1756 |
 | plans/plan-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Widen the Windows portable test subset in verify.yml now that #1755 (PlatformAdapter) has merged | plan | archived | on issue-close #1805 |
 | plans/plan-ci-verify-yml-aggregate-comment-and-ignore-scripts-on-mac-mini-pool-jobs.md | Move claude-plugin-validate to a hosted runner, fix the aggregate comment, and add --ignore-scripts to pool bun installs | plan | archived | on issue-close #1971 |
+| plans/plan-claim-ref-of-a-stopped-session-blocks-the-same-lane-for-6-hours-with-the-local-s.md | Claim ref of a stopped session blocks the same lane for 6 hours with the local state store | plan | archived | on issue-close #2951 |
 | plans/plan-cli-upsert-journeys-index-no-longer-touches-the-index-decide-rename-alias-or-doc.md | Implementation plan renaming the --upsert-journeys-index CLI flag to --backfill-journeys-summary to match its post-#832 behavior, with the full caller enumeration and rename-vs-alias-vs-leave decision (issue #955) | plan | archived | on file change |
 | plans/plan-commandpositions-treats-a-quoted-env-operand-as-the-command-word.md | Make commandPositions skip every env operand that contains an equals sign (quoted or not) so the real command word after env is checked, and pin that a quoted NAME=VALUE at top-level command position is not an assignment | plan | current | on file change |
 | plans/plan-companion-file-sync-ts-usage-help-text-still-shows-the-unpinned-invocation-form.md | Fix companion-file-sync.ts's unpinned Usage help-text and widen cwd-pin-guard's sweep to scripts/checks/cwd-pin-guard.check.ts's own registered TARGET_SCRIPTS | plan | current | on file change |
@@ -401,6 +402,7 @@
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
+| plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-launch-gate-config-coverage.md | Plan for issue 1277: launch summary shows every config block before the first spawn - run Pacing row (usage_budget absent vs disabled, thresholds, pace gate, reading source and age), Autonomy, Resource policy and Wave scheduling rows, an Other config catch-all listing unclaimed keys by name, and a V-CONFIG-03 launch-summary leg; two PRs | plan | archived | on file change |
 | plans/plan-ledger-12-deferred-findings-point-at-closed-issues-with-no-reconciliation-v-defe.md | Fixes the missing archive-snapshot step in scripts/triage-deferred-findings.ts (blackhole-state.md § Write protocol) discovered while re-measuring issue #958's stale 12-finding premise against the live 39-finding V-DEFER-01 backlog | plan | archived | on triage-deferred-findings.ts change |
@@ -431,6 +433,7 @@
 | plans/plan-peer-claims-per-session-publish.md | Per-session peer claims[] publish (ADR-057 Option B, slice A of #2666): campaign_dir, succession inheritance, claim capture | plan | archived | on issue-close #2673 |
 | plans/plan-peers-row-notes-a-second-account-under-one-lane.md | Peers row notes a second account reading usage under one lane (display only, issue #2665) | plan | archived | on issue-close #2665 |
 | plans/plan-perf-campaign-status-summary-mode-catchup-stalls-45s-with-sequential-pr-signal-c.md | Plan for issue 1771: campaign-status --summary skips per-PR signal and budget reads and probes usage once, so catchup stops stalling | plan | archived | on issue-close #1771 |
+| plans/plan-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | perf(ci): balance the test shards and cut the six slowest test files | plan | archived | on issue-close #2935 |
 | plans/plan-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Reland the parallel Verify test runner with the ubuntu --parallel hang root-caused and pass 1 bounded (issue #2568); skip-track record, plan is the issue acceptance criteria | plan | archived | on issue-close #2568 |
 | plans/plan-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | perf(ci): the macOS leg finishes about 9 minutes after the merge gate | plan | archived | on issue-close #2928 |
 | plans/plan-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | perf(state): the state write guard loads the planner and the forge layer in every CLI that writes state | plan | archived | on issue-close #2929 |
@@ -585,6 +588,7 @@
 | reviews/review-ci-setup-bun-pins-1-3-14-but-the-self-hosted-runner-has-1-4-2-every-self-hosted.md | Review artifact for issue #986 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-run-verify-matrix-on-ubuntu-macos-and-windows-1756.md | Review artifact for issue #1756 (LGTM) | review | current | on file change |
 | reviews/review-ci-verify-widen-the-windows-portable-subset-now-that-1755-has-merged.md | Review artifact for issue #1805 (LGTM) | review | current | on file change |
+| reviews/review-claim-ref-of-a-stopped-session-blocks-the-same-lane-for-6-hours-with-the-local-s.md | Review artifact for issue #2951 (LGTM) | review | current | on file change |
 | reviews/review-decision-journal-data-source-decision-record-contract-section-projection-module.md | Review artifact for issue #2058 (LGTM) | review | current | on file change |
 | reviews/review-design-track-critic-fan-out-for-the-pattern-b-orchestrator-and-unharnessed-worke.md | Review artifact for issue #2179 (LGTM) | review | current | on file change |
 | reviews/review-discovery-10-non-review-docs-have-no-summary-frontmatter-empty-cells-in-the-gene.md | Review artifact for issue #1003 (LGTM) | review | current | on file change |
@@ -806,6 +810,7 @@
 | reviews/review-forge-sync-ts-writes-tracked-blackhole-state-without-the-behind-origin-guard-cam.md | Review artifact for issue #2608 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
@@ -813,6 +818,7 @@
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
+| reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |

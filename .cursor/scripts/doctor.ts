@@ -666,8 +666,8 @@ function checkForgeResolution(
   };
 }
 
-function runForgeAuthCheck(forge: ForgeType): DoctorCheck {
-  const status = checkForgeAuthSync(forge);
+function runForgeAuthCheck(forge: ForgeType, target: { repo: string; checkout: string }): DoctorCheck {
+  const status = checkForgeAuthSync(forge, target);
   if (!status.ok) {
     return { id: 'D-GH-01', severity: 'BLOCK', ok: false, detail: status.detail };
   }
@@ -682,7 +682,7 @@ function runGhAuth(repoRoot: string, config: Record<string, unknown>): DoctorChe
   if (!resolved.ok) {
     return { id: 'D-GH-01', severity: 'BLOCK', ok: false, detail: resolved.detail };
   }
-  return runForgeAuthCheck(resolved.forge);
+  return runForgeAuthCheck(resolved.forge, { repo: typeof config.repo === 'string' ? config.repo : '', checkout: repoRoot });
 }
 
 export function formatCheckLine(check: DoctorCheck): string {

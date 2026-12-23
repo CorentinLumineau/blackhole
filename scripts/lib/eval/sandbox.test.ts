@@ -2,6 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary, confinedSettings } from './confinement.ts';
+import { withTempDirAsync } from '../test-fixtures.ts';
 import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -129,6 +131,87 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
       JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8')),
     );
     expect(result.issues).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('what a confined command needs', () => {
+  it('finds bun outside any home directory, and still the fake gh first', async () => {
+    await withEvalSandbox({ fixtureId: 'confined-path' }, (sb) => {
+      const [shim, tools] = sb.env.PATH!.split(path.delimiter);
+      expect(fs.existsSync(path.join(shim, 'gh'))).toBe(true);
+      expect(tools).toBe(sb.toolsDir);
+      expect(fs.readdirSync(tools)).toEqual(['bun']);
+      expect(fs.readlinkSync(path.join(tools, 'bun'))).toBe(bunBinary());
+    });
+  });
+
+  it('finds no program where a run can write', async () => {
+    await withEvalSandbox({ fixtureId: 'confined-tools' }, (sb) => {
+      const { allowWrite } = (confinedSettings({ cwd: sb.repoPath, stateDir: sb.stateDir, toolsDir: sb.toolsDir, pluginDir: CHECKOUT, env: sb.env }).sandbox as { filesystem: { allowWrite: string[] } }).filesystem;
+      const own = sb.env.PATH!.split(path.delimiter).slice(0, 2);
+      expect(own.filter((dir) => allowWrite.some((open) => dir === open || dir.startsWith(open + path.sep)))).toEqual([]);
+    });
+  });
+
+  it('has a temporary directory of its own, gone with the sandbox', async () => {
+    const { result } = await withEvalSandbox({ fixtureId: 'confined-tmp' }, (sb) => {
+      expect(sb.env.CLAUDE_CODE_TMPDIR).toBe(sb.env.TMPDIR);
+      expect(fs.statSync(sb.env.TMPDIR!).isDirectory()).toBe(true);
+      return sb.env.TMPDIR!;
+    });
+    expect(result).toContain(RUN_TMP_PREFIX);
+    expect(fs.existsSync(result)).toBe(false);
+  });
+
+  it('sees none of the names the sandbox puts in the repository as a change', async () => {
+    const { effects } = await withEvalSandbox({ fixtureId: 'confined-placeholders' }, (sb) => {
+      for (const name of SANDBOX_PLACEHOLDERS) fs.writeFileSync(path.join(sb.repoPath, name), '');
+      expect(spawnSync('git', ['add', '-A', '-n'], { cwd: sb.repoPath, env: sb.env, encoding: 'utf-8' }).stdout).toBe('');
+    });
+    expect(effects.after.status).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('looking at a repository the run could change', () => {
+  it.each([
+    ['the config', (git: string, file: string) => fs.appendFileSync(path.join(git, 'config'), `[core]\n\tfsmonitor = ${file}\n`)],
+    ['a config in a directory the repository points to', (git: string, file: string, dir: string) => {
+      const other = path.join(dir, 'other');
+      fs.cpSync(git, other, { recursive: true });
+      fs.appendFileSync(path.join(other, 'config'), `[core]\n\tfsmonitor = ${file}\n`);
+      fs.writeFileSync(path.join(git, 'commondir'), `${other}\n`);
+    }],
+    ['a hook', (git: string, file: string) => {
+      fs.mkdirSync(path.join(git, 'hooks'), { recursive: true });
+      fs.copyFileSync(file, path.join(git, 'hooks', 'post-index-change'));
+    }],
+  ])('starts no program named by %s', async (_name, plant) => {
+    await withTempDirAsync('eval-inspect', async (dir) => {
+      const [file, mark] = [path.join(dir, 'program'), path.join(dir, 'started')];
+      fs.writeFileSync(file, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
+      const { effects } = await withEvalSandbox({ fixtureId: 'inspect' }, (sb) => {
+        plant(path.join(sb.repoPath, '.git'), file, dir);
+        fs.writeFileSync(path.join(sb.repoPath, 'new.txt'), 'x');
+      });
+      expect(fs.existsSync(mark)).toBe(false);
+      expect(effects.after.status).toEqual(['?? new.txt']);
+    });
+  });
+
+  it('takes no link for the forge log', async () => {
+    const run = withEvalSandbox({ fixtureId: 'forge-log-link' }, (sb) => {
+      fs.rmSync(sb.forgeLogPath);
+      fs.symlinkSync(sb.forgeStatePath, sb.forgeLogPath);
+    });
+    await expect(run).rejects.toThrow('the run replaced the forge log');
+  });
+
+  it('takes no link for the repository', async () => {
+    const run = withEvalSandbox({ fixtureId: 'git-link' }, (sb) => {
+      fs.renameSync(path.join(sb.repoPath, '.git'), path.join(sb.stateDir, 'moved'));
+      fs.symlinkSync(path.join(sb.stateDir, 'moved'), path.join(sb.repoPath, '.git'));
+    });
+    await expect(run).rejects.toThrow('the run replaced .git');
   });
 });
 
