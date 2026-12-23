@@ -33,6 +33,21 @@ export const ANTIGRAVITY_PLUGIN_ROOT_NOTE =
   '`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there ' +
   '(or `./scripts/...` when running inside the blackhole repo itself).\n';
 
+/** A worker handed only its role file never sees the SKILL.md note, so each role file says it itself. */
+export const ANTIGRAVITY_ROLE_ROOT_LINE =
+  '`${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, ' +
+  'else the directory four directories above the one holding this file, and export it before running commands.';
+
+const addRoleRootLine = (destRoot: string): void => {
+  for (const name of AGENT_NAMES) {
+    const file = path.join(destRoot, ROLE_PROMPTS_DIR, `${name}.md`);
+    if (!fs.existsSync(file)) continue;
+    const content = fs.readFileSync(file, 'utf-8');
+    const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(content)?.[0] ?? '';
+    fs.writeFileSync(file, `${frontmatter}\n${ANTIGRAVITY_ROLE_ROOT_LINE}\n${content.slice(frontmatter.length)}`, 'utf-8');
+  }
+};
+
 const DISABLE_MODEL_INVOCATION_LINE_RE = /^disable-model-invocation:\s*true\s*$/;
 
 /** Removes `disable-model-invocation: true` from YAML frontmatter so Antigravity lists the skill in `<skills>`. */
@@ -166,6 +181,7 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
     skillPath,
     skillNote: ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   });
+  addRoleRootLine(destRoot);
   finalizeAntigravityWorkspaceSkill(destRoot);
 };
 

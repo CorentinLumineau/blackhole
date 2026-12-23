@@ -16,6 +16,10 @@ Antigravity has no `/goal` command — this prompt replaces it when the coordina
 ```
 Implement ALL open issues on the forge until zero open issues and zero open
 PRs remain, following {{AGENT_DIR}}/skills/blackhole/SKILL.md (binding).
+{{#gemini}}
+BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>
+State that line in every worker prompt, and pass the worker its role file as instructions.
+{{/gemini}}
 
 Act as ORCHESTRATOR only:
 - Spawn planner, implementer, and reviewer subagents for worker tasks
@@ -144,7 +148,7 @@ owns the in-turn barrier for its background worker batches.
 **Resume (orchestrator completed/failed):** spawn a fresh orchestrator with campaign-prompt + filled SESSION_HANDOFF block.
 {{/skills}}
 {{#gemini}}
-**Role instructions:** the plugin registers no agents. Every spawn, orchestrator and workers, passes `{{AGENT_DIR}}/skills/blackhole/references/agents/<role>.md` as the subagent's instructions.
+**Role instructions:** the plugin registers no agents. Every spawn, orchestrator and workers, passes `{{AGENT_DIR}}/skills/blackhole/references/agents/<role>.md` as the subagent's instructions and states `BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>` in its prompt. Fill in the resolved path, never the placeholder.
 
 **First spawn:** invoke the `orchestrator` agent in background with the campaign prompt above.
 

@@ -31,7 +31,7 @@ Coordinator: Phase 0 bootstrap (auto-sync) — run `bun run scripts/campaign-sta
 {{/cursor}}
 {{#claude}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
 {{/claude}}
-{{#gemini}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md, instructions: `{{AGENT_DIR}}/skills/blackhole/references/agents/orchestrator.md`
+{{#gemini}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md, instructions: `{{AGENT_DIR}}/skills/blackhole/references/agents/orchestrator.md`, stating `BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>`
 {{/gemini}}
 {{#skills}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
 {{/skills}}
