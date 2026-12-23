@@ -1,0 +1,20 @@
+{
+  "refreshed_at": "2026-12-01T00:00:00.000Z",
+  "next_id": 1,
+  "findings": [],
+  "next_routing_id": 1,
+  "routing_decisions": [],
+  "hunt_state": {
+    "kinds": {
+      "coverage": {
+        "bands_done": [
+          "src"
+        ],
+        "waves": 3,
+        "dry_waves": 3,
+        "exhausted": true,
+        "last_wave_at": "2026-12-01T00:00:00.000Z"
+      }
+    }
+  }
+}

@@ -39,11 +39,13 @@ single isolated finding or a single merged PR in isolation:
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."
-2. **Touch-path hotspots.** Fetch merged-PR history via
-   `gh pr list --state merged --json number,files,mergedAt --limit 100` — the same
-   `gh <cmd> --json <fields> [--limit N]` convention already used for `--state open` in
-   `src/references/forge-sync.md:77` and `src/references/phase-loop.md:133`. This is the
-   first `--state merged` consumer of that pattern, not a second query mechanism. A
+2. **Touch-path hotspots.** Read the merged PRs of the band by number, at most 100 numbers per
+   band: `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` for each number of the window (a 404
+   is an issue, `null` was never merged: skip both), then
+   `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each merged one.
+   Never use a list of the newest merged PRs: it does not hold an older window, and the band would
+   read as clean. A number that fails for another reason leaves the band unread
+   (`worker-schemas.md` § Hunter, `territory.bands_scanned`). A
    qualifying hotspot is the **same file path** touched across **3 or more merged issues'**
    PRs — a signal that the file is a de facto shared dependency no single issue's plan ever
    accounted for.
@@ -121,7 +123,7 @@ cluster spanning a dozen+ files or issues climbs toward the high end.
 | Heuristic | Trigger | Gain range | Effort range | Worked example |
 |-----------|---------|------------|---------------|-----------------|
 | Recurring V-code clusters | 3+ ledger rows (current + archived) sharing `vcode` and a file/module prefix | 5–8 | 3–6 | `findings-ledger.json` (current + one archived snapshot) shows a vcode filed 5 times across three modules under a shared directory prefix, each a near-identical duplicated validation block (illustrative, invented) → gain 6, effort 4 → Priority 6 × (11 − 4) = 6 × 7 = 42 (moderate); the candidate's `rationale` is written with architectural framing ("shared helper extraction spanning 3 files") so it routes `needs_design: true` on filing. Finding location: `file: "<shared-dir-prefix>/"`, `line: 0` (shared-prefix convention, § Finding file/line convention) |
-| Touch-path hotspots | Same file path touched across 3+ merged issues' PRs | 4–7 | 3–5 | `gh pr list --state merged --json number,files,mergedAt --limit 100` shows one file touched by 4 separate merged PRs over the campaign, none of whose plans anticipated the others (illustrative, invented) → gain 5, effort 3 → Priority 5 × (11 − 3) = 5 × 8 = 40 (moderate). Finding location: `file: "<hotspot-file-path>"`, `line: 0` (whole-file convention, § Finding file/line convention) |
+| Touch-path hotspots | Same file path touched across 3+ merged issues' PRs | 4–7 | 3–5 | The files of the merged PRs in the band "PRs 201-300" show one file touched by 4 separate merged PRs, none of whose plans anticipated the others (illustrative, invented) → gain 5, effort 3 → Priority 5 × (11 − 3) = 5 × 8 = 40 (moderate). Finding location: `file: "<hotspot-file-path>"`, `line: 0` (whole-file convention, § Finding file/line convention) |
 | Review-iteration outliers | A merged issue's recorded `rounds_to_lgtm` is materially above the campaign's typical pattern for its size label | 3–6 | 2–4 | `queue.json` records `rounds_to_lgtm: 3` (four review rounds) for a `size:s` issue that should typically close in 1-2 rounds, indicating the underlying module's design made review unusually hard (illustrative, invented) → gain 4, effort 2 → Priority 4 × (11 − 2) = 4 × 9 = 36 (borderline). Finding location: `file: "pr:<N>"`, `line: 0` (PR-level sentinel convention, § Finding file/line convention) |
 | `needs_design: true` flagging (architectural candidates) | A recurring-cluster or hotspot candidate's fix is a coupling hotspot or cross-cutting extraction, not a contained single-file fix | 6–9 | 5–8 | A god-module fan-in cluster surfaced by heuristic 1/2 spans 8 consumer files with no shared abstraction (illustrative, invented) → gain 8, effort 6 → Priority 8 × (11 − 6) = 8 × 5 = 40 (moderate); the finding's `rationale` explicitly states the architectural scope so the router's ADR-004 content-based computation sets `needs_design: true` on the filed issue, routing it into the M2 design tier rather than a normal implement-only issue. Finding location: inherits the `file`/`line` of the underlying heuristic-1/2 candidate (§ Finding file/line convention) |
 

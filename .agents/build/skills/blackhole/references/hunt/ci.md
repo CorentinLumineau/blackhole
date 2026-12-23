@@ -83,8 +83,8 @@ not invent its own issue-body shape.
 
 If detection finds **none** of GitHub Actions, Gitea Actions, or GitLab CI on disk, the
 wave degrades to a **logged no-op** — it is explicitly **not** a failure, and it is **not**
-an empty `CONFIRMED` findings list to be read as "CI is fine." The wave note must say
-plainly that no CI config was found and no pipeline analysis ran.
+an empty `CONFIRMED` findings list to be read as "CI is fine." Return `degraded: true`. The
+wave note must say plainly that no CI config was found and no pipeline analysis ran.
 
 This distinction matters for the orchestrator's dry-wave counting: ADR-006's stop condition
 ("3 consecutive waves filing zero issues → territory exhausted") is about *waves that ran

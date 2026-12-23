@@ -56,8 +56,8 @@ Hunter, Finding shape).
 
 If step 1 detects **no test runner**, the wave degrades to a **logged no-op** — it is
 explicitly **not** a failure, and it is **not** an empty `CONFIRMED` findings list to be
-read as "coverage is fine." The wave note must say plainly that no runner was found and no
-coverage analysis ran.
+read as "coverage is fine." Return `degraded: true`. The wave note must say plainly that no
+runner was found and no coverage analysis ran.
 
 This distinction matters for the orchestrator's dry-wave counting: ADR-006's stop condition
 ("3 consecutive waves filing zero issues → territory exhausted") is about *waves that ran

@@ -76,6 +76,12 @@ describe('src/references/hunt/backlog.md — kind reference file', () => {
     expect(section).toMatch(/never auto-close|propose consolidation/i);
   });
 
+  test('the open-issue list carries an explicit limit and names the truncated case', () => {
+    const list = read(filePath).match(/`bun scripts\/forge-scope\.ts list gh issue list [^`]*`[\s\S]*?\n2\. /)?.[0] ?? '';
+    expect(list).toMatch(/--limit \d+/);
+    expect(list).toContain('truncated');
+  });
+
   test('finding file/line convention documents issue sentinels', () => {
     const content = read(filePath);
 

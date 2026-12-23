@@ -48,9 +48,14 @@ resolved against current repo file-tree state — a plausible-sounding but unrea
    against — mirroring `doc-health.check.ts`'s own absent-file SKIP convention; this is not a
    failure and not evidence the tree is healthy.
 2. **Unresolved `supersedes:` chain** (per directory band). For each doc under
-   `documentation/` whose frontmatter carries a `supersedes:` value, confirm the referenced
-   path exists **and** is marked `status: deprecated`. A `supersedes:` value pointing at a
-   file that does not exist, or at a file still marked `status: current`, is a finding.
+   `documentation/` whose frontmatter `supersedes:` names a doc, confirm the referenced file
+   exists **and** is marked as replaced: `superseded` or `deprecated` for an ADR under
+   `documentation/decisions/` (`doc-governance.md` § ADR Status Enum), `deprecated` or, past its
+   window, `archived` for any other doc. A value naming a file that does not exist, or one still
+   live (`accepted` for an ADR, `current` elsewhere), is a finding. A path resolves from the repo
+   root or from `documentation/`; a bare `ADR-NNN` resolves to
+   `documentation/decisions/ADR-NNN-*.md`. An empty value, or one that starts with `partial`
+   (the older ADR stays in force), names no replaced doc: skip it.
 3. **Undisclosed local reversal** (the dedicated `plans` band). Scans local
    `.blackhole/plans/*.md` (gitignored, present only during a live campaign) for the same
    trigger phrases `V-ADR-06` leg 2 uses near an `ADR-NNN` reference — e.g. a plan stating it
@@ -114,7 +119,7 @@ finding is fixed, not the filing gate itself.
 | Heuristic | Trigger | Gain range | Effort range | Severity | Worked example |
 |-----------|---------|------------|---------------|----------|-----------------|
 | Dangling INDEX row | A `documentation/INDEX.md` row's `path` resolves to no existing file | 4–7 | 1–3 | BLOCK | `documentation/INDEX.md` carries a row for `audits/old-name.md`, but that file was renamed to `audits/new-name.md` in a merged PR that never updated the index (illustrative, invented) → gain 5, effort 2, severity BLOCK → Priority 5 × (11 − 2) = 5 × 9 = 45 (moderate, files above the floor) |
-| Unresolved `supersedes:` chain | A doc's `supersedes:` value resolves to no file, or to a file not marked `status: deprecated` | 4–7 | 1–3 | BLOCK | `documentation/decisions/ADR-014-new-approach.md` declares `supersedes: decisions/ADR-009-old-approach.md`, but `ADR-009` is still `status: current` — the supersession protocol (`doc-governance.md` § Supersede-on-Overwrite) was never completed on the old doc (illustrative, invented) → gain 6, effort 2, severity BLOCK → Priority 6 × (11 − 2) = 6 × 9 = 54 (strong candidate) |
+| Unresolved `supersedes:` chain | A doc's `supersedes:` value resolves to no file, or to a file still live (heuristic 2) | 4–7 | 1–3 | BLOCK | `documentation/decisions/ADR-014-new-approach.md` declares `supersedes: decisions/ADR-009-old-approach.md`, but `ADR-009` is still `status: accepted` — the supersession protocol (`doc-governance.md` § Supersede-on-Overwrite) was never completed on the old doc (illustrative, invented) → gain 6, effort 2, severity BLOCK → Priority 6 × (11 − 2) = 6 × 9 = 54 (strong candidate) |
 | Undisclosed local reversal | A `.blackhole/plans/*.md` file states an ADR reversal near `ADR-NNN` and `documentation/decisions/INDEX.md` shows no matching amendment clause | 5–8 | 2–4 | HIGH | A local plan file states it "intentionally supersedes ADR-NNN" for a structural change, but `documentation/decisions/INDEX.md`'s `ADR-NNN` row carries no amendment clause and the ADR file has no `## Post-acceptance amendments` section (illustrative, invented) → gain 6, effort 2, severity HIGH → Priority 6 × (11 − 2) = 6 × 9 = 54 (strong candidate) |
 
 `gain` and `effort` are each 1–10, matching the hunter output contract (`worker-schemas.md` §

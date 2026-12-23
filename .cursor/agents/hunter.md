@@ -133,6 +133,10 @@ Return JSON matching `worker-schemas.md` Hunter contract:
 }
 ```
 
+Two fields say what the wave did not read (`worker-schemas.md` § Hunter): list a band in
+`territory.bands_scanned` only when you read all of it, never when its list came back truncated, and
+set `degraded: true` when the kind reference's degradation rule applies and no heuristic could run.
+
 On failure (cannot read kind reference, cannot complete the wave):
 
 ```json
