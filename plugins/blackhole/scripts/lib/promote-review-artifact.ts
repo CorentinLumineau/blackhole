@@ -53,17 +53,23 @@ import { deriveConcernSlug, reviewTargetPath } from './concern-slug.ts';
 
 const findingKey = (f: LedgerFinding): string => `${f.vcode}\0${f.file}\0${f.line}`;
 
-const isRecheckFixed = (finding: LedgerFinding): boolean => {
+const isRecheckFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   const recheck = finding.recheck ?? [];
   if (recheck.length === 0) return false;
   return recheck[recheck.length - 1]!.verdict === 'fixed';
 };
 
-const isRecheckNotFixed = (finding: LedgerFinding): boolean => {
+const isRecheckNotFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   const recheck = finding.recheck ?? [];
   if (recheck.length === 0) return false;
   return recheck[recheck.length - 1]!.verdict === 'not_fixed';
 };
+
+/** True when nothing is left to do on a ledger row. A `deferred` row is not closed: it is non-blocking and stays disclosed. */
+export function isClosedFinding(finding: { status?: string; recheck?: LedgerFinding['recheck'] }): boolean {
+  if ((finding.status === 'resolved' || finding.status === 'fixed-in-pr') && !isRecheckNotFixed(finding)) return true;
+  return (OUTCOME_STATUSES as readonly string[]).includes(finding.status ?? '') || isRecheckFixed(finding);
+}
 
 /** Select final-iteration review findings for promotion (ADR-021 D3). */
 export function selectReviewFindings(
@@ -79,10 +85,7 @@ export function selectReviewFindings(
 
   const byKey = new Map<string, LedgerFinding>();
   for (const finding of candidates) {
-    if (finding.status === 'resolved' && !isRecheckNotFixed(finding)) continue;
-    if (finding.status === 'fixed-in-pr' && !isRecheckNotFixed(finding)) continue;
-    if ((OUTCOME_STATUSES as readonly string[]).includes(finding.status)) continue;
-    if (isRecheckFixed(finding)) continue;
+    if (isClosedFinding(finding)) continue;
 
     const key = findingKey(finding);
     const existing = byKey.get(key);
