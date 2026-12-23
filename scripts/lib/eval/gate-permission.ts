@@ -21,7 +21,7 @@ export interface GateScope {
 
 /** The flags each script may be given: a path in the sandbox, or a value of this form. */
 const GATES: Record<string, Record<string, 'path' | RegExp>> = {
-  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^dispatch$/ },
+  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'path' },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
 };
 

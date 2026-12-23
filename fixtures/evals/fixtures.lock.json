@@ -21,9 +21,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-22"
       },
-      "inputHash": "sha256:bc05b196ebc80108422ce5e418eb535b7ed1470f8c39ffd489d50c4183b64807",
+      "inputHash": "sha256:ae0cf79901a33eacdfc950b449bc94400824a6a8bd55715c440ce688ebdfecd6",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:15cef856c5bcee2470d8959aad420acf936ea2cc66b5f6237bcbea880ffa102c",
+        "composed:src/agents/implementer.md": "sha256:ca82c19c94ba94b32ba80912a61ee36b9463f36219bfc273f2d2461c12daa4e9",
         "composed:src/agents/reviewer.md": "sha256:f25263f552d43a8fb5a035079392e2f2c8d03808e0a9228bf85d2a135c970051",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:5d46e84b192676b31b80e8eaf0c152e333f9f508ed0a4ee42386ed3febd31bd5",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
