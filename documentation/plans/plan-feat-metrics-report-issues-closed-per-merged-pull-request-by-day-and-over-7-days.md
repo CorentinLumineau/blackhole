@@ -61,3 +61,7 @@ Show how many issues a merged pull request closes, by day and over the last 7 da
 
 ## Sprint Contract
 Done means the acceptance criteria of the two tasks above.
+
+## Scope Amendments
+
+- 2026-12-23 — widen — `scripts/lib/e2e/coverage.ts` — a new script needs a tier route, and this one reads the clock, so it has no golden.
