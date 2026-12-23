@@ -23,11 +23,15 @@ export interface GateScope {
 /** The steps of a campaign worker, for a run whose sandbox holds a campaign, or one script a fixture names. */
 export type RunPermission = 'campaign-gates' | PluginScript;
 
-/** The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form. `claim.ts` may only check. */
-const GATES: Record<string, Record<string, 'path' | 'read' | RegExp>> = {
-  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read' },
+/**
+ * The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form.
+ * `claim.ts` may only check. A path or campaign flag must be there: left out, a script falls back to its own directory, which
+ * can be the host checkout. A campaign directory is never the sandbox itself, since the scripts run git in its parent.
+ */
+const GATES: Record<string, Record<string, 'path' | 'campaign' | 'read' | RegExp>> = {
+  'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read' },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
-  'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'path', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
+  'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
   'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'read' },
 };
 
@@ -40,8 +44,8 @@ const REMOTE_READS: Record<string, readonly string[]> = {
   'ls-remote': ['-q', '--quiet', '--heads', '--refs', '--exit-code'],
 };
 
-/** A ref name. It cannot start as an option does, and holds no `:`, which would write a local ref. */
-const REF = /^\w[\w@+./-]*$/;
+/** A ref name. It cannot start as an option does. It holds no `:` and is not the word `tag`, which would both write a local ref. */
+const REF = /^(?!tag$)\w[\w@+./-]*$/;
 
 /** The ways an agent writes the plugin root: the expression the build compiles in, and the variable it reads. */
 const PLUGIN_ROOT_FORMS = [PLUGIN_ROOT_SHELL_EXPR.slice(1, -1), '${BLACKHOLE_PLUGIN_ROOT}', '$BLACKHOLE_PLUGIN_ROOT'];
@@ -109,13 +113,16 @@ export function permitsGate(command: string, scope: GateScope): boolean {
   // As written, since resolving would also accept a trailing slash, which is another word to `bun`.
   const name = Object.keys(GATES).find((gate) => script === path.join(pluginDir, 'scripts', gate) || (cwd === pluginDir && script === `scripts/${gate}`));
   if (!name || args.length % 2 !== 0) return false;
+  if (Object.entries(GATES[name]).some(([flag, rule]) => (rule === 'path' || rule === 'campaign') && !args.some((arg, i) => i % 2 === 0 && arg === flag))) return false;
   for (let i = 0; i < args.length; i += 2) {
     const rule = Object.hasOwn(GATES[name], args[i]) ? GATES[name][args[i]] : undefined;
     const value = args[i + 1];
     if (rule === undefined) return false;
     const target = path.resolve(cwd, value);
-    const fits = rule instanceof RegExp ? rule.test(value) : !value.startsWith('-') && (rule === 'read' ? isRunFile(target, scope.sandbox) : isWithinRoot(target, scope.sandbox));
-    if (!fits) return false;
+    if (rule instanceof RegExp ? !rule.test(value) : value.startsWith('-')) return false;
+    if (rule === 'read' && !isRunFile(target, scope.sandbox)) return false;
+    if ((rule === 'path' || rule === 'campaign') && !isWithinRoot(target, scope.sandbox)) return false;
+    if (rule === 'campaign' && !isWithinRoot(path.dirname(target), scope.sandbox)) return false;
   }
   return !hasStartupFile(path.resolve(scope.cwd), scope.sandbox) && !hasStartupFile(cwd, scope.sandbox);
 }

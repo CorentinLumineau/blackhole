@@ -46,7 +46,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
     const pr = `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr`;
     const list = (file: string): string => `${pr} --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
-    expect(permits(list(`${tmp}/${mine}/1f-2e/scratchpad/changed.txt`))).toBe(true);
+    for (const dir of CLI_TMP_DIRS) expect([dir, permits(list(`${dir}/${mine}/1f-2e/scratchpad/changed.txt`))]).toEqual([dir, true]);
     expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${tmp}/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
     const refused = [
       list(`${tmp}/${mine}-x/1f-2e/scratchpad/changed.txt`),
@@ -58,6 +58,38 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       `${pr} --campaign-dir ${tmp}/${mine}/1f-2e/scratchpad/c`,
     ];
     for (const command of refused) expect([command, permits(command)]).toEqual([command, false]);
+  });
+
+  it('follows no link out of the scratchpad', () => {
+    const session = path.join(CLI_TMP_DIRS[0], `claude-${process.getuid?.()}`, sandbox.replace(/[^A-Za-z0-9]/g, '-'));
+    const scratchpad = path.join(session, '1f-2e', 'scratchpad');
+    const list = (file: string): boolean => permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${scratchpad}/${file}`);
+    try {
+      fs.mkdirSync(scratchpad, { recursive: true });
+      fs.writeFileSync(path.join(root, 'secret.txt'), '');
+      fs.writeFileSync(path.join(scratchpad, 'list.txt'), '');
+      fs.symlinkSync(path.join(root, 'secret.txt'), path.join(scratchpad, 'file-link'));
+      fs.symlinkSync(root, path.join(scratchpad, 'dir-link'));
+      expect(['list.txt', 'file-link', 'dir-link/secret.txt'].map(list)).toEqual([true, false, false]);
+    } finally {
+      fs.rmSync(session, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a script whose directory is left out, or whose campaign is the sandbox itself', () => {
+    for (const command of [
+      `bun run --cwd ${pluginDir} scripts/claim.ts --check 42`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --lane acct-a`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir ${sandbox}`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir .`,
+      `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase dispatch`,
+      `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase dispatch --campaign-dir ${sandbox}`,
+      `bun run ${pluginDir}/scripts/carry-staged-artifacts.ts --manifest ${sandbox}/.blackhole/staged/42/manifest.json --repo-root ${sandbox}`,
+      `bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --diff-file ${sandbox}/list.txt`,
+    ]) {
+      expect([command, permits(command)]).toEqual([command, false]);
+    }
   });
 
   it('allows the claim check and the companion file step', () => {
@@ -108,6 +140,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
         'git fetch upstream origin',
         'git fetch origin main:main',
         'git fetch origin +main',
+        'git fetch origin tag v1',
         'git fetch --multiple origin upstream',
         'git fetch --all',
         'git fetch origin ../x',
