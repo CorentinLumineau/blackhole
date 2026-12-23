@@ -96,7 +96,7 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
         unconditional carry-step described in § Carry Staged Artifacts below — staged artifacts
         for this issue are copied into their `documentation/` targets (frontmatter rewritten
         where required) and committed inside this same PR, positioned before the commit/push
-        bullet below.
+        bullet below. Its last check runs on the final commit, before every hand-back.
     *   **Companion-doc sync (`V-DOCSYNC-01`)**: If this diff touches the
         public-API/schema/config surface (`reviewer.md` § 5-Field Contract & Plan Compliance's `V-API-01`
         definition — public interfaces, configurations, or database schemas),
