@@ -21,13 +21,6 @@ A test with an empty body is refused as proof of a V-code when its line ends in 
 - `scripts/lib/eval/enforcement-coverage.test.ts`
 - `scripts/verify.adr-status.test.ts`
 - `documentation/decisions/INDEX.md`
-- `documentation/decisions/ADR-054-catchup-mode-quota-pacing.md`
-- `documentation/decisions/ADR-012-shared-artifact-substrate.md`
-- `documentation/decisions/ADR-061-lean-pretooluse-hooks-on-auto-mode.md`
-- `documentation/decisions/ADR-064-orchestrator-scoped-campaign-state-write-trust.md`
-- `src/references/gates/10-carry-staged-artifacts.md`
-- `src/references/hunt/docs.md`
-- Build outputs of the two references
 
 ## Documentation Impact
 19 summaries in `documentation/decisions/INDEX.md` now equal the frontmatter of their ADR.
