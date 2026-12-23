@@ -90,9 +90,10 @@ disallowedTools: [Write]`;
 });
 
 describe('V-AGENT-01 — effort / model frontmatter', () => {
-  test('pass: router effort: low with no model', () => {
+  test('pass: router effort: low and omitClaudeMd: true with no model', () => {
     const fm = parseFrontmatterFields(`name: router
-effort: low`);
+effort: low
+omitClaudeMd: true`);
     expect(validateAgentEffortFrontmatter('router.md', fm, AGENT_FRONTMATTER_POLICY['router.md']!)).toEqual([]);
   });
 
@@ -162,6 +163,14 @@ model: opus[1m]`);
       AGENT_FRONTMATTER_POLICY['router.md']!,
     );
     expect(errors.some((e) => e.includes('unexpected model'))).toBe(true);
+  });
+
+  test('only the router starts without the instruction files of the user and the project', () => {
+    expect(Object.keys(AGENT_FRONTMATTER_POLICY).filter((f) => AGENT_FRONTMATTER_POLICY[f]!.omitClaudeMd)).toEqual(['router.md']);
+    const errors = (file: string, fm: string) => validateAgentEffortFrontmatter(file, parseFrontmatterFields(fm), AGENT_FRONTMATTER_POLICY[file]);
+    expect(errors('router.md', 'effort: low')).toEqual(['router.md: expected omitClaudeMd: true, got (absent)']);
+    expect(errors('router.md', 'effort: low\nomitClaudeMd: false')).toEqual(['router.md: expected omitClaudeMd: true, got false']);
+    expect(errors('reviewer.md', 'effort: high\nmodel: opus[1m]\nomitClaudeMd: true')).toEqual(['reviewer.md: unexpected omitClaudeMd: true']);
   });
 
   test('fail: autoCompactWindow is reported on any agent', () => {

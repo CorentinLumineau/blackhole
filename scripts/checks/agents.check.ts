@@ -32,13 +32,14 @@ export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
  * stay absent. `autoCompactWindow` is banned on every agent: a 100k cap sits below the base context some consumer repos
  * inject, and the agent then thrashes on auto-compaction until it dies. Effort levels: on the fixtures there
  * are, `eval:live --effort` (3 runs per fixture and level) could not tell `low` from `high` for any role, so it moves no row. The auditor is
- * unmeasured: the eval sandbox denies the script that does its work (behavioural-eval-harness.md § Effort measurement). */
+ * unmeasured: the eval sandbox denies the script that does its work (behavioural-eval-harness.md § Effort measurement).
+ * `omitClaudeMd` also drops the limits those files set: only for an agent that runs nothing in the project and states its own (router.md § Limits). */
 export const AGENT_1M_MODEL = 'opus[1m]';
-export type AgentFrontmatterPolicy = { effort: 'low' | 'medium' | 'high'; model?: string };
+export type AgentFrontmatterPolicy = { effort: 'low' | 'medium' | 'high'; model?: string; omitClaudeMd?: 'true' };
 
 export const AGENT_FRONTMATTER_POLICY: Record<string, AgentFrontmatterPolicy> = {
   'coordinator.md': { effort: 'low' },
-  'router.md': { effort: 'low' },
+  'router.md': { effort: 'low', omitClaudeMd: 'true' },
   'orchestrator.md': { effort: 'low', model: AGENT_1M_MODEL },
   'planner.md': { effort: 'medium', model: AGENT_1M_MODEL },
   'implementer.md': { effort: 'medium', model: AGENT_1M_MODEL },
@@ -65,9 +66,8 @@ export const validateAgentEffortFrontmatter = (
   expected: AgentFrontmatterPolicy | undefined,
 ): string[] => {
   if (!expected) return [`${file}: no row in agents.check.ts AGENT_FRONTMATTER_POLICY`, ...(fm.effort ? [] : [`${file}: missing effort`])];
-  const errors = [...checkPolicyKey(file, 'effort', fm, expected), ...checkPolicyKey(file, 'model', fm, expected)];
-  if (fm.autoCompactWindow) errors.push(`${file}: autoCompactWindow must be absent, got ${fm.autoCompactWindow}`);
-  return errors;
+  const errors = (['effort', 'model', 'omitClaudeMd'] as const).flatMap((key) => checkPolicyKey(file, key, fm, expected));
+  return fm.autoCompactWindow ? [...errors, `${file}: autoCompactWindow must be absent, got ${fm.autoCompactWindow}`] : errors;
 };
 
 export const validateAgentToolPolicyFrontmatter = (
