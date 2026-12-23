@@ -209,7 +209,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own
    (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
    `bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha>
-   --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` refuses mid-stack; exit `3`
+   --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` (mid-stack refusal, or a failed async merge) is no merge: never write `merged`; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
    --match-head-commit <green sha>` (if `--match-head-commit` refuses, **STOP** this PR for the turn) where
