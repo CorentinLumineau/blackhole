@@ -138,7 +138,9 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   });
   const actions = (proposal.actions ?? []).map(({ id, action }) => ({ id, action }));
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
-  const { campaigns, parallelMax, pace, usage, resource, ghBudget } = input;
+  const { parallelMax, pace, usage, resource, ghBudget } = input;
+  // The turn a repo had last is history, not state: the same wave checked twice keeps its id.
+  const campaigns = input.campaigns.map(({ lastServed: _lastServed, ...c }) => c);
   // Added only when given, so a receipt id for a run without the flag is unchanged.
   const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource, ...(ghBudget ? { ghBudget } : {}) })));
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };

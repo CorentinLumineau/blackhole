@@ -297,6 +297,16 @@ describe('weekly pacing to target_at_reset', () => {
     expect(r).toMatchObject({ verdict: 'GO', workers: 2, weekly_fit: null });
     expect(r.reasons.join()).toContain('seven_day absent');
   });
+  test('of two accounts with the same tokens left, the one with the nearer reset gets at least as many workers, until its hard stop', () => {
+    const workers = (used: number, hours: number) => workersAllowed(weekOnly(used, hours), NOW, target(100, light), 99).workers;
+    const hours = [150, 100, 50, 20, 5];
+    for (const used of [20, 60, 90]) {
+      const counts = hours.map((h) => workers(used, h));
+      expect(counts).toEqual([...counts].sort((a, b) => a - b));
+      expect(counts.at(-1)!).toBeGreaterThan(counts[0]);
+    }
+    expect(workersAllowed(weekOnly(80, 1), NOW, target(80, light), 99)).toMatchObject({ verdict: 'STOP-CAMPAIGN', workers: 0 });
+  });
   test('weekly-only fit is clamped to parallelMax', () => {
     expect(workersAllowed(weekOnly(50, 10), NOW, target(100, light), 2).workers).toBe(2);
   });

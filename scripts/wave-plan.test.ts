@@ -128,7 +128,7 @@ describe('wave-plan plan', () => {
     const b = campaign({ issues: { '1': { status: 'ready', pareto: p(9, 1) } } }, { repo: 'o/b', parallel_max: 3 });
     const plan = JSON.parse(run('plan', '--campaign-dir', a, '--campaign-dir', b).out);
     expect(plan.slots).toBe(3);
-    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#2', 'o/a#1', 'o/b#1']);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#2', 'o/b#1', 'o/a#1']);
   });
 
   test('--write creates wave-plan.json beside the first queue and leaves no .tmp', () => {
@@ -322,6 +322,35 @@ describe('wave-plan check multi-repo receipt', () => {
     expect(guardExit(b, { '1': { status: 'ready', pareto: p(9, 1) }, '2': { status: 'in-flight', phase: 'handle', pareto: p(1, 10) } })).toBe(1);
   });
 
+  test('with one slot for two repos, the turn goes to the other repo, and the same wave can be checked twice', () => {
+    const ready = { issues: { '1': { status: 'ready', pareto: p(8, 5) } } };
+    const two = ['o/a', 'o/b'].map((repo) => campaign(ready, { repo, docs_governance: { enabled: false } }));
+    const args = [...two.flatMap((d) => ['--campaign-dir', d]), '--parallel-max', '1', ...GATES];
+    const planned = () => JSON.parse(run('plan', ...args).out).units;
+    const first = planned();
+    expect(first.map((u: { id: string }) => u.id)).toEqual(['o/a#1']);
+    const check = () => run('check', '--proposal', JSON.stringify({ units: first }), ...args);
+    const [once, twice] = [check(), check()];
+    expect([once.code, twice.code]).toEqual([0, 0]);
+    expect(JSON.parse(twice.out).receipt_id).toBe(JSON.parse(once.out).receipt_id);
+    expect(planned().map((u: { id: string }) => u.id)).toEqual(['o/b#1']);
+  });
+
+  test('the config open pull request cap and default paths reach the planner', () => {
+    const issues = Object.fromEntries([1, 2, 3].map((n) => [n, { status: 'ready', pareto: p(8, 5) }]));
+    const cap = (max: unknown) => run('plan', '--campaign-dir', campaign({ issues }, { repo: 'o/a', wave_scheduling: { max_open_agent_prs: max } }));
+    expect(JSON.parse(cap(2).out).held).toEqual([{ id: 'o/a#3', issue: 3, reason: 'open-pr-cap', detail: ['2 of 2 pull requests open or on the way'] }]);
+    expect(cap(0)).toMatchObject({ code: 2, out: '' });
+
+    const milestone = {
+      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a/x.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/b/y.ts'] } },
+      initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+    };
+    const units = (extra: object) => JSON.parse(run('plan', '--campaign-dir', campaign(milestone, { repo: 'o/a', scaling: { floor: 1, cap: 4 }, ...extra })).out).units.map((u: { id: string }) => u.id);
+    expect(units({})).toEqual(['o/a#1', 'o/a#2']);
+    expect(units({ default_touch_paths: ['src/b/y.ts'] })).toEqual(['o/a#1']);
+  });
+
   test('a single --campaign-dir writes exactly one receipt', () => {
     const dir = campaign(light);
     const plan = JSON.parse(run('plan', '--campaign-dir', dir, '--parallel-max', '1').out);
@@ -433,6 +462,23 @@ describe('wave-plan plan --record-milestones', () => {
 
     expect(run(...PLAN, '--record-milestones', '--campaign-dir', dir).code).toBe(0);
     expect(queueOf(dir)).toBe(before);
+  });
+
+  test('a stop rule that fires during a wave lets the running worker finish and starts nothing else of that initiative', () => {
+    const stamp = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-12-20T00:00:00Z' };
+    const issues = {
+      '1': { status: 'in-flight', phase: 'implement', pareto: p(9, 1), dispatch: stamp },
+      '2': { status: 'ready', phase: 'plan', pareto: p(9, 1) },
+      '3': { status: 'in-flight', phase: 'review', pr: 30, route: {}, pareto: p(9, 1) },
+      '4': { status: 'ready', pareto: p(1, 10) },
+    };
+    const broke = { topic: 't', status: 'active', stop_rules: { max_consecutive_failures: 1 }, failed_prs: [{ pr: 9, at: '2026-12-20T00:00:00Z' }], milestones: [{ id: 'M1', issues: [1, 2, 3], status: 'in-flight' }] };
+    const dir = campaign({ issues, initiatives: { a: broke } });
+    const plan = JSON.parse(run(...PLAN, '--campaign-dir', dir).out);
+    expect(plan.units.map((u: { id: string }) => u.id)).toEqual(['o/a#4']);
+    expect(plan.scale.live).toBe(1);
+    expect(plan.held).toContainEqual({ id: 'o/a#1', issue: 1, reason: 'running' });
+    expect(plan.rest).toBeUndefined();
   });
 
   test('a result the guard refuses exits 1 and leaves the queue untouched', () => {
@@ -825,7 +871,7 @@ describe('wave-plan with a scaling block', () => {
   const planOf = (dir: string, ...args: string[]) => JSON.parse(run('plan', '--campaign-dir', dir, ...args).out);
 
   test('each accepted wave lets the next one grow by two, and logs the decision', () => {
-    const dir = campaign(nine, config());
+    const dir = campaign(nine, config({ wave_scheduling: { max_open_agent_prs: 8 } }));
     const sizes: number[] = [];
     for (let i = 0; i < 4; i++) {
       const plan = planOf(dir, ...gates());

@@ -738,6 +738,22 @@ describe('milestone units', () => {
       expect(plan({ '2': item(), '3': item() }, ini).held.filter((h) => h.reason === 'milestone-dependency')).toEqual([]);
     });
 
+    test('a dependency added to a started milestone holds only what nobody started, and removing it opens the milestone again', () => {
+      const stamp = { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' };
+      const issues = { '2': item(), '3': { status: 'in-flight', phase: 'implement', dispatch: stamp }, '4': item({ phase: 'plan' }), '5': item() } as Record<string, QueueIssue>;
+      const ini = waiting();
+      Object.assign(ini.ini.milestones[1], { issues: [3, 4, 5], status: 'in-flight' });
+      const reasons = (out: ReturnType<typeof plan>) => out.held.map((h) => [h.issue, h.reason]);
+      const added = plan(issues, ini);
+      expect(added.units.map((u) => u.issue).sort()).toEqual([2, 4]);
+      expect(reasons(added)).toEqual([[3, 'running'], [5, 'milestone-dependency']]);
+
+      delete ini.ini.milestones[1].depends_on;
+      const removed = plan(issues, ini, undefined, 9);
+      expect(reasons(removed)).not.toContainEqual([5, 'milestone-dependency']);
+      expect(removed.units.map((u) => u.issue)).toContain(4);
+    });
+
     test('does not hold what an issue of the open parent depends on, however far down', () => {
       const out = plan({ '2': item({ depends_on: [9] }), '9': item({ depends_on: [3] }), '3': item({ depends_on: [4] }), '4': item() }, waiting());
       expect(out.held.sort((a, b) => a.issue - b.issue)).toEqual([2, 3, 9].map((issue) => ({ id: `r#${issue}`, issue, reason: 'unmet-dependency' })));

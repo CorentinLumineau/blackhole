@@ -125,6 +125,7 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - Propose the unit to `check` with a `peer-claim` row in `skips` for each of its members the output does
      not list as `claimed`, and for all of them on exit 1; the lowest member left is the lead. The receipt then
      holds only what was claimed. A claimed issue outside the unit stays claimed for a later wave.
+   - A milestone can appear as several units (`queue-dag.md` § Steps 4-5). One claim covers them all; each has its own lead, plan and pull request.
    - After `check`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-group.ts --campaign-dir <abs repo-root>/.blackhole` once, and act
      on its `changed` list (`queue-dag.md` `group_id`).
    - In both modes pass only the lead in `args.issues[]`, with `milestone: {initiative, milestone, members}`,

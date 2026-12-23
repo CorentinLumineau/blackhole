@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLatestPaceRecord, readPreviousScale } from './pace-log.ts';
+import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLastServed, readLatestPaceRecord, readPreviousScale } from './pace-log.ts';
 import { makeTempDir } from './fs.ts';
 import { decideScale } from './scale.ts';
 
@@ -311,6 +311,17 @@ describe('buildPaceRecord receipt', () => {
     expect(readPreviousScale(file, (NOW + 305) * 1000)).toEqual({ capacity: 4, target: 4, age_minutes: 5 });
     expect(formatPaceLine(buildPaceRecord(NOW, 2, pace, null, null, receipt, null, scale))).toContain('. Workers: stays at 4: limited by cap (parallel_max 4) @');
     expect(readPreviousScale(path.join(path.dirname(file), 'none.jsonl'), NOW)).toBeNull();
+  });
+
+  test('readLastServed gives each repo its newest wave over several logs, less the wave named', () => {
+    const [a, b] = [logPath(), logPath()];
+    const wave = (at: number, ...ids: string[]) => buildPaceRecord(at, 1, pace, null, null, { receipt_id: ids.join(), units: ids.map((id) => ({ id })), held: [], slots: { light_only: false } });
+    appendPaceLog(a, wave(NOW, 'o/a#1', 'o/b#2'));
+    appendPaceLog(a, buildPaceRecord(NOW + 5, 1, pace, null));
+    appendPaceLog(b, wave(NOW + 60, 'o/b#3'));
+    expect(readLastServed([a, b])).toEqual(new Map([['o/a', NOW * 1000], ['o/b', (NOW + 60) * 1000]]));
+    expect(readLastServed([a, b], ['o/b#3'])).toEqual(new Map([['o/a', NOW * 1000], ['o/b', NOW * 1000]]));
+    expect(readLastServed([path.join(path.dirname(a), 'none.jsonl')])).toEqual(new Map());
   });
 
   test('appendPaceLog deduplicates by receipt_id without affecting non-receipt rows', () => {
