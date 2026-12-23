@@ -362,6 +362,33 @@ describe('merge-train step', () => {
       expect(h.merged).toHaveLength(5);
     });
 
+    test('with steps further apart than the window, a PR that is always refused does not keep the others from merging', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3 }], { transient_exit_code: 4 });
+      const h = harness();
+      h.state.exit = 4;
+      steps(h, 12, 0, 1);
+      const merge = h.deps.runMerge;
+      h.deps.runMerge = (argv) => {
+        h.state.exit = argv[2] === '1' ? 4 : 0;
+        return merge(argv);
+      };
+      steps(h, 4, 60, 30);
+      expect([1, 2, 3].map((pr) => entryOf(pr).status)).toEqual(['blocked', 'merged', 'merged']);
+    });
+
+    test('a head pushed while an expired block waits for its attempt clears the counters', () => {
+      writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
+      const h = harness();
+      h.state.exit = 4;
+      steps(h, 4, 0, 1);
+      h.state.target = { ...GREEN, verdict: 'red', failing: ['ci'] };
+      steps(h, 1, 30);
+      expect(entryOf(1)).toMatchObject({ status: 'queued', transient_reruns: 3 });
+      h.state.readiness[1] = readiness(1, { head_sha: 'a'.repeat(40) });
+      steps(h, 1, 31);
+      expect(entryOf(1)).toMatchObject({ status: 'queued', transient_reruns: 0, expiring_block_since: null });
+    });
+
     test('a failed command, a repeated gate timeout and a repeated drift stay blocked however long the train waits', () => {
       for (const exit of [1, 124, 3]) {
         writeQueue([{ pr: 1 }], { transient_exit_code: 4 });

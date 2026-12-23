@@ -255,7 +255,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   `{pr}` and `{head}`, so one that asserts the base itself is not told about `stacked_into`.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), opt-in `transient_exit_code`
-  (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR. A command killed by the step's own timeout counts as 124. An attempt whose PR stays open is repeated up to `MAX_UNCONFIRMED_RERUNS` = 3 times, then blocks. A new head clears any block; a transient or unconfirmed block also expires after `stuck_after_minutes` (`expiring_block_since`), for one attempt per window.
+  (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR. A command killed by the step's own timeout counts as 124. An attempt whose PR stays open is repeated up to `MAX_UNCONFIRMED_RERUNS` = 3 times, then blocks. A new head clears any block; a transient or unconfirmed block also expires after `stuck_after_minutes` (`expiring_block_since`), for one attempt per window, after every PR that has no such block.
 - **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
   queue file or a refused state write, 2 for usage.
 

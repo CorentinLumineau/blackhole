@@ -69,6 +69,7 @@ describe('landedOnBranch', () => {
 
   test.each([
     ['a squash', 'a1b2c3d fix(x): thing (#12)'],
+    ['a squash with a CI tag', 'a1b2c3d fix(x): thing (#12) [skip ci]'],
     ['a GitHub merge commit', 'a1b2c3d Merge pull request #12 from o/x'],
     ['a Gitea merge commit', "a1b2c3d Merge pull request 'fix(x): thing' (#12) from o/x into main"],
     ['a GitLab merge request line', 'a1b2c3d See merge request group/sub/project!12'],
