@@ -9,6 +9,7 @@ import {
   classifyDeferredFinding,
   fetchUntrackedIssue,
   installTriagedLedger,
+  manualTriageBatch,
   reconcileLedgerFromQueue,
   reconcileOpenFindings,
   resolveClosureInfo,
@@ -401,7 +402,7 @@ describe('reconcileOpenFindings (pure)', () => {
       finding({ id: 'F-00012', status: 'open', severity: 'WARN', vcode: 'V-DRY-01', file: 'lib/a.ts', issue_ref: 547, deferred_to_issue: null }), // unmatched -> open + manual-triage
       finding({ id: 'F-00013', status: 'open', severity: 'BLOCK', vcode: 'V-SEC-01', file: 'lib/auth.ts', issue_ref: 547, deferred_to_issue: null }), // unmatched BLOCK -> never auto-closed
       finding({ id: 'F-00014', status: 'open', severity: 'BLOCK', issue_ref: 548, deferred_to_issue: null }), // issue still open -> untouched
-      finding({ id: 'F-00015', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null, reconciled_at: '2026-11-01T00:00:00.000Z', reconciliation_rule: 'manual-triage' }), // already reconciled -> untouched
+      finding({ id: 'F-00015', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null, reconciled_at: '2026-11-01T00:00:00.000Z', reconciliation_rule: 'manual-triage' }), // parked before the rule could match -> resolved now
       finding({ id: 'F-00016', status: 'open', severity: 'WARN', issue_ref: null, deferred_to_issue: null }), // null issue_ref -> untouched
       finding({ id: 'F-00017', status: 'open', severity: 'WARN', issue_ref: 'owner/other#545' as unknown as number, deferred_to_issue: null }), // external/non-numeric ref -> untouched
       finding({ id: 'F-00018', status: 'open', severity: 'WARN', issue_ref: 9999, deferred_to_issue: null }), // untracked in queue -> untouched
@@ -414,7 +415,7 @@ describe('reconcileOpenFindings (pure)', () => {
     };
 
     const { findings: out, summary } = reconcileOpenFindings(findings, queueIssues, NOW);
-    expect(summary).toEqual({ examined: 4, resolved: 2, manualTriage: 2 });
+    expect(summary).toEqual({ examined: 5, resolved: 3, manualTriage: 2, restored: 0 });
 
     const byId = Object.fromEntries(out.map((f) => [f.id, f]));
     expect(byId['F-00010']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
@@ -422,7 +423,7 @@ describe('reconcileOpenFindings (pure)', () => {
     expect(byId['F-00012']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00013']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00014'].reconciled_at).toBeUndefined();
-    expect(byId['F-00015']).toMatchObject({ status: 'open', reconciled_at: '2026-11-01T00:00:00.000Z', reconciliation_rule: 'manual-triage' });
+    expect(byId['F-00015']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
     expect(byId['F-00016'].reconciled_at).toBeUndefined();
     expect(byId['F-00017'].reconciled_at).toBeUndefined();
     expect(byId['F-00018'].reconciled_at).toBeUndefined();
@@ -457,6 +458,7 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
       openExamined: 2,
       openResolved: 1,
       openManualTriage: 1,
+      openRestored: 0,
       changed: 4,
     });
     expect(findLedgerSchemaDrift(first.findings)).toEqual([]);
@@ -495,6 +497,58 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
   });
 });
 
+describe('rows parked as manual-triage are examined on every pass', () => {
+  const NOW = '2026-12-23T12:00:00.000Z';
+  const AT = '2026-12-14T11:24:45.677Z';
+  const parked = (over: Partial<LedgerFinding>): LedgerFinding =>
+    finding({ status: 'open', vcode: 'V-STATE-04', file: 'scripts/lib/a.ts', issue_ref: 100, deferred_to_issue: null, reconciled_at: AT, reconciliation_rule: 'manual-triage', ...over });
+  const queueIssues: QueueIssues = {
+    '100': { status: 'merged', title: 'Where a.ts was found' },
+    '700': { status: 'merged', title: 'Unrelated wording' },
+    '701': { status: 'closed', title: 'Unrelated wording' },
+    '702': { status: 'ready', title: 'Unrelated wording' },
+  };
+
+  test('a deferral is judged by its own target: merged resolves, live is restored, closed or unknown stays parked', () => {
+    const rows = [
+      parked({ id: 'F-00040', deferred_to_issue: 700 }),
+      parked({ id: 'F-00041', severity: 'BLOCK', deferred_to_issue: 701 }),
+      parked({ id: 'F-00042', deferred_to_issue: 702 }),
+      parked({ id: 'F-00043', deferred_to_issue: 9999 }),
+      parked({ id: 'F-00044', issue_ref: 702 }),
+    ];
+    const { findings: out, summary } = reconcileLedgerFromQueue(rows, queueIssues, NOW);
+    const byId = Object.fromEntries(out.map((f) => [f.id, f]));
+    expect(byId['F-00040']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'merged-deferral-target' });
+    expect(byId['F-00042']).toMatchObject({ status: 'deferred', deferred_to_issue: 702 });
+    expect(byId['F-00042']).not.toHaveProperty('reconciled_at');
+    expect(byId['F-00042']).not.toHaveProperty('reconciliation_rule');
+    // F-00041 and F-00043 name an issue_ref whose title does match: that must not settle a deferral.
+    for (const i of [1, 3, 4]) expect(out[i]).toBe(rows[i]!);
+    expect(summary).toMatchObject({ openExamined: 2, openResolved: 1, openRestored: 1, openManualTriage: 0, changed: 2 });
+    expect(findLedgerSchemaDrift(out)).toEqual([]);
+    expect(reconcileLedgerFromQueue(out, queueIssues, NOW).summary.changed).toBe(0);
+  });
+
+  test('a parked row deferred to a new issue is reconciled when that issue merges', () => {
+    const row = parked({ id: 'F-00045', status: 'deferred', deferred_to_issue: 700 });
+    expect(reconcileLedgerFromQueue([row], queueIssues, NOW).findings[0]).toMatchObject({ status: 'resolved', reconciled_at: NOW });
+    expect(triageFindings([row], queueIssues, () => null, NOW).findings[0]).toMatchObject({ status: 'resolved', reconciled_at: NOW });
+  });
+
+  test('the batch lists parked rows only, BLOCK first, then the oldest id', () => {
+    const rows = [
+      parked({ id: 'F-01000', severity: 'WARN' }),
+      parked({ id: 'F-00200', severity: 'WARN' }),
+      parked({ id: 'F-01500', severity: 'BLOCK' }),
+      parked({ id: 'F-00001', severity: 'BLOCK', status: 'resolved' }),
+      finding({ id: 'F-00002', severity: 'BLOCK', status: 'open' }),
+    ];
+    expect(manualTriageBatch(rows, 2).map((f) => f.id)).toEqual(['F-01500', 'F-00200']);
+    expect(manualTriageBatch(rows, 9)).toHaveLength(3);
+  });
+});
+
 describe('pattern modes (--tag-pattern, --promote)', () => {
   const scriptPath = path.join(import.meta.dirname, 'triage-deferred-findings.ts');
   let dir: string;
@@ -525,6 +579,17 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
     expect(JSON.parse(ledger()).findings.map((f: LedgerFinding) => f.pattern)).toEqual(['copied-parser', 'copied-parser']);
   });
 
+  test('--manual-batch prints the parked rows with the total, and writes nothing', async () => {
+    const parked = { status: 'open', reconciled_at: '2026-12-14T00:00:00.000Z', reconciliation_rule: 'manual-triage' };
+    fs.writeFileSync(ledgerPath, JSON.stringify({ findings: ['F-00001', 'F-00002', 'F-00003'].map((id) => finding({ id, ...parked })) }));
+    const before = ledger();
+    const { code, stdout } = await run(['--manual-batch', '2', '--ledger', ledgerPath]);
+    expect(code).toBe(0);
+    const { parked: total, rows } = JSON.parse(stdout);
+    expect({ total, ids: rows.map((r: LedgerFinding) => r.id) }).toEqual({ total: 3, ids: ['F-00001', 'F-00002'] });
+    expect(ledger()).toBe(before);
+  });
+
   test('a refused invocation exits non-zero and writes nothing', async () => {
     const before = ledger();
     const refused = [
@@ -536,6 +601,9 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       ['--ids', 'F-00001', '--ledger', ledgerPath],
       ['--promote', '--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', ledgerPath],
       ['--promote', '--ledger', ledgerPath],
+      ['--manual-batch', '0', '--ledger', ledgerPath],
+      ['--manual-batch', '--ledger', ledgerPath],
+      ['--manual-batch', '5', '--promote', '--ledger', ledgerPath],
     ];
     config({ forge: 'github' });
     for (const args of refused) {
