@@ -36,6 +36,8 @@ export type ReadinessReader = {
   viewHeadArrivalTime: (repo: string, ref: string, sha: string) => string;
 };
 
+type ApprovalReader = Pick<ReadinessReader, 'listLabelEvents' | 'viewHeadArrivalTime'>;
+
 export const githubReadinessReader: ReadinessReader = {
   viewPr: rest.viewPr,
   listCheckRunsSnapshot: rest.listCheckRunsSnapshot,
@@ -56,6 +58,24 @@ const attempt = <T>(read: () => T): T | Failed => {
   }
 };
 
+/** Latest `labeled` event time of the approved label and the time the head reached its branch, or the failure. */
+type Approval = { labeledAt: string | null; headArrivedAt: string } | Failed;
+
+const readApproval = (repo: string, pr: ForgePr, label: string, reader: ApprovalReader): Approval =>
+  attempt(() => {
+    if (!pr.headRepo) throw new Error('head repository unknown');
+    const times = reader.listLabelEvents(repo, pr.number).filter((e) => e.label === label).map((e) => e.created_at);
+    return { labeledAt: times.sort().at(-1) ?? null, headArrivedAt: reader.viewHeadArrivalTime(pr.headRepo, pr.headRefName, pr.headRefOid ?? '') };
+  });
+
+/** Fresh only when labelled strictly after this head was in place (`headArrivalTime`); anything unreadable is stale. */
+const isFresh = (approval: Approval): boolean =>
+  !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) > Date.parse(approval.headArrivedAt);
+
+/** Whether the approved label of `pr` does not cover its current head, as the merge train judges it. */
+export const approvalIsStale = (repo: string, pr: ForgePr, label: string, reader: ApprovalReader = githubReadinessReader): boolean =>
+  !isFresh(readApproval(repo, pr, label, reader));
+
 /** What was read for one PR; a read that failed is its message, never a throw. */
 export type ReadinessInput = {
   pr: number;
@@ -67,8 +87,7 @@ export type ReadinessInput = {
     /** `jobs` holds the jobs of failing runs, by run id; a run with no entry is judged by its own conclusion. */
     | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[]; jobs?: Map<number, RestRunJob[]> }
     | Failed;
-  /** Latest `labeled` event time of the approved label and the time the head reached its branch, or the failure. */
-  approval: { labeledAt: string | null; headArrivedAt: string } | Failed;
+  approval: Approval;
 };
 
 /** A skipped gate run never ran the gate: ci-verdict.ts reads it as pending, so it is not passing here. */
@@ -217,8 +236,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
       owner_approved_fresh = false;
       reasons.push('owner-approval-missing');
     } else {
-      // Fresh only when labelled strictly after this head was in place (`headArrivalTime`); anything unreadable is stale.
-      owner_approved_fresh = !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) > Date.parse(approval.headArrivedAt);
+      owner_approved_fresh = isFresh(approval);
       if (!owner_approved_fresh) reasons.push('owner-approval-stale');
     }
   }
@@ -261,19 +279,8 @@ export const prReadiness = (
       gateSource = { kind: 'workflow-runs', runs, jobs };
     }
   }
-  let approval: ReadinessInput['approval'] = { labeledAt: null, headArrivedAt: '' };
-  if ((prRow.labels ?? []).includes(gate.approved_label)) {
-    const events = attempt(() => reader.listLabelEvents(repo, pr));
-    const headArrivedAt = attempt(() => {
-      if (!prRow.headRepo) throw new Error('head repository unknown');
-      return reader.viewHeadArrivalTime(prRow.headRepo, prRow.headRefName, sha);
-    });
-    if (isFailed(events)) approval = events;
-    else if (isFailed(headArrivedAt)) approval = headArrivedAt;
-    else {
-      const times = events.filter((e) => e.label === gate.approved_label).map((e) => e.created_at);
-      approval = { labeledAt: times.sort().at(-1) ?? null, headArrivedAt };
-    }
-  }
+  const approval: Approval = (prRow.labels ?? []).includes(gate.approved_label)
+    ? readApproval(repo, prRow, gate.approved_label, reader)
+    : { labeledAt: null, headArrivedAt: '' };
   return evaluateReadiness({ pr, gate, prRow, gateSource, approval });
 };

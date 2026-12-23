@@ -1,5 +1,6 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
+import { approvalIsStale } from '../merge-gate/pr-readiness.ts';
 import { waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
@@ -11,7 +12,7 @@ import type { QueueIssue } from './types.ts';
 // read-only and fail-open: a read that fails is reported as unchecked, never as "none waiting".
 // Neither is ever written to `pending-decisions.json`; their ids (`PR-<n>`, `BR-<n>`) say where the
 // answer goes. The gate's labels are the consumer's (`decisions.owner_gate`, `config-template.md`):
-// the plugin knows only that a PR carrying the pending label and not the approved one waits on the owner.
+// the plugin knows only that a PR carrying the pending label waits on the owner until the approved one covers its head.
 
 /** The literal the report carries when the gate is configured but its PRs could not be read. */
 export const OWNER_GATE_UNCHECKED = 'owner-gated PRs unchecked — forge unavailable';
@@ -45,7 +46,13 @@ export function ownerGateConfig(config: unknown): OwnerGateConfig | null | { inv
   return out;
 }
 
-export type OwnerGatePr = { number: number; title: string; labels: string[] };
+export type OwnerGatePr = {
+  number: number;
+  title: string;
+  labels: string[];
+  /** Set when the approved label does not cover the current head (`approvalIsStale`). */
+  approval_stale?: true;
+};
 export type OwnerGateRead = { status: 'ok'; prs: OwnerGatePr[] } | { status: 'unavailable'; reason: string };
 /** Reads the open PRs carrying `gate.pending_label` in `repo`. Sync, so `campaign-record.ts` stays sync. */
 export type OwnerGateReader = (repo: { repo?: unknown; forge?: unknown }, gate: OwnerGateConfig) => OwnerGateRead;
@@ -56,18 +63,25 @@ const OPEN_PR_LIMIT = 1000;
 /** Lists the open PRs of `repo` (`listPrs` in production, a stub in tests). */
 export type OpenPrLister = (repo: string) => ForgePr[];
 
-/** Builds a reader over `list`: the open PRs carrying the pending label. Any lister error is unavailable, never a throw. */
+/**
+ * Builds a reader over `list`: the open PRs carrying the pending label. Any lister error is unavailable, never a throw.
+ * An approval is dated only on a PR that carries both labels, which costs its label history and one read of the head.
+ */
 export const ownerGateReaderWith =
-  (list: OpenPrLister): OwnerGateReader =>
+  (list: OpenPrLister, isStale: (repo: string, pr: ForgePr, label: string) => boolean = approvalIsStale): OwnerGateReader =>
   (config, gate) => {
     if (typeof config.repo !== 'string' || !config.repo.includes('/')) return { status: 'unavailable', reason: 'no repo in config.json' };
+    const { repo } = config;
     if (config.forge !== undefined && config.forge !== 'github') return { status: 'unavailable', reason: `not read on ${oneLine(String(config.forge))}` };
     try {
-      const open = list(config.repo);
+      const open = list(repo);
       if (open.length >= OPEN_PR_LIMIT) return { status: 'unavailable', reason: `${OPEN_PR_LIMIT} or more open PRs` };
       const prs = open
         .filter((p) => p.labels?.includes(gate.pending_label))
-        .map((p) => ({ number: p.number, title: p.title, labels: p.labels ?? [] }));
+        .map((p): OwnerGatePr => {
+          const stale = p.labels?.includes(gate.approved_label) && isStale(repo, p, gate.approved_label);
+          return { number: p.number, title: p.title, labels: p.labels ?? [], ...(stale ? { approval_stale: true } : {}) };
+        });
       return { status: 'ok', prs };
     } catch (e) {
       return { status: 'unavailable', reason: oneLine((e instanceof Error ? e.message : String(e)).trim().split('\n')[0]) || 'forge read failed' };
@@ -90,12 +104,12 @@ export const oneLine = (s: string): string => {
 };
 
 /**
- * True when the PR still waits on the owner: it carries the pending label and not the approved one.
- * Whether an approval is still current (who added it, and whether the head moved since) is the
- * consumer repo's merge gate to judge, not the plugin's.
+ * True when the PR still waits on the owner: it carries the pending label, and not the approved one
+ * or one the merge train refuses as older than the head. Who added the label is the consumer repo's
+ * merge gate to judge, not the plugin's.
  */
 export const awaitsOwner = (pr: OwnerGatePr, gate: OwnerGateConfig): boolean =>
-  pr.labels.includes(gate.pending_label) && !pr.labels.includes(gate.approved_label);
+  pr.labels.includes(gate.pending_label) && (!pr.labels.includes(gate.approved_label) || pr.approval_stale === true);
 
 const sameRepo = (issues: Record<string, QueueIssue>): Array<[number, QueueIssue]> =>
   Object.entries(issues)
@@ -125,9 +139,12 @@ export function ownerGateDecisions(
     const implementing = queue.filter(([, i]) => i.pr === pr.number || i.stacked_on_pr === pr.number).map(([n]) => n);
     return {
       id: `PR-${pr.number}`,
-      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}?`,
+      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}${pr.approval_stale ? ' again? Its approval is older than the head, or could not be dated.' : '?'}`,
       options: [
-        { label: 'Approve', consequence: `the orchestrator adds ${gate.approved_label} on the current head of ${subject}, citing this answer` },
+        {
+          label: 'Approve',
+          consequence: `the orchestrator ${pr.approval_stale ? `removes ${gate.approved_label} and adds it again` : `adds ${gate.approved_label}`} on the current head of ${subject}, citing this answer`,
+        },
         { label: 'Hold', consequence: `${subject} stays gated; nothing is labelled` },
       ],
       recommended: 0,
