@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { applyLifecycle, makeGhClosedIssuePager } from './lib/doc-lifecycle-apply.ts';
 import { sweepDocLifecycle } from './lib/doc-lifecycle-sweep.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -50,9 +50,9 @@ function main(): void {
   }
 
   if ('queue' in flags && typeof flags.queue !== 'string') usage();
-  if ('apply' in flags && flags.apply !== true) usage();
+  const apply = booleanFlag(flags, 'apply', (message) => usage(`doc-lifecycle-sweep: ${message}`));
   if ('repo' in flags && typeof flags.repo !== 'string') usage();
-  if ('repo' in flags && !('apply' in flags)) usage('doc-lifecycle-sweep: --repo only applies with --apply');
+  if ('repo' in flags && !apply) usage('doc-lifecycle-sweep: --repo only applies with --apply');
 
   const repoRoot = path.resolve(repoRootRaw);
   if (!fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {
@@ -61,15 +61,15 @@ function main(): void {
 
   const queuePath = typeof flags.queue === 'string' ? path.resolve(flags.queue) : undefined;
   const report = sweepDocLifecycle(repoRoot, { queuePath });
-  if (flags.apply !== true) {
+  if (!apply) {
     process.stdout.write(`${JSON.stringify(report)}\n`);
     process.exit(0);
   }
 
   try {
     const repo = resolveApplyRepo(repoRoot, typeof flags.repo === 'string' ? flags.repo : undefined);
-    const apply = applyLifecycle(repoRoot, { pager: makeGhClosedIssuePager(repo), queuePath });
-    process.stdout.write(`${JSON.stringify({ ...report, apply })}\n`);
+    const applied = applyLifecycle(repoRoot, { pager: makeGhClosedIssuePager(repo), queuePath });
+    process.stdout.write(`${JSON.stringify({ ...report, apply: applied })}\n`);
     process.exit(0);
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));

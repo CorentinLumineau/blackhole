@@ -1,4 +1,4 @@
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   DEFAULT_MIN_AGE_MS,
   MS_PER_HOUR,
@@ -26,8 +26,8 @@ const fail = (message: string): never => {
 const flags = parseFlags(process.argv.slice(2));
 const unknown = unknownFlagKeys(flags, ['repo', 'min-age-hours', 'max-pages', 'dry-run', 'apply']);
 if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-const dryRun = flags['dry-run'] === true;
-const apply = flags.apply === true;
+const dryRun = booleanFlag(flags, 'dry-run', fail);
+const apply = booleanFlag(flags, 'apply', fail);
 if (dryRun === apply) fail('pass exactly one of --dry-run or --apply');
 if (flags.repo !== undefined && typeof flags.repo !== 'string') fail('--repo needs owner/name');
 const minAgeHours =

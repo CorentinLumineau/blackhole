@@ -58,3 +58,17 @@ export const flagValues = (argv: string[], name: string): string[] => {
   }
   return out;
 };
+
+// A switch given a value (`--dry-run true`) binds a string, which an `=== true` test reads as off. `onValue` is the
+// call site's usage exit.
+export const booleanFlag = (
+  flags: Flags,
+  name: string,
+  onValue: (message: string) => never = (message) => {
+    throw new Error(message);
+  },
+): boolean => {
+  const value = flags[name];
+  if (typeof value === 'string') return onValue(`--${name} takes no value`);
+  return value === true;
+};

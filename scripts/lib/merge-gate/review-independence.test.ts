@@ -75,6 +75,11 @@ describe('findAuthorClosedWithoutRecheck', () => {
     expect(find([row({ recheck })])).toEqual(['F-00001']);
   });
 
+  test('#2941 a later not_fixed recheck overrides an earlier fixed one', () => {
+    const at = { reviewer_agent: 'reviewer', head: HEAD };
+    expect(find([row({ recheck: [{ verdict: 'fixed', ...at }, { verdict: 'not_fixed', ...at }] })])).toEqual(['F-00001']);
+  });
+
   test('ignores INFO rows, other-PR rows and non-ruling statuses', () => {
     expect(
       find([

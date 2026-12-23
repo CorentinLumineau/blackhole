@@ -1574,6 +1574,13 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(reasonOf(gained(matching, 'someone-else'))).toContain('is not the receipt');
   });
 
+  test('#2941 rewriting an existing dispatch stamp without a matching receipt is refused', () => {
+    const stamped = { '42': { ...flying['42'], dispatch: stamp('earlier-wave') } };
+    const candidate = { '42': { ...flying['42'], dispatch: stamp('forged') } };
+    expect(reasonOf({ live: stamped, candidate, receipt: receiptOf([IMPLEMENT]) })).toContain('is not the receipt');
+    expect(reasonOf({ live: stamped, candidate })).toContain('gains a dispatch stamp without the wave receipt');
+  });
+
   test('a stamp for a role the unit step does not allow is refused', () => {
     const receipt = receiptOf([IMPLEMENT]);
     const candidate = { '42': { ...flying['42'], dispatch: { ...stamp(receipt.receipt_id), role: 'reviewer' } } };

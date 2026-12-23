@@ -11,7 +11,7 @@ import type { PrSignal } from './types.ts';
 
 export const PR_SIGNAL_CAP = 15;
 
-const REVIEW_LABEL = 'ai-review:';
+export const REVIEW_LABEL = 'ai-review:';
 const FAILED = new Set<ForgeCheck['conclusion']>(['FAILURE', 'CANCELLED', 'ACTION_REQUIRED']);
 
 /**

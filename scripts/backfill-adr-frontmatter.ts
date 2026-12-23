@@ -4,7 +4,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseMdFrontmatter, parseFrontmatterFields } from './lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from './lib/check-common.ts';
-import { parseFlags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags } from './lib/argv-flags.ts';
 import { root } from './checks/check-utils.ts';
 
 // Issue #923 — one-time migration CLI: backfills the five required `doc-governance.md`
@@ -275,7 +275,8 @@ const gitDateLookup = (repoRoot: string): DateLookup => {
   };
 };
 
-function usage(): never {
+function usage(reason?: string): never {
+  if (reason) console.error(reason);
   console.error('Usage: bun run scripts/backfill-adr-frontmatter.ts [--dry-run] [--verify]');
   process.exit(2);
 }
@@ -319,7 +320,7 @@ function main(): void {
     runVerify(adrDir, indexContent);
     return;
   }
-  if (flags['dry-run'] !== undefined && flags['dry-run'] !== true) usage();
+  const dryRun = booleanFlag(flags, 'dry-run', usage);
 
   const plan = computeAdrFrontmatterBackfillPlan(adrDir, indexContent, gitDateLookup(root));
   const toWrite = plan.entries.filter((e) => !e.skipped);
@@ -335,7 +336,7 @@ function main(): void {
     for (const e of plan.exceptions) console.error(`  ${e.path}: ${e.reason}`);
   }
 
-  if (flags['dry-run'] === true) {
+  if (dryRun) {
     process.exit(plan.exceptions.length > 0 ? 1 : 0);
   }
 

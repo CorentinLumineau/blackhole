@@ -22,11 +22,11 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:3383e95c175736cefbb623ae88dd76bfe249419379a71c6f039fff35f78751ee",
+      "inputHash": "sha256:a030cc63eee26cb1379987f3d1115955fc806f8b1258ce5348f231385e54161a",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:1752a77851f25e865ba356fea5facdf3b6b4decadc2568a82861067741925c40",
         "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
-        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:28a79258c9d6ce6659673d28b257804400cfd8c3d138e02aa14479a89a79f2df",
+        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",

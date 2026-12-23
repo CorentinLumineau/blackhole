@@ -5,7 +5,7 @@ import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import type { ClaimView } from './claim-sync.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
-import type { QueueJson } from './campaign-status/types.ts';
+import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
 
@@ -756,6 +756,24 @@ describe('syncQueue — last_review', () => {
     const adopted = { pr: 5825, head_ref: 'blackhole/issue-42', at: '2026-11-17T11:00:00Z', stage: 'carry' };
     const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
     expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
+  });
+});
+
+describe('syncQueue — a dated ai-review label', () => {
+  const stale = { label: 'LGTM', head: 'bbb', current: false, updated_at: null };
+  const run = (notes: string | null, read: VerdictRead = stale) =>
+    sync({
+      queue: { issues: { '42': { title: 't', status: 'in-flight', phase: 'review', pr: 5825, notes, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 'old' } } } } as QueueJson,
+      issues: [issue(42)],
+      prs: [pr(5825, { body: 'Closes #42', headRefName: 'blackhole/issue-42', headRefOid: 'bbb', labels: ['ai-review:LGTM'] })],
+      verdictReads: { 5825: read },
+    }).queue.issues['42'].pr_facts?.verdict;
+
+  test('#2939 a stale LGTM is no verdict, except while the entry awaits the artifact promotion', () => {
+    expect(run('ci-red')).toBeNull();
+    expect(run('artifact-unpromoted')).toBeNull();
+    expect(run('artifact-unpromoted', { ...stale, promoted_from: 'aaa' })).toBe('LGTM');
+    expect(run('ci-red', { ...stale, promoted_from: 'aaa' })).toBeNull();
   });
 });
 

@@ -45,7 +45,7 @@ const fail = (code: number, message: string): never => {
   return process.exit(code);
 };
 
-const gateFlag = (value: string | true | undefined, name: string): unknown => {
+const jsonFlag = (value: string | true | undefined, name: string): unknown => {
   if (value === undefined) return null;
   if (typeof value !== 'string') return fail(2, `--${name} needs a JSON value or a file path\n${USAGE}`);
   if (!value.trimStart().startsWith('{')) return readJsonFile(value, value);
@@ -54,6 +54,15 @@ const gateFlag = (value: string | true | undefined, name: string): unknown => {
   } catch {
     return fail(2, `--${name} is not valid JSON\n${USAGE}`);
   }
+};
+
+const GATE_VERDICTS = { pace: isPaceVerdict, usage: isUsageRecordVerdict, resource: isResourceVerdict, 'gh-budget': isGhBudgetVerdict };
+
+/** A gate flag's verdict, or null when not given; a value that is not that gate's own verdict exits 2. */
+const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: keyof typeof GATE_VERDICTS): T | null => {
+  const value = jsonFlag(flags[name], name);
+  if (value !== null && !GATE_VERDICTS[name](value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
+  return value as T | null;
 };
 
 /**
@@ -185,7 +194,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
   });
-  const usage = gateFlag(flags.usage, 'usage') as WaveInput['usage'];
+  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage');
   const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
   const requested =
     parallelFlag !== null
@@ -215,18 +224,16 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     ...(parallelFlag !== null ? [{ workers: parallelFlag, reason: `--parallel-max ${parallelFlag}` }] : []),
     ...(caps.length ? [{ workers: Math.min(...caps), reason: 'worktrees cannot be added in this checkout' }] : []),
   ];
-  const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
-  if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);
   const input: WaveInput = {
     campaigns,
     parallelMax,
     scaling,
     ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,
     previousScale: readPreviousScale(path.join(dirs[0], 'pace-log.jsonl'), Date.now()),
-    pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
+    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace'),
     usage,
-    resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
-    ghBudget: ghBudget as WaveInput['ghBudget'],
+    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource'),
+    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget'),
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
@@ -258,7 +265,7 @@ function checkMain(argv: string[]): void {
   if (flags['no-pace-log'] !== undefined && flags['no-pace-log'] !== true) {
     fail(2, `--no-pace-log takes no value\n${USAGE}`);
   }
-  const proposal = gateFlag(flags.proposal, 'proposal') as Proposal | null;
+  const proposal = jsonFlag(flags.proposal, 'proposal') as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
   const { input, dirs, dirOf, configs } = loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));

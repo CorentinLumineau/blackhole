@@ -5,7 +5,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter/github-rest.ts';
 import { readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { promoteFindings, tagPattern, type PromotionAdapter } from './lib/finding-promotion.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapterConfig } from './lib/forge-adapter/types.ts';
@@ -311,7 +311,10 @@ export function installTriagedLedger(
 function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledgerPath: string; queuePath: string } {
   const flags = parseFlags(argv);
   return {
-    dryRun: flags['dry-run'] === true,
+    dryRun: booleanFlag(flags, 'dry-run', (message) => {
+      console.error(`${message}\n${USAGE}`);
+      return process.exit(2);
+    }),
     offline: flags.offline === true,
     ledgerPath: typeof flags.ledger === 'string' ? flags.ledger : path.join(root, '.blackhole', 'findings-ledger.json'),
     queuePath: typeof flags.queue === 'string' ? flags.queue : path.join(root, '.blackhole', 'queue.json'),
@@ -417,7 +420,7 @@ export async function runPatternMode(
     if (stray.length) throw new Error(`unexpected argument(s): ${stray.join(', ')}`);
     const ledgerPath = flags.ledger;
     if (typeof ledgerPath !== 'string' || !path.isAbsolute(ledgerPath)) throw new Error('--ledger <absolute path> is required');
-    const dryRun = 'dry-run' in flags;
+    const dryRun = booleanFlag(flags, 'dry-run');
 
     if ('tag-pattern' in flags || 'ids' in flags) {
       if ('promote' in flags || dryRun) throw new Error('--tag-pattern takes only --ids and --ledger');

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
@@ -37,7 +37,10 @@ export function skippedNotice(skipped: Array<{ kind: string; issue?: number; rea
 async function main(): Promise<number> {
   const flags = parseFlags(process.argv.slice(2));
   const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : null;
-  const apply = flags.apply === true;
+  const apply = booleanFlag(flags, 'apply', (message) => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  });
   const out = typeof flags.out === 'string' ? flags.out : null;
   if (!dir || (apply && !out)) {
     console.error(USAGE);

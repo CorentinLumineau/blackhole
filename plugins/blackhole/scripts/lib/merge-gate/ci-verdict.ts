@@ -1,4 +1,4 @@
-import { mapRestCheckRun, mapRestStatus, suiteProducers, type RestCheckRun, type RestStatus } from '../forge-adapter/github-rest.ts';
+import { mapRestCheckRun, mapRestStatus, suiteProducers, type RestCheckRun, type RestStatus, type RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
 
 // CI verdict for the merge gate (phase-loop.md § Merge protocol step 2, ADR-050). A pure function
@@ -151,6 +151,87 @@ export const withoutSupersededRuns = (checks: ForgeCheck[]): ForgeCheck[] => {
       !(startMs(n) < startMs(c)));
   };
   return checks.filter((c) => !replaced(c));
+};
+
+/** Whether a check is one of the gate `workflows`': a check is named after its workflow and job, a workflow run after its workflow only. */
+export const gateCheck = (workflows: readonly string[]) => (name: string): boolean => workflows.some((w) => name === w || name.startsWith(`${w} / `));
+
+/**
+ * Whether `name` is what a job shows when cancelled before its name was expanded: an expression, raw
+ * or with `${{` stripped by the forge and quoting a job in `ran`, or the bare name of the reusable
+ * call or matrix whose expanded jobs are in `ran`.
+ */
+const isUnexpandedName = (name: string, ran: readonly string[]): boolean =>
+  name.includes('${{') ||
+  ran.some((job) => job.startsWith(`${name} / `) || job.startsWith(`${name} (`) || (/&&|\|\|/.test(name) && name.includes(`'${job}'`)));
+
+/**
+ * Drops CANCELLED checks of a producer that also ran to success on this head, when that job's own
+ * success is proved: a successful check of the same name, or, for a name no check of that producer
+ * passed or skipped, a successful check showing it is an unexpanded name (`isUnexpandedName`).
+ * Concurrency cancels duplicate runs in either id order. Failures are untouched. For a `sameJob`
+ * name (the gate, a required check) only a success of that very name counts.
+ */
+export const withoutCancelledDuplicates = (
+  checks: readonly ForgeCheck[],
+  runs: readonly RestWorkflowRunRow[],
+  sameJob: (name: string) => boolean = () => false,
+): ForgeCheck[] => {
+  const suites = suiteProducers({ workflow_runs: runs });
+  const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
+  const wasRun = ({ name, producer }: ForgeCheck): boolean => {
+    const own = checks.filter((c) => c.producer === producer);
+    const siblings = own.filter((c) => c.name === name).map((c) => c.conclusion);
+    if (siblings.includes('SUCCESS')) return true;
+    if (sameJob(name) || siblings.includes('SKIPPED')) return false;
+    return isUnexpandedName(name, own.filter((c) => c.conclusion === 'SUCCESS').map((c) => c.name));
+  };
+  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && wasRun(c)));
+};
+
+export type HeadChecksOptions = {
+  /** Required check names; each one, like a gate job, needs its own success to lose a cancelled run. */
+  requiredChecks?: readonly string[];
+  /** `decisions.owner_gate` gate workflows (`gateCheck`). */
+  gateWorkflows?: readonly string[];
+  /** `merge_ready.ignored_checks` patterns. */
+  ignoredChecks?: readonly string[];
+};
+
+/**
+ * The checks of a head as `ciVerdict` should judge them: `checksFromSnapshot` with the producers of
+ * `runs`, less the cancelled duplicates (`withoutCancelledDuplicates`). `suiteProducers` proves only
+ * push runs that list no PR and pull_request runs of one PR, so any other cancelled run stays red.
+ */
+export const headChecks = (snapshot: unknown, runs?: unknown, { requiredChecks = [], gateWorkflows = [] }: HeadChecksOptions = {}): ForgeCheck[] => {
+  const checks = checksFromSnapshot(snapshot, runs);
+  const rows = (runs as { workflow_runs: RestWorkflowRunRow[] } | undefined)?.workflow_runs ?? [];
+  const isGate = gateCheck(gateWorkflows);
+  return withoutCancelledDuplicates(checks, rows, (name) => isGate(name) || requiredChecks.includes(name));
+};
+
+export type HeadChecksReader = {
+  listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
+  listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
+};
+
+/**
+ * `headChecks` read from the forge. The runs are read only when a completed check that gates did not
+ * pass, the one case they can change; an unreadable runs read proves no producer, so failures stay.
+ */
+export const readHeadChecks = (repo: string, sha: string, reader: HeadChecksReader, options: HeadChecksOptions = {}): ForgeCheck[] => {
+  const snapshot = reader.listCheckRunsSnapshot(repo, sha);
+  const gates = (name: string) => !isIgnoredCheck(name, options.ignoredChecks) || !!options.requiredChecks?.includes(name);
+  const failed = checksFromSnapshot(snapshot).some((c) => c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? '') && gates(c.name));
+  let runs: { workflow_runs: RestWorkflowRunRow[] } | undefined;
+  if (failed) {
+    try {
+      runs = { workflow_runs: reader.listWorkflowRunsForSha(repo, sha) };
+    } catch (error) {
+      console.error(`readHeadChecks: workflow-runs read failed (${(error as Error).message}); every check run is judged on its own`);
+    }
+  }
+  return headChecks(snapshot, runs, options);
 };
 
 export const ciVerdict = (allChecks: ForgeCheck[], options: CiVerdictOptions = {}): CiVerdict => {
