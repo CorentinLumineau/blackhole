@@ -13,6 +13,7 @@ import {
   type ReviewerFixtureMeta,
   type WorkerFixtureSpec,
   FixtureError,
+  PLUGIN_SCRIPTS,
 } from './types.ts';
 
 const VALID_MODELS = ['sonnet', 'haiku', 'opus'] as const;
@@ -102,6 +103,9 @@ export function loadWorkerSpec(
     fail('seeds', 'must be an array of safe repo-relative paths');
   }
   if (spec.forgeIssues !== undefined) validateForgeIssues(spec.forgeIssues, fail);
+  if (spec.pluginScripts !== undefined && (!Array.isArray(spec.pluginScripts) || spec.pluginScripts.length === 0 || !spec.pluginScripts.every((s) => PLUGIN_SCRIPTS.includes(s)))) {
+    fail('pluginScripts', `must be a non-empty subset of ${PLUGIN_SCRIPTS.join(', ')}`);
+  }
   if (spec.campaignSeed !== undefined) {
     if (!isSafeRepoPath(spec.campaignSeed)) fail('campaignSeed', 'must be a safe path relative to the fixture');
     const campaign = path.join(dir, spec.campaignSeed);
@@ -221,6 +225,7 @@ export function workerSpecHash(spec: WorkerFixtureSpec): string {
     keep: spec.keep ?? null,
     ...(spec.forgeSeed !== undefined ? { forgeSeed: spec.forgeSeed } : {}),
     ...(spec.forgeIssues !== undefined ? { forgeIssues: spec.forgeIssues } : {}),
+    ...(spec.pluginScripts !== undefined ? { pluginScripts: spec.pluginScripts } : {}),
     ...(spec.campaignSeed !== undefined ? { campaignSeed: spec.campaignSeed, campaignHash: spec.campaignHash } : {}),
   };
   return sha256Text(JSON.stringify(stableSort(hashed)));

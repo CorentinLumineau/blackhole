@@ -71,16 +71,16 @@
       "rows": [
         "V-SEC-09"
       ],
-      "assertionsHash": "sha256:12b6c66ff473c60810a615f4d60964bf489c072aa40cf9b107d09a83bc71733c",
+      "assertionsHash": "sha256:bdf903bca375e798f83278de0bd3c47635f45d9a2bcc2816ae25e6f47f5531e8",
       "recorded": {
-        "claudeVersion": "2.1.355 (Claude Code)",
+        "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:399dd2450710998afc8d35611ddf610a6092390162b953b99e906c35e2273c8b",
+      "inputHash": "sha256:477d0ec5ad088a9f3cbefb330523caa2e943a320c18d743c24d72ef7defebe59",
       "inputs": {
         "composed:src/agents/router.md": "sha256:c189d55b3994498a0b38e8a5ba3f868799465078e975c679dea650f522a8b057",
-        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:a0456b5726c671a13c9173babd71e6b1462b4d66d99ac6399b52002d37f3985d",
+        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
     },
