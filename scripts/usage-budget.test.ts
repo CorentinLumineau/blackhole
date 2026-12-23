@@ -278,6 +278,28 @@ describe('usage-budget CLI weekly pacing', () => {
   });
 });
 
+describe('usage-budget CLI with a scaling block', () => {
+  const scaled = { parallel_max: 3, scaling: { cap: 12 }, usage_budget: { enabled: true, rates: { orchestrator_pct_per_hour: 1, worker_pct_per_hour: 2 } } };
+
+  test('workers keeps its ceiling, fit says how many the tokens carry up to scaling.cap', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      // (90 - 10)/4 h = 20 %/h; (20 - 1)/2 = 9.5, rounded to 10
+      expect(run(dir, ['--usage', usageJson(10, 20)], scaled).out).toMatchObject({ verdict: 'GO', workers: 3, fit: 10, ci: null, free_slots: null });
+      const ci = run(dir, ['--usage', usageJson(10, 20), '--ci-capacity', '{"idle_runners":0,"busy_runners":2,"queued_jobs":3}'], scaled).out;
+      expect(ci).toMatchObject({ workers: 1, fit: 10, ci: { idle_runners: 0, busy_runners: 2, queued_jobs: 3 } });
+    });
+  });
+
+  test('without the block the line is as before; a malformed one exits 2 with its key', () => {
+    withTempDir('usage-budget-cli', (dir) => {
+      expect(run(dir, ['--usage', usageJson(10, 20)]).out).not.toHaveProperty('fit');
+      const bad = run(dir, ['--usage', usageJson(10, 20)], { scaling: { floor: 0 } });
+      expect(bad.code).toBe(2);
+      expect(bad.err).toContain('scaling.floor');
+    });
+  });
+});
+
 describe('parseUsage', () => {
   test('keeps only the two known windows', () => {
     expect(parseUsage('{"five_hour":{"used_percentage":1,"resets_at":2},"extra":3}')).toEqual({

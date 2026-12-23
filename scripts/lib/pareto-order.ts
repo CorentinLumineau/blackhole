@@ -7,6 +7,7 @@ import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
 import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
+import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
@@ -215,6 +216,10 @@ export type WaveInput = {
     /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
     peerClaims?: Record<string, string> }>;
   parallelMax: number;
+  /** The auto-scaling block, a lower ceiling for this wave and the last decision (`decideScale`); absent keeps `parallelMax` as the cap. */
+  scaling?: ScaleInput['scaling'];
+  ceiling?: ScaleInput['ceiling'];
+  previousScale?: ScaleInput['previous'];
   pace?: PaceGateVerdict | null;
   usage?: UsageVerdict | null;
   resource?: ResourceGateVerdict | null;
@@ -238,7 +243,10 @@ export type WavePlan = {
   units: WaveUnit[];
   held: WaveHold[];
   deferred: Array<Pick<Ref, 'id' | 'issue'> & { step: string; reason: 'resource-defer' | 'test-slots' }>;
+  /** Workers the wave has room for, live ones taken off. */
   slots: number;
+  /** How many workers this wave aims at, and what limits them. */
+  scale: ScaleDecision;
   testSlots: number;
   lightOnly: boolean;
   noNewStarts: boolean;
@@ -251,9 +259,23 @@ export type WavePlan = {
 
 const USAGE_PAUSE: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
 
+/** The tokens term: null when usage was not read, or when its verdict is a stop (`stopReason`) or a stop for new issues only, which `planWave` holds one by one: the 0 they carry is no size to grow from. */
+const tokensFit = (usage: UsageVerdict | null | undefined, parallelMax: number): number | null => {
+  if (!usage || usage.verdict === 'NO-NEW-STARTS' || USAGE_PAUSE.includes(usage.verdict)) return null;
+  if (usage.verdict === 'unavailable') return usage.fit === undefined && usage.workers < parallelMax ? usage.workers : null;
+  return usage.fit ?? usage.workers;
+};
+
+/** The pause a gate asks for, as a sentence; null when workers may start. */
+const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
+  if (pace?.verdict === 'STOP-NEW') return `pace gate STOP-NEW${pace.reasons[0] ? `: ${pace.reasons[0]}` : ''}`;
+  if (usage && USAGE_PAUSE.includes(usage.verdict)) return `usage ${usage.verdict}${usage.reasons[0] ? `: ${usage.reasons[0]}` : ''}`;
+  return ghBudget?.verdict === 'stop' ? 'no forge API calls left' : null;
+};
+
 /**
- * One wave: the gates, then the fill. `slots` is the least of the pace verdict, the usage workers and
- * the gh-budget cap (`back-off` is 1) and `parallelMax` less the live dispatch stamps of every campaign; a pause verdict (`stop` included) gives 0 and keeps the
+ * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
+ * campaign; a pause verdict (`stop` included) gives 0 and keeps the
  * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
  * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
  * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
@@ -264,11 +286,8 @@ export function planWave(input: WaveInput): WavePlan {
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
   const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
-  const pause = pace?.verdict === 'STOP-NEW' || (usage !== null && usage !== undefined && USAGE_PAUSE.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
-  const paceSlots = pace?.verdict === 'THROTTLE' ? 1 : parallelMax;
-  const budgetSlots = ghBudget?.verdict === 'back-off' ? 1 : parallelMax;
-  const slots = pause ? 0 : Math.max(0, Math.min(paceSlots, budgetSlots, usage?.workers ?? parallelMax, parallelMax - live));
-  const testSlots = resource ? Math.min(slots, resource.batch_size) : slots;
+  const stop = stopReason(input);
+  const pause = stop !== null;
   const lightOnly = resource?.verdict === 'defer';
   const noNewStarts = usage?.verdict === 'NO-NEW-STARTS';
 
@@ -355,39 +374,67 @@ export function planWave(input: WaveInput): WavePlan {
     ? (['pace', 'usage', 'resource'] as const).filter((g) => !input[g])
     : [];
 
-  const units: WaveUnit[] = [];
-  const deferred: WavePlan['deferred'] = [];
-  const claimed = (repo: string): { id: string; issue: QueueIssue }[] => [
-    ...campaigns.flatMap((c) => (c.repo === repo
-      ? Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))
-      : [])),
-    ...units.filter((u) => u.repo === repo).map((u) => ({ id: u.id, issue: cands.find((x) => x.unit === u)!.issue })),
-  ];
-  let heavy = 0;
-  for (const kind of ['drain', 'continue', 'new'] as const) {
-    for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
-      const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
-      const paths = issue.touch_paths ?? [];
-      const peers = kind === 'drain' ? [] : claimed(unit.repo);
-      const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
-      const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
-      const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
-      if (units.length >= slots) hold('no-slot');
-      else if (overlap) hold('overlap', [overlap.id]);
-      else if (migration) hold('migration-slot', [migration.id]);
-      else if (hotPeer) hold('hot-file', [hotPeer.id]);
-      else {
-        const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictFor?.(unit.repo, unit.issue) : undefined;
-        if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);
-        else if (unit.weight === 'heavy' && (lightOnly || heavy >= testSlots)) deferred.push({ id: unit.id, issue: unit.issue, step: unit.step, reason: lightOnly ? 'resource-defer' : 'test-slots' });
+  const verdicts = new Map<string, { ok: boolean; reasons: string[] } | undefined>();
+  const verdictOf = (u: WaveUnit) => {
+    if (!verdicts.has(u.id)) verdicts.set(u.id, verdictFor?.(u.repo, u.issue));
+    return verdicts.get(u.id);
+  };
+  const fill = (slots: number, testSlots: number, lightOnly: boolean) => {
+    const units: WaveUnit[] = [];
+    const held: WaveHold[] = [];
+    const deferred: WavePlan['deferred'] = [];
+    const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))]));
+    let heavy = 0;
+    for (const kind of ['drain', 'continue', 'new'] as const) {
+      for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
+        const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
+        const paths = issue.touch_paths ?? [];
+        const peers = kind === 'drain' ? [] : claimed.get(unit.repo)!;
+        const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
+        const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
+        const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
+        if (units.length >= slots) hold('no-slot');
+        else if (overlap) hold('overlap', [overlap.id]);
+        else if (migration) hold('migration-slot', [migration.id]);
+        else if (hotPeer) hold('hot-file', [hotPeer.id]);
         else {
-          if (unit.weight === 'heavy') heavy++;
-          units.push(unit);
+          const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictOf(unit) : undefined;
+          if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);
+          else if (unit.weight === 'heavy' && (lightOnly || heavy >= testSlots)) deferred.push({ id: unit.id, issue: unit.issue, step: unit.step, reason: lightOnly ? 'resource-defer' : 'test-slots' });
+          else {
+            if (unit.weight === 'heavy') heavy++;
+            units.push(unit);
+            claimed.get(unit.repo)!.push({ id: unit.id, issue });
+          }
         }
       }
     }
-  }
-  return { actions, units, held, deferred, slots, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
+    return { units, held, deferred };
+  };
+
+  const scale = decideScale({
+    live,
+    ready: fill(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false).units.length,
+    parallel_max: parallelMax,
+    scaling: input.scaling ?? null,
+    ceiling: input.ceiling ?? null,
+    previous: input.previousScale ?? null,
+    tokens_fit: tokensFit(usage, parallelMax),
+    pace: pace?.verdict === 'THROTTLE' ? 'throttle' : 'ok',
+    forge_api: ghBudget?.verdict === 'back-off' ? 'back-off' : 'ok',
+    stop,
+    host: resource?.host ?? null,
+    ci: usage?.ci ?? null,
+    free_slots: usage?.free_slots ?? null,
+  });
+  const slots = pause ? 0 : Math.max(0, scale.capacity - live);
+  // With auto-scaling the gate was asked before the size of the wave was known, so only a verdict that cuts is a limit.
+  const uncut = Boolean(input.scaling) && (resource?.verdict === 'go' || resource?.verdict === 'unavailable');
+  const testSlots = resource && !uncut ? Math.min(slots, resource.batch_size) : slots;
+  const wave = fill(slots, testSlots, lightOnly);
+  const { units, deferred } = wave;
+  held.push(...wave.held);
+  return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 
 /**

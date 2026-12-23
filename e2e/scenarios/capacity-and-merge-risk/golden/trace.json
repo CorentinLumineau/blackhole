@@ -12,7 +12,7 @@
       "12"
     ],
     "exit": 0,
-    "stdout": "{\"verdict\":\"go\",\"batch_size\":4,\"reasons\":[]}\n"
+    "stdout": "{\"verdict\":\"go\",\"batch_size\":4,\"reasons\":[],\"host\":{\"mem_available_mb\":5859,\"load1\":1.5,\"cores\":12}}\n"
   },
   {
     "step": 2,
@@ -27,7 +27,7 @@
       "12"
     ],
     "exit": 0,
-    "stdout": "{\"verdict\":\"degrade\",\"batch_size\":1,\"reasons\":[\"MemAvailable 2930MB < 3500MB\",\"load1/nproc 1.17 > 1\"]}\n"
+    "stdout": "{\"verdict\":\"degrade\",\"batch_size\":1,\"reasons\":[\"MemAvailable 2930MB < 3500MB\",\"load1/nproc 1.17 > 1\"],\"host\":{\"mem_available_mb\":2930,\"load1\":14,\"cores\":12}}\n"
   },
   {
     "step": 3,
@@ -42,7 +42,7 @@
       "12"
     ],
     "exit": 0,
-    "stdout": "{\"verdict\":\"defer\",\"batch_size\":0,\"reasons\":[\"MemAvailable 1465MB < 2500MB\"]}\n"
+    "stdout": "{\"verdict\":\"defer\",\"batch_size\":0,\"reasons\":[\"MemAvailable 1465MB < 2500MB\"],\"host\":{\"mem_available_mb\":1465,\"load1\":2,\"cores\":12}}\n"
   },
   {
     "step": 4,
@@ -140,7 +140,7 @@
       "<repo>/.blackhole/no-slots"
     ],
     "exit": 0,
-    "stdout": "{\"verdict\":\"go\",\"batch_size\":3,\"reasons\":[\"worker slots: 0 of 3 held across sessions, workers 4 -> 3\"]}\n"
+    "stdout": "{\"verdict\":\"go\",\"batch_size\":3,\"reasons\":[\"worker slots: 0 of 3 held across sessions, workers 4 -> 3\"],\"host\":{\"mem_available_mb\":5859,\"load1\":1.5,\"cores\":12}}\n"
   },
   {
     "step": 8,
@@ -243,5 +243,16 @@
     ],
     "exit": 0,
     "stdout": "{\"low_risk\":true,\"own_pr\":true,\"automerge\":true,\"reasons\":[],\"comment\":\"needs-chef: left open for Chef (orchestrator) — not eligible for autonomous squash-merge.\\n\"}\n"
+  },
+  {
+    "step": 14,
+    "kind": "run",
+    "name": "scale",
+    "args": [
+      "--input",
+      "{\"live\":2,\"ready\":9,\"parallel_max\":4,\"scaling\":{\"floor\":1,\"cap\":12},\"previous\":{\"capacity\":4,\"target\":4,\"age_minutes\":5},\"tokens_fit\":10,\"host\":{\"mem_available_mb\":5859,\"load1\":1.5,\"cores\":12}}"
+    ],
+    "exit": 0,
+    "stdout": "{\"schema_version\":1,\"target\":5,\"capacity\":5,\"live\":2,\"slots\":3,\"from\":4,\"direction\":\"up\",\"limited_by\":\"memory\",\"reason\":\"4 to 5: limited by memory (5859 MB available)\",\"terms\":[{\"term\":\"cap\",\"limit\":12,\"reading\":\"scaling.cap 12\"},{\"term\":\"tokens\",\"limit\":10,\"reading\":\"usage left fits 10 workers\"},{\"term\":\"memory\",\"limit\":5,\"reading\":\"5859 MB available\"},{\"term\":\"load\",\"limit\":12,\"reading\":\"load 1.5 on 12 cores\"},{\"term\":\"ramp\",\"limit\":6,\"reading\":\"at most 2 more per wave\"},{\"term\":\"ready\",\"limit\":11,\"reading\":\"9 units can start\"}]}\n"
   }
 ]

@@ -195,6 +195,13 @@
         "--config",
         "<repo>/.blackhole/config.json"
       ]
+    },
+    {
+      "run": "scale",
+      "args": [
+        "--input",
+        "{\"live\":2,\"ready\":9,\"parallel_max\":4,\"scaling\":{\"floor\":1,\"cap\":12},\"previous\":{\"capacity\":4,\"target\":4,\"age_minutes\":5},\"tokens_fit\":10,\"host\":{\"mem_available_mb\":5859,\"load1\":1.5,\"cores\":12}}"
+      ]
     }
   ],
   "assert": [
@@ -203,6 +210,7 @@
       "covers": [
         "script:merge-risk",
         "script:resource-gate",
+        "script:scale",
         "script:worker-slots"
       ]
     }

@@ -887,3 +887,32 @@ describe('planWave peer-claim hold', () => {
     expect(r.violations.filter((v) => v.rule === 'R1').map((v) => v.message)).toEqual(['r#5 cannot run now: held (peer-claim)']);
   });
 });
+
+describe('planWave sizes the wave from the total', () => {
+  const p1 = { gain: 8, effort: 5, priority: 48 };
+  const stamp = { at: '2026-01-01T00:00:00.000Z', step: 'implement' } as QueueIssue['dispatch'];
+  const issues = (): Record<string, QueueIssue> => ({
+    '1': { status: 'in-flight', phase: 'implement', dispatch: stamp, pareto: p1 },
+    '2': { status: 'in-flight', phase: 'implement', dispatch: stamp, pareto: p1 },
+    '3': { status: 'ready', phase: 'plan', pareto: p1, route: { task_type: 'feature' } } as QueueIssue,
+    '4': { status: 'ready', pareto: p1 },
+    '5': { status: 'ready', pareto: p1 },
+  });
+  const usage = (over: object) => ({ verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null, ...over }) as UsageVerdict;
+  const wave = (over: Partial<WaveInput>) => planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4, ...over });
+
+  test('live workers count against what the tokens can carry', () => {
+    expect(wave({ usage: usage({ workers: 3 }) })).toMatchObject({ slots: 1, scale: { target: 3, live: 2, slots: 1, limited_by: 'tokens' } });
+    expect(wave({ usage: usage({ workers: 2 }) }).units).toEqual([]);
+  });
+
+  test('NO-NEW-STARTS holds new issues and lets started ones go on', () => {
+    const plan = wave({ usage: usage({ verdict: 'NO-NEW-STARTS', workers: 0 }) });
+    expect(plan.units.map((u) => u.issue)).toEqual([3]);
+    expect(plan.held.filter((h) => h.reason === 'no-new-starts').map((h) => h.issue)).toEqual([4, 5]);
+  });
+
+  test('a pause is named in the decision', () => {
+    expect(wave({ usage: usage({ verdict: 'STOP-CAMPAIGN', workers: 0, reasons: ['weekly 80% >= 80%'] }) }).scale).toMatchObject({ slots: 0, limited_by: 'stop', reason: '4 to 2: limited by stop (usage STOP-CAMPAIGN: weekly 80% >= 80%)' });
+  });
+});

@@ -7,6 +7,7 @@ import {
   countDState,
   countUninterruptibleFromPs,
   evaluateResourceGate,
+  hostReading,
   parseLoad1,
   parseMemAvailableMb,
   parseVmStatAvailableMb,
@@ -103,6 +104,8 @@ describe('evaluateResourceGate', () => {
     expect(at({ load1: 24.12 })).toBe('defer');
     expect(at({ dState: 10 })).toBe('go');
     expect(at({ dState: 11 })).toBe('defer');
+    expect(at({ memPressure60: 24.9 })).toBe('go');
+    expect(at({ memPressure60: 25 })).toBe('defer');
   });
 
   test('a zero-sized request stays zero on go and degrade', () => {
@@ -127,6 +130,13 @@ describe('readHostSample', () => {
   test('reads meminfo, loadavg and per-process stat files under the given proc root', () => {
     const dir = fakeProc('MemAvailable: 3072000 kB\n', '5.00 1 1 1/1 1\n', ['D', 'S', 'D']);
     expect(readHostSample(dir, 12)).toEqual({ memAvailableMb: 3000, load1: 5, nproc: 12, dState: 2 });
+  });
+
+  test('reads the memory pressure of the last minute when the kernel reports it', () => {
+    const dir = fakeProc('MemAvailable: 3072000 kB\n', '5.00 1 1 1/1 1\n', []);
+    fs.mkdirSync(path.join(dir, 'pressure'));
+    fs.writeFileSync(path.join(dir, 'pressure', 'memory'), 'some avg10=1.00 avg60=12.34 avg300=0.50 total=9\nfull avg10=0.00 avg60=3.00 avg300=0.00 total=1\n');
+    expect(hostReading(readHostSample(dir, 12))).toEqual({ mem_available_mb: 3000, load1: 5, cores: 12, mem_pressure_avg60: 12.34 });
   });
 
   test('skips a pid directory whose stat has gone', () => {

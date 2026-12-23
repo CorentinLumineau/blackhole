@@ -31,6 +31,7 @@ describe('resource-gate CLI', () => {
       const parsed = JSON.parse(r.stdout);
       expect(parsed.verdict).toBe('go');
       expect(parsed.batch_size).toBe(2);
+      expect(parsed.host).toEqual({ mem_available_mb: 11719, load1: 0.2, cores: 8 });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

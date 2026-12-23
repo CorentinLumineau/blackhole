@@ -4,12 +4,13 @@ import {
   collectHostSample,
   DEFAULT_RESOURCE_GATE,
   evaluateResourceGate,
+  hostReading,
 } from './lib/resource-gate.ts';
 import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/resource-gate.ts --requested <n> [--proc-root <dir>] [--nproc <n>] [--slot-cap <n>] [--slots-dir <path>]
 // `--slot-cap` lowers `batch_size` to the cross-session worker slots still free (worker-slots.ts); it fails open.
-// Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage.
+// Prints the verdict JSON on stdout, with the `host` reading `wave-plan.ts` sizes the wave from; exit 0 on any verdict, 2 on bad usage.
 // `--proc-root` pins the Linux /proc tree and disables the darwin / os fallback (used by tests).
 const flags = parseFlags(process.argv.slice(2));
 const requested = Number(flags.requested);
@@ -29,7 +30,7 @@ const sample = collectHostSample({
   nproc,
   ...(typeof flags['proc-root'] === 'string' ? { procRoot: flags['proc-root'] } : {}),
 });
-const verdict = evaluateResourceGate(sample, requested, DEFAULT_RESOURCE_GATE);
+const verdict = { ...evaluateResourceGate(sample, requested, DEFAULT_RESOURCE_GATE), host: hostReading(sample) };
 const pressure = readSlotPressure(flags['slot-cap'], flags['slots-dir']);
 if (pressure.warning) console.error(`resource-gate: ${pressure.warning}`);
 const slots = capWorkersBySlots(verdict.batch_size, pressure.cap, pressure.live);

@@ -816,3 +816,46 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     expect(fs.existsSync(path.join(registry, `${OWN}.json`))).toBe(false);
   });
 });
+
+describe('wave-plan with a scaling block', () => {
+  const nine = { issues: Object.fromEntries(Array.from({ length: 9 }, (_, i) => [String(i + 1), { status: 'ready', pareto: p(8, 5) }])) };
+  const config = (over: object = {}) => ({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 2, scaling: { floor: 1, cap: 8 }, ...over });
+  const host = (mem_available_mb: number) => JSON.stringify({ verdict: 'go', batch_size: 2, reasons: [], host: { mem_available_mb, load1: 0.5, cores: 12 } });
+  const gates = (mem = 30000) => ['--pace', GATES[1], '--usage', JSON.stringify({ verdict: 'GO', workers: 2, fit: 8, ci: null, free_slots: null, reasons: [], wake_at: null }), '--resource', host(mem)];
+  const planOf = (dir: string, ...args: string[]) => JSON.parse(run('plan', '--campaign-dir', dir, ...args).out);
+
+  test('each accepted wave lets the next one grow by two, and logs the decision', () => {
+    const dir = campaign(nine, config());
+    const sizes: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      const plan = planOf(dir, ...gates());
+      sizes.push(plan.units.length);
+      expect(run('check', '--proposal', JSON.stringify({ units: plan.units }), '--campaign-dir', dir, ...gates()).code).toBe(0);
+    }
+    expect(sizes).toEqual([2, 4, 6, 8]);
+    const rows = fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(rows.map((r) => r.scale.reason)).toEqual([
+      'stays at 2: limited by ramp (first wave starts from 2)',
+      '2 to 4: limited by ramp (at most 2 more per wave)',
+      '4 to 6: limited by ramp (at most 2 more per wave)',
+      '6 to 8: limited by cap (scaling.cap 8)',
+    ]);
+  });
+
+  test('a host short of memory sizes the wave, whatever the cap', () => {
+    expect(planOf(campaign(nine, config()), ...gates(3600))).toMatchObject({ slots: 1, scale: { limited_by: 'memory', target: 1 } });
+  });
+
+  test('incident mode and --parallel-max bound the wave below the cap', () => {
+    const armed = campaign(nine, config({ incident_mode: { enabled: true } }));
+    expect(planOf(armed, ...gates())).toMatchObject({ slots: 1, scale: { limited_by: 'cap', reason: '2 to 1: limited by cap (incident mode)' } });
+    expect(planOf(campaign(nine, { repo: 'o/a', parallel_max: 4, incident_mode: { enabled: true, parallel_max_override: 2 } }), ...gates()).slots).toBe(2);
+    expect(planOf(campaign(nine, config()), '--parallel-max', '1', ...gates()).slots).toBe(1);
+  });
+
+  test('a malformed block exits 2 with its key', () => {
+    const r = run('plan', '--campaign-dir', campaign(nine, config({ scaling: { cap: 'many' } })), ...gates());
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('scaling.cap');
+  });
+});

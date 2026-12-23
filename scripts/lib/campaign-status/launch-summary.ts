@@ -6,7 +6,7 @@ import { readLaneConfig } from '../lane.ts';
 import { FIVE_HOUR_MINUTES, WEEK_HOURS } from '../pace-floor.ts';
 import { MERGE_MODES, type StackMergeMode } from '../stack-lifecycle.ts';
 import { DEFAULT_USAGE_BUDGET, type UsageBudgetConfig } from '../usage-budget.ts';
-import { cappedParallelMax, resolveBudgetSettings, when } from './budget.ts';
+import { cappedParallelMax, resolveBudgetSettings, scalingNote, when } from './budget.ts';
 import { capWorkersByRoute } from '../run-context.ts';
 import { formatScopeLabel } from './dashboard.ts';
 import type { ReleaseDiscovery } from '../release-discovery.ts';
@@ -215,6 +215,7 @@ export function budgetRow(b: BudgetPanel, config: Record<string, unknown>, floor
     head,
     ...usage,
     workerPart,
+    ...(catchup ? [] : [scalingNote(config) ?? '']),
     weekly ? `stops weekly ${weeklyLines}` : `stops 5h ${no_spawn_at}/${stop_workers_at}%, weekly ${weeklyLines}`,
     ...(target_at_reset === null ? [] : [`target ${target_at_reset}% at weekly reset`]),
     ...(b.probed ? [forecastText(b, stop_campaign_at)] : []),

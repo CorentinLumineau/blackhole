@@ -21,7 +21,7 @@
       ".blackhole/e2e-resource.json"
     ],
     "exit": 0,
-    "stdout": "{\"actions\":[],\"units\":[{\"id\":\"acme/widgets#11\",\"repo\":\"acme/widgets\",\"issue\":11,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]},{\"id\":\"acme/widgets#12\",\"repo\":\"acme/widgets\",\"issue\":12,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]}],\"held\":[],\"deferred\":[],\"slots\":2,\"testSlots\":2,\"lightOnly\":false,\"noNewStarts\":false,\"pause\":false,\"idle\":false,\"missingGates\":[]}\n"
+    "stdout": "{\"actions\":[],\"units\":[{\"id\":\"acme/widgets#11\",\"repo\":\"acme/widgets\",\"issue\":11,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]},{\"id\":\"acme/widgets#12\",\"repo\":\"acme/widgets\",\"issue\":12,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]}],\"held\":[],\"deferred\":[],\"slots\":2,\"scale\":{\"schema_version\":1,\"target\":2,\"capacity\":2,\"live\":0,\"slots\":2,\"from\":2,\"direction\":\"hold\",\"limited_by\":\"cap\",\"reason\":\"stays at 2: limited by cap (parallel_max 2)\",\"terms\":[{\"term\":\"cap\",\"limit\":2,\"reading\":\"parallel_max 2\"},{\"term\":\"tokens\",\"limit\":2,\"reading\":\"usage left fits 2 workers\"},{\"term\":\"ready\",\"limit\":2,\"reading\":\"2 units can start\"}]},\"testSlots\":2,\"lightOnly\":false,\"noNewStarts\":false,\"pause\":false,\"idle\":false,\"missingGates\":[]}\n"
   },
   {
     "step": 3,

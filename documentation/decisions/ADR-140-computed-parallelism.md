@@ -48,15 +48,16 @@ Each term gives a limit on the **total** number of workers. The target is the sm
 | `load` | Live workers plus one per idle core (cores less load) |
 | `pressure` | Live workers when the kernel reports tasks stalled on memory for 10% of the last minute; no heavy step at 25% |
 | `ci` | The existing reading: one worker less per job queued beyond the idle runners |
-| `open-prs` | Live workers plus the room under the open-PR cap; drain work is exempt |
-| `ready` | Live workers plus the units that can start |
+| `shared-slots` | Live workers plus the slots free in the pool the sessions of one account share on a host |
+| `ready` | Live workers plus the units that can start. A new issue in a repo whose open-PR cap is full is not one of them |
 | `ramp` | Previous target plus 2 |
 
 Rules:
 
 - **Down at once, up by 2 per wave.** A host needs time to show the cost of the last increase. The first wave starts from `parallel_max`.
-- **The floor holds against soft pressure only.** A usage stop, a forge stop or a deferring host gives 0 new slots whatever the floor says.
-- **An unread term never raises the count.** Without a usage reading the count stays at or below `parallel_max`, so a provider that reports no usage works as it does today.
+- **The floor holds against soft pressure only:** memory, load, pressure, CI and the ramp. Tokens, pace, the forge budget and the cap win over it, and a usage or forge stop gives 0 new slots. While the resource gate defers, what the floor keeps running is light work: no heavy step starts.
+- **The host and ramp terms need the `scaling` block.** Without it a campaign keeps the gates it had, and only the corrections of § Decisions this record changes apply.
+- **An unread term never raises the count.** Without a usage or host reading the count stays at or below `parallel_max`, so a provider that reports no usage works as it does today.
 - **`NO-NEW-STARTS` keeps continuing work running.** It stops new issues, which is what its name and the playbook say.
 
 `memory` and `load` count from the live workers because the reading already includes what those workers use.
@@ -105,6 +106,8 @@ Each accepted wave appends the decision to `pace-log.jsonl`: target, live, slots
 
 - `parallel_max` was the hard ceiling in run mode. It still is without a `scaling` block; with one, `scaling.cap` is.
 - The planner's count was the minimum of four numbers inside `planWave`. It is now `decideScale`.
+- Usage and `THROTTLE` gave a number of new workers. They now limit the total, so running workers count.
+- `incident_mode.parallel_max_override` was shown and not applied by the planner. It now bounds the wave, and with several repos one of them in incident mode is enough.
 
 ## Alternatives Considered
 
@@ -115,5 +118,5 @@ Each accepted wave appends the decision to `pace-log.jsonl`: target, live, slots
 
 - With `scaling.cap` 12, an idle 32 GB host and tokens left, a campaign moves from 4 to 12 workers in four waves.
 - The memory allowance of 1000 MB per worker is an estimate, not a measurement. It is configurable as `scaling.mb_per_worker`.
-- More workers fill the open-PR cap sooner. The `open-prs` term then limits the count and says so.
+- More workers fill the open-PR cap sooner. New issues of that repo are then held as `open-pr-cap`, and other repos use the slots.
 - Two accounts on two hosts do not see each other's usage. The rule about expiring tokens applies within one host.
