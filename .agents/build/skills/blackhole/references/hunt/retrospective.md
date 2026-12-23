@@ -44,7 +44,8 @@ single isolated finding or a single merged PR in isolation:
    is an issue, `null` was never merged: skip both), then
    `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each merged one.
    Never use a list of the newest merged PRs: it does not hold an older window, and the band would
-   read as clean. A number that fails for another reason leaves the band unread
+   read as clean. A number that fails for another reason, or a band that ends above the newest number,
+   leaves the band unread
    (`worker-schemas.md` § Hunter, `territory.bands_scanned`). A
    qualifying hotspot is the **same file path** touched across **3 or more merged issues'**
    PRs — a signal that the file is a de facto shared dependency no single issue's plan ever

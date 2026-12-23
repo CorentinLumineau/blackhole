@@ -123,6 +123,17 @@ describe('stage-document note and hunt-report', () => {
     });
   });
 
+  test('a hunt report keeps the one an earlier campaign landed for the same wave number', () => {
+    const landed = 'documentation/audits/hunt-quickwins-wave-1.md';
+    withRepo({ [landed]: '# Old campaign\n', '.blackhole/plans/hunt-quickwins-wave-1.md': '# New campaign\n' }, ({ root, stage, text }) => {
+      const out = stage('hunt-report', '--issue', '7', '--kind', 'quickwins', '--wave', '1');
+      expect(out.target_path).toBe('documentation/audits/hunt-quickwins-wave-1-7.md');
+      expect(carryManifest(loadManifest(path.join(root, '.blackhole/staged/7/manifest.json'))!, root).carriedPaths).toContain(out.target_path);
+      expect(text(landed)).toBe('# Old campaign\n');
+      expect(stage('hunt-report', '--issue', '7', '--kind', 'quickwins', '--wave', '1').target_path).toBe(out.target_path);
+    });
+  });
+
   test('a hunt report joins what the issue already staged and keeps its own keys', () => {
     const report = '---\nkind: quickwins\nwave: 3\nterritory:\n  bands_scanned: ["src"]\n  exhausted: false\n---\n\n## Findings\n- one\n';
     withRepo({ '.blackhole/plans/issue-7.md': PLAN, '.blackhole/plans/hunt-quickwins-wave-3.md': report }, ({ root, stage, text, fm }) => {

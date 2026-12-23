@@ -91,7 +91,7 @@ This distinction matters for the orchestrator's dry-wave counting: ADR-006's sto
 and genuinely found nothing to file*. A degraded, non-running wave (no CI detected) must
 not be conflated with a dry wave — a repo that later adds a workflow should get a fresh
 `ci` wave, not one that was already counted toward exhaustion by a CI-less no-op. Mirrors
-`coverage.md` § No-runner degradation.
+`coverage.md` § No-runner degradation, `max_waves` included.
 
 ## Finding file/line convention
 

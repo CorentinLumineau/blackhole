@@ -136,7 +136,10 @@ export function stageHuntReport(ctx: Context, kind: string, wave: number): Stage
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(kind)) throw new Error(`hunt kind ${JSON.stringify(kind)} is not kebab-case`);
   const content = read(path.join(ctx.campaignDir, 'plans', `hunt-${kind}-wave-${wave}.md`));
   const durable = withLifecycle(content, ctx.repoRoot, ctx.now.slice(0, 10), { type: 'analysis', summary: `Improvement hunt report: ${kind}, wave ${wave}`, review_trigger: 'on release' });
-  return stage(ctx, { route: 'hunt', sub_mode: null, produced_by: 'orchestrator', target_path: `documentation/audits/hunt-${kind}-wave-${wave}.md`, content: durable });
+  // Each campaign numbers its waves from 1, so an earlier one may already have landed a report under this name.
+  const name = `documentation/audits/hunt-${kind}-wave-${wave}`;
+  const target_path = fs.existsSync(path.join(ctx.repoRoot, `${name}.md`)) ? `${name}-${ctx.issue}.md` : `${name}.md`;
+  return stage(ctx, { route: 'hunt', sub_mode: null, produced_by: 'orchestrator', target_path, content: durable });
 }
 
 /** The committed plan document of `issue`, else of the group plan that lists it as a member, for a reader whose working copy is gone; `null` when there is none. A workspace package can keep its own. */

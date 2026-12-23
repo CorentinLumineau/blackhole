@@ -54,8 +54,8 @@ resolved against current repo file-tree state — a plausible-sounding but unrea
    window, `archived` for any other doc. A value naming a file that does not exist, or one still
    live (`accepted` for an ADR, `current` elsewhere), is a finding. A path resolves from the repo
    root or from `documentation/`; a bare `ADR-NNN` resolves to
-   `documentation/decisions/ADR-NNN-*.md`. An empty value, or one that starts with `partial`
-   (the older ADR stays in force), names no replaced doc: skip it.
+   `documentation/decisions/ADR-NNN-*.md`. An empty value, one that starts with `partial`
+   (the older ADR stays in force), or prose that is neither a path nor an `ADR-NNN` names no replaced doc: skip it.
 3. **Undisclosed local reversal** (the dedicated `plans` band). Scans local
    `.blackhole/plans/*.md` (gitignored, present only during a live campaign) for the same
    trigger phrases `V-ADR-06` leg 2 uses near an `ADR-NNN` reference — e.g. a plan stating it
