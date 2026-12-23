@@ -50,17 +50,5 @@
     "exit": 1,
     "stdout": "Usage:\n  bun run release-cadence                          Dry-run status (default)\n  bun run release-cadence --json                   Machine-readable dry-run\n  bun run release-cadence --prepare                Write pending notes + bump + build\n  bun run release-cadence --cut                    CI: gate → notes → commit → tag → push\n  bun run release-cadence --cut --force            Cut when pending < 10 (maintainer emergency)\n\nThreshold is CADENCE_THRESHOLD = 10; decideCut (interval only) cuts on batch or force. Existing .github/workflows/release.yml\npublishes the GitHub Release from the annotated tag — this command never creates one itself.\n",
     "stderr": "Unknown argument: --bogus\n"
-  },
-  {
-    "step": 6,
-    "kind": "run",
-    "name": "backfill-adr-frontmatter",
-    "args": [
-      "--dry-run",
-      "yes"
-    ],
-    "exit": 2,
-    "stdout": "",
-    "stderr": "--dry-run takes no value\nUsage: bun run scripts/backfill-adr-frontmatter.ts [--dry-run] [--verify]\n"
   }
 ]

@@ -236,6 +236,23 @@ describe('validateSkillModes (V-SKILL-01 — #372)', () => {
   });
 });
 
+describe('campaign-audit mode (#2960)', () => {
+  const read = (rel: string) => fs.readFileSync(path.join(path.resolve(import.meta.dirname, '..'), rel), 'utf-8');
+
+  test('SKILL.md points at the on-demand reference instead of carrying the F-code table', () => {
+    const skill = read('src/SKILL.md');
+    expect(skill).toContain('references/campaign-audit.md');
+    expect(skill).not.toContain('| F-code |');
+  });
+
+  test('the reference never runs a consumer verify script and marks its checkout-only check', () => {
+    const audit = read('src/references/campaign-audit.md');
+    expect(audit).not.toContain('bun run verify');
+    expect(audit).not.toContain('fixtures/');
+    expect(audit).toContain('blackhole checkout only');
+  });
+});
+
 describe('playbook runChecks() against the real tree', () => {
   test('returns five CheckResult entries in expected order', () => {
     const results = runChecks();

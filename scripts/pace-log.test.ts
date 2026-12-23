@@ -17,7 +17,7 @@ describe('pace-log CLI', () => {
     const dir = makeTempDir('pace-log-cli');
     try {
       const logPath = path.join(dir, 'pace-log.jsonl');
-      const pace = JSON.stringify({ verdict: 'HOLD', concurrency: 2, reasons: ['steady'], wake_at: null });
+      const pace = JSON.stringify({ verdict: 'ok', reasons: ['steady'], wake_at: null });
       const r = spawnSync(
         'bun',
         ['run', script, '--planned', '2', '--pace', pace, '--log', logPath, '--now', '1700000000'],

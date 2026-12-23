@@ -128,12 +128,10 @@ export const checkAgentFrontmatter = (agentsDir = path.join(srcDir, 'agents')): 
       missing.push(`${file}: no frontmatter`);
       continue;
     }
-    for (const key of ['name:', 'description:']) {
-      if (!frontmatter.includes(key)) missing.push(`${file}: missing ${key}`);
-    }
-    missing.push(
-      ...validateAgentEffortFrontmatter(file, parseFrontmatterFields(frontmatter), AGENT_FRONTMATTER_POLICY[file]),
-    );
+    const fields = parseFrontmatterFields(frontmatter);
+    if (fields.name !== path.basename(file, '.md')) missing.push(`${file}: name: is not the file name`);
+    if (!fields.description) missing.push(`${file}: missing description:`);
+    missing.push(...validateAgentEffortFrontmatter(file, fields, AGENT_FRONTMATTER_POLICY[file]));
   }
 
   if (missing.length) return { id: 'V-AGENT-01', ok: false, detail: missing.join('; ') };

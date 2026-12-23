@@ -7,9 +7,9 @@ import { makeTempDir } from './lib/fs.ts';
 const script = path.join(import.meta.dir, 'pace-gate.ts');
 
 describe('pace-gate CLI', () => {
-  test('exits 2 on missing --current/--max or unknown --host', () => {
-    expect(spawnSync('bun', ['run', script], { encoding: 'utf-8' }).status).toBe(2);
-    expect(spawnSync('bun', ['run', script, '--current', '1', '--max', '2', '--host', 'bogus'], { encoding: 'utf-8' }).status).toBe(2);
+  test('needs no worker counts and exits 2 on an unknown --host (#2960)', () => {
+    expect(spawnSync('bun', ['run', script, '--host', 'generic', '--config', '/nonexistent/config.json'], { encoding: 'utf-8' }).status).toBe(0);
+    expect(spawnSync('bun', ['run', script, '--host', 'bogus'], { encoding: 'utf-8' }).status).toBe(2);
   });
 
   test('prints unavailable verdict JSON for generic host and exits 0', () => {
@@ -19,13 +19,12 @@ describe('pace-gate CLI', () => {
       fs.writeFileSync(cfg, JSON.stringify({ repo: 'acme/widgets' }));
       const r = spawnSync(
         'bun',
-        ['run', script, '--current', '1', '--max', '2', '--host', 'generic', '--config', cfg, '--now', '1700000000'],
+        ['run', script, '--host', 'generic', '--config', cfg, '--now', '1700000000'],
         { encoding: 'utf-8' },
       );
       expect(r.status).toBe(0);
       const parsed = JSON.parse(r.stdout);
       expect(parsed.verdict).toBe('unavailable');
-      expect(parsed.concurrency).toBe(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -50,7 +49,7 @@ describe('pace-gate CLI', () => {
       );
       const r = spawnSync(
         'bun',
-        ['run', script, '--current', '1', '--max', '4', '--host', 'claude', '--config', cfg, '--cache', cache, '--now', String(now), '--catchup'],
+        ['run', script, '--host', 'claude', '--config', cfg, '--cache', cache, '--now', String(now), '--catchup'],
         { encoding: 'utf-8' },
       );
       expect(r.status).toBe(0);
@@ -89,7 +88,7 @@ describe('pace-gate CLI', () => {
     const gate = (cfg: string, cache: string, extra: string[] = []) =>
       spawnSync(
         'bun',
-        ['run', script, '--current', '0', '--max', '2', '--host', 'claude', '--config', cfg, '--cache', cache, '--now', String(now), '--catchup', ...extra],
+        ['run', script, '--host', 'claude', '--config', cfg, '--cache', cache, '--now', String(now), '--catchup', ...extra],
         { encoding: 'utf-8' },
       );
 

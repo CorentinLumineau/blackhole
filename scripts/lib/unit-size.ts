@@ -93,7 +93,3 @@ export function checkUnitSize(unit: SizedUnit, sizing: PrSizing): OversizeRefusa
   }
   return out;
 }
-
-export function checkUnitsSize(units: SizedUnit[], sizing: PrSizing): OversizeRefusal[] {
-  return units.flatMap((u) => checkUnitSize(u, sizing));
-}

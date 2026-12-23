@@ -24,3 +24,6 @@ node_modules/
 # Live-tier spike captures (e2e-live.ts spike --print writes them at the checkout root)
 spike-*.jsonl
 spike-*.exit
+
+# Per-branch session state
+.claude/progress.md

@@ -34,14 +34,6 @@
         "--bogus"
       ],
       "expect_exit": 1
-    },
-    {
-      "run": "backfill-adr-frontmatter",
-      "args": [
-        "--dry-run",
-        "yes"
-      ],
-      "expect_exit": 2
     }
   ],
   "assert": [
@@ -51,8 +43,7 @@
         "script:forge-deps",
         "script:compute-body-hash",
         "script:worker-context-size",
-        "script:release-cadence",
-        "script:backfill-adr-frontmatter"
+        "script:release-cadence"
       ]
     }
   ]

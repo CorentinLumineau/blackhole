@@ -16,7 +16,7 @@ import { UsageFileError } from './lib/usage-normalize.ts';
 import { resolveHost, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
 import { usageHistoryPathFor } from './lib/usage-history.ts';
 
-// Usage: bun run scripts/pace-gate.ts --current <n> --max <n> [--usage-file <path>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--config <path>] [--now <epoch s>] [--catchup]
+// Usage: bun run scripts/pace-gate.ts [--usage-file <path>] [--cache <path>] [--host claude|cursor|antigravity|grokbot|unharnessed|pi|generic] [--config <path>] [--now <epoch s>] [--catchup]
 // Reads the host's usage source (usage-source.ts), as usage-budget.ts does: an explicit --usage-file first,
 // then the rate-limit cache on Claude, `agy -p /usage` on Antigravity, and explicit unavailable on Cursor, Grok Bot, generic, or unknown. The host is
 // --host, else the one run-context.json beside the config records, else the environment's.
@@ -25,19 +25,12 @@ import { usageHistoryPathFor } from './lib/usage-history.ts';
 // still applies, and a reading with no five_hour window gates on the weekly window alone.
 // The compartment baseline sits beside the config on cursor/antigravity, beside the cache otherwise.
 // Prints the verdict JSON on stdout; exit 0 on any verdict, 2 on bad usage or a malformed config.
-const usage = `usage: pace-gate.ts --current <n> --max <n> [--usage-file <path>] [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--catchup]`;
+const usage = `usage: pace-gate.ts [--usage-file <path>] [--cache <path>] [--host ${HOST_CHOICES_PIPE}] [--config <path>] [--now <epoch s>] [--catchup]`;
 const flags = parseFlags(process.argv.slice(2));
-const intFlag = (name: string): number | null => {
-  const value = Number(flags[name]);
-  return typeof flags[name] === 'string' && Number.isInteger(value) && value >= 0 ? value : null;
-};
-const current = intFlag('current');
-const max = intFlag('max');
-const now = typeof flags.now === 'string' ? intFlag('now') : Math.floor(Date.now() / 1000);
+const epochFlag = (value: string): number | null => (Number.isInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null);
+const now = typeof flags.now === 'string' ? epochFlag(flags.now) : Math.floor(Date.now() / 1000);
 const hostFlag = flags.host;
 if (
-  current === null ||
-  max === null ||
   now === null ||
   (hostFlag !== undefined && !isConfiguredHost(hostFlag)) ||
   (flags['usage-file'] !== undefined && typeof flags['usage-file'] !== 'string')
@@ -96,8 +89,6 @@ if (limits?.seven_day && !catchup) {
 }
 const verdict = evaluatePaceGate(
   limits,
-  current,
-  max,
   now,
   thresholds,
   staleCache ? reason : reason ? `unavailable: ${reason}` : undefined,

@@ -172,7 +172,7 @@ describe('several workers in one milestone', () => {
   test('a part that starts with a heavy step needs a test slot', () => {
     const skip = { route: { plan_mode: 'skip' } } as QueueIssue;
     const issues = { '3': at('a', skip), '4': at('b', skip) };
-    const gate = (batch_size: number) => ({ pace: { verdict: 'HOLD', concurrency: 4, reasons: [] }, usage: { verdict: 'GO', workers: 4, wake_at: null, reasons: [] }, resource: { verdict: 'degrade', batch_size, reasons: [] } }) as never;
+    const gate = (batch_size: number) => ({ pace: { verdict: 'ok', reasons: [] }, usage: { verdict: 'GO', workers: 4, wake_at: null, reasons: [] }, resource: { verdict: 'degrade', batch_size, reasons: [] } }) as never;
     expect(shape(wave(issues, [3, 4], 4, gate(1)))).toEqual([[3, 4]]);
     expect(shape(wave(issues, [3, 4], 4, gate(2)))).toEqual([[3], [4]]);
   });
@@ -233,7 +233,7 @@ describe('what a lane does when nothing can start', () => {
   });
 
   test('a pause or a wave with no slot says nothing about what is left', () => {
-    const pace = { verdict: 'STOP-NEW', concurrency: 0, reasons: [] } as never;
+    const pace = { verdict: 'STOP-NEW', reasons: [] } as never;
     expect(plan([{ repo: 'r', issues: {} }], 4, { pace }).rest).toBeUndefined();
   });
 

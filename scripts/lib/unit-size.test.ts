@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
-import { bareSize, checkUnitSize, checkUnitsSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
+import { bareSize, checkUnitSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
 
 const sizing = PR_SIZING_DEFAULTS;
 const members = (n: number, size: string, ac_count?: number): SizedMember[] => Array.from({ length: n }, (_, i) => ({ issue: i + 1, size, ac_count }));
@@ -70,9 +70,8 @@ describe('checkUnitSize post-plan measures', () => {
     expect(budgets(unit({ members: [{ issue: 1 }], plan: { files: 12, domains: 3, tasks: 12 } }))).toEqual([]);
   });
 
-  test('checkUnitsSize collects every unit and skips non-implement ones', () => {
-    const bad = unit({ key: 'r#2', members: [{ issue: 2 }], plan: { files: 99, domains: 1, tasks: 1 } });
-    expect(checkUnitsSize([unit({ key: 'r#3', step: 'plan' }), bad], sizing).map((r) => r.unit)).toEqual(['r#2']);
+  test('a non-implement unit is not measured', () => {
+    expect(budgets(unit({ step: 'plan', members: [{ issue: 3 }], plan: { files: 99, domains: 1, tasks: 1 } }))).toEqual([]);
   });
 });
 

@@ -6,11 +6,12 @@ import type { ScaleDecision, ScaleInput } from './scale.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 
 // Per-spawn-round telemetry (.blackhole/pace-log.jsonl, blackhole-state.md § Paths): one JSON line
-// per round holding the gate verdicts, the planned batch and the effective concurrency. Newest
+// per round holding the gate verdicts, the planned batch and the size of the accepted wave. Newest
 // MAX_LINES lines are kept; the file is diagnostic only, except that the turn-start resume step
 // reads the latest line's `rate_limit_stop` to treat the previous turn as a pause. `usage` is
 // optional: records written before the usage leg have none and still parse, as do records without
-// `gh_budget`, the GitHub REST budget leg (scripts/gh-budget.ts).
+// `gh_budget`, the GitHub REST budget leg (scripts/gh-budget.ts). Rows written with another pace
+// verdict name or a gate `concurrency` are read as they are.
 
 export const MAX_LINES = 200;
 
@@ -47,9 +48,8 @@ export type PaceRecord = {
 };
 
 // Usage verdicts that pause the round (spawn nothing, drain, resume later). NO-NEW-STARTS limits
-// which issues may start, not how many workers run, and `unavailable` fails open: neither cuts.
+// which issues may start, and `unavailable` fails open: neither is a pause.
 const USAGE_PAUSES: UsageVerdictName[] = ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN', 'SKIP'];
-const USAGE_CUTS: UsageVerdictName[] = ['GO', ...USAGE_PAUSES];
 
 export const buildPaceRecord = (
   now: number,
@@ -61,17 +61,8 @@ export const buildPaceRecord = (
   ghBudget: GhBudgetInput | null = null,
   scale: ScaleDecision | null = null,
 ): PaceRecord => {
-  const counts = [pace.concurrency];
-  // unavailable must fail open: a missing host sample never cuts the batch to 0, even if a
-  // malformed verdict carried batch_size 0 (defence in depth on top of evaluateResourceGate).
-  if (resource) {
-    const size = resource.verdict === 'unavailable' && resource.batch_size <= 0 ? planned : resource.batch_size;
-    counts.push(size);
-  }
-  if (usage && USAGE_CUTS.includes(usage.verdict)) counts.push(usage.workers);
-  // back-off lowers the round to one worker; stop spawns none. ok and unavailable (fail open) never cut.
-  if (ghBudget?.verdict === 'back-off') counts.push(1);
-  if (ghBudget?.verdict === 'stop') counts.push(0);
+  // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
+  const rateLimitStop = pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
   return {
     at: new Date(now * 1000).toISOString(),
     planned,
@@ -85,14 +76,14 @@ export const buildPaceRecord = (
       : {}),
     gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
     ...(scale ? { scale } : {}),
-    effective: Math.min(...counts),
-    // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
-    rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop',
+    // Workers spawn only from an accepted wave, and none in a stopped round, whose receipt is the previous wave's.
+    effective: rateLimitStop ? 0 : (receipt?.units.length ?? scale?.slots ?? 0),
+    rate_limit_stop: rateLimitStop,
     reasons: [...pace.reasons, ...(resource?.reasons ?? []), ...(usage?.reasons ?? []), ...(ghBudget?.reason ? [ghBudget.reason] : [])],
   };
 };
 
-const PACE_VERDICTS = ['STOP-NEW', 'THROTTLE', 'HOLD', 'SCALE-UP', 'unavailable'];
+const PACE_VERDICTS = ['STOP-NEW', 'THROTTLE', 'ok', 'unavailable'];
 const RESOURCE_VERDICTS = ['go', 'degrade', 'defer', 'unavailable'];
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const isReasons = (v: unknown): boolean => Array.isArray(v) && v.every((r) => typeof r === 'string');
@@ -104,7 +95,7 @@ const USAGE_VERDICTS: UsageVerdictName[] = ['GO', 'unavailable', 'NO-NEW-STARTS'
 export const isReceipt = (v: unknown): v is ReceiptInput =>
   isObject(v) && typeof v.receipt_id === 'string' && Array.isArray(v.units) && Array.isArray(v.held) && isObject(v.slots) && typeof v.slots.light_only === 'boolean';
 export const isPaceVerdict = (v: unknown): v is PaceGateVerdict =>
-  isObject(v) && PACE_VERDICTS.includes(v.verdict as string) && isCount(v.concurrency) && isReasons(v.reasons);
+  isObject(v) && PACE_VERDICTS.includes(v.verdict as string) && isReasons(v.reasons);
 export const isResourceVerdict = (v: unknown): v is ResourceGateVerdict =>
   isObject(v) && RESOURCE_VERDICTS.includes(v.verdict as string) && isCount(v.batch_size) && isReasons(v.reasons);
 
