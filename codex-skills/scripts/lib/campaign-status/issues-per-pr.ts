@@ -58,8 +58,9 @@ const ratioText = (ratio: number | null): string => (ratio === null ? 'n/a' : ra
 export function ratioLine(r: IssuesPerPr): string {
   if (!r.week) return `not read (${r.not_read})`;
   const { merged_prs, issues, ratio, closing_none, closing_several } = r.week;
-  if (!merged_prs) return 'nothing merged';
-  return `${ratioText(ratio)} (target ${r.target}): ${issues} issue${issues === 1 ? '' : 's'} in ${merged_prs} merged pull request${merged_prs === 1 ? '' : 's'}, ${closing_none} close none, ${closing_several} close several`;
+  const cut = r.opened_since ? `; pull requests opened before ${r.opened_since.slice(0, 10)} not counted` : '';
+  if (!merged_prs) return `nothing merged${cut}`;
+  return `${ratioText(ratio)} (target ${r.target}): ${issues} issue${issues === 1 ? '' : 's'} in ${merged_prs} merged pull request${merged_prs === 1 ? '' : 's'}, ${closing_none} close none, ${closing_several} close several${cut}`;
 }
 
 /** One table for a repository: a row for each day, then the window. */
