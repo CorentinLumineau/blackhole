@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgePr } from '../forge-adapter/types.ts';
-import { prReadiness, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
+import { approvalIsStale, prReadiness, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
 
 const GATE: ReadinessGate = { pending_label: 'owner-pending', approved_label: 'owner-approved', gate_workflow: 'pr-fast-gate' };
 const REPO = 'o/r';
@@ -376,5 +376,20 @@ describe('owner approval binds to the head commit (#2873)', () => {
     expect(unreadable.blocking_reasons).toEqual(['owner-approval-stale']);
     const gone = check({ ...approvedAt('2026-12-01T11:00:00Z'), viewPr: () => pr({ labels: ['owner-approved'], headRepo: undefined }) });
     expect(gone.blocking_reasons).toEqual(['owner-approval-stale']);
+  });
+
+  test('#2894 the decide round judges an approval as the merge train does', () => {
+    const cases: [Partial<ReadinessReader>, Partial<ForgePr>, boolean][] = [
+      [approvedAt('2026-12-01T11:00:00Z'), {}, false],
+      [approvedAt('2026-12-01T09:00:00Z'), {}, true],
+      [{ listLabelEvents: () => [{ label: 'other', created_at: '2026-12-01T11:00:00Z' }] }, {}, true],
+      [{ listLabelEvents: () => { throw new Error('HTTP 502'); } }, {}, true],
+      [approvedAt('2026-12-01T11:00:00Z'), { headRepo: undefined }, true],
+    ];
+    for (const [over, row, stale] of cases) {
+      const row_ = pr({ labels: ['owner-approved'], ...row });
+      expect(approvalIsStale(REPO, row_, 'owner-approved', reader(over))).toBe(stale);
+      expect(check({ ...over, viewPr: () => row_ }).owner_approved_fresh).toBe(!stale);
+    }
   });
 });
