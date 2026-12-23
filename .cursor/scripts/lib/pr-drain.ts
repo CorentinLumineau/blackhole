@@ -91,9 +91,9 @@ export function prHolds(
 ): Pick<DrainView, 'held' | 'running'> {
   const issues = withAnsweredHolds(queue, decisions, loops).issues ?? {};
   const live = Object.entries(issues).flatMap(([key, issue]) => (typeof issue.pr === 'number' ? [{ n: Number(key), pr: issue.pr, issue, step: drainStep(issue) }] : []));
-  const running = new Set(live.filter(({ step }) => step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
+  const running = new Set(live.filter(({ issue, step }) => issue.dispatch && step?.kind === 'held' && step.reason === 'running').map(({ pr }) => pr));
   const waitsOnOwner = ({ issue, step }: (typeof live)[number]): boolean =>
-    step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || waitReason(issue, issues, null).owner || issue.merge_hold === true);
+    step !== null && ((step.kind === 'held' && (step.reason === 'owner' || step.reason === 'owner-merge')) || (issue.status === 'blocked' && waitReason(issue, issues, null).owner) || issue.merge_hold === true);
   const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);

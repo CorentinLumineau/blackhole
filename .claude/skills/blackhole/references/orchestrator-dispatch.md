@@ -187,7 +187,7 @@ not treat this as a generic worker error — route to root-cause investigation i
    `investigation-landed` trigger (`router.md` § Re-route checkpoints) — re-spawn `router` per
    that existing, unmodified contract, then resume dispatch via § Route-derived dispatch above
    using the refreshed `route`. Once the re-route resolves, clear
-   `notes: "awaiting-investigation"` and transition `status: blocked → ready` (existing
+   `notes: "awaiting-investigation"` (or `"investigator-escalated"`, § below) and transition `status: blocked → ready` (existing
    transition, `queue-dag.md` § Status transitions — "user gate cleared" generalizes to
    "investigation gate cleared").
 
