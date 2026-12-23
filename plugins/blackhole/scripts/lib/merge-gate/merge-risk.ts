@@ -214,6 +214,7 @@ const addPath = (bucket: Map<RiskCategory, string[]>, category: RiskCategory, pa
 export const buildNeedsChefComment = (opts: {
   own_pr: boolean;
   headRef?: string | null;
+  headIsFork?: boolean;
   reasons: MergeRiskReason[];
 }): string => {
   const lines = [
@@ -222,7 +223,9 @@ export const buildNeedsChefComment = (opts: {
   ];
   if (!opts.own_pr) {
     lines.push(
-      `- not a blackhole campaign PR (head is \`${opts.headRef}\`, expected \`<lane>/issue-N[-slug]\`)`,
+      opts.headIsFork
+        ? '- not a blackhole campaign PR (its head branch is in a fork)'
+        : `- not a blackhole campaign PR (head is \`${opts.headRef}\`, expected \`<lane>/issue-N[-slug]\`)`,
     );
   }
   for (const reason of opts.reasons) {
@@ -245,6 +248,8 @@ export const classifyMergeRisk = (input: {
   files: ChangedFile[];
   patches?: FilePatch[];
   headRef?: string | null;
+  /** Whether the head branch lives in a fork: such a pull request is never the campaign's own. */
+  headIsFork?: boolean;
   /** The repo's declared `release.version_bump`; a version change is release tooling only under `at-cut`. */
   versionBump?: VersionBumpModel;
   /** Optional repo-configured `release.hold_paths` held as `release-tag` under both `at-cut` and `per-pr`. */
@@ -281,20 +286,20 @@ export const classifyMergeRisk = (input: {
     category,
     paths: bucket.get(category) ?? [],
   }));
-  const own_pr = isBlackholeCampaignBranch(input.headRef);
+  const own_pr = input.headIsFork !== true && isBlackholeCampaignBranch(input.headRef);
   const low_risk = reasons.length === 0;
   return {
     low_risk,
     own_pr,
     automerge: low_risk && own_pr,
     reasons,
-    comment: buildNeedsChefComment({ own_pr, headRef: input.headRef, reasons }),
+    comment: buildNeedsChefComment({ own_pr, headRef: input.headRef, headIsFork: input.headIsFork, reasons }),
   };
 };
 
-export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; patches?: FilePatch[]; headRef?: string } => {
+export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; patches?: FilePatch[]; headRef?: string; headIsFork?: boolean } => {
   if (raw === null || typeof raw !== 'object') throw new Error('merge-risk snapshot must be an object');
-  const snap = raw as { files?: unknown; patches?: unknown; headRef?: unknown };
+  const snap = raw as { files?: unknown; patches?: unknown; headRef?: unknown; headIsFork?: unknown };
   if (!Array.isArray(snap.files)) throw new Error('merge-risk snapshot.files must be an array');
   const files = snap.files.map((entry, i) => {
     if (entry === null || typeof entry !== 'object') throw new Error(`files[${i}] must be an object`);
@@ -319,5 +324,6 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
       })
     : undefined;
   const headRef = typeof snap.headRef === 'string' ? snap.headRef : undefined;
-  return { files, patches, headRef };
+  const headIsFork = typeof snap.headIsFork === 'boolean' ? snap.headIsFork : undefined;
+  return { files, patches, headRef, headIsFork };
 };
