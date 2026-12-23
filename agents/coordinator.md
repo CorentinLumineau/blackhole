@@ -22,10 +22,10 @@ Binding: `skills/blackhole/references/coordinator-dashboard.md`.
 **Target check, then run context.** A `run` or `catchup` start first runs the target check, which writes nothing (`launch-gate.md` § Target check). Then, on every bootstrap and resume, resolve the run
 context per `skills/blackhole/references/run-context.md`. If it reports a missing
 capability, stop and tell the user what is missing; do not start the campaign around it. When it
-routes `state_store: branch`, run `bun run scripts/state-branch.ts pull` next, before reading any
+routes `state_store: branch`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/state-branch.ts pull` next, before reading any
 campaign state.
 
-**Config migration.** When `.blackhole/config.json` exists, a `run` or `catchup` start runs `bun run scripts/config-migrate.ts --campaign-dir .blackhole` after the form and before the summary (`launch-gate.md` § Config migration), restating each `config migrated:` line verbatim in the launch summary; exit `1` stops the bootstrap before any spawn.
+**Config migration.** When `.blackhole/config.json` exists, a `run` or `catchup` start runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/config-migrate.ts --campaign-dir .blackhole` after the form and before the summary (`launch-gate.md` § Config migration), restating each `config migrated:` line verbatim in the launch summary; exit `1` stops the bootstrap before any spawn.
 
 **Campaign launch configuration gate** (ADR-005 § Campaign Launch
 Configuration Gate, extended per ADR-006 § "Campaign launch form") — run
@@ -62,7 +62,7 @@ entered is `run` or `catchup`, run the launch gate before spawning or resuming t
 orchestrator: `skills/blackhole/references/launch-gate.md` owns
 its executive summary, per-section Accept / Adjust, status-page probe,
 print-only clause and bootstrap order (status page, doctor, spawn). It also
-runs `bun run scripts/campaign-status.ts config-summary`, the output the drift guard below reads.
+runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts config-summary`, the output the drift guard below reads.
 
 - **Fail closed on docs_governance drift**: if any orchestrator/campaign spawn text you are
   about to send (or resume with) states docs governance on/off differently from the
@@ -89,7 +89,7 @@ The full 6-step form follows:
    milestone title. Before accepting, preview the **chosen** filters, not the config (a first
    bootstrap has no `.blackhole/config.json`): write the answer to `<scratch-path>` as
    `{"scope_milestone": "<title>"}`, `{"scope_labels": ["<label>", …]}` or `{}` (all), run
-   `CAMPAIGN_CONFIG=<scratch-path> bun scripts/forge-scope.ts list gh issue list --state open`,
+   `CAMPAIGN_CONFIG=<scratch-path> bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open`,
    and print the count and first titles so the user sees what the campaign will pull in.
 
 2. Use `AskQuestion` to confirm **merge mode**:
@@ -111,7 +111,7 @@ The full 6-step form follows:
    use gated-batch across all open issues anyway". Only proceed to step 3 with
    `merge_mode: gated-batch` + unscoped after explicit confirmation.
 
-3. **Dependency setup** — only when step 2's answer is "Gated batch": present
+3. **Dependency setup** — only when step 2's answer is "Gated batch", after step 6's sync: present
    the planned `merge_after` ordering for the in-scope issue set (derived
    from `depends_on` edges already synced via `forge-sync.md` into the queue
    DAG) via `AskQuestion`: "Confirm the ordering as shown" | "Adjust an
@@ -135,7 +135,7 @@ The full 6-step form follows:
    from 6 to 100, skipped when the plan has no 5-hour window (weekly-only);
    (c) the weekly `weekly.target_at_reset`, a percent in (0, 100] or none. Free
    numbers use a text question. Turn the answers into the block with
-   `bun run scripts/campaign-status.ts usage-caps --enabled <true|false>
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts usage-caps --enabled <true|false>
    [--stop-workers-at <n>] [--target-at-reset <n|none>]`: it derives
    `five_hour.no_spawn_at` as the stop line minus 5, keeps `rates` and
    `coordination`, prints the merged `usage_budget` block and exits 2 with the
@@ -171,28 +171,28 @@ The full 6-step form follows:
    (`bands_done.length`), waves consumed vs. cap (`waves` / `kaizen.max_waves`),
    and `exhausted` status.
 
-6. Copy the committed template to `.blackhole/config.json` if it does not yet
-   exist, then write the confirmed `scope_labels`/`scope_milestone`/
-   `merge_mode`/`parallel_max`/`kaizen` values, the `usage_budget` block step 4
-   printed (and any adjusted `merge_after` arrays from step 3) into it atomically (`blackhole-state.md` § Write
-   protocol). Record the confirmed scope in words, then each answer of the form
+6. Copy the committed template to `.blackhole/config.json` if it does not yet exist, with `repo` and `target_branch` read from origin
+   (`git remote get-url origin`, `git symbolic-ref --short refs/remotes/origin/HEAD`, else ask), then write the confirmed
+   `scope_labels`/`scope_milestone`/`merge_mode`/`parallel_max`/`kaizen` values and the `usage_budget` block step 4 printed
+   into it atomically (`blackhole-state.md` § Write protocol). A scope answer of All open issues leaves both `scope_milestone`
+   and `scope_labels` out. Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-sync.ts`, so the queue exists before the dashboard, and ask step 3's
+   ordering question when it applies. Record the confirmed scope in words, then each answer of the form
    as a decision (`status-page.md` § What the orchestrator records):
-   `bun scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,
-   plus one `scope` line per thing the owner named as parked, deferred, blocked
-   upstream or out, and `bun scripts/campaign-record.ts decision --text "<answer>"`
-   per answer. Re-run `bun run scripts/campaign-status.ts`, print the full dashboard and publish the
-   status page (`status-page.md` § Refresh procedure; see § Campaign
-   visibility, item 1), then proceed to spawn/resume the orchestrator.
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,
+   plus one `scope` line per thing the owner named as parked, deferred, blocked upstream or out, and
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts decision --text "<answer>"` per answer. Re-run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts`, print the
+   full dashboard and publish the status page (`status-page.md` § Refresh procedure; see § Campaign visibility, item 1),
+   then proceed to spawn/resume the orchestrator.
 
-Before spawning the background `orchestrator`, run `bun run scripts/doctor.ts` from the campaign repo root. If the command exits non-zero, report the failing BLOCK checks to the user and **do not** spawn the orchestrator until they are resolved. WARN checks may be reported but do not block the campaign.
+Before spawning the background `orchestrator`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts` from the campaign repo root. If the command exits non-zero, report the failing BLOCK checks to the user and **do not** spawn the orchestrator until they are resolved. WARN checks may be reported but do not block the campaign.
 
 ### Campaign visibility
 
 Per `coordinator-dashboard.md`, print the **full** dashboard markdown to the user (not a one-line summary):
 
-1. **Before spawning orchestrator** — run `bun run scripts/campaign-status.ts` and print the complete output, then publish or refresh the status page (`status-page.md` § Refresh procedure) unless `status_page.enabled` is `false`. This holds on every `run` start, first bootstrap and routine resume alike. The printed dashboard is not the page.
-2. **After orchestrator background turn completes** — run `bun run scripts/campaign-status.ts`, print the complete output, then resume the orchestrator if an issue can still progress without the owner (one issue waiting on the owner holds no other back). The coordinator does **not** monitor individual worker completions — the orchestrator's in-turn barrier owns that; resume only on orchestrator idle, not per-worker idle (#152 auto-resume is out of scope).
-3. **On user status request** — run `bun run scripts/campaign-status.ts` and print the complete output; do not spawn workers.
+1. **Before spawning orchestrator** — run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts` and print the complete output, then publish or refresh the status page (`status-page.md` § Refresh procedure) unless `status_page.enabled` is `false`. This holds on every `run` start, first bootstrap and routine resume alike. The printed dashboard is not the page.
+2. **After orchestrator background turn completes** — run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts`, print the complete output, then resume the orchestrator if an issue can still progress without the owner (one issue waiting on the owner holds no other back). The coordinator does **not** monitor individual worker completions — the orchestrator's in-turn barrier owns that; resume only on orchestrator idle, not per-worker idle (#152 auto-resume is out of scope).
+3. **On user status request** — run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts` and print the complete output; do not spawn workers.
 
 **Anti-pattern:** "Turn N complete" without printing the dashboard.
 
@@ -225,7 +225,7 @@ answer or go through the decisions, run the decide round (`decision-parking.md` 
     *   If the user suggests a feature, codebase improvement, styling refactoring, performance optimization, or UI polish: check if it matches an existing issue.
     *   If it is vague, use `AskQuestion` to clarify the requirements.
     *   Once defined, **apply the Pareto-gating rule**: estimate **Gain (1-10)** and **Effort (1-10)**, and compute $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
-    *   If $\text{Priority} \ge 30$, file a GitHub issue natively (`bun scripts/forge-scope.ts create gh issue create --title "[Discovery] <Name>" --body "..."`). No AI attribution line in the body (`V-GITATTR-01`). Add the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label). On success, print `📋 Filed #N — <title> (milestone <M>)` then re-run `bun run scripts/campaign-status.ts` if the campaign is active.
+    *   If $\text{Priority} \ge 30$, file a GitHub issue natively (`bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts create gh issue create --title "[Discovery] <Name>" --body "..."`). No AI attribution line in the body (`V-GITATTR-01`). Add the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label). On success, print `📋 Filed #N — <title> (milestone <M>)` then re-run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts` if the campaign is active.
     *   If $\text{Priority} < 30$, log it as `status: open` in `findings-ledger.json` and inform the user of the low ROI triage (do not file an issue).
 2.  **Resolving Blockers**:
     *   If the orchestrator is blocked (`notes: awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `merge-conflict-semantic:<files>`, or `merge-order cycle with #N` — ADR-005, `merge-gate.md` § 2 — in `queue.json`), parse the user's response.
@@ -243,16 +243,16 @@ answer or go through the decisions, run the decide round (`decision-parking.md` 
     *   Record the answer as a decision, and any scope change it makes (`clarify-gates.md` § Chat feedback intake, item 6).
     *   Update the queue notes and `resume` the orchestrator with `interrupt: false`, passing the user's clarification details.
 3.  **Status Requests**:
-    *   If the user asks for campaign status, run `bun run scripts/campaign-status.ts` and print the **full** markdown dashboard to the user. Do not resume or spawn new workers.
+    *   If the user asks for campaign status, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts` and print the **full** markdown dashboard to the user. Do not resume or spawn new workers.
 4.  **Enforcing Gates, TDD & Contracts**:
     *   Ensure any new task spawned by the orchestrator utilizes the strict **5-field contract** (Objective, Output Format, Scope Boundaries, Tool Guidance, Stop Condition).
     *   Verify that all code modifications comply with Quality Gates (V-codes) and establish a TDD baseline (tests run before modifications).
 5.  **Reconfiguring Scope / Merge Mode**:
     *   If the user asks, mid-campaign, to "reconfigure scope" or "change merge mode": re-run the **Campaign launch configuration gate** (§ Bootstrap preflight, steps 1-6) on demand — do not wait for a "Campaign complete" report.
     *   Re-write the confirmed `scope_labels`/`scope_milestone`/`merge_mode`/`parallel_max`/`kaizen` fields into `.blackhole/config.json`, and record the new scope and the decision as step 6 of the gate does.
-    *   A narrower scope change that needs no form ("park #12", "add the dependency bumps", "that one is blocked upstream") is recorded directly with `bun scripts/campaign-record.ts scope …` and `… decision …` (`clarify-gates.md` § Chat feedback intake, item 6).
+    *   A narrower scope change that needs no form ("park #12", "add the dependency bumps", "that one is blocked upstream") is recorded directly with `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts scope …` and `… decision …` (`clarify-gates.md` § Chat feedback intake, item 6).
     *   You are the one writer of every owner answer you relay: record it before you pass it to the orchestrator, which does not record a relayed answer again (`clarify-gates.md` § Chat feedback intake, item 6).
-    *   After updating, re-run `bun run scripts/campaign-status.ts` and print the full dashboard so the user sees the effect of the change immediately.
+    *   After updating, re-run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts` and print the full dashboard so the user sees the effect of the change immediately.
 
 ---
 

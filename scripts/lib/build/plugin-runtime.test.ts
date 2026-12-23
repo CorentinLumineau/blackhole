@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { withTempDir } from '../test-fixtures.ts';
+import { runGit, withTempDir } from '../test-fixtures.ts';
 import {
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
   CURSOR_PLUGIN_ROOT_NOTE,
@@ -12,6 +13,7 @@ import {
   pluginRuntimeErrors,
   rewriteDirScriptInvocations,
   rewriteScriptInvocationsWithExpr,
+  skillsRootInvocationErrors,
   unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
 
@@ -139,5 +141,92 @@ describe('finalizePluginRuntimeBundle & pluginRuntimeErrors', () => {
       expect(errors.some((e) => e.includes('bad.yaml:1 runs repo-relative scripts/usage.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('bad.yaml cites repo-relative plugins/blackhole-claude/'))).toBe(true);
     });
+  });
+});
+
+describe('an install in an empty repo runs its commands (#2955)', () => {
+  const repo = path.resolve(import.meta.dir, '../../..');
+  const command = (skillMd: string) =>
+    `${fs.readFileSync(skillMd, 'utf-8').match(/bun run [^\n`]*?scripts\/campaign-status\.ts/)![0]} target`;
+  const inEmptyRepo = (name: string, fn: (consumer: string) => void) =>
+    withTempDir(name, (consumer) => {
+      spawnSync('git', ['init', '--quiet', consumer]);
+      fn(consumer);
+    });
+  const bash = (cwd: string, script: string) =>
+    spawnSync('bash', ['-ec', script], { cwd, encoding: 'utf-8', env: { PATH: process.env.PATH, HOME: cwd } });
+
+  /** A local upstream holding what the README copies, and a runner of the README block against it. */
+  const withUpstream = (name: string, fn: (consumer: string, install: () => void, publish: (rel: string, content: string) => void) => void) =>
+    inEmptyRepo(name, (consumer) =>
+      withTempDir(`${name}-upstream`, (upstream) => {
+        const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf-8');
+        const block = readme.slice(readme.indexOf('### Cursor')).split('```bash\n')[1].split('```')[0];
+        expect(block).toContain('git clone');
+        const script = block
+          .replace('git clone ', 'git clone --quiet ')
+          .replace('https://github.com/CorentinLumineau/blackhole', `file://${upstream}`);
+        const commit = () => {
+          runGit(upstream, ['add', '-A']);
+          runGit(upstream, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'x']);
+        };
+        for (const entry of ['.cursor', 'package.json']) {
+          fs.cpSync(path.join(repo, entry), path.join(upstream, entry), { recursive: true });
+        }
+        runGit(upstream, ['init', '--quiet']);
+        commit();
+        const install = () => {
+          const out = bash(consumer, script);
+          expect({ status: out.status, stderr: out.stderr }).toEqual({ status: 0, stderr: '' });
+        };
+        const publish = (rel: string, content: string) => {
+          fs.writeFileSync(path.join(upstream, rel), content);
+          commit();
+        };
+        fn(consumer, install, publish);
+      }),
+    );
+
+  test('the README Cursor commands install a .cursor/ whose skill commands resolve', () => {
+    withUpstream('cursor-install', (consumer, install) => {
+      install();
+      expect(fs.existsSync(path.join(consumer, '.cursor', 'environment.json'))).toBe(false);
+      const out = bash(consumer, command(path.join(consumer, '.cursor/agents/coordinator.md')));
+      expect({ status: out.status, stderr: out.stderr }).toEqual({ status: 0, stderr: '' });
+    });
+  });
+
+  test('running the README Cursor commands again brings new upstream files and versions (#2955)', () => {
+    withUpstream('cursor-update', (consumer, install, publish) => {
+      install();
+      publish('.cursor/agents/new-agent.md', 'new\n');
+      publish('package.json', '{\n  "name": "blackhole",\n  "version": "99.0.0"\n}\n');
+      install();
+      expect(fs.readFileSync(path.join(consumer, '.cursor/agents/new-agent.md'), 'utf-8')).toBe('new\n');
+      expect(fs.readFileSync(path.join(consumer, '.cursor/package.json'), 'utf-8')).toContain('99.0.0');
+    });
+  });
+
+  test("the README Cursor commands keep the consumer's own package.json and release rule (#2955)", () => {
+    withUpstream('cursor-keep', (consumer, install) => {
+      const own = ['.cursor/package.json', '.cursor/rules/release-milestone-governance.mdc'];
+      fs.mkdirSync(path.join(consumer, '.cursor/rules'), { recursive: true });
+      for (const rel of own) fs.writeFileSync(path.join(consumer, rel), '{"name":"mine"}\n');
+      install();
+      for (const rel of own) expect(fs.readFileSync(path.join(consumer, rel), 'utf-8')).toBe('{"name":"mine"}\n');
+    });
+  });
+
+  test('a skills.sh copy of the repo runs its skill commands from the consumer root', () => {
+    inEmptyRepo('skills-install', (consumer) => {
+      const skill = path.join(consumer, '.agents', 'skills', 'blackhole');
+      for (const entry of ['agents', 'scripts']) fs.cpSync(path.join(repo, entry), path.join(skill, entry), { recursive: true });
+      const out = bash(consumer, command(path.join(skill, 'agents/coordinator.md')));
+      expect({ status: out.status, stderr: out.stderr }).toEqual({ status: 0, stderr: '' });
+    });
+  });
+
+  test('no root tree a skills.sh install loads keeps a bare scripts/ command', () => {
+    expect(skillsRootInvocationErrors(repo)).toEqual([]);
   });
 });

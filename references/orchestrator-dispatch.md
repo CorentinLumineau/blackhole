@@ -4,15 +4,15 @@ Before spawning an implementer for issue N, run these four steps in order (from 
 `--cwd <plugin root>` on each script):
 
 1. **Record** the route a router workflow returned:
-   `bun run scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
    It validates the return with the router schema and writes the `routing_decisions` row and the queue
    `route` together; the same route again writes nothing. Exit 1 means the return was refused and both
    files are untouched: do not continue.
    Record runs only when a router worker returned a route this turn: a fix-round respawn
    (`review_iteration >= 1`) has no new router return, so skip step 1 (steps 2-4 unchanged).
 2. **Gate**:
-   `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
-3. **Claim**: `bun run scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/route-artifacts.ts --issue <N> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`.
+3. **Claim**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole` (§ Contract claim
    labels), only after step 2 exits 0.
 4. **Spawn** the implementer.
 
@@ -250,12 +250,12 @@ after the transient 2-retry cap (`merge-gate.md` § CI-wait poller Reclassificat
 Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
-`bun run scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
 routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `review_iteration += 1`,
 STOP merge steps 3–5); `environment` and `undiagnosed` follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
-On this loop-back, beside the `phase: implement` write, run `bun run scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
+On this loop-back, beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
 
 
 ## Design Autonomy Dispatch (ADR-010 D4)
@@ -329,7 +329,7 @@ one `unharnessed-worker.ts` child.
    It writes `## Plan Critic Results` in the plan and one `phase: plan` ledger row per finding, and resolves the rows an earlier record left
    `open` that a completed audit no longer reports. That edit makes the staged plan older than its working copy, which refuses the dispatch: when
    `docs_governance.enabled` resolves `true`, run
-   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
 
 A critic that failed or returned no list is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
 never read as a clean audit.
@@ -410,7 +410,7 @@ change that diverges from the plan's declared `## Touch-Paths` section — eithe
 `mv` write already governing that file (`blackhole-state.md` § Write protocol). Exact entry
 format, the `widen`/`narrow` vocabulary, and a worked example: `plan-template.md` § Scope
 Amendments (not restated here — `V-DRY-01`). When `docs_governance.enabled` resolves `true`, then run
-`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`;
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs repo-root>/.blackhole`;
 once the issue's pull request carries the plan, the carry step leaves that copy alone, so tell the
 worker to add the same entry to it.
 
@@ -420,7 +420,7 @@ above is what closes the gap, not a reason to treat the spawn prompt as self-aut
 
 ## Lane claim and release (ADR-054 C4)
 
-Applies on every dispatch. `bun run scripts/claim.ts` is the one command; it prints one JSON line
+Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim.ts` is the one command; it prints one JSON line
 `{verdict, issue, lane, user, held_by, warning}`.
 
 **The claim ref decides** (`scripts/lib/claim-ref.ts`, ADR-139 § 5), with or without a lane: the git ref
@@ -439,7 +439,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 `git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
 
 **Claim before dispatch.** Before the status moves to `in-flight`, run
-`bun run scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim.ts --claim <N> --campaign-dir .blackhole [--lane <pinned>]`:
 
 | Verdict | Action |
 |---------|--------|
@@ -455,29 +455,29 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 forge refuses one, the refs and labels won for the others are given back, and `issue` names the one that stopped it. Act on the
 row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
 
-**Check before a push and before a merge.** `bun run scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
+**Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
 renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
 
-**Release.** Run `bun run scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
+**Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
 a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
 `wave-plan`, `labelClaims`, for a session with no registry record), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
 
-After each claim run `bun run scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
+After each claim run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
 
-On release, park (`blocked-*`) and campaign end, also run `bun run scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
+On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --clear --issue <N> [--pr <P>]` so no stale `phase:*` label outlives the claim (`forge-sync.md` § Phase labels).
 
 ## Initiative milestone claim and release (ADR-085)
 
 An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
-`bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
 wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
 replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
 only for issues the output lists as `claimed`. Release with
-`bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
 when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
 status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an
 open PR and holds the milestone: finish it, or reset its entry first (`phase-stop.md`), then release again.
@@ -492,14 +492,14 @@ or releases these.
 
 **Claim at dispatch.** Before spawning an implementer for issue N (a fix-round respawn included;
 `labelAdd` is idempotent), after the lane claim step and independent of it (a lane `SKIP` still gets
-the contract labels), run `bun run scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
+the contract labels), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim-labels.ts --issue <N> --campaign-dir .blackhole`. It adds
 every `claim_labels` entry (else the `issue_labels.campaign` label) to the issue through the forge adapter and
 prints one JSON line `{claimed, failed}`; with neither set it writes nothing and prints one stderr line
 `claim-labels: no claim_labels and no issue_labels.campaign configured: #N not claimed`. It fails open: exit 1 or a non-empty `failed`
 is logged as a warning in the turn notes and never blocks dispatch (a consumer's own label rule may then need the label by
 hand; this repo's `pr-lint` accepts the claim label as equivalent to `ready` through `READY_CLAIM_PREFIX`, so a claimed issue needs no hand-added `ready`). The campaign never pre-creates a label by hand: the GitHub and GitLab adapters add the label through the forge API, which creates a missing one with a default colour, and the Gitea adapter creates it first. Spell `claim_labels` exactly as the consumer's existing label so its colour and description are kept.
 
-`bun run scripts/release-claims.ts --campaign-dir .blackhole` reads the forge: for every `queue.json`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/release-claims.ts --campaign-dir .blackhole` reads the forge: for every `queue.json`
 issue the campaign dispatched (status `in-flight`, `merged` or `closed`, never `ready` or `blocked`,
 which another owner may hold) that still carries a `claim_labels` entry it removes the label and posts one comment ("released
 by blackhole stop: no work in flight; claim again to continue"), unless an open PR links the issue

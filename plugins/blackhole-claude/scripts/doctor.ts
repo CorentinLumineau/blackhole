@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
-import { resolveForgeForRepo } from './lib/forge-detection.ts';
+import { readOriginUrl, repoPathFromOrigin, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { gitSpawnGuard } from './lib/git-network.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -14,7 +15,7 @@ import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
-import { checkStateWrite } from './lib/repo-state-kind.ts';
+import { checkStateWrite, stateIgnored, stateTrackedInAnyWorktree } from './lib/repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
 import {
@@ -48,7 +49,7 @@ export const EXPECTED_BC_AGENTS = AGENT_NAMES.map((name) => `${name}.md`);
 /** Stale skill directory names one and two generations back (DR-2, #64). */
 const LEGACY_SKILL_NAMES = ['bc-campaign', 'backlog-campaign'] as const;
 
-const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch', 'forge'] as const;
+const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch'] as const;
 
 export function validateConfigJson(content: string): { ok: boolean; detail?: string } {
   let config: Record<string, unknown>;
@@ -62,6 +63,10 @@ export function validateConfigJson(content: string): { ok: boolean; detail?: str
     if (!config[key] || typeof config[key] !== 'string') {
       return { ok: false, detail: `missing or invalid ${key}` };
     }
+  }
+  // Optional: `D-FORGE-01` infers an omitted forge from origin and refuses an unknown one.
+  if (config.forge !== undefined && typeof config.forge !== 'string') {
+    return { ok: false, detail: 'invalid forge: expected a string, or omit it to infer from origin' };
   }
 
   return { ok: true };
@@ -455,6 +460,19 @@ export function checkAttributionSetting(repoRoot: string, homeDir: string, env: 
 const PROJECT_SKILL_DIR = path.join('.claude', 'skills', 'blackhole');
 const PROJECT_AGENTS_DIR = path.join('.claude', 'agents');
 
+/** Install folders the built playbooks default `$BLACKHOLE_PLUGIN_ROOT` to, relative to the repo root. */
+const RELATIVE_INSTALL_ROOTS = ['.cursor', '.agents/skills/blackhole'];
+
+/** An untracked install is absent from worktrees, so only an absolute plugin root reaches it from `--cwd <worktree>`. */
+function untrackedInstallRoot(repoRoot: string): string | null {
+  const found = RELATIVE_INSTALL_ROOTS.find((root) => {
+    const script = path.join(root, 'scripts', 'campaign-status.ts');
+    return fs.existsSync(path.join(repoRoot, script))
+      && spawnSync('git', ['ls-files', '--error-unmatch', '--', script], { cwd: repoRoot, ...gitSpawnGuard(['ls-files']) }).status !== 0;
+  });
+  return found ? path.resolve(repoRoot, found) : null;
+}
+
 /**
  * `D-SCRIPTS-01`: every script the project-local playbooks run must exist under `$BLACKHOLE_PLUGIN_ROOT`. The plugin
  * cache is version-keyed, so playbooks newer than the installed version call scripts it never shipped and the run
@@ -463,6 +481,17 @@ const PROJECT_AGENTS_DIR = path.join('.claude', 'agents');
 export function checkPluginRootScripts(repoRoot: string, env: NodeJS.ProcessEnv = {}): DoctorCheck {
   const id = 'D-SCRIPTS-01';
   const pluginRoot = env.BLACKHOLE_PLUGIN_ROOT;
+  const untracked = pluginRoot && path.isAbsolute(pluginRoot) ? null : untrackedInstallRoot(repoRoot);
+  if (untracked) {
+    return {
+      id,
+      severity: 'WARN',
+      ok: false,
+      detail:
+        `The plugin install is untracked, so worktree commands cannot find it: export BLACKHOLE_PLUGIN_ROOT="${untracked}" ` +
+        'or commit the installed folder.',
+    };
+  }
   if (!pluginRoot) return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (BLACKHOLE_PLUGIN_ROOT unset)' };
   if (!fs.existsSync(path.join(repoRoot, PROJECT_SKILL_DIR))) {
     return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local blackhole skill)' };
@@ -575,8 +604,49 @@ export function checkStateKind(repoRoot: string, config: Record<string, unknown>
     path: repoRoot,
     targetBranch: config.target_branch as string,
   });
+  if (result.ok && result.kind === 'local' && !stateIgnored(repoRoot) && !stateTrackedInAnyWorktree(repoRoot)) {
+    const detail = 'local, but no ignore rule covers .blackhole/: add .blackhole/* to .git/info/exclude';
+    return { id: 'state-kind', severity: 'WARN', ok: false, detail };
+  }
   if (result.ok) return { id: 'state-kind', severity: 'WARN', ok: true, detail: result.kind };
   return { id: 'state-kind', severity: result.reason === 'behind' ? 'BLOCK' : 'WARN', ok: false, detail: result.message };
+}
+
+/** `repo` in `config-template.md`'s copyable block: a config that still carries it was never filled in. */
+const PLACEHOLDER_REPO = 'owner/repo-name';
+
+/**
+ * `D-REPO-01` (BLOCK): the placeholder repo, or a target branch origin does not have, would otherwise
+ * surface only in a worker. `D-REPO-02` (WARN): a repo that is not origin's slug, or a target that is
+ * not the remote default branch. A branch missing locally is asked of origin before it is called
+ * missing, and an unreachable origin only warns.
+ */
+export function checkTargetRepo(repoRoot: string, config: Record<string, unknown>): DoctorCheck[] {
+  const repo = config.repo as string;
+  const branch = config.target_branch as string;
+  const blocks: string[] = [];
+  const warns: string[] = [];
+  if (repo === PLACEHOLDER_REPO) blocks.push(`repo is the template placeholder ${PLACEHOLDER_REPO}`);
+
+  const git = (args: string[]) => spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8', ...gitSpawnGuard(args) });
+  const origin = readOriginUrl(repoRoot);
+  if (origin) {
+    const slug = repoPathFromOrigin(origin)?.path;
+    if (slug && !`/${slug.toLowerCase()}`.endsWith(`/${repo.toLowerCase()}`)) {
+      warns.push(`repo ${repo} is not this checkout's origin (${slug})`);
+    }
+    if (git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]).status !== 0) {
+      const remote = git(['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${branch}`]);
+      if (remote.status === 2) blocks.push(`target_branch ${branch} does not exist on origin`);
+      else if (remote.status !== 0) warns.push(`cannot verify target_branch ${branch}: origin is unreachable`);
+    }
+    const head = git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']).stdout?.trim().replace(/^origin\//, '');
+    if (head && head !== branch) warns.push(`target_branch ${branch} is not the remote default branch ${head}`);
+  }
+
+  const row = (id: string, severity: CheckSeverity, found: string[]): DoctorCheck =>
+    found.length ? { id, severity, ok: false, detail: found.join('; ') } : { id, severity, ok: true };
+  return [row('D-REPO-01', 'BLOCK', blocks), row('D-REPO-02', 'WARN', warns)];
 }
 
 function checkForgeResolution(
@@ -721,6 +791,7 @@ export function runDoctorChecks(
       if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
         const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
         checks.push(checkRetiredConfigKeys(config));
+        checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));

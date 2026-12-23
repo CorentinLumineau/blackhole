@@ -78,14 +78,14 @@ function rowSettings(config: Record<string, unknown>): { settings: UsageBudgetCo
   return r.invalid === null ? { settings: r.budget, invalid: null } : { settings: DEFAULT_USAGE_BUDGET, invalid: r.invalid };
 }
 
-function scopeRow(report: StatusReport, config: ConfigSummaryInput & { repo?: string }): LaunchRow {
+function scopeRow(report: StatusReport, config: ConfigSummaryInput & { repo?: string; target_branch?: string }): LaunchRow {
   const q = report.counts.queue;
   const forge = report.forge.ok ? `${report.forge.openIssues} open issues / ${report.forge.openPrs} open PRs` : 'forge not read';
   return {
     key: 'scope',
     label: 'Scope',
     header: 'Scope',
-    value: `${config.repo ?? 'no repo'} · ${formatScopeLabel(readScope(config), 'markdown')} · ${q.ready} ready / ${q.blocked} blocked / ${q.in_flight} in flight · ${forge}`,
+    value: `${config.repo ?? 'no repo'}${config.target_branch ? ` (into ${config.target_branch})` : ''} · ${formatScopeLabel(readScope(config), 'markdown')} · ${q.ready} ready / ${q.blocked} blocked / ${q.in_flight} in flight · ${forge}`,
     consequence: 'The campaign works only these issues; anything outside the filter is left alone.',
     adjustable: true,
   };

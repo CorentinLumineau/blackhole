@@ -13,6 +13,15 @@ export { REWRITABLE_EXTENSIONS, isRewritableFile };
 
 export const DEFAULT_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.}"';
 export const CURSOR_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.cursor}"';
+/** skills.sh copies the whole repo, scripts included, to the project's skill directory. */
+export const SKILLS_PLUGIN_ROOT_SHELL_EXPR = '"${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"';
+
+/** Repo-root outputs a skills.sh (or Unharnessed) install loads. */
+export const SKILLS_ROOT_TREES = ['SKILL.md', 'references', 'agents', 'rules', 'skills/blackhole'] as const;
+
+export const SKILLS_PLUGIN_ROOT_NOTE =
+  '\nScript invocations default to the project install, `.agents/skills/blackhole`. For any other install ' +
+  '(`-g`, Unharnessed), export `BLACKHOLE_PLUGIN_ROOT` as the directory that holds this `SKILL.md`.\n';
 
 /** Cursor SubagentStop hook scripts bundled into `.cursor/scripts/` even if prose references change. */
 export const CURSOR_HOOK_SCRIPT_ENTRYPOINTS = [
@@ -83,11 +92,15 @@ export const copyRuntimeScripts = (
   }
 };
 
+/** The rewritable files at `target`, a directory tree or a single file; none when absent. */
+const rewritableFiles = (target: string): string[] => {
+  if (!fs.existsSync(target)) return [];
+  return (fs.statSync(target).isDirectory() ? walkFilesAbs(target) : [target]).filter(isRewritableFile);
+};
+
 /** Rewrites script invocations (and bundled template paths when `templateRootPrefix` is set) in every `.md`, `.mdc`, and `.yaml` file under `dir`. */
 export const rewriteDirScriptInvocations = (dir: string, shellExpr: string, templateRootPrefix?: string): void => {
-  if (!fs.existsSync(dir)) return;
-  for (const file of walkFilesAbs(dir)) {
-    if (!isRewritableFile(file)) continue;
+  for (const file of rewritableFiles(dir)) {
     const before = fs.readFileSync(file, 'utf-8');
     const rewritten = rewriteScriptInvocationsWithExpr(before, shellExpr);
     const after = templateRootPrefix ? rewriteBundledTemplatePaths(rewritten, templateRootPrefix) : rewritten;
@@ -141,10 +154,8 @@ export const unrewrittenInvocationErrorsForDir = (
   label: string,
   relBase: string = dir,
 ): string[] => {
-  if (!fs.existsSync(dir)) return [];
   const errors: string[] = [];
-  for (const file of walkFilesAbs(dir)) {
-    if (!isRewritableFile(file)) continue;
+  for (const file of rewritableFiles(dir)) {
     fs.readFileSync(file, 'utf-8').split('\n').forEach((line, i) => {
       for (const match of [...line.matchAll(INVOCATION_RE), ...line.matchAll(SHELL_INVOCATION_RE)]) {
         const rel = path.relative(relBase, file).split(path.sep).join('/');
@@ -224,3 +235,12 @@ export const finalizeCursorBundle = (cursorRoot: string, repoRoot: string = root
     skillPath: path.join(cursorRoot, 'skills', 'blackhole', 'SKILL.md'),
     skillNote: CURSOR_PLUGIN_ROOT_NOTE,
   });
+
+/** Points the root trees' script commands at the skills.sh install directory and notes the override in SKILL.md. */
+export const finalizeSkillsRootTrees = (repoRoot: string = root): void => {
+  for (const tree of SKILLS_ROOT_TREES) rewriteDirScriptInvocations(path.join(repoRoot, tree), SKILLS_PLUGIN_ROOT_SHELL_EXPR);
+  injectSkillRootNote(path.join(repoRoot, 'SKILL.md'), SKILLS_PLUGIN_ROOT_NOTE);
+};
+
+export const skillsRootInvocationErrors = (repoRoot: string = root): string[] =>
+  SKILLS_ROOT_TREES.flatMap((tree) => unrewrittenInvocationErrorsForDir(path.join(repoRoot, tree), 'skills.sh root', repoRoot));

@@ -54,7 +54,7 @@ The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. 
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
-Legacy statuses (`archived`→`resolved`, `retracted`→`wrong`, `wontfix`→`not-worth`, `fixed`→`fixed-in-pr`, `superseded`→`resolved`, `accepted`→`intentional`, `noted`→`not-worth`, `deferred_to_issue`→`deferred`) are not part of the closed set above (and legacy `verification_mode` values `read`→`reasoned`, `static`→`reasoned` are not in `executed` \| `reasoned`): the write guard refuses a new or changed row carrying a legacy status, `V-LEDGER-01` reports legacy statuses and modes, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites those legacy statuses and verification modes, `#N`/`-`/cross-repo `repo#N` refs (preserving cross-repo originals in `external_issue_ref`/`external_pr_ref`), and same-repo `deferred_to_issue` issue URLs.
+Legacy statuses (`archived`→`resolved`, `retracted`→`wrong`, `wontfix`→`not-worth`, `fixed`→`fixed-in-pr`, `superseded`→`resolved`, `accepted`→`intentional`, `noted`→`not-worth`, `deferred_to_issue`→`deferred`) are not part of the closed set above (and legacy `verification_mode` values `read`→`reasoned`, `static`→`reasoned` are not in `executed` \| `reasoned`): the write guard refuses a new or changed row carrying a legacy status, `V-LEDGER-01` reports legacy statuses and modes, and `bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/migrate-ledger-schema.ts --ledger <abs path>` (the `--ledger` flag points it at a consumer ledger) rewrites those legacy statuses and verification modes, `#N`/`-`/cross-repo `repo#N` refs (preserving cross-repo originals in `external_issue_ref`/`external_pr_ref`), and same-repo `deferred_to_issue` issue URLs.
 
 ### id shape & next-id computation
 
@@ -161,7 +161,7 @@ is cited by its present id no longer answers to its old one.
 2. **Validate** before any read-dependent step:
 
 ```bash
-bun run scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json --entity-key findings
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json --entity-key findings
 ```
 
 Never `jq empty` alone — `blackhole-state.md` § Write protocol.
@@ -201,7 +201,7 @@ See `phase-review.md` § Checklist for the orchestrator-side mechanism.
 # Pseudocode: orchestrator builds JSON patch, writes via jq
 jq '.findings += [$new] | .next_id += 1 | .refreshed_at = (now | todate)' \
   .blackhole/findings-ledger.json > .blackhole/findings-ledger.json.tmp \
-  && bun run scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json.tmp \
+  && bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --tmp .blackhole/findings-ledger.json.tmp \
        --live .blackhole/findings-ledger.json --entity-key findings \
   && mv .blackhole/findings-ledger.json.tmp .blackhole/findings-ledger.json
 ```
@@ -213,7 +213,7 @@ jq '.findings += [$new] | .next_id += 1 | .refreshed_at = (now | todate)' \
 5. **Deferral** — never set `status: deferred` without filing issue first:
 
 ```bash
-bun scripts/forge-scope.ts create gh issue create --title "..." --body "..."
+bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts create gh issue create --title "..." --body "..."
 # then append with deferred_to_issue: <number>
 ```
 
