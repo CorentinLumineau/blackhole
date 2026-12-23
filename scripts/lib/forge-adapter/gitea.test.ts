@@ -10,12 +10,17 @@ const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.
 type ApiReply = { stdout?: unknown; stderr?: string; status?: number };
 
 /** Spies on `runGtApiJson`: `stdout` becomes the parsed `data`, `stderr` the response headers; a non-zero status throws like `gt api`. */
-const gtApi = (reply: (method: string, endpoint: string, body: unknown) => ApiReply) =>
-  spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+const gtApi = (reply: (method: string, endpoint: string, body: unknown) => ApiReply) => {
+  // Each call as [method, endpoint, body?]; the instance it names has its own test.
+  const calls: unknown[][] = [];
+  const spy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
+    calls.push(body === undefined ? [method, endpoint] : [method, endpoint, body]);
     const r = reply(method, endpoint, body);
     if ((r.status ?? 0) !== 0) throw new Error(r.stderr ?? 'gt api failed');
     return { data: r.stdout ?? {}, headers: r.stderr ?? '' };
   }) as never);
+  return { mock: { calls }, mockRestore: () => spy.mockRestore() };
+};
 
 const apiRow = (n: number, extra: Record<string, unknown> = {}) => ({ number: n, title: `t${n}`, body: '', state: 'open', labels: [], assignees: [], milestone: null, ...extra });
 
@@ -269,7 +274,7 @@ describe('GiteaForgeAdapter', () => {
   test('labelAdd for an issue targets the same issues endpoint', async () => {
     const spy = gtApi((method) => ({ stdout: method === 'GET' ? [{ id: 9, name: 'pareto:P1' }] : [], stderr: 'X-Total-Count: 1\n' }));
     await new GiteaForgeAdapter('host/owner/repo').labelAdd({ type: 'issue', number: 3 }, ['pareto:P1']);
-    expect(spy).toHaveBeenLastCalledWith('POST', 'repos/owner/repo/issues/3/labels', { labels: [9] });
+    expect(spy.mock.calls.at(-1)).toEqual(['POST', 'repos/owner/repo/issues/3/labels', { labels: [9] }]);
     spy.mockRestore();
   });
 
@@ -286,7 +291,7 @@ describe('GiteaForgeAdapter', () => {
     });
     const adapter = new GiteaForgeAdapter('host/owner/repo');
     await adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1']);
-    expect(spy).toHaveBeenLastCalledWith('POST', 'repos/owner/repo/issues/3/labels', { labels: [9] });
+    expect(spy.mock.calls.at(-1)).toEqual(['POST', 'repos/owner/repo/issues/3/labels', { labels: [9] }]);
     raced = false;
     failure = 'Error: HTTP 500';
     await expect(adapter.labelAdd({ type: 'issue', number: 3 }, ['pareto:P1'])).rejects.toThrow('HTTP 500');
@@ -315,7 +320,7 @@ describe('GiteaForgeAdapter', () => {
   test('labelRemove of nothing makes no request', async () => {
     const spy = gtApi(() => ({}));
     await new GiteaForgeAdapter('host/owner/repo').labelRemove({ type: 'pr', number: 3 }, []);
-    expect(spy).not.toHaveBeenCalled();
+    expect(spy.mock.calls).toEqual([]);
     spy.mockRestore();
   });
 
@@ -468,11 +473,81 @@ describe('GiteaForgeAdapter', () => {
       headRefOid: 'abc',
       state: 'MERGED',
       mergedAt: '2026-01-01T00:00:00Z',
-      mergeable: false,
       labels: ['ai-review:LGTM', 'bug'],
     });
-    expect(spy.mock.calls[0]).toEqual(['GET', 'repos/owner/repo/pulls/30']);
+    expect(spy.mock.calls).toEqual([['GET', 'repos/owner/repo/pulls/30']]);
     spy.mockRestore();
+  });
+
+  describe('a `mergeable: false` answer', () => {
+    /** Reads pull request 30 with one scripted `mergeable` per GET and reports the answer and the waits. */
+    const view = async (answers: boolean[], extra: Record<string, unknown> = {}) => {
+      const spy = gtApi(() => ({ stdout: apiPr(30, { mergeable: answers.shift(), ...extra }) }));
+      const waits: number[] = [];
+      const pr = await new GiteaForgeAdapter('host/owner/repo', undefined, async (ms) => void waits.push(ms)).prView(30);
+      spy.mockRestore();
+      expect(answers).toEqual([]);
+      return { mergeable: pr.mergeable, waits: waits.length };
+    };
+
+    test('is a conflict when a second read still says so', async () => {
+      expect(await view([false, false])).toEqual({ mergeable: false, waits: 1 });
+    });
+
+    test('is not one when the server was still checking', async () => {
+      expect(await view([false, true])).toEqual({ mergeable: true, waits: 1 });
+    });
+
+    test.each([
+      ['a draft', { draft: true }],
+      ['a closed pull request', { state: 'closed' }],
+    ])('says nothing about %s, which is read once', async (_label, extra) => {
+      expect(await view([false], extra)).toEqual({ mergeable: null, waits: 0 });
+    });
+
+    test('a mergeable pull request is read once', async () => {
+      expect(await view([true])).toEqual({ mergeable: true, waits: 0 });
+    });
+
+    test('is unknown in a list row, where it cannot be told from a check in progress', async () => {
+      const spy = gtApi(() => ({ stdout: [apiPr(1, { mergeable: false }), apiPr(2, { mergeable: true })], stderr: 'X-Total-Count: 2\n' }));
+      const prs = await new GiteaForgeAdapter('host/owner/repo').prList();
+      expect(prs.map((p) => p.mergeable)).toEqual([null, true]);
+      spy.mockRestore();
+    });
+  });
+
+  test('every call names the repository and the checkout, so gt is told which instance to use', async () => {
+    const spy = spyOn(gtCli, 'runGtApiJson').mockImplementation(((_m: string, endpoint: string) => ({ data: endpoint === 'user' ? { login: 'me' } : apiPr(4), headers: '' })) as never);
+    const adapter = new GiteaForgeAdapter('owner/repo', '/work/widgets');
+    await adapter.viewerLogin();
+    await adapter.prView(4);
+    await adapter.prChangeBase(4, 'main');
+    expect(spy.mock.calls.map((c) => c[3])).toEqual(Array(4).fill({ repo: 'owner/repo', checkout: '/work/widgets' }));
+    spy.mockRestore();
+  });
+
+  describe('issueList by label on a server that ignores the names it does not know', () => {
+    const server = (rows: unknown[]) =>
+      gtApi((_m, endpoint) => {
+        const page = Number(/page=(\d+)/.exec(endpoint)?.[1]);
+        return { stdout: rows.slice((page - 1) * 50, page * 50), stderr: `X-Total-Count: ${rows.length}\n` };
+      });
+    const labelled = (n: number, ...names: string[]) => apiRow(n, { labels: names.map((name) => ({ name })) });
+
+    test('answers none of the issues when no issue carries the name', async () => {
+      const spy = server([labelled(1, 'bug'), labelled(2)]);
+      expect(await new GiteaForgeAdapter('host/owner/repo').issueList({ labels: ['typo'] })).toEqual([]);
+      spy.mockRestore();
+    });
+
+    test('keeps only the issues that carry every name, and counts the limit on those', async () => {
+      const rows = [...Array.from({ length: 60 }, (_, i) => labelled(i + 1, 'bug')), labelled(61, 'bug', 'ui'), labelled(62, 'ui'), labelled(63, 'ui', 'bug')];
+      const spy = server(rows);
+      const issues = await new GiteaForgeAdapter('host/owner/repo').issueList({ labels: ['bug', 'ui'], limit: 1 });
+      expect(issues.map((i) => i.number)).toEqual([61]);
+      spy.mockRestore();
+    });
   });
 
   test('prList of every state reads REST rows, so a merged pull request carries its merge time', async () => {
@@ -569,7 +644,7 @@ describe('GiteaForgeAdapter', () => {
     const result = await new GiteaForgeAdapter('host/owner/repo').prUpdateBranch(4, 'abc123');
     expect(result.verdict).toBe('UNSUPPORTED');
     expect(result.detail).toContain('expected-head');
-    expect(spy).toHaveBeenCalledTimes(0);
+    expect(spy.mock.calls).toEqual([]);
     spy.mockRestore();
   });
 });
@@ -744,6 +819,36 @@ describe('GiteaForgeAdapter claim and release', () => {
     test('a non-404 permission failure throws, so the entry stays blocked', async () => {
       mock$(serve, (m, e) => (e.includes('/collaborators/') ? 'gt api: HTTP 500: boom' : null));
       await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
+    });
+
+    test('the account that owns the repo is its owner, with no lookup', async () => {
+      mock$(() => [comment(1, 'Owner')]);
+      expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['OWNER']);
+      expect(permissionCalls()).toEqual([]);
+    });
+
+    describe('when gt may not read another author\'s permission (HTTP 403)', () => {
+      const forbidden = 'gt api: Only admins can query all permissions (HTTP 403 GET /api/v1/x)';
+      const denied = (teams: string | null) => (_m: string, endpoint: string) => (endpoint.includes('/collaborators/') ? forbidden : endpoint.endsWith('/teams') ? teams : null);
+      const answers = (_m: string, endpoint: string) => (endpoint.endsWith('/assignees') ? [{ login: 'owner' }, { login: 'Dev' }] : endpoint.endsWith('/teams') ? [] : comments);
+
+      test('on a user\'s repo the assignee list tells a writer from an outsider, asked once', async () => {
+        mock$(answers, denied('gt api: repo is not owned by an organization (HTTP 405 GET /api/v1/x)'));
+        expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['NONE', 'NONE', 'COLLABORATOR', 'NONE']);
+        expect(permissionCalls()).toHaveLength(1);
+        expect(apiCalls.filter((c) => c.endpoint.endsWith('/assignees'))).toHaveLength(1);
+      });
+
+      test('on an organization\'s repo, whose assignees may be read-only members, it throws and says what is missing', async () => {
+        mock$(answers, denied(null));
+        await expect(adapter.issueComments(78)).rejects.toThrow('needs admin access');
+        expect(apiCalls.some((c) => c.endpoint.endsWith('/assignees'))).toBe(false);
+      });
+
+      test('an unreadable owner kind throws', async () => {
+        mock$(answers, denied('gt api: HTTP 500'));
+        await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
+      });
     });
 
     test('upsertStateComment lists through the raw call and makes no permission lookup', async () => {

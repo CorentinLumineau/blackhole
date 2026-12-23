@@ -577,7 +577,9 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
     gtCli.resetGtIdentityCache();
     return spyOn(childProcess, 'spawnSync').mockImplementation(((_tool: string, argv: string[], options?: { input?: string }) => {
       const base = { pid: 1, output: [], signal: null };
+      if (_tool === 'git') return { ...base, status: 1, stdout: '', stderr: 'no origin' };
       if (argv[0] === '--version') return { ...base, status: 0, stdout: 'gt version 2.0.0\nhttps://gitea.com/gitea/cli/releases/tag/v2.0.0\n', stderr: '' };
+      if (argv[0] === 'auth') return { ...base, status: 0, stdout: '[{"host":"https://host"}]', stderr: '' };
       const r = reply(argv, options?.input);
       return { ...base, status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? {}), stderr: r.stderr ?? 'HTTP/1.1 200 OK\n' };
     }) as never);
@@ -607,8 +609,8 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
 
   test('a Gitea plan names the gt api PATCH and its read-back, never gh', () => {
     const plan = planRepair(child(), 'main', 'git.example/owner/repo', '/repo', 'gitea');
-    expect(plan.commands[1]).toBe(`gt api -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
-    expect(plan.commands[2]).toBe('gt api repos/owner/repo/pulls/2403 (compare .base.ref)');
+    expect(plan.commands[1]).toBe(`gt api --host git.example -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
+    expect(plan.commands[2]).toBe('gt api --host git.example repos/owner/repo/pulls/2403 (compare .base.ref)');
     const restack = planRestack(child(), 'blackhole/issue-2400', 'owner/repo', '/repo', 'gitea');
     expect([...plan.commands, ...restack.commands].some((c) => c.startsWith('gh '))).toBe(false);
   });

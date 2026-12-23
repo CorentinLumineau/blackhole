@@ -162,13 +162,15 @@ const tipInputOf = (child: StackedChild, target: string) => ({
 export type RepairPlan = { child: StackedChild; commands: string[]; refusal: string | null };
 
 /** The retarget PATCH and its read-back, spelled for the forge's REST channel (`gh api` or `gt api`). */
-const retargetCommands = (forge: ForgeType, repoSlug: string, pr: number, base: string): string[] =>
-  forge === 'gitea'
-    ? [
-        `gt api -X PATCH repos/${giteaApiSlug(repoSlug)}/pulls/${pr} --input - (stdin ${JSON.stringify({ base })})`,
-        `gt api repos/${giteaApiSlug(repoSlug)}/pulls/${pr} (compare .base.ref)`,
-      ]
-    : [`gh api -X PATCH repos/${repoSlug}/pulls/${pr} -f base=${base}`, `gh api repos/${repoSlug}/pulls/${pr} --jq .base.ref`];
+const retargetCommands = (forge: ForgeType, repoSlug: string, pr: number, base: string): string[] => {
+  if (forge !== 'gitea') return [`gh api -X PATCH repos/${repoSlug}/pulls/${pr} -f base=${base}`, `gh api repos/${repoSlug}/pulls/${pr} --jq .base.ref`];
+  const host = repoSlug.split('/').slice(0, -2).join('/');
+  const api = host ? `gt api --host ${host}` : 'gt api';
+  return [
+    `${api} -X PATCH repos/${giteaApiSlug(repoSlug)}/pulls/${pr} --input - (stdin ${JSON.stringify({ base })})`,
+    `${api} repos/${giteaApiSlug(repoSlug)}/pulls/${pr} (compare .base.ref)`,
+  ];
+};
 
 /**
  * The exact command sequence for one child, in execution order, for a parent that landed as new

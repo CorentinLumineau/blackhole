@@ -30,7 +30,7 @@ describe('readRepoMergeSettings', () => {
     spies.push(spy);
     const settings = readRepoMergeSettings('gitea', 'codeberg.org/acme/widgets');
     expect(settings).toEqual({ allow_squash_merge: true, allow_merge_commits: true, allow_rebase: false });
-    expect(spy).toHaveBeenCalledWith('GET', 'repos/acme/widgets');
+    expect(spy).toHaveBeenCalledWith('GET', 'repos/acme/widgets', undefined, { repo: 'codeberg.org/acme/widgets' });
   });
 
   test('returns null for unsupported forge (gitlab)', () => {
