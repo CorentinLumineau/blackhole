@@ -38,7 +38,7 @@ export const stateIgnored = (repoPath: string): boolean =>
 
 /** `info/exclude` is shared by every worktree of a clone, so state tracked in any one of them rules the line out.
  * `status-artifact.json` does not count: a local-state repo commits that file alone. */
-const stateTrackedInAnyWorktree = (repoPath: string): boolean => {
+export const stateTrackedInAnyWorktree = (repoPath: string): boolean => {
   const list = git(repoPath, ['worktree', 'list', '--porcelain']);
   if (!list.ok) return false;
   return list.out

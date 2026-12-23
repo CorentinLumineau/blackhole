@@ -605,6 +605,16 @@ describe('checkStateKind', () => {
     });
   });
 
+  test('a worktree without tracked state is not told to hide the state another checkout tracks', () => {
+    withClones((a) => {
+      const linked = path.join(path.dirname(a), 'linked');
+      runGit(a, ['worktree', 'add', '--quiet', '-b', 'bare', linked]);
+      runGit(linked, ['rm', '--quiet', '-r', '.blackhole']);
+      runGit(linked, ['commit', '--quiet', '-m', 'no state']);
+      expect(checkStateKind(linked, config)).toMatchObject({ ok: true, detail: 'local' });
+    });
+  });
+
   test('a local repo reports local; a directory without git adds no row', () => {
     withTempDir('doctor-state-local-', (local) => {
       runGit(local, ['init', '--quiet', '-b', 'main']);
