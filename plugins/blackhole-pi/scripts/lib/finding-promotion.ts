@@ -76,8 +76,11 @@ const codeSpan = (text: string): string => {
   return `\`${flat.length > SPAN_MAX ? `${flat.slice(0, SPAN_MAX - 1)}…` : flat}\``;
 };
 
-/** A path inside the repository: an absolute one, or one that leaves it, names the machine the finding was made on. */
-const isRepoPath = (file: string): boolean => !/^(?:[\\/~]|[a-z]:)/i.test(file) && !file.split(/[\\/]/).includes('..');
+/**
+ * One plain path inside the repository. `file` may hold anything, such as a file followed by a home directory, and that
+ * names the machine the finding was made on.
+ */
+const isRepoPath = (file: string): boolean => /^[\w.@+-]+(?:\/[\w.@+-]+)*$/.test(file) && !file.split('/').includes('..');
 
 /**
  * The issue may be public and nobody reads it before it is filed, so it never carries a summary, which is free text,
