@@ -124,6 +124,27 @@ describe('GitHubForgeAdapter (REST)', () => {
     expect(calls[0].endpoint).toBe('repos/owner/repo/issues?state=open&labels=bug%2Cp1&per_page=100&page=1');
   });
 
+  test('issueView reads one issue by number', async () => {
+    mockApi(() => ({ stdout: issueRow(7, { state: 'closed' }) }));
+    expect(await adapter.issueView(7)).toMatchObject({ number: 7, state: 'CLOSED' });
+    expect(calls[0]).toMatchObject({ method: 'GET', endpoint: 'repos/owner/repo/issues/7' });
+  });
+
+  test.each([404, 410])('issueView reads HTTP %i as an issue that is gone', async (code) => {
+    mockApi(() => ({ status: 1, stderr: `gh: Not Found (HTTP ${code})` }));
+    expect(await adapter.issueView(7)).toBeNull();
+  });
+
+  test('issueView reads a transferred issue, answered under another number, as gone', async () => {
+    mockApi(() => ({ stdout: issueRow(31) }));
+    expect(await adapter.issueView(7)).toBeNull();
+  });
+
+  test('issueView throws on any other failure', async () => {
+    mockApi(() => ({ status: 1, stderr: 'gh: Forbidden (HTTP 403)' }));
+    await expect(adapter.issueView(7)).rejects.toThrow('HTTP 403');
+  });
+
   test('issueList filters by milestone title and reads the next page after a full one', async () => {
     const full = Array.from({ length: 100 }, (_, i) => issueRow(i + 1, { milestone: { title: 'other' } }));
     mockApi((_m, endpoint) => ({ stdout: endpoint.endsWith('page=1') ? full : [issueRow(500)] }));

@@ -116,3 +116,56 @@ describe("check-common.ts's runFullBuildOnce (ADR-007 T2/R5′)", () => {
     expect(checkCommonSrc).not.toContain("['run', 'build', '--gemini']");
   });
 });
+
+describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () => {
+  const root = path.join(import.meta.dir, '..');
+  const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf-8');
+  const gate = read('src/references/phase-implement.md').split('## Quality gate (pre-PR)')[1]!.split('\n## ')[0]!;
+
+  test('the build/verify sequence is conditional on a self-hosted blackhole repo', () => {
+    const condition = gate.indexOf('has `scripts/checks/build.check.ts`');
+    expect(condition).toBeGreaterThan(-1);
+    expect(condition).toBeLessThan(gate.indexOf('bun run build'));
+    expect(gate).toContain('Any other repo');
+  });
+
+  test('a self-hosted fix round rebuilds before every later push', () => {
+    expect(gate).toContain('`bun run build` again before every later `git push`');
+  });
+
+  test("the consumer's declared checks and CI-delegation rule bound local runs", () => {
+    expect(gate).toContain('**Check scope**');
+    expect(gate).toContain('`AGENTS.md` / `CLAUDE.md`');
+    expect(gate).toContain('CI-delegation rule');
+  });
+
+  test('the implementer and the plan template cite Check scope instead of demanding the full suite', () => {
+    const implementer = read('src/agents/implementer.md');
+    const template = read('src/references/plan-template.md');
+    expect(implementer).toContain('**Check scope**');
+    expect(implementer).toContain('self-hosted `V-BUILD-01` sequence where it applies');
+    expect(implementer).not.toContain('Before `git push`: `bun run build`');
+    expect(implementer).not.toContain("run the project's test suite");
+    expect(implementer).not.toContain("Run the project's test suite");
+    expect(template).toContain('Check scope');
+    expect(template).not.toContain("Run the project's test suite");
+    expect(template).not.toContain('full suite green');
+  });
+
+  test('a repo that declares no checks gets detected ones, and CI delegation keeps TDD', () => {
+    const flat = gate.replace(/\s+/g, ' ');
+    expect(flat).toContain('declare none, detect them (package scripts, CI workflow) and run them');
+    expect(flat).toContain('never removes TDD on the changed code');
+    expect(flat).toContain('no test runner is found, the evidence says so');
+  });
+
+  test('Check scope bounds builds and typechecks in the gates that run them', () => {
+    expect(gate.replace(/\s+/g, ' ')).toContain('every local build, typecheck, test, lint and coverage run');
+    expect(read('src/references/gate-modules/05-conflict-resolution-gate.md')).toContain('Check scope');
+    expect(read('src/references/gates/13-verification-evidence-gate.md')).toContain('Check scope');
+  });
+
+  test('a vendored copy of the build check does not make a repo self-hosted', () => {
+    expect(gate.replace(/\s+/g, ' ')).toContain('at its own root (a vendored or submodule copy does not count)');
+  });
+});

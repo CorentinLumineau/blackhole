@@ -60,6 +60,7 @@ Finding shape).
 
 When `status: blocked`, `failing_checks` lists failed items:
 
+- `low_roi` — the planner's Priority estimate is below 30 and no exemption applies (`planner.md` Step 5); no `plan_path`, `clarification_markers: 0`. Not a quality-gate failure; handling: `phase-plan.md` § Planner return format
 - `touch_paths_declared` — Touch-Paths section present (`V-SCOPE-02`)
 - `schema_baseline` — API/schema changes specified for standard track (`V-API-01`)
 - `tdd_tasks` — TDD baseline and failing-test tasks present (`V-TEST-01/02`)

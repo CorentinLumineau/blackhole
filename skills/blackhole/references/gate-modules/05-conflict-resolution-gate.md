@@ -17,9 +17,10 @@ this section documents the worker-side git mechanics and return shape, not the a
     rule here.
 *   **Post-resolution rebuild** (mandatory): after any successful rebase or cherry-pick, run the
     project's build command once (matching `phase-loop.md` step 3's generic phrasing — "the
-    project's build command... if applicable") and commit the result if it changed.
-*   **Quality gate**: run the project's lint and test commands before push — same bar as a normal
-    implement session.
+    project's build command... if applicable") and commit the result if it changed. A rebuild that
+    Check scope (`phase-implement.md` § Quality gate (pre-PR)) forbids locally is left to CI.
+*   **Quality gate**: run the project's lint and test commands before push, within the same Check
+    scope — same bar as a normal implement session.
 *   **Push**: `git push --force-with-lease` to the existing `blackhole/issue-N` branch (explicit
     refspec per `phase-implement.md` § Explicit Git Targeting Gate).
 *   **Ledger**: append one `V-MERGE-03` (INFO) row per mechanically-resolved hunk per

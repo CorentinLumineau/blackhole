@@ -159,6 +159,17 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     return listIssuesAsync(this.repo, filter);
   }
 
+  /** A transferred issue redirects to its new home, where it carries another number. */
+  async issueView(number: number): Promise<ForgeIssue | null> {
+    try {
+      const row = await viewIssueAsync(this.repo, number);
+      return row.number === number ? mapRestIssue(row) : null;
+    } catch (error) {
+      if (isUnavailable(String(error))) return null;
+      throw error;
+    }
+  }
+
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
     const body = { title: params.title, body: params.body, labels: params.labels ?? [] };
     return mapRestIssue(await runGhApiRestJsonAsync<RestIssueRow>('POST', `repos/${this.repo}/issues`, body));
