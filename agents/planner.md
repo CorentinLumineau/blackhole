@@ -117,6 +117,9 @@ has no `documentation/` target.
      bullet. This obligation's entire value is moving that catch three steps left — to plan
      time — not closing a gap that would otherwise ship silently.
 7. **Generate Plan Sections**: Write the plan file to `plans/<issue>.md`. Use the Marker Convention to highlight human-in-the-loop clarifications. When authoring a sweep/grep-to-zero AC, state its scope path and an exemption clause (even "no exemptions") inline. A group plan (one PR closing several issues) also writes `## Issues` and `## Group Size` (`plan-template.md`), one `### #N` block of `#N.k:` criteria, each with its test, per member.
+   * **Public surface apart from internals**: name each change to the public surface (`reviewer.md` § Review Order: Public Surface First) apart from the internal changes, so that a reviewer finds what others depend on.
+   * **Pilot before scaling**: work that repeats one change over many modules starts with one pilot module, then writes down the rules drawn from it, and only then scales to the others by those rules.
+
    **Durable plan staging (ADR-021 D3, issue #445)** — after writing `.blackhole/plans/issue-N.md`,
    when `docs_governance.enabled` resolves `true`
    (`false` ⇒ skip entirely — no staging write, no manifest entry), on **every

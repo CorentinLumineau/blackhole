@@ -1,4 +1,6 @@
 import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import { floorBudget, workersAtFloor, type CatchupConfig } from '../catchup.ts';
 import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
@@ -139,6 +141,13 @@ function paceOf(history: WeeklyReading[], limits: RateLimits | null, ageSeconds:
   return readings.length ? weeklyPace(readings, now, target) : NOT_PROBED.pace;
 }
 
+/** `text` with the home directory written as `~`: the panel is published, and that path names the machine's user. */
+export const withoutHome = (text: string, home: string = os.homedir()): string => {
+  const prefix = path.join(home, path.sep);
+  // A home that is the root of the disk names no one, and every path starts with it.
+  return prefix === path.parse(prefix).root ? text : text.replaceAll(prefix, () => `~${path.sep}`);
+};
+
 /** The panel for one reading; `limits` null ⇒ not probed, with `reason`. `now` is epoch seconds. */
 export function buildBudgetPanel(input: {
   limits: RateLimits | null;
@@ -155,6 +164,8 @@ export function buildBudgetPanel(input: {
   stale?: { limits: RateLimits; ageSeconds: number } | null;
   /** Earlier weekly readings (`usage-history.jsonl`), for the pace row. */
   history?: WeeklyReading[];
+  /** The home directory to leave out of `reason`; the process's own by default. */
+  home?: string;
 }): BudgetPanel {
   const { limits, now, config } = input;
   const history = input.history ?? [];
@@ -163,7 +174,7 @@ export function buildBudgetPanel(input: {
     const stale = input.stale ?? null;
     return {
       ...NOT_PROBED,
-      reason: input.reason ?? NOT_PROBED.reason,
+      reason: input.reason === null ? NOT_PROBED.reason : withoutHome(input.reason, input.home),
       target_at_reset: target,
       stale: staleOf(stale, now, target),
       pace: paceOf(history, stale?.limits ?? null, stale?.ageSeconds ?? null, now, target),
@@ -214,7 +225,7 @@ export function readBudgetPanel(config: Record<string, unknown>, host: Host, now
     reading = source.read(now);
     cachePath = source.cachePath;
   } catch (error) {
-    return { ...NOT_PROBED, reason: `usage source config invalid: ${error instanceof Error ? error.message : String(error)}` };
+    return { ...NOT_PROBED, reason: withoutHome(`usage source config invalid: ${error instanceof Error ? error.message : String(error)}`) };
   }
   let ageSeconds: number | null = null;
   try {
