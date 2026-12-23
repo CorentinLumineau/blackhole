@@ -280,8 +280,7 @@ only remedy left is key rotation, not a fix commit.
 *   **Pattern source (single canonical location, `V-INT-02`/`V-DRY-01`)**: before the first `git
     add` of the session, locate `file-patterns.json` by trying two candidate paths in order; both
     are the one canonical file:
-    1. `${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/hooks/pretooluse/patterns/file-patterns.json`
-       (an installed plugin).
+    1. `.cursor/hooks/patterns/file-patterns.json` (an installed plugin).
     2. `templates/hooks/pretooluse/patterns/file-patterns.json`, repo-root-relative (a checkout of
        blackhole's full source tree).
     Read the file's `sensitiveFiles[]` array. Do not restate, paste, or re-derive
