@@ -301,13 +301,15 @@ Artifacts). Inert when either governance flag is `false`.
 ## Review independence (unconditional)
 
 Not gated by `docs_governance`. `review-aggregate.ts --reviewer-agent <type>` refuses a type outside
-`GIT_CAPABLE_REVIEWER_AGENTS` (`scripts/lib/merge-gate/review-independence.ts`). At merge step 2.5,
-`bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-independence.ts --ledger <abs
-findings-ledger.json> --pr <P> --head <sha>` exits `1` for each `BLOCK`/`WARN` row of the PR with
-status `wrong`, `intentional` or `not-worth` whose latest `recheck[]` entry is not from a git-capable
-`reviewer_agent` at the current `head` (verdict not `not_fixed`); exit `2` is usage or an unreadable
-ledger. It does not catch a wrong `--reviewer-agent`, a forged current-head entry, a null `pr_ref`
-(aggregate run without `--pr-ref`), or a merge path that never runs the CLI.
+`GIT_CAPABLE_REVIEWER_AGENTS` (`scripts/lib/merge-gate/review-independence.ts`). At merge steps 2.5 and 2.7
+(consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-independence.ts --ledger <abs
+findings-ledger.json> --pr <P> --head <sha> --reviewed-head <sha> --repo-root <abs repo-root>` exits
+`1` for each `BLOCK`/`WARN` row of the PR with status `wrong`, `intentional` or `not-worth` whose
+latest `recheck[]` entry is not from a git-capable `reviewer_agent` at the rechecked head (verdict not
+`not_fixed`); exit `2` is usage or an unreadable ledger. The rechecked head is `--reviewed-head` when
+`promotionGap()` accepts `--head` as a promotion of it, else `--head`. `--cwd` equals the repo root,
+`--head` is the PR's current head (step 2.7: `<green sha>`), `--reviewed-head` the reviewed head. It does not catch a
+wrong `--reviewer-agent`, a forged current-head entry, a null `pr_ref` (aggregate run without `--pr-ref`), or a merge path that never runs the CLI.
 
 ## 6. `pipelineVerdict(pr, queue) -> "lgtm" | "needs_changes" | "not_detected"` (ADR-026 D2)
 
