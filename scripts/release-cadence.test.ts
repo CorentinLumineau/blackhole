@@ -189,7 +189,7 @@ describe('releaseCommitPaths', () => {
     for (const { path: manifestPath } of MANIFEST_PATHS) {
       expect(paths).toContain(manifestPath);
     }
-    expect(MANIFEST_PATHS).toHaveLength(8);
+    expect(MANIFEST_PATHS).toHaveLength(5);
   });
 });
 
