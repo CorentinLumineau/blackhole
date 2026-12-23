@@ -50,3 +50,10 @@ describe('classifyRunFailure', () => {
     expect(classifyRunFailure('', `Claude usage limit reached\n${ok}`)).toBe('quota');
   });
 });
+
+describe('malformed stream lines', () => {
+  test('a truncated JSON line is judged as plain text', () => {
+    expect(classifyRunFailure('', '{"type":"result",\n')).toBeNull();
+    expect(classifyRunFailure('', '{"error":"401 Unauthorized"\n')).toBe(classifyRunFailure('', '401 Unauthorized\n'));
+  });
+});

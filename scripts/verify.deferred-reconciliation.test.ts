@@ -6,6 +6,7 @@ import {
   checkDeferredReconciliation,
   findUnreconciledDeferrals,
   runChecks,
+  runCli,
   type LedgerFinding,
   type QueueIssues,
 } from './checks/deferred-reconciliation.check.ts';
@@ -354,5 +355,66 @@ describe('deferred-reconciliation.check.ts standalone CLI', () => {
     expect(badProc.exitCode).toBe(2);
     expect(badProc.stderr.toString()).toContain('bad.json');
     expect(badProc.stderr.toString()).not.toContain('not found');
+  });
+});
+
+describe('runCli (in process)', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const files = (finding: LedgerFinding, status: string): { ledger: string; queue: string } => {
+    const dir = makeTempDir('bh-deferred-cli');
+    dirs.push(dir);
+    const ledger = path.join(dir, 'ledger.json');
+    const queue = path.join(dir, 'queue.json');
+    fs.writeFileSync(ledger, JSON.stringify({ findings: [finding] }));
+    fs.writeFileSync(queue, JSON.stringify({ issues: { '305': { status } } }));
+    return { ledger, queue };
+  };
+
+  test('exits 0 with the advisory detail, 1 for an unreconciled BLOCK', () => {
+    const warn = files(baseFinding({}), 'merged');
+    const advisory = runCli(['--ledger', warn.ledger, '--queue', warn.queue]);
+    expect(advisory.exitCode).toBe(0);
+    expect(JSON.parse(advisory.stdout!)).toEqual({
+      id: 'V-DEFER-01',
+      ok: true,
+      detail: 'F-00001 (V-DRY-01) deferred to #305 — target closed (status: merged), unreconciled',
+    });
+
+    const block = files(baseFinding({ severity: 'BLOCK' }), 'closed');
+    const failing = runCli(['--ledger', block.ledger, '--queue', block.queue]);
+    expect(failing.exitCode).toBe(1);
+    expect(JSON.parse(failing.stdout!).ok).toBe(false);
+  });
+
+  test('omits the detail when nothing is unreconciled', () => {
+    const open = files(baseFinding({}), 'ready');
+    expect(runCli(['--ledger', open.ledger, '--queue', open.queue]).stdout).toBe('{"id":"V-DEFER-01","ok":true}');
+  });
+
+  test.each([
+    [['stray'], 'unexpected argument(s): stray'],
+    [['--nope'], 'unknown flag(s): --nope'],
+    [['--ledger', ' ', '--queue', 'q'], '--ledger requires a non-empty path value'],
+    [['--ledger', 'l', '--queue'], '--queue requires a non-empty path value'],
+    [['--ledger', 'l'], '--ledger and --queue must be provided together'],
+  ])('refuses %j with exit 2 and usage', (argv, message) => {
+    const res = runCli(argv);
+    expect(res.exitCode).toBe(2);
+    expect(res.stderr).toStartWith(`deferred-reconciliation: ${message}\nUsage: `);
+  });
+
+  test('exits 2 when an explicit file is missing or not JSON', () => {
+    const { ledger, queue } = files(baseFinding({}), 'ready');
+    const gone = `${ledger}.gone`;
+    expect(runCli(['--ledger', gone, '--queue', queue]).stderr).toBe(`deferred-reconciliation: ledger file not found: ${gone}`);
+    expect(runCli(['--ledger', ledger, '--queue', gone]).stderr).toBe(`deferred-reconciliation: queue file not found: ${gone}`);
+    fs.writeFileSync(queue, '{');
+    const res = runCli(['--ledger', ledger, '--queue', queue]);
+    expect(res.exitCode).toBe(2);
+    expect(res.stderr).toContain(queue);
   });
 });

@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'fs';
 import * as path from 'path';
 import {
   PLATFORM_ADAPTERS,
@@ -76,5 +77,53 @@ describe('cross-platform test stub helpers', () => {
       expect(res.status).toBe(0);
       expect(JSON.parse(res.stdout.trim())).toEqual(['--ok', '1']);
     });
+  });
+});
+
+describe('default host readers', () => {
+  const noEnv = {};
+
+  test('reads /proc/version for the WSL marker when nothing is injected', () => {
+    const read = spyOn(fs, 'readFileSync').mockImplementation((() => 'Linux version 5.15 (Microsoft@Microsoft.com)') as never);
+    try {
+      expect(detectPlatform({ platform: 'linux', env: noEnv })).toBe('wsl');
+      expect(read).toHaveBeenCalledWith('/proc/version', 'utf-8');
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  test('an unreadable /proc/version leaves the host plain linux', () => {
+    const read = spyOn(fs, 'readFileSync').mockImplementation((() => {
+      throw new Error('ENOENT');
+    }) as never);
+    try {
+      expect(detectPlatform({ platform: 'linux', env: noEnv })).toBe('linux');
+    } finally {
+      read.mockRestore();
+    }
+  });
+
+  test('the linux sample prefers /proc and falls back to the OS reader only when /proc gives nothing', () => {
+    const fromProc = { nproc: 4 } as never;
+    const fromOs = { nproc: 2 } as never;
+    let fallbackCalls = 0;
+    const ctx = (proc: unknown) => ({
+      nproc: 4,
+      readProc: () => proc as never,
+      readOsFallback: () => {
+        fallbackCalls++;
+        return fromOs;
+      },
+    });
+    for (const id of ['linux', 'wsl'] as const) {
+      expect(PLATFORM_ADAPTERS[id].collectHostSample(ctx(fromProc) as never)).toBe(fromProc);
+    }
+    expect(fallbackCalls).toBe(0);
+    expect(PLATFORM_ADAPTERS.linux.collectHostSample(ctx(null) as never)).toBe(fromOs);
+    const windowsSample = { nproc: 8 } as never;
+    const windowsCtx = { nproc: 8, readWindows: () => windowsSample };
+    expect(PLATFORM_ADAPTERS.windows.collectHostSample(windowsCtx as never)).toBe(windowsSample);
+    expect(PLATFORM_ADAPTERS.windows.collectHostSample({ ...windowsCtx, osFallback: () => fromOs } as never)).toBe(fromOs);
   });
 });

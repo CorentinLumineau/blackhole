@@ -131,3 +131,48 @@ describe('transcript-sanitizer', () => {
     expect(() => assertCanaries(raw, sanitized, ['MISSING_CANARY'])).toThrow(CanaryError);
   });
 });
+
+describe('canary refusals and record reduction', () => {
+  const host = { home: '/home/alice', scratch: '/tmp/s', user: 'alice@corp', repo: '/srv/repo' };
+
+  it.each([
+    ['x/home/alice/y', 'contains or is part of a host detail'],
+    ['alice-token', 'contains or is part of a host detail'],
+    ['bob@example.com-canary', 'looks like an email address'],
+    ['db.internal.lan', 'looks like a LAN host'],
+  ])('refuses canary %s', (canary, message) => {
+    expect(() => checkCanaries([canary], host)).toThrow(message);
+  });
+
+  it('refuses canaries that are missing before or after sanitizing', () => {
+    expect(() => assertCanaries('raw', 'raw', ['nothere-1'])).toThrow('did not appear in the raw transcript');
+    expect(() => assertCanaries('say "hi" now', '', ['say "hi"'])).toThrow('did not survive transcript sanitization');
+  });
+
+  it('keeps only numeric usage fields, and drops noise, empty and unknown records', () => {
+    const lines = [
+      'not json',
+      JSON.stringify({ type: 'assistant', message: { content: ['x', { type: 'thinking' }] } }),
+      JSON.stringify({ type: 'user', message: { content: 'prompt' } }),
+      JSON.stringify({ type: 'other' }),
+      JSON.stringify({
+        type: 'result',
+        subtype: 'success',
+        total_cost_usd: 0.5,
+        duration_ms: 'slow',
+        usage: { input_tokens: 3, service_tier: 'standard' },
+        modelUsage: { m1: { inputTokens: 4, note: 'x' }, m2: null },
+      }),
+    ];
+    const out = sanitizeTranscript(lines.join('\n'), { keepUsage: true, ...host }).trim().split('\n');
+    expect(out).toHaveLength(1);
+    expect(JSON.parse(out[0])).toEqual({
+      type: 'result',
+      subtype: 'success',
+      total_cost_usd: 0.5,
+      usage: { input_tokens: 3 },
+      modelUsage: { m1: { inputTokens: 4 } },
+    });
+    expect(sanitizeTranscript('', host)).toBe('');
+  });
+});
