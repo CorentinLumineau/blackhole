@@ -150,6 +150,30 @@ describe('buildStatusReport — JSON shape against the fixtures', () => {
   });
 });
 
+describe('buildStatusReport — CI wait', () => {
+  const reading = (issue: number, pr: number, merged_at: string, agent_wait_ms: number | null) =>
+    ({ issue, pr, merged_at, source: 'github-actions-runs', heads: 1, agent_wait_ms, reason: agent_wait_ms === null ? 'no_ci_runs' : null }) as const;
+  const waitOf = (agentWait: Parameters<typeof buildStatusReport>[0]['agentWait']) =>
+    buildStatusReport({ ...loadCampaignState(fixtureCampaign()), forge: FORGE_OK, paceLine: null, hostNotes: [], generatedAt: GENERATED_AT, agentWait }).agent_wait;
+
+  test('summarizes the 7 days before the report, a pull request that closes two issues once', () => {
+    expect(
+      waitOf([
+        reading(1, 10, '2026-11-10T12:00:00.000Z', 60_000),
+        reading(2, 10, '2026-11-10T12:00:00.000Z', 60_000),
+        reading(3, 11, '2026-11-09T12:00:00.000Z', 180_000),
+        reading(4, 12, '2026-11-09T12:00:00.000Z', null),
+        reading(5, 13, '2026-11-04T11:59:59.000Z', 9_000_000),
+      ]),
+    ).toEqual({ median_ms: 120_000, pull_requests: 3, without_reading: 1 });
+  });
+
+  test('is null without a record', () => {
+    expect(waitOf(null)).toBeNull();
+    expect(waitOf(undefined)).toBeNull();
+  });
+});
+
 describe('buildStatusReport — wait-reason grouping', () => {
   const queue: QueueJson = {
     issues: {

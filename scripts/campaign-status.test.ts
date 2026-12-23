@@ -1400,6 +1400,27 @@ describe('status --summary (the launch summary)', () => {
     expect(summaryJson(tempCampaign({}, { 'run-context.json': runContext('claude', 'ask-user-question') })).cards.length).toBeGreaterThan(0);
   });
 
+  test('the CI wait of --json and of the dashboard comes from agent-wait.json, and a missing or broken file is no reading', () => {
+    const run = (dir: string, ...flags: string[]) => {
+      const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--no-gh', '--campaign-dir', dir, ...flags], cwd: root, env: hermeticEnv() });
+      expect(proc.exitCode).toBe(0);
+      return { out: proc.stdout.toString(), err: proc.stderr.toString() };
+    };
+    const reading = { issue: 1, pr: 2, merged_at: new Date().toISOString(), source: 'github-actions-runs', heads: 1, agent_wait_ms: 120_000, reason: null };
+    const recorded = tempCampaign({}, { 'agent-wait.json': { schema_version: 1, readings: [reading] } });
+    expect(JSON.parse(run(recorded, '--json').out).agent_wait).toEqual({ median_ms: 120_000, pull_requests: 1, without_reading: 0 });
+    expect(run(recorded).out).toContain('**CI wait (7 days):** median 2 min over 1 merged pull request');
+
+    const missing = run(tempCampaign({}), '--json');
+    expect(JSON.parse(missing.out).agent_wait).toBeNull();
+    expect(missing.err).not.toContain('CI wait not read');
+    for (const readings of [undefined, [null], [{ ...reading, agent_wait_ms: undefined }]]) {
+      const broken = run(tempCampaign({}, { 'agent-wait.json': { schema_version: 1, readings } }));
+      expect(broken.out).toContain('**CI wait (7 days):** no reading\n');
+      expect(broken.err).toContain('status: CI wait not read');
+    }
+  });
+
   test('--data reads a recorded worker-context.json into the overview, and omits worker columns without one', () => {
     const overviewOf = (dir: string) => {
       const out = path.join(dir, 'data-out');
