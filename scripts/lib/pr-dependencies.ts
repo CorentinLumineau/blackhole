@@ -201,7 +201,15 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     // A parent's PR closed unmerged, or missed by the listing, removes no edge while the base still names the parent's
     // branch; a merged parent does, even with its issue left open. Without a PR on that branch it is not stacked on it.
     const named = !basePr && read.baseRefName !== undefined ? parseCampaignWorkerBranch(read.baseRefName)?.issue : undefined;
-    if (named !== undefined && named !== n && last?.has(issueKey(named)) && issues[String(named)]?.pr_facts?.state !== 'merged') forgeSame.add(issueKey(named));
+    const kept = named !== undefined && named !== n && last?.has(issueKey(named)) && issues[String(named)]?.pr_facts?.state !== 'merged' ? named : null;
+    const listedHead = (d: number): OpenPrHead | undefined => {
+      const pr = issues[String(d)]?.pr;
+      return pr != null ? nonForkPrByNumber.get(pr) : undefined;
+    };
+    // With no listed PR to restack onto, the base alone carries the edge: a native one would still hold the child after
+    // the base moved.
+    const baseOnly = kept != null && !forgeSame.has(issueKey(kept)) && !listedHead(kept) ? kept : null;
+    if (kept != null) forgeSame.add(issueKey(kept));
     const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
 
     // Stack first: the live base carries its edge. One open-PR dependency not yet stacked becomes
@@ -212,11 +220,10 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     const viaStack = stackedOn != null && merged.includes(stackedOn) ? stackedOn : null;
     if (viaStack == null && openDeps.length === 1) {
       const parent = openDeps[0]!;
-      const parentPr = issues[String(parent)]!.pr;
-      const head = parentPr != null ? nonForkPrByNumber.get(parentPr) : undefined;
+      const head = listedHead(parent);
       if (head) restack = { parent, parentPr: head.number, parentBranch: head.headRefName };
     }
-    const same = merged.filter((d) => d !== viaStack).map(toRef);
+    const same = merged.filter((d) => d !== viaStack && d !== baseOnly).map(toRef);
 
     // Cross-repo: the body's lines, plus forge-only edges the body never pushed.
     const body = (input.crossRepoBody[key] ?? []).map((d) => ({ key: crossKey(d), ref: { repo: d.repo, number: d.number, kind: 'pr' as const } }));

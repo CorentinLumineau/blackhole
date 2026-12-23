@@ -374,6 +374,7 @@ only where a stack cannot express the dependency, which keeps those edges few by
 | Case | Forge edge |
 |------|-----------|
 | B depends on exactly one open PR A | B's base = A's head branch (stack); interim edge until it moves |
+| B's base names the branch of parent A, which has no listed PR | the base alone carries the edge: no native one is added |
 | B depends on 2+ open PRs | the base carries the one it is stacked on (if any); "blocked by" for the rest |
 | B depends on an issue with no PR yet | "blocked by" that issue |
 | B itself has no PR yet and depends on issue A | "blocked by" A on B's own issue (native only; GitLab skips it) |

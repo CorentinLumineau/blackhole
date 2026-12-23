@@ -153,8 +153,8 @@ describe('a stacked child whose parent has no listed PR', () => {
   test.each<[string, PrDepsIssue]>([
     ['was closed unmerged', { status: 'ready', pr: null }],
     ['is missing from the listing', open(101)],
-  ])('keeps the edge, natively too, while the base names the branch of a parent whose PR %s', (_what, parent) => {
-    expect(planned(parent)).toMatchObject({ dependsOn: [1], forgeDeps: { synced: ['#1'] }, blockedBy: [ref(1)], write: true, restack: null, stackedOn: null });
+  ])('keeps the edge, on the base alone, while the base names the branch of a parent whose PR %s', (_what, parent) => {
+    expect(planned(parent)).toMatchObject({ dependsOn: [1], forgeDeps: { synced: ['#1'] }, blockedBy: [], write: false, restack: null, stackedOn: null });
   });
 
   test('restacks the child onto the branch of a parent redone under another one', () => {
@@ -163,8 +163,49 @@ describe('a stacked child whose parent has no listed PR', () => {
     expect(p).toMatchObject({ dependsOn: [1], stackedOn: null, restack: { parent: 1, parentPr: 120, parentBranch: 'claude/issue-1' } });
   });
 
-  test('drops the edge once the base moved to another branch', () => {
-    expect(planned({ status: 'ready', pr: null }, onMain)).toMatchObject({ dependsOn: [], forgeDeps: { synced: [] } });
+  /** A forge that keeps the native edges each sync writes; `step` applies one sync to the queue of the last. */
+  function statefulForge() {
+    let native: DependencyRef[] = [];
+    let queue: { issues: Record<string, PrDepsIssue> } = { issues: { '1': { status: 'ready', pr: null }, '4': child } };
+    const step = async (baseRefName: string, parent: PrDepsIssue, parentBranch?: string) => {
+      const adapter = {
+        forge: 'github',
+        repo: REPO,
+        prList: async () => [
+          { number: 104, headRefName: 'blackhole/issue-4', baseRefName, state: 'OPEN' },
+          ...(parentBranch ? [{ number: parent.pr as number, headRefName: parentBranch, baseRefName: 'main', state: 'OPEN' }] : []),
+        ],
+        issueList: async () => [],
+        getDependencies: async (target: { issue: number }) => ({ native: true, blockedBy: target.issue === 4 ? native : [] }),
+        setDependencies: async (target: { issue: number }, refs: DependencyRef[]) => {
+          if (target.issue === 4) native = refs.map((r) => ({ ...r, via: 'native' as const }));
+          return { native: true, blockedBy: target.issue === 4 ? native : [] };
+        },
+      };
+      const issues = { ...queue.issues, '1': parent };
+      const result = await syncPrDependencies(adapter as never, { issues }, { apply: true, repo: REPO, queuePath: 'q.json' });
+      expect(result.errors).toEqual([]);
+      queue = result.queue as typeof queue;
+      return { dependsOn: queue.issues['4']!.depends_on, native: native.map((r) => r.number) };
+    };
+    return step;
+  }
+
+  test.each<[string, PrDepsIssue]>([
+    ['was closed unmerged', { status: 'ready', pr: null }],
+    ['is missing from the listing', open(101)],
+  ])('releases the child for good once its base moved off a parent whose PR %s', async (_what, parent) => {
+    const step = statefulForge();
+    expect(await step('blackhole/issue-1', parent)).toEqual({ dependsOn: [1], native: [] });
+    expect(await step('main', parent)).toEqual({ dependsOn: [], native: [] });
+    expect(await step('main', parent)).toEqual({ dependsOn: [], native: [] });
+  });
+
+  test('leaves no native edge after a redone parent is restacked onto and merged', async () => {
+    const step = statefulForge();
+    expect(await step('blackhole/issue-1', open(120), 'claude/issue-1')).toEqual({ dependsOn: [1], native: [1] });
+    expect(await step('claude/issue-1', open(120), 'claude/issue-1')).toEqual({ dependsOn: [1], native: [] });
+    expect(await step('main', { status: 'merged', pr: 120 })).toEqual({ dependsOn: [1], native: [] });
   });
 
   test('releases the child of a parent that merged, its issue closed or left open', () => {
