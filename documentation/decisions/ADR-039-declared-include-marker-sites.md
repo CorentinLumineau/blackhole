@@ -7,7 +7,6 @@ created: 2026-09-06
 last_updated: 2026-09-06
 related:
   - documentation/decisions/ADR-034-audit-module-seam.md
-  - documentation/reference/check-utils-blast-radius.md
   - documentation/decisions/ADR-007-drift-proof-toolchain-reseating.md
 ---
 
