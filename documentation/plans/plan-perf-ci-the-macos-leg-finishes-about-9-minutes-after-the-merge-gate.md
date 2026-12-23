@@ -18,7 +18,7 @@ The macOS leg of `verify.yml` runs on every push to `main` that is not docs-only
 
 ## Touch-Paths
 - `.github/workflows/verify.yml`
-- `scripts/verify.macos-need-ci.test.ts`
+- `scripts/verify.plugin-validate-ci.test.ts`
 
 ## Documentation Impact
 None: no document describes when the macOS leg runs. This plan records the choice.
@@ -34,7 +34,7 @@ None: no document describes when the macOS leg runs. This plan records the choic
 None.
 
 ## Execution Strategy & Stop Conditions
-- **What counts as platform code**: scripts that read the platform, shell scripts, the hook templates, the Bun version and dependencies, and this workflow with its actions. A test compares the list with the scripts, so a new one cannot be forgotten.
+- **What counts as platform code**: scripts that depend on it (the platform name, `/private` links and real paths, signals and process groups, the user id), shell scripts and shims, the hook templates, the Bun version and dependencies, and this workflow with its actions. A test compares the list with the scripts, so a new one cannot be forgotten.
 - **What is given up**: a macOS-only failure in other code shows on `main` after the merge, no longer on the pull request.
 - **After the merge**: a push whose tree was already green on macOS is skipped by the green-tree marker. A pull request that skipped macOS left no marker, so its push runs it.
 
@@ -42,12 +42,12 @@ None.
 | # | criterion | check |
 |---|---|---|
 | 1 | The choice is recorded | this plan and the comment on the issue |
-| 2 | macOS runs on a push to `main` and on platform code only | `verify.macos-need-ci.test.ts`, which runs the script of the workflow |
+| 2 | macOS runs on a push to `main` and on platform code only | `verify.plugin-validate-ci.test.ts`, whose classifier cases run the script of the workflow |
 | 3 | The p50 end of the macOS leg after the gate is measured again | after the merge, on the next runs, posted on the issue |
 
 ## Task Breakdown
 - [x] **Let `detect` answer whether macOS is needed**. — **AC**: row 2 holds; unknown files give `macos=true`.
-- [x] **Hold the list to the scripts**. — **AC**: a script that reads the platform and is not listed fails the test.
+- [x] **Hold the list to the scripts**. — **AC**: a script that depends on the platform and is not listed fails the test.
 - [ ] **Measure again** after the merge. — **AC**: row 3 holds.
 
 ## Sprint Contract

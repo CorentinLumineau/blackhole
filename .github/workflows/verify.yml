@@ -198,9 +198,9 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BEFORE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
-          # Code whose behaviour depends on the operating system. scripts/verify.macos-need-ci.test.ts fails when a script
-          # that reads the platform, or a shell script, is missing here.
-          PLATFORM: '^(\.github/(workflows/verify\.yml|actions/.+)|package\.json|bun\.lock|bunfig\.toml|templates/hooks/.+|scripts/.+\.sh|scripts/((doctor|resource-gate|usage-probe)|lib/(claude-oauth-usage|platform-adapter|resource-gate|state-protection|test-ci|test-fixtures)|lib/campaign-status/keep-awake|lib/eval/sandbox)(\.[a-z-]+)*\.ts)$'
+          # Code whose behaviour depends on the operating system. scripts/verify.plugin-validate-ci.test.ts names what makes a
+          # script count, and fails when one is missing here.
+          PLATFORM: '^(\.github/(workflows/verify\.yml|actions/.+)|package\.json|bun\.lock|bunfig\.toml|templates/hooks/.+|e2e/bin/.+|scripts/.+\.sh|scripts/(doctor|peer-campaigns|plugin-update-signal|resource-gate|usage-probe|worktree-path|lib/(carry-staged-artifacts|carry-target-allowlist|claim-ref|claude-oauth-usage|file-lock|git-env-guard|merged-branch-cleanup|platform-adapter|resource-gate|state-protection|test-ci|test-fixtures|campaign-status/keep-awake|e2e/normalize|eval/gate-permission|eval/sandbox))(\.[a-z-]+)*\.ts)$'
         run: |
           set -uo pipefail
           out() { echo "macos=$1" >> "$GITHUB_OUTPUT"; }
@@ -213,8 +213,9 @@ jobs:
             out true; exit 0
           fi
           if [ -z "$files" ]; then out true; exit 0; fi
-          # The files API truncates silently at 3000 entries; treat a list that long as unknown.
-          [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || { out true; exit 0; }
+          # GitHub cuts the list silently, at 3000 files for a pull request and 300 for a comparison; treat one that long as unknown.
+          if [ "$EVENT" = "pull_request" ]; then limit=3000; else limit=300; fi
+          [ "$(printf '%s\n' "$files" | wc -l)" -lt "$limit" ] || { out true; exit 0; }
           # A here-string (no pipe) keeps SIGPIPE (141) and grep errors (2) apart from "no line matches" (1), so anything but
           # exactly 1 fails safe. The runner shell is `bash -e`, so the status is captured with `||`.
           rc=0
