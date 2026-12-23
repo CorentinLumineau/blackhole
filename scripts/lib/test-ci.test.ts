@@ -135,6 +135,35 @@ describe('runTestCi', () => {
     expect(await runTestCi(['--cap-env'], { error: (l) => errs.push(l) })).toBe(2);
     expect(await runTestCi(['--workers', '0'], { error: (l) => errs.push(l) })).toBe(2);
   });
+
+  test.each([
+    [['--pass', 'parallel', '--shard', '2/3'], [buildParallelCommand(DEFAULT_WORKERS, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, '2/3')]],
+    [['--pass', 'parallel'], [buildParallelCommand(DEFAULT_WORKERS)]],
+    [['--pass', 'serial'], [buildSerialCommand()]],
+  ])('%j runs only that pass', async (argv, expected) => {
+    const calls: string[][] = [];
+    const code = await runTestCi(argv, { env: {}, spawn: (cmd) => (calls.push(cmd), 0), log: () => {}, error: () => {} });
+    expect(code).toBe(0);
+    expect(calls).toEqual(expected);
+  });
+
+  // A shard that also ran, or silently dropped, the serial pass would leave files run twice or never.
+  test.each([
+    [['--shard', '1/2']],
+    [['--pass', 'serial', '--shard', '1/2']],
+    [['--pass', 'both']],
+    [['--pass']],
+    [['--pass', 'parallel', '--shard']],
+    [['--pass', 'parallel', '--shard', '0/2']],
+    [['--pass', 'parallel', '--shard', '3/2']],
+    [['--pass', 'parallel', '--shard', '2']],
+  ])('%j exits 2 and runs nothing', async (argv) => {
+    const calls: string[][] = [];
+    const errs: string[] = [];
+    expect(await runTestCi(argv, { env: {}, spawn: (cmd) => (calls.push(cmd), 0), log: () => {}, error: (l) => errs.push(l) })).toBe(2);
+    expect(calls).toEqual([]);
+    expect(errs.join('\n')).toContain('Usage:');
+  });
 });
 
 describe('descendantPids', () => {
@@ -322,10 +351,22 @@ describe('Verify workflow parallel test and CI_SKIP_E2E_FALSIFIABLE wiring (#255
     return block.split(/\n\n+ {2}#/)[0];
   };
 
-  test('verify (ubuntu-latest) runs scripts/lib/test-ci.ts --workers 4 with CI_SKIP_E2E_FALSIFIABLE=1', () => {
-    const block = jobBlock(verifyYaml, 'verify');
-    expect(block).toContain('run: bun run scripts/lib/test-ci.ts --workers 4');
-    expect(block).toContain('CI_SKIP_E2E_FALSIFIABLE: "1"');
+  test('test-ubuntu runs every shard of the parallel pass, verify runs the serial pass, and the required aggregate needs both', () => {
+    const shards = jobBlock(verifyYaml, 'test-ubuntu');
+    const listed = shards.match(/^ {8}shard: \[([\d, ]+)\]$/m)?.[1].split(',').map(Number) ?? [];
+    const total = Number(shards.match(/--pass parallel --shard \$\{\{ matrix\.shard \}\}\/(\d+) --workers 4$/m)?.[1]);
+    expect(total).toBeGreaterThan(1);
+    expect(listed).toEqual(Array.from({ length: total }, (_, i) => i + 1));
+    expect(shards).toContain('CI_SKIP_E2E_FALSIFIABLE: "1"');
+    // One marker for all shards would let a green shard skip a red one on the same tree.
+    expect(shards.match(/^ {10}job: tests-\$\{\{ matrix\.shard \}\}$/gm)).toHaveLength(2);
+    expect(shards).not.toContain('bun run build');
+
+    expect(jobBlock(verifyYaml, 'verify')).toContain('run: bun run scripts/lib/test-ci.ts --pass serial');
+
+    const aggregate = jobBlock(verifyYaml, 'protocol-conformance');
+    expect(aggregate).toContain('needs: [verify, test-ubuntu, claude-plugin-validate]');
+    expect(aggregate).toContain('[ "${{ needs.test-ubuntu.result }}" != "success" ]');
   });
 
   test('verify-macos runs scripts/lib/test-ci.ts --workers 3 --cap-env MBA_JOB_WORKERS with CI_SKIP_E2E_FALSIFIABLE=1', () => {
