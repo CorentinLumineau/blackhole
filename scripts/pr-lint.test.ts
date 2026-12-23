@@ -24,9 +24,10 @@ case "$*" in
     if [ -n "$FAKE_TITLE_FAIL" ]; then exit 1; fi
     printf '%s\\n' "$FAKE_TITLE" ;;
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
+  *"/files"*removed*) printf '%s\\n' "\${FAKE_KEPT_FILES:-\${FAKE_FILES:-a.txt}}" ;;
   *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
-  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg u "$FAKE_USER_TYPE" '{body: $b, base: {ref: "main"}, user: {type: $u}}' ;;
+  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg h "$FAKE_HEAD" '{body: $b, base: {ref: "main"}, head: {ref: $h}, user: {type: "Bot"}}' ;;
   *default_branch*) echo main ;;
 esac
 `,
@@ -69,7 +70,7 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       FAKE_BODY: 'Closes #7',
       FAKE_TITLE: 'fix(x): a title',
       FAKE_TITLE_FAIL: '',
-      FAKE_USER_TYPE: 'User',
+      FAKE_HEAD: 'claude/issue-7',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
       FAKE_BASE_BASELINE_FAIL: 'HTTP 404',
@@ -287,11 +288,19 @@ describe.skipIf(IS_WINDOWS)('pr-lint review trace', () => {
   test.each([
     ['carries the document', { FAKE_FILES: `scripts/x.ts\n${DOC}` }],
     ['says why there is none', { FAKE_BODY: 'Closes #7\nReview: skipped, a one-line typo' }],
-    ['is opened by a bot', { FAKE_USER_TYPE: 'Bot' }],
+    ['updates a dependency', { FAKE_HEAD: 'dependabot/npm_and_yarn/zod-12' }],
+    ['cuts a release', { FAKE_HEAD: 'claude/release-v0.34.0' }],
   ])('no warning for a PR that %s', (_name, env) => {
     const r = lint(['ready'], env);
     expect(r.code).toBe(0);
     expect(r.out).not.toContain('Review trace');
+  });
+
+  test.each([
+    ['only deletes the document', { FAKE_FILES: DOC, FAKE_KEPT_FILES: 'scripts/x.ts' }],
+    ['has a branch about releases', { FAKE_HEAD: 'claude/release-notes' }],
+  ])('a PR that %s is warned', (_name, env) => {
+    expect(lint(['ready'], env).out).toContain('::warning::Review trace: no review document');
   });
 
   test('an issue whose title cannot be read is named, not passed in silence', () => {

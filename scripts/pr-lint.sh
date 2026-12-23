@@ -74,11 +74,12 @@ if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tm
 fi
 rm -rf "$golden_tmp"
 
-# Review trace: a PR adds the review document of an issue it links, or its body says why not. Bots (release and dependency PRs)
-# are exempt. A warning, because the document is promoted only once CI is green: a failing check would hold back that promotion.
-if [ "$(jq -r '.user.type // ""' <<<"$pr")" != "Bot" ]; then
+# Review trace: a PR adds the review document of an issue it links, or its body says why not. Release and dependency PRs
+# are exempt by branch name, not by a bot author: coding agents open PRs as bots too. A warning, because the document is promoted only once CI is green: a failing check would hold back that promotion.
+if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)release[-/]v?[0-9]'; then
   review_tmp=$(mktemp -d)
-  printf '%s\n' "$files" >"$review_tmp/files"
+  # A deleted document is no trace, so `files`, which lists it too, does not serve here.
+  gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[] | select(.status != "removed") | .filename' >"$review_tmp/files"
   printf '%s\n' "$body" >"$review_tmp/body"
   : >"$review_tmp/issues"
   for n in ${closing_issues:-${ref:-}}; do

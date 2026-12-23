@@ -8,11 +8,14 @@ import { reviewTargetPath } from './concern-slug.ts';
 
 export type LinkedIssue = { number: number; title: string };
 
-const SKIPPED = /^Review: skipped, *[^\s<]/m;
+/** A reason holds a letter or digit; the `<reason>` placeholder is none. */
+const SKIPPED = /^Review: skipped,[^<\n]*[\p{L}\p{N}]/mu;
+/** What a reader of the rendered body does not see as its text: HTML comments and code fences, an unclosed one up to the end. */
+const NOT_SHOWN = /<!--[\s\S]*?(?:-->|$)|(?<![^\n]) {0,3}(```|~~~)[\s\S]*?(?:\n {0,3}\1|$)/g;
 
 /** Why the pull request shows no review, or null when it does. */
 export const missingReviewTrace = (files: string[], body: string, issues: LinkedIssue[]): string | null => {
-  if (SKIPPED.test(body)) return null;
+  if (SKIPPED.test(body.replace(NOT_SHOWN, ''))) return null;
   const expected = issues.map(({ number, title }) => reviewTargetPath(title, number));
   if (!expected.length || expected.some((file) => files.includes(file))) return null;
   return `no review document (${expected.join(' or ')}). It is added after the review, before the merge; if none is wanted, say so in the body with 'Review: skipped, <reason>'`;

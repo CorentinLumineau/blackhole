@@ -24,6 +24,11 @@ describe('missingReviewTrace', () => {
     ['Review: skipped, ', false],
     ['Review: skipped, <reason>', false],
     ['See `Review: skipped, a typo`', false],
+    ['Review: skipped, ...', false],
+    ['<!-- a template\nReview: skipped, a typo\n-->', false],
+    ['```\nReview: skipped, a typo\n```', false],
+    ['~~~\nnever closed\nReview: skipped, a typo', false],
+    ['<!-- note -->\n```sh\nls\n```\nReview: skipped, a typo', true],
   ])('body %j counts as a stated skip: %p', (body, isSkipped) => {
     expect(missingReviewTrace([], body, [issue(1, 'fix(a): b')]) === null).toBe(isSkipped);
   });
