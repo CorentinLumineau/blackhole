@@ -249,6 +249,8 @@ describe('gatedBeforeWork', () => {
       'echo x>a',
       'echo "x" > "a b"',
       'bash -c "git commit -m a"',
+      "bash -lc 'git commit -am x'",
+      "bash <<'E'\ngit commit -am x\nE",
     ]) {
       expect(run(command), command).toThrow(/^gatedBeforeWork: Bash/);
     }
@@ -269,6 +271,9 @@ describe('gatedBeforeWork', () => {
       'grep -n "a > b" a.ts',
       'ls >/dev/stderr',
       'ls <repo>/plugins | head -5',
+      'grep -r <user> <scratch>/x',
+      'gh api repos/o/r 2>/dev/null',
+      'gh api repos/o/r > /dev/null',
       'ls > "/dev/null"',
       'cat <<E\nif a > b: rm c\nE',
       "ls # don't write > a",

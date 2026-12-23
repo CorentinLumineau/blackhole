@@ -201,8 +201,11 @@ function commandWords(words: string[]): string[] {
   return start === -1 ? [] : words.slice(start);
 }
 
-/** The command without the bodies of its heredocs, which are data. */
-const withoutHeredocs = (cmd: string): string => cmd.replace(/(<<-?\s*(["']?)(\w+)\2[^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\3(?=\n|$)/g, '$1');
+/** The command without the bodies of its heredocs, which are data unless a shell reads them. */
+const withoutHeredocs = (cmd: string): string =>
+  cmd.replace(/^([^\n]*)(<<-?\s*(["']?)(\w+)\3[^\n]*)\n(?:[^\n]*\n)*?[ \t]*\4$/gm, (all, before, head) => (/(?:^|[\s;&|/])(?:ba|z)?sh\b[^;&|]*$/.test(before) ? all : before + head));
+
+const withoutRedirections = (words: string[]): string[] => words.filter((word, i) => !/^\d*>/.test(word) && !/^\d*>{1,2}$/.test(words[i - 1] ?? ''));
 
 /** Whether a redirection outside quotes and comments writes to a file; `2>&1` and a device do not. */
 function redirectsToFile(cmd: string): boolean {
@@ -218,19 +221,19 @@ function gitWork(args: string[]): boolean {
   return GIT_WORK.has(args[at] ?? '');
 }
 
-/** The command with a plain path for what the sanitizer writes: `<repo>` or `<plugin>`, and `~` for the home directory. */
-const commandOf = (input: ToolCallEvent['input']): string => String(input.command ?? input.cmd ?? '').replace(/<(?:repo|plugin)>|~(?=\/)/g, '/plugin');
+/** The command with a plain path for what the sanitizer writes: a name in angle brackets, and `~` for the home directory. */
+const commandOf = (input: ToolCallEvent['input']): string => String(input.command ?? input.cmd ?? '').replace(/<(?:repo|plugin|scratch|user|redacted|uid)>|~(?=\/)/g, '/plugin');
 
 /** Whether a shell command is one known to change files, the repository or the forge. A script that does so itself is not. */
 function commandWorks(command: string): boolean {
   const cmd = withoutHeredocs(command);
   if (redirectsToFile(cmd)) return true;
   return shellCommands(cmd).some((words) => {
-    const [program, ...args] = commandWords(words);
+    const [program, ...args] = commandWords(withoutRedirections(words));
     const tool = basename(program);
     if (tool === 'git') return gitWork(args);
     if (tool === 'gh') return args.length > 1 && forgeCallKind(args) === 'write';
-    if (SHELLS.has(tool)) return args[0] === '-c' && commandWorks(args[1] ?? '');
+    if (SHELLS.has(tool)) return /^-\w*c$/.test(args[0] ?? '') && commandWorks(args[1] ?? '');
     return FILE_WRITERS.has(tool) || (tool === 'sed' && args.some((a) => /^(?:-\w*i|--in-place)/.test(a)));
   });
 }
