@@ -42,7 +42,7 @@ const BUN_STARTUP_FILE = /^(?:\.?bunfig\.toml|\.env.*)$/i;
  * The command with its joined lines and the plugin root filled in. A backslash before a newline joins two lines without
  * a space, as in a shell. Apply it once: a second pass would join lines that the shell keeps apart.
  */
-function withPluginRoot(command: string, pluginDir: string): string {
+export function withPluginRoot(command: string, pluginDir: string): string {
   let line = command.replace(/\\\n/g, '').replace(/^[ \n]+|[ \n]+$/g, '');
   for (const form of PLUGIN_ROOT_FORMS) line = line.replaceAll(form, () => pluginDir);
   return line;
@@ -53,7 +53,7 @@ function withPluginRoot(command: string, pluginDir: string): string {
  * A list of what is accepted, so an operator, a substitution, an assignment, a glob, an escape or
  * a single quote needs no rule of its own.
  */
-function plainWords(line: string): string[] | null {
+export function plainWords(line: string): string[] | null {
   if (!/^[\w@+./ "-]+$/.test(line)) return null;
   const words = line.split(/ +/);
   if (words.some((word) => word.split('"').length % 2 === 0)) return null;
