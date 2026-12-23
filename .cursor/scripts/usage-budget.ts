@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { PUBLIC_SCHEMA_VERSIONS, UNSUPPORTED_HOST_EXIT } from './lib/public-commands.ts';
 import * as path from 'path';
 import type { RateLimits, RateWindow } from './lib/rate-limit-cache.ts';
 import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, capWorkersByRoute, isConfiguredHost, readRecordedWorkerCap, type Host } from './lib/run-context.ts';
@@ -25,7 +26,7 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // `five_hour_pct`/`weekly_pct`, the usage judged or null when none was read, so the line passes
 // unchanged to `pace-log.ts --usage`; the weekly fit and any PACE-WAIT wake time also go to
 // stderr); exit 0 on any verdict, 2 on bad usage, a malformed
-// `--usage` (enabled or not) or an invalid config.
+// `--usage` (enabled or not) or an invalid config, UNSUPPORTED_HOST_EXIT on an unknown `--host`.
 // `--floor <pct>` is the catchup gate (ADR-054 C3), for this invocation only: it replaces both
 // weekly lines, takes the 5h caps from the `catchup` block, forces the gate on, never writes the
 // config, and fails closed: unreadable usage, no weekly window or no plan limits is verdict `SKIP`.
@@ -50,9 +51,9 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
   `usage: usage-budget.ts [--parallel-max <n>] [--usage '<json>' | --usage-file <path> | --cache <path>] [--host ${HOST_CHOICES_PIPE}] [--group <name>] [--config <path>] [--now <epoch s>] [--floor <pct> [--pinned-floor]] [--weekly-target <pct>] [--five-hour-target <pct>] [--no-spawn-at <pct>] [--stop-workers-at <pct>] [--ci-capacity '<json>' | --ci-capacity-file <path>] [--slot-cap <n>] [--slots-dir <path>]`;
-const fail = (message: string): never => {
+const fail = (message: string, code = 2): never => {
   console.error(`usage-budget: ${message}\n${USAGE}`);
-  process.exit(2);
+  process.exit(code);
 };
 
 const isWindow = (v: unknown): v is RateWindow =>
@@ -117,7 +118,7 @@ const main = (): void => {
   const usageFile = flags['usage-file'] as string | undefined;
 
   const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
-  if (flags.host !== undefined && !isConfiguredHost(flags.host)) fail(`--host must be ${HOST_CHOICES_LIST}`);
+  if (flags.host !== undefined && !isConfiguredHost(flags.host)) fail(`--host must be ${HOST_CHOICES_LIST}`, UNSUPPORTED_HOST_EXIT);
   const host: Host = (flags.host as Host | undefined) ?? resolveHost(path.dirname(configPath), process.env);
   const ciInput = resolveCiCapacityInput(flags['ci-capacity'], flags['ci-capacity-file'], (file) => fs.readFileSync(file, 'utf-8'));
   if (ciInput.warning) console.error(`usage-budget: ${ciInput.warning}`);
@@ -224,7 +225,7 @@ const main = (): void => {
     console.error(`usage-budget: weekly fit ${verdict.weekly_fit} worker(s) toward ${budget.weekly.target_at_reset}% at reset`);
   }
   if (verdict.verdict === 'PACE-WAIT') console.error(`usage-budget: PACE-WAIT until ${verdict.wake_at}: ${verdict.reasons[0]}`);
-  console.log(JSON.stringify({ ...verdict, five_hour_pct: judged?.five_hour?.used_percentage ?? null, weekly_pct: judged?.seven_day?.used_percentage ?? null, ...(floor === null ? {} : { floor_pct: floor }), ...(scaling || ciCapacity || pressure.cap !== null ? { fit, ci: ciCapacity, free_slots: pressure.cap === null ? null : Math.max(0, pressure.cap - pressure.live) } : {}) }));
+  console.log(JSON.stringify({ schema_version: PUBLIC_SCHEMA_VERSIONS['usage-budget'], ...verdict, five_hour_pct: judged?.five_hour?.used_percentage ?? null, weekly_pct: judged?.seven_day?.used_percentage ?? null, ...(floor === null ? {} : { floor_pct: floor }), ...(scaling || ciCapacity || pressure.cap !== null ? { fit, ci: ciCapacity, free_slots: pressure.cap === null ? null : Math.max(0, pressure.cap - pressure.live) } : {}) }));
 };
 
 if (import.meta.main) main();

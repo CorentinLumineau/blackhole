@@ -106,7 +106,7 @@ describe('peer-campaigns CLI', () => {
   test('detect is read-only: no registry and no token are created', () => {
     const r = cli(['detect', '--campaign-dir', campaign(wt2)]);
     expect(r.code).toBe(0);
-    expect(JSON.parse(r.stdout)).toEqual({ verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
+    expect(JSON.parse(r.stdout)).toEqual({ schema_version: 1, verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
     expect(fs.existsSync(registry)).toBe(false);
     expect(fs.existsSync(path.join(campaign(wt2), '.tmp', 'campaign-session.json'))).toBe(false);
   });
@@ -155,7 +155,7 @@ describe('peer-campaigns CLI', () => {
 
   test('after release in worktree 1, worktree 2 is solo with reach clone', () => {
     expect(cli(['release', '--campaign-dir', campaign(wt1)]).code).toBe(0);
-    expect(JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)]).stdout)).toEqual({ verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
+    expect(JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)]).stdout)).toEqual({ schema_version: 1, verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
   });
 
   test('two host sessions on one campaign dir keep two records and see each other', () => {
@@ -192,7 +192,7 @@ describe('peer-campaigns CLI', () => {
     expect(cli(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '6'], a, deadPid()).code).toBe(0);
     expect(registryFiles()).toEqual([`${a}.json`]);
     // Resumed in a new session (new id, new process): its own earlier record is not a peer.
-    const solo = { verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] };
+    const solo = { schema_version: 1, verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] };
     expect(JSON.parse(cli(['detect', '--campaign-dir', campaign(wt1)], b, process.pid).stdout)).toEqual(solo);
     expect(cli(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '0'], b, process.pid).code).toBe(0);
     expect(registryFiles()).toEqual([`${b}.json`]);
@@ -804,14 +804,14 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
 
   test('no forge hold stays solo with reach clone+forge', async () => {
     const r = await detect(['--issue', '7'], adapterReturning({ verdict: 'CLEAR' }));
-    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [], forge_checked: [7], forge_failed: [] });
+    expect(JSON.parse(r.out as string)).toEqual({ schema_version: 1, verdict: 'solo', reach: 'clone+forge', unreadable: 0, unreadable_files: [], peers: [], forge_peers: [], forge_checked: [7], forge_failed: [] });
   });
 
   test('without --issue the forge is never read and reach stays clone', async () => {
     const f = adapterReturning({ verdict: 'HELD', held_by: 'open-pr' });
     const r = await detect([], f);
     expect(f.calls).toEqual([]);
-    expect(JSON.parse(r.out as string)).toEqual({ verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
+    expect(JSON.parse(r.out as string)).toEqual({ schema_version: 1, verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] });
   });
 
   test('a forge failure never reports solo: verdict unknown, note on stderr', async () => {
