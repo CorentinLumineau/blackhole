@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/CorentinLumineau/blackhole/schemas/initiative-plan.json",
+  "schema_version": 1,
+  "backward_compatible_since": 1,
+  "title": "Blackhole initiative plan file (documentation/milestones/<name>/plan.json)",
+  "description": "The plan of one initiative, written by its owner and committed to the repository. A campaign takes its open milestones into the queue, and the pull request that ships a milestone writes the result into the same entry. Unknown keys are allowed at every level and survive every write.",
+  "type": "object",
+  "required": ["schema_version", "milestones"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "title": { "$ref": "#/$defs/text", "description": "Shown as the topic of the initiative; the folder name when absent." },
+    "handover": { "type": "boolean", "description": "false keeps every campaign away from the plan. Absent means true." },
+    "milestones": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/milestone" }, "description": "In the order the owner wants them." }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "number": { "type": "integer", "minimum": 1 },
+    "milestone": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$", "description": "Unique in the file; the queue uses the same id." },
+        "title": { "$ref": "#/$defs/text" },
+        "state": { "enum": ["open", "started", "done", "dropped"], "description": "Absent means open. done: something was delivered. dropped: it ended without a delivery." },
+        "depends_on": { "type": "array", "items": { "type": "string" }, "description": "Ids of milestones of this file that must be done or dropped first." },
+        "issues": { "type": "array", "items": { "$ref": "#/$defs/number" } },
+        "document": { "$ref": "#/$defs/text", "description": "Path of the document that describes the milestone, relative to the repository root." },
+        "taken_by": { "$ref": "#/$defs/text", "description": "Who works on it. A campaign writes blackhole and leaves a milestone with another name alone." },
+        "pull_requests": { "type": "array", "items": { "$ref": "#/$defs/number" }, "description": "Written with the result." },
+        "finished_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T", "description": "ISO 8601. Written with the result, once the state is done or dropped." },
+        "result": { "$ref": "#/$defs/text", "description": "One line on what was delivered. Written with the result." }
+      }
+    }
+  }
+}

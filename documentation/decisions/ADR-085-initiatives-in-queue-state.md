@@ -5,7 +5,7 @@ summary: "queue.json gains an optional root-level initiatives section (topic, st
 status: accepted
 review_trigger: "on a change to the initiatives schema or its guard rule, on a second state file for initiatives being proposed, or on the pilot comparison of issue-unit and milestone-unit waves"
 created: 2026-12-11
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
 ---
@@ -107,6 +107,64 @@ claude/blackhole fallback) are not held: they count as own through `ClaimGuard.o
 manifest under `reuse`. `--release` removes that host-lane `in-progress:<lane>` label (`--lane`, `catchup.lane`,
 else `claude`) and writes nothing.
 
+### Plan file
+
+An owner may keep the plan of an initiative in the repository, in `documentation/milestones/<name>/plan.json`. The format is
+blackhole's own, published as `schemas/initiative-plan.json`. `scripts/initiative-plan.ts` (`scripts/lib/initiative-plan.ts`)
+joins it with the queue. Example, after the first milestone shipped:
+
+```json
+{
+  "schema_version": 1,
+  "title": "Faster dashboard",
+  "milestones": [
+    {
+      "id": "measure",
+      "title": "Measure the slow pages",
+      "state": "done",
+      "issues": [301],
+      "taken_by": "blackhole",
+      "pull_requests": [310],
+      "finished_at": "2026-12-20T09:00:00.000Z",
+      "result": "Three pages take more than 2 s"
+    },
+    {
+      "id": "cache",
+      "title": "Cache the totals",
+      "depends_on": ["measure"],
+      "issues": [302, 303]
+    },
+    {
+      "id": "import",
+      "title": "Import in the background",
+      "depends_on": ["cache"],
+      "document": "documentation/milestones/faster-dashboard/import.md"
+    }
+  ]
+}
+```
+
+- **Who owns what**: the file owns the plan (which milestones exist, their order, dependencies and results). The queue owns
+  the run (which issue is claimed, by whom, in which pull request). `initiatives.<name>.plan_file` is the link.
+- **One entry per milestone** holds everything about it, so a result is one change in one place. A key the schema does not
+  name is the owner's and survives every write.
+- **What is taken**: a milestone keeps its id when it is `open`, nobody else is named in `taken_by`, `handover` is not
+  `false`, its issues are all in the queue or closed on the forge, and its dependencies are over or taken too. Each other
+  open one is listed with its reason. Whether the initiative should run now is the owner's call at sign-off.
+- **Write-back**: the pull request that ships a milestone carries its `state`, `issues`, `pull_requests`, `taken_by`,
+  `finished_at` and `result`. It is written when the pull request opens, so the review covers it and an approval is not
+  voided by a later commit. On the default branch the result therefore appears with the code, and a pull request that is
+  closed leaves no trace.
+- **Several pull requests**: a milestone that lands in more than one is `started` until every issue is done. When the last
+  ones merge side by side none of them can say so. The next run lists the milestone as `unrecorded`, and the campaign does
+  not end before it is recorded. An issue the plan adds after the start also keeps it `started`.
+- **Two campaigns**: the claim and the write-back both re-read the file and stop when it shows the milestone over, started
+  or taken by somebody else, or no longer has it.
+- **End**: `done` is final in the queue, so a linked initiative is `perpetual` while the plan holds a milestone the queue
+  could not take, and ends like any other once it could take them all.
+- **No plan file**: nothing changes. When other initiatives have one and this name does not, the command fails, because a
+  misspelled name would otherwise plan the same work twice.
+
 ## Alternatives Considered
 
 - **Reuse `group_*`.** Rejected: a group is issues sharing one PR, written from a receipt, and
@@ -131,6 +189,10 @@ else `claude`) and writes nothing.
 
 ## Post-acceptance amendments
 
+- 2026-12-23 (#2724): § Plan file. It reverses the second half of point 6 for a linked initiative only: the milestone's
+  result is written in the pull request that ships it. The orchestrator is still the only writer of `queue.json`. The other
+  option was to write the result on the default branch after the merge. It was rejected because it needs a push to a branch
+  that workers never push to, and the plan would claim results that a failed push lost.
 - 2026-12-22 (#2689): a milestone accepts `drain` (`prs`, `stale_hours`) and is then a drain milestone: it finishes open
   pull requests before the milestones that depend on it start. `initiative-design.ts --drain` adds one, every milestone
   designed while it is open depends on it, and a re-design never drops it. Point 7's rule that a parent is over once its

@@ -1,0 +1,57 @@
+{
+  "issues": {
+    "41": {
+      "title": "Drain the pool",
+      "phase": "handle",
+      "status": "ready",
+      "touch_paths": [
+        "src/drain/**"
+      ]
+    },
+    "42": {
+      "title": "Refill the pool",
+      "phase": "handle",
+      "status": "ready",
+      "touch_paths": [
+        "src/refill/**"
+      ]
+    }
+  },
+  "initiatives": {
+    "tidal-pool": {
+      "topic": "Tidal pool",
+      "status": "active",
+      "plan_file": "documentation/milestones/tidal-pool/plan.json",
+      "perpetual": true,
+      "milestones": [
+        {
+          "id": "drain",
+          "issues": [
+            41
+          ],
+          "touch_paths": [
+            "src/drain/**"
+          ],
+          "depends_on": [],
+          "pr": null,
+          "status": "pending"
+        },
+        {
+          "id": "refill",
+          "issues": [
+            42
+          ],
+          "touch_paths": [
+            "src/refill/**"
+          ],
+          "depends_on": [
+            "drain"
+          ],
+          "pr": null,
+          "status": "pending"
+        }
+      ]
+    }
+  },
+  "refreshed_at": "<ts>"
+}

@@ -212,6 +212,7 @@ export const initiativeError = (queueRoot: Record<string, unknown>): string | nu
       if (!ini) return `initiative ${JSON.stringify(name)} is not an object`;
       if (!isNonEmptyString(ini.topic)) return `initiative ${JSON.stringify(name)} topic is not a non-empty string`;
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
+      if (ini.plan_file !== undefined && !isNonEmptyString(ini.plan_file)) return `initiative ${JSON.stringify(name)} plan_file is not a non-empty string`;
       const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
       if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
       if (ini.perpetual !== undefined && ini.perpetual !== true) return `initiative ${JSON.stringify(name)} perpetual is not true; leave it out instead`;

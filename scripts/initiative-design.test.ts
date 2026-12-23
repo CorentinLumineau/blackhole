@@ -272,6 +272,25 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--apply --activate refuses a new design of an initiative taken from a plan file, and still sets its brief', () => {
+    withTempDir('initiative-design-cli-', (dir) => {
+      const file = path.join(dir, 'queue.json');
+      const linked = { topic: 'a', status: 'active', plan_file: 'documentation/milestones/a/plan.json', milestones: [{ id: 'drain', issues: [1], status: 'pending' }] };
+      fs.writeFileSync(file, JSON.stringify({ issues: { '1': ready(), '2': ready() }, initiatives: { a: linked } }));
+      const before = fs.readFileSync(file, 'utf-8');
+      const apply = (...extra: string[]) => run(['--campaign-dir', dir, '--initiative', 'a', '--apply', '--activate', ...extra]);
+      for (const r of [apply(), apply('--perpetual')]) {
+        expect(r.code).toBe(1);
+        expect(r.err).toContain('takes its milestones from documentation/milestones/a/plan.json');
+      }
+      expect(fs.readFileSync(file, 'utf-8')).toBe(before);
+      const brief = path.join(dir, 'brief.json');
+      fs.writeFileSync(brief, JSON.stringify({ goals: ['g'] }));
+      expect(apply('--brief', brief).code).toBe(0);
+      expect(JSON.parse(fs.readFileSync(file, 'utf-8')).initiatives.a).toEqual({ ...linked, brief: { goals: ['g'] } });
+    });
+  });
+
   test('--apply --activate writes the ids --initiative prints when the initiative has a pending milestone', () => {
     withTempDir('initiative-design-cli-', (dir) => {
       const file = path.join(dir, 'queue.json');

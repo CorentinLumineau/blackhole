@@ -564,6 +564,10 @@ skipped gate.
 *   **Load when**: `.blackhole/config.json` resolves `docs_governance.enabled` to `true`. Read it before the first `git add` of the session, because the module runs ahead of the Sensitive-Filename Staging Gate (`companion_repairs[]`, `V-ADA`).
 *   **Read**: `.claude/skills/blackhole/references/gate-modules/12-companion-file-sync.md`
 
+## Initiative Outcome (conditional, ADR-085)
+*   **Load when**: your spawn Objective says the issue's initiative has a `plan_file` (`queue.json` `initiatives.<id>.plan_file`).
+*   **Read**: `.claude/skills/blackhole/references/gate-modules/18-initiative-outcome.md`
+
 ## Visual Evidence Capture (conditional)
 *   **Load when**: `.blackhole/config.json` has a non-empty `display_targets` array and `route.ui` is `true` (or, when `route.ui` is absent, the diff is frontend-touching by `scripts/detect-frontend.sh`).
 *   **Read**: `.claude/skills/blackhole/references/gate-modules/14-visual-evidence-capture.md` (`visual_evidence[]`, `V-VIS-02`)

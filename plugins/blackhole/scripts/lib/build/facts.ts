@@ -77,11 +77,11 @@ export const IMPLEMENTER_GATE_MODULE_COUNT = 11;
 
 /**
  * `.md` module count of `src/references/gate-modules/`: the implementer gates whose first clause is
- * mechanical (plan `task_type`, spawn mode, config key, `components.json`). They ship as reference
+ * mechanical (plan `task_type`, spawn mode, config key, plan-file link, `components.json`). They ship as reference
  * files like `audit-modules/`, and `implementer.md` carries one stub each (V-GATE-01 stub drift).
  * Independent scan side: `scripts/checks/ground-truth.check.ts` listing the directory.
  */
-export const IMPLEMENTER_ONDEMAND_GATE_MODULE_COUNT = 6;
+export const IMPLEMENTER_ONDEMAND_GATE_MODULE_COUNT = 7;
 
 /**
  * Number of reviewer audit modules under `src/references/audits/` (V-AUDIT-01), the ones inlined

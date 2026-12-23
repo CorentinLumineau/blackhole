@@ -189,7 +189,7 @@ describe('implementer on-demand gate stubs (V-GATE-01)', () => {
   const modules = loadAuditModules(path.join(root, ONDEMAND_GATE_MODULE_DIR));
   const shell = fs.readFileSync(path.join(root, 'src/agents/implementer.md'), 'utf-8');
 
-  test('the live shell has a complete stub for each of the six gate modules', () => {
+  test('the live shell has a complete stub for each of the seven gate modules', () => {
     expect(modules.map((m) => m.file)).toEqual([
       '04-bugfix-gate.md',
       '05-conflict-resolution-gate.md',
@@ -197,6 +197,7 @@ describe('implementer on-demand gate stubs (V-GATE-01)', () => {
       '12-companion-file-sync.md',
       '14-visual-evidence-capture.md',
       '16-shadcn-skill.md',
+      '18-initiative-outcome.md',
     ]);
     expect(findOnDemandStubDrift(shell, modules, IMPLEMENTER_GATE_STUB_SHAPE)).toEqual([]);
   });
