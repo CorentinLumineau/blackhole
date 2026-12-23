@@ -1,13 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
+import { spawnSync } from 'node:child_process';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import { root } from './lib/build/paths.ts';
 import {
   SHADCN_COMMIT_RE,
   SHADCN_UPSTREAM_REPO,
   buildUpstreamPin,
   extractSkillFromArchiveRoot,
+  fetchAndExtract,
   listSkillFiles,
   parseCommitSha,
   readUpstreamPin,
@@ -112,6 +115,58 @@ describe('extractSkillFromArchiveRoot', () => {
       fs.rmSync(archive, { recursive: true, force: true });
       fs.rmSync(dest, { recursive: true, force: true });
     }
+  });
+});
+
+describe('fetchAndExtract', () => {
+  const withStubbedCurl = (curlScript: string, body: (work: string) => void): void => {
+    withTempDir('shadcn-fetch', (work) => {
+      const bin = path.join(work, 'bin');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\n${curlScript}\n`, { mode: 0o755 });
+      const original = process.env.PATH;
+      process.env.PATH = `${bin}${path.delimiter}${original}`;
+      try {
+        body(work);
+      } finally {
+        process.env.PATH = original;
+      }
+    });
+  };
+
+  const makeTarball = (work: string, rootName: string): string => {
+    const skill = path.join(work, 'src', rootName, 'skills', 'shadcn');
+    fs.mkdirSync(skill, { recursive: true });
+    fs.writeFileSync(path.join(skill, 'SKILL.md'), '# shadcn\n');
+    fs.writeFileSync(path.join(work, 'src', rootName, 'LICENSE.md'), 'MIT\n');
+    const tarball = path.join(work, 'fixture.tar.gz');
+    spawnSync('tar', ['-czf', tarball, '-C', path.join(work, 'src'), rootName]);
+    return tarball;
+  };
+
+  const destIn = (work: string) => vendorPaths(path.join(work, 'checkout'));
+
+  test('downloads the pinned tarball and vendors the skill from its ui-* root', () => {
+    withStubbedCurl('cp "$(dirname "$0")/../fixture.tar.gz" "$4"; echo "$2" > "$(dirname "$0")/../url"', (work) => {
+      makeTarball(work, 'ui-abc');
+      const dest = destIn(work);
+      expect(fetchAndExtract(PINNED, dest)).toEqual(['SKILL.md']);
+      expect(fs.readFileSync(dest.licensePath, 'utf-8')).toBe('MIT\n');
+      expect(fs.readFileSync(path.join(work, 'url'), 'utf-8').trim()).toContain(PINNED);
+    });
+  });
+
+  test('reports the failing command when the download fails', () => {
+    withStubbedCurl('echo "HTTP 404" >&2; exit 22', (work) => {
+      expect(() => fetchAndExtract(PINNED, destIn(work))).toThrow(/curl .* failed: HTTP 404/);
+    });
+  });
+
+  test('refuses a tarball without an ui-* root directory', () => {
+    withStubbedCurl('cp "$(dirname "$0")/../fixture.tar.gz" "$4"', (work) => {
+      makeTarball(work, 'other-root');
+      expect(() => fetchAndExtract(PINNED, destIn(work))).toThrow(/ui-\* root directory/);
+    });
   });
 });
 
