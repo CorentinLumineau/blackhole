@@ -765,3 +765,48 @@ describe('nativeChildSkipsManualRepair', () => {
     expect(nativeChildSkipsManualRepair({ nativeStack: null }, true)).toBe(false);
   });
 });
+
+describe('merge_stacks poll failures', () => {
+  const run = (put: string, get: () => { status: number; stdout: string; stderr: string }, sleep?: (ms: number) => void) =>
+    merge_stacks({
+      repo: 'o/r',
+      pr: 9,
+      sha: 'f'.repeat(40),
+      mergeMethod: 'squash',
+      nativeStack: { number: 3, position: 1, size: 2, bottom: 9 },
+      call: (method) => (method === 'PUT' ? { status: 0, stdout: put, stderr: '' } : get()),
+      pollAttempts: 3,
+      pollIntervalMs: 7,
+      sleep,
+    });
+  const enqueued = '{"status":"enqueued","details":{"uuid":"job-9"}}';
+  const answer = (stdout: string) => () => ({ status: 0, stdout, stderr: '' });
+
+  test('an enqueue that already merged needs no poll', () => {
+    const r = run('{"status":"merged","details":{"uuid":"job-0"}}', () => {
+      throw new Error('polled');
+    });
+    expect(r).toMatchObject({ status: 'merged', reason: 'Pull request was merged.', uuid: 'job-0', attempts: 1 });
+  });
+
+  test('an enqueue without a job id is a failure', () => {
+    expect(run('{"status":"enqueued"}', answer('{}'))).toMatchObject({
+      status: 'failed',
+      reason: 'merge-async response missing uuid',
+    });
+  });
+
+  test('a failed poll call stays pending with the first stderr line', () => {
+    const r = run(enqueued, () => ({ status: 1, stdout: '', stderr: 'HTTP 502\ntrace' }));
+    expect(r).toMatchObject({ status: 'pending', reason: 'HTTP 502', uuid: 'job-9', attempts: 1 });
+  });
+
+  test('a failed job and an unknown state stop polling; a pending one sleeps between attempts', () => {
+    expect(run(enqueued, answer('{"status":"error"}'))).toMatchObject({ status: 'failed', reason: 'error' });
+    expect(run(enqueued, answer('{"status":"paused"}'))).toMatchObject({ status: 'pending', reason: 'merge-async status paused' });
+    const sleeps: number[] = [];
+    const r = run(enqueued, answer('{"status":"pending"}'), (ms) => sleeps.push(ms));
+    expect(r).toMatchObject({ status: 'pending', reason: 'merge-async poll budget exhausted after 3 attempt(s)', attempts: 3 });
+    expect(sleeps).toEqual([7, 7]);
+  });
+});
