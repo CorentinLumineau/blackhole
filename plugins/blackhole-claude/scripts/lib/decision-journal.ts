@@ -142,8 +142,6 @@ function projectOwner(sink: Sink): void {
     const valid = readDecisions(campaignDir);
     sink.skip(rows === null ? 1 : rows - valid.length);
     valid.forEach((d, i) => {
-      // A repeated hold is the ruling already listed, not a second one.
-      if (d.repeats_after) return;
       const issues = [...new Set([...(d.refs ?? []), ...(d.concept_approval ? [d.concept_approval.issue] : [])])].filter((n) => Number.isInteger(n) && n > 0);
       add({
         id: d.id ? `owner:${d.id}` : `${DECISIONS_FILE}#${i}`,
