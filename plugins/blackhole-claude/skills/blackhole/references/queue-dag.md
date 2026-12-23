@@ -509,9 +509,7 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 On first `sync` with empty queue:
 
 ```bash
-scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list-args) || exit 1
-gh issue list --state open --json number,title,labels,milestone --limit 200 \
-  $scope_args
+bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
 ```
 
 Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,

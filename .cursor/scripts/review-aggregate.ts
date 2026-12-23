@@ -51,7 +51,7 @@ export type RecheckEntry = {
 
 // Sibling shape to RecheckEntry, distinct meaning (issue #439, V-SEC-07): a recheck
 // verdict resolves whether a *prior, already-ledgered* finding was fixed by a later
-// commit; a verification verdict resolves whether a security-mode primary reviewer's
+// commit; a verification verdict resolves whether a primary reviewer's
 // *fresh, same-pass* finding survives an independent second reviewer's attempt to
 // disprove it. Kept as its own type — not a repurposing of RecheckEntry, which already
 // has a fixed meaning tied to fix-verification (review-core.md § Recheck mode).

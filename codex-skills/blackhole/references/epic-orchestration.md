@@ -24,8 +24,7 @@ an epic: a single concern ships as one PR whatever its size.
 Use `issue-splitting.md` split triggers to decompose the epic into child issues.
 
 ```
-scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/forge-scope.ts create-args) || exit 1
-gh issue create --title "Child: <concern>" \
+bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/forge-scope.ts create gh issue create --title "Child: <concern>" \
   --body "Part of #<parent>
 ## Acceptance criteria
 - [ ] ...
@@ -35,8 +34,7 @@ In: ...  Out: ...
 Blocked by #N (if any)
 ## Touch hints
 - path/glob" \
-  --label "size:s" \
-  $scope_args
+  --label "size:s"
 ```
 
 - Target `size:s` or `size:m` per child. If a child is still too large, split again.

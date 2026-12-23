@@ -535,7 +535,8 @@ CLI: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-aggregate.ts --
 
 `--verification-file` (issue #439, § `verification` above) points to the independent security
 verification spawn's own `verification[]` array, serialized as a plain JSON array — omitted
-entirely on every review pass that is not a security-mode PR's verification spawn, with no
+entirely on a review pass that spawned no verification (`review-core.md`
+§ Independent security verification step 1), with no
 change to `AggregateOutput`'s shape either way.
 
 ## Design aggregate (`scripts/design-aggregate.ts`)

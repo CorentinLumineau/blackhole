@@ -1561,3 +1561,11 @@ describe('review-aggregate --reviewer-agent (reviewer/judge separation)', () => 
     expect(JSON.parse(r.stdout).reviewer_agent).toBe('blackhole:reviewer');
   });
 });
+
+describe('playbooks give BLOCK verification one trigger (#2905)', () => {
+  const ref = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '..', 'src', 'references', name), 'utf-8');
+
+  test.each(['review-core.md', 'worker-schemas.md'])('%s does not limit it to security-mode PRs', (name) => {
+    expect(ref(name)).not.toMatch(/does not run on non-security-mode|security-mode verification spawn ran|not a security-mode PR's verification spawn/);
+  });
+});

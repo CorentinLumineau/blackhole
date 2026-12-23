@@ -89,6 +89,16 @@ export const findUnguardedSubstitutions = (content: string, label: string): stri
     return [];
   });
 
+const SCOPE_ARGS_SUBSTITUTION_RE = /\$\([^)]*\bforge-scope\.ts\s+(?:list|create)-args\b/;
+
+/**
+ * `<label>:<line>` sites that expand `forge-scope.ts` flags into a command line. The shell splits a
+ * milestone or label on its spaces (bash) or not at all (zsh); `forge-scope.ts list|create` runs
+ * the forge CLI itself instead.
+ */
+export const findExpandedScopeArgs = (content: string, label: string): string[] =>
+  content.split('\n').flatMap((line, idx) => (SCOPE_ARGS_SUBSTITUTION_RE.test(line) ? [`${label}:${idx + 1}`] : []));
+
 // Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
 // (V-EVAL-02's fixture-lock refresh), so the build must never ship them into a consumer bundle.
 const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
@@ -145,6 +155,7 @@ export const checkPlaybookInvocation = (
       ...findAliasInvocations(content, target, aliases),
       ...findUnguardedSubstitutions(content, target).map((site) => `${site} (unguarded $(bun scripts/…))`),
       ...findUnbundledBareCalls(content, target, bundled),
+      ...findExpandedScopeArgs(content, target).map((site) => `${site} (scope flags expanded by the shell)`),
     ];
   });
   if (violations.length) return { id: 'V-INVOKE-01', ok: false, detail: violations.join('; ') };
