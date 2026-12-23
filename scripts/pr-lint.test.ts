@@ -20,10 +20,13 @@ case "$*" in
   *"contents/e2e/coverage-baseline.json"*)
     if [ -n "$FAKE_BASE_BASELINE_FAIL" ]; then echo "gh: $FAKE_BASE_BASELINE_FAIL" >&2; exit 1; fi
     printf '%s' "$FAKE_BASE_BASELINE" ;;
+  *"/issues/"*"-q .title"*)
+    if [ -n "$FAKE_TITLE_FAIL" ]; then exit 1; fi
+    printf '%s\\n' "$FAKE_TITLE" ;;
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
   *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
-  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" '{body: $b, base: {ref: "main"}}' ;;
+  *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg u "$FAKE_USER_TYPE" '{body: $b, base: {ref: "main"}, user: {type: $u}}' ;;
   *default_branch*) echo main ;;
 esac
 `,
@@ -45,7 +48,7 @@ case "$*" in
     case "$*" in *"--base "?*) ;; *) echo "baseline-launch called without --base" >&2; exit 1 ;; esac
     if [ "$FAKE_SEEDED" = silent ]; then exit 1; fi
     if [ -n "$FAKE_SEEDED" ]; then echo "$FAKE_SEEDED" >&2; exit 1; fi ;;
-  *group-closes*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
+  *group-closes*|*review-trace*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
 `,
@@ -64,6 +67,9 @@ const lint = (labels: string[], env: Record<string, string> = {}) => {
       READY_LABEL: 'ready',
       FAKE_LABELS: labels.join('\n'),
       FAKE_BODY: 'Closes #7',
+      FAKE_TITLE: 'fix(x): a title',
+      FAKE_TITLE_FAIL: '',
+      FAKE_USER_TYPE: 'User',
       FAKE_COMMITS: '',
       FAKE_BASE_BASELINE: '',
       FAKE_BASE_BASELINE_FAIL: 'HTTP 404',
@@ -265,6 +271,33 @@ describe.skipIf(IS_WINDOWS)('pr-lint Golden line', () => {
 
   test('a PR that changes no golden needs no Golden line', () => {
     expect(lint(['ready'], { FAKE_FILES: 'scripts/x.ts' }).code).toBe(0);
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint review trace', () => {
+  const DOC = 'documentation/reviews/review-fix-x-a-title.md';
+
+  test('a PR without the review document is warned with its path, and does not fail', () => {
+    const r = lint(['ready'], { FAKE_FILES: 'scripts/x.ts' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain(`::warning::Review trace: no review document (${DOC})`);
+  });
+
+  test.each([
+    ['carries the document', { FAKE_FILES: `scripts/x.ts\n${DOC}` }],
+    ['says why there is none', { FAKE_BODY: 'Closes #7\nReview: skipped, a one-line typo' }],
+    ['is opened by a bot', { FAKE_USER_TYPE: 'Bot' }],
+  ])('no warning for a PR that %s', (_name, env) => {
+    const r = lint(['ready'], env);
+    expect(r.code).toBe(0);
+    expect(r.out).not.toContain('Review trace');
+  });
+
+  test('an issue whose title cannot be read is named, not passed in silence', () => {
+    const r = lint(['ready'], { FAKE_TITLE_FAIL: '1' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('::warning::Review trace: could not read the title of #7');
   });
 });
 

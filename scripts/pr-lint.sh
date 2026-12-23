@@ -74,6 +74,26 @@ if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tm
 fi
 rm -rf "$golden_tmp"
 
+# Review trace: a PR adds the review document of an issue it links, or its body says why not. Bots (release and dependency PRs)
+# are exempt. A warning, because the document is promoted only once CI is green: a failing check would hold back that promotion.
+if [ "$(jq -r '.user.type // ""' <<<"$pr")" != "Bot" ]; then
+  review_tmp=$(mktemp -d)
+  printf '%s\n' "$files" >"$review_tmp/files"
+  printf '%s\n' "$body" >"$review_tmp/body"
+  : >"$review_tmp/issues"
+  for n in ${closing_issues:-${ref:-}}; do
+    if title=$(gh api "repos/$REPO/issues/$n" -q .title 2>/dev/null); then
+      printf '%s\t%s\n' "$n" "$title" >>"$review_tmp/issues"
+    else
+      warn "Review trace: could not read the title of #$n, so its review document was not looked for."
+    fi
+  done
+  if ! untraced=$(bun run scripts/lib/review-trace.ts --files-file "$review_tmp/files" --body-file "$review_tmp/body" --issues-file "$review_tmp/issues" 2>&1); then
+    warn "Review trace: $untraced"
+  fi
+  rm -rf "$review_tmp"
+fi
+
 # Hook-verdict: a PR that changes the sensitive-filename patterns or the hook corpus replays the corpus at the
 # base and at head; a changed verdict needs a 'Hook-verdict: <record-id> <old>-><new> - <reason>' body line (ADR-053 D4).
 if grep -qE '^(templates/hooks/pretooluse/patterns/file-patterns\.json|e2e/hook-corpus/)' <<<"$files"; then
