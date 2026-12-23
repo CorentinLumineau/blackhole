@@ -22,11 +22,11 @@ using isolated git worktrees and a project-local JSON state ledger.
 ```
 backlog-campaign/
 ├── src/                  # EDIT SURFACE — only hand-edited source (agents, skills, rules, references)
-│   ├── agents/           # coordinator, orchestrator, router, planner, implementer, reviewer, investigator, hunter (markdown)
+│   ├── agents/           # coordinator, orchestrator, router, planner, implementer, reviewer, investigator, hunter, auditor (markdown)
 │   ├── references/       # protocol docs: blackhole-protocol, blackhole-state, phase-*, forge-sync, ...
 │   └── SKILL.md          # blackhole skill entry (source)
 ├── scripts/              # Bun/TypeScript build, verify, doctor, release, campaign-status tooling
-├── .blackhole/           # GITIGNORED runtime state (protocol SSOT) — queue.json, findings-ledger.json,
+├── .blackhole/           # runtime state (protocol SSOT) — queue.json, findings-ledger.json,
 │                         #   config.json, plans/, archive/ — never hand-edited by agents outside protocol
 ├── .agents/              # GITIGNORED ephemeral per-run handoff dirs (orchestrator/, worker_*/, explorer_*/)
 │                         #   plus .agents/build/ (Antigravity/Gemini compiled output, built by default)
@@ -74,7 +74,7 @@ flowchart LR
 
     SRC --> BUILD --> T1 & T2 & T3 & T4 & T5
 
-    subgraph RUNTIME["Campaign runtime (gitignored, protocol SSOT)"]
+    subgraph RUNTIME["Campaign runtime (protocol SSOT)"]
         R1[.blackhole/queue.json]
         R2[.blackhole/findings-ledger.json]
         R3[.blackhole/config.json]
@@ -103,12 +103,13 @@ keeping one authored copy of each skill/agent/rule instead of five hand-maintain
 
 ### 3.2. Campaign agent roster (`src/agents/*.md`)
 
-**Purpose**: Eight markdown-defined agents implementing the backlog loop — `coordinator` (user
+**Purpose**: Nine markdown-defined agents implementing the backlog loop — `coordinator` (user
 intake/blocker routing), `orchestrator` (five-phase loop + worker scheduling + forge sync),
 `router` (issue classification into the `route{}` object, ADR-004), `planner` (touch-paths +
 plan artifacts), `implementer` (TDD in isolated worktrees), `reviewer` (PR quality +
 plan-conformance audit), `investigator` (evidence-gathering for router re-route checkpoints),
-`hunter` (read-only kaizen improvement scanner, ADR-006).
+`hunter` (read-only kaizen improvement scanner, ADR-006), `auditor` (one read-only
+dimension audit of an `[audit]` issue, delivered as a draft docs PR).
 
 **Technologies**: Markdown agent-definition format, consumed natively by each compiled target
 (Claude Code subagents, Cursor custom agents, Codex agent YAML, Gemini/Antigravity agents).
@@ -139,7 +140,9 @@ phase/status/DAG), `findings-ledger.json` (V-code findings, dedup + deferral tra
 **Technologies**: JSON (schema-validated via `scripts/validate-worker-json.ts`), plain markdown
 for plans.
 
-**Deployment**: Local, gitignored, per-repo-clone — not shared infrastructure.
+**Deployment**: Per-repo-clone files, gitignored in this repo except what `.gitignore` re-includes
+(a consumer repo may commit them). Under `state_store: branch` (disk does not outlive the session)
+the state is committed to the `blackhole/state` branch and restored on resume (ADR-049).
 
 ### 3.5. Support scripts (`scripts/*.ts`)
 
@@ -223,7 +226,7 @@ authentication — blackhole itself holds no credentials or auth logic.
 **Authorization**: Forge-level permissions (repo write access) gate what the worker/orchestrator
 agents can do (branch push, PR create/merge); no additional authorization layer in this repo.
 
-**Data encryption**: N/A — no data store beyond local gitignored JSON/markdown files.
+**Data encryption**: N/A — no data store beyond the JSON/markdown files of §3.4.
 
 **Key practices**: Branch/worktree hygiene enforced by protocol (V-BRANCH-01/02/03,
 V-WORKTREE-01) — no direct commits to `main`, all work isolated in `blackhole/issue-N` branches

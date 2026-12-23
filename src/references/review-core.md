@@ -215,8 +215,8 @@ LLM aggregation hop.
    the code no longer has the defect), verification *downgrades* rather than excludes
    (because "could not independently reproduce" is weaker evidence than "confirmed fixed
    by a later commit" — the finding stays visible as a paper trail instead of vanishing).
-8. **What this does not do**: it does not run on non-security-mode PRs, does not touch
-   Standard/Design-track PRs without a security finding, does not reinstate a
+8. **What this does not do**: it does not run on a pass with no `BLOCK` to verify (step 1),
+   does not reinstate a
    synthesizer, and does not supersede ADR-003 — see that ADR's own Revisit condition,
    unchanged by this section (§ Revisit condition below).
 
@@ -372,8 +372,8 @@ script's output. Omitted, or a finding that already carries its own `pr_ref`, re
 
 `--verification-file` (issue #439, § Independent security verification above) is a plain JSON
 array of `{finding_id, verdict, evidence}` — the verification spawn's own `verification[]`
-output, not a ledger row shape. Present only when the security-mode verification spawn ran;
-absent for every other review pass, with no behavior change (`applyVerificationDowngrades` is a
+output, not a ledger row shape. Present only when the verification spawn ran (§ Independent security
+verification step 1); absent for every other review pass, with no behavior change (`applyVerificationDowngrades` is a
 no-op on an empty/absent array).
 
 Output schema: `worker-schemas.md` § Review aggregate.

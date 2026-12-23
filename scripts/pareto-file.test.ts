@@ -78,3 +78,22 @@ describe('prose coverage', () => {
     expect(read(rel)).toContain('scripts/wave-plan.ts');
   });
 });
+
+describe('forge-sync.md applies edit-args under bash and zsh (#2905)', () => {
+  const line = fs
+    .readFileSync(path.join(ROOT, 'src/references/forge-sync.md'), 'utf8')
+    .split('\n')
+    .find((l) => l.startsWith('if [ -n "$edit_args" ]'))!;
+
+  test.skipIf(process.platform === 'win32').each(['bash', 'zsh'].filter((shell) => Bun.which(shell) !== null))(
+    '%s passes each flag and label as its own argument',
+    (shell) => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pareto-edit-args-'));
+      dirs.push(dir);
+      fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\nprintf '%s\\n' "$@"\n`, { mode: 0o755 });
+      const script = `edit_args='--add-label pareto:P2 --remove-label pareto:P3'\n${line}`;
+      const r = Bun.spawnSync([shell, '-c', script], { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` } });
+      expect(r.stdout.toString().trim().split('\n')).toEqual(['issue', 'edit', 'N', '--add-label', 'pareto:P2', '--remove-label', 'pareto:P3']);
+    },
+  );
+});
