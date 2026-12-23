@@ -11,6 +11,7 @@ import {
   claimHolder,
   claimRef,
   gitClaimStore,
+  isClaimOver,
   releaseClaims,
   renewClaims,
   standingOf,
@@ -38,6 +39,16 @@ describe('standingOf', () => {
     ['a clock far in the future does not hold for ever', held(B, T0 + 90 * HOUR), 'expired'],
   ])('%s', (_name, record, expected) => {
     expect(standingOf(record, A, T0)).toBe(expected as never);
+  });
+
+  test.each([
+    ['a released one', { ...held(B, T0), state: 'free' as const }, true],
+    ['an own one inside the lease: another session of this folder may work under it', held(A, T0 - HOUR), false],
+    ['an own one past the lease', held(A, T0 - CLAIM_LEASE_MS - 1), true],
+    ['another holder in the grace', held(B, T0 - CLAIM_LEASE_MS - HOUR), false],
+    ['another holder past the grace', held(B, T0 - CLAIM_LEASE_MS - CLAIM_GRACE_MS - 1), true],
+  ])('isClaimOver: %s', (_name, record, expected) => {
+    expect(isClaimOver(record, A, T0)).toBe(expected);
   });
 
   test('a session that shares its state through the state branch resumes the claim of the one before it after the lease, without the grace', () => {

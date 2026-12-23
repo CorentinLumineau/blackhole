@@ -78,13 +78,21 @@ export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
 const isSuccessor = (record: ClaimRecord, me: ClaimHolder): boolean =>
   record.lane === me.lane && ((record.shared === true && me.shared === true) || (record.host !== undefined && record.host === me.host));
 
+const idleOf = (record: ClaimRecord, now: number): number => Math.abs(now - Date.parse(record.at));
+
 /** Where `me` stands with a claim: anything but `held` may be taken. The age is absolute, so a wrong clock cannot hold for ever. */
 export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: number): ClaimStanding {
   if (!record || record.state === 'free') return 'free';
   if (record.lane === me.lane && record.holder === me.holder) return 'mine';
-  const idle = Math.abs(now - Date.parse(record.at));
-  return idle > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
+  return idleOf(record, now) > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
 }
+
+/**
+ * Whether the claim says that nobody works on the issue: it is free, or past its lease and open to `me`. `mine` alone does
+ * not say so, because two sessions of one campaign folder are the same holder.
+ */
+export const isClaimOver = (record: ClaimRecord, me: ClaimHolder, now: number): boolean =>
+  record.state === 'free' || (idleOf(record, now) > CLAIM_LEASE_MS && standingOf(record, me, now) !== 'held');
 
 const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number): ClaimRecord => ({ v: 1, state, ...me, at: new Date(now).toISOString() });
 

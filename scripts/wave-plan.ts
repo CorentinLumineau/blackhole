@@ -14,6 +14,8 @@ import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
+import { claimHolder, gitClaimStore, isClaimOver } from './lib/claim-ref.ts';
+import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
@@ -114,20 +116,44 @@ function sizingOf(config: Config): PrSizing {
 }
 
 /**
- * The live peers' claims on this campaign dir, then the same-lane labels no own record claims
- * (`labelClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
+ * `labelled` (`labelClaims`) without the issues whose claim is over (`isClaimOver`): a session that stopped leaves its label
+ * behind. An issue with no claim ref keeps its hold, and so does every one when the refs cannot be read. The refs are read
+ * only for a label that holds something.
+ */
+function withoutEndedClaims(dir: string, lane: string | null | undefined, labelled: Record<string, string>): Record<string, string> {
+  const issues = Object.keys(labelled).map(Number);
+  if (!issues.length) return labelled;
+  try {
+    const tips = gitClaimStore(path.dirname(dir))?.read(issues);
+    const me = claimHolder(dir, resolveInitiativeLane(lane));
+    const now = Date.now();
+    return Object.fromEntries(Object.entries(labelled).filter(([n]) => {
+      const tip = tips?.get(Number(n));
+      return !tip || !isClaimOver(tip.record, me, now);
+    }));
+  } catch (error) {
+    console.error(`wave-plan: claims unreadable, every label holds: ${error instanceof Error ? error.message : String(error)}`);
+    return labelled;
+  }
+}
+
+/**
+ * The live peers' claims on this campaign dir, then the same-lane labels no own record claims and no ended
+ * claim leaves behind (`labelClaims`, `withoutEndedClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
  * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
  * plan: an unreadable one adds no record claim and says so on stderr, and every own-lane label holds.
  */
 function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config): { claims: Record<string, string>; own: string[] } {
-  const lanes = ownLanes(readLaneConfig(config).lane);
+  const { lane } = readLaneConfig(config);
+  const lanes = ownLanes(lane);
+  const labelHolds = (own: readonly number[]): Record<string, string> => withoutEndedClaims(dir, lane, labelClaims(issues, lanes, own));
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     const own = ownViewForCampaign(dir);
-    return { claims: { ...labelClaims(issues, lanes, own.claims), ...peerClaims(peers) }, own: own.sessions };
+    return { claims: { ...labelHolds(own.claims), ...peerClaims(peers) }, own: own.sessions };
   } catch (error) {
     console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: labelClaims(issues, lanes, []), own: [] };
+    return { claims: labelHolds([]), own: [] };
   }
 }
 

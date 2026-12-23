@@ -464,7 +464,7 @@ worker and leave branch and PR as they are; the next forge sync blocks the entry
 **Release.** Run `bun run scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
 a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
-`wave-plan`, `labelClaims`, for a session with no registry record), on `stop --abandon` and on a
+`wave-plan`, `labelClaims`, for a session with no registry record, until the claim is over), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
 
