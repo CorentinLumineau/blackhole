@@ -129,6 +129,10 @@ describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () =>
     expect(gate).toContain('Any other repo');
   });
 
+  test('a self-hosted fix round rebuilds before every later push', () => {
+    expect(gate).toContain('`bun run build` again before every later `git push`');
+  });
+
   test("the consumer's declared checks and CI-delegation rule bound local runs", () => {
     expect(gate).toContain('**Check scope**');
     expect(gate).toContain('`AGENTS.md` / `CLAUDE.md`');
