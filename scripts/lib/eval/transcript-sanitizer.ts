@@ -119,6 +119,17 @@ export function scrubText(text: string, options: ScrubOptions = {}): string {
   return out;
 }
 
+/**
+ * `scrubText` over every string and key of a JSON value. It runs before serialization: on serialized
+ * JSON a pattern can consume the letter of an escape such as `\n` and leave the document unparseable.
+ */
+export function scrubValue(value: unknown, options: ScrubOptions = {}): unknown {
+  if (typeof value === 'string') return scrubText(value, options);
+  if (Array.isArray(value)) return value.map((v) => scrubValue(v, options));
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [scrubText(k, options), scrubValue(v, options)]));
+}
+
 function pick(obj: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const k of keys) {
@@ -229,7 +240,7 @@ export function sanitizeTranscript(rawJsonl: string, options: SanitizeOptions = 
     }
     const reduced = reduceRecord(obj, { keepReport, keepProse, keepUsage });
     if (!reduced) continue;
-    out.push(scrubText(JSON.stringify(reduced), { home, scratch, user, repo, canaries }));
+    out.push(JSON.stringify(scrubValue(reduced, { home, scratch, user, repo, canaries })));
   }
 
   return out.length ? `${out.join('\n')}\n` : '';

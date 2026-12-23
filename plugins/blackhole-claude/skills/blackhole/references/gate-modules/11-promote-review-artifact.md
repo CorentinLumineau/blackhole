@@ -12,7 +12,7 @@ Delete]` — ADR-021 A2).
     renderer SSOT: `scripts/lib/promote-review-artifact.ts` (ledger rows for `issue_ref`, final
     iteration selection, `recheck[]` resolution per plan).
     **Consumer worktree** (issue #687): the script lives in the vendored plugin — invoke with
-    `bun run --cwd <plugin-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/promote-review-artifact.ts --ledger
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/promote-review-artifact.ts --ledger
     <consumer>/.blackhole/findings-ledger.json …` or `scripts/consumer-promote-review.sh` from the
     consumer repo (resolves `vendor/blackhole` or `BLACKHOLE_PLUGIN_ROOT`).
 *   **Stage**: write CLI outputs under `.blackhole/staged/<issue>/` and append one manifest entry
@@ -37,6 +37,9 @@ Delete]` — ADR-021 A2).
     markdown from the live findings ledger (`renderReviewMarkdown`) and diffs it against the
     committed file (`merge-gate.md` §5), not merely checking the file exists.
 *   **PR-body record**: `Promoted Review Artifact: <target_path> (from ledger issue #N)`.
+*   **CI presence warning**: the blackhole repository's own `scripts/pr-lint.sh` warns while a PR has no review document for any issue it links,
+    also on a merge path that never runs the campaign gate. It is expected until this step has run. A PR merged without one says why
+    in its body: `Review: skipped, <reason>`.
 
 ### Adopted-entry carry (`adopted.stage: carry`, ADR-084)
 

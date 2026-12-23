@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
-import { withTempDir } from './lib/test-fixtures.ts';
+import { runGit, withTempDir } from './lib/test-fixtures.ts';
+import { assertRunsHead } from './e2e-live.ts';
 import { validateAttestation, type Attestation } from './lib/e2e/live/attestation.ts';
 import { RUNS_FILE, declaredHookEvents, evaluateSpike, miniHeld, runLive, runSpike, spikePrintCommand, unscriptedForgeCalls } from './lib/e2e/live/commands.ts';
 import { LIVE_ISOLATION_FLAGS } from './lib/e2e/live/flags.ts';
@@ -97,8 +98,76 @@ describe('the CLI arguments', () => {
     expect(res.stdout).toContain('spike: pass');
   });
 
+  test('run refuses a plugin tree that is not this checkout built', () => {
+    const res = cli(['run', '--out', '<temp>', '--max-cost-usd', '1', '--model', 'm', '--plugin-dir', path.join(CHECKOUT_ROOT, 'plugins', 'absent')]);
+    expect(res).toMatchObject({ status: 2, spawned: false });
+    expect(res.stderr).toMatch(/uncommitted changes|out of sync with src/);
+  });
+
   test('known flags still reach the run', () => {
     expect(cli(['spike', '--model', 'opus', '--max-budget-usd', '0.5']).spawned).toBe(true);
+  });
+});
+
+describe('assertRunsHead', () => {
+  /** A committed checkout whose build copies `src/a` into `plugins/p`. */
+  const checkout = (run: (dir: string) => void): void =>
+    withTempDir('e2e-live-head-', (dir) => {
+      const write = (rel: string, text: string) => {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), text);
+      };
+      write('scripts/build.ts', "import * as fs from 'fs';\nfs.rmSync('plugins/p', { recursive: true, force: true });\nfs.cpSync('src', 'plugins/p', { recursive: true });\n");
+      write('src/a', 'one');
+      write('plugins/p/a', 'one');
+      runGit(dir, ['init', '-q']);
+      runGit(dir, ['add', '-A']);
+      runGit(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'seed']);
+      run(dir);
+    });
+  const attestation = (dir: string) => path.join(dir, 'e2e', 'attestation.json');
+  const check = (dir: string, pluginDir = path.join(dir, 'plugins', 'p'), out = attestation(dir)) => () => assertRunsHead(dir, pluginDir, out);
+
+  test('accepts a committed, built plugin tree', () => {
+    checkout((dir) => expect(check(dir)).not.toThrow());
+  });
+
+  test.each(['src/a', 'plugins/p/a'])('refuses an uncommitted change to %s', (rel) => {
+    checkout((dir) => {
+      fs.writeFileSync(path.join(dir, rel), 'two');
+      expect(check(dir)).toThrow('uncommitted changes');
+    });
+  });
+
+  test.each(['e2e/evals/case/prompt.md', 'e2e/bin/gh', 'e2e/live/sandbox/forge.json'])('refuses an uncommitted %s, which the run reads', (rel) => {
+    checkout((dir) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), 'x');
+      expect(check(dir)).toThrow('uncommitted changes');
+    });
+  });
+
+  test('accepts the attestation an earlier run left uncommitted', () => {
+    checkout((dir) => {
+      fs.mkdirSync(path.join(dir, 'e2e'));
+      fs.writeFileSync(attestation(dir), '{}');
+      expect(check(dir)).not.toThrow();
+    });
+  });
+
+  test('refuses a committed plugin tree that was not rebuilt', () => {
+    checkout((dir) => {
+      fs.writeFileSync(path.join(dir, 'src', 'a'), 'two');
+      runGit(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'edit']);
+      expect(check(dir)).toThrow('out of sync with src/');
+    });
+  });
+
+  test('a plugin tree outside the checkout may only be attested to another file', () => {
+    checkout((dir) => {
+      expect(check(dir, path.dirname(dir))).toThrow('outside the checkout');
+      expect(check(dir, path.dirname(dir), path.join(dir, 'other.json'))).not.toThrow();
+    });
   });
 });
 

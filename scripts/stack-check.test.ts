@@ -127,8 +127,11 @@ describe('stack-check CLI', () => {
     const r = cli('--pr', '9', '--open-prs', file, '--fix');
     expect(r.code).toBe(1);
     expect(r.out).toContain('V-STACK-02');
-    expect(r.out).toContain('stack-repair.ts restack');
+    expect(r.out).toContain('stack-repair.ts" restack');
     expect(r.out).toContain('--parent-branch feat-7 --parent-pr 7');
+    const gitea = cli('--pr', '9', '--open-prs', file, '--fix', '--forge', 'gitea', '--queue', '/c/.blackhole/queue.json');
+    expect(gitea.out).toContain('--queue /c/.blackhole/queue.json');
+    expect(gitea.out).toContain('--forge gitea');
   });
 
   test('--open-prs with no overlap is exit 0', () => {

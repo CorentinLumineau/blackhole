@@ -69,6 +69,21 @@ describe('renderStatusHtml — hostile state is escaped', () => {
   });
 });
 
+describe('renderStatusHtml — findings parked for manual triage', () => {
+  const page = (rule?: string) => {
+    const findings = ['F-1', 'F-2'].map((id) => ({ id, vcode: 'V-X-01', severity: 'WARN', status: 'open', summary: 's', reconciliation_rule: rule }));
+    const r = report(QUEUE_BENIGN, { ledger: { findings } });
+    return { count: r.ledger_manual_triage, html: renderStatusHtml(r) };
+  };
+
+  test('the report counts them and the page names the count, or stays silent at zero', () => {
+    expect(page('manual-triage').count).toBe(2);
+    expect(page('manual-triage').html).toContain('2 parked for manual triage');
+    expect(page().count).toBe(0);
+    expect(page().html).not.toContain('parked for manual triage');
+  });
+});
+
 describe('renderStatusHtml — self-contained page', () => {
   const html = renderStatusHtml(report(QUEUE));
 

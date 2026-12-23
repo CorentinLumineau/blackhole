@@ -221,7 +221,7 @@ describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'initiative-plan.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'initiative-plan.json', 'lifecycle.json', 'mercure-audit-contract.json', 'queue.json', 'scaling.json']);
     });
   });
 

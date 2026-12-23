@@ -65,7 +65,7 @@ const buildOutput = ownsBuildOutput(repoRoot);
 
 const readSnapshot = async (): Promise<OpenPrSnapshot> => {
   const forge = (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
-  const adapter = createForgeAdapter({ repo: campaignSlug(forge, requireFlag(flags, 'repo-slug'), path.dirname(path.resolve(queuePath))), forge, checkout: repoRoot });
+  const adapter = createForgeAdapter({ repo: campaignSlug(forge, requireFlag(flags, 'repo-slug'), { queue: queuePath, checkout: repoRoot }), forge, checkout: repoRoot });
   return buildOpenPrSnapshot(
     adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
   );
@@ -86,7 +86,10 @@ const snapshotForRun = async (): Promise<OpenPrSnapshot> =>
   typeof flags['open-prs'] === 'string' ? readSnapshotFile(flags['open-prs']) : readSnapshot();
 
 const recheck = async (pr: number): Promise<number> => {
-  const snapshot = await snapshotForRun();
+  if (typeof flags['open-prs'] !== 'string') requireFlag(flags, 'repo-slug');
+  const snapshot = await snapshotForRun().catch(
+    (err: unknown): OpenPrSnapshot => ({ status: 'unknown', reason: err instanceof Error ? err.message : String(err) }),
+  );
   const decision = recheckStack(pr, snapshot, {
     isOwned: (branch) => isOwnedQueueBranch(branch, issues),
     conflicts: (me, other) =>

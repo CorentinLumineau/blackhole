@@ -3,6 +3,7 @@ import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
+import { isManualTriage } from '../worker-json/constants.ts';
 import { escapeRegExp } from '../check-common.ts';
 import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
 import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
@@ -487,6 +488,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       summary: redactFindingSummary(f, withhold),
       issue_ref: f.issue_ref ?? null,
     })),
+    ledger_manual_triage: findings.filter(isManualTriage).length,
     host: { pace: input.paceLine, notes: input.hostNotes },
     scope_record: { recorded: scopeEntries.length > 0, entries: scopeEntries },
     decisions: decisionRows,

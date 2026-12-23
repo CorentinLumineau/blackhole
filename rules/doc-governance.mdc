@@ -72,14 +72,14 @@ issue and a close/merge but is not that exact form. Nothing evaluates the trigge
 forge, and the lint never blocks.
 
 An instantiated companion-file template — currently only `documentation/reference/journeys.md`
-(`templates/companion-files/journeys.md.template`) — may carry `status: template` instead of
+(`${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/companion-files/journeys.md.template`) — may carry `status: template` instead of
 one of the four values listed above. This is already accepted, not a new exception granted
 here: `doc-health.check.ts`'s `V-DOC-GOV-02` check (`findMissingFrontmatter`,
 driven by its `LIFECYCLE_KEYS` table) only checks the `status` key's **presence**, never its value
 against an enum, so `status: template` has always passed. This is a scoped, one-off exception
 for companion-file templates only, not a general loosening of the `status` enum: the value
 signals the file is unfilled placeholder content, and the owning hunt-kind band (`ux-coherence`)
-is the one consumer that treats it as not-yet-ground-truth (`templates/companion-files/README.md`
+is the one consumer that treats it as not-yet-ground-truth (`${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/companion-files/README.md`
 § `journeys.md` hunt-kind gate).
 
 ## Supersede-on-Overwrite
@@ -240,10 +240,9 @@ The fix is not a literal port of mercure's `SessionStart` hook: blackhole's orch
 continuous session looped across many turns, not mercure's per-invocation Claude Code CLI
 session, so a `SessionStart` hook would fire once per orchestrator *session* rather than once
 per *turn* — under-delivering the "every phase sees documentation debt" guarantee the signal
-exists for. Instead, `blackhole-state.md` § Doc-Health Signal wires the refresh into the same
-per-turn cadence § Sync already uses for forge reconciliation — a markdown-instructed protocol
-step, not a Claude-Code-native hook, achieving the equivalent cadence with a primitive this repo
-already has.
+exists for. Instead, `blackhole-state.md` § Doc-Health Signal puts the refresh inside the
+forge sync, which runs every turn, at most once a day. A step that only a reference page named was
+not run for 111 days.
 
 Scope boundary restated in one sentence: this channel only ever refreshes blackhole's own
 Scope-1 `documentation/` tree by default; run with `--repo-root <consumer root>` it gives a

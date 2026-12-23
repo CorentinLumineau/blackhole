@@ -32,7 +32,8 @@ import { forgeDeclaredCrossRepo } from '../pr-dependencies.ts';
 import { readPluginVersion } from '../plugin-drift.ts';
 import { readPluginUpdateDetail } from '../../plugin-update-signal.ts';
 import { readWorkerContext } from '../worker-context-report.ts';
-import type { LedgerJson, QueueJson, StatusReport } from './types.ts';
+import { DOC_HEALTH_FILE, docHealthStaleness } from '../daily-signals.ts';
+import type { DocHealthSummary, LedgerJson, QueueJson, StatusReport } from './types.ts';
 
 /** The plugin (or checkout) the running script ships in. */
 export const PLUGIN_ROOT = path.join(import.meta.dir, '..', '..', '..');
@@ -147,7 +148,7 @@ export async function collectStatusReport(
     runContext: runContextRead.status === 'ok' ? runContextRead.value : null,
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
-    docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
+    docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues, Date.parse(generatedAt)),
     parallel: readParallelInput(campaignDir, config as { catchup?: unknown }),
     workerContext: readWorkerContext(campaignDir),
     agentWait: readAgentWaitOrNull(campaignDir),
@@ -267,17 +268,15 @@ function findOpenDocLifecycleTask(
   return ledgerMatches[0] ?? null;
 }
 
-function readDocHealthSummary(campaignDir: string): {
-  doc_debt: 'yes' | 'no';
-  lifecycle_debt: number;
-  decision_log_silent_prs: number;
-} | null {
-  const read = readOptionalJson(path.join(campaignDir, 'doc-health.json'));
+function readDocHealthSummary(campaignDir: string, now: number): DocHealthSummary {
+  const read = readOptionalJson(path.join(campaignDir, DOC_HEALTH_FILE));
+  if (read.status === 'error') return { stale: 'unreadable' };
   const raw = read.status === 'ok' ? read.value : null;
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const rec = raw as Record<string, unknown>;
-  if ((rec.doc_debt !== 'yes' && rec.doc_debt !== 'no') || typeof rec.lifecycle_debt !== 'number') return null;
+  const stale = docHealthStaleness(raw, now);
+  const rec = (raw ?? {}) as Record<string, unknown>;
+  if ((rec.doc_debt !== 'yes' && rec.doc_debt !== 'no') || typeof rec.lifecycle_debt !== 'number') return { stale: stale ?? 'incomplete' };
   return {
+    ...(stale ? { stale } : {}),
     doc_debt: rec.doc_debt,
     lifecycle_debt: rec.lifecycle_debt,
     decision_log_silent_prs: typeof rec.decision_log_silent_prs === 'number' ? rec.decision_log_silent_prs : 0,
@@ -295,6 +294,7 @@ export function readDocLifecycle(
   queue: QueueJson,
   ledger: LedgerJson,
   openIssues?: OpenIssueRead | null,
+  now = Date.now(),
 ): DocLifecycleRead {
   const docs = config.docs_governance;
   if (!writeGovernanceActive(docs)) return null;
@@ -308,7 +308,7 @@ export function readDocLifecycle(
       archivable: plan.archivable.length,
       skipped: plan.skipped.length,
       task: findOpenDocLifecycleTask(queue, ledger, openIssues),
-      docHealth: readDocHealthSummary(campaignDir),
+      docHealth: readDocHealthSummary(campaignDir, now),
     });
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };

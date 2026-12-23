@@ -236,14 +236,15 @@ describe('route-artifacts CLI — pr phase of an issue whose first pull request 
   const landed = '---\ntype: plan\nstatus: archived\nlast_updated: 2026-12-23\n---\n\n# Plan\n\nTwo pull requests.\n';
 
   /** A checkout whose `ref` holds `onBase` at the target; the campaign stages `inStaging` for it. */
-  const check = async (onBase: string | null, inStaging: string | null, opts: { ref?: string; args?: string[] } = {}) => {
+  const check = async (onBase: string | null, inStaging: string | null, opts: { ref?: string; args?: string[]; to?: string } = {}) => {
+    const to = opts.to ?? target;
     write('.blackhole/config.json', { target_branch: 'main' });
     write('.blackhole/findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: {} }] });
-    write('.blackhole/staged/7/manifest.json', { issue: 7, updated_at: 'x', entries: [{ route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: '.blackhole/staged/7/plan.md', target_path: target, target_kind: 'new_file' }] });
+    write('.blackhole/staged/7/manifest.json', { issue: 7, updated_at: 'x', entries: [{ route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: '.blackhole/staged/7/plan.md', target_path: to, target_kind: 'new_file' }] });
     if (inStaging !== null) write('.blackhole/staged/7/plan.md', inStaging);
     write('.blackhole/diff.txt', 'src/a.ts\n');
     write('.gitignore', '.blackhole/\n');
-    if (onBase !== null) write(target, onBase);
+    if (onBase !== null) write(to, onBase);
     runGit(dir, ['init', '--quiet', '-b', 'work']);
     runGit(dir, ['add', '-A']);
     runGit(dir, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'base']);
@@ -263,6 +264,34 @@ describe('route-artifacts CLI — pr phase of an issue whose first pull request 
     const r = await check(onBase, inStaging);
     expect(r.code).toBe(1);
     expect(r.stderr.trim()).toBe(`route-artifacts: issue #7 (V-AUTO-03): staged target ${target} is not in the PR diff, and origin/main does not hold the staged text`);
+  });
+  test.each([
+    ['Proposed', 'accepted', 'accepted'],
+    ['proposed', 'proposed', null],
+    ['accepted', 'proposed', null],
+    ['superseded', 'accepted', null],
+    ['proposed  # owner to decide', 'accepted', 'accepted'],
+    ['"proposed" # owner to decide', 'accepted', 'accepted'],
+    ['proposed<!-- owner to decide -->', 'accepted', 'accepted'],
+    ['proposed', 'proposed  <!-- awaiting owner -->', null],
+    ['proposed', 'proposed<!-- awaiting owner -->', null],
+    ['proposed#1', 'accepted', null],
+    ['proposed', '', 'without a status'],
+    ['proposed', '# to be decided', 'without a status'],
+  ])('an ADR that is "%s" on the base and staged as "%s" is refused as %p', async (onBase, inStaging, named) => {
+    const to = 'documentation/decisions/ADR-001-one-queue.md';
+    const adr = (status: string) => `---\ntype: adr\nstatus: ${status}\n---\n\n# ADR-001\n\nUse one queue.\n`;
+    const r = await check(adr(onBase), adr(inStaging), { to });
+    expect(r.code).toBe(named ? 1 : 0);
+    expect(r.stderr.trim()).toBe(named ? `route-artifacts: issue #7 (V-AUTO-03): staged target ${to} is not in the PR diff, and origin/main holds the ADR as proposed while the staged copy is ${named}` : '');
+  });
+  test('passes for another document that is proposed on the base and accepted in staging', async () => {
+    const plan = (status: string) => `---\ntype: plan\nstatus: ${status}\n---\n\n# Plan\n\nOne step.\n`;
+    expect((await check(plan('proposed'), plan('accepted'))).code).toBe(0);
+  });
+  test('passes for a landed document larger than the default output buffer', async () => {
+    const long = `${staged}${'A line of the plan.\n'.repeat(60_000)}`;
+    expect((await check(long, long)).code).toBe(0);
   });
   test('reads the branch a stacked pull request targets when --base-ref names it', async () => {
     const parent = 'refs/remotes/origin/claude/issue-6';

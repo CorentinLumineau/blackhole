@@ -40,7 +40,7 @@ Every queue `status` and `phase`, its transition owner and its forge claim label
 | `usage-history.jsonl` | Weekly usage readings (`observed_at`, `used_percentage`, `resets_at`, and the optional `account`, the writer's `accountKey`: `BLACKHOLE_ACCOUNT`, else a digest of the config dir; a row from before the key was stamped omits it), one per (`observed_at`, `account`), newest 200 lines (gitignored, appended by `scripts/usage-probe.ts`, read by the status page's Pace row) |
 | `wave-receipt.json` | The approved set of the last `scripts/wave-plan.ts check --proposal` that exited 0 (`receipt_id`, `inputs_digest`, `units`, `actions`, `held`, `slots`, `at`), written into every covered campaign dir; per machine, the spawn gate's receipt (V-WAVE-01) |
 | `wave-plan.json` | The last wave `scripts/wave-plan.ts plan --write` printed (`planWave`), per machine, diagnostic scratch beside `pace-log.jsonl`; never queue state (gitignored, stays local) |
-| `worker-context.json` | Runtime worker cost: median first-turn cache creation per role, spawns per merged PR, fix-round respawns split cache-warm/cold (gitignored, per machine, written by `scripts/worker-context-report.ts --record`, read by `campaign-status.ts`) |
+| `worker-context.json` | Runtime worker cost: median first-turn cache creation per role, spawns per merged PR, fix-round respawns split cache-warm/cold (gitignored, per machine, written once a day by the forge sync and by `scripts/worker-context-report.ts --record`, read by `campaign-status.ts`) |
 | `agent-wait.json` | CI wait of each merged pull request, one reading per issue and pull request (`schemas/agent-wait.json`); a cache of the forge's run records, written by `scripts/forge-sync.ts` at most 10 pull requests a turn (gitignored, per machine) |
 | `run-context.json` | What this run can do and the route resolved from it, rewritten at every bootstrap and resume (see `run-context.md`) |
 | `owner-decisions.json` | `{"decisions": [{date, text, refs?}]}` (rows with `refs` may also carry `nonce` or `releases`, see `state-branch.md`) — the owner's answers and scope/priority instructions, appended only by `scripts/campaign-record.ts decision` (gitignored; travels on the state branch; see `status-page.md` § What the orchestrator records) |
@@ -418,15 +418,16 @@ branch, a state file whose staged and unstaged versions differ, or a conflicting
 
 ## Doc-Health Signal
 
-Same cadence as § Sync above — start of every orchestrator turn (`doc-governance.md` §
-Doc-Tree Health Signal).
+`scripts/forge-sync.ts` refreshes `.blackhole/doc-health.json` when it is missing, incomplete or a
+day old (`scripts/lib/daily-signals.ts`), so no turn step runs it (`doc-governance.md` § Doc-Tree
+Health Signal). It does so when the repo has a `documentation/` directory and is either the plugin's
+own tree or a consumer with `docs_governance.enabled` resolving `true`; otherwise it is inert. A failed refresh is one
+line on stderr, never a failed sync. A file older than 2 days or without `lifecycle_debt` is stale: the
+status view prints its age, and a step that reads it refreshes it first.
 
-Self-hosting: when `scripts/checks/doc-health.check.ts` exists at repo root, refresh
-`.blackhole/doc-health.json` via `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doc-health-signal.ts`. Consumer repo: when
-`docs_governance.enabled` resolves `true` and the repo has a `documentation/` directory, run
+By hand, and for every other `campaign.repos[]` root:
 `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doc-health-signal.ts --repo-root <abs consumer root>`;
-it reads the consumer tree and writes only that repo's `.blackhole/doc-health.json`. Otherwise
-the step is inert — no error, no attempted invocation. The consumer pass is advisory and
+it reads the consumer tree and writes only that repo's `.blackhole/doc-health.json`. The consumer pass is advisory and
 read-only; the blocking `V-DOCHEALTH-01/02/04` stay Scope-1, and `reviewer.md` §
 Doc-Governance Judgment Audit still judges a consumer tree at review time.
 
@@ -456,11 +457,13 @@ is a git toplevel with that remote, else the project's own repository URL (a
 marketplace-installed plugin cache has no `origin`). The lookup runs with
 `GIT_TERMINAL_PROMPT=0`, a 5 s timeout and fails open: offline or ls-remote failure writes
 `behind: false`, prints no advisory line, and the CLI prints `plugin_update=unavailable`
-instead of `plugin_update=current`. `bootstrap` also refreshes the file when
+instead of `plugin_update=current`; a running version that cannot be read prints
+`plugin_update=unknown`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
-The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized host plugin-directory install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
+The advisory line is one sentence: `update available: X -> Y; <update step> at the next wave
+boundary`, the step following the install layout (`/plugin update` then `/reload-plugins`, `git pull`
+in a clone, the README Cursor copy commands, or `npx skills add`). Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized host plugin-directory install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

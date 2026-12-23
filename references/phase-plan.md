@@ -63,7 +63,7 @@ Staging (ADR-021 D1) — not restated here. Whenever the orchestrator, not the p
 unharnessed always), it spawns the design track through `orchestrator-dispatch.md` § Caller-side Design Fan-out.
 
 Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_screen_passed` with
-`bun run --cwd <plugin root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
 
 ## Plan approval gate
 

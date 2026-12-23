@@ -21,6 +21,7 @@ import {
   readPendingDecisions,
   resolvePendingDecision,
   noteShownIds,
+  noteShownIdsLocked,
   readShownIds,
   sameOptions,
   retiredSleepModeWarning,
@@ -354,10 +355,10 @@ export function runRecord(
         ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
       };
     }
-    const { decision } = withDecisionsLock(flags.campaignDir, () => {
+    const decision = withDecisionsLock(flags.campaignDir, () => {
       const added = addPendingDecision(readPendingDecisions(flags.campaignDir), { ...fields, created_at: now.toISOString() });
       writePendingDecisions(flags.campaignDir, added.file);
-      return added;
+      return added.decision;
     });
     const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
     // The publish may have merged another slot's state: print the row as it stands now.
@@ -367,8 +368,16 @@ export function runRecord(
       if (json) return published(JSON.stringify({ parked: false, question: decision.question }, null, 2), true, sent);
       return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
     }
-    noteShownIds(flags.campaignDir, [current]);
-    const moved = current.id === decision.id ? '' : ` — published as ${current.id}, not ${decision.id}: another slot's state was merged`;
+    // A new id was never told, but the row's own or one a merge gave it may have been, and an answer to that question can still come.
+    const toldFor = withDecisionsLock(flags.campaignDir, () => {
+      const told = readShownIds(flags.campaignDir)[current.id];
+      if (told !== undefined && told !== current.question) return told;
+      noteShownIdsLocked(flags.campaignDir, [current]);
+      return undefined;
+    });
+    const moved =
+      (current.id === decision.id ? '' : ` — published as ${current.id}, not ${decision.id}: another slot's state was merged`) +
+      (toldFor === undefined ? '' : ` — ${current.id} was last told for "${toldFor}": \`resolve\` refuses it until \`decide\` has listed the current ids`);
     if (json) {
       if (moved) process.stderr.write(`Parked ${current.id}${moved}\n`);
       return published(JSON.stringify(current, null, 2), true, sent);

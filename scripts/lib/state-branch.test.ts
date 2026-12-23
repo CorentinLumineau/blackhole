@@ -1238,6 +1238,18 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
     });
   });
 
+  test('a question its own publish folds into an id told for another is parked, said so, and not answered through that id', () => {
+    slots((a, b) => {
+      park(b, offline, 9);
+      park(a, online, 7);
+      const out = park(b, online, 7);
+      expect(out).toContain('Parked PD-1: approve PR 7?');
+      expect(out).toContain('PD-1 was last told for "approve PR 9?"');
+      expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('PD-1 names "approve PR 7?"');
+      expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+    });
+  });
+
   test('resolve refuses an id that names another question once synced, and no approval lands on it', () => {
     slots((a, b) => {
       park(b, offline, 9);

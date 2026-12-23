@@ -172,8 +172,12 @@ describe('eval-record CLI', () => {
       const manifestPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'manifest.json');
       expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')).recordedInputs)).toContain('composed:src/agents/implementer.md');
 
-      expect(await record(dir)).toBe(0);
       const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const metaPath = path.join(evalsRoot, 'incidents', 'demo-reviewer', 'meta.json');
+      const meta = () => JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+      fs.writeFileSync(metaPath, JSON.stringify({ ...meta(), provenance: 'synthetic-seed' }));
+      expect(await record(dir)).toBe(0);
+      expect(meta()).not.toHaveProperty('provenance');
       const notReRecorded = (): boolean => checkLock(dir, evalsRoot, readLock(evalsRoot)).fixtures['demo-reviewer'].notReRecorded;
       expect(notReRecorded()).toBe(false);
 
@@ -368,6 +372,23 @@ describe('eval-record CLI', () => {
       expect(authCode).toBe(2);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['error_during_execution', 0, 2],
+    ['success', 3, 2],
+    ['error_max_turns', 10, 0],
+  ])('a non-zero exit with a %s result after %i turns ends with status %i, and only a turn limit is recorded', async (subtype, turns, expected) => {
+    const runner: ClaudeRunner = () => ({ status: 1, stdout: `${JSON.stringify({ type: 'result', subtype, is_error: true, num_turns: turns, result: '' })}\n`, stderr: '' });
+    for (const [make, id] of [[makeRecordableRepo, 'workers/demo-worker'], [makeRecordableReviewerRepo, 'incidents/demo-reviewer']] as const) {
+      const dir = make();
+      try {
+        expect(await runCli(['--repo-root', dir], { runner, skipAuthCheck: true })).toBe(expected);
+        expect(fs.existsSync(path.join(dir, DEFAULT_EVALS_REL, id, 'transcript.jsonl'))).toBe(expected === 0);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
     }
   });
 });
@@ -565,6 +586,20 @@ describe('defaultClaudeRunner', () => {
     withClaudeStub(`if [ "$1" = --version ]; then ${version}; fi\ntouch "$(dirname "$0")/started"`, (dir) => {
       expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
       expect(fs.existsSync(path.join(dir, 'started'))).toBe(false);
+    });
+  });
+
+  it('raises an infrastructure error when the sandbox fails during the run', () => {
+    withClaudeStub('if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\necho "Linux sandbox HTTP bridge socket is missing (socat may have died). Restart to retry."', (dir) => {
+      expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+    });
+  });
+
+  it('raises an infrastructure error when the sandbox cannot start a command', () => {
+    const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'Exit code 1\nbwrap: Creating new namespace failed' }] } });
+    withClaudeStub(`if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\ncat "$(dirname "$0")/out.jsonl"`, (dir) => {
+      fs.writeFileSync(path.join(dir, 'out.jsonl'), `${line}\n`);
+      expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
     });
   });
 

@@ -1,7 +1,7 @@
 ## Dispatch route-artifact gate (V-AUTO-03, ADR-069)
 
 Before spawning an implementer for issue N, run these four steps in order (from a consumer repo, pin
-`--cwd <plugin root>` on each script):
+`--cwd "$BLACKHOLE_PLUGIN_ROOT"` on each script):
 
 1. **Record** the route a router workflow returned:
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.

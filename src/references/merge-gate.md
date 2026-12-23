@@ -255,7 +255,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   `{pr}` and `{head}`, so one that asserts the base itself is not told about `stacked_into`.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), opt-in `transient_exit_code`
-  (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR.
+  (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR. A command killed by the step's own timeout counts as 124. An attempt whose PR stays open is repeated up to `MAX_UNCONFIRMED_RERUNS` = 3 times, then blocks. A new head clears any block; a transient or unconfirmed block also expires after `stuck_after_minutes` (`expiring_block_since`), for one attempt per window, after every PR that has no such block.
 - **Exit codes**: 0 for every verdict (blocked, stuck and `locked` are data), 1 for an invalid
   queue file or a refused state write, 2 for usage.
 
@@ -401,7 +401,7 @@ recorded *before* step 4 merges, and its step 4.6 runs the repair per child afte
 ```
 bun run --cwd <abs child worktree> scripts/stack-repair.ts repair --queue <abs queue.json> \
   --repo-root <abs child worktree> --repo-slug <owner/repo> --base <target branch> \
-  --parent-issue <M> [--child-issue <N> --apply] [--forge <config.forge>]
+  --parent-issue <M> --forge <config.forge> [--child-issue <N> --apply]
 ```
 On Gitea each recovery prints a `ci-retrigger:` line (push-only; `forge-channels.md` § Operation table).
 
@@ -455,7 +455,7 @@ replay must equal the count from the recorded parent tip to the child head measu
 the same number the PR showed while its base was still the parent branch.
 
 **Has the parent landed?** Ask the forge, never git history: a squash or rebase landing is not an ancestor of the base, so waiting on ancestry never ends.
-Never run `git merge-base --is-ancestor <parent head> origin/<base>` to decide landing. Run `bun run --cwd <abs repo-root> scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> --forge <config.forge> (--parent-pr <P> | --queue <abs queue.json> --child-issue <N>)`;
+Never run `git merge-base --is-ancestor <parent head> origin/<base>` to decide landing. Run `bun run --cwd <abs repo-root> scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> --repo-root <abs repo-root> --forge <config.forge> (--parent-pr <P> | --queue <abs queue.json> --child-issue <N>)`;
 it prints `{"parentPr","state","landed","mergedAt","mergeCommitSha"}` and exits `0` merged, `1` open, `4` closed unmerged (the abandoned column above), `3` unreadable
 (a waiter retries next turn, never reads `3` as open or landed). `repair` reads the same state.
 

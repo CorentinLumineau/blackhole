@@ -4,7 +4,7 @@ Cursor SubagentStop hook install/behavior specs and the PreToolUse hook-events s
 
 ## SubagentStop hook (Cursor)
 
-**Install:** Merge the `hooks` block from `templates/hooks/subagent-stop-validate.json` into your project's `.cursor/hooks.json`. Requires `bun` on `PATH`; hook `command` paths are relative to the repo root.
+**Install:** Merge the `hooks` block from `.cursor/templates/hooks/subagent-stop-validate.json` into your project's `.cursor/hooks.json`. Requires `bun` on `PATH`; hook `command` paths are relative to the repo root.
 
 **Behavior:** On `subagentStop`, when the hook `matcher` hits `planner`, `implementer`, `reviewer`, `router`, `investigator`, `hunter`, or `auditor`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/validate-worker-json.ts --hook` with the stop payload on **stdin**. Non-zero exit blocks handoff (`failClosed: true`). Subagent stops with `status` `error` or `aborted`, or non-campaign subagents, pass through (exit `0`). A `planner` spawned as a critic returns `findings` and no `status`; it is checked against § Plan Critic of `worker-schemas.md` instead of the planner contract.
 
@@ -30,7 +30,7 @@ Fixture pairs for each role live under `fixtures/worker-json/`. Validator implem
 
 ## SubagentStop resume hook (Cursor, #154)
 
-**Install:** Merge the `hooks` block from `templates/hooks/subagent-stop-resume.json` **after** the validate hook entry in `.cursor/hooks.json`. Install guide: `templates/hooks/README.md`.
+**Install:** Merge the `hooks` block from `.cursor/templates/hooks/subagent-stop-resume.json` **after** the validate hook entry in `.cursor/hooks.json`. Install guide: `.cursor/templates/hooks/README.md`.
 
 **Behavior (Option C — hybrid):** On `subagentStop`, when the hook `matcher` hits `orchestrator`, `router`, `planner`, `implementer`, `reviewer`, `investigator`, `hunter`, or `auditor`, Cursor runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-resume-signal.ts --hook` with the stop payload on **stdin**. The hook always evaluates resume gates first, then atomically upserts `.blackhole/resume-request.json`. Exit is always `0` (`failClosed: false`).
 

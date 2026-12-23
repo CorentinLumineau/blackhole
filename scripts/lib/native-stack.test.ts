@@ -799,4 +799,10 @@ describe('merge_stacks poll failures', () => {
     expect(r).toMatchObject({ status: 'pending', reason: 'merge-async poll budget exhausted after 3 attempt(s)', attempts: 3 });
     expect(sleeps).toEqual([7, 7]);
   });
+
+  test('without an injected sleep the wait between polls is real', () => {
+    const started = performance.now();
+    run(enqueued, answer('{"status":"pending"}'));
+    expect(performance.now() - started).toBeGreaterThanOrEqual(14);
+  });
 });

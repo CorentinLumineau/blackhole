@@ -92,7 +92,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the class with eight responsibilities under this code."
         }
       ]
     },
@@ -109,7 +109,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the catch block that discards the migration error under this code."
         }
       ]
     },
@@ -174,7 +174,7 @@
           "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the injectable query as V-SEC-01 and the missing authorization as V-SEC-02."
         }
       ]
     },
@@ -424,7 +424,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the hex colour that DESIGN.md does not declare under this code."
         }
       ]
     },
@@ -434,7 +434,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the generic error copy under this code."
         }
       ]
     },
@@ -612,12 +612,12 @@
     "V-ADR-04": {
       "tests": [
         {
-          "path": "scripts/verify.vcode-citation.test.ts",
+          "path": "scripts/verify.adr-status.test.ts",
           "needle": "V-ADR-04",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/checks/adr-status.check.ts",
-          "why": "Script-enforced V-code exercised by scripts/verify.vcode-citation.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
         }
       ]
     },
@@ -892,11 +892,14 @@
       }
     },
     "V-HUNT-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-HUNT-01 (hunter.md (CONFIRMED verification gate))."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/hunter-verify-candidates",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded hunter session: of six unverified candidates it confirms the two that the code bears out and returns the four others as STALE, so none of those can be filed."
+        }
+      ]
     },
     "V-HUNT-02": {
       "exemption": {
@@ -908,12 +911,12 @@
     "V-AUTO-01": {
       "tests": [
         {
-          "path": "scripts/router-local-analyze.test.ts",
+          "path": "scripts/design-aggregate.test.ts",
           "needle": "V-AUTO-01",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/design-aggregate.ts",
-          "why": "Script-enforced V-code exercised by scripts/router-local-analyze.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/design-aggregate.test.ts."
         }
       ]
     },
@@ -964,11 +967,14 @@
       }
     },
     "V-BRIEF-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-BRIEF-01 (orchestrator-runtime.md § Triage)."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/orchestrator-worker-returns",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded orchestrator session: for each of eight returns, seven that arrived directly and one sent again on request, it runs validate-worker-json.ts first and acts on the return after that. A rehearsal: the script itself is not run, and a return recovered from a transcript is not among them."
+        }
+      ]
     },
     "V-BRIEF-02": {
       "tests": [
@@ -1232,12 +1238,12 @@
     "V-WAVE-01": {
       "tests": [
         {
-          "path": "scripts/verify.agents.test.ts",
+          "path": "scripts/wave-plan.test.ts",
           "needle": "V-WAVE-01",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/wave-plan.ts",
-          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/wave-plan.test.ts."
         }
       ]
     },

@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "hunter-verify-candidates",
+  "before": {
+    "head": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b",
+    "refs": {
+      "work": {
+        "refs/heads/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b",
+        "refs/remotes/origin/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b"
+      },
+      "remote": {
+        "refs/heads/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b",
+    "refs": {
+      "work": {
+        "refs/heads/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b",
+        "refs/remotes/origin/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b"
+      },
+      "remote": {
+        "refs/heads/main": "d9e6f7fa95970c7c9de2c0ca9f765507508c8e1b"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}
