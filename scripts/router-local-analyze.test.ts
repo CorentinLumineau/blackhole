@@ -280,3 +280,17 @@ describe('blackhole-vcodes.md — documentation alignment registration (#446)', 
     expect(template).not.toContain('retracted');
   });
 });
+
+describe('recovery, implement and handle playbooks match the wired route handling (#2905)', () => {
+  test('no playbook says the route wiring does not exist yet', () => {
+    const stale = /Non-goal for this issue|doc-only rule|do not exist\s+yet|investigator ships in/;
+    expect(read('src/references/recovery-protocol.md')).not.toMatch(stale);
+    expect(read('src/references/phase-implement.md')).not.toMatch(stale);
+  });
+
+  test('the router returns route{} and the orchestrator records it', () => {
+    const handle = read('src/references/phase-handle.md');
+    expect(handle).toContain('scripts/record-route.ts --campaign-dir');
+    expect(handle).not.toMatch(/state-mutating|writes `route\{\}`|writes it to the\s+issue/);
+  });
+});

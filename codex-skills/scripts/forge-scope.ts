@@ -1,4 +1,8 @@
+import * as fs from 'fs';
 import * as path from 'path';
+import { runGh } from './lib/forge-adapter/cli.ts';
+import { runGlab } from './lib/forge-adapter/glab-cli.ts';
+import { runGt } from './lib/forge-adapter/gt-cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 
 export type CampaignScope = {
@@ -118,6 +122,8 @@ export function buildCreateArgsWithCampaignLabel(
   return args;
 }
 
+const buildListScopeArgs = (config: CampaignConfig): string[] => buildListArgs(readScope(config));
+
 export function resolveConfigPath(): string {
   if (process.env.CAMPAIGN_CONFIG) {
     return process.env.CAMPAIGN_CONFIG;
@@ -130,19 +136,43 @@ export function loadConfig(): CampaignConfig {
   return readJsonFile(configPath, configPath) as CampaignConfig;
 }
 
-if (import.meta.main) {
-  const cmd = process.argv[2];
+/** A `-` file argument (`-`, `--body-file=-`, `-F-`): the CLI reads stdin, which a captured spawn only gets when it is passed on. */
+const readsStdin = (arg: string): boolean => /^(?:-|-F=?-|--[\w-]+=-)$/.test(arg);
 
-  if (cmd === 'list-args') {
-    const config = loadConfig();
-    const args = buildListArgs(readScope(config));
-    console.log(args.join(' '));
-  } else if (cmd === 'create-args') {
-    const config = loadConfig();
-    const args = buildCreateArgsWithCampaignLabel(config);
-    console.log(args.join(' '));
+const FORGE_CLIS = {
+  gh: (args: string[]) => runGh(args, args.some(readsStdin) ? { input: fs.readFileSync(0, 'utf-8') } : {}),
+  glab: (args: string[]) => runGlab(args),
+  gt: (args: string[]) => runGt(args),
+};
+
+const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <args…> | <list-args|create-args>';
+
+/**
+ * Runs `command` with the scope flags appended to its argv and returns its exit status. No shell
+ * reads the scope values, so a milestone or label holding spaces or quotes stays one argument.
+ */
+function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
+  const run = FORGE_CLIS[cli as keyof typeof FORGE_CLIS];
+  if (cli !== 'gh' && args.some(readsStdin)) {
+    console.error(`forge-scope: stdin is not passed to ${cli}; give the body as an argument`);
+    return 1;
+  }
+  const result = run([...args, ...scopeArgs]);
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr || (result.error ? `${result.error.message}\n` : ''));
+  return result.status ?? 1;
+}
+
+if (import.meta.main) {
+  const [cmd, ...command] = process.argv.slice(2);
+  const builder = cmd?.startsWith('list') ? buildListScopeArgs : buildCreateArgsWithCampaignLabel;
+
+  if ((cmd === 'list' || cmd === 'create') && Object.hasOwn(FORGE_CLIS, command[0] ?? '')) {
+    process.exitCode = runScoped(builder(loadConfig()), command);
+  } else if (cmd === 'list-args' || cmd === 'create-args') {
+    for (const arg of builder(loadConfig())) console.log(arg);
   } else {
-    console.error('Usage: bun scripts/forge-scope.ts <list-args|create-args>');
+    console.error(USAGE);
     process.exit(1);
   }
 }

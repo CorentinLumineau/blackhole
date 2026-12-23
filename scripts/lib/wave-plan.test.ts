@@ -54,6 +54,81 @@ describe('checkProposal R2 drain first', () => {
   });
 });
 
+describe('checkProposal accepts what planWave prints', () => {
+  test('a drain unit held peer-claim is not a drain-first breach (#2901)', () => {
+    const wave: WaveInput = { ...input({}), campaigns: [{ repo: 'r', issues: { '1': openPr(1, 'NEEDS_CHANGES'), '2': ready({ pareto: p(8, 5) }) }, peerClaims: { '1': 'sess_peer' } }] };
+    const plan = planWave(wave);
+    expect(plan.units.map((u) => u.id)).toEqual(['r#2']);
+    expect(checkProposal(wave, { units: plan.units, actions: plan.actions }).violations).toEqual([]);
+  });
+
+  test('random queues: plan then check is ok, whatever is held', () => {
+    let seed = 2901;
+    const rand = (n: number): number => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const pick = <T>(xs: readonly T[]): T => xs[rand(xs.length)];
+    const maybe = <T extends object>(oneIn: number, v: T): T | Record<string, never> => (rand(oneIn) === 0 ? v : {});
+    const notes = ['awaiting-ruling-recheck', 'blocked-escalated:Permanent:ci', 'merge-order cycle with #9', 'waiting-on-trunk-fix', 'another lane: in-progress:cursor', 'needs-chef', 'ci-red', 'restack', 'label-missing'];
+    const paths = () => maybe(3, { touch_paths: [`src/${pick(['a', 'b', 'h1', 'h2'])}/x.ts`] });
+    const issue = (n: number): QueueIssue => {
+      const common: QueueIssue = { ...paths(), ...maybe(6, { notes: pick(notes), status: 'blocked' }), ...maybe(12, { migration_slot: true }) };
+      if (rand(2) === 0) {
+        return {
+          ...openPr(n, pick([null, 'LGTM', 'NEEDS_CHANGES'])),
+          ...common,
+          ...maybe(10, { route: undefined }),
+          ...maybe(10, { dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' } }),
+          ...maybe(12, { merge_hold: true }),
+          ...maybe(12, { pr_facts: { state: 'unknown' as const, verdict: null, mergeable: null, read_at: 't' } }),
+        };
+      }
+      return ready({
+        ...maybe(1, { pareto: p(1 + rand(10), 1 + rand(10)) }),
+        ...maybe(12, { pareto: undefined }),
+        ...maybe(4, { phase: pick(['plan', 'implement', 'review', 'loop']) }),
+        ...maybe(8, { depends_on: [1 + rand(8)] }),
+        ...maybe(12, { route: { needs_split: true } }),
+        ...common,
+      });
+    };
+    const reasons = new Set<string>();
+    for (let round = 0; round < 2000; round++) {
+      const campaigns: WaveInput['campaigns'] = Array.from({ length: 1 + rand(2) }, (_, r) => {
+        const numbers = Array.from({ length: 1 + rand(9) }, (_, i) => i + 1);
+        const issues = Object.fromEntries(numbers.map((n) => [String(n), issue(n)]));
+        const milestone = (id: string, own: number[], depends_on: string[] = []) => ({ id, issues: own, depends_on, status: 'pending' as const });
+        return {
+          repo: `r${r}`,
+          issues,
+          hotFiles: ['src/h1/x.ts', 'src/h2/x.ts'],
+          ...maybe(3, { peerClaims: { [String(pick(numbers))]: 'sess_peer', [String(pick(numbers))]: 'sess_peer' } }),
+          ...maybe(3, { openPrCap: 1 + rand(3) }),
+          ...maybe(3, { initiatives: { a: { topic: 't', status: 'active' as const, milestones: [milestone('M1', numbers.slice(0, 3)), milestone('M2', numbers.slice(3, 5), ['M1'])] } } }),
+        };
+      });
+      const wave: WaveInput = {
+        campaigns,
+        ...gates,
+        parallelMax: 1 + rand(6),
+        ...maybe(4, { resource: { verdict: 'defer', batch_size: 0, reasons: [] } as unknown as WaveInput['resource'] }),
+        ...maybe(4, { resource: { verdict: 'go', batch_size: 1, reasons: [] } as unknown as WaveInput['resource'] }),
+        ...maybe(8, { usage: { ...gates.usage, verdict: 'NO-NEW-STARTS' } as WaveInput['usage'] }),
+        ...maybe(8, { verdictFor: () => ({ ok: false, reasons: ['no plan'] }) }),
+        ...maybe(3, { sizing: { ...PR_SIZING_DEFAULTS, mode: 'milestone' as const, consumer_gate_ready: true, ac_tag_pattern: 'x' } }),
+      };
+      const plan = planWave(wave);
+      for (const h of plan.held) reasons.add(h.reason);
+      const r = checkProposal(wave, { units: plan.units, actions: plan.actions });
+      expect({ round, violations: r.violations }).toEqual({ round, violations: [] });
+    }
+    expect([...reasons].sort()).toEqual(
+      ['dispatch-refused', 'foreign', 'grouped', 'hot-file', 'migration-slot', 'milestone-dependency', 'milestone-mismatch', 'no-new-starts', 'no-next-step', 'no-slot', 'open-pr-cap', 'overlap', 'owner', 'owner-merge', 'park', 'peer-claim', 'pr-state-unknown', 'running', 'trunk-fix', 'unmet-dependency', 'unscored'],
+    );
+  });
+});
+
 // Wave 4: the resource gate defers, two LGTM PRs wait for artifact promotion, four new router units compete.
 const wave4 = (): Record<string, QueueIssue> => ({
   '1': openPr(1, 'LGTM', { notes: 'artifact-unpromoted' }),

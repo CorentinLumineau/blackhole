@@ -1,7 +1,7 @@
 # Phase 1 — Handle (intake)
 
-Orchestrator-led. Workers: read-only `explore` only — `router` is the one scoped exception
-(state-mutating, no filesystem `Write`/`Edit`; see § Router agent (ADR-004) below).
+Orchestrator-led. Workers: read-only `explore`, plus `router`, which returns `route{}` and
+writes nothing (§ Router agent (ADR-004) below).
 
 ## Checklist
 
@@ -13,8 +13,7 @@ Orchestrator-led. Workers: read-only `explore` only — `router` is the one scop
       `chore/*` and `kaizen/*` PRs such as #1840 and #1984), queue.json, findings-ledger.json;
       a split parent without `ready` and a child-list comment is not claimable
 - [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
-- [ ] Spawn `router` (initial pass) → writes `route{}` to `queue.json` + `routing_decisions`
-      row to `findings-ledger.json` (see § Router agent (ADR-004))
+- [ ] Spawn `router` (initial pass) → it returns `route{}`; record it (§ Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split
 - [ ] clarify-gates.md — AskQuestion if ANY ambiguity (all sizes)
 - [ ] issue-splitting.md — split only on separately-revertable concerns (not on size alone)
@@ -46,9 +45,11 @@ parent blocked until PO sign-off on design + children.
 ## Router agent (ADR-004)
 
 **Spawn point**: immediately after Dedup, before the Split/Clarify checklist items above.
-`router` fills the complete `route{}` object for the issue in one pass and writes it to the
-issue's `queue.json` entry, plus one `routing_decisions` row to `findings-ledger.json`. Full
-write-protocol detail lives in `router.md` — not duplicated here.
+`router` fills the complete `route{}` object for the issue in one pass and returns it. The
+orchestrator persists it with
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`
+(the queue entry's `route` plus one `routing_decisions` ledger row). Full write-protocol detail
+lives in `router.md` — not duplicated here.
 
 **Re-route checkpoints**: `router` is re-invoked at four checkpoints (ADR-004/ADR-010 verbatim —
 full table in `router.md`): `clarify-resolved`, `research-landed`, and `investigation-landed` are

@@ -61,6 +61,7 @@ const main = (): number => {
     }
     console.log(`Fast-forwarded to ${targetBranch}.`);
     for (const file of forwarded.merged) console.log(`Merged local and incoming state: ${file}`);
+    for (const note of forwarded.notes) console.log(note);
     for (const { file, reason } of forwarded.kept) {
       console.log(`Kept local state over the incoming version: ${file}${reason ? ` (${reason})` : ''}`);
     }

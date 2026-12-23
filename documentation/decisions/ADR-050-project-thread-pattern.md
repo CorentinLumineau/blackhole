@@ -37,8 +37,9 @@ Project user, and the poll keeps a turn open that a PR event would wake for free
    - `ci_wait: pr-events` replaces the poll with subscribe, end turn, verdict on wake;
    - `schedule: routine` turns a kaizen trigger and a CI safety-net check-in into routines.
 3. `scripts/ci-verdict.ts` computes green/red/pending from any checks snapshot (REST, MCP,
-   combined status, or adapter output), with Vercel previews excluded. It serves both the poll
-   and the event path, so they cannot disagree.
+   combined status, or adapter output). A check counts unless `merge_ready.ignored_checks` names
+   it; that list is empty by default, so a deploy preview counts too. It serves both the poll and
+   the event path, so they cannot disagree.
 4. Cursor keeps its Subscriptions and Automations mapping. Pattern P is Claude-only.
 
 ## Alternatives Considered

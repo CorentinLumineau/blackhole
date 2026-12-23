@@ -24,7 +24,8 @@ Delete]` — ADR-021 A2).
     is regenerated at carry time (issue #832, ADR-031 Phase 2), so the CLI's `index-row.md` is
     not staged.
 *   **Carry**: run the § Carry Staged Artifacts branches for the new entries; commit and push on the
-    PR branch before merge proceeds (`phase-loop.md` § Merge protocol step 2.5).
+    PR branch before merge proceeds (`phase-loop.md` § Merge protocol step 2.5). That push moves the
+    head, so CI runs again before the merge (step 2.7).
 *   **Verify (issue #806)**: merge-readiness never trusts the staged manifest for this — a
     manifest entry is written by the same party (`implementer`) the check exists to verify, so
     `check-review-artifact.ts` no longer reads it at all (`manifestHasReviewRoute` was removed

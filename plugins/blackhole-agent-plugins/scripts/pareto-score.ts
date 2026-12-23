@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
@@ -55,7 +56,8 @@ export async function runApply(campaignDir: string, scoresFile: string, opts: Ru
   const issues = await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT });
   const result = await applyScores(adapter, queue, issues, scores, { now: opts.now, rescore: { maxAgeDays: opts.maxAgeDays ?? maxAgeDays } });
   const queuePath = path.join(campaignDir, 'queue.json');
-  const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(result.queue, null, 2)}\n`, entityKey: 'issues' });
+  const stamped = isDeepStrictEqual(result.queue, queue) ? queue : { ...result.queue, refreshed_at: (opts.now ?? new Date()).toISOString() };
+  const written = installStateFile({ livePath: queuePath, archiveDir: path.join(campaignDir, 'archive'), content: `${JSON.stringify(stamped, null, 2)}\n`, entityKey: 'issues' });
   if (!written.ok) throw new Error(`Refused to write ${queuePath}: ${written.reason}`);
   return result.outcomes;
 }

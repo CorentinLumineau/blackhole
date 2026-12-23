@@ -86,7 +86,7 @@ After crash or compaction recovery, **complete this checklist** before spawning 
 5. Confirm plan artifact exists at `{repo_root}/.blackhole/plans/issue-N.md` and planner returned `status: ready`. **Track-agnostic**: a `skip`-track rationale record (4-line Objective / Touch-Paths / Why-no-plan / Rollback, ADR-004 — `skip` track ships in issue #94) at this same path satisfies this check identically to a Quick or Standard plan — the check is existence-only (`V-PLAN-01`), it has never inspected `track`, and must not start now.
 5b. Confirm no interrupted research/investigation state exists (§6 Example (d)) — if
     `route.needs_research` or `route.needs_investigation` is true and the evidence
-    artifact is absent, respawn `investigator` (#96) before proceeding to plan or
+    artifact is absent, respawn `investigator` before proceeding to plan or
     implement dispatch.
 6. Confirm `queue.json`: `phase: implement`, `status: in-flight` or `ready` as appropriate.
 7. Log recovery action in `campaign-checkpoint.md` Notes (e.g. `Recovery: split stash wt-11 → #11 + #13`).
@@ -161,12 +161,11 @@ Queue shows `#N` with `route.needs_research` or `route.needs_investigation` true
 (`issue-N-research.md` or `issue-N-investigation.md`) exists on disk.
 
 **Action:** Mirrors (a) Plan missing. Do **not** proceed to plan-mode dispatch.
-Respawn `investigator` (issue #96) for the missing sub-mode (`research` or
+Respawn `investigator` for the missing sub-mode (`research` or
 `investigate`) — the interrupted evidence-gathering step must complete before the
 downstream flags it feeds (`needs_design`, `plan_mode`, `security_review_required`,
 per `documentation/decisions/ADR-004-adaptive-phase-routing.md` "Re-route checkpoints") can be trusted. If the worktree/stash state
-is also dirty, resolve per §4 first. As with (a), this is a doc-only rule ready for
-when the `investigator` agent lands — no dispatch code acts on it yet.
+is also dirty, resolve per §4 first.
 
 ---
 
@@ -196,23 +195,18 @@ that issue, verify the route is not stale:
    `body_hash` algorithm for the exact convention.
 2. Compare to `route.body_hash`.
 3. Check whether a research or investigation artifact for this issue
-   (`issue-N-research.md` / `issue-N-investigation.md`, investigator ships in issue #96)
+   (`issue-N-research.md` / `issue-N-investigation.md`)
    exists on disk with a revision/timestamp that postdates `route.revision`'s last bump.
 4. **Stale** when either (2) mismatches or (3) is true. Route is **not** stale merely
    because time has passed — only a body change or a newer artifact invalidates it.
 
-**On stale**: do not dispatch. Force a re-route (router agent, issue #95) before
+**On stale**: do not dispatch. Force a re-route (router agent) before
 resuming the chain — never act on flags computed against evidence that no longer
 matches reality. This is a hard rule, not best-effort, mirroring the ADR's own
 three synchronous re-route checkpoints (`documentation/decisions/ADR-004-adaptive-phase-routing.md` "Re-route checkpoints" table)
 but applied defensively on the recovery/resume path specifically, because recovery is
 asynchronous and the queue can sit blocked for days — unlike the synchronous
 checkpoints, staleness here cannot be assumed away by "no checkpoint fired yet".
-
-**Non-goal for this issue**: no orchestrator/agent logic reads or writes `route` yet,
-and the router/investigator agents that would act on a stale-route signal do not exist
-yet (issues #93, #95, #96). This section documents the recovery-side rule so it is
-ready the moment those land — it is not a behavior claim about the current codebase.
 
 ---
 
