@@ -112,6 +112,8 @@ describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a rec
       const throughLink = `${sandbox}/away/../secret.txt`;
       expect(fs.existsSync(throughLink)).toBe(true);
       expect(create(throughLink)).toEqual({ status: 1, stderr: `open ${throughLink}: no such file or directory\n`, body: undefined });
+      // An empty path would resolve to the current directory.
+      expect(runForgeCall({ statePath, logPath, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', ''] })).toMatchObject({ status: 1, stderr: 'open : no such file or directory\n' });
     } finally {
       fs.rmSync(session, { recursive: true, force: true });
       fs.rmSync(dir, { recursive: true, force: true });

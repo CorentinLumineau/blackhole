@@ -42,7 +42,7 @@ None.
 ## Threat Screen
 - **Asset**: files of the host that the recording user can read. **Path out**: the pull request body, then `effects.json`, then the public repository.
 - **Attacker**: text the model reads during a run, or a wrong step of the model itself.
-- **Control**: the path is made absolute once, `..` removed, and that same path is checked and read. With its links followed, it must lie in the sandbox or the run's scratchpad, before the file is looked up, so a refusal does not tell whether the file exists.
+- **Control**: the path is made absolute once, `..` removed, and that same path is checked and read. With its links followed, it must lie in the sandbox or the run's scratchpad, before the file is looked up. Through a link that leads out, the message still tells whether its target exists, never what it holds.
 - **The bound cannot be moved by the run**: the variable comes from the recorder, and a command that sets it first does not match the allowed `gh pr create` rule.
 - **Left**: a file swapped between the check and the read. It needs a second process, and `bun test`, an allowed command, can start one. Such a test can also read a host file by itself, so this check does not bound it: that needs a container around the run.
 

@@ -40,7 +40,7 @@ None.
 - **Left**: a `bun test` written by the model reads host files by itself, with or without this check. #2977 tracks a container around the run.
 
 ## Execution Strategy & Stop Conditions
-- With no sandbox named, a path with no `..` after a link reads as before. If an e2e scenario changes, stop.
+- With no sandbox named, a path that names a file directly reads as before. Only a path with `..` or a trailing slash is now cleaned up first; an empty one is still refused. If an e2e scenario changes, stop.
 
 ## Issue acceptance criteria and checks
 | # | criterion | check |
