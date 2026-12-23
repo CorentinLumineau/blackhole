@@ -46,7 +46,7 @@ None.
 
 ## Task Breakdown
 - [x] **Apply and adapt the patch**. — **AC**: rows 1 and 2 hold.
-- [x] **Keep the stubs away from the real repository**. — **AC**: the tests of the default dependencies and of the command line do not run on Windows, where the real programs would answer, and the tag used for refusals cannot exist.
+- [x] **Keep the stubs away from the real repository**. — **AC**: the tests of the default dependencies and of the command line do not run on Windows, where the real `gh` would answer, and the tag used for refusals cannot exist.
 
 ## Sprint Contract
 Done means the acceptance criteria of the two tasks above. Row 3 stays open and is named in the pull request.

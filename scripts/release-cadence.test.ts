@@ -1113,7 +1113,7 @@ describe('cutRelease state handling', () => {
   });
 });
 
-// Windows resolves the real git and gh before a stub on PATH, and the default deps would then act on this checkout.
+// On Windows gh is started without a shell and the real one wins over a stub on PATH, so the default deps would ask the real forge.
 describe.skipIf(IS_WINDOWS)('default deps', () => {
   const absentTag = 'v999.999.999';
 
