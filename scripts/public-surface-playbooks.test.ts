@@ -40,3 +40,14 @@ test('doc-governance.md keeps each spec and plan in a file of its own', () => {
   const naming = between(read('src/references/doc-governance.md'), '## Canonical Naming', '\n## ');
   expect(naming).toContain('A spec or a plan never shares a file with another concern');
 });
+
+describe('Claude Code entry command (#2955)', () => {
+  test('every surface names the command that loads the skill, since the model cannot load it', () => {
+    for (const rel of ['README.md', 'AGENTS.md', '.claude/CLAUDE.md', 'src/references/claude-code-native.md']) {
+      expect({ rel, named: read(rel).includes('/blackhole:blackhole run') }).toEqual({ rel, named: true });
+    }
+    const quickstart = between(read('README.md'), '## Quickstart', '# Cursor');
+    expect(quickstart).toContain('/blackhole:blackhole run');
+    expect(quickstart).not.toMatch(/# Claude Code\s+\/goal/);
+  });
+});

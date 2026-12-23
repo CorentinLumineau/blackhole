@@ -33,8 +33,8 @@ Claude Code, Cursor, Antigravity, and the `skills.sh` registry.
 ## Quickstart
 
 ```bash
-# Claude Code
-/goal run blackhole until empty
+# Claude Code (optional: /goal run blackhole until empty, typed after the skill is loaded)
+/blackhole:blackhole run
 
 # Cursor / Antigravity (Multitask Mode)
 @coordinator run the campaign
@@ -122,7 +122,7 @@ Full detail: [Adaptive Routing § Human-in-the-loop](documentation/architecture/
 
 | Platform | Invoke command |
 |----------|----------------|
-| **Claude Code** | `/goal run blackhole until empty` |
+| **Claude Code** | `/blackhole:blackhole run` (the skill is owner-invoked, so the model cannot load it from prose; `/goal run blackhole until empty` is an optional loop set after it) |
 | **Cursor** | `@coordinator run the campaign` or `/blackhole run` |
 | **Antigravity** | `@coordinator run the campaign` or `antigravity run /blackhole run` |
 | **Unharnessed** | `/skill:blackhole run` (add `until empty` for a goal loop) or `/skill:blackhole status` |
