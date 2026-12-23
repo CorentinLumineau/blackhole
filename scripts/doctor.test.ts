@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
+import { spawnSync } from 'child_process';
+import { cleanGitEnv, runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
+import { ensureStateIgnored } from './lib/repo-state-kind.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
@@ -569,6 +571,7 @@ describe('checkStateKind', () => {
   test('a local repo reports local; a directory without git adds no row', () => {
     withTempDir('doctor-state-local-', (local) => {
       runGit(local, ['init', '--quiet', '-b', 'main']);
+      fs.writeFileSync(path.join(local, '.gitignore'), '.blackhole/\n');
       expect(checkStateKind(local, config)).toEqual({ id: 'state-kind', severity: 'WARN', ok: true, detail: 'local' });
     });
     withTempDir('doctor-state-nogit-', (bare) => {
@@ -1425,5 +1428,49 @@ describe('checkTargetRepo (#2955)', () => {
       fs.writeFileSync(path.join(clone, '.blackhole', 'config.json'), JSON.stringify({ repo: 'a/b', target_branch: 'develop' }));
       expect(failed(runDoctorChecks(clone, { homeDir: clone }), 'BLOCK')).toContain('develop');
     });
+  });
+});
+
+describe('local .blackhole/ state must be ignored (#2955)', () => {
+  const withCampaign = (name: string, fn: (repo: string) => void) =>
+    withTempDir(name, (dir) => {
+      runGit(dir, ['init', '--quiet', '-b', 'main']);
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'queue.json'), '{}');
+      fn(dir);
+    });
+  const config = { repo: 'a/b', target_branch: 'main' };
+  const porcelain = (repo: string) =>
+    spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: repo, encoding: 'utf-8', env: cleanGitEnv() }).stdout;
+
+  test('warns when no rule ignores the state, and passes once ensureStateIgnored wrote one', () => {
+    withCampaign('state-ignore', (repo) => {
+      expect(checkStateKind(repo, config)).toMatchObject({ ok: false, severity: 'WARN' });
+      expect(ensureStateIgnored(repo)).toContain('info/exclude');
+      expect(porcelain(repo)).toBe('');
+      expect(checkStateKind(repo, config)).toMatchObject({ ok: true, detail: 'local' });
+      expect(ensureStateIgnored(repo)).toBeNull();
+    });
+  });
+
+  test('leaves a consumer negation able to re-include the status artifact', () => {
+    withCampaign('state-ignore-negation', (repo) => {
+      ensureStateIgnored(repo);
+      fs.writeFileSync(path.join(repo, '.gitignore'), '!.blackhole/status-artifact.json\n');
+      fs.writeFileSync(path.join(repo, '.blackhole', 'status-artifact.json'), '{}');
+      expect(porcelain(repo)).toContain('status-artifact.json');
+    });
+  });
+
+  test('writes nothing when state is tracked or already ignored, or outside git', () => {
+    withCampaign('state-tracked', (repo) => {
+      runGit(repo, ['add', '.blackhole/queue.json']);
+      expect(ensureStateIgnored(repo)).toBeNull();
+    });
+    withCampaign('state-already', (repo) => {
+      fs.writeFileSync(path.join(repo, '.gitignore'), '.blackhole/*\n');
+      expect(ensureStateIgnored(repo)).toBeNull();
+    });
+    withTempDir('state-nogit', (dir) => expect(ensureStateIgnored(dir)).toBeNull());
   });
 });

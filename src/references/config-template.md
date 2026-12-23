@@ -219,7 +219,7 @@ An issue carrying a label of `audit_scope_labels` (default `audit`) is in scope 
 `issue_labels.campaign` is independent of `scope_labels` — scope labels are additive
 filters for ingest/completion, not auto-merged into scope unless listed in `scope_labels`.
 
-Runtime state files (gitignored in consumer repos):
+Runtime state files (gitignored in consumer repos; `scripts/run-context.ts` adds `.blackhole/*` to `.git/info/exclude` when no rule covers it and nothing under it is tracked):
 
 | File | Purpose |
 |------|---------|

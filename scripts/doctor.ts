@@ -15,7 +15,7 @@ import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { ignoredChecksFromConfig, requiredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
-import { checkStateWrite } from './lib/repo-state-kind.ts';
+import { checkStateWrite, stateIgnored } from './lib/repo-state-kind.ts';
 import { lintWaiverText, waiverLintTargets } from './lib/dispatch-waiver-lint.ts';
 import { inheritedGitEnvConflict, type GitLocation } from './lib/git-env-guard.ts';
 import {
@@ -580,6 +580,10 @@ export function checkStateKind(repoRoot: string, config: Record<string, unknown>
     path: repoRoot,
     targetBranch: config.target_branch as string,
   });
+  if (result.ok && result.kind === 'local' && !stateIgnored(repoRoot)) {
+    const detail = 'local, but no ignore rule covers .blackhole/: add .blackhole/* to .git/info/exclude';
+    return { id: 'state-kind', severity: 'WARN', ok: false, detail };
+  }
   if (result.ok) return { id: 'state-kind', severity: 'WARN', ok: true, detail: result.kind };
   return { id: 'state-kind', severity: result.reason === 'behind' ? 'BLOCK' : 'WARN', ok: false, detail: result.message };
 }

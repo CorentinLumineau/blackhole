@@ -121,7 +121,7 @@ export const expectLinearTime = <T>(options: {
  * proceeding against a repo that isn't in the state the caller believes (#756/#747: a masked
  * `git commit` failure surfaced only as an unrelated downstream `fs.realpathSync` ENOENT).
  * Named, signature and message shape reused so one `runGit` exists (V-INT-01/V-INT-02); `encoding: 'utf-8'` makes `stderr` a plain string. */
-const cleanGitEnv = (): NodeJS.ProcessEnv => {
+export const cleanGitEnv = (): NodeJS.ProcessEnv => {
   const env: NodeJS.ProcessEnv = { ...process.env };
   for (const name of GIT_REPO_ENV_VARS) delete env[name];
   delete env.GIT_COMMON_DIR;

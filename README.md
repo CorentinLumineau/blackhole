@@ -244,7 +244,7 @@ bun run install:verify   # read-only workstation install audit (Cursor/Claude/Ge
 | Build outputs | `.cursor/`, `.claude/`, `skills/`, `.agents/build/`, `plugins/` | Generated — `bun run build`, never hand-edit |
 | Claude marketplace bundle | `plugins/blackhole-claude/` | Isolated, redistributable Claude Code plugin — ships `agents/` unlike the Gemini bundle (ADR-009); `marketplace.json` `source` points here |
 | Maintainer-only Claude content | `.claude/` (repo root) | Auto-discovered locally, never redistributed — freed up by the bundle split (ADR-009, issue #262) |
-| Campaign runtime | `.blackhole/` (`queue.json`, `findings-ledger.json`, `config.json`, `plans/`) | Live state, gitignored, sole protocol SSOT |
+| Campaign runtime | `.blackhole/` (`queue.json`, `findings-ledger.json`, `config.json`, `plans/`) | Live state, sole protocol SSOT; bootstrap adds `.blackhole/*` to `.git/info/exclude` when no rule ignores it and nothing under it is tracked |
 | Ephemeral handoff | `.agents/orchestrator/`, `.agents/worker_*/` | Per-session, gitignored, not protocol state |
 
 Full repository map and build-pipeline diagram: [documentation/architecture.md](documentation/architecture.md).
