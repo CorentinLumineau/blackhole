@@ -1,5 +1,7 @@
 import { extractSection } from './member-criteria.ts';
 import type { PrSizing } from './pr-sizing.ts';
+import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
+import { mayTouch } from './stack-parent.ts';
 import { measurePlan } from './unit-size.ts';
 
 // A group plan (one PR closing several issues) lists every member under `## Issues`, one `### #N`
@@ -14,7 +16,8 @@ export type GroupFindingCode =
   | 'bad-criterion-id'
   | 'size-missing'
   | 'size-mismatch'
-  | 'over-budget';
+  | 'over-budget'
+  | 'solo-path';
 
 export type GroupFinding = { code: GroupFindingCode; message: string };
 
@@ -130,6 +133,11 @@ export function checkGroupPlan(input: { planText: string; members: number[]; siz
       if (written[key] !== undefined && written[key] !== measured[key]) {
         add('size-mismatch', `## Group Size ${key} ${written[key]} differs from ${key} ${measured[key]} measured on the plan's Touch-Paths`);
       }
+    }
+    // The grouping saw the paths the issues name; the plan is the first to say what the work really touches.
+    for (const declared of declaredTouchPaths(touchPaths)) {
+      const zone = input.sizing.solo_paths.find((g) => mayTouch(declared, g));
+      if (zone !== undefined) add('solo-path', `${declared} may reach the protected ${zone}: this work needs a pull request of its own`);
     }
   }
   for (const key of Object.keys(BUDGET_KEYS) as (keyof typeof BUDGET_KEYS)[]) {

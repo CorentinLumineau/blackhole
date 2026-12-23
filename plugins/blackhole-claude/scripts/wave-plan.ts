@@ -100,7 +100,7 @@ function checkBatchMain(argv: string[]): void {
 
 const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max', 'catchup', 'record-milestones'];
 
-/** The `pr_sizing` block of the first campaign's config; a malformed block is a usage error. */
+/** The `pr_sizing` block of a campaign's config; a malformed block is a usage error. The budgets of a wave are the first campaign's. */
 function sizingOf(config: Config): PrSizing {
   try {
     return readPrSizing(config as Record<string, unknown>);
@@ -180,6 +180,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       ownerGateLabel: ownerGateHoldLabelOf(config),
       openPrCap: openPrCapOf(config),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
+      soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
