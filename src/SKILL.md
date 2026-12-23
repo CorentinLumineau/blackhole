@@ -23,6 +23,10 @@ If the agent lacks a native long-running goal loop, use Multitask Mode (Pattern 
 2. Coordinator runs Phase 0 → spawns **`orchestrator`** in background
 3. User feedback → coordinator **resumes** orchestrator (`interrupt: false`)
 
+{{#gemini}}
+Antigravity: the plugin registers no agents. Act as the coordinator yourself by reading `{{AGENT_DIR}}/skills/blackhole/references/agents/coordinator.md`, and pass each spawn its `references/agents/<role>.md` as instructions.
+
+{{/gemini}}
 Full flow: [multitask-mode.md](references/multitask-mode.md)
 Orchestrator spawn text: [campaign-prompt.md](references/campaign-prompt.md)
 

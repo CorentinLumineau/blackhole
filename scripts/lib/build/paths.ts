@@ -13,6 +13,9 @@ export const AGENTS_BUILD_ROOT = path.join('.agents', 'build');
 export const AGENTS_BUILD_AGENT_DIR = '.agents/build';
 export const AGENTS_BUILD_VCODES = '.agents/build/rules/blackhole-vcodes.md';
 
+/** Where a Gemini-family tree keeps the role prompts as reference files. */
+export const ROLE_PROMPTS_DIR = path.join('skills', 'blackhole', 'references', 'agents');
+
 /** Redistributable Antigravity plugin bundle — co-located plugin.json + skills/ + rules/, no agents/. */
 export const DISTRIBUTION_ROOT = path.join('plugins', 'blackhole');
 export const DISTRIBUTION_AGENT_DIR = 'plugins/blackhole';

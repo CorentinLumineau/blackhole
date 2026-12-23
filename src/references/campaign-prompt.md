@@ -144,6 +144,8 @@ owns the in-turn barrier for its background worker batches.
 **Resume (orchestrator completed/failed):** spawn a fresh orchestrator with campaign-prompt + filled SESSION_HANDOFF block.
 {{/skills}}
 {{#gemini}}
+**Role instructions:** the plugin registers no agents. Every spawn, orchestrator and workers, passes `{{AGENT_DIR}}/skills/blackhole/references/agents/<role>.md` as the subagent's instructions.
+
 **First spawn:** invoke the `orchestrator` agent in background with the campaign prompt above.
 
 **Resume (user feedback):** resume the orchestrator session with the user's message — do not re-paste the full campaign prompt.

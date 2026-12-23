@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { RULES_LIST } from './facts.ts';
-import { DISTRIBUTION_AGENT_DIR, root } from './paths.ts';
+import { AGENT_NAMES, RULES_LIST } from './facts.ts';
+import { DISTRIBUTION_AGENT_DIR, ROLE_PROMPTS_DIR, root } from './paths.ts';
 import {
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
@@ -169,13 +169,17 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
   finalizeAntigravityWorkspaceSkill(destRoot);
 };
 
-/** Shape errors for a finalized Antigravity bundle: missing runtime scripts, compiled files that
- * still cite the repo-relative bundle path, or unrewritten repo-relative script calls. */
-export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] =>
-  pluginRuntimeErrors({
+/** Shape errors for a finalized Antigravity bundle: missing runtime scripts or role prompts, compiled
+ * files that still cite the repo-relative bundle path, or unrewritten repo-relative script calls. */
+export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] => [
+  ...pluginRuntimeErrors({
     label: 'Antigravity bundle',
     destRoot,
     repoRoot,
     checkBundledTemplates: true,
     forbiddenCitationPrefix: `${DISTRIBUTION_AGENT_DIR}/`,
-  });
+  }),
+  ...AGENT_NAMES.map((name) => path.join(ROLE_PROMPTS_DIR, `${name}.md`))
+    .filter((rel) => !fs.existsSync(path.join(destRoot, rel)))
+    .map((rel) => `Antigravity bundle: missing role prompt ${rel.split(path.sep).join('/')}`),
+];

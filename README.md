@@ -36,8 +36,10 @@ Claude Code, Cursor, Antigravity, and the `skills.sh` registry.
 # Claude Code (optional: /goal run blackhole until empty, typed after the skill is loaded)
 /blackhole:blackhole run
 
-# Cursor / Antigravity (Multitask Mode)
+# Cursor (Multitask Mode)
 @coordinator run the campaign
+# Antigravity: the plugin registers no agents, so start the skill
+/blackhole run
 
 # Cursor — skill shorthand
 /blackhole run
@@ -125,7 +127,7 @@ Full detail: [Adaptive Routing § Human-in-the-loop](documentation/architecture/
 |----------|----------------|
 | **Claude Code** | `/blackhole:blackhole run` (the skill is owner-invoked, so the model cannot load it from prose; `/goal run blackhole until empty` is an optional loop set after it) |
 | **Cursor** | `@coordinator run the campaign` or `/blackhole run` |
-| **Antigravity** | `@coordinator run the campaign` or `antigravity run /blackhole run` |
+| **Antigravity** | `/blackhole run` or `antigravity run /blackhole run` |
 | **Unharnessed** | `/skill:blackhole run` (add `until empty` for a goal loop) or `/skill:blackhole status` |
 | **skills.sh** | `npx skills add CorentinLumineau/blackhole --skill blackhole -y`, then attach `blackhole` |
 
@@ -198,7 +200,8 @@ id are both `blackhole` — always pass `--skill blackhole` explicitly. Version 
 
 ### Antigravity / Gemini
 `plugins/blackhole/` (redistributable plugin bundle — co-located `plugin.json` + `skills/` +
-`rules/`, no `agents/` per the Antigravity plugin schema) is committed in-repo, so a fresh clone
+`rules/`, no `agents/` per the Antigravity plugin schema; the role prompts ship as
+`skills/blackhole/references/agents/<role>.md`, passed to each spawn) is committed in-repo, so a fresh clone
 installs with no build step:
 ```bash
 git clone https://github.com/CorentinLumineau/blackhole
