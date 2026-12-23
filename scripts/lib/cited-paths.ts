@@ -7,13 +7,14 @@ import { fencedLineMask } from './markdown-headings.ts';
 /**
  * The documents whose citations must resolve: those that describe the repository as it is now. Plans and milestones
  * name files that work will create; decision records, audits, reviews and investigations describe the day they were
- * written; the generated ones repeat their source. None of those can drift, so none is judged.
+ * written; the generated ones repeat their source. None of those can drift, so none is judged. The hand-written files of
+ * the tool folders (`.claude/`, `.github/`) are left out too: they follow the layout of their host.
  */
 export const LIVING_DOCS = {
   /** Judged with everything below them, except archived paths. */
   trees: ['src', 'documentation/architecture', 'documentation/reference', 'documentation/runbooks'],
   /** Judged for the markdown files directly inside. */
-  flat: ['.', 'documentation'],
+  flat: ['.', 'documentation', 'e2e'],
   /** Generated, or append-only history. */
   except: ['SKILL.md', 'documentation/INDEX.md', 'documentation/reference/decision-log.md'],
 } as const;
@@ -61,7 +62,7 @@ export const extractCitations = (content: string): Citation[] => {
 
 /** Whether `source` declares `name`. It need not export it: a document may point at an internal function. */
 export const declares = (source: string, name: string): boolean =>
-  new RegExp(`\\b(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${escapeRegExp(name)}(?![\\w$])`).test(source);
+  new RegExp(`^\\s*(?:(?:export|default|declare|async|abstract)\\s+)*(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${escapeRegExp(name)}(?![\\w$])`, 'm').test(source);
 
 const livingDocs = (repoRoot: string): string[] => {
   const toRel = (abs: string): string => path.relative(repoRoot, abs).split(path.sep).join('/');

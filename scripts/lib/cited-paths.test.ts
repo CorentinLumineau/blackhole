@@ -57,7 +57,7 @@ describe('findUnresolvedCitations', () => {
 
   test('only living documents are judged', () => {
     const broken = 'See `scripts/gone.ts`.\n';
-    const judged = ['README.md', 'documentation/architecture.md', 'documentation/reference/b.md', 'src/references/c.md'];
+    const judged = ['README.md', 'documentation/architecture.md', 'documentation/architecture/a.md', 'documentation/reference/b.md', 'documentation/runbooks/b.md', 'e2e/behaviours.md', 'src/references/c.md'];
     const history = [
       'SKILL.md',
       'documentation/INDEX.md',
@@ -78,6 +78,14 @@ describe('findUnresolvedCitations', () => {
       'scripts/a.ts': 'const inner = 1;\nexport interface Outer {}\n// missing is only mentioned\nconst missingToo = 2;\n',
     });
     expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:2: scripts/a.ts does not declare missing']);
+  });
+
+  test('an imported or mentioned name is not declared', () => {
+    const root = tree({
+      'src/a.md': '`scripts/a.ts` `Moved` `scripts/a.ts` `gone` `scripts/a.ts` `run`\n',
+      'scripts/a.ts': "import { type Moved } from './b.ts';\n// the const gone was removed\nexport async function run() {}\n",
+    });
+    expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:1: scripts/a.ts does not declare Moved', 'src/a.md:1: scripts/a.ts does not declare gone']);
   });
 
   test('a foreign path is no finding, and an entry that is not needed is one', () => {
