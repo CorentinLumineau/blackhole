@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { closedIssues } from './campaign-status/merged.ts';
 import { oneLine } from './campaign-status/owner-gate.ts';
+import { isSameRepoKey } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { runGhApiRestJson } from './forge-adapter/cli.ts';
 import type { ForgePr, ForgeType } from './forge-adapter/types.ts';
@@ -118,7 +119,7 @@ function pendingPrs(prs: ForgePr[], queue: QueueJson, known: ReadonlyMap<string,
     .filter((pr) => pr.mergedAt !== null && Date.parse(pr.mergedAt) >= since)
     .sort((a, b) => Date.parse(b.mergedAt as string) - Date.parse(a.mergedAt as string))
     .flatMap((pr) => {
-      const linked = entries.filter(([, entry]) => entry.pr === pr.number).map(([key]) => Number(key));
+      const linked = entries.filter(([key, entry]) => isSameRepoKey(key) && entry.pr === pr.number).map(([key]) => Number(key));
       const issues = [...new Set([...linked, ...closedIssues(pr.body)])].filter((issue) => !known.has(readingKey(issue, pr.number)));
       return issues.length ? [{ pr, issues }] : [];
     })

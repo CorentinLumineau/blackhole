@@ -120,6 +120,11 @@ describe('the record', () => {
     expect(readings()).toHaveLength(11);
   });
 
+  test('an entry of another repository gets no reading from a pull request with the same number', async () => {
+    await record([merged(10, { body: '' })], { queue: queue({ 'other#7': { pr: 10 }, '1': { pr: 10 } }) });
+    expect(readings().map((r) => r.issue)).toEqual([1]);
+  });
+
   test('leaves out a pull request merged before the campaign or still open', async () => {
     await record([merged(1, { mergedAt: at('12:00', 16) }), merged(2, { state: 'OPEN', mergedAt: null })]);
     expect(readAgentWait(dir)).toBeNull();
