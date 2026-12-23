@@ -1733,6 +1733,7 @@ describe('a child that changes parent', () => {
       landFirst: () => void;
       cli: (...args: string[]) => number;
       base: () => string;
+      setParentBase: (ref: string) => void;
       output: () => string;
       edge: () => Edge;
       published: (file: string) => string;
@@ -1753,6 +1754,7 @@ describe('a child that changes parent', () => {
       git('commit', '-qm', message);
     };
     let prBase = first;
+    let parentBase: string | null = null;
     const logs: string[] = [];
     const log = (m: string) => void logs.push(m);
     const spies = [
@@ -1803,8 +1805,9 @@ describe('a child that changes parent', () => {
           git('push', '-q', 'origin', 'main');
           git('checkout', '-q', childBranch);
         },
-        cli: (subcommand, ...args) => main([subcommand, ...flags, ...args], () => null),
+        cli: (subcommand, ...args) => main([subcommand, ...flags, ...args], () => (parentBase === null ? null : { base: { ref: parentBase } })),
         base: () => prBase,
+        setParentBase: (ref) => void (parentBase = ref),
         output: () => logs.join('\n'),
         edge: () => {
           const { stacked_on, stacked_on_pr, parent_branch, parent_tip_sha } = JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['2'];
@@ -1940,6 +1943,61 @@ describe('a child that changes parent', () => {
         expect(h.output()).toContain('restack refused (cycle)');
         expect(h.base()).toBe(first);
         expect(h.edge().parent_branch).toBeUndefined();
+      },
+    );
+  });
+
+  test('a parent stacked on the child stays refused after the child gets another commit', () => {
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 }, '3': { status: 'in-flight', pr: 43, stacked_on: 2 } }),
+      (h) => {
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+        expect(h.base()).toBe(first);
+      },
+    );
+    // Outside the queue only the forge knows what the parent stands on.
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 } }),
+      (h) => {
+        h.setParentBase(childBranch);
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+      },
+    );
+  });
+
+  test('work a rewritten parent dropped is named until the child lets go of it', () => {
+    withRepo(
+      () => ({ '1': { status: 'in-flight', pr: 41 }, '2': { status: 'ready', pr: 42 } }),
+      (h) => {
+        const restackOnFirst = ['restack', '--parent-pr', '41', '--parent-branch', first] as const;
+        h.git('checkout', '-q', first);
+        h.write('dropped.txt', 'parent\n');
+        h.commit('to be dropped');
+        h.git('push', '-q', 'origin', first);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(0);
+        h.git('fetch', '-q', 'origin');
+        h.git('merge', '-q', '--ff-only', `origin/${childBranch}`);
+
+        h.git('checkout', '-q', '-B', first, h.tips.first);
+        h.write('c.txt', 'parent\n');
+        h.commit('rewritten');
+        h.git('push', '-qf', 'origin', first);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(1);
+        h.git('merge', '-q', '-X', 'ours', '--no-edit', first);
+        h.git('push', '-q', 'origin', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(1);
+        expect(h.output()).toContain('restack refused (stale-parent-work)');
+        expect(h.output()).toContain('old version of dropped.txt;');
+
+        h.git('rm', '-q', 'dropped.txt');
+        h.git('commit', '-qm', 'let go of the dropped work');
+        h.git('push', '-q', 'origin', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(0);
+        expect(h.edge().parent_tip_sha).toBe(h.git('rev-parse', first));
       },
     );
   });

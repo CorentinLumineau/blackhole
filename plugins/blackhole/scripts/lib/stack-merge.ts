@@ -87,6 +87,20 @@ export const changedFileCount = (
 };
 
 /**
+ * Files whose parent version changed from `oldTip` to `newTip` while `child` still holds the `oldTip` version: a merge of a
+ * rewritten parent keeps the work the rewrite dropped, because the old commits are in the child's history.
+ */
+export const staleParentFiles = (repoRoot: string, oldTip: string, newTip: string, child: string, git: GitRunner = realGit): string[] => {
+  const changed = (to: string): string[] => {
+    const result = git(repoRoot, ['diff', '--name-only', '--no-renames', '-z', oldTip, to]);
+    if (!result.ok) throw new Error(`git diff ${oldTip} ${to} failed: ${result.stderr.trim()}`);
+    return result.stdout.split('\0').filter(Boolean);
+  };
+  const childChanged = new Set(changed(child));
+  return changed(newTip).filter((file) => !childChanged.has(file));
+};
+
+/**
  * Stable patch-id of the diff `base..head`, or null when the diff is empty. Line numbers and
  * whitespace are ignored, so it is equal before and after a conflict-free replay that only moved
  * the child onto a base with the same content.

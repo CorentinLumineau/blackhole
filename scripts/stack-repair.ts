@@ -7,7 +7,7 @@ import { changePrBase } from './lib/forge-adapter/github-rest.ts';
 import { listNativeStacks } from './lib/forge-adapter/github.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
-import { readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { readPrBaseRef, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
 import { booleanFlag, parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
@@ -21,6 +21,7 @@ import {
   replayMerge,
   restackOnto,
   revParse,
+  staleParentFiles,
   type ForgeParentState,
   type LandingAction,
   type GitRunner,
@@ -28,7 +29,7 @@ import {
 } from './lib/stack-merge.ts';
 import { describeTip, resolveParentTip } from './lib/parent-tip.ts';
 import { forgeParentState, parentLandedReport, parentMergeMethod } from './lib/stack-lifecycle.ts';
-import { effectiveParent } from './lib/stack-overlap.ts';
+import { effectiveParent, reachesNode } from './lib/stack-overlap.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
 import type { ForgeType, PrChangeBaseResult, RepoMergeSettings } from './lib/forge-adapter/types.ts';
 
@@ -741,7 +742,17 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     return 1;
   }
   const childHead = revParse(repoRoot, `origin/${child.branch}`, git) ?? revParse(repoRoot, child.branch, git);
-  if (childHead !== null && childHead !== parentHead && isAncestor(repoRoot, childHead, parentHead, git)) {
+  // Git shows a parent built on the child only until the child gets its next commit; the recorded edges and the parent's
+  // base on the forge still show it after that.
+  const isBuiltOnChild = childHead !== null && childHead !== parentHead && isAncestor(repoRoot, childHead, parentHead, git);
+  const parentBase = effectiveParentPr === null ? null : readPrBaseRef(forge, repoSlug, effectiveParentPr, fetchRow);
+  const chain = {
+    nodes: () => Object.keys(issues).map(Number),
+    has: (n: number) => issues[String(n)] !== undefined,
+    parentOf: (n: number) => (issues[String(n)] === undefined ? undefined : effectiveParent(issues, issues[String(n)]!)),
+  };
+  const isChildBelow = [parentIssue, issueOfBranch(issues, parentBase, undefined)].some((n) => n !== undefined && reachesNode(chain, n, childIssue));
+  if (isBuiltOnChild || parentBase === child.branch || isChildBelow) {
     console.error(`#${childIssue}: restack refused (cycle): ${parentBranch} is built on ${child.branch}`);
     return 1;
   }
@@ -758,6 +769,14 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     revParse(repoRoot, lastTip, git) !== null &&
     isAncestor(repoRoot, parentHead, childHead, git) &&
     !isAncestor(repoRoot, parentHead, lastTip, git);
+  const stale = isMergedByHand ? staleParentFiles(repoRoot, lastTip, parentHead, childHead, git) : [];
+  if (stale.length > 0) {
+    console.error(
+      `#${childIssue}: restack refused (stale-parent-work): ${child.branch} contains ${parentBranch} but still holds its old version of ` +
+        `${stale.join(', ')}; take origin/${parentBranch}'s version of each, commit, push, then run this command again`,
+    );
+    return 1;
+  }
   const recordedTip = isMergedByHand ? null : lastTip;
   const retarget = (): boolean => retargetAndVerify(child, parentBranch, repoSlug, forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')));
   const push = { remote: 'origin', queue, retarget };
