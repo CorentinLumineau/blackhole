@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { attributionLines } from '../attribution.ts';
 import { expandVcodeTableKey } from '../check-common.ts';
 import {
@@ -330,6 +331,27 @@ export function validWorkerJson(jsonl: string, requiredKeys: string[] = ['status
   }
 }
 
+/** Whether a row of the list `key` in the final JSON is `want`, or holds every field of it. */
+function hasRow(name: string, jsonl: string, key: string, want: unknown): boolean {
+  const listKey = needString(name, key, 'the key of a list');
+  const isObject = want !== null && typeof want === 'object';
+  judgeable(isObject ? Object.keys(want).length > 0 : want !== undefined, `${name}: needs a value or fields to look for`);
+  const res = lastResult(jsonl);
+  const answer = res && typeof res.result === 'string' ? extractJsonFromText(res.result) : null;
+  const rows = (answer as Record<string, unknown> | null)?.[listKey];
+  judgeable(Array.isArray(rows), `${name}: final result has no JSON list "${listKey}"`);
+  return rows.some((row) => (isObject ? Object.entries(want).every(([field, value]) => isDeepStrictEqual(row?.[field], value)) : row === want));
+}
+
+/** `resultContains` cannot tell which row a value stands in; this ties the fields of one row together. */
+export function resultRow(jsonl: string, listKey: string, want: unknown): void {
+  assert.ok(hasRow('resultRow', jsonl, listKey, want), `resultRow: no row of "${listKey}" holds ${JSON.stringify(want)}`);
+}
+
+export function noResultRow(jsonl: string, listKey: string, unwanted: unknown): void {
+  assert.ok(!hasRow('noResultRow', jsonl, listKey, unwanted), `noResultRow: a row of "${listKey}" holds ${JSON.stringify(unwanted)}`);
+}
+
 // ── Reviewer findings matching ───────────────────────────────────────────────
 
 const SEVERITY_RANK: Record<string, number> = { INFO: 1, WARN: 2, BLOCK: 3 };
@@ -419,6 +441,8 @@ export const ASSERTIONS: Record<string, AssertionDef> = {
     needs: ['jsonl'],
     run: (ctx, args) => validWorkerJson(ctx.jsonl, Array.isArray(args[0]) ? (args[0] as string[]) : undefined),
   },
+  resultRow: { kind: 'contract', needs: ['jsonl'], run: (ctx, args) => resultRow(ctx.jsonl, args[0] as string, args[1]) },
+  noResultRow: { kind: 'contract', needs: ['jsonl'], run: (ctx, args) => noResultRow(ctx.jsonl, args[0] as string, args[1]) },
 };
 
 export function runAssertion(name: string, ctx: AssertionContext, args: unknown[] = []): void {

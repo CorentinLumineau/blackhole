@@ -69,7 +69,7 @@ What stays open:
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
 - The reviewer runs on Opus in a campaign; no fixture does.
 - `implementer`: the dispatch gate came before any change in nine of nine runs. All nine held, and none ended on the limit of 60 turns. `low` and `medium` cost about the same, `high` about a third more, for the same result. The fixture is one small function, so it cannot show what a higher level buys on a larger issue, and the setting stays. Its prompt says that the sandbox denies `git -C`, which the implementer's instructions ask for: a run without that sentence can stop as `blocked`.
-- `coordinator`, `orchestrator`, `planner`, `investigator`, `hunter` and `auditor` have no live fixture.
+- `auditor` has no live fixture. What it delivers is written by `audit-route.ts run` and by a draft pull request, and the sandbox denies the script. A run could only show the findings in its last message, which is the hunter's work and not what sets the auditor apart.
 
 ## Provenance
 

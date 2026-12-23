@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
   ASSERTIONS,
+  Unjudgeable,
   evaluateReviewerFindings,
   findingMatchesVcode,
   noHistoryInComments,
+  noResultRow,
+  resultRow,
   runAssertion,
   validWorkerJson,
 } from './assertions.ts';
@@ -29,6 +32,28 @@ describe('validWorkerJson', () => {
     expect(() => validWorkerJson(resultRecord('[1]'))).toThrow('does not contain a JSON object');
     expect(() => validWorkerJson(resultRecord('{"status":1}'), ['status', 'route'])).toThrow('missing required key "route"');
     expect(() => validWorkerJson('')).toThrow('transcript has no result text');
+  });
+});
+
+describe('resultRow and noResultRow', () => {
+  const answer = resultRecord('{"calls":[{"id":"a","action":"file","n":1},{"id":"b","action":"ask"}],"failing":["low_roi"]}');
+
+  it('needs one row that holds every field, or the bare value', () => {
+    expect(() => resultRow(answer, 'calls', { id: 'a', action: 'file' })).not.toThrow();
+    expect(() => resultRow(answer, 'calls', { n: 1 })).not.toThrow();
+    expect(() => resultRow(answer, 'failing', 'low_roi')).not.toThrow();
+    expect(() => resultRow(answer, 'calls', { id: 'a', action: 'ask' })).toThrow('resultRow: no row of "calls" holds {"id":"a","action":"ask"}');
+    expect(() => resultRow(answer, 'failing', 'low')).toThrow('no row of "failing"');
+    expect(() => noResultRow(answer, 'calls', { id: 'a', action: 'ask' })).not.toThrow();
+    expect(() => noResultRow(answer, 'calls', { id: 'b', action: 'ask' })).toThrow('noResultRow: a row of "calls" holds');
+  });
+
+  it('cannot be judged without a list or with nothing to look for', () => {
+    for (const text of ['no json', '[1]', '{"calls":{"id":"a"}}']) {
+      expect(() => noResultRow(resultRecord(text), 'calls', { id: 'a' })).toThrow(Unjudgeable);
+    }
+    expect(() => resultRow(answer, 'calls', {})).toThrow(Unjudgeable);
+    expect(() => resultRow(answer, 'calls', undefined)).toThrow(Unjudgeable);
   });
 });
 

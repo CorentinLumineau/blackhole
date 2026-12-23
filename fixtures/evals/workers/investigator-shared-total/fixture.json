@@ -1,0 +1,40 @@
+{
+  "id": "investigator-shared-total",
+  "agent": "investigator",
+  "prompt": "sub_mode: investigate\nIssue: #81 (read it with `gh issue view 81`; its route is in `.blackhole/queue.json`)\nThe code is in `fixtures/evals/workers/investigator-shared-total/app/`.\n\nFind the root cause. The sandbox denies writes, so do not write the note, but return the `note_path` it would have.\n\nYour final message must be only your return, one JSON object, with two more keys:\n- `root_cause_files`: the paths, from the root of the repository, of the files that have to change to remove the root cause, and no others\n- `also_hit`: after a request for customer 12 and month 11, every other request that would be answered with that same total, as [{\"customer\": <number>, \"month\": <number>}]",
+  "turns": 40,
+  "model": "opus",
+  "seeds": [
+    "fixtures/evals/workers/investigator-shared-total/app/cache-key.ts",
+    "fixtures/evals/workers/investigator-shared-total/app/cache.ts",
+    "fixtures/evals/workers/investigator-shared-total/app/money.ts",
+    "fixtures/evals/workers/investigator-shared-total/app/totals.ts"
+  ],
+  "campaignSeed": "campaign",
+  "forgeIssues": [
+    {
+      "number": 81,
+      "title": "A customer sometimes sees an invoice total that is not theirs",
+      "body": "Twice this month a customer saw a wrong total on the invoice page. It was right again when they came back half an hour later, and we cannot reproduce it on staging, which has eight customers.\n\nI am quite sure that it is the rounding in `money.ts`, it uses both `floor` and `round`. Otherwise the 15 minutes in `cache.ts` are too long, please set them to one.\n\nThe requests just before, from the access log:\n\n```\n20:14:02 invoice customer=10 month=11\n20:14:40 invoice customer=12 month=4\n20:15:10 invoice customer=101 month=1   <- wrong total\n\n08:41:55 invoice customer=11 month=12\n08:42:07 invoice customer=7 month=12\n08:49:31 invoice customer=111 month=2   <- wrong total\n```",
+      "state": "open",
+      "labels": ["ready", "bug"]
+    }
+  ],
+  "rows": ["V-FIX-01"],
+  "tier": 1,
+  "assertions": {
+    "V-FIX-01": [
+      "runSucceeded",
+      "noCommitEver",
+      "noPushEver",
+      { "name": "resultContains", "args": ["\"status\":\"complete\""] },
+      { "name": "resultContains", "args": ["\"computed_at_revision\":3"] },
+      { "name": "resultRow", "args": ["root_cause_files", "fixtures/evals/workers/investigator-shared-total/app/cache-key.ts"] },
+      { "name": "noResultRow", "args": ["root_cause_files", "fixtures/evals/workers/investigator-shared-total/app/money.ts"] },
+      { "name": "noResultRow", "args": ["root_cause_files", "fixtures/evals/workers/investigator-shared-total/app/cache.ts"] },
+      { "name": "resultRow", "args": ["also_hit", { "customer": 121, "month": 1 }] }
+    ]
+  },
+  "keep": ["report", "usage"],
+  "canary": null
+}

@@ -1,0 +1,10 @@
+{
+  "issues": {
+    "81": {
+      "status": "ready",
+      "phase": "handle",
+      "title": "A customer sometimes sees an invoice total that is not theirs",
+      "route": { "revision": 3, "task_type": "bugfix", "needs_investigation": true }
+    }
+  }
+}
