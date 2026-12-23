@@ -111,6 +111,41 @@ describe('checkProposal R1, R3, R4, R5', () => {
     expect(checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(2)], skips: [{ id: 'r#1', reason: 'peer-claim' }] }).ok).toBe(true);
   });
 
+  describe('R3: the printed plan less a declared skip', () => {
+    const issues = (count: number, extra: QueueIssue = {}) => Object.fromEntries(Array.from({ length: count }, (_, i) => [String(i + 1), ready({ pareto: p(8, 5), ...extra })]));
+    const claimed = (id: string) => [{ id, reason: 'peer-claim' }];
+    const row = (id: string) => ({ id, step: 'plan', chain: generic });
+
+    test('is accepted for every unit that can be skipped, whatever takes its slot', () => {
+      const at = (dir: string) => ({ touch_paths: [`src/${dir}/x.ts`] });
+      const shapes: Array<Partial<WaveInput>> = [
+        { campaigns: [{ repo: 'r0', issues: issues(2) }, { repo: 'r1', issues: issues(1) }], parallelMax: 2 },
+        { campaigns: [{ repo: 'r0', issues: issues(6) }, { repo: 'r1', issues: issues(3) }, { repo: 'r2', issues: issues(1) }], parallelMax: 5 },
+        { campaigns: [{ repo: 'r0', issues: issues(4), openPrCap: 2 }, { repo: 'r1', issues: issues(4) }], parallelMax: 4 },
+        // #2 waits behind #1 and #3 behind #2: with #1 gone, #2 would take the place of #3.
+        { campaigns: [{ repo: 'r0', issues: { '1': ready({ pareto: p(9, 1), ...at('a') }), '2': ready({ pareto: p(8, 1), touch_paths: ['src/a/x.ts', 'src/b/x.ts'] }), '3': ready({ pareto: p(7, 1), ...at('b') }) } }], parallelMax: 3 },
+      ];
+      for (const over of shapes) {
+        const units = planWave(input({}, over)).units;
+        expect(units.length).toBeGreaterThan(1);
+        for (const gone of units) expect(checkProposal(input({}, over), { units: units.filter((u) => u !== gone), skips: claimed(gone.id) }).violations).toEqual([]);
+      }
+    });
+
+    test('does not cover a unit the plan did not print: that one needs its place in the new order', () => {
+      const over = { campaigns: [{ repo: 'r0', issues: issues(2) }, { repo: 'r1', issues: issues(2) }], parallelMax: 2 };
+      expect(planWave(input({}, over)).units.map((u) => u.id)).toEqual(['r0#1', 'r1#1']);
+      expect(checkProposal(input({}, over), { units: [row('r0#2'), row('r1#1')], skips: claimed('r0#1') }).ok).toBe(true);
+      expect(named(checkProposal(input({}, over), { units: [row('r1#1'), row('r1#2')], skips: claimed('r0#1') }), 'R3')).toEqual(['r0#2']);
+    });
+
+    test('still names a printed unit that is left out without a reason, and refuses a unit both proposed and skipped', () => {
+      const over = { campaigns: [{ repo: 'r0', issues: issues(3) }], parallelMax: 3 };
+      expect(named(checkProposal(input({}, over), { units: [row('r0#3')], skips: claimed('r0#1') }), 'R3')).toEqual(['r0#2']);
+      expect(rules(checkProposal(input({}, over), { units: [row('r0#1'), row('r0#2')], skips: claimed('r0#1') }))).toContain('R1');
+    });
+  });
+
   test('R3: a skip reason outside the closed set is refused', () => {
     const issues = { '1': ready({ pareto: p(10, 1) }), '2': ready({ pareto: p(5, 5) }) };
     const r = checkProposal(input(issues, { parallelMax: 1 }), { units: [unit(2)], skips: [{ id: 'r#1', reason: 'looks hard' }] });

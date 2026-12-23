@@ -105,6 +105,7 @@ describe('disjointParts', () => {
     ['two issues that match hot files', { '3': at('src/a/hot.ts'), '4': at('src/b/hot.ts') }, { hotFiles: ['src/a/hot.ts', 'src/b/hot.ts'] }, [[3, 4]]],
     ['two migrations', { '3': { ...at('src/a/x.ts'), migration_slot: true }, '4': { ...at('src/b/y.ts'), migration_slot: true } }, {}, [[3, 4]]],
     ['the part of a started issue comes first', { '3': at('src/a/x.ts'), '4': at('src/b/y.ts'), '5': at('src/b/y.ts'), '6': ready() }, { begun: [5] }, [[4, 5, 6], [3]]],
+    ['a started issue with unknown paths keeps everything together', { '3': ready(), '4': at('src/a/x.ts'), '5': at('src/b/y.ts') }, { begun: [3] }, [[3, 4, 5]]],
   ])('%s', (_, issues, opts, want) => {
     expect(disjointParts(issues as Record<string, QueueIssue>, Object.keys(issues).map(Number), opts)).toEqual(want);
   });
@@ -137,6 +138,35 @@ describe('several workers in one milestone', () => {
 
   test('the open pull request cap bounds the parts', () => {
     expect(shape(wave(three(), [3, 4, 5], 4, {}, { openPrCap: 1 }))).toEqual([[3, 4, 5]]);
+  });
+
+  test('milestones of one repo share its room under the open pull request cap', () => {
+    const issues = { '3': at('a'), '4': at('b'), '5': at('c'), '6': at('d') };
+    const initiatives = { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [3, 4], status: 'pending' }, { id: 'M2', issues: [5, 6], status: 'pending' }] } } as Record<string, Initiative>;
+    const out = plan([{ repo: 'r', issues, initiatives, openPrCap: 3 }], 8, { scaling: { ...scaling } });
+    expect(shape(out).sort()).toEqual([[3], [4], [5, 6]]);
+    expect(out.held.map((h) => h.reason)).toEqual(['grouped']);
+  });
+
+  test('a part ranks right behind its milestone: what waited for the whole milestone still waits for the part', () => {
+    const issues = { '3': at('a'), '4': at('b', { migration_slot: true }), '9': at('z', { migration_slot: true, pareto: { gain: 2, effort: 9, priority: 4 } }) };
+    const out = wave(issues, [3, 4], 4);
+    expect(shape(out)).toEqual([[3], [4]]);
+    expect(out.held).toEqual([{ id: 'r#9', issue: 9, reason: 'migration-slot', detail: ['r#4'] }]);
+  });
+
+  test('a part keeps the members the milestone unit had, and one on another route waits for them', () => {
+    const issues = { '3': at('a'), '4': at('b', { route: { needs_design: true } }), '5': at('b') };
+    expect(shape(wave(issues, [3, 4, 5], 1))).toEqual([[3, 5]]);
+    const out = wave(issues, [3, 4, 5], 4);
+    expect(shape(out)).toEqual([[3], [5]]);
+    expect(out.held).toEqual([{ id: 'r#4', issue: 4, reason: 'milestone-mismatch', detail: ['r#5'] }]);
+  });
+
+  test('beside a started issue whose paths are not known, new issues wait', () => {
+    const out = wave({ '3': ready({ phase: 'plan' }), '4': at('a'), '5': at('b') }, [3, 4, 5], 4);
+    expect(shape(out)).toEqual([[3]]);
+    expect(out.held.map((h) => [h.issue, h.reason])).toEqual([[4, 'milestone-mismatch'], [5, 'milestone-mismatch']]);
   });
 
   test('a part that starts with a heavy step needs a test slot', () => {
