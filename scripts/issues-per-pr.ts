@@ -22,7 +22,7 @@ export async function readRatio(campaignDir: string, now: number, adapter?: Forg
   return { repo: config.repo, ...issuesPerPr(await fetchMergedPrs(source), now) };
 }
 
-async function main(argv: string[]): Promise<number> {
+export async function main(argv: string[], read: typeof readRatio = readRatio): Promise<number> {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'json']);
   if (unknown.length || flags['campaign-dir'] === true || (flags.json !== undefined && flags.json !== true)) {
@@ -34,7 +34,7 @@ async function main(argv: string[]): Promise<number> {
   let failed = false;
   for (const dir of dirs.length ? dirs : ['.blackhole']) {
     try {
-      const result = await readRatio(path.resolve(dir), Date.now());
+      const result = await read(path.resolve(dir), Date.now());
       results.push(result);
       if (!result.week) failed = true;
     } catch (error) {

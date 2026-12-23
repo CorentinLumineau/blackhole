@@ -24,7 +24,8 @@ import {
   type Route,
 } from './campaign-status';
 import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
-import { fakeForge } from './lib/campaign-status/forge-fake.ts';
+import { renderViewSection } from './lib/campaign-status/dashboard.ts';
+import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import {
   hermeticEnv as buildHermeticEnv,
   restoreHostEnv,
@@ -1531,6 +1532,14 @@ describe('status --summary (the launch summary)', () => {
       'status-artifact.json': { url: 123 },
     });
     expect(row(summaryJson(dir), 'status_page').value).toBe('never published');
+  });
+
+  test('collectStatusReport counts the issues the merged pull requests of the last days close', async () => {
+    const merged = (n: number, body: string) => prRow(n, { state: 'MERGED', mergedAt: '2026-11-12T08:00:00Z', body });
+    const forge = fakeForge({ issues: [], prs: { open: [], all: [merged(1, 'Closes #7, closes #8'), merged(2, 'Part of #7'), merged(3, 'Closes #9')] } });
+    const { report } = await collectStatusReport(tempCampaign({ repo: 'acme/widgets' }), false, '2026-11-12T12:00:00.000Z', forge);
+    expect(report.issues_per_pr).toMatchObject({ week: { merged_prs: 3, issues: 3, closing_none: 1, closing_several: 1 }, not_read: null });
+    expect(renderViewSection(report, 'all').join('\n')).toContain('**Issues per merged pull request (7 days):** 1.00 (target 2): 3 issues in 3 merged pull requests');
   });
 
   test('collectStatusReport surfaces corrupt_state alerts for corrupt run-context.json and status-artifact.json', async () => {

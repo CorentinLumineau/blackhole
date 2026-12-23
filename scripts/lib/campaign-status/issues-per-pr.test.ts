@@ -16,8 +16,8 @@ describe('issuesPerPr', () => {
     expect(r.week).toEqual({ merged_prs: 4, issues: 4, ratio: 1, closing_none: 2, closing_several: 1 });
   });
 
-  test('leaves out what merged before the window, and counts an issue two pull requests close once', () => {
-    const r = issuesPerPr(whole([pr(1, '2026-12-16T11:59:00Z', [9]), pr(2, '2026-12-16T12:01:00Z', [10]), pr(3, '2026-12-20T00:00:00Z', [10])]), NOW);
+  test('starts at midnight six days back, so every day row is whole, and counts an issue two pull requests close once', () => {
+    const r = issuesPerPr(whole([pr(1, '2026-12-16T23:59:59Z', [9]), pr(2, '2026-12-17T00:00:00Z', [10]), pr(3, '2026-12-20T00:00:00Z', [10])]), NOW);
     expect(r.week).toMatchObject({ merged_prs: 2, issues: 1, ratio: 0.5 });
   });
 
@@ -25,8 +25,9 @@ describe('issuesPerPr', () => {
     expect(issuesPerPr(null, NOW)).toMatchObject({ week: null, days: [], not_read: 'merged pull requests not read' });
     const cut = issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-22T00:00:00Z' }, NOW);
     expect(cut).toMatchObject({ week: null, days: [] });
-    expect(ratioLine(cut)).toBe('not read (the merged list reaches back to 2026-12-22T00:00:00Z only)');
-    expect(issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-01T00:00:00Z' }, NOW).week).toMatchObject({ merged_prs: 1 });
+    expect(ratioLine(cut)).toBe('not read (the list of pull requests reaches back to 2026-12-22T00:00:00Z only)');
+    expect(issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-01T00:00:00Z' }, NOW)).toMatchObject({ week: { merged_prs: 1 }, opened_since: '2026-12-01T00:00:00Z' });
+    expect(ratioTable('acme/widgets', issuesPerPr({ prs: [], cut_at: '2026-12-01T00:00:00Z' }, NOW))).toEndWith('\n\nPull requests opened before 2026-12-01T00:00:00Z are not counted.');
   });
 
   test('no merge is no ratio, never 0', () => {

@@ -68,6 +68,17 @@ describe('fetchMergedPrs', () => {
     expect(await fetchMergedPrs(forge)).toEqual({ prs: [{ number: 40, title: 'PR 40', mergedAt: '2026-11-12T08:00:00Z', closes: [7], labels: ['campaign'] }], cut_at: null });
   });
 
+  test('a list at its limit reaches back to the oldest opening in it, merged or not', async () => {
+    const rows = Array.from({ length: MERGED_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', createdAt: '2026-12-20T08:00:00Z', mergedAt: '2026-12-22T08:00:00Z' }));
+    rows[5] = prRow(6, { createdAt: '2026-12-18T08:00:00Z' });
+    rows[9] = prRow(10, { state: 'MERGED', createdAt: '2026-12-19T08:00:00Z', mergedAt: '2026-12-19T09:00:00Z' });
+    const cutAt = async (all: typeof rows) => (await fetchMergedPrs(fakeForge({ prs: { all } })))?.cut_at;
+    expect(await cutAt(rows)).toBe('2026-12-18T08:00:00Z');
+    expect(await cutAt(rows.slice(1))).toBeNull();
+    expect(await cutAt(rows.map((r) => ({ ...r, createdAt: undefined })))).toBe('2026-12-19T09:00:00Z');
+    expect(Date.parse((await cutAt(rows.map((r) => ({ ...r, createdAt: undefined, mergedAt: null })))) ?? '')).toBeGreaterThan(Date.parse('2026-12-22T08:00:00Z'));
+  });
+
   test('a failed read is null ("not read"), never an empty list', async () => {
     const forge = fakeForge();
     forge.prList = async () => {

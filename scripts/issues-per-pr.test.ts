@@ -1,8 +1,8 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { readRatio } from './issues-per-pr.ts';
+import { main, readRatio } from './issues-per-pr.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 
@@ -36,6 +36,27 @@ describe('issues-per-pr', () => {
     const rows = Array.from({ length: MERGED_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z' }));
     expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows } }))).week).toBeNull();
     expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows.slice(1) } }))).week).toMatchObject({ merged_prs: MERGED_PR_LIMIT - 1 });
+  });
+
+  test('prints every repository, and exits 1 when one of them was not read', async () => {
+    const merged = prRow(1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z', body: 'Closes #7' });
+    const forges = [fakeForge({ prs: { all: [merged] } }), fakeForge()];
+    const read = (which: number[]) => {
+      const left = [...which];
+      return (dir: string) => readRatio(dir, NOW, forges[left.shift() as number]);
+    };
+    const dirArgs = ['--campaign-dir', campaign({ repo: 'acme/widgets' })];
+    const out = spyOn(console, 'log').mockImplementation(() => {});
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await main(dirArgs, read([0]))).toBe(0);
+      expect(out.mock.calls[0][0]).toStartWith('acme/widgets: 1.00 (target 2): 1 issue in 1 merged pull request');
+      expect(await main([...dirArgs, ...dirArgs], read([1, 0]))).toBe(1);
+      expect(out.mock.calls[1][0]).toContain('acme/widgets: not read (merged pull requests not read)\n\nacme/widgets: 1.00');
+    } finally {
+      out.mockRestore();
+      err.mockRestore();
+    }
   });
 
   test('a campaign without a repository exits 1 and names the file; bad usage exits 2', () => {
