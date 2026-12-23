@@ -12,7 +12,7 @@ import { EvalInfraError } from './types.ts';
 export const MIN_CLAUDE_VERSION = '2.1.357';
 
 /** Where a computer keeps the files of its users. A command sees none of it but the paths `confinedSettings` opens again. */
-const USER_FILE_ROOTS = ['/home', '/root', '/Users', '/mnt', '/media', '/srv', '/run/user', '/run/media', '/Volumes', '/tmp', '/private/tmp', '/var/tmp'];
+const USER_FILE_ROOTS = ['/home', '/root', '/Users', '/mnt', '/media', '/srv', '/run/user', '/run/media', '/Volumes', '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp'];
 
 /** The name of a variable that likely holds a secret, such as the CLI's own token. `GIT_AUTHOR_*` is none: git takes the run's identity from it. */
 const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|PRIVATE|_KEY$|_PAT$|AUTH(?!OR(?:_|$))/i;
@@ -63,6 +63,18 @@ const CHECKOUT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 const withRealPaths = (paths: string[]): string[] => [...new Set(paths.flatMap((p) => [p, fs.existsSync(p) ? fs.realpathSync(p) : p]))];
 
 /**
+ * A user-file root, followed by its target when the root itself is a link. Only the link is read: on macOS `/home` belongs to
+ * the automounter, and a call that opens it can block this process for good.
+ */
+const withLinkTarget = (root: string): string[] => {
+  try {
+    return [root, path.resolve(path.dirname(root), fs.readlinkSync(root))];
+  } catch {
+    return [root];
+  }
+};
+
+/**
  * The settings that confine the commands of one run: they read no user file but the checkout, the plugin under test, the
  * sandbox and the run's own temporary directory, write only in the last two and where the CLI always lets them
  * (`/tmp/claude`, and `~/.npm/_logs` where the home is not hidden), and reach no host. The CLI does not start when the sandbox cannot.
@@ -78,7 +90,7 @@ export function confinedSettings({ cwd, stateDir, toolsDir, pluginDir, env }: Co
       // The run's allow and deny lists decide what may run; the sandbox only limits it.
       autoAllowBashIfSandboxed: false,
       filesystem: {
-        denyRead: withRealPaths([...USER_FILE_ROOTS, ...homes]),
+        denyRead: [...new Set([...USER_FILE_ROOTS.flatMap(withLinkTarget), ...withRealPaths(homes)])],
         allowRead: withRealPaths([CHECKOUT_ROOT, path.resolve(pluginDir), bunBinary(), toolsDir, ...own]),
         allowWrite: withRealPaths(own),
       },
