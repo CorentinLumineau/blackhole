@@ -1052,3 +1052,42 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     expect((read('queue.json').initiatives as Record<string, { status: string }>).a).toMatchObject({ status: 'active', perpetual: true });
   });
 });
+
+describe('forge-sync agent wait record', () => {
+  const merged = prRow(10, { state: 'MERGED', headRefName: 'blackhole/issue-1', body: 'Closes #1', createdAt: '2026-11-17T12:05:00Z', mergedAt: '2026-11-17T13:00:00Z' });
+  const adapter = () => fakeForge({ forge: 'github', issues: [issue(1)], prs: { all: [merged] } });
+  const tenMinutes = () => ({
+    runs: [{ name: 'CI', head_branch: 'blackhole/issue-1', head_sha: 'sha10', event: 'pull_request', status: 'completed', created_at: '2026-11-17T12:10:00Z', run_started_at: '2026-11-17T12:10:00Z', updated_at: '2026-11-17T12:20:00Z', run_attempt: 1 }],
+    truncated: false,
+  });
+  const recorded = () => fs.existsSync(path.join(campaign(), 'agent-wait.json'));
+
+  test('a sync with a run reader writes the reading', async () => {
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: tenMinutes });
+    expect(read('agent-wait.json')).toMatchObject({ schema_version: 1, readings: [{ issue: 1, pr: 10, agent_wait_ms: 600000, reason: null }] });
+  });
+
+  test('a throwing reader or an unreadable record leaves the sync as it was', async () => {
+    const expected = (await runForgeSync(campaign(), { adapter: adapter(), now: NOW, dryRun: true })).queue;
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const failed = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: () => { throw new Error('HTTP 502'); } });
+      expect(failed.queue).toEqual(expected);
+      expect(recorded()).toBe(false);
+      fs.writeFileSync(path.join(campaign(), 'agent-wait.json'), '{');
+      const again = await runForgeSync(campaign(), { adapter: adapter(), now: NOW, readRuns: tenMinutes });
+      expect(Object.keys(again.queue.issues)).toEqual(['1']);
+      expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.includes('agent wait'))).toHaveLength(2);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test('a dry run, or an injected forge without a run reader, records nothing', async () => {
+    let calls = 0;
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW, dryRun: true, readRuns: () => { calls += 1; return tenMinutes(); } });
+    await runForgeSync(campaign(), { adapter: adapter(), now: NOW });
+    expect(calls).toBe(0);
+    expect(recorded()).toBe(false);
+  });
+});
