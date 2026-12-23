@@ -32,7 +32,7 @@ export type ReadinessReader = {
   listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
   listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
   listLabelEvents: (repo: string, pr: number) => LabelEvent[];
-  viewCommitDate: (repo: string, sha: string) => string;
+  viewHeadArrivalTime: (repo: string, ref: string, sha: string) => string;
 };
 
 export const githubReadinessReader: ReadinessReader = {
@@ -40,7 +40,7 @@ export const githubReadinessReader: ReadinessReader = {
   listCheckRunsSnapshot: rest.listCheckRunsSnapshot,
   listWorkflowRunsForSha: rest.listWorkflowRunsForSha,
   listLabelEvents: rest.listLabelEvents,
-  viewCommitDate: rest.viewCommitDate,
+  viewHeadArrivalTime: rest.viewHeadArrivalTime,
 };
 
 type Failed = { error: string };
@@ -64,8 +64,8 @@ export type ReadinessInput = {
     | { kind: 'check-runs'; snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number }; runs?: RestWorkflowRunRow[] }
     | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[] }
     | Failed;
-  /** Latest `labeled` event time of the approved label and the head commit date, or the failure. */
-  approval: { labeledAt: string | null; commitDate: string } | Failed;
+  /** Latest `labeled` event time of the approved label and the time the head reached its branch, or the failure. */
+  approval: { labeledAt: string | null; headArrivedAt: string } | Failed;
 };
 
 const STATUS: Record<string, GateRun['status']> = { in_progress: 'in_progress', completed: 'completed' };
@@ -187,8 +187,8 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
       owner_approved_fresh = false;
       reasons.push('owner-approval-missing');
     } else {
-      // Unreadable or missing label history fails closed as stale.
-      owner_approved_fresh = !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) >= Date.parse(approval.commitDate);
+      // Fresh only when labelled strictly after this head was in place (`headArrivalTime`); anything unreadable is stale.
+      owner_approved_fresh = !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) > Date.parse(approval.headArrivedAt);
       if (!owner_approved_fresh) reasons.push('owner-approval-stale');
     }
   }
@@ -218,15 +218,18 @@ export const prReadiness = (
     const runs = attempt(() => reader.listWorkflowRunsForSha(repo, sha));
     gateSource = isFailed(runs) ? runs : { kind: 'workflow-runs', runs };
   }
-  let approval: ReadinessInput['approval'] = { labeledAt: null, commitDate: '' };
+  let approval: ReadinessInput['approval'] = { labeledAt: null, headArrivedAt: '' };
   if ((prRow.labels ?? []).includes(gate.approved_label)) {
     const events = attempt(() => reader.listLabelEvents(repo, pr));
-    const commitDate = attempt(() => reader.viewCommitDate(repo, sha));
+    const headArrivedAt = attempt(() => {
+      if (!prRow.headRepo) throw new Error('head repository unknown');
+      return reader.viewHeadArrivalTime(prRow.headRepo, prRow.headRefName, sha);
+    });
     if (isFailed(events)) approval = events;
-    else if (isFailed(commitDate)) approval = commitDate;
+    else if (isFailed(headArrivedAt)) approval = headArrivedAt;
     else {
       const times = events.filter((e) => e.label === gate.approved_label).map((e) => e.created_at);
-      approval = { labeledAt: times.sort().at(-1) ?? null, commitDate };
+      approval = { labeledAt: times.sort().at(-1) ?? null, headArrivedAt };
     }
   }
   return evaluateReadiness({ pr, gate, prRow, gateSource, approval });

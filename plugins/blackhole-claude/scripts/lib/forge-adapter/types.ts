@@ -33,6 +33,8 @@ export interface ForgePr {
   headRefOid?: string;
   /** Branch the PR targets; absent when the channel does not report it. */
   baseRefName?: string;
+  /** `owner/name` of the repository holding the head branch; absent when unknown or deleted. */
+  headRepo?: string;
   /** True when the head branch lives in another repository, so it can never be a base branch. */
   headRepoIsFork?: boolean;
   draft?: boolean;
