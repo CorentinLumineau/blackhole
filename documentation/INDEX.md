@@ -850,7 +850,6 @@
 | reviews/review-wave-plan-own-lane-pr-with-no-recorded-route-is-never-routed-so-v-auto-03-blocks.md | Review artifact for issue #2617 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
-| runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |
 | runbooks/pr-sizing-consumer-gate.md | Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing milestone mode | runbook | current | on change to wave_scheduling.pr_sizing or merge-gate consumer verification |
 | runbooks/release-cadence.md | Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, deterministic grouped notes from first-parent commit subjects, force cuts, and failure recovery | runbook | current | on release workflow, release-cadence, or release script change |
 | runbooks/shadcn-skill.md | Blackhole vendors the official shadcn/ui skill at a pinned commit and loads it for UI work when components.json exists | runbook | current | on file change |

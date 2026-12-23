@@ -28,7 +28,6 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'e2e-inventory': { tier: 'T1', reason: 'the coverage inventory, the harness itself' },
   'eval-live': { tier: 'T5', reason: 'drives `claude plugin eval` against a live model' },
   'eval-record': { tier: 'T1', reason: 'its record path reads OAuth credentials, which a scenario must not reach' },
-  'fresh-session-experiment': { tier: 'T1', reason: 'starts live Claude sessions' },
   'improvement-loop': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'improvement-loop-verify': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },

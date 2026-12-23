@@ -4,7 +4,7 @@ summary: "Seven-day Claude token concentration on the campaign host — orchestr
 status: current
 review_trigger: "on file change"
 created: 2026-12-03
-last_updated: 2026-12-04
+last_updated: 2026-12-23
 issue: 1916
 ---
 
@@ -26,13 +26,7 @@ splits were not computed.
 Cache reads are billed at a reduced rate — this is a **concentration** signal, not a proven
 cost regression.
 
-## Proposed experiment (issue #1916)
+## Fresh-session experiment (issue #1916)
 
-Opt-in `experiment.fresh_session_every_turns` (100–150) checkpoints to `.blackhole/` and
-continues in a fresh orchestrator session. Compare tokens per merged PR and quality signals vs
-the long-session baseline above.
-
-Harness: `scripts/fresh-session-experiment.ts` and
-`documentation/runbooks/orchestrator-fresh-session-experiment.md`.
-
-**Adoption**: owner decides after the comparison table is populated — no default behavior change.
+Proposed: end the orchestrator session every 100-150 turns and compare tokens per merged PR with
+the long-session baseline above. No comparison was recorded, and the opt-in harness is removed.

@@ -152,6 +152,8 @@ const RETIRED_KEYS_SNAPSHOT = [
   'docs_governance.severity_overrides',
   'docs_governance.write_governance',
   'entry_mode',
+  'experiment',
+  'experiment.fresh_session_every_turns',
   'incident_mode.pause_discovery',
   'issue_484_disposition',
   'issue_484_disposition.by',
