@@ -821,6 +821,44 @@ const buildStateTree = (repoRoot: string, files: string[]): string => {
   }
 };
 
+/** The `MERGED_FILES` that hold one JSON document; the append-only log is read line by line. */
+const MERGED_JSON_FILES = MERGED_FILES.filter((rel) => rel.endsWith('.json'));
+
+/** Whether `content` is not a JSON document, as a write cut short leaves it. */
+const isMalformedJson = (content: Buffer): boolean => {
+  try {
+    JSON.parse(content.toString('utf-8'));
+    return false;
+  } catch {
+    return true;
+  }
+};
+
+/**
+ * Refuses a state file that would publish damage over the branch: one that does not parse, or a queue
+ * or ledger emptied while `parent` still holds entries. A malformed copy on `parent` is no bar.
+ */
+const refuseDamagedState = (repoRoot: string, parent: string | null): void => {
+  const entityKeys: Record<string, 'issues' | 'findings'> = { [QUEUE_STATE_FILE]: 'issues', [LEDGER_STATE_FILE]: 'findings' };
+  for (const rel of MERGED_JSON_FILES) {
+    const abs = path.join(repoRoot, rel);
+    if (!fs.existsSync(abs)) continue;
+    let local: unknown;
+    try {
+      local = readJsonFile(abs, rel);
+    } catch (err) {
+      throw new Error(`refusing to push malformed local ${rel}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    const entityKey = entityKeys[rel];
+    if (!entityKey || !parent || countObjEntities(local, entityKey) > 0) continue;
+    const spec = `${parent}:${rel}`;
+    if (!treeEntries(repoRoot, parent).some((e) => e.rel === rel)) continue;
+    const content = blobContent(repoRoot, spec);
+    const held = isMalformedJson(content) ? 0 : countObjEntities(JSON.parse(content.toString('utf-8')), entityKey);
+    if (held > 0) throw new Error(`refusing to push ${rel}: ${entityKey} count would collapse to zero (was ${held} on ${STATE_BRANCH})`);
+  }
+};
+
 /**
  * Commits the current state files on top of the remote tip and pushes them (fast-forward only).
  * When the remote tip has moved since the last pull/push or `git push` is rejected as
@@ -858,6 +896,7 @@ export const pushState = (
       baseTip = parent;
     }
 
+    refuseDamagedState(repoRoot, parent);
     const files = listStateFiles(repoRoot);
     const tree = buildStateTree(repoRoot, files);
     if (parent && git(repoRoot, ['rev-parse', `${parent}^{tree}`]) === tree) {
@@ -892,14 +931,25 @@ export const pushState = (
   throw lastError ?? new Error(`git push ${STATE_BRANCH} failed after ${maxRetries} retries`);
 };
 
+/** A state file the tip holds malformed, with the newest commit where it parses, if any. */
+export type MalformedBlob = { rel: string; goodTip: string | null };
+
+const lastParsingTip = (repoRoot: string, tip: string, rel: string): string | null =>
+  git(repoRoot, ['rev-list', tip, '--', rel])
+    .split('\n')
+    .filter(Boolean)
+    .find((commit) => treeEntries(repoRoot, commit).some((e) => e.rel === rel) && !isMalformedJson(blobContent(repoRoot, `${commit}:${rel}`))) ?? null;
+
 export type PullResult =
   | { status: 'absent' }
-  | { status: 'restored'; commit: string; written: string[]; unchanged: number }
+  | { status: 'restored'; commit: string; written: string[]; unchanged: number; malformed?: MalformedBlob[] }
   | { status: 'conflict'; commit: string; differing: string[] };
 
 /**
  * Restores state files from the remote tip. A local file that differs from the branch is never
- * overwritten unless `force` is set: the disk may hold newer state than the last push.
+ * overwritten unless `force` is set: the disk may hold newer state than the last push. A malformed
+ * JSON state file on the tip is never installed, forced or not; it is returned in `malformed`, and the
+ * next push publishes the local copy over it.
  */
 export const pullState = (repoRoot: string, options: { force?: boolean; remote?: string } = {}): PullResult => {
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
@@ -912,7 +962,9 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
     const abs = path.join(repoRoot, rel);
     return rel === logRel && fs.existsSync(abs) ? Buffer.from(mergeAppendOnlyLog(fs.readFileSync(abs, 'utf-8'), content.toString('utf-8'))) : content;
   };
-  const blobs = paths.map((rel) => ({ rel, content: kept(rel, blobContent(repoRoot, `${tip}:${rel}`)) }));
+  const read = paths.map((rel) => ({ rel, content: kept(rel, blobContent(repoRoot, `${tip}:${rel}`)) }));
+  const unusable = new Set(read.filter(({ rel, content }) => MERGED_JSON_FILES.includes(rel) && isMalformedJson(content)).map(({ rel }) => rel));
+  const blobs = read.filter(({ rel }) => !unusable.has(rel));
   const differing = blobs
     .filter(({ rel, content }) => {
       if (rel === logRel) return false;
@@ -930,7 +982,8 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
     written.push(rel);
   }
   writeBaseTip(repoRoot, tip);
-  return { status: 'restored', commit: tip, written, unchanged: blobs.length - written.length };
+  const malformed = [...unusable].map((rel) => ({ rel, goodTip: lastParsingTip(repoRoot, tip, rel) }));
+  return { status: 'restored', commit: tip, written, unchanged: blobs.length - written.length, ...(malformed.length ? { malformed } : {}) };
 };
 
 const blobContent = (repoRoot: string, spec: string): Buffer => {
