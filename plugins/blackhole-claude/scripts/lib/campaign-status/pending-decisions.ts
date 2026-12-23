@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { withFileLock } from '../file-lock.ts';
 import { readJsonFile, writeJsonAtomic } from '../fs.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { DONE_STATUSES } from './queue.ts';
@@ -133,6 +134,13 @@ export function readPendingDecisions(campaignDir: string): PendingFile {
 export const sameOptions = (a: PendingOption[], b: PendingOption[]): boolean =>
   a.length === b.length && a.every((o, i) => o.label === b[i].label && (o.consequence ?? '') === (b[i].consequence ?? ''));
 
+/**
+ * Runs `fn` as the only writer of the campaign's decision files. Every read-modify-write of
+ * `owner-decisions.json` or `pending-decisions.json` goes inside one call; it does not nest.
+ */
+export const withDecisionsLock = <T>(campaignDir: string, fn: () => T): T =>
+  withFileLock(path.join(campaignDir, '.tmp', 'decisions.lock'), { waitMs: 10_000, leaseMs: 60_000 }, fn);
+
 const SHOWN_IDS_FILE = path.join('.tmp', 'pd-shown.json');
 
 /**
@@ -154,7 +162,7 @@ export function readShownIds(campaignDir: string): Record<string, string> {
 export function noteShownIds(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {
   const file = path.join(campaignDir, SHOWN_IDS_FILE);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) });
+  withDecisionsLock(campaignDir, () => writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) }));
 }
 
 /**

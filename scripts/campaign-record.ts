@@ -24,6 +24,7 @@ import {
   readShownIds,
   sameOptions,
   retiredSleepModeWarning,
+  withDecisionsLock,
   wakeBatch,
   writePendingDecisions,
   type PendingDecision,
@@ -326,8 +327,11 @@ export function runRecord(
     if (flags.kind || flags.reason || flags.filter) throw new Error(`decision takes --text, --refs and --date only. ${USAGE}`);
     const refs = parseRefs(flags.refs);
     const decision = { date: dateOf(flags, now), text: requireText(flags.text), ...(refs ? { refs } : {}) };
-    const decisions = addDecision(readDecisions(flags.campaignDir, true), decision);
-    writeDecisionsFile(flags.campaignDir, decisions);
+    const decisions = withDecisionsLock(flags.campaignDir, () => {
+      const next = addDecision(readDecisions(flags.campaignDir, true), decision);
+      writeDecisionsFile(flags.campaignDir, next);
+      return next;
+    });
     const line = `Decision ${decision.date}: ${decision.text} (${decisions.length} recorded)`;
     return published(line, false, publish(flags.campaignDir, `chore(state): decision ${decision.date}`));
   }
@@ -350,9 +354,11 @@ export function runRecord(
         ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
       };
     }
-    const before = readPendingDecisions(flags.campaignDir);
-    const { file, decision } = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
-    writePendingDecisions(flags.campaignDir, file);
+    const { decision } = withDecisionsLock(flags.campaignDir, () => {
+      const added = addPendingDecision(readPendingDecisions(flags.campaignDir), { ...fields, created_at: now.toISOString() });
+      writePendingDecisions(flags.campaignDir, added.file);
+      return added;
+    });
     const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
     // The publish may have merged another slot's state: print the row as it stands now.
     const after = readPendingDecisions(flags.campaignDir);
@@ -435,48 +441,55 @@ export function runRecord(
     const meant = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
     // Merge the other slots' state before writing, so an id that now names another question is refused.
     if (mergesOtherSlots(flags.campaignDir)) publish(flags.campaignDir, `chore(state): sync before resolve ${id}`);
-    const synced = readPendingDecisions(flags.campaignDir);
-    const held = synced.decisions.find((d) => d.id === id);
-    const elsewhere = synced.decisions.find((d) => d.question === meant);
-    // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
-    if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
-      throw new Error(
-        `${id} no longer means "${meant}": ${elsewhere ? `that question is now ${elsewhere.id}` : 'that question is no longer parked'}` +
-          `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
-      );
-    }
-    const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
-    const prior = answered.at(-1);
-    if (prior) {
-      const question = prior.text.slice(0, -` → ${prior.answer}`.length);
-      const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
-      if (isAffirmativeAnswer(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
-      // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
-      const late: OwnerDecision = {
+    const written = withDecisionsLock(flags.campaignDir, () => {
+      const synced = readPendingDecisions(flags.campaignDir);
+      const held = synced.decisions.find((d) => d.id === id);
+      const elsewhere = synced.decisions.find((d) => d.question === meant);
+      // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
+      if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
+        throw new Error(
+          `${id} no longer means "${meant}": ${elsewhere ? `that question is now ${elsewhere.id}` : 'that question is no longer parked'}` +
+            `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
+        );
+      }
+      const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
+      const prior = answered.at(-1);
+      if (prior) {
+        const question = prior.text.slice(0, -` → ${prior.answer}`.length);
+        const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
+        if (isAffirmativeAnswer(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
+        // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
+        const late: OwnerDecision = {
+          date: dateOf(input ? { ...flags, date: input.date } : flags, now),
+          text: `${question} → ${answer}`,
+          ...(prior.refs ? { refs: prior.refs } : {}),
+          id,
+          answer,
+        };
+        writeDecisionsFile(flags.campaignDir, addDecision(readDecisions(flags.campaignDir, true), late));
+        return { late, priorAnswer: prior.answer };
+      }
+      const { file, decision } = resolvePendingDecision(synced, id);
+      const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
+      const record: OwnerDecision = {
         date: dateOf(input ? { ...flags, date: input.date } : flags, now),
-        text: `${question} → ${answer}`,
-        ...(prior.refs ? { refs: prior.refs } : {}),
-        id,
+        text: `${decision.question} → ${answer}`,
+        ...(decision.blocks.length ? { refs: decision.blocks } : {}),
+        ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
+        id: decision.id,
         answer,
       };
-      writeDecisionsFile(flags.campaignDir, addDecision(readDecisions(flags.campaignDir, true), late));
+      const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
+      writeDecisionsFile(flags.campaignDir, decisions);
+      writePendingDecisions(flags.campaignDir, file, true);
+      return { decision, record };
+    });
+    if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
-      if (json) return published(JSON.stringify(late, null, 2), true, sent);
-      return published(`Recorded ${id} → ${answer}. It was already answered "${prior.answer}".`, false, sent);
+      if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".`, false, sent);
     }
-    const { file, decision } = resolvePendingDecision(synced, id);
-    const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
-    const record: OwnerDecision = {
-      date: dateOf(input ? { ...flags, date: input.date } : flags, now),
-      text: `${decision.question} → ${answer}`,
-      ...(decision.blocks.length ? { refs: decision.blocks } : {}),
-      ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
-      id: decision.id,
-      answer,
-    };
-    const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
-    writeDecisionsFile(flags.campaignDir, decisions);
-    writePendingDecisions(flags.campaignDir, file, true);
+    const { decision, record } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
     const recorded = readDecisions(flags.campaignDir).reverse().find((d) => d.text === record.text && d.answer === answer && d.date === record.date);
     const current = recorded?.id ?? decision.id;

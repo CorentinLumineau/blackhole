@@ -44,6 +44,24 @@ describe('acquireSlot', () => {
     expect(slotStatus(store, minutes(11)).live.map((s) => s.session)).toEqual(['b']);
   });
 
+  test('a slot taken while the clock was 30 days ahead does not hold the cap once it is corrected (#2957)', () => {
+    acquireSlot(store, req('ahead', 1, 1), minutes(30 * 24 * 60));
+    const after = acquireSlot(store, req('b', 2, 1), T0);
+    expect(after.acquired).toBe(true);
+    expect(after.reclaimed.map((s) => s.session)).toEqual(['ahead']);
+  });
+
+  test('a long lease and a slightly fast clock stay live (#2957)', () => {
+    acquireSlot(store, { ...req('long', 1, 1), leaseMinutes: 24 * 60 }, minutes(3));
+    expect(acquireSlot(store, req('b', 2, 1), T0).acquired).toBe(false);
+  });
+
+  test('a slot written without a lease length keeps a long lease (#2957)', () => {
+    const slot = { session: 'old', repo: 'blackhole', issue: 1, since: new Date(T0).toISOString(), lease_until: new Date(minutes(8 * 60)).toISOString() };
+    expect(liveSlots([slot], T0)).toEqual([slot]);
+    expect(liveSlots([{ ...slot, lease_until: new Date(minutes(30 * 24 * 60)).toISOString() }], T0)).toEqual([]);
+  });
+
   test('a mutex directory left by a crashed holder is broken once stale', () => {
     const lock = path.join(dir, 'acct@host.lock');
     fs.mkdirSync(lock);

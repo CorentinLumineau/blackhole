@@ -43,7 +43,15 @@ const main = (): number => {
     `State: restored ${result.written.length} files from ${STATE_BRANCH} (${result.commit.slice(0, 8)}); ` +
       `${result.unchanged} already matched.`,
   );
-  return 0;
+  for (const { rel, goodTip } of result.malformed ?? []) {
+    console.error(`State: ${rel} on ${STATE_BRANCH} is malformed and was not installed.`);
+    console.error(
+      goodTip
+        ? `It last parsed at ${goodTip}: keep a good local copy, or restore it with git show ${goodTip}:${rel} > ${rel}, then push.`
+        : 'No commit of the branch holds a copy that parses: keep or repair the local copy, then push.',
+    );
+  }
+  return result.malformed ? 1 : 0;
 };
 
 if (import.meta.main) process.exit(main());

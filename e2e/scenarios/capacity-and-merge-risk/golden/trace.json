@@ -68,7 +68,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n"
   },
   {
     "step": 5,
@@ -94,7 +94,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":true,\"slot\":{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n"
   },
   {
     "step": 6,
@@ -120,7 +120,7 @@
       "1767225600"
     ],
     "exit": 1,
-    "stdout": "{\"key\":\"acct@box\",\"acquired\":false,\"slot\":null,\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n",
+    "stdout": "{\"key\":\"acct@box\",\"acquired\":false,\"slot\":null,\"cap\":2,\"live\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n",
     "stderr": ""
   },
   {
@@ -164,7 +164,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"released\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}]}\n"
+    "stdout": "{\"released\":[{\"session\":\"s1\",\"repo\":\"widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}]}\n"
   },
   {
     "step": 9,
@@ -182,7 +182,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct@box\",\"live\":[{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"expired\":[]}\n"
+    "stdout": "{\"key\":\"acct@box\",\"live\":[{\"session\":\"s2\",\"repo\":\"widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"expired\":[]}\n"
   },
   {
     "step": 10,

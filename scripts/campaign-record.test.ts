@@ -60,3 +60,53 @@ describe('campaign-record CLI', () => {
     });
   });
 });
+
+describe('concurrent campaign-record calls (#2957)', () => {
+  const inParallel = (campaignDir: string, calls: string[][]) =>
+    Promise.all(
+      calls.map(async (args) => {
+        const child = Bun.spawn([process.execPath, script, ...args, '--campaign-dir', campaignDir], { stdout: 'pipe', stderr: 'pipe' });
+        const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+        return { code, stderr };
+      }),
+    );
+  const rows = (campaignDir: string, file: string) => (JSON.parse(fs.readFileSync(path.join(campaignDir, file), 'utf-8')) as { decisions: unknown[] }).decisions;
+
+  test('parallel decisions, parks and resolves lose nothing', async () => {
+    const campaignDir = makeTempDir('campaign-record-parallel');
+    try {
+      const numbers = [1, 2, 3, 4, 5, 6];
+      for (let round = 0; round < 3; round++) {
+        const answered = rows.bind(null, campaignDir, 'owner-decisions.json');
+        const before = round === 0 ? 0 : answered().length;
+        const parked = await inParallel(campaignDir, numbers.map((n) => ['park', '--question', `Q${round}-${n}?`, '--options', 'Yes|No', '--recommended', 'Yes']));
+        expect(parked.filter((r) => r.code !== 0)).toEqual([]);
+        const ids = (rows(campaignDir, 'pending-decisions.json') as { id: string }[]).map((d) => d.id);
+        expect(ids).toHaveLength(numbers.length);
+        const done = await inParallel(campaignDir, [
+          ...ids.map((id) => ['resolve', '--id', id, '--answer', 'Yes']),
+          ...numbers.map((n) => ['decision', '--text', `hold ${round}-${n}`]),
+        ]);
+        expect(done.filter((r) => r.code !== 0)).toEqual([]);
+        expect(rows(campaignDir, 'pending-decisions.json')).toEqual([]);
+        expect(answered()).toHaveLength(before + 2 * numbers.length);
+      }
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  test('a lock held by a live process makes a write fail, naming the holder', () => {
+    const campaignDir = makeTempDir('campaign-record-held');
+    try {
+      fs.mkdirSync(path.join(campaignDir, '.tmp'));
+      fs.writeFileSync(path.join(campaignDir, '.tmp', 'decisions.lock'), JSON.stringify({ pid: process.pid, acquired_at: Date.now() }));
+      const r = spawnSync(process.execPath, [script, 'decision', '--text', 'hold', '--campaign-dir', campaignDir], { encoding: 'utf-8' });
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toContain(`held by pid ${process.pid}`);
+      expect(fs.existsSync(path.join(campaignDir, 'owner-decisions.json'))).toBe(false);
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});

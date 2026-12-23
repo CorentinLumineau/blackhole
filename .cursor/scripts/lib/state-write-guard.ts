@@ -529,7 +529,7 @@ export const staleTrackedStateReason = (livePath: string): string | null => {
 };
 
 /** Write protocol steps 1-4: snapshot the live file (when one exists) into `archiveDir`, write the candidate to
- *  `<livePath>.tmp`, validate it, then atomically install it. A refused candidate leaves the live
+ *  `<livePath>.<pid>.tmp`, validate it, then atomically install it. A refused candidate leaves the live
  *  file untouched and the `.tmp` removed. */
 export const installStateFile = ({
   livePath,
@@ -553,7 +553,7 @@ export const installStateFile = ({
     pruneArchiveSnapshots(archiveDir, base, resolveArchiveRetention(), newestName);
   }
 
-  const tmpPath = `${livePath}.tmp`;
+  const tmpPath = `${livePath}.${process.pid}.tmp`;
   fs.writeFileSync(tmpPath, content, 'utf-8');
 
   const validation = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });

@@ -33,7 +33,7 @@ import { pauseBroken } from './lib/stop-rules.ts';
 import { isMilestoneOpen } from './lib/wave-group.ts';
 import { worktreeActivity } from './lib/worktree-activity.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
-import { addPendingDecision, readPendingDecisions, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
+import { addPendingDecision, readPendingDecisions, withDecisionsLock, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, ownerGoneForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
@@ -190,22 +190,24 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
   // pending-decisions.json is exempt from the install guard, so check the queue's freshness first: a stale clone parks nothing.
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
-  let file = readPendingDecisions(campaignDir);
-  for (const { issue, pr } of result.landed) {
-    ({ file } = addPendingDecision(file, {
-      question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
-      options: [
-        { label: 'Close the issue', consequence: `#${issue} is done with PR #${pr}; the entry closes on the next sync` },
-        { label: 'Re-route the remainder', consequence: `the rest of #${issue} is planned again as a new PR` },
-      ],
-      recommended: 0,
-      evidence: `The queue entry linked PR #${pr}; the forge reports it merged, and the issue has no closing keyword to close it.`,
-      blocks: [issue],
-      gate: LINKED_PR_LANDED,
-      created_at: now,
-    }));
-  }
-  writePendingDecisions(campaignDir, file);
+  withDecisionsLock(campaignDir, () => {
+    let file = readPendingDecisions(campaignDir);
+    for (const { issue, pr } of result.landed) {
+      ({ file } = addPendingDecision(file, {
+        question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
+        options: [
+          { label: 'Close the issue', consequence: `#${issue} is done with PR #${pr}; the entry closes on the next sync` },
+          { label: 'Re-route the remainder', consequence: `the rest of #${issue} is planned again as a new PR` },
+        ],
+        recommended: 0,
+        evidence: `The queue entry linked PR #${pr}; the forge reports it merged, and the issue has no closing keyword to close it.`,
+        blocks: [issue],
+        gate: LINKED_PR_LANDED,
+        created_at: now,
+      }));
+    }
+    writePendingDecisions(campaignDir, file);
+  });
 }
 
 /**
@@ -230,28 +232,30 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
   if (!result.paused?.length) return;
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
-  let file = readPendingDecisions(campaignDir);
-  for (const { id, issues } of result.paused) {
-    const ini = result.queue.initiatives![id];
-    const resume = `initiative-design.ts --resume --initiative ${id}`;
-    const question = `Initiative ${id} (${ini.topic}) is paused by its stop rule. Resume it?`;
-    // One still parked is about an earlier pause: the owner decides on this one.
-    file = { ...file, decisions: file.decisions.filter((d) => d.question !== question || d.evidence === ini.pause_reason) };
-    ({ file } = addPendingDecision(file, {
-      question,
-      options: [
-        { label: 'Leave it paused', consequence: 'none of its issues gets a worker; everything else goes on' },
-        { label: 'Resume', consequence: `${resume}: work goes on, and earlier failures no longer count` },
-        { label: 'Resume with other rules or another brief', consequence: `${resume} with --stop-rules or --brief: name the change in the answer` },
-      ],
-      recommended: 0,
-      evidence: ini.pause_reason,
-      blocks: issues,
-      gate: 'initiative-paused',
-      created_at: now,
-    }));
-  }
-  writePendingDecisions(campaignDir, file);
+  withDecisionsLock(campaignDir, () => {
+    let file = readPendingDecisions(campaignDir);
+    for (const { id, issues } of result.paused) {
+      const ini = result.queue.initiatives![id];
+      const resume = `initiative-design.ts --resume --initiative ${id}`;
+      const question = `Initiative ${id} (${ini.topic}) is paused by its stop rule. Resume it?`;
+      // One still parked is about an earlier pause: the owner decides on this one.
+      file = { ...file, decisions: file.decisions.filter((d) => d.question !== question || d.evidence === ini.pause_reason) };
+      ({ file } = addPendingDecision(file, {
+        question,
+        options: [
+          { label: 'Leave it paused', consequence: 'none of its issues gets a worker; everything else goes on' },
+          { label: 'Resume', consequence: `${resume}: work goes on, and earlier failures no longer count` },
+          { label: 'Resume with other rules or another brief', consequence: `${resume} with --stop-rules or --brief: name the change in the answer` },
+        ],
+        recommended: 0,
+        evidence: ini.pause_reason,
+        blocks: issues,
+        gate: 'initiative-paused',
+        created_at: now,
+      }));
+    }
+    writePendingDecisions(campaignDir, file);
+  });
 }
 
 /** The claim refs of the campaign, read once per sync; null when they cannot be read, undefined when there are none. */
