@@ -353,7 +353,7 @@ cell leaves out.
 | `decide_publish` | none | — | Whether decide-round writes are pushed; the `State:` line the command prints reports it, not the page | Other config |
 | `state_store` | none | — | Which state store `run-context.ts` routes to; its `Run context:` line and `run-context.json` report the resolved store, not the page | Other config |
 | `parallel_max` | `config` | Concurrency | | Budget |
-| `scaling` | `config` | Concurrency | | Budget |
+| `scaling` | `config` | Concurrency | The size and reason of the last wave: `run` dataset, Parallel workers | Budget |
 | `claim_labels` | none | — | Contract labels claimed at implementer dispatch (`scripts/claim-labels.ts`) and released on stop; the stop report lists them, not the page | Other config |
 | `scratchpad_dir` | none | — | Where worktrees live on this machine; nothing the owner acts on | Other config |
 | `size_label_prefix` | none | — | Label spelling the sync reads; sizes appear on no panel | Other config |

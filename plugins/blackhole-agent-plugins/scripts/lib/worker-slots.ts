@@ -188,6 +188,20 @@ export function slotStatus(store: SlotStore, nowMs: number = Date.now()): { key:
   return { key: key(store), live, expired: all.filter((s) => !live.includes(s)) };
 }
 
+/**
+ * Every account's slots in `dir`, read-only. The slot files are named `<account>@<host>.json`; another host's name (a shared
+ * home directory) is given as a hash, since a status page may be published. A missing dir has no slots.
+ */
+export function slotsByAccount(dir: string = defaultSlotsDir(), nowMs: number = Date.now(), host: string = sanitize(os.hostname())): Array<{ account: string; host: string; held: number; sessions: number; lapsed: number }> {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.json') && f.includes('@')).sort().flatMap((f) => {
+    const [account, on] = [f.slice(0, f.indexOf('@')), f.slice(f.indexOf('@') + 1, -'.json'.length)];
+    const { live, expired } = slotStatus({ dir, account, host: on }, nowMs);
+    if (!live.length && !expired.length) return [];
+    return [{ account, host: on === host ? 'this host' : `host ${crypto.createHash('sha256').update(on).digest('hex').slice(0, 8)}`, held: live.length, sessions: new Set(live.map((s) => s.session)).size, lapsed: expired.length }];
+  });
+}
+
 /** Lowers a spawn-round worker count to the slots left under `cap`; `null` cap changes nothing. */
 export const capWorkersBySlots = (workers: number, cap: number | null, live: number): { workers: number; applied: boolean; reason: string | null } => {
   if (cap === null) return { workers, applied: false, reason: null };

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLastServed, readLatestPaceRecord, readPreviousScale } from './pace-log.ts';
+import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLastServed, readLatestPaceRecord, readLatestScale, readPreviousScale } from './pace-log.ts';
 import { makeTempDir } from './fs.ts';
 import { decideScale } from './scale.ts';
 
@@ -311,6 +311,8 @@ describe('buildPaceRecord receipt', () => {
     expect(readPreviousScale(file, (NOW + 305) * 1000)).toEqual({ capacity: 4, target: 4, age_minutes: 5 });
     expect(formatPaceLine(buildPaceRecord(NOW, 2, pace, null, null, receipt, null, scale))).toContain('. Workers: stays at 4: limited by cap (parallel_max 4) @');
     expect(readPreviousScale(path.join(path.dirname(file), 'none.jsonl'), NOW)).toBeNull();
+    expect(readLatestScale(file)).toEqual({ ...scale, at: new Date((NOW + 5) * 1000).toISOString() });
+    expect(readLatestScale(path.join(path.dirname(file), 'none.jsonl'))).toBeNull();
   });
 
   test('readLastServed gives each repo its newest wave over several logs, less the wave named', () => {

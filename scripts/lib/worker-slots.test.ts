@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { acquireSlot, capWorkersBySlots, liveSlots, parseSlotFile, readSlotPressure, releaseSlots, resolveStore, slotStatus, type SlotStore } from './worker-slots.ts';
+import { acquireSlot, capWorkersBySlots, liveSlots, parseSlotFile, readSlotPressure, releaseSlots, resolveStore, slotsByAccount, slotStatus, type SlotStore } from './worker-slots.ts';
 
 let dir: string;
 let store: SlotStore;
@@ -91,6 +91,24 @@ describe('slotStatus and parsing', () => {
     const other = resolveStore({ dir, account: 'other', host: 'host' });
     acquireSlot(store, req('a', 1, 1), T0);
     expect(acquireSlot(other, req('a', 1, 1), T0).acquired).toBe(true);
+  });
+});
+
+describe('slotsByAccount', () => {
+  test('gives each account its live slots and sessions, and never another host name', () => {
+    const dir = makeTempDir('slots-accounts-');
+    const at = (account: string, host: string) => ({ dir, account, host });
+    const now = Date.parse('2026-12-23T08:00:00.000Z');
+    for (const [session, issue] of [['s1', 1], ['s1', 2], ['s2', 3]] as const) acquireSlot(at('ab12', 'laptop'), { session, repo: 'o/a', issue, cap: 9 }, now);
+    acquireSlot(at('codex', 'mini.example'), { session: 's3', repo: 'o/a', issue: 4, cap: 9, leaseMinutes: 1 }, now);
+    const read = slotsByAccount(dir, now + 5 * 60_000, 'laptop');
+    expect(read).toEqual([
+      { account: 'ab12', host: 'this host', held: 3, sessions: 2, lapsed: 0 },
+      { account: 'codex', host: expect.stringMatching(/^host [0-9a-f]{8}$/), held: 0, sessions: 0, lapsed: 1 },
+    ]);
+    expect(JSON.stringify(read)).not.toContain('mini');
+    expect(slotsByAccount(path.join(dir, 'none'))).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 

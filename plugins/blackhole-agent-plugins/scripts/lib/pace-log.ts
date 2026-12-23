@@ -141,6 +141,12 @@ export const readPreviousScale = (logPath: string, nowMs: number): ScaleInput['p
   return last ? { capacity: last.scale!.capacity, target: last.scale!.target, age_minutes: Math.max(0, (nowMs - Date.parse(last.at)) / 60_000) } : null;
 };
 
+/** The newest record that holds a scale decision. */
+export const readLatestScale = (logPath: string): (ScaleDecision & { at: string }) | null => {
+  const last = readRecords(logPath).filter((r) => r.scale).at(-1);
+  return last ? { ...last.scale!, at: last.at } : null;
+};
+
 /** When each repo last had a unit in an accepted wave (epoch ms), over several logs. A wave of exactly `units` is left out. */
 export const readLastServed = (logPaths: string[], units: string[] = []): Map<string, number> => {
   const served = new Map<string, number>();
