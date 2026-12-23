@@ -38,8 +38,8 @@ deletions, so what only one side holds is kept.
 Two machines can give one id to two different findings (or routing decisions). Both rows are kept: the remote one keeps the id,
 and the local one takes the next free id and adds its old one to `renumbered_from`.
 `owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date; a hold one
-slot still has on a number goes after a release of the same day that the slot never saw (a hold on several numbers is
-repeated there for the contested one). A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
+slot still has on a number is repeated, for that number, after a release of the same day that the slot never saw. The
+repeat carries `repeats_after` and no row is ever moved, so a later merge keeps what an earlier one decided. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
 union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
 row. Items another slot added to a question that was answered without them are parked again under a new id: the
 recorded answer and its `refs` are never widened.

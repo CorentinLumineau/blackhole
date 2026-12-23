@@ -433,10 +433,13 @@ const questionsOf = (pending: Row[], owner: Row[]): Map<string, unknown> =>
 /**
  * Both append-only rulings lists as one, since readers take the latest row for a number (`answeredHolds`). Each side
  * keeps its own order, a row both hold is kept once, and the rest are interleaved by date. A date cannot order two
- * answers of one day, so a hold one side still has on a number goes after a release of that day it never saw.
+ * answers of one day, so a hold one side still has on a number is repeated after a release of that day it never saw.
+ * No row ever moves: a later merge tells what a slot saw from the order it left, so a moved hold would pass as seen.
  */
 const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   const indexIn = (rows: Row[], row: Row): number => rows.findIndex((r) => isDeepStrictEqual(r, row));
+  // A repeat is the same ruling as the hold it repeats: a slot that holds either has seen it.
+  const sameRuling = (a: Row, b: Row): boolean => ['date', 'text', 'id', 'answer'].every((key) => a[key] === b[key]);
   const out: Row[] = [];
   const mine = [...local];
   const theirs = [...remote];
@@ -448,7 +451,9 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
     const sharedL = indexIn(theirs, l) >= 0;
     const sharedR = indexIn(mine, r) >= 0;
     // Up to a row both hold, only the other side has something left to say.
-    const fromMine = sharedL !== sharedR ? sharedR : !sharedL && String(l.date) < String(r.date);
+    // A repeat not yet in the other copy goes before what that copy recorded after seeing the hold itself.
+    const repeatFirst = l.date === r.date && mine.some((m) => m.repeats_after !== undefined && indexIn(remote, m) < 0 && remote.some((x) => sameRuling(x, m)));
+    const fromMine = sharedL !== sharedR ? sharedR : !sharedL && (String(l.date) < String(r.date) || repeatFirst);
     take((fromMine ? mine : theirs).shift()!);
   }
   [...theirs, ...mine].forEach(take);
@@ -459,13 +464,10 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
       const hold = side.findLast((row) => refsOf(row).includes(ref))!;
       const release = other.findLast((row) => refsOf(row).includes(ref));
       if (!release || !isHold(hold) || isHold(release) || hold.date !== release.date) continue;
-      if (indexIn(side, release) >= 0 || indexIn(other, hold) >= 0) continue;
-      const from = indexIn(out, hold);
+      if (indexIn(side, release) >= 0 || other.some((row) => sameRuling(row, hold))) continue;
       const after = indexIn(out, release);
-      if (from > after) continue;
-      // A hold on several numbers stays in place: moved, it would hold again the ones released since.
-      if (refsOf(hold).length > 1) out.splice(after + 1, 0, { ...hold, refs: [ref] });
-      else out.splice(after, 0, ...out.splice(from, 1));
+      // `repeats_after` keeps the repeat apart from the hold, and from a repeat made for another release.
+      if (indexIn(out, hold) < after) out.splice(after + 1, 0, { ...hold, refs: [ref], repeats_after: release });
     }
   }
   return out;

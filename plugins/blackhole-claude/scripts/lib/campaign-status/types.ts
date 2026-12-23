@@ -232,6 +232,8 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a hold the state merge repeated so that it stays the latest answer for its number: the release it follows. */
+  repeats_after?: unknown;
 };
 
 /** One decision-journal record as the status page lists it; store locators and Pareto scores stay off the page. */
