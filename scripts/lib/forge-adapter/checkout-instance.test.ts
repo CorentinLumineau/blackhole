@@ -15,6 +15,8 @@ describe('the Gitea instance of a script started outside its checkout', () => {
   let dir: string;
   let checkout: string;
   let queue: string;
+  /** A campaign whose config names the instance, in a checkout whose origin names another. */
+  let named: string;
   const log = () => path.join(dir, 'hosts.log');
 
   beforeAll(() => {
@@ -26,6 +28,10 @@ describe('the Gitea instance of a script started outside its checkout', () => {
     queue = path.join(checkout, '.blackhole', 'queue.json');
     fs.writeFileSync(queue, JSON.stringify({ issues: { '7': { status: 'in-flight', pr: 70 }, '9': { status: 'in-flight', pr: 90, stacked_on: 7 } } }));
     fs.writeFileSync(path.join(checkout, '.blackhole', 'config.json'), JSON.stringify({ repo: 'team/app', forge: 'gitea' }));
+    named = path.join(dir, 'named');
+    fs.cpSync(checkout, named, { recursive: true });
+    spawnSync('git', ['remote', 'set-url', 'origin', 'https://gitea.com/team/app.git'], { cwd: named });
+    fs.writeFileSync(path.join(named, '.blackhole', 'config.json'), JSON.stringify({ repo: 'git.corp.test/team/app', forge: 'gitea' }));
     fs.writeFileSync(path.join(checkout, '.blackhole', 'findings-ledger.json'), JSON.stringify({ findings: [] }));
     writeBunCliStub(dir, 'gt', `
 const [cmd, ...rest] = process.argv.slice(2);
@@ -41,11 +47,11 @@ else {
 
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  const run = (script: string, args: string[]): { hosts: string[]; stdout: string; stderr: string } => {
+  const run = (script: string, args: string[], cwd = REPO_ROOT): { hosts: string[]; stdout: string; stderr: string } => {
     fs.rmSync(log(), { force: true });
     const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` };
     for (const name of ['GITEA_CLI_HOST', 'GITEA_INSTANCE_URL', 'GITEA_SERVER_URL', 'GITEA_TOKEN']) delete env[name];
-    const { stdout, stderr } = spawnSync(process.execPath, ['run', path.join(REPO_ROOT, 'scripts', script), ...args], { cwd: REPO_ROOT, env, encoding: 'utf-8' });
+    const { stdout, stderr } = spawnSync(process.execPath, ['run', path.join(REPO_ROOT, 'scripts', script), ...args], { cwd, env, encoding: 'utf-8' });
     return { hosts: fs.existsSync(log()) ? fs.readFileSync(log(), 'utf-8').trim().split('\n') : [], stdout, stderr };
   };
 
@@ -64,6 +70,23 @@ else {
 
   test('is named in the commands a dry run prints', () => {
     const { stdout } = run('stack-repair.ts', ['restack', '--queue', queue, '--repo-root', checkout, '--child-issue', '9', '--parent-branch', 'b', ...forge]);
-    expect(stdout).toContain('gt api --host git.corp.test -X PATCH repos/team/app/pulls/90');
+    expect(stdout).toContain(`gt api --host ${CORP} -X PATCH repos/team/app/pulls/90`);
+  });
+
+  const namedQueue = () => path.join(named, '.blackhole', 'queue.json');
+  test.each([
+    ['stack-check.ts', () => ['--pr', '70', '--repo-root', named, ...forge]],
+    ['stack-parent.ts', () => ['--queue', namedQueue(), '--pr', '70', '--repo-root', named, ...forge]],
+    ['stack-repair.ts', () => ['merge-method', '--queue', namedQueue(), '--issue', '7', ...forge]],
+    ['stack-repair.ts', () => ['parent-landed', '--parent-pr', '70', '--repo-root', named, ...forge]],
+    ['stack-repair.ts', () => ['repair', '--apply', '--queue', namedQueue(), '--repo-root', named, '--base', 'main', '--parent-issue', '7', '--child-issue', '9', ...forge]],
+  ])('is the one config.repo names before the origin: %s %#', (script, args) => {
+    expect([...new Set(run(script, args()).hosts)]).toEqual([CORP]);
+  });
+
+  test('is the one of the working directory when the queue lies outside a checkout', () => {
+    const outside = path.join(dir, 'queue.json');
+    fs.copyFileSync(queue, outside);
+    expect(run('stack-repair.ts', ['merge-method', '--queue', outside, '--issue', '7', ...forge], checkout).hosts).toEqual([CORP]);
   });
 });

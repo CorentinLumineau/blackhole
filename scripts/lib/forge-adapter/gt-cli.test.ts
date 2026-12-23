@@ -271,11 +271,12 @@ describe('gt-cli', () => {
     test.each([
       ['a login the origin fits', 'git@a.test:o/r.git', 'https://a.test'],
       ['an https origin gt has no login for', 'https://c.test/o/r.git', null],
+      ['an SSH origin that fits two other logins', 'git@c.test:o/r.git', null, 'https://b.test:3000', ['https://c.test', 'https://c.test:3000', 'https://b.test:3000']],
       ['an SSH origin, when gt has no login for it either', 'git@c.test:o/r.git', null, 'https://d.test'],
-    ])('is not changed by what the user set for gt: %s', (_label, origin, host, chosen = 'https://b.test:3000') => {
+    ])('is not changed by what the user set for gt: %s', (_label, origin, host, chosen = 'https://b.test:3000', logins = undefined) => {
       process.env.GITEA_CLI_HOST = chosen as string;
       if (host) expect(hostsFor('o/r', { origin })).toEqual([host]);
-      else expect(() => hostsFor('o/r', { origin })).toThrow('no gt login for c.test');
+      else expect(() => hostsFor('o/r', { origin, logins: logins as string[] | undefined })).toThrow('no gt login for c.test');
     });
 
     test.each([
