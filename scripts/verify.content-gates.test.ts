@@ -145,9 +145,8 @@ describe('parseSectionLineCounts (CHECK_TS_SECTION_PATTERN boundary)', () => {
     });
   });
 
-  // Issue #562: checkpoint.check.ts's checkCheckpointAlignment (and two checks in
-  // codex-build.check.ts) are expression-bodied arrows with no trailing `{` on the declaration
-  // line — another zero-detected-sections instance found during planning, not in the issue text.
+  // Issue #562: expression-bodied arrow checks (checkpoint.check.ts's checkCheckpointAlignment) have
+  // no trailing `{` on the declaration line, which once yielded zero detected sections.
   test('matches an expression-bodied check declaration with no trailing brace', () => {
     const content = ['const checkFoo = (): CheckResult =>', '  helper(1, 2);'].join('\n');
     expect(parseSectionLineCounts(content, CHECK_TS_SECTION_PATTERN)).toEqual({

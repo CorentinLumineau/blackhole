@@ -33,8 +33,6 @@ Coordinator: Phase 0 bootstrap (auto-sync) — run `bun run scripts/campaign-sta
 {{/claude}}
 {{#gemini}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
 {{/gemini}}
-{{#codex}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
-{{/codex}}
 {{#skills}}Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
 {{/skills}}
   ↓

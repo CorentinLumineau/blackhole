@@ -154,19 +154,6 @@ base context is ~155k tokens per subagent, one probe agent reading ~110k tokens 
 
 The tier ladder above still picks the spawn `model`; it does not size the window.
 {{/claude}}
-{{#codex}}
-### Codex CLI
-
-Codex exposes `reasoning_effort` on spawn where applicable
-([#26948](https://github.com/openai/codex/issues/26948)). When overriding per-turn, set
-`fork_turns: "none"` per [#32031](https://github.com/openai/codex/issues/32031).
-
-| Tier | Model families (cheapest → most capable) | Default effort (harness-native) | Rationale |
-|------|------------------------------------------|----------------------------------|-----------|
-| `economy` | mini / fast variants | low (`reasoning_effort: low` or harness minimum) | Cheap scans |
-| `standard` | GPT-5 (latest) | medium (`reasoning_effort: medium`) | Default workhorse |
-| `premium` | GPT-5 Codex (latest) | high (`reasoning_effort: high`) | Security / XL correctness |
-{{/codex}}
 {{#gemini}}
 ### Antigravity / Gemini
 

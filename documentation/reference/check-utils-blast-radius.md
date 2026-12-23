@@ -84,7 +84,6 @@ re-measured all three § Maintenance scopes (`70`, `101`, `52`).
 | `scripts/checks/adr-supersession.check.ts` | `root`, `CheckResult` | ADR reversal disclosure checks |
 | `scripts/checks/adr-watch.check.ts` | `root`, `CheckResult` | ADR revisit-threshold checks |
 | `scripts/checks/agent-dir-citations.check.ts` | `root`, `CheckResult` | Agent-directory citation checks |
-| `scripts/checks/agent-plugins-build.check.ts` | `root`, `CheckResult` | agent-plugins.org build output checks |
 | `scripts/checks/agents.check.ts` | `root`, `read`, `CheckResult` | Agent prompt / gate-marker checks |
 | `scripts/checks/argv-flags-adoption.check.ts` | `read`, `CheckResult` | Argv-parsing shared-helper adoption checks |
 | `scripts/checks/audit-conformance.check.ts` | `root`, `CheckResult` | Audit-contract conformance checks (`V-AUDIT-03`) |
@@ -95,7 +94,6 @@ re-measured all three § Maintenance scopes (`70`, `101`, `52`).
 | `scripts/checks/checkpoint.check.ts` | `read`, `CheckResult` | Checkpoint protocol checks |
 | `scripts/checks/claude-dist.check.ts` | `root`, `CheckResult` | Claude marketplace dist checks |
 | `scripts/checks/claude-native-settings.check.ts` | `root`, `CheckResult` | Claude native settings checks |
-| `scripts/checks/codex-build.check.ts` | `root`, `CheckResult` | Codex build output checks |
 | `scripts/checks/companion-docs.check.ts` | `read`, `CheckResult` | Companion documentation checks |
 | `scripts/checks/config-gate.check.ts` | `read`, `CheckResult` | Config gate marker checks |
 | `scripts/checks/config-registration.check.ts` | `read`, `root`, `CheckResult` | Config-key registration checks |

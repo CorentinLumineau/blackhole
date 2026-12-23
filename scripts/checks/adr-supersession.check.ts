@@ -37,8 +37,6 @@ export const hasPostAcceptanceAmendmentCitingIssue = (adrContent: string, issueR
 
 // --- Leg 1: declared `supersedes_adr` plan frontmatter (plan-template.md) ---
 
-// Same bracket-split-and-trim idiom as content.ts's parseDisallowedTools (V-INT-02 — the
-// technique is shared, not the field it parses).
 export const extractSupersedesAdrDeclaration = (planContent: string): string[] => {
   const { frontmatter } = parseMdFrontmatter(planContent);
   if (!frontmatter) return [];
@@ -133,7 +131,7 @@ const toPosixRel = (from: string, to: string): string => path.relative(from, to)
 // exclusion — that folder's ADR/INDEX prose legitimately discusses reversals of itself), plus
 // the root companion files (`ROOT_COMPANION_MD_FILES`) as an explicit, non-recursive list —
 // issue #766. Explicit, not a repo-root walk: a repo-root walk would recurse into every
-// generated build-output tree (`.claude/`, `.cursor/`, `plugins/`, `skills/`, `codex-*`,
+// generated build-output tree (`.claude/`, `.cursor/`, `plugins/`, `skills/`,
 // `.agents/build/`) and re-match each dist copy of every `src/**/*.md` file.
 export const collectPhraseScanViolations = (repoRoot: string): PhraseScanCitation[] => {
   const srcDir = path.join(repoRoot, 'src');

@@ -208,7 +208,7 @@ export const readPluginVersion = (pluginRoot: string): string | null => {
   return null;
 };
 
-export type HarnessName = 'claude' | 'gemini' | 'cursor' | 'codex' | 'skills';
+export type HarnessName = 'claude' | 'gemini' | 'cursor' | 'skills';
 
 export type HarnessDriftStatus = 'match' | 'drift' | 'skip' | 'error';
 
@@ -243,7 +243,6 @@ const HARNESS_LABELS: Record<HarnessName, string> = {
   claude: 'Claude',
   gemini: 'Gemini',
   cursor: 'Cursor',
-  codex: 'Codex',
   skills: 'skills.sh',
 };
 
@@ -273,8 +272,6 @@ const isPresentOrUnreadableOnDisk = (p: string): boolean => {
     return code !== 'ENOENT' && code !== 'ENOTDIR';
   }
 };
-
-const CODEX_MARKETPLACE = 'blackhole-codex';
 
 /** True when `.gitmodules` declares a submodule at `vendor/blackhole`. */
 export const declaresBlackholeSubmodule = (gitmodulesContent: string): boolean => {
@@ -397,27 +394,6 @@ const readCursorInstalledVersions = (
   ]);
 };
 
-/**
- * Codex layout is not observable on a machine without Codex, so these candidates are
- * assumptions: a miss reports `skip` (not installed), never a false drift.
- */
-const readCodexInstalledVersions = (
-  readFile: (p: string) => string | null,
-  listDir: (p: string) => string[],
-  homeDir: string,
-  pluginName: string,
-): ManifestReadResult => {
-  const cacheRoot = path.join(homeDir, '.codex', 'plugins', 'cache', CODEX_MARKETPLACE, pluginName);
-  return readFirstPresentManifestGroup(readFile, 'Codex', [
-    [
-      path.join(homeDir, '.codex', 'plugins', pluginName, '.codex-plugin', 'plugin.json'),
-      path.join(homeDir, '.codex', 'plugins', 'local', pluginName, '.codex-plugin', 'plugin.json'),
-      path.join(homeDir, '.codex', 'plugins', CODEX_MARKETPLACE, pluginName, '.codex-plugin', 'plugin.json'),
-    ],
-    listDir(cacheRoot).map((entry) => path.join(cacheRoot, entry, '.codex-plugin', 'plugin.json')),
-  ]);
-};
-
 const evaluateHarness = (
   harness: HarnessName,
   vendoredVersion: string,
@@ -463,7 +439,7 @@ const evaluateHarness = (
 
 /**
  * Pure multi-harness plugin drift detector comparing `vendor/blackhole/package.json` against
- * installed Claude, Gemini, Cursor, Codex, and skills.sh plugin manifests.
+ * installed Claude, Gemini, Cursor, and skills.sh plugin manifests.
  */
 export const detectMultiHarnessDrift = ({
   repoRoot,
@@ -543,11 +519,6 @@ export const detectMultiHarnessDrift = ({
     vendoredVersion,
     readCursorInstalledVersions(readFile, listDir, homeDir, pluginName, marketplace),
   );
-  const codex = evaluateHarness(
-    'codex',
-    vendoredVersion,
-    readCodexInstalledVersions(readFile, listDir, homeDir, pluginName),
-  );
   const skillsRoot = path.join(homeDir, '.agents', 'skills', pluginName);
   const skills = evaluateHarness(
     'skills',
@@ -562,7 +533,7 @@ export const detectMultiHarnessDrift = ({
     ),
   );
 
-  const harnesses = [claude, gemini, cursor, codex, skills];
+  const harnesses = [claude, gemini, cursor, skills];
   const status: MultiHarnessDriftStatus = harnesses.some((h) => h.status === 'drift')
     ? 'drift'
     : harnesses.some((h) => h.status === 'error')

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readAgentWait, writeAgentWait, AGENT_WAIT_SCHEMA_VERSION, AGENT_WAIT_SOURCE, type AgentWaitReading } from './lib/agent-wait.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
-import { MINIMAL_ALLOWED_TOP_LEVEL, root } from './lib/build/paths.ts';
+import { root } from './lib/build/paths.ts';
 import { copySchemasDir } from './lib/build/trees.ts';
 import { LIFECYCLE_SCHEMA_VERSION } from './lib/lifecycle-doc.ts';
 import { MACHINES } from './lib/lifecycle.ts';
@@ -212,9 +212,8 @@ describe('shipping', () => {
 
   test('every installable bundle ships them unchanged', () => {
     const sources = ['queue.json', 'agent-wait.json'].map((name) => [name, fs.readFileSync(path.join(root, 'schemas', name), 'utf-8')] as const);
-    for (const bundle of ['.cursor', 'codex-skills', 'plugins/blackhole', 'plugins/blackhole-claude', 'plugins/blackhole-agent-plugins', 'plugins/blackhole-pi', 'plugins/blackhole-minimal']) {
+    for (const bundle of ['.cursor', 'plugins/blackhole', 'plugins/blackhole-claude']) {
       for (const [name, source] of sources) expect(fs.readFileSync(path.join(root, bundle, 'schemas', name), 'utf-8')).toBe(source);
     }
-    expect(MINIMAL_ALLOWED_TOP_LEVEL).toContain('schemas');
   });
 });
