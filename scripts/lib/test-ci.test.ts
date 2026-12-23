@@ -151,10 +151,10 @@ describe('descendantPids', () => {
 
 describe('wrapCommand and readRecordedExit', () => {
   test('a shell records the exit code, except on Windows', () => {
-    expect(wrapCommand(['bun', 'test'], '/tmp/r', 'win32')).toEqual(['bun', 'test']);
-    const wrapped = wrapCommand(['bun', 'test'], '/tmp/r', 'linux');
+    expect(wrapCommand(['bun', 'test'], 'record', 'win32')).toEqual(['bun', 'test']);
+    const wrapped = wrapCommand(['bun', 'test'], 'record', 'linux');
     expect(wrapped[0]).toBe('sh');
-    expect(wrapped.slice(-3)).toEqual(['/tmp/r', 'bun', 'test']);
+    expect(wrapped.slice(-3)).toEqual(['record', 'bun', 'test']);
   });
 
   test('only a complete record is an exit code', () => {
