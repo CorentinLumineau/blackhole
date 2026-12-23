@@ -91,6 +91,13 @@ summary. This closes the failure mode where a genuinely distinct regression at t
 `file:line` as an already-fixed prior finding had its description dropped in favor of the stale,
 already-fixed text.
 
+**Settled prior rows**: a prior row that is closed (`fixed-in-pr`, `resolved` or a ruling, a legacy
+status read as its ledger status, or a last recheck of `fixed`) or `deferred` never counts in
+`blockers_count`; a closed one that is no ruling is not listed either. A reviewer finding's own
+`status` and `recheck` are ignored.
+A row this round's reviewer marks `not_fixed` is live whatever closed it, even beside a `fixed`
+entry for it; a `not_fixed` entry that names no prior row lands in `unresolved_recheck`.
+
 ## Review convergence
 
 SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or the issue returns to plan phase. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
@@ -364,6 +371,8 @@ flag downgrades every such row, so a missing flag can never let an unverified sl
 The id matches in either shape (`1206`, `F-1206`, `F-01206`). Pass every ledger row of the PR, closed
 ones too, with every field: an id that two findings answer to since a state merge is refused only when
 both rows and `renumbered_from` are there (`findings-ledger.md` § Status transitions). A row whose `status` is `fixed-in-pr` or `resolved` never counts as a blocker again.
+
+A legacy severity reads as its tier (`findings-ledger.md`). A reviewer finding or an open prior row whose severity is then none of `BLOCK`, `WARN`, `INFO` makes the aggregate return `status: error`.
 
 `--pr-ref`, when passed, is stamped as `pr_ref` (number) onto every finding lacking its own
 `pr_ref` (issue #754) — previously accepted by the CLI but silently dropped before reaching the

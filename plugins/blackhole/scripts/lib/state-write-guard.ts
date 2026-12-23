@@ -347,7 +347,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 // The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
 // Fields `reconcile` in scripts/lib/forge-sync.ts rewrites on every sync pass.
-const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on'];
+const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps'];
 const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
 /** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while reconcile may refresh forge metadata. Any other changed field makes it a bound transition. */

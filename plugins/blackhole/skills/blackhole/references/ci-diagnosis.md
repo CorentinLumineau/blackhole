@@ -31,7 +31,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-diagnosis.ts --pr <n> [--repo o
 
 ```json
 {
-  "classification": "genuine | environment",
+  "classification": "genuine | environment | undiagnosed",
   "failing_jobs": [],
   "step_logs": [],
   "run_ids": [],
@@ -42,7 +42,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-diagnosis.ts --pr <n> [--repo o
 ## list_failing_jobs
 
 `scripts/ci-diagnosis.ts` resolves the PR head SHA, lists workflow runs for that commit, and
-returns jobs with `conclusion: failure`. Jobs matching `merge_ready.ignored_checks`
+reads the jobs of every run that is unfinished or did not pass, and returns those whose conclusion `ci-verdict.ts` counts as not passing (`failure`, `timed_out`, `startup_failure`, …), `cancelled` excepted (`phase-loop.md` step 2.1 reruns it). Jobs matching `merge_ready.ignored_checks`
 (`config-template.md`) are excluded, the same checks the merge protocol ignores
 (`phase-loop.md` step 2); nothing is excluded by default.
 
@@ -69,9 +69,10 @@ transient handling upstream.
 | Class | When | Orchestrator action |
 |-------|------|---------------------|
 | **Transient** | `cancelled` with no real error; base-branch modified | Already handled in `phase-loop.md` step 2.1–2.2 — **do not** reclassify here |
-| **Environment** | The end of the failing step's log (200 lines) matches a declared infrastructure pattern (disk/OOM, registry/network timeout, runner setup/install failure) after a V-SEC-10-style one-line context check (comment/fixture/string-literal lines do not count) | One repair `gh run rerun <run-id>` per poll (in-memory, reuse step 2.1's call). If repair does not resolve to green, escalate as Genuine |
+| **Environment** | The end of the failing step's log (200 lines) matches a declared infrastructure pattern (disk/OOM, registry/network timeout, runner setup/install failure) after a V-SEC-10-style one-line context check (comment/fixture/string-literal lines do not count), or every failing job is `timed_out` | One repair `gh run rerun <run-id>` per poll (in-memory, reuse step 2.1's call). If repair does not resolve to green, escalate as Genuine |
 | **Trunk-red** | The same check and fingerprint fails on at least 2 PRs whose diffs do not contain the failing path (`scripts/trunk-red.ts`) | Park the PRs and fix the base once — § Trunk-red; **do not** route any of them to per-PR fixing |
-| **Genuine** | No environment pattern match (default) | Route to implementer fix loop (below) |
+| **Genuine** | A failing job, and no environment pattern match (default) | Route to implementer fix loop (below) |
+| **Undiagnosed** | No failing job: the red check is a commit status or another app, a run that started no job, or only cancelled or ignored jobs | **Never** spawn an implementer, append `V-CI-01` or count a `review_iteration`. Wait for the running checks and diagnose again; still undiagnosed, read `gh pr checks` and treat it as a Permanent infrastructure error (`orchestrator-runtime.md` § Error Classification) |
 
 Classification is **deterministic in-script** — the orchestrator does not LLM-reclassify CI
 output.

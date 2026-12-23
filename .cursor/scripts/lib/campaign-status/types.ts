@@ -53,6 +53,8 @@ export type QueueIssue = {
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */
   labels?: string[];
   depends_on?: number[];
+  /** The `depends_on` numbers outside the queue that the forge sync read as closed or merged (`unmetDependencies`). */
+  landed_deps?: number[];
   /** Globs the plan declares it touches; `planWave` holds an issue whose globs overlap a live or admitted one. */
   touch_paths?: string[];
   /** Owns the schema migration; at most one such issue runs at a time. */

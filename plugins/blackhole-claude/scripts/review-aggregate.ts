@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { OUTCOME_STATUSES, severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { isClosedFinding, type LedgerFinding } from './lib/promote-review-artifact.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
@@ -28,8 +29,9 @@ export type Finding = {
   locations?: { file: string; line: number }[];
   origin?: 'new' | 'pre-existing';
   root_cause?: string;
-  // Ledger status on prior rows; absent on fresh reviewer findings.
+  // Ledger status and re-checks of a prior row; dropped from a reviewer's findings, which cannot settle themselves.
   status?: string;
+  recheck?: LedgerFinding['recheck'];
   // Ids a prior row had before a state-branch merge gave them to another finding.
   renumbered_from?: string[];
   // V-UX-09/10 citation (ADR-134): the literal value, and for V-UX-09 `<set file>#<axis>`.
@@ -186,6 +188,8 @@ export function applyConfidenceGate(findings: Finding[]): Finding[] {
     });
 }
 
+const UNLINKED_RECHECK = 'no prior finding matched finding_id — linkage could not be resolved';
+
 /**
  * Excludes a prior finding from the collision set when the reviewer's
  * `recheck[]` names it `verdict: fixed` via the ledger `id` — the same
@@ -201,24 +205,26 @@ export function applyConfidenceGate(findings: Finding[]): Finding[] {
 function resolveRecheckExclusions(
   prior: Finding[],
   recheck: RecheckEntry[],
+  stillOpen: ReadonlySet<Finding>,
 ): { resolvedPrior: Finding[]; unresolved: UnresolvedRecheckEntry[] } {
   const citedIds = recheck.map((r) => r.finding_id);
   const fixed = new Set<Finding>();
   const unresolved: UnresolvedRecheckEntry[] = [];
   for (const finding_id of new Set(recheck.filter((r) => r.verdict === 'fixed').map((r) => r.finding_id))) {
     const named = citedRows(prior, finding_id, citedIds);
-    if (named.length === 1) fixed.add(named[0]!);
-    else {
+    if (named.length === 1) {
+      if (!stillOpen.has(named[0]!)) fixed.add(named[0]!);
+    } else {
       unresolved.push({
         finding_id,
         verdict: 'fixed',
         reason: named.length === 0
-          ? 'no prior finding matched finding_id — linkage could not be resolved'
+          ? UNLINKED_RECHECK
           : ambiguousIdReason(named),
       });
     }
   }
-  const resolvedPrior = prior.filter((f) => !CLOSED_PRIOR_STATUSES.has(f.status ?? '') && !fixed.has(f));
+  const resolvedPrior = prior.filter((f) => !isFixedPrior(f) && !fixed.has(f));
   return { resolvedPrior, unresolved };
 }
 
@@ -294,7 +300,38 @@ function rootCauseKey(finding: Finding): string {
   return `${finding.vcode}\0${finding.file}\0${finding.root_cause ?? normalizeSummary(finding.summary)}`;
 }
 
-const CLOSED_PRIOR_STATUSES = new Set(['fixed-in-pr', 'resolved']);
+const isRuled = (finding: Finding): boolean => (OUTCOME_STATUSES as readonly string[]).includes(finding.status ?? '');
+/** A closed row that is no ruling: it neither stays listed nor suppresses a repeat, so a regression stays visible. */
+const isFixedPrior = (finding: Finding): boolean => isClosedFinding(finding) && !isRuled(finding);
+/** Listed or not, a settled row never counts as a blocker. */
+const isSettled = (finding: Finding): boolean => finding.status === 'deferred' || isClosedFinding(finding);
+
+const isKnownSeverity = (severity: string): boolean => (SEVERITIES as readonly string[]).includes(severity);
+/**
+ * A row this round's reviewer re-checked as `not_fixed` is live again whatever closed it, as `record-review.ts` writes it
+ * back. One naming no prior row is unresolved: the defect it reports may be in no finding here.
+ */
+function reopenNotFixed(rows: Finding[], recheck: RecheckEntry[]): { prior: Finding[]; live: Set<Finding>; unresolved: UnresolvedRecheckEntry[] } {
+  const citedIds = recheck.map((r) => r.finding_id);
+  const named = new Set<Finding>();
+  const unresolved: UnresolvedRecheckEntry[] = [];
+  for (const finding_id of new Set(recheck.filter((r) => r.verdict === 'not_fixed').map((r) => r.finding_id))) {
+    const matches = citedRows(rows, finding_id, citedIds);
+    for (const row of matches) named.add(row);
+    if (matches.length === 0) unresolved.push({ finding_id, verdict: 'not_fixed', reason: UNLINKED_RECHECK });
+  }
+  const live = new Set<Finding>();
+  const prior = rows.map((row) => {
+    if (!named.has(row)) return row;
+    const reopened = isClosedFinding(row) ? { ...row, status: 'open', recheck: undefined } : row;
+    live.add(reopened);
+    return reopened;
+  });
+  return { prior, live, unresolved };
+}
+
+/** A legacy spelling reads as its tier, so the blocker count below sees it. */
+const withTier = (finding: Finding): Finding => ({ ...finding, severity: normalizeSeverity(finding.severity) });
 
 // Same root cause in one file is one finding (review-core.md § Review convergence rule 3):
 // distinct occurrences are folded into the first finding's `locations[]`.
@@ -328,7 +365,7 @@ function dropRepeatsOfPrior(
 ): { kept: Finding[]; rechecked: NonNullable<AggregateOutput['rechecked']> } {
   const priorByKey = new Map<string, Finding>();
   for (const p of prior) {
-    if (p.id && !CLOSED_PRIOR_STATUSES.has(p.status ?? '')) priorByKey.set(rootCauseKey(p), p);
+    if (p.id && !isFixedPrior(p)) priorByKey.set(rootCauseKey(p), p);
   }
   const kept: Finding[] = [];
   const rechecked: NonNullable<AggregateOutput['rechecked']> = [];
@@ -368,13 +405,15 @@ function applyConvergenceSeverity(
 export function dedupeFindings(findings: Finding[]): Finding[] {
   const byKey = new Map<string, Finding>();
 
-  // A closed ruling answers its own defect only: at its key, another root cause stays a finding of its own.
-  const ruled = new Set(findings.filter((f) => (OUTCOME_STATUSES as readonly string[]).includes(f.status ?? '')).map(dedupKey));
+  // A settled row answers its own defect only: at its key, another root cause stays a finding of its own.
+  const settled = new Set(findings.filter(isSettled).map(dedupKey));
   for (const finding of findings) {
     const base = dedupKey(finding);
-    const key = ruled.has(base) ? `${base}\0${rootCauseKey(finding)}` : base;
+    const key = settled.has(base) ? `${base}\0${rootCauseKey(finding)}` : base;
     const existing = byKey.get(key);
-    if (!existing || severityRank(finding.severity) > severityRank(existing.severity)) {
+    const rise = existing ? severityRank(finding.severity) - severityRank(existing.severity) : 1;
+    // At equal rank an open ledger row outlives a settled one, so it still counts.
+    if (!existing || rise > 0 || (rise === 0 && finding.status === 'open' && isSettled(existing))) {
       byKey.set(key, finding);
     }
   }
@@ -476,9 +515,32 @@ export function aggregateReview(input: {
     };
   }
 
-  const stampedIssueRef = stampIssueRef(input.reviewer.findings, input.issueRef);
+  const reported = input.reviewer.findings.map(({ status: _status, recheck: _recheck, ...f }) => withTier(f));
+  const recheck = input.reviewer.recheck ?? [];
+  const reopening = reopenNotFixed(
+    (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) })),
+    recheck,
+  );
+  // A prior row with no status is open; it is written out only where a settled row could absorb it.
+  const settledKeys = new Set(reopening.prior.filter(isSettled).map(dedupKey));
+  const prior = reopening.prior.map((f) => (f.status === undefined && settledKeys.has(dedupKey(f)) ? { ...f, status: 'open' } : f));
+  // Only a live row must name a tier: a closed one may keep its own words.
+  const untiered = [...reported, ...prior.filter((f) => !isSettled(f))].filter((f) => !isKnownSeverity(f.severity));
+  if (untiered.length > 0) {
+    const where = untiered.map((f) => `${f.id ?? `${f.file}:${f.line}`} severity=${JSON.stringify(f.severity)}`).join(', ');
+    return {
+      status: 'error',
+      findings: [],
+      blockers_count: 0,
+      lgtm: false,
+      pareto_candidates: [],
+      unresolved_recheck: [],
+      error: `${untiered.length} finding(s) with a severity other than ${SEVERITIES.join('|')} (${where}) — re-spawn the reviewer, or correct the ledger row`,
+    };
+  }
+
+  const stampedIssueRef = stampIssueRef(reported, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
-  const prior = input.priorFindings ?? [];
   const { kept: fresh, rechecked } = input.convergence
     ? dropRepeatsOfPrior(stamped, prior)
     : { kept: stamped, rechecked: [] };
@@ -489,10 +551,9 @@ export function aggregateReview(input: {
   const { findings: verified, unverified } = input.convergence
     ? applyConvergenceSeverity(verifiedDowngrades, input.verification)
     : { findings: verifiedDowngrades, unverified: [] as string[] };
-  const { resolvedPrior, unresolved } = resolveRecheckExclusions(
-    prior,
-    input.reviewer.recheck ?? [],
-  );
+  const exclusions = resolveRecheckExclusions(prior, recheck, reopening.live);
+  const { resolvedPrior } = exclusions;
+  const unresolved = [...exclusions.unresolved, ...reopening.unresolved];
   const closes = input.members ?? [];
   const memberSet = [...new Set([...closes, ...(input.groupMembers ?? [])])];
   const criteriaGaps = auditMemberCriteria({
@@ -527,7 +588,7 @@ export function aggregateReview(input: {
   const gated = applyConfidenceGate([...resolvedPrior, ...verified, ...linkageFindings, ...attributionFindings]);
   const deduped = dedupeFindings(gated);
   const findings = sortFindings(deduped);
-  const blockers_count = findings.filter((f) => f.severity === 'BLOCK').length;
+  const blockers_count = findings.filter((f) => f.severity === 'BLOCK' && !isSettled(f)).length;
   const lgtm =
     input.reviewer.status === 'complete' && blockers_count === 0 && unresolved.length === 0 && criteriaGaps.length === 0;
   const rethink = !lgtm && (input.convergence?.reviewIteration ?? 0) >= MAX_REVIEW_ITERATIONS;

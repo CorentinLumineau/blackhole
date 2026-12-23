@@ -227,6 +227,22 @@ describe('planRecordReview ledger', () => {
     expect(p.ledger.findings[0]).not.toHaveProperty('reason');
   });
 
+  test.each<[string, Record<string, unknown>]>([
+    ['intentional', {}],
+    ['resolved', {}],
+    ['fixed-in-pr', {}],
+    ['open', { recheck: [{ verdict: 'fixed', evidence: 'old' }] }],
+  ])('#2959 a not_fixed recheck of a %s row records no approval and leaves it open', (status, over) => {
+    const row = { ...closed(status, 'BLOCK'), ...over };
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still there' }] };
+    const agg = aggregateReview({ reviewer: reviewer as any, issueRef: 7, prRef: 12, priorFindings: [row as any] });
+    const p = recorded({ aggregate: agg, reviewer, ledger: ledger([row]) });
+    expect(p.queue.issues['7'].last_review.status).not.toBe('approved');
+    expect(p.appended).toBe(0);
+    expect(p.ledger.findings[0].status).toBe('open');
+    expect(p.ledger.findings[0].recheck.at(-1)).toMatchObject({ verdict: 'not_fixed', head: HEAD });
+  });
+
   test('#2939 a reviewer temporary id that reads like a ledger id is no echo of that row', () => {
     const row = closed('intentional', 'WARN');
     const agg = aggregated(row, [finding({ id: 'F-001', status: 'open', summary: 'a different new defect' })]);

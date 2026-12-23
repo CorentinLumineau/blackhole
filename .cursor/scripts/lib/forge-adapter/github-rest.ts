@@ -111,6 +111,7 @@ export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   labels: row.labels.map((l) => ({ name: typeof l === 'string' ? l : l.name })),
   milestone: row.milestone ? { title: row.milestone.title } : null,
   state: row.state.toLowerCase() === 'closed' ? 'CLOSED' : 'OPEN',
+  ...(row.pull_request ? { pullRequest: true } : {}),
   ...(row.assignees ? { assignees: row.assignees.map((a) => a.login) } : {}),
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   ...(row.author_association && row.user?.type !== 'Bot' ? { authorAssociation: row.author_association } : {}),

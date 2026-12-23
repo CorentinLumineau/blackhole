@@ -1,4 +1,6 @@
 import { ambiguousIdReason, citedRows, ledgerIdKey } from './ledger-id.ts';
+import { isClosedFinding } from './promote-review-artifact.ts';
+import { normalizeStatus } from './worker-json/constants.ts';
 
 // Pure planning for scripts/record-review.ts: the review-aggregate output plus the two parsed
 // state files give the candidate contents of both, or a refusal reason. Writing `last_review`
@@ -29,6 +31,8 @@ const AUTHOR_CLOSED = ['wrong', 'intentional', 'not-worth'];
 // Structural-presence checks dedup on (vcode, file) under any issue_ref (findings-ledger.md § Write protocol step 3).
 const FILE_SCOPED = ['V-ADA-01', 'V-ADA-05'];
 
+const isClosedRow = (row: State): boolean => isClosedFinding({ status: normalizeStatus(String(row.status)), recheck: row.recheck });
+
 const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
 // `issue` is the fallback the append applies, so a finding without an issue_ref compares as the row it would become.
 const sameKey = (a: State, b: State, issue: number): boolean =>
@@ -53,7 +57,7 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   const rows: State[] = (base.findings ?? []).map((r: State) => ({ ...r }));
 
   // A `fixed` recheck resolves its prior row first, so the dedup below never absorbs a distinct new finding.
-  // A `not_fixed` one reopens an author-closed row, so the fix round has work.
+  // A `not_fixed` one reopens a closed row, so the fix round has work.
   let resolved = 0;
   const reopened = new Set<State>();
   const rechecks: State[] = Array.isArray((reviewer as State | null)?.recheck) ? (reviewer as State).recheck : [];
@@ -62,18 +66,19 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
     if (verdict !== 'fixed' && verdict !== 'not_fixed') continue;
     const key = ledgerIdKey(check.finding_id);
     const named = citedRows(rows.filter((r) => r.issue_ref === issue || r.pr_ref === pr), check.finding_id, rechecks.map((c) => c?.finding_id));
-    if (verdict === 'not_fixed' && !(named.length ? named : rows.filter((r) => ledgerIdKey(r.id) === key)).some((r) => AUTHOR_CLOSED.includes(r.status))) continue;
+    if (verdict === 'not_fixed' && !(named.length ? named : rows.filter((r) => ledgerIdKey(r.id) === key)).some(isClosedRow)) continue;
     // Recording the rest would make a corrected repeat on this head a no-op.
     if (named.length > 1) return { ok: false, reason: `recheck ${check.finding_id}: ${ambiguousIdReason(named)}, then aggregate and record again` };
     const row = named[0] ?? rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key);
-    if (!row || !(LIVE.includes(row.status) || AUTHOR_CLOSED.includes(row.status))) continue;
+    const closed = !!row && verdict === 'not_fixed' && isClosedRow(row);
+    if (!row || !(closed || LIVE.includes(row.status) || AUTHOR_CLOSED.includes(row.status))) continue;
     row.recheck = [...(row.recheck ?? []), { verdict, evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
     if (verdict === 'not_fixed') {
       delete row.reason;
       row.status = 'open';
       // Like a closed row, it absorbs no other defect at its key.
-      reopened.add(row);
+      if (closed) reopened.add(row);
     } else if (LIVE.includes(row.status)) {
       row.status = 'resolved';
       resolved += 1;

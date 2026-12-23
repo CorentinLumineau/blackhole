@@ -27,7 +27,7 @@ export function isIgnoredCheck(name: string, patterns: readonly string[] = []): 
   return patterns.some((p) => new RegExp(p, 'i').test(name));
 }
 
-const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
+export const PASSING = new Set(['SUCCESS', 'NEUTRAL', 'SKIPPED']);
 /** Completed conclusions that cannot replace an older run (`withoutSupersededRuns`). */
 const NOT_EXECUTED = new Set(['NEUTRAL', 'SKIPPED', 'CANCELLED']);
 

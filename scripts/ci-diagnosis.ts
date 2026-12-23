@@ -3,7 +3,7 @@ import { parseFlags } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { errorLine } from './lib/error-line.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { ignoredChecksFromConfig, isIgnoredCheck } from './lib/merge-gate/ci-verdict.ts';
+import { ignoredChecksFromConfig, isIgnoredCheck, PASSING } from './lib/merge-gate/ci-verdict.ts';
 import { failingPaths, fingerprintLog, isPassingTestLine, stripLogPrefix, type TrunkRedFailure } from './lib/trunk-red.ts';
 
 
@@ -38,7 +38,8 @@ export type StepLog = {
 };
 
 export type DiagnosisResult = {
-  classification: 'genuine' | 'environment';
+  /** `undiagnosed`: no failing job was found, so nothing here says the PR's code is at fault. */
+  classification: 'genuine' | 'environment' | 'undiagnosed';
   failing_jobs: FailingJob[];
   step_logs: StepLog[];
   run_ids: number[];
@@ -123,10 +124,14 @@ export function isolateStepLog(fullLog: string, step: FailedStep): string {
   return lines.slice(-LOG_TAIL).join('\n').trim();
 }
 
-/** Failed jobs, minus those matching the campaign's `merge_ready.ignored_checks` patterns. */
+const passes = (conclusion: string): boolean => PASSING.has(conclusion.toUpperCase());
+/** A finished job that did not pass, as `ciVerdict` counts it; a cancelled one ran no verdict on the code. */
+const isFailing = (conclusion: string | null): boolean => conclusion !== null && conclusion !== 'cancelled' && !passes(conclusion);
+
+/** Failing jobs, minus those matching the campaign's `merge_ready.ignored_checks` patterns. */
 export function listFailingJobs(jobs: GhJob[], ignoredChecks: readonly string[] = []): GhJob[] {
   return jobs.filter(
-    (job) => job.conclusion === 'failure' && !isIgnoredCheck(job.name, ignoredChecks),
+    (job) => isFailing(job.conclusion) && !isIgnoredCheck(job.name, ignoredChecks),
   );
 }
 
@@ -222,13 +227,13 @@ export async function diagnoseCi(
   const notes: string[] = [];
   const headSha = await runner.getPrHeadSha(pr, repo);
   const runs = await runner.listWorkflowRuns(headSha, repo);
-  const failedRuns = runs.filter((run) => run.conclusion === 'failure');
-  const runIds = [...new Set(failedRuns.map((run) => run.id))];
+  // A run still going can hold a job that already failed.
+  const unpassed = runs.filter((run) => run.conclusion === null || !passes(run.conclusion));
 
   const failingJobs: FailingJob[] = [];
   const stepLogs: StepLog[] = [];
 
-  for (const run of failedRuns) {
+  for (const run of unpassed) {
     const jobs = await runner.listJobs(run.id, repo);
     for (const job of listFailingJobs(jobs, ignoredChecks)) {
       failingJobs.push({
@@ -250,10 +255,14 @@ export async function diagnoseCi(
   }
 
   return {
-    classification: classifyStepLogs(stepLogs),
+    classification: !failingJobs.length
+      ? 'undiagnosed'
+      : failingJobs.every((job) => job.conclusion === 'timed_out')
+        ? 'environment'
+        : classifyStepLogs(stepLogs),
     failing_jobs: failingJobs,
     step_logs: stepLogs,
-    run_ids: runIds,
+    run_ids: [...new Set(failingJobs.map((job) => job.runId))],
     failing_checks: toFailingChecks(stepLogs),
   };
 }

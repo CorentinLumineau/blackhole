@@ -280,6 +280,35 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
 }
 
 /**
+ * The `depends_on` numbers of live entries that neither the queue nor the lists already read settle, read one by one:
+ * those closed on the forge, a pull request only when merged. One recorded on an entry is not read again (`syncQueue`
+ * keeps the record while the open list does not hold it). A number that could not be read is left out, so it stays unmet.
+ */
+async function readLandedDeps(
+  adapter: ForgeAdapter,
+  entries: NonNullable<QueueJson['issues']>,
+  listed: { issues: ForgeIssue[]; prs: ForgePr[] },
+  readLanding: (pr: number) => PrLanding | null | Promise<PrLanding | null>,
+): Promise<Set<number>> {
+  const seen = new Set([...listed.issues, ...listed.prs].map((r) => r.number));
+  const recorded = new Set(Object.values(entries).flatMap((e) => e.landed_deps ?? []));
+  const landed = new Set(recorded);
+  const unread = Object.values(entries)
+    .filter((e) => !DONE_STATUSES.includes(e.status ?? ''))
+    .flatMap((e) => e.depends_on ?? [])
+    .filter((d) => !entries[String(d)] && !seen.has(d) && !recorded.has(d));
+  for (const n of new Set(unread)) {
+    try {
+      const row = await adapter.issueView(n);
+      if (row?.state === 'CLOSED' && (!row.pullRequest || (await readLanding(n))?.state === 'merged')) landed.add(n);
+    } catch (error) {
+      console.error(`forge-sync: dependency #${n} not read, so it stays unmet until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    }
+  }
+  return landed;
+}
+
+/**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
  * read-only), `readRuns` the CI runs behind the agent wait record (with an `adapter` alone none is kept), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
@@ -332,15 +361,17 @@ export async function runForgeSync(
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const tips = readClaims(store);
   const claims = tips && claimView(tips, me, Date.parse(now));
-  const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
+  const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null));
+  const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), readLanding);
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
+  let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, landedDeps, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
@@ -355,8 +386,10 @@ export async function runForgeSync(
   };
   const repo = config.repo;
   const labelGap = opts.labelGap ?? (!opts.adapter && adapter.forge === 'github' && repo ? (pr: ForgePr, label: string) => approvalGap(repo, pr, label) : null);
-  // Only the labels of pull requests the queue ends up holding are dated, so a first pass finds them.
-  const linkedPrs = labelGap ? Object.values(sync(first.queue).queue.issues).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
+  // A first pass finds what the queue ends up holding: the dependencies to read, and the pull requests whose labels are dated.
+  const preview = sync(first.queue).queue.issues;
+  landedDeps = await readLandedDeps(adapter, preview, { issues, prs }, readLanding);
+  const linkedPrs = labelGap ? Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
   const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
   const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {

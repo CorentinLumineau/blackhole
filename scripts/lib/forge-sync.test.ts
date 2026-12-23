@@ -645,6 +645,52 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(r.landed).toEqual([]);
   });
 
+  const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
+    sync({
+      queue: queue({ last_review: { status: 'approved' }, pr_facts: { state: 'open', verdict: null, mergeable: null, read_at: 'old' }, ...entry }),
+      issues: [issue(42)],
+      prs: [closedUnmerged],
+      blockedRecheck: { ownerDecisions: {}, pendingIds: new Set(['PD-1']), pendingBlocks: new Set(pendingBlocks), readAt: NOW },
+    });
+
+  test.each(['awaiting-owner-on-return', 'awaiting-ruling-recheck', 'blocked-escalated:Stall:3', 'awaiting-user-clarification', 'awaiting-plan-approval'])(
+    '#2956 a PR closed unmerged under the gate %s drops the PR and keeps the gate',
+    (notes) => {
+      const r = parkedSync({ status: 'blocked', notes });
+      expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', phase: 'handle', notes });
+      expect('pr_facts' in r.queue.issues['42'] || 'last_review' in r.queue.issues['42']).toBe(false);
+      expect(r.released).toEqual([]);
+    },
+  );
+
+  test('#2956 a PR closed unmerged under a pending decision stays parked on it', () => {
+    const r = parkedSync({ status: 'ready' }, ['42']);
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'awaiting-owner-on-return' });
+    expect(r.released).toEqual([]);
+  });
+
+  test('#2956 an ungated blocked entry is still released', () => {
+    const r = parkedSync({ status: 'blocked', notes: 'ci-red' });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+    expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
+  });
+
+  test('#2956 the park label left on a blocked entry is no owner gate', () => {
+    const r = sync({ queue: queue({ status: 'blocked', notes: 'ci-red' }), issues: [issue(42, { labels: [{ name: 'needs-owner' }] })], prs: [closedUnmerged] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+  });
+
+  test('#2956 the configured owner gate label keeps the entry blocked', () => {
+    const r = sync({
+      queue: queue({ status: 'blocked', notes: 'ci-red', labels: ['gate:pending'] }),
+      issues: [issue(42, { labels: [{ name: 'gate:pending' }] })],
+      prs: [closedUnmerged],
+      config: { decisions: { owner_gate: { pending_label: 'gate:pending' } } } as never,
+    });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'ci-red' });
+    expect(r.released).toEqual([]);
+  });
+
   test('a close counts from the time the forge gives, for the issue of a loop too', () => {
     const own = { issues: { '42': { ...queue().issues['42'], title: '[Kaizen] loop debt' } }, initiatives: { kpi: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [50], status: 'pending' }] } } };
     const r = sync({ queue: own, issues: [issue(42, { title: '[Kaizen] loop debt' })], prs: [{ ...closedUnmerged, closedAt: '2026-11-17T08:00:00Z' }], loops: [{ manifest: manifestOf(), entries: [] }] });
