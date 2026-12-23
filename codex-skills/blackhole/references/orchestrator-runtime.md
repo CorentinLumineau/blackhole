@@ -67,8 +67,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    renew it by repeating `acquire` for the same session, repo and issue while a worker outlives the 40-minute lease (only a repeat `acquire` extends it),
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
-   This round's target is the **smallest** of the pace target, the usage `workers`, the gh-budget count and (step 2) the
-   resource `batch_size`. `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   `decideScale` (`scripts/lib/scale.ts`) takes the **smallest** limit on the total, live workers included, and `plan` prints it as `scale` with the reason; pass every gate's stdout unchanged.
+   With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { detectPlatformAdapter, type WindowsMetrics } from './platform-adapter.ts';
+import type { HostReading } from './scale.ts';
 
 // Host-resource gate the orchestrator runs before spawning a batch of test/build-bearing
 // workers (orchestrator-runtime.md § Background worker barrier). Routed through PlatformAdapter
@@ -11,7 +12,14 @@ import { detectPlatformAdapter, type WindowsMetrics } from './platform-adapter.t
 // fails open with the requested batch but always carries a reason, so a missing measurement never
 // reads as a healthy one and never cuts the batch to zero.
 
-export type HostSample = { memAvailableMb: number; load1: number; nproc: number; dState: number };
+export type HostSample = {
+  memAvailableMb: number;
+  load1: number;
+  nproc: number;
+  dState: number;
+  /** Percent of the last minute in which some task waited on memory (Linux pressure stall information); absent where the kernel does not report it. */
+  memPressure60?: number;
+};
 
 export type ResourceGateThresholds = {
   deferBelowMemMb: number;
@@ -19,12 +27,15 @@ export type ResourceGateThresholds = {
   deferAboveLoadRatio: number;
   fullBelowLoadRatio: number;
   deferAboveDState: number;
+  deferAtMemPressurePct: number;
 };
 
 export type ResourceGateVerdict = {
   verdict: 'go' | 'degrade' | 'defer' | 'unavailable';
   batch_size: number;
   reasons: string[];
+  /** The sample the verdict judged, for `decideScale`; null when none was taken. */
+  host?: HostReading | null;
 };
 
 export const DEFAULT_RESOURCE_GATE: ResourceGateThresholds = {
@@ -33,6 +44,7 @@ export const DEFAULT_RESOURCE_GATE: ResourceGateThresholds = {
   deferAboveLoadRatio: 2.0,
   fullBelowLoadRatio: 1.0,
   deferAboveDState: 10,
+  deferAtMemPressurePct: 25,
 };
 
 
@@ -45,6 +57,21 @@ export const parseLoad1 = (loadavg: string): number | null => {
   const value = Number.parseFloat(loadavg.trim().split(/\s+/)[0] ?? '');
   return Number.isFinite(value) ? value : null;
 };
+
+/** The `some avg60` of `/proc/pressure/memory`; null when the text has none. */
+export const parseMemPressure60 = (pressure: string): number | null => {
+  const match = pressure.match(/^some .*\bavg60=(\d+(?:\.\d+)?)/m);
+  return match ? Number(match[1]) : null;
+};
+
+/** The sample in the field names of `schemas/scaling.json`. */
+export const hostReading = (sample: HostSample | null): HostReading | null =>
+  sample && {
+    mem_available_mb: sample.memAvailableMb,
+    load1: sample.load1,
+    cores: sample.nproc,
+    ...(sample.memPressure60 === undefined ? {} : { mem_pressure_avg60: sample.memPressure60 }),
+  };
 
 // The process name in /proc/<pid>/stat is parenthesised and may itself contain ')', so the
 // state field is read after the LAST ')'.
@@ -73,7 +100,8 @@ export const readHostSample = (procRoot: string, nproc: number): HostSample | nu
   // A pid that exits mid-scan, or one hidden by a `hidepid` mount, has no readable stat and is
   // skipped, so D-state can undercount on such hosts; MemAvailable and load still gate.
   const stats = pids.map((pid) => read(path.join(pid, 'stat'))).filter((stat): stat is string => stat !== null);
-  return { memAvailableMb, load1, nproc, dState: countDState(stats) };
+  const memPressure60 = parseMemPressure60(read('pressure/memory') ?? '');
+  return { memAvailableMb, load1, nproc, dState: countDState(stats), ...(memPressure60 === null ? {} : { memPressure60 }) };
 };
 
 /** Available RAM in MB from `vm_stat`: (free + speculative + inactive + purgeable) × page size. */
@@ -211,6 +239,7 @@ export const evaluateResourceGate = (
   if (ratio > t.deferAboveLoadRatio) defer.push(`${load} > ${t.deferAboveLoadRatio}`);
   else if (ratio > t.fullBelowLoadRatio) degrade.push(`${load} > ${t.fullBelowLoadRatio}`);
   if (sample.dState > t.deferAboveDState) defer.push(`D-state ${sample.dState} > ${t.deferAboveDState}`);
+  if (sample.memPressure60 !== undefined && sample.memPressure60 >= t.deferAtMemPressurePct) defer.push(`memory pressure ${sample.memPressure60}% >= ${t.deferAtMemPressurePct}%`);
   if (defer.length) return { verdict: 'defer', batch_size: 0, reasons: [...defer, ...degrade] };
   if (degrade.length) return { verdict: 'degrade', batch_size: Math.min(1, requested), reasons: degrade };
   return { verdict: 'go', batch_size: requested, reasons: [] };

@@ -3,6 +3,7 @@ import { floorBudget, workersAtFloor, type CatchupConfig } from '../catchup.ts';
 import { readRateLimits, type RateLimits } from '../rate-limit-cache.ts';
 import { DEFAULT_PACE_GATE } from '../pace-gate.ts';
 import { capWorkersByRoute, type Host } from '../run-context.ts';
+import { readScaling } from '../scale.ts';
 import { DEFAULT_USAGE_BUDGET, forecastWeekly, resolveUsageBudget, resolveUsageWindows, weeklyPace, workersAllowed, USAGE_WINDOWS, type UsageBudgetConfig, type UsageVerdict, type WeeklyPace, type WeeklyReading } from '../usage-budget.ts';
 import { readingsFor, readUsageHistory } from '../usage-history.ts';
 import { accountKey } from '../worker-slots.ts';
@@ -31,7 +32,19 @@ export const parallelMaxOf = (config: Record<string, unknown>): number => {
   return isPositiveIntCap(config.parallel_max) ? config.parallel_max : DEFAULT_PARALLEL_MAX;
 };
 
-const incidentArmed = (config: Record<string, unknown>): boolean => {
+/** How far auto-scaling may take the count, for a person; null without a `scaling` block or while incident mode replaces it. */
+export const scalingNote = (config: Record<string, unknown>): string | null => {
+  if (incidentArmed(config)) return null;
+  try {
+    const s = readScaling(config, parallelMaxOf(config));
+    return s && `auto-scaled ${s.floor} to ${s.cap}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
+/** Incident mode is on: `incident_mode.enabled` is exactly `true`. */
+export const incidentArmed = (config: Record<string, unknown>): boolean => {
   const incident = config.incident_mode;
   return Boolean(incident) && typeof incident === 'object' && !Array.isArray(incident) && (incident as { enabled?: unknown }).enabled === true;
 };

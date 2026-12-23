@@ -43,6 +43,7 @@ const LIVE: Record<string, unknown> = {
   target_branch: 'main',
   forge: 'github',
   parallel_max: 6,
+  scaling: { floor: 2, cap: 12 },
   scratchpad_dir: '/tmp/campaign',
   size_label_prefix: 'size:',
   default_touch_paths: ['src/**'],

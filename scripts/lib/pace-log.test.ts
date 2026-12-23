@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLatestPaceRecord } from './pace-log.ts';
+import { appendPaceLog, buildPaceRecord, formatPaceLine, isGhBudgetVerdict, isUsageRecordVerdict, readLatestPaceRecord, readPreviousScale } from './pace-log.ts';
 import { makeTempDir } from './fs.ts';
+import { decideScale } from './scale.ts';
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -298,6 +299,18 @@ describe('buildPaceRecord receipt', () => {
     const file = logPath();
     appendPaceLog(file, buildPaceRecord(NOW, 1, pace, null));
     expect(readLatestPaceRecord(file)?.planned).toBe(1);
+  });
+
+  test('the scale decision survives a re-record of its round, and the next wave reads it', () => {
+    const file = logPath();
+    const scale = decideScale({ live: 0, ready: 9, parallel_max: 4 });
+    appendPaceLog(file, buildPaceRecord(NOW, 2, pace, null, null, receipt, null, scale));
+    appendPaceLog(file, buildPaceRecord(NOW + 5, 2, pace, null, null, receipt));
+    appendPaceLog(file, buildPaceRecord(NOW + 60, 1, pace, null));
+    expect(formatPaceLine(readLatestPaceRecord(file)!)).not.toContain('Workers:');
+    expect(readPreviousScale(file, (NOW + 305) * 1000)).toEqual({ capacity: 4, target: 4, age_minutes: 5 });
+    expect(formatPaceLine(buildPaceRecord(NOW, 2, pace, null, null, receipt, null, scale))).toContain('. Workers: stays at 4: limited by cap (parallel_max 4) @');
+    expect(readPreviousScale(path.join(path.dirname(file), 'none.jsonl'), NOW)).toBeNull();
   });
 
   test('appendPaceLog deduplicates by receipt_id without affecting non-receipt rows', () => {

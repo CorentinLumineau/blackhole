@@ -785,6 +785,14 @@ describe('the Concurrency config row', () => {
   test('shows parallel_max, and the worktree cap when run-context records one', () => {
     expect(concurrency(null)).toBe('4 workers');
     expect(concurrency(1)).toBe('1 worker (worktree cap; parallel_max 4)');
+    expect(concurrency(2)).toBe('2 workers (worktree cap; parallel_max 4)');
+  });
+
+  test('shows how far auto-scaling may go, but not while incident mode replaces it', () => {
+    const value = (over: object) => buildConfigRows({ parallel_max: 4, scaling: { cap: 12 }, ...over } as Parameters<typeof buildConfigRows>[0], null).find((r) => r.key === 'Concurrency')?.value;
+    expect(value({})).toBe('4 workers, auto-scaled 1 to 12');
+    expect(value({ incident_mode: { enabled: true } })).toBe('1 worker (incident cap)');
+    expect(value({ scaling: { cap: 'x' } })).toContain('scaling.cap: expected an integer');
   });
 
   test('names the incident cap, not parallel_max, when incident mode set the count the worktree cap lowered', () => {
