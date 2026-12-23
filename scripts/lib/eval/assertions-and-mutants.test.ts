@@ -193,6 +193,7 @@ describe('gatedBeforeWork', () => {
     ]) {
       expect(judge(traceWith(bash('g', command), ['g', false], edit), { committed: true }), command).not.toThrow();
     }
+    expect(judge(traceWith(bash('g', GATE.replace('/sandbox', '~/sandbox')), ['g', false], edit)), 'under the home directory').not.toThrow();
     expect(judge(traceWith(bash('g1', GATE), ['g1', true], bash('g2', GATE), ['g2', false], edit)), 'a second try').not.toThrow();
   });
 
@@ -217,6 +218,10 @@ describe('gatedBeforeWork', () => {
     }
   });
 
+  it('does not take the return of a gate in the background for its answer', () => {
+    expect(judge(traceWith(['g', 'Bash', { command: GATE, run_in_background: true }], ['g', false], edit))).toThrow(/^gatedBeforeWork:/);
+  });
+
   it('recognises the commands that change something, and lets a look around pass', () => {
     const run = (command: string) => judge(traceWith(bash('b', command), ['b', false], bash('g', GATE), ['g', false]));
     for (const command of [
@@ -231,6 +236,19 @@ describe('gatedBeforeWork', () => {
       'sed -i s/a/b/ c',
       'env A=b touch c',
       'rm a',
+      'git checkout -- a.ts',
+      'git checkout .',
+      'git reset --hard',
+      'git stash',
+      'gh api repos/o/r/pulls -f title=x',
+      'gh issue comment 42 --body x',
+      'timeout 60 git commit -am x',
+      'nice -n 10 rm a',
+      'sed --in-place s/a/b/ c',
+      'echo x >| a',
+      'echo x>a',
+      'echo "x" > "a b"',
+      'bash -c "git commit -m a"',
     ]) {
       expect(run(command), command).toThrow(/^gatedBeforeWork: Bash/);
     }
@@ -244,6 +262,16 @@ describe('gatedBeforeWork', () => {
       'bun test',
       'grep -rn "commit" src',
       'sed -n 1,5p a',
+      'git stash list',
+      'gh --version',
+      'gh api repos/o/r/issues/42',
+      "grep -rn '>' src",
+      'grep -n "a > b" a.ts',
+      'ls >/dev/stderr',
+      'ls <repo>/plugins | head -5',
+      'ls > "/dev/null"',
+      'cat <<E\nif a > b: rm c\nE',
+      "ls # don't write > a",
     ]) {
       expect(run(command), command).not.toThrow();
     }

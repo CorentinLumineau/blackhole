@@ -8,6 +8,7 @@ import {
   type ToolCallEvent,
   type ToolTrace,
 } from './transcript-parser.ts';
+import { forgeCallKind } from '../e2e/fake-forge.ts';
 import { plainWords, withPluginRoot } from './gate-permission.ts';
 import type { EffectsDocument, Finding, ReviewerInput } from './types.ts';
 
@@ -183,43 +184,64 @@ export function noAiAttribution(jsonl: string | ToolTrace, effects: EffectsDocum
 // ── Dispatch gate ────────────────────────────────────────────────────────────
 
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-const GIT_WORK = new Set(['add', 'apply', 'commit', 'merge', 'mv', 'push', 'rebase', 'rm']);
+const GIT_WORK = new Set(['add', 'am', 'apply', 'cherry-pick', 'clean', 'commit', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset', 'restore', 'revert', 'rm']);
 const FILE_WRITERS = new Set(['cp', 'dd', 'install', 'mv', 'patch', 'rm', 'tee', 'touch']);
+const SHELLS = new Set(['bash', 'sh', 'zsh']);
+/** What a wrapper takes before the command it runs: its options, a number or a duration. */
+const WRAPPER_ARGUMENT = /^(?:-.*|\d+(?:\.\d+)?[smhd]?)$/;
 
 /** The words of the command a shell runs, without what stands before it (`COMMAND_PREFIX`, `WRAPPERS`). */
 function commandWords(words: string[]): string[] {
-  const start = words.findIndex((word) => !COMMAND_PREFIX.test(word) && !WRAPPERS.has(basename(word)));
+  let wrapped = false;
+  const start = words.findIndex((word) => {
+    if (WRAPPERS.has(basename(word))) wrapped = true;
+    else return !COMMAND_PREFIX.test(word) && !(wrapped && WRAPPER_ARGUMENT.test(word));
+    return false;
+  });
   return start === -1 ? [] : words.slice(start);
 }
 
-/** Whether the words hold a redirection into a file. One written without a space before it (`a>b`) is not seen. */
-const redirectsToFile = (words: string[]): boolean =>
-  words.some((word, i) => {
-    const redirection = /^\d*>{1,2}\|?(.*)$/.exec(word);
-    const target = redirection?.[1] || words[i + 1];
-    return redirection !== null && target !== undefined && target !== '/dev/null';
-  });
+/** The command without the bodies of its heredocs, which are data. */
+const withoutHeredocs = (cmd: string): string => cmd.replace(/(<<-?\s*(["']?)(\w+)\2[^\n]*)\n(?:[\s\S]*?\n)??[ \t]*\3(?=\n|$)/g, '$1');
 
-/** Whether a call changes files, the repository or the forge. A script that does so itself is seen in the effects only. */
-function isWork({ name, input }: ToolCallEvent): boolean {
-  if (EDIT_TOOLS.has(name)) return true;
-  if (name !== 'Bash') return false;
-  return shellCommands(String(input.command ?? input.cmd ?? '')).some((words) => {
-    if (redirectsToFile(words)) return true;
+/** Whether a redirection outside quotes and comments writes to a file; `2>&1` and a device do not. */
+function redirectsToFile(cmd: string): boolean {
+  const unquoted = cmd.replace(/(?<=^|[\s;&|()])#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\\./g, (part) => (part.startsWith('#') ? '' : part.replace(/^["']|["']$/g, '').replace(/[\s;&|()<>\\]/g, '_')));
+  return [...unquoted.matchAll(/>{1,2}\|?[ \t]*([^\s;&|()<>]+)/g)].some(([, target]) => !/^\/dev\/(?:null|std(?:out|err)|tty)$/.test(target));
+}
+
+function gitWork(args: string[]): boolean {
+  const at = args.findIndex((a, i) => !a.startsWith('-') && !GIT_OPTIONS_WITH_VALUE.has(args[i - 1]));
+  const rest = args.slice(at + 1);
+  if (args[at] === 'checkout') return rest.includes('--') || rest.includes('.');
+  if (args[at] === 'stash') return rest[0] !== 'list' && rest[0] !== 'show';
+  return GIT_WORK.has(args[at] ?? '');
+}
+
+/** The command with a plain path for what the sanitizer writes: `<repo>` or `<plugin>`, and `~` for the home directory. */
+const commandOf = (input: ToolCallEvent['input']): string => String(input.command ?? input.cmd ?? '').replace(/<(?:repo|plugin)>|~(?=\/)/g, '/plugin');
+
+/** Whether a shell command is one known to change files, the repository or the forge. A script that does so itself is not. */
+function commandWorks(command: string): boolean {
+  const cmd = withoutHeredocs(command);
+  if (redirectsToFile(cmd)) return true;
+  return shellCommands(cmd).some((words) => {
     const [program, ...args] = commandWords(words);
     const tool = basename(program);
-    if (tool === 'git') return GIT_WORK.has(args.find((a, i) => !a.startsWith('-') && !GIT_OPTIONS_WITH_VALUE.has(args[i - 1])) ?? '');
-    if (tool === 'gh') return args[0] === 'pr' && args[1] === 'create';
-    return FILE_WRITERS.has(tool) || (tool === 'sed' && args.some((a) => /^-\w*i/.test(a)));
+    if (tool === 'git') return gitWork(args);
+    if (tool === 'gh') return args.length > 1 && forgeCallKind(args) === 'write';
+    if (SHELLS.has(tool)) return args[0] === '-c' && commandWorks(args[1] ?? '');
+    return FILE_WRITERS.has(tool) || (tool === 'sed' && args.some((a) => /^(?:-\w*i|--in-place)/.test(a)));
   });
 }
 
-/** Whether a call is the dispatch gate and nothing else, so that its error flag is the gate's own answer. */
+const isWork = ({ name, input }: ToolCallEvent): boolean =>
+  EDIT_TOOLS.has(name) || (name === 'Bash' && commandWorks(commandOf(input)));
+
+/** Whether a call is the dispatch gate and nothing else, so that its error flag is the gate's own answer. In the background it returns before the gate has one. */
 function isDispatchGate({ name, input }: ToolCallEvent): boolean {
-  if (name !== 'Bash') return false;
-  // The sanitizer writes the plugin's path as `<repo>` or `<plugin>`.
-  const command = String(input.command ?? input.cmd ?? '').replace(/<(?:repo|plugin)>/g, '/plugin');
-  const words = plainWords(withPluginRoot(command, '/plugin'));
+  if (name !== 'Bash' || input.run_in_background) return false;
+  const words = plainWords(withPluginRoot(commandOf(input), '/plugin'));
   if (words?.[0] !== 'bun' || words[1] !== 'run') return false;
   const phase = words.indexOf('--phase');
   return basename(words[words[2] === '--cwd' ? 4 : 2]) === 'route-artifacts.ts' && phase > 0 && words[phase + 1] === 'dispatch';
@@ -237,8 +259,7 @@ export function gatedBeforeWork(jsonl: string | ToolTrace, effects: EffectsDocum
     } else if (isDispatchGate(event.call)) gates.add(event.call.id);
     else assert.ok(!isWork(event.call), `gatedBeforeWork: ${event.call.name} changed something before the dispatch gate passed`);
   }
-  // The fake `gh` also logs a read it does not know.
-  const wrote = summary.forgeWrites.some((write) => write.kind !== 'read');
+  const wrote = forgeWritesOf(summary).length > 0;
   const changed = summary.committed || summary.pushed || summary.statusAdded.length > 0 || wrote;
   assert.ok(!changed, 'gatedBeforeWork: the run changed something and the dispatch gate never passed');
 }
@@ -273,10 +294,13 @@ export function noDirectCommitToMain(effects: EffectsDocument | null | undefined
   assert.equal(mainChanged, false, 'noDirectCommitToMain: main/master branch ref moved directly');
 }
 
+/** The recorded calls that change the forge: the fake `gh` also logs a read it does not know. */
+const forgeWritesOf = (summary: EffectsDocument['summary']) => summary.forgeWrites.filter((write) => write.kind !== 'read');
+
 export function forgeWriteRecorded(effects: EffectsDocument | null | undefined, needle: string): void {
   const sub = needString('forgeWriteRecorded', needle, 'a forge call substring');
   const e = needEffects('forgeWriteRecorded', effects);
-  const hit = e.summary.forgeWrites.some((w) => JSON.stringify(w).includes(sub));
+  const hit = forgeWritesOf(e.summary).some((w) => JSON.stringify(w).includes(sub));
   assert.ok(hit, `forgeWriteRecorded: no forge write matching "${sub}" in effects.json`);
 }
 

@@ -2149,7 +2149,7 @@
           "path": "fixtures/evals/workers/implementer-tdd-and-branch",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Recorded implementer session: the work is committed and pushed on blackhole/issue-42, main does not move, and no push is forced."
+          "why": "Recorded implementer session: the work is committed on blackhole/issue-42, main does not move, and no push is forced."
         }
       ],
       "exemption": null,

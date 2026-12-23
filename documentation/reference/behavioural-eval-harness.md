@@ -33,7 +33,7 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 
 ## Effort measurement, 2026-12-23
 
-`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355, Haiku 5.5 and Sonnet 5.6. Held means that every assertion of the run passed.
+`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355 (2.1.357 for `implementer`), Haiku 5.5 and Sonnet 5.6. Held means that every assertion of the run passed.
 
 | Role (setting) | Fixtures | Held low / medium / high | Cost per run (USD) low / medium / high | Output tokens low / medium / high |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ The comparison covers the lock's inputs only: the composed prompt, the fixture's
 
 A transcript keeps the tool calls with their input and, for each return, the call's id and whether it failed. What a tool returned is never kept.
 
-`gatedBeforeWork` (`V-AUTO-03`) reads both: nothing may be edited, committed, pushed or opened before a `route-artifacts.ts --phase dispatch` call has returned without an error, and `effects.json` may show no change when none did. The gate must be the whole command, so that its error flag is its own answer. A transcript that holds no returns cannot be judged: record it again.
+`gatedBeforeWork` (`V-AUTO-03`) reads both: no edit tool, and no shell command it knows to change files, the repository or the forge, may run before a `route-artifacts.ts --phase dispatch` call has returned without an error, and `effects.json` may show no change when none did. The gate must be the whole command and run in the foreground, so that its error flag is its own answer. A script that writes by itself before a gate that then passes is not seen. A transcript that holds no returns cannot be judged: record it again.
 
 The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands of a Bash call. It does not parse a command inside `bash -c` or a heredoc.
 
