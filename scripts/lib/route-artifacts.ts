@@ -64,35 +64,36 @@ export const dispatchGaps = (promised: string[], manifest: Manifest | null): str
 export const looksLikeUnifiedDiff = (lines: string[]): boolean =>
   lines.some((l) => l.startsWith('diff --git ') || l.startsWith('+++ '));
 
-/**
- * `pr` phase: staged `new_file` targets absent from the PR's changed-files list. `landed` says that the
- * base already holds the document, as it does for a second pull request of the same issue.
- */
-export const checkRouteArtifacts = (
-  manifest: Manifest | null,
-  diffFiles: string[],
-  landed: (entry: Manifest['entries'][number]) => boolean = () => false,
-): string[] => {
+/** Staged `new_file` entries whose target is absent from the PR's changed-files list. */
+export const uncarriedEntries = (manifest: Manifest | null, diffFiles: string[]): Manifest['entries'] => {
   const changed = new Set(diffFiles.map((f) => f.trim()).filter(Boolean));
-  return validateEntries(manifest?.entries ?? []).valid
-    .filter((e) => e.target_kind === 'new_file' && !changed.has(e.target_path) && !landed(e))
-    .map((e) => e.target_path);
+  return validateEntries(manifest?.entries ?? []).valid.filter((e) => e.target_kind === 'new_file' && !changed.has(e.target_path));
 };
 
-const adrStatus = (text: string): string => unquote(parseFrontmatterFields(parseMdFrontmatter(text).frontmatter).status ?? '').toLowerCase();
+/** The targets of `uncarriedEntries`. */
+export const checkRouteArtifacts = (manifest: Manifest | null, diffFiles: string[]): string[] => uncarriedEntries(manifest, diffFiles).map((e) => e.target_path);
+
+/** The status without its quotes and without a YAML or HTML comment after it. */
+const adrStatus = (text: string): string =>
+  unquote((parseFrontmatterFields(parseMdFrontmatter(text).frontmatter).status ?? '').replace(/(^|\s+)(#|<!--).*$/, '')).toLowerCase();
 
 /**
- * Whether `ref` holds the text staged for `entry`. A missing or empty document on either side is a no, and so is an ADR
- * the base still proposes and the staged copy has decided. Any other status may have moved on since the document landed.
+ * Why the document staged for `entry` has not landed on `ref`, or null when it has, as for a second pull request of the
+ * same issue. A missing or empty document on either side has not, and neither has an ADR the base still proposes and the
+ * staged copy has decided. Any other status may have moved on since the document landed.
  */
-export const landedOn = (campaignDir: string, ref: string) => (entry: { staged_path: string; target_path: string }): boolean => {
+export const notLandedReason = (campaignDir: string, ref: string, entry: { staged_path: string; target_path: string }): string | null => {
+  const absent = `${ref} does not hold the staged text`;
   const repoRoot = path.dirname(campaignDir);
   const file = path.resolve(repoRoot, entry.staged_path);
   const staged = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
-  if (!planBody(staged)) return false;
+  if (!planBody(staged)) return absent;
   const shown = spawnSync('git', ['-C', repoRoot, 'show', `${ref}:${entry.target_path}`], { encoding: 'utf-8', maxBuffer: FORGE_CLI_MAX_BUFFER });
-  if (shown.status !== 0 || planBody(shown.stdout) !== planBody(staged)) return false;
-  return !(isAdrPath(entry.target_path) && adrStatus(shown.stdout) === 'proposed' && adrStatus(staged) !== 'proposed');
+  if (shown.status !== 0 || planBody(shown.stdout) !== planBody(staged)) return absent;
+  const decided = adrStatus(staged);
+  return isAdrPath(entry.target_path) && adrStatus(shown.stdout) === 'proposed' && decided !== 'proposed'
+    ? `${ref} holds the ADR as proposed while the staged copy is ${decided || 'without a status'}`
+    : null;
 };
 
 /** Counts of staged `new_file` docs and how many `isCarried` reports as present. */

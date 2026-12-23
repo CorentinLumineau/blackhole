@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { isSafeGitRef, resolveTargetBranch } from './lib/plan-base.ts';
-import { checkRouteArtifacts, evaluateCampaignDispatch, landedOn, looksLikeUnifiedDiff } from './lib/route-artifacts.ts';
+import { evaluateCampaignDispatch, looksLikeUnifiedDiff, notLandedReason, uncarriedEntries } from './lib/route-artifacts.ts';
 
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
@@ -50,7 +50,10 @@ try {
     }
     const base = typeof baseRef === 'string' ? baseRef : `origin/${resolveTargetBranch(absCampaignDir)}`;
     reasons.push(
-      ...checkRouteArtifacts(manifest, diff, landedOn(absCampaignDir, base)).map((t) => `staged target ${t} is not in the PR diff, and ${base} does not hold the staged text`),
+      ...uncarriedEntries(manifest, diff).flatMap((entry) => {
+        const why = notLandedReason(absCampaignDir, base, entry);
+        return why ? [`staged target ${entry.target_path} is not in the PR diff, and ${why}`] : [];
+      }),
     );
   }
 

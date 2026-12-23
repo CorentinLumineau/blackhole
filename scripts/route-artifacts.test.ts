@@ -270,9 +270,16 @@ describe('route-artifacts CLI — pr phase of an issue whose first pull request 
     ['proposed', 'proposed', 0],
     ['accepted', 'proposed', 0],
     ['superseded', 'accepted', 0],
+    ['proposed  # owner to decide', 'accepted', 1],
+    ['"proposed" # owner to decide', 'accepted', 1],
+    ['proposed', 'proposed  <!-- awaiting owner -->', 0],
+    ['proposed#1', 'accepted', 0],
   ])('an ADR that is %s on the base and staged as %s exits %d', async (onBase, inStaging, code) => {
+    const to = 'documentation/decisions/ADR-001-one-queue.md';
     const adr = (status: string) => `---\ntype: adr\nstatus: ${status}\n---\n\n# ADR-001\n\nUse one queue.\n`;
-    expect((await check(adr(onBase), adr(inStaging), { to: 'documentation/decisions/ADR-001-one-queue.md' })).code).toBe(code);
+    const r = await check(adr(onBase), adr(inStaging), { to });
+    expect(r.code).toBe(code);
+    expect(r.stderr.trim()).toBe(code ? `route-artifacts: issue #7 (V-AUTO-03): staged target ${to} is not in the PR diff, and origin/main holds the ADR as proposed while the staged copy is accepted` : '');
   });
   test('passes for a landed document larger than the default output buffer', async () => {
     const long = `${staged}${'A line of the plan.\n'.repeat(60_000)}`;
