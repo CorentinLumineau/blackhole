@@ -12,7 +12,7 @@ Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` 
 
 Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Merge protocol step 2, unchanged.
 
-- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one, and a cancelled duplicate of a workflow that succeeded on the head is dropped), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
+- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one, and a cancelled duplicate is dropped only when its own job's success is proved, gate and required names needing that very name), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
 - **Interval**: poll `bun run scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes total CI-wait per PR before `phase-loop.md` step 2's 2-retry/reclassify path takes over: above the `V-PARETO-01` foreground 10 min threshold (background wait), well under the 40-45 min waits flagged as excessive.
@@ -231,8 +231,8 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
   noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
-  failed, except when another run of the same workflow, event, branch and PR succeeded on that head
-  without skipping that job. When only workflow runs are readable (check runs refused), a job the
+  failed, except when a successful run of the same workflow, event, branch and PR passed that job name, or
+  what an unexpanded name stands for. When only workflow runs are readable (check runs refused), a job the
   successful run skipped is not seen, and a failed run does not block if every failed
   job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach

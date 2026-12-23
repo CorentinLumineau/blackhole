@@ -2,7 +2,7 @@ import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
 import type { LabelEvent, RestCheckRun, RestRunJob, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck, ForgePr } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, isIgnoredCheck, withoutCancelledDuplicates, withoutSupersededRuns } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, gateCheck, isIgnoredCheck, withoutCancelledDuplicates, withoutSupersededRuns } from './ci-verdict.ts';
 
 // One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
 // `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
@@ -113,9 +113,8 @@ const gateWorkflowsOf = (gate: ReadinessGate): string[] => {
   return out;
 };
 
-/** Whether a name is the gate's: a check is named after its workflow and job, a workflow run after its workflow only. */
+/** Whether a name is the gate's (`gateCheck` for checks, `gateRun` for workflow runs). */
 type IsGate = (name: string) => boolean;
-const gateCheck = (workflows: readonly string[]): IsGate => (name) => workflows.some((w) => name === w || name.startsWith(`${w} / `));
 const gateRun = (workflows: readonly string[]): IsGate => (name) => workflows.includes(name);
 
 /** The head's workflow runs as checks, so `ci-verdict.ts` judges the fallback by the same rules. */
@@ -164,8 +163,8 @@ const failedNonGate = (
   ignoredChecks: string[],
   runs: readonly RestWorkflowRunRow[] = [],
 ): ForgeCheck[] => {
-  const nonGate = checks.filter((c) => !isGate(c.name));
-  const live = withoutSupersededRuns(withoutCancelledDuplicates(nonGate, runs));
+  // The gate's successes stay in: one of them can prove that a non-gate name is unexpanded.
+  const live = withoutSupersededRuns(withoutCancelledDuplicates(checks, runs, isGate).filter((c) => !isGate(c.name)));
   return live.filter((c) => ciVerdict([c], { ignoredChecks }).failing.length > 0);
 };
 
