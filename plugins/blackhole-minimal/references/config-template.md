@@ -84,6 +84,9 @@ Committed template: `.blackhole/config.json`
 | `status_page.links` | no | Extra quick links on the page, `[{label, url}]`; only http(s) URLs are shown. The forge's PR, issue and CI pages are added without configuration |
 | `campaign_scope.entries` | no | The campaign scope in words, shown at the top of the status page. Written only by `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts scope` (the launch configuration gate and every owner scope change, `status-page.md` § What the orchestrator records). Each entry: `kind` (`in` \| `parked` \| `deferred` \| `blocked_upstream` \| `out`), `text`, `set_at` (`YYYY-MM-DD`), optional `reason`, optional `refs` (issue or PR numbers: a non-`in` entry naming one moves its card to parked, or blocked for `blocked_upstream`), optional `filter` (the gate's description of the issue filter). Independent of `scope_milestone`/`scope_labels`, which still decide what is ingested. **Resolution**: absent ⇒ the page and `--db-batch` show the issue filter (`all open issues` when none is set), nothing else changes |
 | `status_page.enabled` | no | When `true` (default), the page is regenerated (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts --db-batch` on Claude Code, `--html` elsewhere) at campaign start, every checkpoint write and on `status`, then published to the harness's one view (Claude Code artifact, Cursor canvas `Blackhole status`, or the local file); when `false`, none of that runs and the text dashboard is unchanged |
+| `agent_wait` | no | When the loop files a P1 issue for a slower CI (`scripts/lib/agent-wait-regression.ts`, ADR-143). **Resolution**: absent block or key ⇒ the defaults below; a value that is not a positive number, or an unknown key, stops the command |
+| `agent_wait.regression_pct` | no | How far, in percent, the median CI wait of a window may rise above the window before it (default `25`) |
+| `agent_wait.window_days` | no | Length of both windows in days (default `7`) |
 | `wave_scheduling` | no | Nested object recording campaign-specific wave-scheduling policy. **Resolution**: absent block ⇒ default orchestrator scheduling (no hot-file cap) |
 | `wave_scheduling.hot_files_max_one_per_wave` | no | Array of repo-relative paths that may have at most one in-flight worker per wave (hot-file lock) |
 | `wave_scheduling.max_open_agent_prs` | no | Maximum number of simultaneously open agent PRs (default `6`, positive integer; read by `scripts/claim.ts` and `scripts/wave-plan.ts`). At or over the cap, claiming new work returns `CAP-REACHED` naming the cap and the wave plan holds new issues as `open-pr-cap`; fixing an existing PR stays allowed and `priority:P0` issues are exempt. Absent block or key ⇒ `6`; a non-positive-integer value throws with the key path |
@@ -369,6 +372,7 @@ cell leaves out.
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `experiment` | `config` | Fresh session experiment | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
+| `agent_wait` | none | — | The limit of one loop command, which prints its own line; the page shows the wait itself | Other config |
 | `display_targets` | `config` | Verification | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
 | `merge_mode` | `config` | Merge mode | | Merge |
