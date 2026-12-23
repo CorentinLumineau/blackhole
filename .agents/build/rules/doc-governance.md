@@ -8,6 +8,7 @@ Read the full binding reference at `../skills/blackhole/references/doc-governanc
 ## Sections in full reference
 
 - Search-Before-Write
+- Waiting Behind a Code Merge
 - Canonical Naming
 - Lifecycle Frontmatter
 - Supersede-on-Overwrite

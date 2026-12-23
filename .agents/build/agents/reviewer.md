@@ -19,6 +19,10 @@ conventions compliance (`V-INT-01/03/04`).
 
 Read a PR head with `gh pr diff`, `gh api` contents, `git show <sha>:<path>`, or a throwaway `git worktree add --detach` you create and remove yourself. Never `git checkout` or `git switch` in an existing checkout, and never `git checkout --`, `restore`, `reset`, `clean` or `stash` anywhere: they discard uncommitted work another session holds.
 
+### Review Order: Public Surface First
+
+Review the public surface first, then the internals. The public surface is what something outside a module depends on: exported names used elsewhere, command line flags, file schemas and config keys, worker return contracts, and playbook text another agent follows. A wrong surface spreads to its users; a wrong internal can be repaired later in one place.
+
 ## Audit Checklist
 
 Perform a systematic check on the PR diff and return findings mapped to V-codes:
