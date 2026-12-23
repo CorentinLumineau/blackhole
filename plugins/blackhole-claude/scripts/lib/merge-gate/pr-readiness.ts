@@ -2,7 +2,7 @@ import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
 import type { LabelEvent, RestCheckRun, RestRunJob, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck, ForgePr } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, isIgnoredCheck, withoutSupersededRuns } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, isIgnoredCheck, withoutCancelledDuplicates, withoutSupersededRuns } from './ci-verdict.ts';
 
 // One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
 // `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
@@ -129,23 +129,6 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
   );
 };
 
-/**
- * Drops CANCELLED checks of a producer that also ran to success on this head. Concurrency cancels
- * duplicate runs in either id order, and a cancelled job can carry a name no successful run has (an
- * unexpanded expression), so the match is by producer. A job that producer only ever skipped here
- * stays: its cancelled run is the one time it was meant to run. Failures are untouched. For the gate
- * (`sameJob`) a job of that name must have succeeded: a cancelled run that was doing more still blocks.
- */
-const withoutCancelledDuplicates = (checks: readonly ForgeCheck[], runs: readonly RestWorkflowRunRow[], sameJob = false): ForgeCheck[] => {
-  const suites = rest.suiteProducers({ workflow_runs: runs });
-  const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
-  const wasRun = ({ name, producer }: ForgeCheck): boolean => {
-    const siblings = checks.filter((c) => c.name === name && c.producer === producer).map((c) => c.conclusion);
-    return siblings.includes('SUCCESS') || !(sameJob || siblings.includes('SKIPPED'));
-  };
-  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && wasRun(c)));
-};
-
 const isCancelled = (run: RestWorkflowRunRow): boolean => run.conclusion === 'cancelled';
 
 /**
@@ -230,7 +213,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
   } else if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
     const checks = checksFromSnapshot(gateSource.snapshot, gateSource.runs && { workflow_runs: gateSource.runs });
-    const live = withoutCancelledDuplicates(checks, gateSource.runs ?? [], true);
+    const live = withoutCancelledDuplicates(checks, gateSource.runs ?? [], () => true);
     const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(live, gateCheck([w]))));
     gate_run = agg.gate_run;
     // A page short of its total may hold the gate run: absence is not proven.

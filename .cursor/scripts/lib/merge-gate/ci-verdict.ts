@@ -1,4 +1,4 @@
-import { mapRestCheckRun, mapRestStatus, suiteProducers, type RestCheckRun, type RestStatus } from '../forge-adapter/github-rest.ts';
+import { mapRestCheckRun, mapRestStatus, suiteProducers, type RestCheckRun, type RestStatus, type RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
 
 // CI verdict for the merge gate (phase-loop.md § Merge protocol step 2, ADR-050). A pure function
@@ -151,6 +151,51 @@ export const withoutSupersededRuns = (checks: ForgeCheck[]): ForgeCheck[] => {
       !(startMs(n) < startMs(c)));
   };
   return checks.filter((c) => !replaced(c));
+};
+
+/**
+ * Drops CANCELLED checks of a producer that also ran to success on this head. Concurrency cancels
+ * duplicate runs in either id order, and a cancelled job can carry a name no successful run has (an
+ * unexpanded expression), so the match is by producer. A job that producer only ever skipped here
+ * stays: its cancelled run is the one time it was meant to run. Failures are untouched. For a
+ * `sameJob` name (the gate, a required check) a job of that name must have succeeded: a cancelled run
+ * that was doing more still blocks.
+ */
+export const withoutCancelledDuplicates = (
+  checks: readonly ForgeCheck[],
+  runs: readonly RestWorkflowRunRow[],
+  sameJob: (name: string) => boolean = () => false,
+): ForgeCheck[] => {
+  const suites = suiteProducers({ workflow_runs: runs });
+  const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
+  const wasRun = ({ name, producer }: ForgeCheck): boolean => {
+    const siblings = checks.filter((c) => c.name === name && c.producer === producer).map((c) => c.conclusion);
+    return siblings.includes('SUCCESS') || !(sameJob(name) || siblings.includes('SKIPPED'));
+  };
+  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer) && wasRun(c)));
+};
+
+/**
+ * The checks of a head as `ciVerdict` should judge them: `checksFromSnapshot` with the producers of
+ * `runs`, less the cancelled duplicates (`withoutCancelledDuplicates`). `suiteProducers` proves only
+ * push runs that list no PR and pull_request runs of one PR, so any other cancelled run stays red.
+ */
+export const headChecks = (snapshot: unknown, runs?: unknown, requiredChecks: readonly string[] = []): ForgeCheck[] => {
+  const checks = checksFromSnapshot(snapshot, runs);
+  const rows = (runs as { workflow_runs: RestWorkflowRunRow[] } | undefined)?.workflow_runs ?? [];
+  return withoutCancelledDuplicates(checks, rows, (name) => requiredChecks.includes(name));
+};
+
+export type HeadChecksReader = {
+  listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
+  listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
+};
+
+/** `headChecks` read from the forge; the runs are read only when a completed check did not pass, the one case they can change. */
+export const readHeadChecks = (repo: string, sha: string, reader: HeadChecksReader, requiredChecks: readonly string[] = []): ForgeCheck[] => {
+  const snapshot = reader.listCheckRunsSnapshot(repo, sha);
+  const failed = checksFromSnapshot(snapshot).some((c) => c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? ''));
+  return headChecks(snapshot, failed ? { workflow_runs: reader.listWorkflowRunsForSha(repo, sha) } : undefined, requiredChecks);
 };
 
 export const ciVerdict = (allChecks: ForgeCheck[], options: CiVerdictOptions = {}): CiVerdict => {
