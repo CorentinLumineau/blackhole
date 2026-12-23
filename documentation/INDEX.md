@@ -645,6 +645,7 @@
 | reviews/review-drafts-the-owner-holds-use-up-the-cap-on-open-agent-pull-requests.md | Review artifact for issue #2946 (LGTM) | review | current | on file change |
 | reviews/review-e2e-route-the-18-scripts-no-t2-scenario-can-run-to-their-tier-in-coverage-ts-pd.md | Review artifact for issue #2564 (LGTM) | review | current | on file change |
 | reviews/review-e2e-runner-bound-each-scenario-step-spawn-and-name-the-stalled-step.md | Review artifact for issue #2571 (LGTM) | review | current | on file change |
+| reviews/review-empty-test-with-a-trailing-semicolon-counts-as-v-code-proof.md | Review artifact for issue #2953 (LGTM) | review | current | on file change |
 | reviews/review-eval-record-implementer-tdd-and-branch-re-records-flake-fixture-advertises-npm-t.md | Review artifact for issue #2656 (LGTM) | review | current | on file change |
 | reviews/review-feat-agnostic-audit-and-eliminate-unguarded-claude-code-only-assumptions-across.md | Review artifact for issue #2379 (LGTM) | review | current | on file change |
 | reviews/review-feat-audit-auditor-agent-and-audit-route-runner-1860.md | Review artifact for issue #1860 (LGTM) | review | current | on file change |
