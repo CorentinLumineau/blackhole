@@ -48,6 +48,9 @@ export function runCli(argv: string[]): number {
     if (cmd === 'check') {
       const lock = readLock(evalsRoot);
       const res = checkLock(repoRoot, evalsRoot, lock);
+      for (const [id, f] of Object.entries(res.fixtures)) {
+        if (f.notReRecorded) console.log(`  ! ${id}: not re-recorded — run: bun run eval:record --only ${id}`);
+      }
       if (res.ok) {
         console.log(`fixture lock fresh (${Object.keys(res.fixtures).length} fixtures)`);
         return 0;

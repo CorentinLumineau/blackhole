@@ -55,7 +55,7 @@
       "34"
     ],
     "exit": 0,
-    "stdout": "{\"pr\":33,\"head_sha\":\"<sha:1>\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"mergeable-unknown\"]}\n{\"pr\":34,\"head_sha\":\"<sha:2>\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"failure\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"gate-failed:failure\",\"mergeable-unknown\"]}\n"
+    "stdout": "{\"pr\":33,\"head_sha\":\"<sha:1>\",\"base_ref\":\"main\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"mergeable-unknown\"]}\n{\"pr\":34,\"head_sha\":\"<sha:2>\",\"base_ref\":\"main\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"failure\"},\"labels\":[],\"mergeable\":null,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"gate-failed:failure\",\"mergeable-unknown\"]}\n"
   },
   {
     "step": 6,

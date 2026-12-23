@@ -150,7 +150,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
         continue;
       }
     }
-    const verdict = classifyPr(readiness, activeEntry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes });
+    const verdict = classifyPr(readiness, activeEntry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes, targetBranch: queue.target_branch });
     setEntry(withClassification(activeEntry, verdict));
     classes.push({ pr: activeEntry.pr, class: verdict.class, reason: verdict.reason });
     if (verdict.class === 'ready') readyReads.set(activeEntry.pr, readiness);

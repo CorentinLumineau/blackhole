@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { expandIncludes, parseFrontmatterFields, parseMdFrontmatter } from '../build/content.ts';
 import { expandVcodeTableKey, readComposedAgentDoc } from '../check-common.ts';
 import { readJsonFile } from '../fs.ts';
@@ -19,6 +20,7 @@ import {
   type FixtureLockEntry,
   type FixtureManifest,
   FixtureError,
+  SYNTHETIC_SEED_PROVENANCE,
   toPosixPath,
 } from './types.ts';
 
@@ -315,6 +317,23 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
   };
 }
 
+/** The lock inputs a new session is needed for. A `vcode:` row change is re-declared instead (`redeclare`). */
+export const promptInputs = (inputs: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(Object.entries(inputs).filter(([k]) => !k.startsWith('vcode:')));
+
+/**
+ * `eval:record` stores `promptInputs` beside the recording (`recordedInputs` in a worker's `manifest.json`, a
+ * reviewer's `meta.json`). The lock cannot serve: `eval:lock write` rewrites it without a session.
+ */
+function isNotReRecorded(repoRoot: string, fx: DiscoveredFixture, inputs: Record<string, string>): boolean {
+  const { provenance } = fx.kind === 'worker' ? loadWorkerSpec(fx.dir, { repoRoot }) : loadReviewerMeta(fx.dir);
+  if (provenance === SYNTHETIC_SEED_PROVENANCE) return false;
+  const file = path.join(fx.dir, fx.kind === 'worker' ? 'manifest.json' : 'meta.json');
+  if (!fs.existsSync(file)) return true;
+  const stored = (readJsonFile(file, file) as { recordedInputs?: Record<string, string> }).recordedInputs;
+  return !isDeepStrictEqual(stored, promptInputs(inputs));
+}
+
 export function buildLock(
   repoRoot: string,
   evalsRoot: string,
@@ -353,6 +372,8 @@ export interface FixtureLockCheckItem {
   stale: string[];
   declChanged: boolean;
   missing: boolean;
+  /** A recording made against other prompt inputs, or with none stored. Leaves `ok` alone. */
+  notReRecorded: boolean;
 }
 
 export interface LockCheckResult {
@@ -366,16 +387,17 @@ export function checkLock(repoRoot: string, evalsRoot: string, lock: FixtureLock
   const fixtures: Record<string, FixtureLockCheckItem> = {};
   for (const fx of all) {
     const old = lock.fixtures?.[fx.id];
+    const now = buildEntry(repoRoot, fx);
+    const notReRecorded = isNotReRecorded(repoRoot, fx, now.inputs);
     if (!old) {
-      fixtures[fx.id] = { ok: false, stale: [], declChanged: false, missing: true };
+      fixtures[fx.id] = { ok: false, stale: [], declChanged: false, missing: true, notReRecorded };
       continue;
     }
-    const now = buildEntry(repoRoot, fx);
     const allKeys = new Set([...Object.keys(now.inputs), ...Object.keys(old.inputs)]);
     const stale = [...allKeys].filter((k) => now.inputs[k] !== old.inputs[k]).sort();
     const declChanged =
       JSON.stringify(now.rows) !== JSON.stringify(old.rows) || now.assertionsHash !== old.assertionsHash;
-    fixtures[fx.id] = { ok: stale.length === 0 && !declChanged, stale, declChanged, missing: false };
+    fixtures[fx.id] = { ok: stale.length === 0 && !declChanged, stale, declChanged, missing: false, notReRecorded };
   }
   const ids = new Set(all.map((f) => f.id));
   const orphans = Object.keys(lock.fixtures ?? {}).filter((id) => !ids.has(id)).sort();
@@ -412,8 +434,7 @@ export function redeclare(repoRoot: string, evalsRoot: string, id: string): Fixt
   const fx = discoverFixtures(evalsRoot).find((f) => f.id === id);
   if (!fx) throw new FixtureError(`no fixture "${id}" under ${evalsRoot}`);
   const now = buildEntry(repoRoot, fx);
-  const nonDeclKeys = Object.keys(now.inputs).filter((k) => !k.startsWith('vcode:'));
-  const changed = nonDeclKeys.filter((k) => old.inputs[k] !== now.inputs[k]);
+  const changed = Object.keys(promptInputs(now.inputs)).filter((k) => old.inputs[k] !== now.inputs[k]);
   if (changed.length > 0) {
     throw new FixtureError(
       `fixture ${id}: inputs changed (${changed.join(', ')}); re-record with: bun run eval:record --only ${id}`,

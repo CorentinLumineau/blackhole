@@ -396,7 +396,7 @@ this section states only what the script does not decide.
     the entry index, never a bare ENOENT; log it the same way as the zero-byte case above. A staged `decisions-index-row.md` must match the target index
     header's column count (blackhole header) or one of its two recognised row shapes (ADR-style
     header), or the carry refuses it and exits 1 too; every entry is checked before any file is written,
-    so a refusal leaves the worktree untouched (issue #1478) — fix the fragment and re-run.
+    so a refusal leaves the worktree untouched — fix the fragment and re-run.
 *   **Existing `new_file` targets**: rewritten when `route: review` (a fresh ledger render) or
     unchanged since merge-base(base ref, HEAD). Preserved, with a stderr `preserved entries[<i>]`
     line, when this PR added or changed it or ownership cannot be determined. Not a bug finding:
@@ -414,12 +414,13 @@ this section states only what the script does not decide.
     `target_path === "ARCHITECTURE.md"` (`## Active Constraints`, a bullet list) on the
     citation suffix, the trailing `(ADR-{NNN})` or `(analyze: issue #N)` that `planner.md` step 4's
     near-duplicate check already uses (`V-INT-02`). An `append_row` for `documentation/INDEX.md` is
-    skipped as retired (regenerated, issue #832). `target_path` is allowlisted (`documentation/**`,
-    root `ARCHITECTURE.md`; issue #784), and a write-step failure skips that one entry with a
+    skipped as retired (regenerated). `target_path` is allowlisted (`documentation/**`,
+    root `ARCHITECTURE.md`), and a write-step failure skips that one entry with a
     reason, never the rest of the manifest.
 *   **Commit**: carried files land in the same PR (same commit as the code change, or a
     dedicated `docs: promote staged artifacts for issue #N` commit within the same PR) — never
     a separate PR, never an orchestrator write.
+*   **Last check** (`V-AUTO-03`): `phase-implement.md` § Carry check, before every hand-back.
 *   **PR-body record** (mirrors the Reuse Check Gate pattern — falsifiable, produced even on
     the negative case): one line per carried artifact, `Carried Artifact: <target_path>
     (<target_kind>, from <route>)`, or `Carried Artifacts: none (no manifest for this issue)`

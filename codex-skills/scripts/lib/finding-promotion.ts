@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readScope } from '../forge-scope.ts';
 import { readJsonFile } from './fs.ts';
-import type { ForgeAdapter } from './forge-adapter/types.ts';
+import type { ForgeAdapter, IssueCreateParams } from './forge-adapter/types.ts';
 import { formatParetoLine, paretoLabel, paretoPriority } from './pareto.ts';
 import { installStateFile } from './state-write-guard.ts';
 import { LEGACY_STATUS_ALIASES, OUTCOME_STATUSES } from './worker-json/constants.ts';
@@ -23,7 +23,7 @@ export type PatternRow = {
 
 export type PromotionAdapter = Pick<ForgeAdapter, 'issueList' | 'issueCreate'>;
 
-type PromotionConfig = Parameters<typeof readScope>[0];
+export type PromotionConfig = Parameters<typeof readScope>[0];
 
 type Ledger = { findings: PatternRow[]; [key: string]: unknown };
 
@@ -118,9 +118,19 @@ const issueBody = (pattern: string, rows: PatternRow[]): string =>
     formatParetoLine(SCORE),
   ].join('\n');
 
-const issueLabels = (config: PromotionConfig): string[] => {
+/** The campaign's scope labels, its own label and the Pareto label of `score`. */
+export const issueLabels = (config: PromotionConfig, score: { gain: number; effort: number }): string[] => {
   const campaign = config.issue_labels?.campaign;
-  return [...new Set([...(readScope(config).labels ?? []), ...(campaign ? [campaign] : []), paretoLabel(paretoPriority(SCORE.gain, SCORE.effort))])];
+  return [...new Set([...(readScope(config).labels ?? []), ...(campaign ? [campaign] : []), paretoLabel(paretoPriority(score.gain, score.effort))])];
+};
+
+/** Files an issue unless one with its exact title exists, open or closed, so that a rerun files nothing twice. */
+export const titleFiler = async (adapter: PromotionAdapter): Promise<(issue: IssueCreateParams) => Promise<{ number: number; reused: boolean }>> => {
+  const issues = await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT });
+  return async (issue) => {
+    const existing = issues.find((i) => i.title === issue.title);
+    return existing ? { number: existing.number, reused: true } : { number: (await adapter.issueCreate(issue)).number, reused: false };
+  };
 };
 
 const readLedger = (ledgerPath: string): Ledger => {
@@ -181,9 +191,8 @@ export type PromotionResult = {
 };
 
 /**
- * Files one issue for each due pattern and stamps its number on every row of the pattern. An issue
- * with the exact title, open or closed, is reused, so a run that died before stamping files nothing
- * twice. A dry run calls no forge and writes nothing.
+ * Files one issue for each due pattern (`titleFiler`) and stamps its number on every row of the pattern. A dry run
+ * calls no forge and writes nothing.
  */
 export async function promoteFindings({
   ledgerPath,
@@ -205,12 +214,10 @@ export async function promoteFindings({
   updateLedger(ledgerPath, stampKnown);
   if (due.length === 0) return result;
 
-  const issues = await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT });
+  const file = await titleFiler(adapter);
   for (const pattern of due) {
-    const title = promotionTitle(pattern);
-    const existing = issues.find((i) => i.title === title);
-    const number = existing?.number ?? (await adapter.issueCreate({ title, body: issueBody(pattern, findings), labels: issueLabels(config) })).number;
-    result[existing ? 'reused' : 'filed'].push({ pattern, number });
+    const { number, reused } = await file({ title: promotionTitle(pattern), body: issueBody(pattern, findings), labels: issueLabels(config, SCORE) });
+    result[reused ? 'reused' : 'filed'].push({ pattern, number });
     updateLedger(ledgerPath, (rows) => stamp(rows, pattern, number));
   }
   return result;
