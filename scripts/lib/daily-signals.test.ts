@@ -28,7 +28,7 @@ const checkout = (dir: string) => {
     docHealth: path.join(campaignDir, 'doc-health.json'),
     workerContext: path.join(campaignDir, 'worker-context.json'),
     projectDir: path.join(env.CLAUDE_CONFIG_DIR, 'projects', root.replace(/[^A-Za-z0-9]/g, '-')),
-    refresh: (config: Record<string, unknown> = GOVERNED) => refreshDailySignals({ campaignDir, config, now: new Date(NOW).toISOString(), env }),
+    refresh: (config: Record<string, unknown> = GOVERNED) => refreshDailySignals({ campaignDir, config, now: new Date().toISOString(), env }),
   };
 };
 

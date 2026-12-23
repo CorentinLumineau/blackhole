@@ -1221,7 +1221,7 @@ describe('forge-sync agent wait record', () => {
 
 describe('forge-sync daily signals', () => {
   test('a sync hands its campaign, config and clock to the refresh; a dry run or an injected forge alone does not refresh', async () => {
-    const adapter = fakeForge({ issues: [issue(1)] });
+    const adapter = fakeForge({ issues: [issue(1)], prs: { all: [] } });
     const calls: { campaignDir: string; now: string }[] = [];
     const refreshSignals = (input: { campaignDir: string; now: string }) => void calls.push(input);
     await runForgeSync(campaign(), { adapter, now: NOW, dryRun: true, refreshSignals });

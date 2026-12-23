@@ -1840,7 +1840,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report, state } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null, stale: 'never recorded' });
       expect(report.run.doc_lifecycle_error).toBeNull();
       const dashboard = formatDashboard({
         checkpoint: state.checkpoint,
@@ -1849,7 +1849,7 @@ describe('doc_lifecycle in campaign-status', () => {
         forge: report.forge,
         view: report,
       });
-      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (not filed)');
+      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (not filed) · doc-health.json never recorded');
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
@@ -1866,7 +1866,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report, state } = await collectStatusReport(fromQueue.campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 77 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 77, stale: 'never recorded' });
       const dashboard = formatDashboard({
         checkpoint: state.checkpoint,
         queue: state.queue,
@@ -1889,7 +1889,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report } = await collectStatusReport(fromLedger.campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 88 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 88, stale: 'never recorded' });
     } finally {
       fs.rmSync(fromLedger.rootDir, { recursive: true, force: true });
     }
@@ -1914,7 +1914,7 @@ describe('doc_lifecycle in campaign-status', () => {
         prs: { open: [], all: [] },
       });
       const { report } = await collectStatusReport(fromForge.campaignDir, false, '2026-11-17T12:00:00.000Z', forge);
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 99 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 99, stale: 'never recorded' });
     } finally {
       fs.rmSync(fromForge.rootDir, { recursive: true, force: true });
     }
@@ -1941,7 +1941,7 @@ describe('doc_lifecycle in campaign-status', () => {
       });
       try {
         const { report } = await collectStatusReport(repo.campaignDir, true, '2026-11-17T12:00:00.000Z');
-        expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+        expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null, stale: 'never recorded' });
       } finally {
         fs.rmSync(repo.rootDir, { recursive: true, force: true });
       }
