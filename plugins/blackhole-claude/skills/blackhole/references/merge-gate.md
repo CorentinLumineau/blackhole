@@ -238,9 +238,7 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
   `stuck` rather than waiting forever.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
-  `target_branch`'s tip (the `ci-verdict.ts` selection over the tip's check runs and, when one did not
-  pass, its workflow runs; only push runs listing no PR and pull_request runs of one PR can be proved
-  replaced, so a cancelled `workflow_dispatch` run stays red; `ignored_checks` applies as for PR readiness; `required_checks` applies only for the
+  `target_branch`'s tip (the `ci-verdict.ts` selection, with the tip's workflow runs when a check did not pass; a cancelled `workflow_dispatch` run cannot be proved replaced and stays red; `ignored_checks` applies as for PR readiness; `required_checks` applies only for the
   names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
   a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
