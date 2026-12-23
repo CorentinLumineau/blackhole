@@ -589,6 +589,22 @@ describe('rows parked as manual-triage are examined on every pass', () => {
     }
   });
 
+  test.each([
+    ['names no issue', { issue_ref: null }],
+    ['names an issue the queue does not hold', { issue_ref: 999 }],
+    ['kept a rule from before', { issue_ref: 702, reconciled_at: AT, reconciliation_rule: 'closed-pr-title-match' }],
+  ])('an open row last rechecked as not fixed that %s is parked once', (_name, over) => {
+    const recheck = [{ verdict: 'not_fixed', evidence: 'still there' }];
+    const queue = { ...queueIssues, '702': { status: 'merged', title: 'Fix plan-quality-gate.check.ts' } };
+    const row = finding({ id: 'F-00048', severity: 'BLOCK', status: 'open', recheck, ...over } as Partial<LedgerFinding>);
+    const first = reconcileLedgerFromQueue([row], queue, NOW);
+    expect(first.summary.changed).toBe(1);
+    expect(manualTriageBatch(first.findings, 9)).toHaveLength(1);
+    expect(reconcileLedgerFromQueue(first.findings, queue, NOW).summary.changed).toBe(0);
+    const { recheck: _recheck, ...unchecked } = row;
+    if (!('reconciled_at' in over)) expect(reconcileLedgerFromQueue([unchecked as LedgerFinding], queue, NOW).summary.changed).toBe(0);
+  });
+
   test('the batch lists parked rows only, BLOCK first, then the oldest id', () => {
     const rows = [
       parked({ id: 'F-01000', severity: 'WARN' }),

@@ -208,8 +208,8 @@ const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): 
  * or `file` basename resolves (`status: 'resolved'`, `reconciliation_rule: 'closed-pr-title-match'`);
  * any unmatched row — including an unmatched `BLOCK` row, which is never auto-closed — stays
  * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`, and so does one whose
- * last recheck is `not_fixed`, whatever the title says. A row parked
- * that way earlier goes through `settleParked`; it is counted only when its outcome changes.
+ * last recheck is `not_fixed`, whatever the title says and whatever rule it still carries. Such a row is parked also when
+ * the queue holds no issue for it: nothing else would show it again. A row parked that way earlier goes through `settleParked`; it is counted only when its outcome changes.
  */
 export const reconcileOpenFindings = (
   findings: LedgerFinding[],
@@ -230,20 +230,17 @@ export const reconcileOpenFindings = (
       out.push(settled ?? f);
       continue;
     }
-    if (f.status !== 'open' || f.reconciled_at || !isIssueNumber(f.issue_ref)) {
-      out.push(f);
-      continue;
-    }
-
-    const entry = queueIssues[String(f.issue_ref)];
-    if (!entry || !isClosedQueueStatus(entry.status)) {
+    const isRefuted = isRecheckNotFixed(f);
+    const entry = isIssueNumber(f.issue_ref) ? queueIssues[String(f.issue_ref)] : undefined;
+    const isDue = entry ? isClosedQueueStatus(entry.status) : isRefuted;
+    if (f.status !== 'open' || (f.reconciled_at && !isRefuted) || !isDue) {
       out.push(f);
       continue;
     }
 
     summary.examined++;
-    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry.title });
-    if (classification.outcome === 'resolved' && !isRecheckNotFixed(f)) {
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry?.title });
+    if (classification.outcome === 'resolved' && !isRefuted) {
       summary.resolved++;
       out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule });
     } else {

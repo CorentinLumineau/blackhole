@@ -82,7 +82,7 @@ completion, and it arms no wake-up of its own.
 
 `.blackhole/pending-decisions.json` — `{"next_id": <n>, "decisions": [...]}`, written only by
 `campaign-record.ts park` and `resolve`, through the state write guard (`blackhole-state.md` §
-Write protocol, entity key `decisions`). `next_id` only grows and stays above every id this clone told the owner, so an id is never reused.
+Write protocol, entity key `decisions`). `next_id` only grows and stays above every id this clone told the owner, so a clone never reuses an id.
 Each decision: `id` (`PD-<n>`), `question`, `options`
 (2 to 4, each `{label, consequence?}`, labels distinct), `recommended` (index into `options`), optional `evidence`,
 `blocks` (issue or PR numbers waiting on it — the cost of waiting), optional `gate`, `created_at`.
