@@ -43,6 +43,15 @@ jobs:
         env:
           VERIFY_SKIP_BUILD: "1"
 
+      # ADR-053 release gate: T2 scenarios, T3 hook replay against the previous tag, T4 tree load,
+      # an empty coverage baseline and a fresh passing e2e/attestation.json. GH_TOKEN reads the
+      # merged PR bodies for their Hook-verdict lines.
+      - name: Release gate (e2e tiers)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: bun run scripts/release.ts gate --rev "$RELEASE_TAG"
+
       - name: Verify build is in sync (Quality Gate)
         run: |
           if [ -n "$(git status --porcelain)" ]; then
