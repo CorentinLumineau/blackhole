@@ -768,12 +768,13 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     childHead !== null &&
     revParse(repoRoot, lastTip, git) !== null &&
     isAncestor(repoRoot, parentHead, childHead, git) &&
+    !isAncestor(repoRoot, lastTip, parentHead, git) &&
     !isAncestor(repoRoot, parentHead, lastTip, git);
   const stale = isMergedByHand ? staleParentFiles(repoRoot, lastTip, parentHead, childHead, git) : [];
   if (stale.length > 0) {
     console.error(
-      `#${childIssue}: restack refused (stale-parent-work): ${child.branch} contains ${parentBranch} but still holds its old version of ` +
-        `${stale.join(', ')}; take origin/${parentBranch}'s version of each, commit, push, then run this command again`,
+      `#${childIssue}: restack refused (stale-parent-work): ${child.branch} contains ${parentBranch} but still holds work its rewrite dropped, in ` +
+        `${stale.join(', ')}; take that work out, commit, push, then run this command again`,
     );
     return 1;
   }

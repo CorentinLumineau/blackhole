@@ -87,20 +87,6 @@ export const changedFileCount = (
 };
 
 /**
- * Files whose parent version changed from `oldTip` to `newTip` while `child` still holds the `oldTip` version: a merge of a
- * rewritten parent keeps the work the rewrite dropped, because the old commits are in the child's history.
- */
-export const staleParentFiles = (repoRoot: string, oldTip: string, newTip: string, child: string, git: GitRunner = realGit): string[] => {
-  const changed = (to: string): string[] => {
-    const result = git(repoRoot, ['diff', '--name-only', '--no-renames', '-z', oldTip, to]);
-    if (!result.ok) throw new Error(`git diff ${oldTip} ${to} failed: ${result.stderr.trim()}`);
-    return result.stdout.split('\0').filter(Boolean);
-  };
-  const childChanged = new Set(changed(child));
-  return changed(newTip).filter((file) => !childChanged.has(file));
-};
-
-/**
  * Stable patch-id of the diff `base..head`, or null when the diff is empty. Line numbers and
  * whitespace are ignored, so it is equal before and after a conflict-free replay that only moved
  * the child onto a base with the same content.
@@ -127,6 +113,20 @@ export const probeMergeTreeMergeBase = (repoRoot: string, git: GitRunner = realG
   return probe.ok
     ? { supported: true }
     : { supported: false, reason: `git merge-tree --write-tree --merge-base is unavailable (git >= 2.40 required): ${probe.stderr.trim()}` };
+};
+
+/**
+ * Files in which `child` still holds work that a rewrite of its parent from `oldTip` to `newTip` dropped. A merge by hand
+ * keeps it, because the old commits are in the child's history; the replay would take it out without a conflict. A file the
+ * replay conflicts on is left out: there the child's version is the worker's resolution.
+ */
+export const staleParentFiles = (repoRoot: string, oldTip: string, newTip: string, child: string, git: GitRunner = realGit): string[] => {
+  const merged = git(repoRoot, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', `--merge-base=${oldTip}`, child, newTip]);
+  if (!merged.ok && merged.code !== 1) throw new Error(`git merge-tree of ${newTip} into ${child} failed: ${merged.stderr.trim()}`);
+  const [tree = '', ...conflicts] = merged.stdout.split('\0').filter(Boolean);
+  const diff = git(repoRoot, ['diff', '--name-only', '--no-renames', '-z', child, tree]);
+  if (!diff.ok) throw new Error(`git diff ${child} ${tree} failed: ${diff.stderr.trim()}`);
+  return diff.stdout.split('\0').filter((file) => file !== '' && !conflicts.includes(file));
 };
 
 export type TreeMerge = { clean: true; tree: string } | { clean: false; conflicts: string[] } | { clean: null; error: string };

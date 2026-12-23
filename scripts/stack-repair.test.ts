@@ -1972,16 +1972,24 @@ describe('a child that changes parent', () => {
       () => ({ '1': { status: 'in-flight', pr: 41 }, '2': { status: 'ready', pr: 42 } }),
       (h) => {
         const restackOnFirst = ['restack', '--parent-pr', '41', '--parent-branch', first] as const;
+        const rest = 'b\nc\nd\ne\nf\ng\n';
         h.git('checkout', '-q', first);
+        h.write('shared.txt', `a\n${rest}`);
+        h.commit('kept');
+        const kept = h.git('rev-parse', 'HEAD');
         h.write('dropped.txt', 'parent\n');
+        h.write('shared.txt', `dropped\n${rest}`);
         h.commit('to be dropped');
         h.git('push', '-q', 'origin', first);
         h.git('checkout', '-q', childBranch);
         expect(h.cli(...restackOnFirst)).toBe(0);
         h.git('fetch', '-q', 'origin');
         h.git('merge', '-q', '--ff-only', `origin/${childBranch}`);
+        h.write('shared.txt', `dropped\n${rest}child\n`);
+        h.commit('the child edits the same file elsewhere');
+        h.git('push', '-q', 'origin', childBranch);
 
-        h.git('checkout', '-q', '-B', first, h.tips.first);
+        h.git('checkout', '-q', '-B', first, kept);
         h.write('c.txt', 'parent\n');
         h.commit('rewritten');
         h.git('push', '-qf', 'origin', first);
@@ -1991,15 +1999,32 @@ describe('a child that changes parent', () => {
         h.git('push', '-q', 'origin', childBranch);
         expect(h.cli(...restackOnFirst)).toBe(1);
         expect(h.output()).toContain('restack refused (stale-parent-work)');
-        expect(h.output()).toContain('old version of dropped.txt;');
+        expect(h.output()).toContain('dropped, in dropped.txt, shared.txt;');
 
         h.git('rm', '-q', 'dropped.txt');
-        h.git('commit', '-qm', 'let go of the dropped work');
+        h.write('shared.txt', `a\n${rest}child\n`);
+        h.git('commit', '-qam', 'let go of the dropped work');
         h.git('push', '-q', 'origin', childBranch);
         expect(h.cli(...restackOnFirst)).toBe(0);
         expect(h.edge().parent_tip_sha).toBe(h.git('rev-parse', first));
       },
     );
+  });
+
+  test('a child may undo a change of a parent that only moved forward', () => {
+    withRepo(onFirst, (h) => {
+      h.git('checkout', '-q', first);
+      h.write('b.txt', 'parent\n');
+      h.commit('more parent work');
+      h.git('push', '-q', 'origin', first);
+      h.git('checkout', '-q', childBranch);
+      h.git('merge', '-q', '--no-edit', first);
+      h.write('b.txt', '0\n');
+      h.commit('undo it here');
+      h.git('push', '-q', 'origin', childBranch);
+      expect(h.cli('restack', '--parent-pr', '41', '--parent-branch', first)).toBe(0);
+      expect(h.published('b.txt')).toBe('0');
+    });
   });
 
   test('a rewritten parent that conflicts is recorded once the worker has merged it', () => {
