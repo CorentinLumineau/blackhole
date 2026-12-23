@@ -182,7 +182,7 @@ they are not two separate checks, only two attributions of the same drift observ
 **Restack on observed human merge (ADR-026 D6):** when this section observes a `leave-open`
 externally-observed merge (the carve-out branch above), rescan the campaign's other open PRs and
 re-run Step 0.5's existing conflict preflight (`merge-conflict-protocol.md` § Trigger — Step 0.5)
-against `main`'s new HEAD for each. A PR that would now conflict against the freshly-merged
+against `target_branch`'s new HEAD for each. A PR that would now conflict against the freshly-merged
 `main` is restacked by spawning `implementer` in conflict-resolution mode
 (`merge-conflict-protocol.md` § Worker delegation) — the identical mechanism Step 0.5 already
 uses; no new resolution mechanism is added here. This closes the gap where a `leave-open` PR

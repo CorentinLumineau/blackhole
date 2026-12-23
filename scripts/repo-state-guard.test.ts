@@ -90,3 +90,128 @@ describe('repo-state-guard CLI', () => {
     });
   });
 });
+
+describe('repo-state-guard fast-forward (#2868)', () => {
+  const QUEUE = '.blackhole/queue.json';
+  const PLAN = '.blackhole/plans/issue-1.md';
+
+  const write = (repo: string, rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), body);
+  };
+  const read = (repo: string, rel: string) => fs.readFileSync(path.join(repo, rel), 'utf-8');
+
+  /** A main clone `a` and an upstream clone `b`, both on a shared `trunk` target branch. */
+  const fixture = (dir: string) => {
+    const remote = path.join(dir, 'remote.git');
+    runGit(dir, ['init', '--quiet', '--bare', '-b', 'trunk', remote]);
+    const clone = (name: string) => {
+      const repo = path.join(dir, name);
+      runGit(dir, ['clone', '--quiet', remote, repo]);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      return repo;
+    };
+    const a = clone('a');
+    write(a, QUEUE, 'v1\n');
+    write(a, '.blackhole/config.json', JSON.stringify({ repo: 'o/r', target_branch: 'trunk' }));
+    write(a, 'code.txt', 'c1\n');
+    runGit(a, ['checkout', '--quiet', '-B', 'trunk']);
+    commitAll(a, 'init');
+    runGit(a, ['push', '--quiet', 'origin', 'trunk']);
+    const b = clone('b');
+    const upstream = (files: Record<string, string>) => {
+      for (const [rel, body] of Object.entries(files)) write(b, rel, body);
+      commitAll(b, 'upstream');
+      runGit(b, ['push', '--quiet', 'origin', 'trunk']);
+    };
+    return { a, upstream };
+  };
+
+  const head = (repo: string) => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf-8' }).stdout.trim();
+
+  test('upstream left the locally modified state file alone: fast-forwards and keeps it', () => {
+    withTempDir('state-ff-untouched-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(read(a, 'code.txt')).toBe('c2\n');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+
+  test('upstream changed the locally modified state file: plain ff refuses, the command keeps local', () => {
+    withTempDir('state-ff-touched-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n', [PLAN]: 'upstream plan\n', 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+      write(a, PLAN, 'local plan\n');
+      runGit(a, ['fetch', '--quiet', 'origin', 'trunk']);
+      expect(spawnSync('git', ['merge', '--ff-only', 'origin/trunk'], { cwd: a }).status).not.toBe(0);
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(read(a, 'code.txt')).toBe('c2\n');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+      expect(read(a, PLAN)).toBe('local plan\n');
+      expect(result.stdout).toContain(QUEUE);
+      expect(result.stdout).toContain(PLAN);
+      // The upstream version stays readable as the new HEAD, so upstream-only entries can be carried over.
+      const committed = spawnSync('git', ['show', `HEAD:${QUEUE}`], { cwd: a, encoding: 'utf-8' });
+      expect(committed.stdout).toBe('checkpoint\n');
+    });
+  });
+
+  test('a dirty code file upstream also changed fails closed with HEAD and state untouched', () => {
+    withTempDir('state-ff-code-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n', 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+      write(a, 'code.txt', 'my edit\n');
+      const before = head(a);
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('code.txt');
+      expect(head(a)).toBe(before);
+      expect(read(a, QUEUE)).toBe('local newer\n');
+      expect(read(a, 'code.txt')).toBe('my edit\n');
+    });
+  });
+
+  test('a diverged branch is refused before any file is touched', () => {
+    withTempDir('state-ff-diverged-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n' });
+      write(a, 'own.txt', 'x\n');
+      commitAll(a, 'local commit');
+      write(a, QUEUE, 'local newer\n');
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('not a fast-forward');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+
+  test('a gitignored (local kind) state directory is left alone', () => {
+    withTempDir('state-ff-local-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      runGit(a, ['rm', '-r', '--quiet', '.blackhole']);
+      write(a, '.gitignore', '.blackhole/\n');
+      commitAll(a, 'untrack state');
+      runGit(a, ['push', '--quiet', 'origin', 'trunk']);
+      runGit(path.join(dir, 'b'), ['pull', '--quiet', 'origin', 'trunk']);
+      upstream({ 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+
+      expect(run(['fast-forward', '--repo', 'o/r', '--target-branch', 'trunk'], a).status).toBe(0);
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+});
