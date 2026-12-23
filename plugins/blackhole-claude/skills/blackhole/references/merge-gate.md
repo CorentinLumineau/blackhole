@@ -308,9 +308,8 @@ findings-ledger.json> --pr <P> --head <sha> --reviewed-head <sha> --repo-root <a
 latest `recheck[]` entry is not from a git-capable `reviewer_agent` at the rechecked head (verdict not
 `not_fixed`); exit `2` is usage or an unreadable ledger. The rechecked head is `--reviewed-head` when
 `promotionGap()` accepts `--head` as a promotion of it, else `--head`. `--cwd` equals the repo root,
-`--head` is the PR's current head, `--reviewed-head` the SHA passed to promotion.
-It does not catch a wrong `--reviewer-agent`, a forged current-head entry, a null `pr_ref`
-(aggregate run without `--pr-ref`), or a merge path that never runs the CLI.
+`--head` is the PR's current head, `--reviewed-head` the SHA passed to promotion. It does not catch a
+wrong `--reviewer-agent`, a forged current-head entry, a null `pr_ref` (aggregate run without `--pr-ref`), or a merge path that never runs the CLI.
 
 ## 6. `pipelineVerdict(pr, queue) -> "lgtm" | "needs_changes" | "not_detected"` (ADR-026 D2)
 
