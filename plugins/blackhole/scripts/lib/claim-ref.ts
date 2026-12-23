@@ -73,7 +73,7 @@ export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
 /**
  * Whether `me` continues the line of work of `record`, and so takes its expired claim over without the grace. A session on
  * the same host may only be silent, not stopped: waiting for its usage window, it can lose its claims to a sibling. It
- * learns that from `checkClaim` before its next push or merge.
+ * learns that from `checkClaim` only while the sibling holds the claim: a released one reads as `NONE`.
  */
 const isSuccessor = (record: ClaimRecord, me: ClaimHolder): boolean =>
   record.lane === me.lane && ((record.shared === true && me.shared === true) || (record.host !== undefined && record.host === me.host));
