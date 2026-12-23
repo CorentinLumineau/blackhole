@@ -2,26 +2,28 @@
   "schema": 1,
   "fixtureId": "router-local-analyze-raise-only",
   "before": {
-    "head": "3333333333333333333333333333333333333333",
+    "head": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8",
     "refs": {
       "work": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8",
+        "refs/remotes/origin/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8"
       },
       "remote": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "3333333333333333333333333333333333333333",
+    "head": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8",
     "refs": {
       "work": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8",
+        "refs/remotes/origin/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8"
       },
       "remote": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "935dd561c232674f7bdcf2aae0cb3e08e42a3bd8"
       }
     },
     "status": [],
