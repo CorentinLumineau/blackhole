@@ -129,6 +129,48 @@ describe('check-review-independence after review-artifact promotion (#2903)', ()
       expect(r.stderr).toContain('src/a.ts');
     }));
 
+  const git = (repo: string, ...a: string[]) => runGit(repo, a);
+  const headOf = (repo: string) => Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: repo }).stdout.toString().trim();
+  const stage = (repo: string, mode: string, object: string, file: string): string => {
+    git(repo, 'update-index', '--add', '--cacheinfo', `${mode},${object},${file}`);
+    git(repo, 'commit', '--quiet', '-m', file);
+    return headOf(repo);
+  };
+
+  test('a submodule bump hidden by ignore=all exits 1', () =>
+    withTempGitRepo('review-independence-submodule', async (repo) => {
+      const first = commit(repo, 'src/a.ts');
+      fs.writeFileSync(path.join(repo, '.gitmodules'), '[submodule "dep"]\n\tpath = dep\n\turl = ./dep\n\tignore = all\n');
+      git(repo, 'add', '.gitmodules');
+      const reviewed = stage(repo, '160000', first, 'dep');
+      const r = await check(repo, reviewed, stage(repo, '160000', reviewed, 'dep'));
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('dep');
+    }));
+
+  for (const [name, mode, file] of [
+    ['a gitlink under documentation/', '160000', 'documentation/dep'],
+    ['a symlink under documentation/', '120000', 'documentation/link.md'],
+    ['an executable under documentation/', '100755', 'documentation/run.sh'],
+    ['a path with a backslash', '100644', 'documentation\\a.md'],
+  ] as const) {
+    test(`${name} exits 1`, () =>
+      withReviewed(async (repo, reviewed) => {
+        const blob = Bun.spawnSync(['git', 'rev-parse', 'HEAD:src/a.ts'], { cwd: repo }).stdout.toString().trim();
+        const r = await check(repo, reviewed, stage(repo, mode, mode === '160000' ? reviewed : blob, file));
+        expect(r.exitCode).toBe(1);
+        expect(r.stderr).toContain(file);
+      }));
+  }
+
+  test('a deleted document after the recheck exits 0', () =>
+    withReviewed(async (repo) => {
+      const reviewed = commit(repo, 'documentation/old.md');
+      git(repo, 'rm', '--quiet', 'documentation/old.md');
+      git(repo, 'commit', '--quiet', '-m', 'drop');
+      expect((await check(repo, reviewed, headOf(repo))).exitCode).toBe(0);
+    }));
+
   test('a head that does not descend from the reviewed head exits 1', () =>
     withReviewed(async (repo, reviewed) => {
       runGit(repo, ['commit', '--quiet', '--amend', '-m', 'rewritten']);

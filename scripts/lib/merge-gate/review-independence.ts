@@ -45,13 +45,21 @@ export function findAuthorClosedWithoutRecheck(
 
 /**
  * Why a recheck at `reviewedHead` does not carry to `head` (`null` when it does): `head` must
- * descend from it and differ only at paths the carry step may write. Anything git cannot answer
- * is a reason.
+ * descend from it and differ only by regular files, written or deleted, at paths the carry step may
+ * write. Anything git cannot answer is a reason.
  */
 export function promotionGap(repoRoot: string, reviewedHead: string, head: string): string | null {
   if (!isAncestor(repoRoot, reviewedHead, head)) return `${reviewedHead} is not an ancestor of ${head}`;
-  const diff = realGit(repoRoot, ['diff', '--name-only', '--no-renames', '-z', reviewedHead, head]);
+  // Raw modes expose gitlinks and symlinks, and `--ignore-submodules=none` overrides an `ignore=all` that hides a bump.
+  const diff = realGit(repoRoot, ['diff', '--raw', '--no-renames', '--ignore-submodules=none', '-z', reviewedHead, head]);
   if (!diff.ok) return `git diff ${reviewedHead} ${head} failed: ${diff.stderr.trim()}`;
-  const other = diff.stdout.split('\0').filter((p) => p !== '' && !isCarryTargetAllowed(p, undefined, repoRoot));
+  const fields = diff.stdout.split('\0');
+  const other: string[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [, mode] = fields[i].split(' ');
+    const file = fields[i + 1];
+    const plain = mode === '100644' || mode === '000000';
+    if (!plain || file.includes('\\') || !isCarryTargetAllowed(file, undefined, repoRoot)) other.push(file);
+  }
   return other.length === 0 ? null : `changed since ${reviewedHead}: ${other.join(', ')}`;
 }

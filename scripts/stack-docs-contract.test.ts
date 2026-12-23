@@ -67,7 +67,7 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
   const body = section(ref('phase-loop.md'), '## Merge protocol');
 
   test('waits on CI again and pins both merge transports to the green SHA', () => {
-    expect(body).toMatch(/repeat step 2's CI-wait/);
+    expect(body).toMatch(/2\.7\.[^\n]*second wait[^\n]*repeat it/);
     expect(body).toContain('--sha <green sha>');
     expect(body).toContain('--match-head-commit <green sha>');
     expect(body).not.toContain('head sha from step 0.8');
@@ -78,5 +78,12 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(section(ref('merge-gate.md'), '## Review independence (unconditional)')).toMatch(
       /check-review-independence\.ts[^`]*--reviewed-head <sha>[^`]*--repo-root/,
     );
+  });
+
+  test('the second wait, the independence rerun and a refused pin are spelled out', () => {
+    expect(body).toMatch(/2\.7\.[^\n]*skip[^\n]*`headRefOid`/i);
+    expect(body).toMatch(/check-review-independence[^\n]*--head <green sha>/);
+    expect(body).toMatch(/--match-head-commit` refuses[^\n]*\*\*STOP\*\*/);
+    expect(body).toMatch(/batch[^\n]*`settle`[^\n]*§ 9/);
   });
 });
