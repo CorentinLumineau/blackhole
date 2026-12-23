@@ -116,3 +116,34 @@ describe("check-common.ts's runFullBuildOnce (ADR-007 T2/R5′)", () => {
     expect(checkCommonSrc).not.toContain("['run', 'build', '--gemini']");
   });
 });
+
+describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () => {
+  const root = path.join(import.meta.dir, '..');
+  const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf-8');
+  const gate = read('src/references/phase-implement.md').split('## Quality gate (pre-PR)')[1]!.split('\n## ')[0]!;
+
+  test('the build/verify sequence is conditional on a self-hosted blackhole repo', () => {
+    const condition = gate.indexOf('has `scripts/checks/build.check.ts`');
+    expect(condition).toBeGreaterThan(-1);
+    expect(condition).toBeLessThan(gate.indexOf('bun run build'));
+    expect(gate).toContain('Any other repo');
+  });
+
+  test("the consumer's declared checks and CI-delegation rule bound local runs", () => {
+    expect(gate).toContain('**Check scope**');
+    expect(gate).toContain('`AGENTS.md` / `CLAUDE.md`');
+    expect(gate).toContain('CI-delegation rule');
+  });
+
+  test('the implementer and the plan template cite Check scope instead of demanding the full suite', () => {
+    const implementer = read('src/agents/implementer.md');
+    const template = read('src/references/plan-template.md');
+    expect(implementer).toContain('**Check scope**');
+    expect(implementer).toContain('has `scripts/checks/build.check.ts`');
+    expect(implementer).not.toContain("run the project's test suite");
+    expect(implementer).not.toContain("Run the project's test suite");
+    expect(template).toContain('Check scope');
+    expect(template).not.toContain("Run the project's test suite");
+    expect(template).not.toContain('full suite green');
+  });
+});
