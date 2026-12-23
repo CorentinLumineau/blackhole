@@ -17,7 +17,7 @@ drafts of issues that have no pull request yet. Folder and file names: `artifact
 | Brainstorm | `documentation/brainstorms/` | `.blackhole/plans/issue-N-brainstorm.md` |
 | Review | `documentation/reviews/` | none: rendered from the findings ledger at merge readiness |
 | Owner rulings, product principles | `documentation/reference/product-principles.md` | none |
-| Initiative and milestones | `documentation/milestones/` | none |
+| Initiative and milestones; the plan file with their results is `documentation/milestones/<name>/plan.json` (`schemas/initiative-plan.json`) | `documentation/milestones/` | none |
 | Roadmap, when `roadmap.path` is set | that path | none |
 | Runbook | `documentation/runbooks/` | none |
 | `ARCHITECTURE.md`, `AGENTS.md`, `DESIGN.md` | repository root | none |

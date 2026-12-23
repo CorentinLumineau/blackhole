@@ -20,6 +20,7 @@ Blackhole publishes JSON Schema 2020-12 files for the state other tools may read
 | `schemas/campaign-session.json` | `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat per campaign session |
 | `schemas/agent-wait.json` | `<repo>/.blackhole/agent-wait.json`: CI wait of each merged pull request, per issue |
 | `schemas/scaling.json` | the input and the answer of `scripts/scale.ts`: how many workers may run, and why |
+| `schemas/initiative-plan.json` | `<repo>/documentation/milestones/<name>/plan.json`: the plan of one initiative and the result of each milestone, committed by pull requests |
 | `schemas/deviations.json` | `<repo>/documentation/reference/deviations.json`: differences from a reference that were chosen on purpose, committed by pull requests |
 | `schemas/lifecycle.json` | every state machine of the campaign as data: states, final states and allowed moves |
 
@@ -42,8 +43,8 @@ nothing writes now. `legacy_aliases` beside a field maps the known ones to their
 Only a blackhole campaign writes the state files. Another tool reads them and never edits them. A missing file means
 that no campaign has run here, not that something is broken.
 
-The deviation journal is no state file: it changes by pull request, like any document, and a missing one means that no
-deviation is recorded.
+The deviation journal and the initiative plan file are no state files: they change by pull request, like any document. A
+missing journal means that no deviation is recorded, a missing plan file that the campaign designs its own initiatives.
 
 ## Is a campaign running?
 

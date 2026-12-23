@@ -5,6 +5,7 @@ import { readAgentWait, writeAgentWait, AGENT_WAIT_SCHEMA_VERSION, AGENT_WAIT_SO
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 import { root } from './lib/build/paths.ts';
 import { copySchemasDir } from './lib/build/trees.ts';
+import { PLAN_STATES, planFileError } from './lib/initiative-plan.ts';
 import { LIFECYCLE_SCHEMA_VERSION } from './lib/lifecycle-doc.ts';
 import { MACHINES } from './lib/lifecycle.ts';
 import { PEER_LEASE_MINUTES, PEER_ROLES, parseRecord } from './lib/peer-campaigns.ts';
@@ -22,6 +23,7 @@ const session: Schema = readJson('schemas/campaign-session.json');
 const scaling: Schema = readJson('schemas/scaling.json');
 const agentWait: Schema = readJson('schemas/agent-wait.json');
 const deviations: Schema = readJson('schemas/deviations.json');
+const initiativePlan: Schema = readJson('schemas/initiative-plan.json');
 
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -68,7 +70,7 @@ const tableFields = (rel: string, heading: string): string[] => {
 
 describe('published state schemas', () => {
   test('each carries integer version keys and never closes an object to unknown keys', () => {
-    for (const s of [queue, ledger, session, scaling, agentWait, deviations]) {
+    for (const s of [queue, ledger, session, scaling, agentWait, deviations, initiativePlan]) {
       expect(Number.isInteger(s.schema_version)).toBe(true);
       expect(s.backward_compatible_since).toBeLessThanOrEqual(s.schema_version);
       expect(JSON.stringify(s)).not.toContain('"additionalProperties":false');
@@ -83,6 +85,19 @@ describe('published state schemas', () => {
     for (const bad of [{ keywords: [] }, { keywords: [' '] }, { paths: [] }, { reason: undefined }]) {
       expect(errors({ schema_version: 1, deviations: [{ ...entry, ...bad }] })).not.toEqual([]);
     }
+  });
+
+  test('the initiative plan schema and its reader agree, on the example of the decision record too', () => {
+    const { milestone } = initiativePlan.$defs;
+    expect(milestone.properties.state.enum).toEqual([...PLAN_STATES]);
+    const adr = fs.readFileSync(path.join(root, 'documentation/decisions/ADR-085-initiatives-in-queue-state.md'), 'utf-8');
+    const example = JSON.parse(/### Plan file[^]*?```json\n([^]*?)```/.exec(adr)![1]);
+    expect(Object.keys(milestone.properties)).toEqual(expect.arrayContaining(example.milestones.flatMap(Object.keys)));
+    const [m] = example.milestones;
+    const good = [example, { ...example, house: 'kept' }, { schema_version: 1, milestones: [{ id: 'a' }, { id: 'b', document: 'docs/v1..v2 notes.md' }] }];
+    const bad = [{ milestones: [m] }, { ...example, milestones: [] }, ...[{ id: '../x' }, { state: 'finished' }, { issues: ['4'] }, { title: ' ' }, { taken_by: '' }, { finished_at: 'today' }, { title: 'a\nb' }, { document: '/etc/passwd' }, { document: '../x.md' }, { document: '~/.ssh/id' }, { document: 'a/../../x.md' }, { document: 'C:/x.md' }, { document: 'a\\..\\x.md' }, { document: ' ' }].map((over) => ({ ...example, milestones: [{ ...m, ...over }] }))];
+    for (const plan of good) expect([errors(initiativePlan, plan), planFileError(plan)]).toEqual([[], null]);
+    for (const plan of bad) expect([errors(initiativePlan, plan).length > 0, planFileError(plan) !== null]).toEqual([true, true]);
   });
 
   test('the scaling contract describes what decideScale reads and prints', () => {
@@ -206,7 +221,7 @@ describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'initiative-plan.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
     });
   });
 
