@@ -154,7 +154,7 @@ describe('GitLabForgeAdapter', () => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
       const endpoint = (args[1] ?? '').replace('projects/group%2Fproject/', '');
       if (endpoint === 'merge_requests/9') return { iid: 9, title: 'mr', ...('sha' in script ? { sha: script.sha } : { sha: HEAD }) };
-      if (endpoint === 'merge_requests/9/pipelines') return script.pipelines;
+      if (endpoint === 'merge_requests/9/pipelines?per_page=100') return script.pipelines;
       const commit = /^repository\/commits\/(\w+)$/.exec(endpoint)?.[1];
       if (commit && script.parents?.[commit]) return { id: commit, parent_ids: script.parents[commit] };
       const [, id, page] = /^pipelines\/(\d+)\/jobs\?per_page=100&page=(\d+)$/.exec(endpoint) ?? [];
@@ -202,6 +202,29 @@ describe('GitLabForgeAdapter', () => {
     test('a merged-results pipeline of an earlier head does not', async () => {
       const pipelines = [{ id: 90, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
       expect(await mrApi({ pipelines, jobs: { 90: passed('merged') }, parents: { [MERGE]: ['d'.repeat(40), OLD] } })).toEqual(NOT_STARTED as ForgeCheck[]);
+    });
+
+    // A squashing, rebasing or fast-forwarding train makes a commit whose parents do not hold the head.
+    describe('a merge train whose commit does not hold the head', () => {
+      const TRAIN = 'e'.repeat(40);
+      const parents = { [TRAIN]: ['d'.repeat(40), 'f'.repeat(40)], [MERGE]: ['d'.repeat(40), HEAD] };
+      const train = { id: 90, sha: TRAIN, ref: 'refs/merge-requests/9/train' };
+      const jobs = { 90: () => [{ name: 'train', status: 'failed' }], 80: passed('merged'), 95: passed('merged') };
+
+      test('counts when an older pipeline is the head\'s: no push came between them', async () => {
+        const pipelines = [train, { id: 80, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' }]);
+      });
+
+      test('does not when the head\'s own pipeline is newer', async () => {
+        const pipelines = [train, { id: 95, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+      });
+
+      test('does not when no pipeline is the head\'s', async () => {
+        const pipelines = [train, { id: 80, sha: OLD }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual(NOT_STARTED as ForgeCheck[]);
+      });
     });
 
     test('a merge request whose head commit cannot be read throws, rather than matching nothing', async () => {

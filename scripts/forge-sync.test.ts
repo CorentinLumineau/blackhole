@@ -154,6 +154,20 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(facts()).toMatchObject({ state: 'open', mergeable: false });
     });
 
+    test.each([
+      ['the answer of the second read', false],
+      ['unknown when the forge has no answer yet', null],
+    ])('is read once more, after one wait, when the forge is still working it out: %s', async (_label, answer) => {
+      const adapter = fakeForge({ forge: 'github', issues: [issue(1), issue(2)], prs: { all: [linked({})] } });
+      const answers = [null, answer];
+      adapter.prView = async () => linked({ mergeable: answers.shift() });
+      const waits: number[] = [];
+      await runForgeSync(campaign(), { adapter, now: NOW, wait: async (ms) => void waits.push(ms) });
+      expect(facts()).toMatchObject({ state: 'open', mergeable: answer });
+      expect(answers).toEqual([]);
+      expect(waits).toHaveLength(1);
+    });
+
     test('is taken from the list when it is there', async () => {
       expect(await sync([linked({ mergeable: false })])).toEqual([]);
       expect(facts()).toMatchObject({ mergeable: false });
