@@ -57,6 +57,25 @@ describe('assertPreMergeBase', () => {
 });
 
 describe('landedOnBranch', () => {
+  test.each([
+    ['a conflict fix that names the PR', 'a1b2c3d fix(pr): resolve merge conflict on PR #12 (#15)'],
+    ['a revert of its squash commit', 'a1b2c3d Revert "fix(x): thing (#12)" (#15)'],
+    ['a revert of its merge commit', 'a1b2c3d Revert "Merge pull request #12 from o/x"'],
+    ['a follow-up', 'a1b2c3d docs: record #12 as awaiting the owner'],
+    ['a merge request of the same number elsewhere', 'a1b2c3d docs: See merge request o/n!12 for context'],
+  ])('%s is not its landing', (_name, log) => {
+    expect(landedOnBranch(`${log}\n`, 12)).toBe(false);
+  });
+
+  test.each([
+    ['a squash', 'a1b2c3d fix(x): thing (#12)'],
+    ['a GitHub merge commit', 'a1b2c3d Merge pull request #12 from o/x'],
+    ['a Gitea merge commit', "a1b2c3d Merge pull request 'fix(x): thing' (#12) from o/x into main"],
+    ['a GitLab merge request line', 'a1b2c3d See merge request group/sub/project!12'],
+  ])('%s is its landing, also between other subjects', (_name, log) => {
+    expect(landedOnBranch(`0000000 chore: before (#11)\n${log}\n0000000 chore: after (#13)\n`, 12)).toBe(true);
+  });
+
   test('matches a squash-merge subject carrying the PR number', () => {
     expect(landedOnBranch('a1b2c3d fix(merge): assert the PR base (#793)\n', 793)).toBe(true);
   });

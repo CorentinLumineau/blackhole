@@ -325,6 +325,87 @@ describe('merge-train step', () => {
     expect(entryOf(1).status).toBe('merging');
   });
 
+  describe('a refusal that waiting can clear never holds the train for good', () => {
+    const minutes = (n: number): Date => new Date(T0.getTime() + n * 60_000);
+    const steps = (h: Harness, count: number, from = 0, every = 5): void => {
+      for (let i = 0; i < count; i++) {
+        h.state.now = minutes(from + i * every);
+        runStep(queuePath, h.deps);
+      }
+    };
+
+    test('transient refusals of every PR during a red main: all of them merge once main recovers, without a new head', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3 }], { transient_exit_code: 4 });
+      const h = harness();
+      h.state.exit = 4;
+      steps(h, 12, 0, 1);
+      h.state.exit = 0;
+      steps(h, 12, 12);
+      expect([1, 2, 3].map((pr) => entryOf(pr).status)).toEqual(['merged', 'merged', 'merged']);
+    });
+
+    test('an expired transient block gets one attempt per window, so a PR that keeps being refused does not crowd out the next one', () => {
+      writeQueue([{ pr: 1 }], { transient_exit_code: 4, stuck_after_minutes: 20 });
+      const h = harness();
+      h.state.exit = 4;
+      steps(h, 4, 0, 1);
+      expect(entryOf(1).status).toBe('blocked');
+      h.state.now = minutes(22);
+      runStep(queuePath, h.deps);
+      expect(h.merged).toHaveLength(4);
+      h.state.now = minutes(24);
+      runStep(queuePath, h.deps);
+      expect(h.merged).toHaveLength(5);
+      expect(entryOf(1).status).toBe('blocked');
+      h.state.now = minutes(30);
+      runStep(queuePath, h.deps);
+      expect(h.merged).toHaveLength(5);
+    });
+
+    test('a failed command, a repeated gate timeout and a repeated drift stay blocked however long the train waits', () => {
+      for (const exit of [1, 124, 3]) {
+        writeQueue([{ pr: 1 }], { transient_exit_code: 4 });
+        const h = harness();
+        h.state.exit = exit;
+        steps(h, 2);
+        const attempts = h.merged.length;
+        expect(entryOf(1).status).toBe('blocked');
+        steps(h, 3, 500);
+        expect(h.merged).toHaveLength(attempts);
+      }
+    });
+
+    test('a merge command that exits 0 without a landing is blocked after the rerun limit and the next PR merges', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }]);
+      const h = harness();
+      const merge = h.deps.runMerge;
+      h.deps.runMerge = (argv) => {
+        const attempt = merge(argv);
+        if (argv[2] === '1') h.state.landing[1] = OPEN;
+        return attempt;
+      };
+      steps(h, 6, 0, 1);
+      expect(h.merged).toEqual([1, 1, 1, 1, 2]);
+      expect(entryOf(1)).toMatchObject({ status: 'blocked', merging_head: sha(1) });
+      expect(String(entryOf(1).last_reason)).toContain('never confirmed');
+      expect(entryOf(2).status).toBe('merged');
+      h.state.landing[1] = MERGED;
+      h.state.now = minutes(6);
+      runStep(queuePath, h.deps);
+      expect(entryOf(1).status).toBe('merged');
+    });
+
+    test('a merge command killed by the timeout is a gate timeout of that PR and the next PR merges', () => {
+      writeQueue([{ pr: 1 }, { pr: 2 }]);
+      const h = harness();
+      const merge = h.deps.runMerge;
+      h.deps.runMerge = (argv) => (argv[2] === '1' ? spawnMerge(['sleep', '5'], 20) : merge(argv));
+      steps(h, 3, 0, 1);
+      expect(entryOf(1).status).toBe('blocked');
+      expect(entryOf(2).status).toBe('merged');
+    });
+  });
+
   describe('target branch health', () => {
     const stepOf = (h: Harness) => (runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>).result;
 

@@ -48,13 +48,19 @@ export function assertPreMergeBase(opts: {
 }
 
 /**
- * True when a `git log <branch>` subject listing contains a commit attributable to this PR —
- * a squash-merge subject's trailing `(#N)` or a merge commit's `Merge pull request #N`. The
- * digit boundaries keep `#793` from matching `#7930` or `#1793`.
+ * True when a `<sha> <subject>` listing of the branch holds the commit that landed this PR: a squash
+ * subject that ends with `(#N)`, a merge commit of GitHub (`Merge pull request #N `) or Gitea
+ * (`Merge pull request '<title>' (#N) from `), or GitLab's `See merge request <path>!N`, which the
+ * caller lists from the commit body. A subject that only names the PR (a conflict fix, a revert, a
+ * follow-up) is not a landing.
  */
 export function landedOnBranch(gitLogOutput: string, prNumber: number): boolean {
-  if (!gitLogOutput.trim()) return false;
-  return new RegExp(String.raw`(?<!\d)#${prNumber}(?!\d)`).test(gitLogOutput);
+  const n = String(prNumber);
+  const landing = new RegExp(
+    String.raw`^[0-9a-f]+ (?:.*\(#${n}\)\s*|Merge pull request #${n} .*|Merge pull request '.*' \(#${n}\) from .*|See merge request \S*!${n}\s*)$`,
+    'm',
+  );
+  return landing.test(gitLogOutput);
 }
 
 /**

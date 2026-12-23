@@ -18,12 +18,16 @@ import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
   applyMergeExit,
+  applyUnconfirmedAttempt,
   classifyPr,
   evaluateTargetHealth,
+  GATE_TIMEOUT_EXIT_CODE,
   markMerged,
   MERGE_COMMAND_TIMEOUT_MS,
   MERGE_TRAIN_LOCK_LEASE_MS,
   parseQueue,
+  releaseExpiredBlock,
+  releaseForNewHead,
   substituteMergeArgv,
   targetHealthBlock,
   type TargetBlock,
@@ -75,9 +79,15 @@ export type StepResult = {
 
 export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error: string };
 
-/** The merge command spawned from an argv array, never through a shell. A spawn failure throws. */
-export const spawnMerge = (argv: string[]): MergeAttempt => {
-  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: MERGE_COMMAND_TIMEOUT_MS, killSignal: 'SIGKILL' });
+/**
+ * The merge command spawned from an argv array, never through a shell. A command killed by the timeout
+ * reports the gate-timeout exit, so it is charged to its PR; a command that cannot be spawned throws.
+ */
+export const spawnMerge = (argv: string[], timeoutMs: number = MERGE_COMMAND_TIMEOUT_MS): MergeAttempt => {
+  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: timeoutMs, killSignal: 'SIGKILL' });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    return { status: GATE_TIMEOUT_EXIT_CODE, stderr: `merge command killed after ${timeoutMs} ms` };
+  }
   if (run.error) throw run.error;
   return { status: run.status ?? 1, stderr: run.stderr ?? '' };
 };
@@ -88,7 +98,7 @@ const reconcile = (entry: TrainPr, repo: string, deps: StepDeps, nowIso: string)
   if (landing === null) return entry;
   if (landing.state === 'merged') return markMerged(entry, landing.mergedAt ?? nowIso);
   if (landing.state === 'closed-unmerged') return { ...entry, status: 'dropped', merging_head: null, last_reason: 'closed without merge' };
-  return entry.status === 'merging' ? { ...entry, status: 'queued', merging_head: null } : entry;
+  return entry.status === 'merging' ? applyUnconfirmedAttempt(entry, nowIso) : entry;
 };
 
 const step = (queuePath: string, deps: StepDeps): StepResult => {
@@ -119,20 +129,13 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
           const probe = deps.readiness(queue.repo, entry.pr);
           if (SHA.test(probe.head_sha) && probe.head_sha !== entry.merging_head) {
             readiness = probe;
-            activeEntry = {
-              ...entry,
-              status: 'queued',
-              merging_head: null,
-              gate_absent_since: null,
-              gate_timeout_reruns: 0,
-              rebases: 0,
-              transient_reruns: 0,
-            };
+            activeEntry = releaseForNewHead(entry);
           }
         } catch {
           // Keep blocked when readiness cannot be read (fail closed).
         }
       }
+      if (activeEntry.status === 'blocked') activeEntry = releaseExpiredBlock(activeEntry, deps.now(), queue.stuck_after_minutes);
       if (activeEntry.status === 'blocked') {
         classes.push({ pr: entry.pr, class: 'blocked', reason: entry.last_reason ?? 'blocked' });
         continue;
@@ -197,6 +200,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
       driftExitCode: queue.drift_exit_code,
       transientExitCode: queue.transient_exit_code,
       gated: readiness.labels.includes(deps.pendingLabel),
+      nowIso: deps.now().toISOString(),
       rebase: (head) => {
         const result = deps.updateBranch(queue.repo, first.pr, head);
         return { ok: result.verdict === 'UPDATED', detail: result.detail ?? result.verdict };
@@ -249,7 +253,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     targetHealthPolicy,
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
-    runMerge: spawnMerge,
+    runMerge: (argv) => spawnMerge(argv),
     updateBranch: updatePrBranch,
     pendingLabel: gate.pending_label,
     pidAlive: processAlive,
