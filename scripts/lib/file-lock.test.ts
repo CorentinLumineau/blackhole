@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './fs.ts';
@@ -53,6 +53,37 @@ describe('acquireLock', () => {
     expect(fs.existsSync(lockPath)).toBe(false);
     expect(acquireLock(lockPath, opts())).not.toBeNull();
   });
+
+  test('release by a holder past its lease leaves the successor lock (#2957)', () => {
+    const first = acquireLock(lockPath, opts());
+    expect(acquireLock(lockPath, opts({ now: () => 1_000_000 + LEASE + 1 }))).not.toBeNull();
+    first?.release();
+    expect(acquireLock(lockPath, opts({ now: () => 1_000_000 + LEASE + 1 }))).toBeNull();
+  });
+
+  test('a second reclaimer arriving between the stale check and the removal gets no second handle (#2957)', async () => {
+    fs.writeFileSync(lockPath, JSON.stringify({ pid: 424242, acquired_at: 0 }));
+    const code = `import { acquireLock } from ${JSON.stringify(path.join(import.meta.dir, 'file-lock.ts'))};
+      const held = acquireLock(${JSON.stringify(lockPath)}, { now: () => 1_000_000, pidAlive: (p) => p !== 424242, leaseMs: ${LEASE} });
+      process.stdout.write(held ? 'held' : 'refused');`;
+    let rival: Bun.Subprocess<'ignore', 'pipe', 'inherit'> | undefined;
+    const realRm = fs.rmSync;
+    const rm = spyOn(fs, 'rmSync').mockImplementation((target, options) => {
+      if (target === lockPath && !rival) {
+        rival = Bun.spawn([process.execPath, '-e', code], { stdout: 'pipe' });
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
+      }
+      realRm(target, options);
+    });
+    let mine;
+    try {
+      mine = acquireLock(lockPath, opts({ pidAlive: (p) => p !== 424242 }));
+    } finally {
+      rm.mockRestore();
+    }
+    const theirs = await new Response(rival!.stdout).text();
+    expect([mine ? 'held' : 'refused', theirs].filter((r) => r === 'held')).toHaveLength(1);
+  }, 20_000);
 
   test('an unparseable fresh lock is treated as held', () => {
     fs.writeFileSync(lockPath, '{"pid":');

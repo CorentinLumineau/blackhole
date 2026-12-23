@@ -2,20 +2,17 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { withDirMutex } from './file-lock.ts';
 import { readTextIfPresent, writeJsonAtomic } from './fs.ts';
 
 // Cross-session worker-slot lock. Two campaign sessions on one account and one workstation share a
 // 5-hour quota and the host's RAM, so their worker caps are one pool. The pool is one JSON file in
 // a directory outside any repo, keyed by account and host, so every clone and worktree of every
 // session sees the same slots. A slot is leased: a session that crashes leaves its slot behind and
-// it is reclaimed once the lease lapses. Mutations run under a mkdir mutex (atomic on every
-// filesystem) that is itself broken when stale.
+// it is reclaimed once the lease lapses. Mutations run under `withDirMutex` (`file-lock.ts`).
 
 /** Default lease, the same 40 minutes as a peer-campaign heartbeat (`peer-campaigns.ts`). */
 export const DEFAULT_SLOT_LEASE_MINUTES = 40;
-/** A mutex directory older than this belongs to a crashed holder (the critical section is milliseconds). */
-const MUTEX_STALE_MS = 10_000;
-const MUTEX_WAIT_MS = 5_000;
 
 /** One held worker slot: which session runs which repo issue, until its lease lapses. */
 export type Slot = {
@@ -81,10 +78,6 @@ const key = (s: SlotStore): string => `${s.account}@${s.host}`;
 const filePath = (s: SlotStore): string => path.join(s.dir, `${key(s)}.json`);
 const mutexPath = (s: SlotStore): string => path.join(s.dir, `${key(s)}.lock`);
 
-const sleep = (ms: number): void => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-};
-
 /** Slots whose lease has not lapsed at `nowMs`. */
 export const liveSlots = (slots: Slot[], nowMs: number): Slot[] => slots.filter((s) => Date.parse(s.lease_until) > nowMs);
 
@@ -101,45 +94,6 @@ const writeSlots = (s: SlotStore, slots: Slot[]): void => {
   );
 };
 
-const withMutex = <T>(s: SlotStore, fn: () => T): T => {
-  fs.mkdirSync(s.dir, { recursive: true });
-  const lock = mutexPath(s);
-  const deadline = Date.now() + MUTEX_WAIT_MS;
-  for (;;) {
-    try {
-      fs.mkdirSync(lock);
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      let age = 0;
-      try {
-        age = Date.now() - fs.statSync(lock).mtimeMs;
-      } catch {
-        continue; // released between the mkdir and the stat
-      }
-      if (age > MUTEX_STALE_MS) {
-        try {
-          fs.rmdirSync(lock);
-        } catch {
-          // another session broke it first
-        }
-        continue;
-      }
-      if (Date.now() > deadline) throw new Error(`worker-slots: mutex ${lock} held for over ${MUTEX_WAIT_MS} ms`);
-      sleep(20);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      fs.rmdirSync(lock);
-    } catch {
-      // already broken as stale
-    }
-  }
-};
-
 const same = (a: Slot, b: { session: string; repo: string; issue: number }): boolean =>
   a.session === b.session && a.repo === b.repo && a.issue === b.issue;
 
@@ -153,7 +107,7 @@ export function acquireSlot(
   req: { session: string; repo: string; issue: number; cap: number; leaseMinutes?: number },
   nowMs: number = Date.now(),
 ): AcquireResult {
-  return withMutex(store, () => {
+  return withDirMutex(mutexPath(store), () => {
     const all = readSlots(store);
     const live = liveSlots(all, nowMs);
     const reclaimed = all.filter((s) => !live.includes(s));
@@ -172,7 +126,7 @@ export function acquireSlot(
 
 /** Drops the caller's slots: the one `(repo, issue)` when given, else every slot of `session`. Returns what was released. */
 export function releaseSlots(store: SlotStore, req: { session: string; repo?: string; issue?: number }, nowMs: number = Date.now()): Slot[] {
-  return withMutex(store, () => {
+  return withDirMutex(mutexPath(store), () => {
     const live = liveSlots(readSlots(store), nowMs);
     const match = (s: Slot): boolean => s.session === req.session && (req.repo === undefined || req.issue === undefined || same(s, { session: req.session, repo: req.repo, issue: req.issue }));
     const released = live.filter(match);
