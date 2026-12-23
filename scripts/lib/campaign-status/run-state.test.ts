@@ -257,6 +257,9 @@ describe('buildDocLifecycle: archivable deprecated docs and archive task', () =>
       decision_log_silent_prs: 681,
     });
     expect(lifecycleRowOf(dl)).toBe('5 archivable (not filed) · doc_debt yes · lifecycle_debt 169 · decision_log_silent_prs 681');
+    expect(lifecycleRowOf({ ...dl!, stale: '111 days old' })).toEndWith('decision_log_silent_prs 681 · doc-health.json 111 days old');
+    const missing = buildDocLifecycle({ enabled: true, archivable: 0, skipped: 0, task: null, docHealth: { stale: 'never recorded' } });
+    expect(lifecycleRowOf(missing)).toBe('0 archivable (not filed) · doc-health.json never recorded');
   });
 
   test('renders unpromoted_merged count on Doc carry row when non-zero and omits it when zero', () => {
