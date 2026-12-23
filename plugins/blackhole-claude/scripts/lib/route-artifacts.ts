@@ -75,12 +75,12 @@ export const checkRouteArtifacts = (manifest: Manifest | null, diffFiles: string
 
 /** The status without its quotes and without a YAML or HTML comment after it. */
 const adrStatus = (text: string): string =>
-  unquote((parseFrontmatterFields(parseMdFrontmatter(text).frontmatter).status ?? '').replace(/(^|\s+)(#|<!--).*$/, '')).toLowerCase();
+  unquote((parseFrontmatterFields(parseMdFrontmatter(text).frontmatter).status ?? '').replace(/((^|\s+)#|\s*<!--).*$/, '')).toLowerCase();
 
 /**
  * Why the document staged for `entry` has not landed on `ref`, or null when it has, as for a second pull request of the
  * same issue. A missing or empty document on either side has not, and neither has an ADR the base still proposes and the
- * staged copy has decided. Any other status may have moved on since the document landed.
+ * staged copy does not. Any other status may have moved on since the document landed.
  */
 export const notLandedReason = (campaignDir: string, ref: string, entry: { staged_path: string; target_path: string }): string | null => {
   const absent = `${ref} does not hold the staged text`;

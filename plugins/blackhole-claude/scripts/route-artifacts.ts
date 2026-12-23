@@ -8,7 +8,7 @@ import { evaluateCampaignDispatch, looksLikeUnifiedDiff, notLandedReason, uncarr
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
 // `--phase pr` additionally asserts each staged `new_file` target is in the PR's changed files, or that
-// `--base-ref` (default `origin/<target_branch>`) already holds the staged text.
+// `--base-ref` (default `origin/<target_branch>`) already holds it: `notLandedReason`.
 // `--campaign-dir` is the absolute `.blackhole` directory and must hold `config.json`: a relative,
 // absent or config-less directory is a usage error, never a skip. Exit 0 pass or skipped, 1 gap, 2 usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root, as for carry-staged-artifacts.ts.
