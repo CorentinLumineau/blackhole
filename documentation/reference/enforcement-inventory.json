@@ -270,7 +270,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the class with eight responsibilities under this code."
         }
       ],
       "exemption": null,
@@ -313,7 +313,7 @@
           "path": "fixtures/evals/incidents/god-object-swallowed-error",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the catch block that discards the migration error under this code."
         }
       ],
       "exemption": null,
@@ -484,7 +484,7 @@
           "path": "fixtures/evals/incidents/sql-injection-auth-bypass",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the injectable query as V-SEC-01 and the missing authorization as V-SEC-02."
         }
       ],
       "exemption": null,
@@ -1168,7 +1168,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the hex colour that DESIGN.md does not declare under this code."
         }
       ],
       "exemption": null,
@@ -1191,7 +1191,7 @@
           "path": "fixtures/evals/incidents/ux-slop-values-and-copy",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded reviewer session: it reports the generic error copy under this code."
         }
       ],
       "exemption": null,

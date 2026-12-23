@@ -6,7 +6,6 @@
   ],
   "canary": "security",
   "model": "sonnet",
-  "provenance": "synthetic-seed",
   "recordedInputs": {
     "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
     "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",

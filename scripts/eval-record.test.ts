@@ -172,8 +172,12 @@ describe('eval-record CLI', () => {
       const manifestPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'manifest.json');
       expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')).recordedInputs)).toContain('composed:src/agents/implementer.md');
 
-      expect(await record(dir)).toBe(0);
       const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const metaPath = path.join(evalsRoot, 'incidents', 'demo-reviewer', 'meta.json');
+      const meta = () => JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+      fs.writeFileSync(metaPath, JSON.stringify({ ...meta(), provenance: 'synthetic-seed' }));
+      expect(await record(dir)).toBe(0);
+      expect(meta()).not.toHaveProperty('provenance');
       const notReRecorded = (): boolean => checkLock(dir, evalsRoot, readLock(evalsRoot)).fixtures['demo-reviewer'].notReRecorded;
       expect(notReRecorded()).toBe(false);
 
