@@ -1,3 +1,4 @@
+import { summarizeAgentWait, type AgentWaitReading } from '../agent-wait.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
@@ -89,6 +90,8 @@ export type StatusReportInput = {
   parallel?: ParallelInput;
   /** The recorded worker-context report; absent or null ⇒ none recorded. */
   workerContext?: WorkerContextRecord | null;
+  /** The recorded CI waits; absent or null ⇒ no readable record. */
+  agentWait?: AgentWaitReading[] | null;
 };
 
 // Owner-clearable `awaiting-*` gates from queue-dag.md § Field rules (`notes`).
@@ -507,6 +510,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     }),
     pending_decisions: pendingRows(input.pending ?? [], withhold),
     worker_context: input.workerContext ?? null,
+    agent_wait: input.agentWait ? summarizeAgentWait(input.agentWait, input.generatedAt) : null,
     initiatives: buildInitiativeReport(queue),
     pr_sizing_escape: computePrSizingEscapeRate(queue, ledger, input.mergedPrs ?? null, queue.campaign_started_at ?? null),
   };

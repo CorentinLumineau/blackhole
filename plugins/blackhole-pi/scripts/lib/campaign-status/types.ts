@@ -1,3 +1,4 @@
+import type { AgentWaitSummary } from '../agent-wait.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
 import type { ScaleDecision } from '../scale.ts';
@@ -547,6 +548,8 @@ export type StatusReport = {
   pending_decisions: PendingRow[];
   /** The runtime worker-context report `scripts/worker-context-report.ts --record` wrote; null when none is recorded. Additive. */
   worker_context: WorkerContextRecord | null;
+  /** CI wait of the pull requests merged in the last 7 days; null when there is no readable record. Additive. */
+  agent_wait: AgentWaitSummary | null;
   /** Post-merge BLOCK findings on grouped vs singleton merged PRs since campaign start (`pr-sizing-escape.ts`). Additive. */
   pr_sizing_escape: PrSizingEscapeRate;
 };
