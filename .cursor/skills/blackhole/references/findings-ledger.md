@@ -114,7 +114,8 @@ whose title/body references the finding's `vcode`/`file` → `resolved`; every o
 row → reopened to `open`, flagged `manual-triage`). A flagged row is examined again on every pass:
 one that still names `deferred_to_issue` is judged by that issue alone (merged → `resolved`, live
 again → back to `deferred`), any other by the title of its closed `issue_ref`. No rule settles an
-`open` row whose last `recheck[]` is `not_fixed`: a reviewer saw the defect in the code. Deferred again, it is
+`open` row whose last `recheck[]` is `not_fixed`: a reviewer saw the defect in the code. It is flagged
+`manual-triage` once its `issue_ref` is closed, or at once when `queue.json` holds no such issue. Deferred again, it is
 reconciled like any deferral.
 
 ### Known limitation: prose-only sub-deferrals are not mechanically detected
