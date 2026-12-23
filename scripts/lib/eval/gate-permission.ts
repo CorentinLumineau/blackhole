@@ -25,8 +25,8 @@ export type RunPermission = 'campaign-gates' | PluginScript;
 
 /**
  * The flags each script may be given: a path in the sandbox, a file it only reads (`isRunFile`), or a value of this form.
- * `claim.ts` may only check. A path or campaign flag must be there: left out, a script falls back to its own directory, which
- * can be the host checkout. A campaign directory is never the sandbox itself, since the scripts run git in its parent.
+ * `claim.ts` may only check. A path or campaign flag must be there: left out, a script can fall back to its own directory,
+ * which is in the host checkout. A campaign directory is never the sandbox itself, since the scripts run git in its parent.
  */
 const GATES: Record<string, Record<string, 'path' | 'campaign' | 'read' | RegExp>> = {
   'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'campaign', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'read' },

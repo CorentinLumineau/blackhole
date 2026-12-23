@@ -46,7 +46,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
     const pr = `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr`;
     const list = (file: string): string => `${pr} --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
-    for (const dir of CLI_TMP_DIRS) expect([dir, permits(list(`${dir}/${mine}/1f-2e/scratchpad/changed.txt`))]).toEqual([dir, true]);
+    for (const dir of ['/tmp', '/private/tmp']) expect([dir, permits(list(`${dir}/${mine}/1f-2e/scratchpad/changed.txt`))]).toEqual([dir, true]);
     expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${tmp}/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
     const refused = [
       list(`${tmp}/${mine}-x/1f-2e/scratchpad/changed.txt`),
