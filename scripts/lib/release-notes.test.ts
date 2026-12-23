@@ -8,7 +8,6 @@ import {
   isPublicPr,
   publicEntries,
   readChangelogTrailer,
-  scanPublicLines,
 } from './release-notes.ts';
 import { NOTES_FOOTER, buildDeterministicNotes, type MergedPr } from './release-cadence.ts';
 
@@ -131,7 +130,7 @@ describe('areaForPr and groupByArea', () => {
   });
 });
 
-describe('hasJargon and scanPublicLines', () => {
+describe('hasJargon', () => {
   test('flags PR numbers, V-codes, ADR ids, backticks, links and paths', () => {
     for (const t of ['see #12', 'V-INT-02 hit', 'per ADR-063', 'a `thing`', 'https://x.io', '/pull/3', 'edit src/a.ts', 'run foo.md']) {
       expect(hasJargon(t)).toBe(true);
@@ -139,15 +138,9 @@ describe('hasJargon and scanPublicLines', () => {
     expect(hasJargon('Releases and/or notes read like a changelog.')).toBe(false);
     expect(hasJargon('#### Releases')).toBe(false);
   });
-
-  test('scanPublicLines returns every offending line', () => {
-    const body = ['#### Releases', '', '- **Clear notes.** Reads well.', '- **Bad.** See #5.'].join('\n');
-    expect(scanPublicLines(body)).toEqual(['- **Bad.** See #5.']);
-    expect(scanPublicLines('- **Fine.** Plain words.')).toEqual([]);
-  });
 });
 
-describe('deterministic and AI notes use the public format', () => {
+describe('deterministic notes use the public format', () => {
   const batch = [
     pr(10, 'feat(launch-gate): stop launching duplicate runs (#10)'),
     pr(11, 'fix(release): notes name what changed', 'Changelog: Release notes now say what changed for you.'),

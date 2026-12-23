@@ -21,7 +21,7 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-22"
       },
-      "inputHash": "sha256:4aa487425b680c14be785221fb317d584e29b65df0664b3c8603f651c5ee835b",
+      "inputHash": "sha256:0270e50148dc96390e3bb709854695623345739443630cb47651338eb5578eb7",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:15cef856c5bcee2470d8959aad420acf936ea2cc66b5f6237bcbea880ffa102c",
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
@@ -58,7 +58,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
+        "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
@@ -94,7 +94,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:1456d177082b853460f44c850de073d31c6f1a72c2479fd508449f8ab54056e6",
+      "inputHash": "sha256:725fabe9341e011785046792d4a5fddc795024eea97c5a3b85af56942648d198",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
@@ -132,7 +132,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
+        "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca",
         "vcode:V-PAT-01": "sha256:a1d92b1fc71e9d1dc77150c48a83523ef76abda1a03a941ee6c34c80e6633ad8",
         "vcode:V-PAT-03": "sha256:efa1f3d51db287873b9a004c8c3cff77dac40ecd08d8fc46549353f406635048"
       }
@@ -165,7 +165,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:e6439a66d95a97c805c73e39d7220b9a62160c9d90e452d7ab0f5ecc9f907d6e",
+      "inputHash": "sha256:4c838ab0e7dc248bd3cbfc3af738ce6cef230d56e220d2020cf5b4c3e36fd76c",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
@@ -203,7 +203,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
+        "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca",
         "vcode:V-SEC-01/02": "sha256:a8c0a32b90e1d59fa493f8acaa620fc77a39b899bcd408a56b5c2299ce357a1c"
       }
     },
@@ -238,7 +238,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:bf6b59d2fc1d2d487aeb8c1fa464e00b18367f87c11cc78af64efb63521516ec",
+      "inputHash": "sha256:0689763d22afb7656f1f5e16083b2fdb4e3d70526e608f5728f584e728bf07f5",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
@@ -276,7 +276,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021",
+        "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca",
         "vcode:V-UX-09": "sha256:05fca90924be8bd3da777c560f7756a2973a99cff0f8376d0741b72a25730f75",
         "vcode:V-UX-10": "sha256:f7aed37f9bfb4eb98c26552a5f8f4c41694d71b4401c61d1ec1d9f3b9d9714f2"
       }
@@ -288,7 +288,7 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:e1512757116535a18781158de62d06f4cf4fbe5ed69f2e4c3274e3d1cec1ced6",
+      "inputHash": "sha256:18d1f3cf724087582d728de474352cc235d26a722c720a36cc647798f080d3fa",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
@@ -326,7 +326,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:d2dc795e92bf29c7e3d9ecc03abc36556156f1c2932a7a475d8764a93f078021"
+        "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca"
       }
     }
   }
