@@ -94,9 +94,9 @@ export function isAgentPr(
   return false;
 }
 
-/** Counts open agent PRs in a PR list. */
-export function countOpenAgentPrs(prs: readonly ForgePr[], opts: { lane?: string | null } = {}): number {
-  return prs.filter((pr) => pr.state === 'OPEN' && isAgentPr(pr, opts)).length;
+/** Counts the open agent PRs in a PR list. A draft that `isHeld` names does not count: it waits on the owner, so no work of the campaign can close it. */
+export function countOpenAgentPrs(prs: readonly ForgePr[], opts: { lane?: string | null; isHeld?: (pr: number) => boolean } = {}): number {
+  return prs.filter((pr) => pr.state === 'OPEN' && isAgentPr(pr, opts) && !(pr.draft === true && opts.isHeld?.(pr.number))).length;
 }
 
 export type OpenPrCapDecision =
@@ -111,9 +111,10 @@ export function evaluateOpenPrCap(input: {
   isFixingExistingPr: boolean;
   isPriorityP0: boolean;
   lane?: string | null;
+  isHeld?: (pr: number) => boolean;
   listTruncated?: boolean;
 }): OpenPrCapDecision {
-  const openAgentPrs = countOpenAgentPrs(input.openPrs, { lane: input.lane });
+  const openAgentPrs = countOpenAgentPrs(input.openPrs, { lane: input.lane, isHeld: input.isHeld });
   if (input.isFixingExistingPr || input.isPriorityP0) {
     return { allowed: true, openAgentPrs, cap: input.cap };
   }

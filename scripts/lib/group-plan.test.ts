@@ -82,6 +82,13 @@ describe('checkGroupPlan', () => {
     expect(run(3, 1).map((f) => f.message)).toEqual(["## Group Size domains 1 differs from domains 2 measured on the plan's Touch-Paths"]);
   });
 
+  test('a path that may reach a protected zone is named, one outside is not', () => {
+    const plan = '## Touch-Paths\n- `db/users.ts`\n- `src/c.md`\n## Issues\n### #12\n- #12.1: x - test: `a.test.ts`\n### #13\n- #13.1: z - test: `a.test.ts`\n## Group Size\n- loc: 1\n- files: 2\n- domains: 2\n';
+    const findings = (solo_paths: string[]) => checkGroupPlan({ planText: plan, members: [12, 13], sizing: { ...PR_SIZING_DEFAULTS, solo_paths } });
+    expect(findings(['db/**'])).toEqual([{ code: 'solo-path', message: 'db/users.ts may reach the protected db/**: this work needs a pull request of its own' }]);
+    expect(findings(['ops/**'])).toEqual([]);
+  });
+
   test('issues and criteria are counted from the section against max_issues and max_criteria', () => {
     const sizing = { ...PR_SIZING_DEFAULTS, max_issues: 1, max_criteria: 2 };
     const findings = checkGroupPlan({ planText: fixture('complete.md'), members: [12, 13], sizing });

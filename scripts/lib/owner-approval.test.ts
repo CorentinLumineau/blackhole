@@ -63,6 +63,18 @@ const run = (f: ReturnType<typeof fake>, over: Partial<OwnerApprovalInput> = {})
   });
 
 describe('runOwnerApproval', () => {
+  test('#2941 the latest answer recorded for a decision id wins', () => {
+    const reject: OwnerDecision = { ...approve, answer: 'Reject' };
+    const next = (row: OwnerDecision): OwnerDecision => ({ ...row, date: '2026-11-14' });
+    expect(() => run(fake(), { decisions: [approve, next(reject)] })).toThrow(/not an approval/);
+    expect(run(fake(), { decisions: [reject, next(approve)] }).decision).toBe('PD-3');
+  });
+
+  test('#2936 a refusal on the latest date of an id is not overridden by an approval of the same day', () => {
+    const reject: OwnerDecision = { ...approve, answer: 'No' };
+    expect(() => run(fake(), { decisions: [reject, { date: approve.date, text: 'hold 5', answer: 'hold' }, approve] })).toThrow(/not an approval/);
+  });
+
   test('an approved decision whose refs include this PR is accepted (issue 1804)', () => {
     const f = fake();
     expect(run(f, { decisions: [{ ...approve, refs: [7] }] }).decision).toBe('PD-3');

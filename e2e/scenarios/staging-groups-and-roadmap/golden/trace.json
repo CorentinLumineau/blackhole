@@ -31,7 +31,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "record-group: --campaign-dir needs an absolute directory\nusage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole> [--demote <lead issue>]\n"
+    "stderr": "record-group: --campaign-dir needs an absolute directory\nusage: bun run --cwd <plugin root> scripts/record-group.ts --campaign-dir <abs .blackhole> [--demote <lead issue> | --split <member issue> [--lane <name>]]\n"
   },
   {
     "step": 4,
@@ -94,7 +94,7 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "staged-promotion-sweep: --check requires --issue <N> (an unscoped gate would let one issue block every merge)\nUsage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref origin/main] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]\n"
+    "stderr": "staged-promotion-sweep: --check requires --issue <N> (an unscoped gate would let one issue block every merge)\nUsage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref <ref, default origin/<target_branch>>] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]\n"
   },
   {
     "step": 8,

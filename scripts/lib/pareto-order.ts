@@ -11,7 +11,7 @@ import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
-import { milestoneUnits, proposeGroups, waitingOnMilestones, type MilestoneDrop } from './wave-group.ts';
+import { milestoneUnits, needsOwnPr, proposeGroups, waitingOnMilestones, type MilestoneDrop, type SoloZones } from './wave-group.ts';
 import { disjointParts, nextRepo } from './wave-share.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
@@ -227,8 +227,12 @@ export type WaveInput = {
     peerClaims?: Record<string, string>;
     /** The config's `default_touch_paths`: an issue that still carries one has no known paths. */
     defaultTouchPaths?: string[];
+    /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
+    soloPaths?: readonly string[];
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
+    /** Pull requests an answered owner decision holds (`answeredPrHolds`); they take no room under `openPrCap`. */
+    heldPrs?: readonly number[];
     /** When a unit of this repo was last dispatched, epoch ms; absent means never. */
     lastServed?: number }>;
   parallelMax: number;
@@ -372,6 +376,15 @@ export function planWave(input: WaveInput): WavePlan {
     cands.splice(cands.indexOf(x), 1);
     held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
   };
+  const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], defaultTouchPaths: c.defaultTouchPaths });
+  // Takes out of a milestone what cannot share its unit. A risky member that was already planned with others stays with those, whose plan covers it, and with nobody else.
+  const sharedPart = (c: WaveInput['campaigns'][number], all: Cand[]): Cand[] => {
+    const able = all.filter((x) => x.issue.group_demoted !== true);
+    const risky = able.filter((x) => needsOwnPr(x.issue, c.issues, zonesOf(c)));
+    const groups = new Set(risky.flatMap((x) => x.issue.group_id ?? []));
+    for (const id of groups) team(c, able.filter((x) => x.issue.group_id === id));
+    return able.filter((x) => !risky.includes(x) && !(x.issue.group_id !== undefined && groups.has(x.issue.group_id)));
+  };
   // With auto-scaling, the issues of a milestone nobody started yet, as they were before they were teamed (`splitMilestones`).
   const unstarted: Array<{ c: WaveInput['campaigns'][number]; fresh: Cand[]; begun: number[] }> = [];
   // Continuing members that were planned alone or in another group: a plan covers its own members, so they are not grouped again.
@@ -386,7 +399,8 @@ export function planWave(input: WaveInput): WavePlan {
     };
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
-      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined && x.issue.group_demoted !== true).sort((a, b) => a.unit.issue - b.unit.issue);
+      const all = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined).sort((a, b) => a.unit.issue - b.unit.issue);
+      const mine = sharedPart(c, all);
       if (!input.scaling) {
         team(c, mine);
         continue;
@@ -406,7 +420,7 @@ export function planWave(input: WaveInput): WavePlan {
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
-        for (const g of proposeGroups(c.issues, input.sizing, same.map((x) => x.unit.issue))) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }
@@ -422,10 +436,10 @@ export function planWave(input: WaveInput): WavePlan {
     return verdicts.get(u.id);
   };
   const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
-  /** The pull requests a repo has open, plus one per unit at work that has none yet. */
-  const pullRequestsOf = (issues: Issues): number => {
+  /** The pull requests a repo has open and the owner does not hold, plus one per unit at work that has none yet. */
+  const pullRequestsOf = ({ issues, heldPrs = [] }: WaveInput['campaigns'][number]): number => {
     const left = Object.entries(issues).filter(([, i]) => !isDone(i));
-    const open = new Set(left.filter(([, i]) => !noPr(i) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
+    const open = new Set(left.filter(([, i]) => !noPr(i) && !heldPrs.includes(i.pr as number) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
     return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
   };
   const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
@@ -438,7 +452,7 @@ export function planWave(input: WaveInput): WavePlan {
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
       running: liveIn(c.issues),
-      pullRequests: pullRequestsOf(c.issues),
+      pullRequests: pullRequestsOf(c),
     }));
     const waitingLine = () => {
       const open = lines.filter((l) => l.queue.length);

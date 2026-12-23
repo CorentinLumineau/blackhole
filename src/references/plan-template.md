@@ -107,7 +107,8 @@ A group plan (one PR closing several issues, `group_members` in `queue.json`) li
 as one `### #N` block, numbers each criterion `#N.k`, and names the test proving it; the test cell
 must be a `.test.`/`.spec.`/`e2e/` path, so `tbd` fails. `scripts/group-check.ts` checks the plan
 (members present, criteria mapped, size inside `wave_scheduling.pr_sizing`); `issues` and
-`criteria` are counted from the blocks, never written. Plans written before this heading still
+`criteria` are counted from the blocks, never written. Each member's work goes in commits of its own that name it
+(`#N` in the subject), so that one member can be split out later (`ci-diagnosis.md` § Splitting a member out of a group). Plans written before this heading still
 carry `## Member Criteria` with `AC<k>:` bullets, which the readers accept.
 
 ## [Standard Only] Execution Strategy & Stop Conditions

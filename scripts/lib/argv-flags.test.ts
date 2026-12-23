@@ -1,5 +1,8 @@
-import { describe, expect, test } from 'bun:test';
-import { flagValues, parseFlags, requireFlag, unknownFlagKeys } from './argv-flags.ts';
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { booleanFlag, flagValues, parseFlags, requireFlag, unknownFlagKeys } from './argv-flags.ts';
+import { makeTempDir } from './fs.ts';
 
 describe('parseFlags', () => {
   test('a normal --flag value pair parses to a string value', () => {
@@ -67,5 +70,50 @@ describe('flagValues', () => {
   test('skips a boolean occurrence and returns [] for an absent flag', () => {
     expect(flagValues(['--dir', '--other', 'v'], 'dir')).toEqual([]);
     expect(flagValues(['--other', 'v'], 'dir')).toEqual([]);
+  });
+});
+
+describe('booleanFlag', () => {
+  test('a bare switch is true, an absent one false, and a value is refused', () => {
+    expect(booleanFlag(parseFlags(['--apply']), 'apply')).toBe(true);
+    expect(booleanFlag({}, 'apply')).toBe(false);
+    expect(() => booleanFlag(parseFlags(['--apply', 'true']), 'apply')).toThrow('--apply takes no value');
+  });
+});
+
+describe('#2940 a switch given a value is a usage error, never a live run', () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = makeTempDir('boolean-flags');
+    // No command may reach a forge or a model from here.
+    for (const bin of ['gh', 'glab', 'tea', 'pi']) fs.writeFileSync(path.join(dir, bin), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  });
+  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  test.each<[string, string[], number?]>([
+    ['backlog-hygiene', ['close', '--dry-run', 'true', '--proposals-file', 'p.json', '--campaign-dir', '.']],
+    ['forge-sync', ['--dry-run', 'true', '--campaign-dir', '.']],
+    ['unharnessed-worker', ['--dry-run', 'true', '--role', 'reviewer', '--prompt', 'x']],
+    ['triage-deferred-findings', ['--dry-run', 'true', '--offline', '--ledger', 'absent.json']],
+    ['triage-deferred-findings', ['--promote', '--dry-run', 'true', '--ledger', '/absent/ledger.json'], 1],
+    ['config-migrate', ['--dry-run', 'true', '--campaign-dir', '.']],
+    ['merged-branch-cleanup', ['--dry-run', 'true', '--campaign-dir', '.', '--repo-root', '.']],
+    ['backfill-adr-frontmatter', ['--dry-run', 'true']],
+    ['cancel-stale-queued-runs', ['--dry-run', '--apply', 'true', '--repo', 'o/r']],
+    ['doc-lifecycle-sweep', ['--apply', 'true', '--repo-root', '.']],
+    ['doc-curate', ['--apply', 'true', '--repo-root', '.']],
+    ['queue-migrate', ['--apply', 'true', '--campaign-dir', '.']],
+    ['pr-deps-sync', ['--apply', 'true', '--campaign-dir', '.']],
+    ['initiative-design', ['--apply', 'true', '--campaign-dir', '.']],
+    ['stack-repair', ['repair', '--apply', 'true']],
+  ])('%s %p', (script, args, code = 2) => {
+    const r = Bun.spawnSync(['bun', path.join(import.meta.dir, '..', `${script}.ts`), ...args], {
+      cwd: dir,
+      env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, UNHARNESSED_BIN: path.join(dir, 'pi') },
+      stderr: 'pipe',
+      stdout: 'pipe',
+    });
+    expect(r.stderr.toString()).toContain(`${args[args.indexOf('true') - 1]} takes no value`);
+    expect(r.exitCode).toBe(code);
   });
 });

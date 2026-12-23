@@ -281,19 +281,24 @@ describe('main() CLI', () => {
   });
 });
 
-async function runVerifyCli(): Promise<{ exitCode: number; stdout: string }> {
+async function spawnVerifyCli(): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const proc = Bun.spawn({
     cmd: ['bun', 'run', verifyScriptPath],
     cwd: root,
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const [exitCode, stdout] = await Promise.all([
+  const [exitCode, stdout, stderr] = await Promise.all([
     proc.exited,
     new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
   ]);
-  return { exitCode, stdout };
+  return { exitCode, stdout, stderr };
 }
+
+let cliRun: ReturnType<typeof spawnVerifyCli> | undefined;
+/** One run shared by the tests below: it builds, then runs every check module of this repo. */
+const runVerifyCli = () => (cliRun ??= spawnVerifyCli());
 
 describe('verify.ts CLI subprocess', () => {
   test('exits 0 and prints the verify header when run as a script', async () => {
@@ -303,3 +308,32 @@ describe('verify.ts CLI subprocess', () => {
   });
 });
 
+describe('check id uniqueness across scripts/checks/*.check.ts', () => {
+  // Reads the ids only, never the pass/fail of a check.
+  test('no id is emitted by two check modules, and the harness ids stay distinct', async () => {
+    const { stdout, stderr } = await runVerifyCli();
+    expect(stderr).not.toContain('duplicate check id');
+    const ids = [...stdout.matchAll(/^ {2}[✓⚠✗] (\S+)/gm)].map((m) => m[1]);
+    // The summary counts every result, so an id this pattern missed fails here.
+    expect(ids).toHaveLength(Number(stdout.match(/^\d+\/(\d+) checks passed/m)?.[1]));
+    expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
+
+    expect(ids).toContain('V-CLAUDELEAK-01');
+    expect(ids).toContain('V-HARNESS-01');
+
+    // No id repeats, so a module that emits one is its only owner.
+    const previous = process.env.VERIFY_SKIP_BUILD;
+    process.env.VERIFY_SKIP_BUILD = '1';
+    try {
+      const emittedBy = async (file: string): Promise<string[]> => {
+        const { runChecks } = await import(path.join(root, 'scripts', 'checks', file));
+        return (runChecks() as { id: string }[]).map(({ id }) => id);
+      };
+      expect(await emittedBy('claude-leak.check.ts')).toContain('V-CLAUDELEAK-01');
+      expect(await emittedBy('playbook.check.ts')).toContain('V-HARNESS-01');
+    } finally {
+      if (previous === undefined) delete process.env.VERIFY_SKIP_BUILD;
+      else process.env.VERIFY_SKIP_BUILD = previous;
+    }
+  });
+});

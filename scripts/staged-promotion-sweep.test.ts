@@ -177,3 +177,14 @@ describe('staged-promotion-sweep CLI', () => {
     expect(r.stderr).toContain('--check requires --issue');
   });
 });
+
+describe('staged-promotion-sweep default ref', () => {
+  test('#2940 without --ref the target is read on origin/<target_branch>', () => {
+    git('update-ref', 'refs/remotes/origin/develop', 'HEAD');
+    write('.blackhole/config.json', JSON.stringify({ target_branch: 'develop' }));
+    stage(1, { issue: 1, entries: [entry('documentation/carried.md', '.blackhole/staged/1/a.md')] });
+    const r = spawnSync('bun', ['run', script, '--campaign-dir', campaign, '--repo-root', repo, '--issue', '1'], { encoding: 'utf8' });
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout).map((row: { state: string }) => row.state)).toEqual(['carried']);
+  });
+});

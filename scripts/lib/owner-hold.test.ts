@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { applyAnsweredHolds, holdPaused, withAnsweredHolds } from './owner-hold.ts';
+import { answeredHolds, answeredPrHolds, applyAnsweredHolds, holdPaused, withAnsweredHolds } from './owner-hold.ts';
+import { addDecision } from './campaign-status/record.ts';
 import { launchPeerIssues } from './campaign-status/launch-peers.ts';
 import { roadmapRow } from './campaign-status/roadmap-row.ts';
 import type { OwnerDecision, QueueIssue } from './campaign-status/types.ts';
@@ -14,6 +15,17 @@ const hold = (refs: number[], extra: Partial<OwnerDecision> = {}): OwnerDecision
   ...extra,
 });
 const ready = (extra: Partial<QueueIssue> = {}): QueueIssue => ({ status: 'ready', notes: 'auto-sync ingest', ...extra });
+
+describe('answeredPrHolds', () => {
+  test('a pull request is held through its own number or its issue, and an unlinked one through its own', () => {
+    const isHeld = answeredPrHolds({ '7': ready({ pr: 50 }), '8': ready({ pr: 51 }) }, [hold([7, 60])]);
+    expect([50, 51, 60].map(isHeld)).toEqual([true, false, true]);
+  });
+
+  test('a later answer naming the issue releases a hold that named the pull request', () => {
+    expect(answeredPrHolds({ '7': ready({ pr: 50 }) }, [hold([50]), hold([7], { id: 'PD-60', answer: 'Proceed' })])(50)).toBe(false);
+  });
+});
 
 describe('applyAnsweredHolds', () => {
   test('a hold ref matching an entry key appends the hold note', () => {
@@ -138,5 +150,44 @@ describe('holdPaused', () => {
   test('withAnsweredHolds applies it, so status and roadmap show the issue as held', () => {
     const queue = { issues: { '1': ready(), '3': ready() }, initiatives: paused };
     expect(roadmapRow(withAnsweredHolds(queue, [])).value).toContain('held: #1 owner');
+  });
+});
+
+describe('what a release row saw', () => {
+  const ruling = (answer: string, extra: Partial<OwnerDecision> = {}): OwnerDecision => ({ date: '2026-12-18', text: answer, refs: [7], answer, ...extra });
+  const held = (rows: OwnerDecision[]) => answeredHolds(rows)(7) !== undefined;
+
+  test('a same-day stamped release leaves a hold it never saw, wherever the two sit in the file', () => {
+    const release = addDecision([], ruling('go'));
+    const [hold] = addDecision([], ruling('hold'));
+    expect(held([hold!, ...release])).toBe(true);
+    expect(held([...release, hold!])).toBe(true);
+    expect(held([hold!, { ...release[0]!, date: '2026-12-19' }])).toBe(false);
+    expect(held([hold!, { ...release[0]!, date: '2026-12-17' }])).toBe(true);
+  });
+
+  test('#2936 a same-day release by issue number releases a hold recorded on its PR number, and the reverse', () => {
+    const issues = { '7': ready({ pr: 50 }) };
+    for (const [heldRef, ref] of [[50, 7], [7, 50]] as const) {
+      const rows = addDecision(addDecision([], ruling('hold', { refs: [heldRef] })), ruling('go', { refs: [ref] }));
+      expect(applyAnsweredHolds(issues, rows)['7']).toBe(issues['7']);
+      expect(answeredHolds(rows)(heldRef)).toBeDefined();
+    }
+  });
+
+  test('a release still names its hold after the state merge renumbers that hold', () => {
+    const rows = addDecision(addDecision([], ruling('hold', { id: 'PD-1' })), ruling('go'));
+    expect(held([{ ...rows[0]!, id: 'PD-4', renumbered_from: ['PD-1'] } as OwnerDecision, rows[1]!])).toBe(false);
+  });
+
+  test('a ruling is recorded once while it stands, and again once it does not', () => {
+    const once = addDecision([], ruling('hold'));
+    expect(addDecision(once, ruling('hold'))).toBe(once);
+    const released = addDecision(once, ruling('go'));
+    expect(addDecision(released, ruling('go'))).toBe(released);
+    const again = addDecision(released, ruling('hold'));
+    expect(again).toHaveLength(3);
+    expect(held(again)).toBe(true);
+    expect(addDecision(again, ruling('go'))).toHaveLength(4);
   });
 });

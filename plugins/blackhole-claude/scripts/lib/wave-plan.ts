@@ -2,6 +2,9 @@ import { createHash } from 'crypto';
 import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
 import { sizingForIssue, type PrSizing } from './pr-sizing.ts';
 import { checkUnitSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
+import { receiptId } from './wave-receipt.ts';
+
+export { receiptId };
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
@@ -161,10 +164,4 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource, ...(ghBudget ? { ghBudget } : {}) })));
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };
   return { receipt_id: receiptId({ inputs_digest, units, actions, held }), inputs_digest, units, actions, held, slots, at };
-}
-
-/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set, each unit with its step, chain and group members (`record-group` writes the members into queue.json). The writer and every verifier call it, so they cannot drift. */
-export function receiptId({ inputs_digest, units, actions, held }: Pick<Receipt, 'inputs_digest' | 'units' | 'actions' | 'held'>): string {
-  const approved = { units: units.map((u) => `${u.id}:${u.step ?? ''}:${(u.chain ?? []).join('>')}:${(u.members ?? []).join(',')}`).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
-  return sha256(`${inputs_digest}\n${JSON.stringify(approved)}`);
 }

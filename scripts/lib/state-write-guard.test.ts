@@ -26,6 +26,22 @@ async function runStateWriteGuardCli(args: string[]) {
   return { exitCode, stdout, stderr };
 }
 
+// Every CLI that writes state loads the guard, so what the guard imports is paid at each of their starts.
+test('the guard loads no planner and no forge module', () => {
+  const transpiler = new Bun.Transpiler({ loader: 'ts' });
+  const loaded = new Set([scriptPath]);
+  for (const file of loaded) {
+    if (!file.endsWith('.ts')) continue; // a JSON import has no imports of its own and does not parse as TypeScript
+    // scanImports leaves out `import type`, which costs nothing at run time.
+    for (const { path: to } of transpiler.scanImports(fs.readFileSync(file, 'utf-8'))) {
+      if (to.startsWith('.')) loaded.add(Bun.resolveSync(to, path.dirname(file)));
+    }
+  }
+  const names = [...loaded].map((file) => path.relative(path.join(root, 'scripts'), file));
+  expect(names).toContain('lib/wave-receipt.ts');
+  expect(names.filter((name) => name.startsWith('lib/forge-adapter/') || ['lib/pareto-order.ts', 'lib/wave-plan.ts'].includes(name))).toEqual([]);
+});
+
 // Issue #489 regression: `jq empty <file>` exits 0 on a zero-byte file — it detects malformed
 // JSON, not absent JSON. A heredoc-authored `jq` program that failed to compile left a 0-byte
 // `.tmp` file (shell redirects truncate before the command runs); `jq empty` passed it, and the
@@ -1556,6 +1572,13 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     const matching = receiptOf([IMPLEMENT]);
     expect(verdict(gained(matching, matching.receipt_id))).toEqual({ ok: true });
     expect(reasonOf(gained(matching, 'someone-else'))).toContain('is not the receipt');
+  });
+
+  test('#2941 rewriting an existing dispatch stamp without a matching receipt is refused', () => {
+    const stamped = { '42': { ...flying['42'], dispatch: stamp('earlier-wave') } };
+    const candidate = { '42': { ...flying['42'], dispatch: stamp('forged') } };
+    expect(reasonOf({ live: stamped, candidate, receipt: receiptOf([IMPLEMENT]) })).toContain('is not the receipt');
+    expect(reasonOf({ live: stamped, candidate })).toContain('gains a dispatch stamp without the wave receipt');
   });
 
   test('a stamp for a role the unit step does not allow is refused', () => {

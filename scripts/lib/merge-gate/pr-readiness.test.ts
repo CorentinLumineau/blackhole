@@ -303,6 +303,31 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(rows('success')).blocking_reasons).toEqual([]);
   });
 
+  const jobs = (rows: [number, string, string][]) => ({
+    listCheckRunsSnapshot: () => ({ check_runs: [gateRow, ...rows.map(([suite, conclusion, name], i) => checkRun(i + 1, suite, conclusion, name))], check_runs_total_count: rows.length + 1 }),
+    listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success'), suiteRun(102, 11, 'cancelled')],
+  });
+
+  test('#2937 a cancelled job no successful run has stays red', () => {
+    expect(check(jobs([[10, 'success', 'test (a)'], [11, 'cancelled', 'test (b)']])).blocking_reasons).toEqual(['checks-failed:test (b)']);
+    expect(check(jobs([[10, 'skipped', 'e2e'], [11, 'cancelled', 'e2e (chrome)']])).blocking_reasons).toEqual(['checks-failed:e2e (chrome)']);
+    expect(check(jobs([[10, 'success', 'unit'], [11, 'cancelled', "github.event_name && 'e2e'"]])).blocking_reasons).toEqual(["checks-failed:github.event_name && 'e2e'"]);
+  });
+
+  test('#2937 a cancelled placeholder of a job the successful run expanded does not block', () => {
+    for (const [ran, placeholder] of [['test (a)', 'test'], ['call / build', 'call'], ['test (a)', 'test (${{ matrix.x }})']]) {
+      expect(check(jobs([[10, 'success', ran], [11, 'cancelled', placeholder]])).blocking_reasons, placeholder).toEqual([]);
+    }
+  });
+
+  test('#2937 the unexpanded name of the gate job itself does not block', () => {
+    const out = check({
+      listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, 'success', 'pr-fast-gate'), checkRun(2, 11, 'cancelled', "github.event_name && 'pr-fast-gate'")], check_runs_total_count: 2 }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success', 'pr-fast-gate'), suiteRun(102, 11, 'cancelled', 'pr-fast-gate')],
+    });
+    expect(out.blocking_reasons).toEqual([]);
+  });
+
   const GATE_JOB = 'pr-fast-gate / gate';
   const dupGate = (conclusions: [string, string]) => ({
     listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, conclusions[0], GATE_JOB), checkRun(2, 11, conclusions[1], GATE_JOB)], check_runs_total_count: 2 }),

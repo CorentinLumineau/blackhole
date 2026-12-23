@@ -4,6 +4,8 @@ import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -12,24 +14,28 @@ import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
+import { answeredPrHolds } from './lib/owner-hold.ts';
 import { liveMarker } from './lib/record-adoption.ts';
 
-// Usage: bun run scripts/claim.ts (--claim <N> | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>]
+// Usage: bun run scripts/claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>]
 //        [--user <login>] [--lease-hours <h>] [--now <epoch ms>]
 // Claims or releases one issue for this campaign and prints one JSON line `{verdict, issue, lane, user?, held_by?}`.
+// `--claim` with several issues claims a group as one: every issue or none. The line then also has `issues`, and `issue` is
+// the lead, or the one that stopped the claim.
 // The claim ref decides who holds it (`lib/claim-ref.ts`), with or without a lane; `held_by` is then `<lane>@<holder>`.
 // The lane's label and assignee (ADR-054 C4) follow. `warning` says the forge took no ref and only the labels protect
-// the issue. `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
+// the issue, or which refs and labels a refused claim could not give back.
+// `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
 // or `UNAVAILABLE` (no repository with an `origin`): on `LOST` stop, the issue is another holder's. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
 // the branch leg reads the remote refs fetched at turn start. `CAP-REACHED` refuses new work when
-// open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; fixing an existing open PR
-// and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
+// open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; a draft an owner
+// decision holds does not count, and fixing an existing open PR and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
 // probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
 // or `probed: false` when the config has no `repo` to read. Exit 0 on every verdict, 2 on bad
 // usage, 1 on a forge failure (message on stderr): the orchestrator never dispatches an issue it
 // could not claim.
-const USAGE = 'usage: claim.ts (--claim <N> | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
+const USAGE = 'usage: claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--lease-hours <h>] [--now <epoch ms>]';
 
 export class UsageError extends Error {}
 
@@ -39,6 +45,10 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
   if (!Number.isInteger(n) || n <= 0) throw new UsageError(`--${flag} needs an issue number`);
   return n;
 };
+
+/** The issues of `--claim`, lowest first; one number, or the comma-separated members of a group. */
+const issueList = (value: string | true | undefined): number[] | null =>
+  value === undefined ? null : [...new Set((typeof value === 'string' ? value.split(',') : [value]).map((part) => issueNumber(part, 'claim') as number))].sort((a, b) => a - b);
 
 type Config = { repo?: string; forge?: string; catchup?: unknown; wave_scheduling?: unknown };
 
@@ -84,6 +94,17 @@ export async function probeIssue(
   return adapter.claim(issue, '', '', { leaseHours: opts.leaseHours, now: opts.now, guard: { probeOnly: true, ...guard } });
 }
 
+/** The pull requests the owner holds. Decisions that cannot be read in full hold none: a release among them could be the row that is lost. */
+function readHolds(campaignDir: string): (pr: number) => boolean {
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const issues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
+  try {
+    return answeredPrHolds(issues, readDecisions(campaignDir, true));
+  } catch {
+    return () => false;
+  }
+}
+
 /**
  * Runs one claim, release or check and returns the line to print. `adapter`, `git` and `store` replace the configured forge, the
  * git calls and the claim refs, for a test; with an `adapter` and no `store` there are no claim refs.
@@ -92,12 +113,14 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, ['claim', 'release', 'check', 'campaign-dir', 'lane', 'user', 'lease-hours', 'now']);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-  const claim = issueNumber(flags.claim, 'claim');
+  const claim = issueList(flags.claim);
   const release = issueNumber(flags.release, 'release');
   const check = issueNumber(flags.check, 'check');
-  const asked = [claim, release, check].filter((n) => n !== null);
+  const asked = [claim, release, check].filter((n) => n !== null).map((n) => (Array.isArray(n) ? n : [n]));
   if (asked.length !== 1) throw new UsageError('give exactly one of --claim, --release or --check');
-  const [issue] = asked;
+  const [issues] = asked;
+  const [issue] = issues;
+  const named = issues.length > 1 ? { issues } : {};
   for (const key of ['campaign-dir', 'lane', 'user', 'lease-hours', 'now'] as const) if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
 
   const campaignDir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
@@ -127,25 +150,25 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
 
-  const { guard, entryPr, adoptedPr } = guardFor(campaignDir, issue, opts.git ?? runGit);
+  const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, opts.git ?? runGit)] as const));
+  const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
   const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
   const listTruncated = openPrs.length >= COUNT_LIMIT;
   // Confirm an existing PR is actually open on the forge; a stale closed PR number in queue.json never bypasses the cap.
   const isFixingExistingPr = openPrs.some(
     (p) =>
       p.state === 'OPEN' &&
-      ((entryPr !== null && p.number === entryPr) ||
-        (adoptedPr !== null && p.number === adoptedPr) ||
-        closedIssues(p.body ?? '').includes(issue)),
+      (ownPrs.has(p.number) || closedIssues(p.body ?? '').some((n) => issues.includes(n))),
   );
-  const openAgentPrs = countOpenAgentPrs(openPrs, { lane });
+  const isHeld = readHolds(campaignDir);
+  const openAgentPrs = countOpenAgentPrs(openPrs, { lane, isHeld });
   if (cap !== null && (openAgentPrs >= cap || listTruncated) && !isFixingExistingPr) {
     const p0Issues =
       typeof adapter.issueList === 'function'
         ? await adapter.issueList({ state: 'open', labels: [OPEN_PR_CAP_EXEMPT_LABEL], limit: COUNT_LIMIT })
         : [];
     const isPriorityP0 = p0Issues.some(
-      (i) => i.number === issue && i.labels.some((l) => l.name === OPEN_PR_CAP_EXEMPT_LABEL),
+      (i) => issues.includes(i.number) && i.labels.some((l) => l.name === OPEN_PR_CAP_EXEMPT_LABEL),
     );
     const decision = evaluateOpenPrCap({
       openPrs,
@@ -154,12 +177,14 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       isFixingExistingPr,
       isPriorityP0,
       lane,
+      isHeld,
       listTruncated,
     });
     if (!decision.allowed) {
       return {
         verdict: 'CAP-REACHED',
         issue,
+        ...named,
         lane,
         open_agent_prs: decision.openAgentPrs,
         cap: decision.cap,
@@ -168,31 +193,66 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     }
   }
 
-  const got = store ? acquireClaims(store, [issue], me, claimedAt) : null;
-  if (got?.lost.length) return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue, lane };
-  const before = got?.before.get(issue) ?? null;
-  const label = async (): Promise<{ claim: ClaimResult; user?: string }> => {
-    const known = guardAfterClaim(guard, before, me);
-    if (lane === null) return { claim: await probeIssue(adapter, issue, known, { leaseHours, now }) };
-    const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
-    return { claim: await adapter.claim(issue, lane, user, { leaseHours, now, guard: known }), user };
+  const got = store ? acquireClaims(store, issues, me, claimedAt) : null;
+  const wasOurs = (n: number): boolean => standingOf(got?.before.get(n) ?? null, me, claimedAt) === 'mine';
+  // Refs won just now are given back when the work turns out not to be ours.
+  const freeRefs = (): void => {
+    const won = got?.won.filter((n) => !wasOurs(n)) ?? [];
+    if (store && won.length) releaseClaims(store, won, me, claimedAt);
   };
-  // A ref won just now is given back when the issue turns out not to be ours to work.
-  const undo = (): void => {
-    if (store && got?.won.length && standingOf(before, me, claimedAt) !== 'mine') releaseClaims(store, [issue], me, claimedAt);
+  const warning: { warning?: string } = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect ${issues.map((n) => `#${n}`).join(', ')}` } : {};
+  /** The issues this call may have labelled and must give back; one that was ours before the call is never among them. */
+  const labelled = new Set<number>();
+  /** Gives back what the call won and says what could not be. */
+  const undo = async (): Promise<string> => {
+    const left: string[] = [];
+    try {
+      freeRefs();
+    } catch (error) {
+      left.push(`the claim refs may still be held (${error instanceof Error ? error.message : String(error)})`);
+    }
+    for (const n of labelled) {
+      try {
+        await adapter.release(n, lane as string);
+        labelled.delete(n);
+      } catch (error) {
+        left.push(`#${n} may keep its label (${error instanceof Error ? error.message : String(error)})`);
+      }
+    }
+    return left.length ? `the claim was not fully undone: ${left.join(', ')}` : '';
   };
-  let labelled: Awaited<ReturnType<typeof label>>;
+  if (got?.lost.length) {
+    const left = await undo();
+    return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue: got.lost[0].issue, ...named, lane, ...(left ? { warning: left } : {}) };
+  }
+  let user: string | undefined;
+  const verdicts: ClaimResult['verdict'][] = [];
   try {
-    labelled = await label();
+    if (lane !== null) user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
+    for (const n of issues) {
+      const { guard } = views.get(n) as ReturnType<typeof guardFor>;
+      const known = guardAfterClaim(guard, got?.before.get(n) ?? null, me);
+      // A label write can fail halfway. Only a ref shows the issue was not ours before, so without one nothing is taken back.
+      if (lane !== null && got?.won.includes(n) && !wasOurs(n)) labelled.add(n);
+      const result = lane === null ? await probeIssue(adapter, n, known, { leaseHours, now }) : await adapter.claim(n, lane, user as string, { leaseHours, now, guard: known });
+      const isLabelled = result.verdict === 'CLAIMED' || result.verdict === 'RECLAIMED';
+      if (!isLabelled) labelled.delete(n);
+      else if (!wasOurs(n)) labelled.add(n);
+      if (result.verdict === 'HELD' || result.verdict === 'CLOSED') {
+        const left = await undo();
+        const note = [warning.warning, left].filter(Boolean).join('; ');
+        return { ...result, issue: n, ...named, lane, ...(lane === null ? {} : { user }), ...(note ? { warning: note } : {}) };
+      }
+      verdicts.push(result.verdict);
+      if (issues.length === 1 && lane !== null) return { ...result, issue: n, lane, user, ...warning };
+    }
   } catch (error) {
-    undo();
+    const left = await undo();
+    if (left) throw new Error(`${error instanceof Error ? error.message : String(error)}; ${left}`);
     throw error;
   }
-  const { claim: result, user } = labelled;
-  if (result.verdict === 'HELD' || result.verdict === 'CLOSED') undo();
-  const warning = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect #${issue}` } : {};
-  if (lane === null) return result.verdict === 'HELD' ? { ...result, issue, lane } : { verdict: 'SKIP', reason: 'no lane configured', probed: true, ...warning };
-  return { ...result, issue, lane, user, ...warning };
+  if (lane === null) return { verdict: 'SKIP', reason: 'no lane configured', ...named, probed: true, ...warning };
+  return { verdict: verdicts.every((v) => v === verdicts[0]) ? verdicts[0] : 'CLAIMED', issue, ...named, lane, user, ...warning };
 }
 
 const main = async (): Promise<void> => {

@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { resolveDocsGovernanceActive } from './lib/carry-staged-artifacts.ts';
+import { resolveTargetBranch } from './lib/plan-base.ts';
 import { evaluatePreMergeStagedGate, sweepStaged } from './lib/staged-promotion-sweep.ts';
 
 // Read-only, advisory post-merge sweep and pre-merge gate of `.blackhole/staged/*` (V-AUTO-02). It
@@ -14,7 +15,7 @@ const KNOWN_KEYS = ['campaign-dir', 'repo-root', 'ref', 'package-root', 'issue',
 
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref origin/main] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]',
+    'Usage: bun run --cwd <abs repo-root> scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs> [--ref <ref, default origin/<target_branch>>] [--package-root <dir>] [--issue <N>] [--check] [--config <abs config.json>]',
   );
   process.exit(2);
 }
@@ -31,7 +32,13 @@ function main(): void {
   if ('config' in flags && typeof flags.config !== 'string') usage();
   const campaignDir = flags['campaign-dir'] as string;
   const repoRoot = flags['repo-root'] as string;
-  const ref = typeof flags.ref === 'string' ? flags.ref : 'origin/main';
+  let ref: string;
+  try {
+    ref = typeof flags.ref === 'string' ? flags.ref : `origin/${resolveTargetBranch(campaignDir)}`;
+  } catch (error) {
+    console.error(`staged-promotion-sweep: cannot read the target branch: ${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
+  }
   const packageRoot = typeof flags['package-root'] === 'string' ? flags['package-root'] : undefined;
   const checkMode = flags.check === true;
 

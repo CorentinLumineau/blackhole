@@ -7,8 +7,8 @@ import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { logQueueDecisions, logRefusals } from './decision-events.ts';
+import { drainError } from './drain-shape.ts';
 import { briefError } from './initiative-brief.ts';
-import { drainError } from './pr-drain.ts';
 import { stopRulesError } from './stop-rules.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
@@ -39,7 +39,8 @@ export type StateWriteGuardParams = {
    *  archive/). Widens the non-regression check to allow a smaller-but-non-zero count; it never
    *  waives the zero-entity refusal below — a declared shrink is not a declared wipe. */
   allowShrink?: boolean;
-  /** Set for a merge of two copies of the state, which can cross several declared edges at once. */
+  /** Set for a merge of two copies of the state, which can cross several declared edges at once and carries stamps
+   *  that older receipts authorized: neither the transition table nor the wave receipt is judged. */
   allowJumps?: boolean;
 };
 
@@ -628,7 +629,7 @@ export const validateStateWrite = ({
   }
 
   // A first write has no live state to advance and no live file whose directory holds a receipt.
-  if (entityKey === QUEUE_ENTITY_KEY && liveExists) {
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists && !allowJumps) {
     const bindingError = receiptBindingError(
       (parsed as Record<string, unknown>)[entityKey],
       (liveParsed as Record<string, unknown> | null)?.[entityKey],

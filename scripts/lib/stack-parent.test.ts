@@ -3,7 +3,9 @@ import {
   collectParentFiles,
   formatStackMergeOrder,
   globsMatchFiles,
+  isFilePath,
   isOwnedQueueBranch,
+  mayTouch,
   pickStackParent,
   planPackageRoot,
   planTouchPaths,
@@ -14,6 +16,43 @@ import {
   withPlanTouchPaths,
 } from './stack-parent.ts';
 
+describe('mayTouch', () => {
+  test.each<[string, string, boolean]>([
+    ['src/secret/k.ts', 'src/secret/**', true],
+    ['./src/secret/k.ts', 'src/secret/**', true],
+    ['src/secret/k.ts', 'src/secret', true],
+    ['src/secretary.ts', 'src/secret', false],
+    ['src/a.ts', 'src/secret/**', false],
+    ['src/a.ts', 'src/*.sql', false],
+    ['a/migrations/1.sql', '**/migrations/**', true],
+    ['a/b.ts', '**/migrations/**', false],
+    ['src/**', 'src/secret/**', true],
+    ['scripts/*.ts', 'src/**', false],
+    ['db/migrations/**', 'db/migr*/**', true],
+    ['**', 'src/**', true],
+    ['src', 'src/secret/**', true],
+    ['src/lib', 'src/secret/**', false],
+    ['.github', '.github/workflows/**', true],
+    ['apps/web', 'apps/**/migrations/*', true],
+    ['db/x.sql', 'db/', true],
+    ['a/migrations/1.sql', '**/migrations', true],
+    ['a/secrets/k.ts', '**/secrets', true],
+    ['a/secretsx/k.ts', '**/secrets', false],
+    ['DB/x.ts', 'db/**', true],
+    ['db/x.ts', 'DB/**', true],
+    ['src/../db/a.ts', 'db/**', true],
+    ['db/../src/a.ts', 'db/**', false],
+    ['.', 'db/**', true],
+    ['./', 'db/**', true],
+  ])('%s against %s: %p', (declared, glob, expected) => {
+    expect(mayTouch(declared, glob)).toBe(expected);
+  });
+
+  test('a pattern and a directory are no file path', () => {
+    expect(['src/a.ts', 'src/*.ts', 'src/lib', '.github'].map(isFilePath)).toEqual([true, false, false, false]);
+  });
+});
+
 describe('touchPathsOverlap', () => {
   test('nested literal prefixes overlap', () => {
     expect(touchPathsOverlap(['src/a/**'], ['src/a/b.ts'])).toBe(true);
@@ -23,6 +62,32 @@ describe('touchPathsOverlap', () => {
   });
   test('a root-only wildcard overlaps nothing', () => {
     expect(touchPathsOverlap(['**'], ['docs/x.md'])).toBe(false);
+  });
+  test.each<[string, string, boolean]>([
+    ['scripts/lib/pace-*.ts', 'scripts/lib/pace-gate.ts', true],
+    ['scripts/lib/pace-gate.{ts,test.ts}', 'scripts/lib/pace-gate.ts', true],
+    ['src/components/Button*', 'src/components/ButtonGroup.tsx', true],
+    ['src/components/Button*', 'src/components/ButtonGroup/index.tsx', true],
+    ['{src,docs}/x.ts', 'docs/x.ts', true],
+    ['src*/x.ts', 'src/x.ts', true],
+    ['scripts/lib/pace-*.ts', 'scripts/lib', true],
+    ['scripts/lib/pace-*', 'scripts/lib/pace-gate*', true],
+    ['app/[id]/page.tsx', 'app/[id]/page.tsx', true],
+    ['[id]/page.tsx', '[id]/page.tsx', true],
+    ['*.md', '*.md', true],
+    ['*.md', 'README.md', true],
+    ['README*', 'README.md', true],
+    ['package*.json', 'package.json', true],
+    ['*.md', 'docs/x.md', false],
+    ['src/' + '{a,b}'.repeat(10), 'lib/x', true],
+    ['scripts/lib/pace-*.ts', 'scripts/lib/wave-plan.ts', false],
+    ['scripts/lib/pace-*.ts', 'scripts/lib/wave-*.ts', false],
+    ['scripts/lib/*.ts', 'scripts/lib/*.md', false],
+    ['scripts/lib/pace-gate.{ts,test.ts}', 'scripts/lib/wave-plan.{ts,test.ts}', false],
+    ['src/a', 'src/ab', false],
+  ])('#2938 %s vs %s: %p, in either order', (a, b, expected) => {
+    expect(touchPathsOverlap([a], [b])).toBe(expected);
+    expect(touchPathsOverlap([b], [a])).toBe(expected);
   });
 });
 

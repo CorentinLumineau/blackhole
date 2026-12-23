@@ -2,12 +2,13 @@ import { issueMatchesScope, readScope } from '../forge-scope.ts';
 import { ownerGateLabelOf,waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, InitiativeMilestone, OwnerDecision, PrDrain, QueueIssue, QueueJson } from './campaign-status/types.ts';
+import { drainError, isNumberList, isObject } from './drain-shape.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
 import { isClaimStale } from './lane.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { isAgentPr, readOwnerApprovedLabels } from './open-pr-cap.ts';
-import { answeredHolds, withAnsweredHolds } from './owner-hold.ts';
+import { answeredPrHolds, withAnsweredHolds } from './owner-hold.ts';
 import { drainStep, reviewVerdict } from './pareto-order.ts';
 import { isMilestoneOpen, openParents } from './wave-group.ts';
 
@@ -18,24 +19,7 @@ import { isMilestoneOpen, openParents } from './wave-group.ts';
 
 type Initiatives = Record<string, Initiative>;
 
-const FIELDS = ['prs', 'stale_hours'];
 const FILE_FIELDS = ['id', 'issues', 'touch_paths', 'drain'];
-
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const isNumberList = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.every((n) => Number.isInteger(n) && n > 0) && new Set(v).size === v.length;
-
-/** Why `raw` is not an exit condition, or null. */
-export function drainError(raw: unknown): string | null {
-  if (!isObject(raw)) return 'drain is not an object';
-  const keys = Object.keys(raw);
-  if (!keys.length) return `drain is empty; it holds ${FIELDS.join(', ')}`;
-  const unknown = keys.find((k) => !FIELDS.includes(k));
-  if (unknown) return `drain has unknown field ${JSON.stringify(unknown)}; valid fields: ${FIELDS.join(', ')}`;
-  if (raw.prs !== undefined && !isNumberList(raw.prs)) return 'drain prs is not a non-empty list of distinct pull request numbers';
-  const hours = raw.stale_hours;
-  if (hours !== undefined && !(typeof hours === 'number' && Number.isFinite(hours) && hours > 0)) return 'drain stale_hours is not a positive number';
-  return null;
-}
 
 /** Why `raw` is not the content of a `--drain` file, or null. Ids are `D<number>`, so they never meet a designed `M<number>`. */
 export function drainMilestonesError(raw: unknown): string | null {
@@ -97,12 +81,10 @@ export function prHolds(
   const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
-  const holdOf = answeredHolds(decisions);
+  const isAnsweredHold = answeredPrHolds(issues, decisions);
   for (const p of open) {
     const gated = p.labels?.includes(pending) && !p.labels.some((l) => approved.has(l));
-    const links = live.filter(({ pr }) => pr === p.number);
-    const isAnsweredHold = links.length ? links.some(({ n }) => holdOf(n, p.number)) : holdOf(p.number) !== undefined;
-    if (gated || hasNeedsChefLabel(p.labels) || isAnsweredHold) held.add(p.number);
+    if (gated || hasNeedsChefLabel(p.labels) || isAnsweredHold(p.number)) held.add(p.number);
   }
 
   const openNumbers = new Set(open.map((p) => p.number));

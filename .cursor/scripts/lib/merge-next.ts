@@ -4,11 +4,16 @@ import { isOpenPr, type StackCandidate } from './stack-parent.ts';
 
 // The owner's "Merge next" list (status-page.md § Merge next): every open PR in the order to
 // merge it, CI-fix PRs first, then parents, then children, each with the thing it waits on named.
-// Edges are stack edges (`effectiveParent`), `depends_on` issues that have an open PR, and the
+// Edges are stack edges (`effectiveParent`), `depends_on` and `merge_after` issues that have an open PR, and the
 // trunk-red base fix a `waiting-on-trunk-fix #N` note names (queue-dag.md § Trunk-red). An unmet
 // cross-repo dependency (forge-sync.md § 6.7) is named in the blocker but is not an edge.
 
-export type MergeNextCandidate = StackCandidate & { depends_on?: number[]; notes?: string | null };
+export type MergeNextCandidate = StackCandidate & {
+  depends_on?: number[];
+  merge_after?: number[] | null;
+  merge_hold?: boolean | null;
+  notes?: string | null;
+};
 
 export type MergeNextItem = {
   issue: number;
@@ -24,7 +29,7 @@ export type MergeNextOrder = { items: MergeNextItem[]; cycles: number[][] };
 
 const CLOSED = new Set(['merged', 'closed']);
 
-type Edge = { from: number; why: 'stacked on' | 'depends on' | 'trunk fix' };
+type Edge = { from: number; why: 'stacked on' | 'depends on' | 'merges after' | 'trunk fix' };
 
 const TRUNK_FIX_NOTE = /waiting-on-trunk-fix #(\d+)/;
 
@@ -42,14 +47,20 @@ const trunkFixOf = (issue: MergeNextCandidate): number | null => {
 export const trunkFixIssues = (issues: Record<string, MergeNextCandidate>): number[] =>
   [...new Set(Object.values(issues).map(trunkFixOf).filter((n): n is number => n != null))].sort((a, b) => a - b);
 
+/** The issues `me` names as predecessors, with the field naming each. */
+const declared = (me: MergeNextCandidate): Edge[] => [
+  ...(me.depends_on ?? []).map((from): Edge => ({ from, why: 'depends on' })),
+  ...(me.merge_after ?? []).map((from): Edge => ({ from, why: 'merges after' })),
+];
+
 /** Open-PR predecessors of `n`, stack parent first, each once. */
 const upstream = (issues: Record<string, MergeNextCandidate>, n: number, open: Set<number>): Edge[] => {
   const me = issues[String(n)]!;
   const out: Edge[] = [];
   const parent = effectiveParent(issues, me);
   if (parent != null && open.has(parent)) out.push({ from: parent, why: 'stacked on' });
-  for (const d of me.depends_on ?? []) {
-    if (open.has(d) && !out.some((e) => e.from === d)) out.push({ from: d, why: 'depends on' });
+  for (const d of declared(me)) {
+    if (open.has(d.from) && !out.some((e) => e.from === d.from)) out.push(d);
   }
   const fix = trunkFixOf(me);
   if (fix != null && fix !== n && open.has(fix) && !out.some((e) => e.from === fix)) out.push({ from: fix, why: 'trunk fix' });
@@ -126,14 +137,17 @@ const blockerOf = (
   const parts: string[] = [];
   // While the base fix is open, its edge names the wait; the parking note would only repeat it.
   const parkedOnOpenFix = edges.some((e) => e.why === 'trunk fix') && me.notes?.trim() === `waiting-on-trunk-fix #${trunkFixOf(me)}`;
+  if (me.merge_hold === true) parts.push('merge_hold');
   if (me.status === 'blocked' && !parkedOnOpenFix) parts.push(`blocked: ${me.notes ?? 'no reason recorded'}`);
   for (const e of edges) parts.push(`waits on #${e.from} (${e.why})`);
   for (const b of crossRepo) if (b.issue === n) parts.push(crossRepoBlockerText(b));
-  for (const d of me.depends_on ?? []) {
-    if (edges.some((e) => e.from === d)) continue;
-    const dep = issues[String(d)];
-    if (dep === undefined) parts.push(`waits on #${d} (depends on, not in queue)`);
-    else if (!CLOSED.has(dep.status ?? '') && dep.pr == null) parts.push(`waits on #${d} (depends on, no PR yet)`);
+  const named = new Set(edges.map((e) => e.from));
+  for (const { from, why } of declared(me)) {
+    if (named.has(from)) continue;
+    named.add(from);
+    const dep = issues[String(from)];
+    if (dep === undefined) parts.push(`waits on #${from} (${why}, not in queue)`);
+    else if (!CLOSED.has(dep.status ?? '') && dep.pr == null) parts.push(`waits on #${from} (${why}, no PR yet)`);
   }
   if (parts.length) return parts.join('; ');
   if (ciFix.includes(n)) return 'none — CI fix, merge first';

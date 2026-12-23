@@ -66,6 +66,7 @@ type GlabMrRow = {
   labels?: string[];
   updated_at?: string | null;
   has_conflicts?: boolean;
+  draft?: boolean;
 };
 
 /** One row of a merge-request or issue notes listing. */
@@ -145,6 +146,7 @@ function mapMr(row: GlabMrRow): ForgePr {
     labels: row.labels,
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
     mergeable: row.has_conflicts === undefined ? undefined : !row.has_conflicts,
+    draft: row.draft,
   };
 }
 
