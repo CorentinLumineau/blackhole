@@ -28,9 +28,6 @@ export class CampaignNotConfiguredError extends CampaignNotFoundError {
   }
 }
 
-/** The state file, or `empty` when the first forge sync has not written it yet. */
-const readSynced = <T>(file: string, empty: T): T => (fs.existsSync(file) ? (readJsonFile(file, file) as T) : empty);
-
 export function loadCampaignState(campaignDir: string) {
   // Guard-before-load (reuses the shape of doctor.ts's checkConfigExists, not its DoctorCheck
   // return type — V-INT-02): one existence check ahead of all three JSON reads below, since an
@@ -50,8 +47,10 @@ export function loadCampaignState(campaignDir: string) {
   if (!fs.existsSync(configPath)) throw new CampaignNotConfiguredError(campaignDir);
 
   const config = readJsonFile(configPath, configPath) as ConfigSummaryInput & { repo?: string; forge?: string };
-  const queue = readSynced<QueueJson>(queuePath, { issues: {} });
-  const ledger = readSynced<LedgerJson>(ledgerPath, { findings: [] });
+  // The first forge sync writes both files, so only one of them missing is lost state and stays an error.
+  const synced = fs.existsSync(queuePath) || fs.existsSync(ledgerPath);
+  const queue = (synced ? readJsonFile(queuePath, queuePath) : { issues: {} }) as QueueJson;
+  const ledger = (synced ? readJsonFile(ledgerPath, ledgerPath) : { findings: [] }) as LedgerJson;
 
   let checkpoint: ReturnType<typeof parseCheckpointFrontmatter> = {};
   let checkpointBody = '';
