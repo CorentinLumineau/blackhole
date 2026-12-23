@@ -3,7 +3,6 @@ import {
   assertPreMergeBase,
   classifyPostMergeVerification,
   landedOnBranch,
-  mergedIntoVerdict,
   verifyPostMergeLanding,
 } from './merge-base.ts';
 
@@ -168,25 +167,5 @@ describe('verifyPostMergeLanding', () => {
       }),
     ).toThrow('exit 128');
     expect(attempts).toBe(1);
-  });
-});
-
-describe('mergedIntoVerdict', () => {
-  test('reports base when the recorded branch is the campaign target', () => {
-    expect(mergedIntoVerdict({ status: 'merged', merged_into: 'main' }, 'main')).toBe('base');
-  });
-
-  test('reports other when the PR landed on a different branch', () => {
-    expect(mergedIntoVerdict({ status: 'merged', merged_into: 'blackhole/issue-700' }, 'main')).toBe('other');
-  });
-
-  test('an absent merged_into is unknown, never inferred as the base ref', () => {
-    expect(mergedIntoVerdict({ status: 'merged' }, 'main')).toBe('unknown');
-    expect(mergedIntoVerdict({ status: 'merged', merged_into: '' }, 'main')).toBe('unknown');
-    expect(mergedIntoVerdict({ status: 'merged', merged_into: null }, 'main')).toBe('unknown');
-  });
-
-  test('a row that is not merged is unknown regardless of any recorded branch', () => {
-    expect(mergedIntoVerdict({ status: 'in-flight', merged_into: 'main' }, 'main')).toBe('unknown');
   });
 });

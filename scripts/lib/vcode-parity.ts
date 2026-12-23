@@ -270,7 +270,7 @@ export const findVcodeParityIssues = (
 
 /** Lists Blackhole-only V-codes absent from Mercure and not excluded as campaign-internal plumbing. */
 const INTERNAL_ONLY_PREFIXES = [
-  'V-ARGV-', 'V-AUDIT-', 'V-AUTO-', 'V-BLASTRADIUS-', 'V-BRIEF-', 'V-CI-', 'V-CWDPIN-',
+  'V-ARGV-', 'V-AUDIT-', 'V-AUTO-', 'V-BRIEF-', 'V-CI-', 'V-CWDPIN-',
   'V-DEFER-', 'V-GATE-', 'V-GITFIX-', 'V-HUNT-', 'V-INCLUDE-', 'V-INVOKE-', 'V-LEDGER-',
   'V-MERGE-', 'V-MPARITY-', 'V-PROSE-', 'V-RELEASE-', 'V-SHAPE-', 'V-STACK-', 'V-TREE-',
   'V-UI-', 'V-WATCH-', 'V-WAVE-',

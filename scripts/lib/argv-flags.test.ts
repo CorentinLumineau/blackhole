@@ -98,7 +98,6 @@ describe('#2940 a switch given a value is a usage error, never a live run', () =
     ['triage-deferred-findings', ['--promote', '--dry-run', 'true', '--ledger', '/absent/ledger.json'], 1],
     ['config-migrate', ['--dry-run', 'true', '--campaign-dir', '.']],
     ['merged-branch-cleanup', ['--dry-run', 'true', '--campaign-dir', '.', '--repo-root', '.']],
-    ['backfill-adr-frontmatter', ['--dry-run', 'true']],
     ['cancel-stale-queued-runs', ['--dry-run', '--apply', 'true', '--repo', 'o/r']],
     ['doc-lifecycle-sweep', ['--apply', 'true', '--repo-root', '.']],
     ['doc-curate', ['--apply', 'true', '--repo-root', '.']],

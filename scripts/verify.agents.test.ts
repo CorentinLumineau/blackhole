@@ -13,6 +13,7 @@ import {
   validateAgentEffortFrontmatter,
   validateAgentToolPolicyFrontmatter,
 } from './checks/agents.check.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import { SPAWN_STEP_FILES, SPAWN_STEP_MARKER, spawnStepErrors } from './lib/spawn-step.ts';
 
 describe('V-TOOLS-01 — agent tool policy deny-matrix', () => {
@@ -91,6 +92,13 @@ effort: low`);
     for (const [file, policy] of Object.entries(AGENT_FRONTMATTER_POLICY)) {
       expect([file, policy.effort]).toEqual([file, expect.stringMatching(/^(low|medium|high)$/)]);
     }
+  });
+
+  test('fail: V-AGENT-01 fails an agent whose name is not its file name', () => {
+    withTempDir('agents-name-', (dir) => {
+      fs.writeFileSync(path.join(dir, 'planner.md'), '---\nname: planer\ndescription: d\nmodel: opus[1m]\neffort: medium\n---\n');
+      expect(checkAgentFrontmatter(dir)).toEqual({ id: 'V-AGENT-01', ok: false, detail: 'planner.md: name: is not the file name' });
+    });
   });
 
   test('fail: V-AGENT-01 fails an agents dir holding an agent with no policy row and no effort', () => {

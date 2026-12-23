@@ -1,22 +1,22 @@
 {
   "version": "3.0",
   "focus": null,
-  "lastUpdated": "2026-11-17T14:46:05Z",
-  "initiatives": [
+  "lastUpdated": "2026-12-23T00:00:00Z",
+  "initiatives": [],
+  "archived": [
     {
       "name": "catchup-mode",
       "displayName": "Catchup mode: weekly quota pacing (ADR-054)",
       "priority": 1,
-      "status": "completed",
+      "status": "archived",
       "dependsOn": [],
       "relatedTo": [
         "documentation/decisions/ADR-054-catchup-mode-quota-pacing.md"
       ],
       "blockedBy": [],
-      "created": "2026-11-17T13:54:05Z"
-    }
-  ],
-  "archived": [
+      "created": "2026-11-17T13:54:05Z",
+      "archivedAt": "2026-12-23T00:00:00Z"
+    },
     {
       "name": "companion-substrate-closure",
       "displayName": "Companion Substrate Closure (ADR-011 + ADR-012): implement-time accretion control + durable artifact substrate",

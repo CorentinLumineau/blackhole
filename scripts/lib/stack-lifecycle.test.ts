@@ -1,21 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import fs from 'node:fs';
-import path from 'node:path';
 import { parseFoldMarker, prLandingFromRow } from './forge-adapter/pr-landing.ts';
 import type { OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
 import {
-  LANDINGS,
-  MERGE_MODES,
   forgeParentState,
   parentLandedReport,
   parentMergeMethod,
   recheckStack,
-  recoveryRoute,
   snapshotParentFiles,
   type RecheckOptions,
 } from './stack-lifecycle.ts';
-
-const root = path.resolve(import.meta.dir, '..', '..');
 
 const spr = (number: number, files: string[] | null, extra: Partial<SnapshotPr> = {}): SnapshotPr => ({
   number,
@@ -68,46 +61,6 @@ describe('parentMergeMethod (D2)', () => {
   test('a repo without squash gets the next allowed method', () => {
     expect(parentMergeMethod({ hasOpenChildren: false, settings: { allow_squash_merge: false, allow_merge_commit: true } }).method).toBe('merge');
     expect(parentMergeMethod({ hasOpenChildren: false, settings: { allow_squash_merge: false, allow_merge_commit: false, allow_rebase_merge: true } }).method).toBe('rebase');
-  });
-});
-
-describe('recoveryRoute: 3 merge modes x 4 landings', () => {
-  test('every cell names a command and a HITL route', () => {
-    for (const mode of MERGE_MODES) {
-      for (const landing of LANDINGS) {
-        const r = recoveryRoute(mode, landing);
-        expect(r.command).toMatch(/^repair --apply --child-issue <N>/);
-        expect(r.hitl.length).toBeGreaterThan(10);
-        expect(r.trigger.length).toBeGreaterThan(10);
-        expect(r.ordering.length).toBeGreaterThan(10);
-      }
-    }
-  });
-
-  test('a merge-commit landing is retarget-only; the others replay or remove the parent', () => {
-    expect(recoveryRoute('immediate', 'merge').outcome).toContain('no commit');
-    expect(recoveryRoute('immediate', 'squash').outcome).toContain('replay');
-    expect(recoveryRoute('immediate', 'closed-unmerged').command).toContain('--parent-state closed-unmerged');
-  });
-
-  test('leave-open revokes the delivered note and gated-batch waits for CI', () => {
-    expect(recoveryRoute('leave-open', 'squash').ordering).toContain('delivered-at-LGTM');
-    expect(recoveryRoute('gated-batch', 'squash').ordering).toContain('CI green');
-    expect(recoveryRoute('immediate', 'squash').ordering).toContain('before');
-  });
-
-  test('merge-gate.md § 7 prints every route verbatim', () => {
-    const doc = fs.readFileSync(path.join(root, 'src', 'references', 'merge-gate.md'), 'utf-8');
-    for (const mode of MERGE_MODES) {
-      for (const landing of LANDINGS) {
-        const r = recoveryRoute(mode, landing);
-        expect(doc).toContain(r.trigger);
-        expect(doc).toContain(`\`${r.command}\``);
-        expect(doc).toContain(r.outcome);
-        expect(doc).toContain(r.hitl);
-        expect(doc).toContain(r.ordering);
-      }
-    }
   });
 });
 

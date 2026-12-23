@@ -248,7 +248,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/n
    same turn and before that child's review or CI wait**. Until it runs, every child PR is
    `mergeable: false` and displays the just-merged parent's files as its own, so a reviewer reading
    it is reading a diff that is not the child's work. The merge mode decides where it is triggered
-   and what the child waits for; `merge-gate.md` § 7's route table names the command and the HITL
+   and what the child waits for; `merge-gate.md` § 7's recovery route names the command and the HITL
    route for each mode and landing, and is not restated here. `immediate`: right here, after 4.5.
    `gated-batch`: inside `merge-gate.md` § 4's per-issue loop. `leave-open`: triggered by the
    externally-observed merge that `merge-gate.md` § 3's carve-out reconciles, alongside that

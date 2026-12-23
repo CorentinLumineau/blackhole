@@ -21,7 +21,6 @@ export const SCRIPT_TEST_TIER = 'T1';
 export type ScriptRoute = { tier: string; reason: string; test?: string };
 
 export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
-  'analyze-doc06-citations': { tier: 'T1', reason: "scans this checkout's documentation, so any golden changes with every commit" },
   build: { tier: 'T1', reason: 'the build itself; T0 `bun run verify` runs it on every PR' },
   doctor: { tier: 'T1', reason: "reads this checkout and the host's home directory" },
   e2e: { tier: 'T1', reason: 'the scenario runner, the harness itself' },
@@ -29,12 +28,10 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'e2e-inventory': { tier: 'T1', reason: 'the coverage inventory, the harness itself' },
   'eval-live': { tier: 'T5', reason: 'drives `claude plugin eval` against a live model' },
   'eval-record': { tier: 'T1', reason: 'its record path reads OAuth credentials, which a scenario must not reach' },
-  'fresh-session-experiment': { tier: 'T1', reason: 'starts live Claude sessions' },
   'improvement-loop': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'improvement-loop-verify': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
   'issues-per-pr': { tier: 'T1', reason: 'reads merges by the clock, so any golden changes with the day' },
-  'migrate-doc-index-summaries': { tier: 'T1', reason: "rewrites this checkout's documentation index" },
   'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
   'recovery-drift': { tier: 'T1', reason: 'a library module with no CLI to run' },
   release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },

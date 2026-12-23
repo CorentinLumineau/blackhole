@@ -48,7 +48,7 @@ cannot check (queue or gate unread) and is never read as clear. A batch never re
 call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
 `wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.
 
-1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
+1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-gate.ts`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
    stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
@@ -72,9 +72,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
-   `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
-   another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit
-   keeps the planned batch and logs the reason. Thresholds: `resource_policy.pace`
+   `THROTTLE` targets one, `ok` changes nothing, and `unavailable` or a non-zero exit
+   changes nothing and logs the reason. Thresholds: `resource_policy.pace`
    (`config-template.md`).
    Usage gate (`usage_budget`, `config-template.md`), every verdict:
 
@@ -100,8 +99,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    is handled as `unavailable`, with its stderr line logged. Fixed thresholds: `config-template.md` § Retired config keys.
 3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
-   with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
-   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, effective concurrency (the smallest of the gates) and reasons to
+   in which `wave-plan.ts check` did not exit 0: the file still holds the previous wave) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
+   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, `effective` (the accepted wave's unit count; 0 for a round with no receipt or a stop) and reasons to
    `.blackhole/pace-log.jsonl` (newest 200 rounds kept), plus the gh-budget verdict and `reset` when one ran. Pass the usage-budget and gh-budget stdout unchanged.
    Run it even when a gate said `STOP-NEW`, `defer` or a usage pause; a non-zero exit is logged and
    the turn goes on.
@@ -314,23 +313,6 @@ after reading checkpoint and forge sync:
 **MUST** complete `recovery-protocol.md` §5 orchestrator checklist before spawning
 `implementer` when any in-flight issue has a dirty worktree or recovery stash. Do not spawn
 implementer until worktree scope matches a single issue.
-
-6. **Fresh-session experiment** (issue #1916, opt-in): when `experiment.fresh_session_every_turns`
-   resolves to an integer (`config-template.md` contract note), on the **first turn after** a
-   coordinator-spawned fresh session run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/fresh-session-experiment.ts --session-resumed --orchestrator-turn-id <n>`.
-   After the normal checkpoint write order (`checkpoint-protocol.md`) on turn end — only when
-   `## In-flight workers` is empty — run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/fresh-session-experiment.ts --turn-end --orchestrator-turn-id <n>`. Exit code
-   `10` means **handoff required**: append one `## Notes` line
-   `fresh-session handoff: epoch <e> ended after <t> session turns — coordinator starts a fresh orchestrator session`
-   and end the turn without spawning workers again. The coordinator starts a new orchestrator
-   session; recovery uses the existing compaction path (read checkpoint → forge sync → validate).
-   Render or refresh the comparison table with
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
-   `documentation/runbooks/orchestrator-fresh-session-experiment.md`). Absent config ⇒ skip both
-   commands entirely.
-
 
 ## Incident Mode
 
