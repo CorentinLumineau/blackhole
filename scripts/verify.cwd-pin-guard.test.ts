@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findMissingCwdPin, runChecks, sweepTargets } from './checks/cwd-pin-guard.check.ts';
+import { findMissingCwdPin, findPlaceholderCwdPin, runChecks, sweepTargets } from './checks/cwd-pin-guard.check.ts';
 
 // Regression guard for issue #798: `bun run scripts/<name>.ts` resolves the entry file and every
 // transitive relative `./lib/...` import against the process cwd, not against any `--repo-root`
@@ -7,6 +7,18 @@ import { findMissingCwdPin, runChecks, sweepTargets } from './checks/cwd-pin-gua
 // carry-staged-artifacts.ts, or scripts/lib/companion-file-sync.ts that omits `--cwd` silently
 // runs stale/divergent library code when cwd and --repo-root point at different trees. This pins
 // the class (every documented invocation site), not just the three instances fixed in this PR.
+
+describe('findPlaceholderCwdPin', () => {
+  test('#3020 flags a --cwd plugin-root placeholder, spaced or hyphenated', () => {
+    const bad = ['`bun run --cwd <plugin root> scripts/plan-gate.ts`', '(a consumer repo pins `--cwd <plugin-root>`)'].join('\n');
+    expect(findPlaceholderCwdPin(bad, 'fixture.md')).toEqual(['fixture.md:1', 'fixture.md:2']);
+  });
+
+  test('#3020 accepts the variable form and other placeholders', () => {
+    const good = '`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/plan-gate.ts` and `--cwd <abs repo-root>`';
+    expect(findPlaceholderCwdPin(good, 'fixture.md')).toEqual([]);
+  });
+});
 
 describe('findMissingCwdPin', () => {
   test('flags a bare check-review-artifact.ts invocation with no --cwd', () => {
