@@ -8,6 +8,7 @@ import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { LANE_NAME } from './lane.ts';
 import type { GitRun, GitRunner } from './merged-branch-cleanup.ts';
+import { accountKey } from './worker-slots.ts';
 
 // The claim on an issue (ADR-139 § 5): one git ref per issue on the forge. Its tip is an empty commit whose message is the
 // claim record. A write is a push of a child of the tip its writer read, so of two concurrent writers the server accepts
@@ -23,8 +24,12 @@ export const CLAIM_GRACE_MS = 4 * 60 * 60_000;
 /** An own claim older than this is renewed by the forge sync, well inside the lease. */
 export const CLAIM_RENEW_MS = 30 * 60_000;
 
-/** One campaign on one machine. `shared`: its state travels on the state branch, so another machine can continue its work. */
-export type ClaimHolder = { lane: string; holder: string; shared?: true };
+/**
+ * One campaign on one machine. `host`: a hash that the campaign folders of one account on one machine have in common, for
+ * one repository. The repository is part of it, so that the public refs of two repositories cannot be linked.
+ * `shared`: its state travels on the state branch, so another machine can continue its work.
+ */
+export type ClaimHolder = { lane: string; holder: string; host?: string; shared?: true };
 export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string };
 export type ClaimTip = { oid: string; record: ClaimRecord };
 /** `parent` is the tip the writer read, null when it read none. */
@@ -48,23 +53,37 @@ const isStateShared = (campaignDir: string, env: Record<string, string | undefin
   }
 };
 
-/** The identity a campaign claims under. The host name and the path are hashed: claim refs of a public repo are public. */
+const hashOf = (...parts: string[]): string => createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12);
+
+/** The URL of `origin`, or nothing. Clones with another spelling of it do not count as one host: the longer wait is the safe side. */
+const originOf = (dir: string): string => {
+  const url = claimGit(dir, ['remote', 'get-url', 'origin']);
+  return url.ok ? url.stdout.trim() : '';
+};
+
+/** The identity a campaign claims under. Host name and paths are hashed: claim refs of a public repo are public. */
 export function claimHolder(campaignDir: string, lane: string, env: Record<string, string | undefined> = process.env): ClaimHolder {
   const dir = path.resolve(campaignDir);
   const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
-  const holder = createHash('sha256').update(`${os.hostname()}\n${real}`).digest('hex').slice(0, 12);
-  return { lane, holder, ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
+  return { lane, holder: hashOf(os.hostname(), real), host: hashOf(os.hostname(), os.homedir(), accountKey(env), originOf(dir)), ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
 }
 
 export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
+
+/**
+ * Whether `me` continues the line of work of `record`, and so takes its expired claim over without the grace. A session on
+ * the same host may only be silent, not stopped: waiting for its usage window, it can lose its claims to a sibling. It
+ * learns that from `checkClaim` only while the sibling holds the claim: a released one reads as `NONE`.
+ */
+const isSuccessor = (record: ClaimRecord, me: ClaimHolder): boolean =>
+  record.lane === me.lane && ((record.shared === true && me.shared === true) || (record.host !== undefined && record.host === me.host));
 
 /** Where `me` stands with a claim: anything but `held` may be taken. The age is absolute, so a wrong clock cannot hold for ever. */
 export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: number): ClaimStanding {
   if (!record || record.state === 'free') return 'free';
   if (record.lane === me.lane && record.holder === me.holder) return 'mine';
   const idle = Math.abs(now - Date.parse(record.at));
-  const isSuccessor = record.lane === me.lane && record.shared === true && me.shared === true;
-  return idle > CLAIM_LEASE_MS + (isSuccessor ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
+  return idle > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
 }
 
 const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number): ClaimRecord => ({ v: 1, state, ...me, at: new Date(now).toISOString() });
@@ -150,7 +169,7 @@ function parseRecord(message: string, committed: string): ClaimRecord {
   try {
     const r = JSON.parse(message) as Partial<ClaimRecord>;
     if (r.v === 1 && (r.state === 'held' || r.state === 'free') && LANE_NAME.test(r.lane ?? '') && /^[0-9a-f]{12}$/.test(r.holder ?? '') && Number.isFinite(Date.parse(r.at ?? ''))) {
-      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(r.shared === true ? { shared: true } : {}), at: r.at as string };
+      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), at: r.at as string };
     }
   } catch {
     // Not JSON: read as unknown below.
