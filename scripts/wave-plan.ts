@@ -15,10 +15,10 @@ import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
-import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
-import { claimHolder, gitClaimStore } from './lib/claim-ref.ts';
+import { claimHolder, gitClaimStore, isClaimAbandoned } from './lib/claim-ref.ts';
 import { claimView } from './lib/claim-sync.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
+import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
@@ -125,40 +125,47 @@ function laneOf(flags: ReturnType<typeof parseFlags>, config: Config): string | 
 }
 
 /**
- * The issues whose claim ref another holder holds; refs that cannot be read add none, since `claim.ts` still refuses the
- * dispatch. A claim of this holder is its own whatever lane it was taken under.
+ * What the claim refs say, in one read: the issues another holder holds, and those whose claim was left behind
+ * (`isClaimAbandoned`), as by a session that stopped: the lane label it left holds nothing. Refs that cannot be read say
+ * neither, so every label holds, and `claim.ts` still refuses the dispatch. A claim of this holder is its own whatever
+ * lane it was taken under.
  */
-function refClaims(dir: string, lane: string | null): { claims: Record<string, string>; shared: boolean } {
+function refClaims(dir: string, lane: string | null): { claims: Record<string, string>; abandoned: ReadonlySet<string>; shared: boolean } {
+  const none = { claims: {}, abandoned: new Set<string>(), shared: false };
   try {
     const store = gitClaimStore(path.dirname(dir));
-    if (!store) return { claims: {}, shared: false };
+    if (!store) return none;
     const me = claimHolder(dir, resolveInitiativeLane(lane));
-    const others = new Map([...store.read()].filter(([, tip]) => tip.record.holder !== me.holder));
-    const view = claimView(others, me, Date.now());
-    return { claims: view.held, shared: view.shared };
+    const now = Date.now();
+    const tips = [...store.read()];
+    const view = claimView(new Map(tips.filter(([, tip]) => tip.record.holder !== me.holder)), me, now);
+    const abandoned = new Set(tips.filter(([, tip]) => isClaimAbandoned(tip.record, me, now)).map(([n]) => String(n)));
+    return { claims: view.held, abandoned, shared: view.shared };
   } catch (error) {
-    console.error(`wave-plan: claim refs unreadable, planning without them: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: {}, shared: false };
+    console.error(`wave-plan: claim refs unreadable, every label holds: ${error instanceof Error ? error.message : String(error)}`);
+    return none;
   }
 }
 
 /**
  * The claim refs other holders hold, the live peers' claims on this campaign dir, then the same-lane labels no own record claims
- * (`labelClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
- * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
- * plan: an unreadable one adds no record claim and says so on stderr, and every own-lane label holds.
+ * (`labelClaims`, less the abandoned ones of `refClaims`), and this session's own ids. A peer record with no `campaign_dir`
+ * (an older plugin) publishes the queue-wide set, own units included, so it is not read. The registry never fails the
+ * plan: an unreadable one adds no record claim and says so on stderr, and this session's own labels count as another's.
  */
 function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config, lane: string | null): { claims: Record<string, string>; own: string[]; otherHolders: string[] } {
   const lanes = ownLanes(lane);
   const refs = refClaims(dir, lane);
   const otherHolders = refs.shared ? Object.keys(refs.claims) : [];
+  const labelHolds = (own: readonly number[]): Record<string, string> =>
+    Object.fromEntries(Object.entries(labelClaims(issues, lanes, own)).filter(([n]) => !refs.abandoned.has(n)));
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     const own = ownViewForCampaign(dir);
-    return { claims: { ...labelClaims(issues, lanes, own.claims), ...refs.claims, ...peerClaims(peers) }, own: own.sessions, otherHolders };
+    return { claims: { ...labelHolds(own.claims), ...refs.claims, ...peerClaims(peers) }, own: own.sessions, otherHolders };
   } catch (error) {
     console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: { ...labelClaims(issues, lanes, []), ...refs.claims }, own: [], otherHolders };
+    return { claims: { ...labelHolds([]), ...refs.claims }, own: [], otherHolders };
   }
 }
 
