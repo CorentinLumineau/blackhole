@@ -353,7 +353,7 @@ then read-modify-write via `.tmp` + `mv`, bumping `refreshed_at` (`blackhole-sta
 
 **Consumer sweep**: no code under `scripts/` or `src/` currently switches/matches on the
 findings-ledger row's `phase` field (distinct from the unrelated queue-issue `IssuePhase` enum
-in `scripts/recovery-drift.ts`/`scripts/campaign-status.ts`, which is unaffected by this
+in `scripts/campaign-status.ts`, which is unaffected by this
 change). Only `fixtures/findings-ledger.example.json` and doc prose reference finding `phase`
 values today — adding `hunt` to the enum is a clean additive extension with zero consumer risk.
 

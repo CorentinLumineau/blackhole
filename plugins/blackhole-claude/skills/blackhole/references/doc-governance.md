@@ -234,10 +234,9 @@ The fix is not a literal port of mercure's `SessionStart` hook: blackhole's orch
 continuous session looped across many turns, not mercure's per-invocation Claude Code CLI
 session, so a `SessionStart` hook would fire once per orchestrator *session* rather than once
 per *turn* — under-delivering the "every phase sees documentation debt" guarantee the signal
-exists for. Instead, `blackhole-state.md` § Doc-Health Signal wires the refresh into the same
-per-turn cadence § Sync already uses for forge reconciliation — a markdown-instructed protocol
-step, not a Claude-Code-native hook, achieving the equivalent cadence with a primitive this repo
-already has.
+exists for. Instead, `blackhole-state.md` § Doc-Health Signal puts the refresh inside the
+forge sync, which runs every turn, at most once a day. A step that only a reference page named was
+not run for 111 days.
 
 Scope boundary restated in one sentence: this channel only ever refreshes blackhole's own
 Scope-1 `documentation/` tree by default; run with `--repo-root <consumer root>` it gives a
