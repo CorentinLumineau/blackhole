@@ -162,6 +162,9 @@ export function readShownIds(campaignDir: string): Record<string, string> {
 export function noteShownIds(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {
   const file = path.join(campaignDir, SHOWN_IDS_FILE);
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  // This note stays, unlike the lock beside it, and a repository that tracks `.blackhole/` may not ignore `.tmp/`.
+  const ignore = path.join(path.dirname(file), '.gitignore');
+  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
   withDecisionsLock(campaignDir, () => writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) }));
 }
 
