@@ -32,6 +32,8 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef|needs-owner)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
+// The note `audit-route.md` step 5 writes: the audit ran and its draft PR waits for the owner.
+const AUDIT_DONE = /^awaiting-audit-pr\b/;
 const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
@@ -86,6 +88,8 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
   const notes = issue.notes ?? '';
   if (issue.dispatch) return held('running');
+  // An audit entry's only pull request is the audit's draft, which the owner alone merges or closes.
+  if (issue.kind === 'audit') return held('owner');
   // An adopted PR is not foreign work: its lane or bot note must not strand it, so the adoption steps
   // run ahead of FOREIGN_HOLD. A live session, the owner and a trunk fix still hold it.
   if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') {
@@ -123,7 +127,7 @@ export function readyHold(
 ): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
-  if (OWNER_GATE.test(notes)) return 'owner';
+  if (OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes))) return 'owner';
   if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
@@ -225,6 +229,8 @@ export type WaveInput = {
   campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative>;
     /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
     peerClaims?: Record<string, string>;
+    /** Issue keys of a shared queue that another holder holds: their workers take none of this holder's slots. */
+    otherHolders?: string[];
     /** The config's `default_touch_paths`: an issue that still carries one has no known paths. */
     defaultTouchPaths?: string[];
     /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
@@ -310,8 +316,8 @@ export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
-  const liveIn = (issues: Issues): number => Object.values(issues).filter(holdsStamp).length;
-  const live = campaigns.reduce((n, c) => n + liveIn(c.issues), 0);
+  const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
+  const live = campaigns.reduce((n, c) => n + liveIn(c), 0);
   const stop = stopReason(input);
   const pause = stop !== null;
   const lightOnly = resource?.verdict === 'defer';
@@ -339,7 +345,7 @@ export function planWave(input: WaveInput): WavePlan {
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
       else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
-        const chain = chainFor(issue.route);
+        const chain = chainFor(issue.route, issue.kind, issue.design_approved);
         const next = stepAfterPhase(chain.steps, issue.phase);
         const kind = issue.phase === undefined || issue.phase === 'handle' ? 'new' : 'continue';
         if (chain.park) hold(n, 'park', [chain.park]);
@@ -451,7 +457,7 @@ export function planWave(input: WaveInput): WavePlan {
     const lines = campaigns.map((c) => ({
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
-      running: liveIn(c.issues),
+      running: liveIn(c),
       pullRequests: pullRequestsOf(c),
     }));
     const waitingLine = () => {
@@ -499,7 +505,7 @@ export function planWave(input: WaveInput): WavePlan {
   /** The units that could start with no limit, in total and with the live ones per repo. */
   const demand = () => {
     const units = fill(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false).units;
-    return { ready: units.length, wants: new Map(campaigns.map((c) => [c.repo, liveIn(c.issues) + units.filter((u) => u.repo === c.repo).length])) };
+    return { ready: units.length, wants: new Map(campaigns.map((c) => [c.repo, liveIn(c) + units.filter((u) => u.repo === c.repo).length])) };
   };
   /**
    * Gives slots nothing else can use to parts of a milestone that do not touch the rest of it (`disjointParts`). Only issues

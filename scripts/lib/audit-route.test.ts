@@ -1,3 +1,4 @@
+import { closedIssues } from './campaign-status/merged.ts';
 import { describe, expect, it } from 'bun:test';
 import { attributionLines } from './attribution.ts';
 import * as fs from 'fs';
@@ -232,5 +233,18 @@ describe('validateAuditor', () => {
   it('rejects an unknown status and requires a note when blocked', () => {
     expect(validateAuditor({ ...ok, status: 'ready' }).join()).toContain('invalid enum value');
     expect(validateAuditor({ status: 'blocked', issue: 1 })).toContain('note: required');
+  });
+});
+
+describe('the audit pull request body', () => {
+  const bodyFor = async (configRepo: string, over: Partial<AuditRouteIssue>) => {
+    const { ops, calls } = stub();
+    await runAudit({ issue: issue(over), configRepo, envelope: { contract_version: contract.contract_version, findings: [] }, run: 3, base: 'main', now: new Date('2026-12-04T00:00:00Z'), reportBody: '# Report' }, ops);
+    return (calls.prs[0] as { body: string }).body;
+  };
+
+  it('closes the audit issue on merge, qualified when the audited repo is another one', async () => {
+    expect(closedIssues(await bodyFor('acme/blackhole', { body: 'dimension: security\nrepo: acme/blackhole\n' }))).toEqual([40]);
+    expect(await bodyFor('acme/blackhole', {})).toContain('Closes acme/blackhole#40');
   });
 });

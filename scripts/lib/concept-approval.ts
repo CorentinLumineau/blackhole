@@ -17,6 +17,32 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isConceptRejection = (answer: string): boolean =>
   /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
 
+/** An answer that approves; anything else, a rejection included, is not an approval. */
+export const isAffirmativeAnswer = (answer: string): boolean =>
+  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
+
+/**
+ * An answer that approves a design or concept. The whole answer is the approval: a condition, a
+ * question or another choice after the approval word is none.
+ */
+export const isDesignApproval = (answer: string): boolean =>
+  /^(?:approve|approved|yes|ok|lgtm|oui|approuvé|d['’]accord|validé)(?: option [\p{L}\p{N}-]+)?(?: \(recommended\))?\s*[.!]*$/iu.test(
+    answer.normalize('NFC').replace(/[*_`]|[✅✔☑✓]\uFE0F?/gu, '').trim(),
+  );
+
+/** What a design card's answer asks for; `ask` is an unclear answer. */
+export const designAnswerKind = (answer: string): 'approve' | 'revise' | 'reject' | 'ask' => {
+  if (isDesignApproval(answer)) return 'approve';
+  if (/^(revise|rework|change)\b/i.test(answer.trim())) return 'revise';
+  return isConceptRejection(answer) ? 'reject' : 'ask';
+};
+
+/** Who moves next on a design answered `revise` or `reject`: the card is not asked again for that body. */
+export const DESIGN_NEXT_STEP = {
+  revise: 'Campaign: revise the design, then park it again',
+  reject: 'Owner: close the issue, or answer Revise with what to change',
+} as const;
+
 /**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
  * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.
@@ -50,13 +76,13 @@ export function conceptApprovalsFor(campaignDir: string, issue: number): Concept
   if (!Array.isArray(list)) return [];
 
   const rows = list.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
-  const notRejected = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || !isConceptRejection(row.answer);
+  const approves = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || isDesignApproval(row.answer);
   const out: ConceptApproval[] = [];
   for (const d of rows) {
     if (typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE_RE.test(d.date)) continue;
     const approval = parseConceptApproval(d.concept_approval);
     if (!approval || approval.issue !== issue) continue;
-    if (typeof d.id === 'string' && latestAnswers(rows, d.id, notRejected).refusal) continue;
+    if (!approves(d) || (typeof d.id === 'string' && latestAnswers(rows, d.id, approves).refusal)) continue;
     out.push(approval);
   }
   return out;

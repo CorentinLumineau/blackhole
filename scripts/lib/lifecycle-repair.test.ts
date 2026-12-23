@@ -53,6 +53,11 @@ describe('repairOrphans: an issue whose worker was lost', () => {
     expect(repairOrphans({ '7': entry }, view()).orphans).toEqual([]);
   });
 
+  test('an issue another holder holds is not freed, even when a session of this campaign is proven gone', () => {
+    const entry = { ...lost, dispatch: stamp(30) };
+    expect(repairOrphans({ '7': entry }, view({ ownerGone: () => true, heldElsewhere: () => true })).orphans).toEqual([]);
+  });
+
   test('a grouped member follows its lead', () => {
     const group = { group_id: 'g', group_lead: 7, group_members: [7, 8] };
     const members = (at: number) => ({ '7': { ...lost, ...group, dispatch: stamp(at) }, '8': { status: 'in-flight', phase: 'implement', ...group } });

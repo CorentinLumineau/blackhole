@@ -1317,7 +1317,7 @@ describe('syncQueue — same-lane peer PR guard', () => {
   describe('an own-lane PR of another clone', () => {
     const run = (over: Parameters<typeof sync>[0], prOver: Parameters<typeof pr>[1] = {}) =>
       sync({ issues: [issue(5)], prs: [pr(500, { headRefName: 'blackhole/issue-5', body: 'Closes #5', ...prOver })], localBranches: MAIN_ONLY, ...over }).queue.issues['5'];
-    const claims = (over: Partial<ClaimView> = {}): ClaimView => ({ held: {}, lapsed: {}, takeable: new Set(), ...over });
+    const claims = (over: Partial<ClaimView> = {}): ClaimView => ({ held: {}, lapsed: {}, takeable: new Set(), takenOver: {}, shared: false, ...over });
 
     test('is adopted once nobody holds the claim any more', () => {
       expect(run({ claims: claims() })).toMatchObject({ status: 'blocked', pr: null });

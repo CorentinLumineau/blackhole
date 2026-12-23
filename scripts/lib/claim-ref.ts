@@ -32,8 +32,8 @@ export const CLAIM_RENEW_MS = 30 * 60_000;
  * `shared`: its state travels on the state branch, so another machine can continue its work.
  */
 export type ClaimHolder = { lane: string; holder: string; host?: string; shared?: true };
-/** `replaced`: the holders whose claim was taken over, latest last. */
-export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string; replaced?: string[] };
+/** `replaced`: the holders whose claim was taken over, latest last. `since`: when `holder` got the claim; a renewal keeps it, `at` moves. */
+export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string; since?: string; replaced?: string[] };
 export type ClaimTip = { oid: string; record: ClaimRecord };
 /** `parent` is the tip the writer read, null when it read none. */
 export type ClaimWrite = { issue: number; parent: string | null; record: ClaimRecord };
@@ -129,7 +129,9 @@ const MAX_REPLACED = 20;
 /** The next record on top of `before`; a holder that claims again leaves the replaced ones. */
 const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number, before?: ClaimRecord): ClaimRecord => {
   const replaced = [...new Set([...(before?.replaced ?? []), ...(before ? [before.holder] : [])])].filter((h) => h !== me.holder).slice(-MAX_REPLACED);
-  return { v: 1, state, ...me, ...(replaced.length ? { replaced } : {}), at: new Date(now).toISOString() };
+  const at = new Date(now).toISOString();
+  const since = before?.holder === me.holder && before.state === 'held' ? (before.since ?? before.at) : at;
+  return { v: 1, state, ...me, ...(replaced.length ? { replaced } : {}), at, since };
 };
 
 export type AcquireOutcome = {
@@ -224,7 +226,7 @@ function parseRecord(message: string, committed: string): ClaimRecord {
     const r = JSON.parse(message) as Partial<ClaimRecord>;
     if (r.v === 1 && (r.state === 'held' || r.state === 'free') && LANE_NAME.test(r.lane ?? '') && /^[0-9a-f]{12}$/.test(r.holder ?? '') && Number.isFinite(Date.parse(r.at ?? ''))) {
       const replaced = Array.isArray(r.replaced) ? r.replaced.filter((h) => /^[0-9a-f]{12}$/.test(h)) : [];
-      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), ...(replaced.length ? { replaced } : {}), at: r.at as string };
+      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), ...(replaced.length ? { replaced } : {}), ...(Number.isFinite(Date.parse(r.since ?? '')) ? { since: r.since } : {}), at: r.at as string };
     }
   } catch {
     // Not JSON: read as unknown below.

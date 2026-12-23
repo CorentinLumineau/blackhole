@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { conceptApprovalsFor, parseConceptApproval } from './concept-approval.ts';
+import { conceptApprovalsFor, isDesignApproval, parseConceptApproval } from './concept-approval.ts';
 
 let dir: string;
 beforeEach(() => { dir = makeTempDir('concept-approval'); });
@@ -48,6 +48,11 @@ describe('conceptApprovalsFor', () => {
     expect(conceptApprovalsFor(dir, 7)).toHaveLength(1);
   });
 
+  test('a row whose recorded answer is not an approval does not count', () => {
+    writeDecisions({ decisions: [{ date: '2026-12-01', text: 'Design #7? → Revise', id: 'PD-1', answer: 'Revise', concept_approval: { issue: 7, body_hash: 'hash-7' } }] });
+    expect(conceptApprovalsFor(dir, 7)).toEqual([]);
+  });
+
   test('returns empty list when owner-decisions.json is absent', () => {
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);
   });
@@ -73,5 +78,21 @@ describe('conceptApprovalsFor', () => {
       ],
     });
     expect(conceptApprovalsFor(dir, 7)).toEqual([{ issue: 7, body_hash: 'hash-7' }]);
+  });
+});
+
+describe('isDesignApproval', () => {
+  test.each([
+    'approve', 'Approve', 'approved', 'yes', 'ok', 'OK.', 'lgtm!', 'oui', 'Approuvé', "d'accord", 'D’accord', 'validé',
+    'Approve option B', 'approve option 2 (recommended)', 'Approve (recommended)', 'Approve (Recommended).', '**Approve**', '✅ Approve', '✔ **Approve option A** (recommended)',
+  ])('approves "%s"', (answer) => {
+    expect(isDesignApproval(answer)).toBe(true);
+  });
+
+  test.each([
+    'Go back to the design', 'Go with option B instead', 'OK but change X', 'Ok, pas maintenant', 'Approved? No', 'Yes, but rework section 3 first',
+    'Confirm: reject', 'Ship nothing yet', 'Approve-with-changes', 'y a-t-il une autre option ?', 'Approved?', 'Approve option B instead', 'Revise', 'Reject', 'Not yet', 'Later', 'go', 'y', '',
+  ])('does not approve "%s"', (answer) => {
+    expect(isDesignApproval(answer)).toBe(false);
   });
 });

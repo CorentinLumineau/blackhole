@@ -303,12 +303,12 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
 }
 
 /** The claim refs of the campaign, read once per sync; null when they cannot be read, undefined when there are none. */
-function readClaims(store: ClaimStore | null): Map<number, ClaimTip> | null | undefined {
+function readClaims(store: ClaimStore | null, shared: boolean): Map<number, ClaimTip> | null | undefined {
   if (!store) return undefined;
   try {
     return store.read();
   } catch (error) {
-    console.error(`forge-sync: ${oneLine(error instanceof Error ? error.message : String(error))}; holds of other campaigns are kept as they are`);
+    console.error(`forge-sync: ${oneLine(error instanceof Error ? error.message : String(error))}; holds of other campaigns are kept as they are${shared ? ' and no worker is freed' : ''}`);
     return null;
   }
 }
@@ -405,7 +405,7 @@ export async function runForgeSync(
   };
   const store = opts.claimRefs ?? (opts.adapter ? null : gitClaimStore(path.dirname(path.resolve(campaignDir))));
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
-  const tips = readClaims(store);
+  const tips = readClaims(store, me.shared === true);
   const claims = tips && claimView(tips, me, Date.parse(now));
   const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n, prRowFetcher(path.dirname(path.resolve(campaignDir)))) : null));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), readLanding);
@@ -420,7 +420,7 @@ export async function runForgeSync(
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
     const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, ...peers });
-    const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
+    const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
     const rules = pauseBroken(synced.queue.initiatives, loops);

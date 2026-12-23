@@ -23,6 +23,7 @@ const STEP_ROLES: Record<ChainStep | DrainWorkerStep, readonly string[]> = {
   plan: ['planner'],
   implement: ['implementer'],
   'implement-docs': ['implementer'],
+  audit: ['auditor'],
   review: ['reviewer'],
   'fix-round': ['implementer'],
   'ci-fix': ['implementer'],
