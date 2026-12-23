@@ -70,3 +70,4 @@ Done means the acceptance criteria of the three tasks above.
 
 - 2026-12-23 — widen — `e2e/scenarios/staging-groups-and-roadmap/golden/trace.json` — it holds the usage line of `record-group.ts`, which names the new flag.
 - 2026-12-23 — correct — the answer to one issue does change in one case: without a lane, `--claim` on a closed issue answers `CLOSED` instead of `SKIP`. The old answer let a closed issue be dispatched.
+- 2026-12-23 — widen — `src/references/config-template.md` — its two rows on `claim_labels` say when the labels are released, and a split member is a new case.

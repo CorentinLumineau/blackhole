@@ -169,10 +169,10 @@ describe('runClaim', () => {
   describe('a group claimed as one', () => {
     const T0 = 1_766_000_000_000;
     const rival = { lane: 'claude', holder: 'bbbbbbbbbbbb' };
-    const claimGroup = async (answers: Record<number, string>, setup: (refs: ReturnType<typeof memoryStore>['refs']) => void = () => {}, lane: string | null = 'acct-a', stuck: number[] = []) => {
+    const claimGroup = async (answers: Record<number, string>, setup: (refs: ReturnType<typeof memoryStore>['refs'], hooks: ReturnType<typeof memoryStore>['hooks']) => void = () => {}, lane: string | null = 'acct-a', stuck: number[] = []) => {
       writeConfig(lane ? { catchup: { lane } } : {});
-      const { store, refs } = memoryStore();
-      setup(refs);
+      const { store, refs, hooks } = memoryStore();
+      setup(refs, hooks);
       const calls: string[] = [];
       const adapter = {
         viewerLogin: async () => 'me',
@@ -230,6 +230,16 @@ describe('runClaim', () => {
       const { out, calls } = await claimGroup({ 12: 'HELD' }, undefined, 'acct-a', [11]);
       expect(out).toMatchObject({ verdict: 'HELD', issue: 12, warning: 'the claim was not fully undone: #11 may keep its label (no answer)' });
       expect(calls).toEqual(['claim 11', 'claim 12', 'release 11']);
+    });
+
+    test('refs that cannot be given back do not stop the labels, nor hide the answer', async () => {
+      const down = () => { throw new Error('push failed'); };
+      const warning = 'the claim was not fully undone: the claim refs may still be held (push failed)';
+      const refused = await claimGroup({ 12: 'HELD' }, (_refs, hooks) => hooks.beforeWrite.push(() => {}, down));
+      expect(refused.out).toMatchObject({ verdict: 'HELD', issue: 12, warning });
+      expect(refused.calls).toEqual(['claim 11', 'claim 12', 'release 11']);
+      const rivals = await claimGroup({}, (refs, hooks) => (refs.set(12, { oid: 'x', record: claimRecord(rival, T0) }), hooks.beforeWrite.push(() => {}, down)));
+      expect(rivals.out).toMatchObject({ verdict: 'HELD', issue: 12, held_by: 'claude@bbbbbbbb', warning });
     });
 
     test('a claim this campaign had before the call survives a failed one', async () => {
