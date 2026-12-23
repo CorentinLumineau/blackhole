@@ -358,6 +358,7 @@ describe('forge-scope list/create run the forge CLI with one argument per value 
   const inShell = (shell: string, line: string, config: object) => {
     const dir = makeTempDir('forge-scope-run');
     const argvFile = path.join(dir, 'argv.json');
+    const stdinFile = path.join(dir, 'stdin.txt');
     for (const cli of ['gh', 'glab', 'gt']) {
       writeBunCliStub(
         path.join(dir, 'bin'),
@@ -365,6 +366,7 @@ describe('forge-scope list/create run the forge CLI with one argument per value 
         `const argv = process.argv.slice(2);
 if (argv[0] === '--version') { console.log('gitea.com/gitea/cli'); process.exit(0); }
 require('fs').writeFileSync(${JSON.stringify(argvFile)}, JSON.stringify(argv));
+require('fs').writeFileSync(${JSON.stringify(stdinFile)}, require('fs').readFileSync(0, 'utf-8'));
 console.log('out');
 console.error('err');
 process.exit(argv.includes('--boom') ? 4 : 0);`,
@@ -383,6 +385,7 @@ process.exit(argv.includes('--boom') ? 4 : 0);`,
       status: proc.exitCode,
       stdout: proc.stdout.toString('utf-8'),
       stderr: proc.stderr.toString('utf-8'),
+      stdin: fs.existsSync(stdinFile) ? fs.readFileSync(stdinFile, 'utf-8') : null,
       argv: fs.existsSync(argvFile) ? (JSON.parse(fs.readFileSync(argvFile, 'utf-8')) as string[]) : null,
     };
   };
@@ -409,6 +412,19 @@ process.exit(argv.includes('--boom') ? 4 : 0);`,
   test.skipIf(GH_CMD_STUB_UNRESOLVED)('the CLI exit status and both streams pass through', () => {
     const run = inShell('bash', 'list gh issue list --boom', {});
     expect({ status: run.status, stdout: run.stdout, stderr: run.stderr }).toEqual({ status: 4, stdout: 'out\n', stderr: 'err\n' });
+  });
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each(['--body-file -', '--body-file=-', '-F -', '-F-', '-F=-'])(
+    'gh create reads the caller stdin for %s',
+    (form) => {
+      expect(inShell('bash', `create gh issue create ${form} <<< 'from stdin'`, {}).stdin).toBe('from stdin\n');
+    },
+  );
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each(['gt', 'glab'])('%s is refused a stdin body it would receive empty', (cli) => {
+    const run = inShell('bash', `create ${cli} issue create --body-file=- <<< 'from stdin'`, {});
+    expect({ status: run.status, argv: run.argv }).toEqual({ status: 1, argv: null });
+    expect(run.stderr).toContain('stdin');
   });
 
   test('list-args prints one argument per line', () => {

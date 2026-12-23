@@ -13,7 +13,8 @@ records which one this run uses (`route.forge_channel`, `run-context.md`). The d
 **Scripts** (`scripts/**`) make every GitHub call as a REST call through `gh api`
 (`scripts/lib/forge-adapter/github.ts`), so they work on both the `gh` and `rest` channels. On
 `mcp` they cannot reach the forge. Run them with their no-forge option (`campaign-status.ts
---no-gh`) and make the call from the table below yourself.
+--no-gh`) and make the call from the table below yourself. Exception: `forge-scope.ts list|create`
+runs the CLI command you give it; off the `gh` channel read the flags with `list-args`/`create-args`.
 
 **Prose commands.** The playbooks write forge steps as `gh` porcelain commands (`gh pr view`,
 `gh issue list`, …). Those commands use GraphQL. GraphQL is blocked in Claude Code cloud
