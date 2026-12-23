@@ -99,8 +99,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    is handled as `unavailable`, with its stderr line logged. Fixed thresholds: `config-template.md` § Retired config keys.
 3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
-   with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
-   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, `effective` (the accepted wave's unit count; 0 for a round with no receipt) and reasons to
+   in which `wave-plan.ts check` did not exit 0: the file still holds the previous wave) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
+   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, `effective` (the accepted wave's unit count; 0 for a round with no receipt or a stop) and reasons to
    `.blackhole/pace-log.jsonl` (newest 200 rounds kept), plus the gh-budget verdict and `reset` when one ran. Pass the usage-budget and gh-budget stdout unchanged.
    Run it even when a gate said `STOP-NEW`, `defer` or a usage pause; a non-zero exit is logged and
    the turn goes on.

@@ -61,6 +61,8 @@ export const buildPaceRecord = (
   ghBudget: GhBudgetInput | null = null,
   scale: ScaleDecision | null = null,
 ): PaceRecord => {
+  // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
+  const rateLimitStop = pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
   return {
     at: new Date(now * 1000).toISOString(),
     planned,
@@ -74,10 +76,9 @@ export const buildPaceRecord = (
       : {}),
     gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
     ...(scale ? { scale } : {}),
-    // Workers spawn only from an accepted wave: without a receipt or its scale decision the round spawned none.
-    effective: receipt?.units.length ?? scale?.slots ?? 0,
-    // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
-    rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop',
+    // Workers spawn only from an accepted wave, and none in a stopped round, whose receipt is the previous wave's.
+    effective: rateLimitStop ? 0 : (receipt?.units.length ?? scale?.slots ?? 0),
+    rate_limit_stop: rateLimitStop,
     reasons: [...pace.reasons, ...(resource?.reasons ?? []), ...(usage?.reasons ?? []), ...(ghBudget?.reason ? [ghBudget.reason] : [])],
   };
 };

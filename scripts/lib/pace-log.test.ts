@@ -26,6 +26,17 @@ describe('buildPaceRecord', () => {
     expect(r.at).toBe(new Date(NOW * 1000).toISOString());
   });
 
+  test('a stopped round logs effective 0, though the receipt file still holds the previous wave', () => {
+    const ok = { verdict: 'ok' as const, reasons: [], wake_at: null };
+    const usage = { verdict: 'NO-SPAWN' as const, workers: 0, reasons: [], wake_at: null } as Parameters<typeof buildPaceRecord>[4];
+    const stops = [
+      buildPaceRecord(NOW, 2, { ...ok, verdict: 'STOP-NEW' }, null, null, wave('r#1', 'r#2')),
+      buildPaceRecord(NOW, 2, ok, null, usage, wave('r#1', 'r#2')),
+      buildPaceRecord(NOW, 2, ok, null, null, wave('r#1', 'r#2'), { verdict: 'stop', reset: null, reason: null } as Parameters<typeof buildPaceRecord>[6]),
+    ];
+    expect(stops.map((r) => [r.effective, r.rate_limit_stop])).toEqual([[0, true], [0, true], [0, true]]);
+  });
+
   test('without a receipt effective is the scale decision, and 0 without either: no wave was accepted', () => {
     const scale = decideScale({ live: 0, ready: 9, parallel_max: 4 });
     expect(buildPaceRecord(NOW, 4, pace, null, null, null, null, scale).effective).toBe(4);
