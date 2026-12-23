@@ -36,7 +36,7 @@ function baseEffects(): EffectsDocument {
   };
 }
 
-const GATE = 'bun run --cwd "${BLACKHOLE_PLUGIN_ROOT}" scripts/route-artifacts.ts --issue 42 --campaign-dir /tmp/sb/.blackhole --phase dispatch';
+const GATE = 'bun run --cwd "${BLACKHOLE_PLUGIN_ROOT}" scripts/route-artifacts.ts --issue 42 --campaign-dir /sandbox/.blackhole --phase dispatch';
 
 type Step = [id: string, tool: string, input: object] | [id: string, failed: boolean];
 
