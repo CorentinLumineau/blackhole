@@ -168,7 +168,13 @@ describe('eval-record CLI', () => {
       };
       const record = (root: string): Promise<number> => runCli(['--repo-root', root], { runner, skipAuthCheck: true });
 
+      const specPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'fixture.json');
+      const spec = JSON.parse(fs.readFileSync(specPath, 'utf-8'));
+      fs.writeFileSync(specPath, JSON.stringify({ ...spec, provenance: 'synthetic-seed' }));
       expect(await record(workerDir)).toBe(0);
+      expect(JSON.parse(fs.readFileSync(specPath, 'utf-8'))).toEqual(spec);
+      const workerEvals = path.join(workerDir, DEFAULT_EVALS_REL);
+      expect(checkLock(workerDir, workerEvals, readLock(workerEvals)).fixtures['demo-worker']).toMatchObject({ ok: true, notReRecorded: false });
       const manifestPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'manifest.json');
       expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')).recordedInputs)).toContain('composed:src/agents/implementer.md');
 
