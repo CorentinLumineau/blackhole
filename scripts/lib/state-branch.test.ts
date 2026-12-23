@@ -357,6 +357,55 @@ describe('state branch store (ADR-049)', () => {
     expect(Object.keys(mergeQueueJson(base, base, added).issues as object)).toEqual(['1', '2', '3', '4']);
   });
 
+  describe('a field removed on one side of a 3-way merge', () => {
+    const entry = { status: 'in_progress', dispatch: { at: 't1' }, last_review: { verdict: 'approved' }, initiative: 'I-1', milestone_id: 'M-1', pr_facts: { read_at: 't1' } };
+    const released = { status: 'ready', pr_facts: { read_at: 't1' } };
+    const refreshed = { ...entry, pr_facts: { read_at: 't2' } };
+    const merged = { status: 'ready', pr_facts: { read_at: 't2' } };
+    const queue = (issue: unknown, top: Record<string, unknown> = {}) => ({ ...top, issues: { '7': issue } });
+    const row = { id: 'F-00001', issue_ref: 7, vcode: 'V-X-01', file: 'a.ts', line: 1, summary: 's', status: 'open' };
+    const ledger = (r: unknown, top: Record<string, unknown> = {}) => ({ ...top, findings: [r], next_id: 2 });
+
+    test('stays removed from a queue entry, whichever side removed it (#2870)', () => {
+      expect(mergeQueueJson(queue(entry), queue(released), queue(refreshed)).issues).toEqual({ '7': merged });
+      expect(mergeQueueJson(queue(entry), queue(refreshed), queue(released)).issues).toEqual({ '7': merged });
+    });
+
+    test('stays removed from a ledger row and from the top level of both files (#2870)', () => {
+      const noted = { ...row, note: 'n' };
+      const fixed = { ...noted, status: 'fixed' };
+      for (const [local, remote] of [[row, fixed], [fixed, row]]) {
+        expect(mergeFindingsLedgerJson(ledger(noted), ledger(local), ledger(remote)).findings).toEqual([{ ...row, status: 'fixed' }]);
+      }
+      const top = { note: 'n' };
+      for (const [local, remote] of [[{}, top], [top, {}]]) {
+        expect(mergeQueueJson(queue(released, top), queue(released, local), queue(released, remote))).not.toHaveProperty('note');
+        expect(mergeFindingsLedgerJson(ledger(row, top), ledger(row, local), ledger(row, remote))).not.toHaveProperty('note');
+      }
+    });
+
+    test('comes back with the edit the other side made to it (#2870)', () => {
+      const base = queue({ status: 'ready', note: 'a' });
+      const removed = queue({ status: 'ready' });
+      const edited = queue({ status: 'ready', note: 'b' });
+      expect(mergeQueueJson(base, removed, edited).issues).toEqual(edited.issues);
+      expect(mergeQueueJson(base, edited, removed).issues).toEqual(edited.issues);
+      const cleared = queue({ status: 'ready', note: null });
+      expect(mergeQueueJson(base, cleared, edited).issues).toEqual(cleared.issues);
+    });
+
+    test('is not inferred from absence when there is no base (#2870)', () => {
+      const noted = { ...row, note: 'n' };
+      for (const [local, remote] of [[released, entry], [entry, released]]) {
+        expect(mergeQueueJson(undefined, queue(local), queue(remote)).issues).toEqual({ '7': expect.objectContaining({ dispatch: entry.dispatch, initiative: 'I-1' }) });
+      }
+      for (const [local, remote] of [[row, noted], [noted, row]]) {
+        expect(mergeFindingsLedgerJson(undefined, ledger(local), ledger(remote)).findings).toEqual([noted]);
+        expect(mergeQueueJson(undefined, queue(released, local), queue(released, remote))).toHaveProperty('note', 'n');
+      }
+    });
+  });
+
   describe('initiatives', () => {
     const plan = (status: string, m1: string, over: object = {}, issues = [1]) => ({ topic: 't', status, milestones: [{ id: 'M1', issues, status: m1 }], ...over });
     const merge = (base: object | null, local: object, remote: object) => {
