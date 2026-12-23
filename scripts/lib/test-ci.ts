@@ -47,6 +47,14 @@ export const SERIAL_TEST_FILES: readonly string[] = [
   'scripts/verify.runner.test.ts',
 ];
 
+/**
+ * Milliseconds per test file, by which bun splits the shards evenly and starts the slowest file first. A file without an
+ * entry counts as the median and an entry without a file is ignored, so the list may lag behind the suite. It is
+ * committed because all shards of a run must split by the same numbers, or a file could run in none of them.
+ * To measure again: add `--update-timings` to the command that `--pass parallel` prints, so that the serial files stay out.
+ */
+export const TIMINGS_FILE = 'fixtures/test-timings.json';
+
 const KNOWN_FLAGS = ['workers', 'cap-env', 'pass', 'shard'];
 const USAGE = 'Usage: bun run scripts/lib/test-ci.ts [--workers <N>] [--cap-env <ENV_VAR>] [--pass parallel [--shard <i>/<n>] | --pass serial]';
 
@@ -96,6 +104,7 @@ export const buildParallelCommand = (
   '--timeout',
   String(timeoutMs),
   `--parallel=${workers}`,
+  `--timings=${TIMINGS_FILE}`,
   ...(shard === undefined ? [] : [`--shard=${shard}`]),
   ...serialFiles.flatMap((file) => ['--path-ignore-patterns', file]),
 ];

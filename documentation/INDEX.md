@@ -433,6 +433,7 @@
 | plans/plan-peer-claims-per-session-publish.md | Per-session peer claims[] publish (ADR-057 Option B, slice A of #2666): campaign_dir, succession inheritance, claim capture | plan | archived | on issue-close #2673 |
 | plans/plan-peers-row-notes-a-second-account-under-one-lane.md | Peers row notes a second account reading usage under one lane (display only, issue #2665) | plan | archived | on issue-close #2665 |
 | plans/plan-perf-campaign-status-summary-mode-catchup-stalls-45s-with-sequential-pr-signal-c.md | Plan for issue 1771: campaign-status --summary skips per-PR signal and budget reads and probes usage once, so catchup stops stalling | plan | archived | on issue-close #1771 |
+| plans/plan-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | perf(ci): balance the test shards and cut the six slowest test files | plan | archived | on issue-close #2935 |
 | plans/plan-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Reland the parallel Verify test runner with the ubuntu --parallel hang root-caused and pass 1 bounded (issue #2568); skip-track record, plan is the issue acceptance criteria | plan | archived | on issue-close #2568 |
 | plans/plan-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | perf(ci): the macOS leg finishes about 9 minutes after the merge gate | plan | archived | on issue-close #2928 |
 | plans/plan-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | perf(state): the state write guard loads the planner and the forge layer in every CLI that writes state | plan | archived | on issue-close #2929 |
@@ -817,6 +818,7 @@
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
+| reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |

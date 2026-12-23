@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { spawn, type SpawnOptions } from 'node:child_process';
+import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
@@ -17,6 +17,7 @@ import {
   resolveWorkers,
   runTestCi,
   spawnBounded,
+  TIMINGS_FILE,
   wrapCommand,
 } from './test-ci.ts';
 
@@ -64,11 +65,42 @@ describe('command builders', () => {
       '--timeout',
       '60000',
       '--parallel=4',
+      '--timings=fixtures/test-timings.json',
       '--path-ignore-patterns',
       'scripts/a.test.ts',
       '--path-ignore-patterns',
       'scripts/b.test.ts',
     ]);
+  });
+
+  test('the committed timings have the form bun reads', () => {
+    const { version, files } = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, TIMINGS_FILE), 'utf8')) as { version: number; files: Record<string, number> };
+    expect(version).toBe(1);
+    expect(Object.entries(files).filter(([file, ms]) => !/^[\w./-]+\.test\.ts$/.test(file) || !(ms > 0))).toEqual([]);
+    expect(Object.keys(files)).toContain('scripts/e2e.test.ts');
+  });
+
+  test('two shards run every file once when the timings miss a file and name one that is gone', () => {
+    const dir = makeTempDir('test-timings');
+    try {
+      const names = ['a', 'b', 'c', 'new'].map((n) => `${n}.test.ts`);
+      for (const n of names) {
+        fs.writeFileSync(path.join(dir, n), `import { test } from 'bun:test';\ntest('t', () => require('fs').appendFileSync(process.env.RAN, '${n}\\n'));\n`);
+      }
+      fs.mkdirSync(path.join(dir, path.dirname(TIMINGS_FILE)));
+      fs.writeFileSync(path.join(dir, TIMINGS_FILE), JSON.stringify({ version: 1, files: { 'a.test.ts': 9000, 'gone.test.ts': 8000, 'b.test.ts': 10, 'c.test.ts': 10 } }));
+      const ran = [1, 2].map((shard) => {
+        const [cmd, ...args] = buildParallelCommand(1, [], TEST_TIMEOUT_MS, `${shard}/2`);
+        const log = path.join(dir, `ran-${shard}`);
+        expect(spawnSync(cmd, args, { cwd: dir, env: { ...process.env, RAN: log } }).status).toBe(0);
+        return fs.readFileSync(log, 'utf8').trim().split('\n');
+      });
+      expect(ran.flat().sort()).toEqual([...names].sort());
+      // Without the timings, bun deals the files out in turn and this shard gets a second one.
+      expect(ran.find((files) => files.includes('a.test.ts'))).toEqual(['a.test.ts']);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('buildSerialCommand runs every serial file with timeout and no --parallel flag', () => {
