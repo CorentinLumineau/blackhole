@@ -23,7 +23,7 @@ A test with an empty body is refused as proof of a V-code when its line ends in 
 - `documentation/decisions/INDEX.md`
 
 ## Documentation Impact
-19 summaries in `documentation/decisions/INDEX.md` now equal the frontmatter of their ADR.
+16 rows of `documentation/decisions/INDEX.md` now hold the summary of their ADR. Three more of the 19 differences were the mark of an amended ADR, which a row may keep.
 
 ## Critical Files
 - `scripts/lib/eval/enforcement-coverage.ts`
