@@ -10,9 +10,14 @@ Before creating a new file under a consumer repo's `documentation/` tree: grep t
 folder (and `documentation/INDEX.md` if present) for an existing doc covering the same
 concern. If a match exists, update it in place — do not create a new file (`V-DOC-GOV-01`).
 
+## Waiting Behind a Code Merge
+
+A document that waits for a code merge describes code that can still change. Once the code is merged, read the
+document again against `main` and correct it before it merges.
+
 ## Canonical Naming
 
-One file per concern, named `{concern-slug}.md` — never date-stamped. Slug derivation SSOT:
+One file per concern, named `{concern-slug}.md` — never date-stamped. A spec or a plan never shares a file with another concern, because lanes would then edit one file at the same time; indexes, logs and journals are aggregates by design. Slug derivation SSOT:
 `scripts/lib/concern-slug.ts` (`deriveConcernSlug`, `planTargetPath`, `reviewTargetPath`, `analysisTargetPath`). Two
 exemptions keep a filename prefix ahead of `{concern-slug}.md`: ADR files, which keep their
 sequential identifier (`ADR-{NNN}-{slug}.md`), and durable research notes under

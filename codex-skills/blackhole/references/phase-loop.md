@@ -333,6 +333,7 @@ file or schedule discoveries until incident mode exits.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Leave the findings ledger row `status: open` (low-value, below the floor). Do not file a GitHub issue to keep the backlog clean and noise-free.
+- **Recurring lesson** (independent of the score above): when a finding repeats a lesson already in the ledger, tag both rows with one kebab-case name, then promote: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs repo-root>/.blackhole/findings-ledger.json`, then `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/triage-deferred-findings.ts --promote --ledger <abs repo-root>/.blackhole/findings-ledger.json`. Promotion files one `[Kaizen] promote: <pattern>` issue for two distinct findings with the same V-code and pattern, and nothing for a pattern that already has one; when it prints a milestone to set, set it.
 - **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. Repeat a stderr line it prints in the turn's status line: a path it could not read keeps documents out of the archive. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
   - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
@@ -432,6 +433,10 @@ in-scope issue is already `status: merged` while at least one sibling in scope i
 `status: ready`/`in-flight` — skip this turn's hunt wave entirely. Do not consume a `waves`
 increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate next turn.
 
+**Broken-journal no-op (evaluate second):** run the `deviations.ts` command of step 2 on a file that holds
+`{"findings": []}`. On a non-zero exit the deviation journal cannot be read: skip this turn's hunt wave in the same way,
+with no hunter spawned and `hunt_state` untouched, and report the error it prints.
+
 ### 5-step wave protocol
 
 1. **Spawn.** Spawn `hunter` with the round-robin-selected `kind` and its territory directive
@@ -440,7 +445,12 @@ increment, do not mark a dry wave, do not touch `hunt_state` at all. Re-evaluate
 2. **Dedup.** Against the ledger idempotency key `(vcode, file, line, issue_ref)` **and** open
    forge issues (title/`file:line` match) — a `CONFIRMED` finding matching an existing ledger
    row or an already-open `[Kaizen]` issue for the same `file:line` is dropped before gating,
-   never re-filed.
+   never re-filed. Then set apart what was chosen on purpose (ADR-142): save the `CONFIRMED` findings that are left as
+   `{"findings": [...]}` and run
+   `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/lib/deviations.ts --repo-root <abs repo-root> --findings <abs file>`.
+   Each finding it prints is covered by the deviation journal: write its ledger row with `status: intentional` and the
+   printed `reason`, and never file it. The journal was readable before step 1, so on a non-zero exit correct the findings
+   file and run it again.
 3. **Gate + file.** Apply `V-PARETO-03` (`Priority = Gain * (11 - Effort) >= 30`) plus the bug
    severity floor: a `kind: bug` finding with `severity: BLOCK` or `severity: HIGH` always
    files regardless of computed Priority (severity-term reconciliation — the hunter's shipped

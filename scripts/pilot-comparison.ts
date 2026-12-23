@@ -39,7 +39,7 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
   let adapter = opts.adapter;
   if (!adapter) {
     const resolved = resolveForgeForRepo(path.dirname(path.resolve(campaignDir)), config.forge);
-    if (!resolved.ok) throw new Error(resolved.error);
+    if (!resolved.ok) throw new Error(resolved.detail);
     adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge });
   }
   const readCap = opts.readCap ?? MERGED_PR_LIMIT;

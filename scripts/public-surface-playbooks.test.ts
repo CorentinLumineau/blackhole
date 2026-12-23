@@ -1,0 +1,42 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+
+const read = (rel: string): string => fs.readFileSync(path.resolve(import.meta.dirname, '..', rel), 'utf-8');
+
+/** The text from `start` up to the next `end`, with line breaks folded. */
+const between = (text: string, start: string, end: string): string => {
+  const from = text.indexOf(start);
+  expect(from).toBeGreaterThanOrEqual(0);
+  return text.slice(from, text.indexOf(end, from + start.length)).replace(/\s+/g, ' ');
+};
+
+describe('planner.md, step 7', () => {
+  const step = between(read('src/agents/planner.md'), '7. **Generate Plan Sections**', '\n8. ');
+
+  test('one pilot module, then the rules drawn from it, then the others', () => {
+    expect(step).toMatch(/starts with one pilot module, then writes down the rules drawn from it, and only then scales/);
+  });
+
+  test('a plan names public surface changes apart from internal ones', () => {
+    expect(step).toMatch(/each change to the public surface \(`reviewer\.md` § Review Order: Public Surface First\) apart from the internal changes/);
+  });
+});
+
+test('reviewer.md starts the review with the public surface, before the checklist', () => {
+  const reviewer = read('src/agents/reviewer.md');
+  const order = between(reviewer, '### Review Order: Public Surface First', '\n## ');
+  expect(order).toContain('Review the public surface first, then the internals.');
+  expect(order).toMatch(/what something outside a module depends on: exported names used elsewhere, command line flags, file schemas and config keys, worker return contracts/);
+  expect(reviewer.indexOf('### Review Order: Public Surface First')).toBeLessThan(reviewer.indexOf('\n## Audit Checklist'));
+});
+
+test('doc-governance.md has a waiting document read again against main before it merges', () => {
+  const waiting = between(read('src/references/doc-governance.md'), '## Waiting Behind a Code Merge', '\n## ');
+  expect(waiting).toMatch(/read the document again against `main` and correct it before it merges/);
+});
+
+test('doc-governance.md keeps each spec and plan in a file of its own', () => {
+  const naming = between(read('src/references/doc-governance.md'), '## Canonical Naming', '\n## ');
+  expect(naming).toContain('A spec or a plan never shares a file with another concern');
+});

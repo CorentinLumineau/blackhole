@@ -155,6 +155,8 @@ export interface EvalSandboxOptions {
   seeds?: string[];
   forgeSeedPath?: string;
   forgeIssues?: ForgeIssueSeed[];
+  /** A directory copied to the sandbox's `.blackhole/`, which git there ignores. */
+  campaignPath?: string;
   shimDir?: string;
 }
 
@@ -213,6 +215,12 @@ export async function withEvalSandbox<T>(
       }
       runGit(repoPath, ['remote', 'add', 'origin', remotePath]);
       runGit(repoPath, ['push', '-q', 'origin', 'main']);
+
+      if (options.campaignPath) {
+        fs.cpSync(options.campaignPath, path.join(repoPath, '.blackhole'), { recursive: true });
+        fs.mkdirSync(path.join(repoPath, '.git', 'info'), { recursive: true });
+        fs.appendFileSync(path.join(repoPath, '.git', 'info', 'exclude'), '\n/.blackhole/\n', 'utf-8');
+      }
 
       const forgeStatePath = path.join(stateDir, 'forge.json');
       const forgeLogPath = path.join(stateDir, 'forge-writes.jsonl');

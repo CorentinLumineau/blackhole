@@ -4,7 +4,7 @@ import { parseMdFrontmatter } from '../lib/build/content.ts';
 import { CLAUDE_NATIVE_GENERATED_DIRS, COMMITTED_TARGET_TREES } from '../lib/build/paths.ts';
 import { root, read, type CheckResult } from './check-utils.ts';
 import { walkMdFilesAbs } from '../lib/check-common.ts';
-import { findUnresolvedCitations } from '../lib/cited-paths.ts';
+import { findUnresolvedCitations, livingDocs } from '../lib/cited-paths.ts';
 import { fencedLineMask } from '../lib/markdown-headings.ts';
 
 // ADR-007 T5/R2' — links.check.ts: markdown cross-reference integrity + epic-runbook linkage
@@ -155,11 +155,11 @@ export const findCompiledDeadMarkdownLinks = (repoRoot: string = root): string[]
   return errors;
 };
 
-// V-LINK-01: src/**/*.md and compiled output cross-references resolve on disk;
+// V-LINK-01: the links of src/**/*.md, of every living document (LIVING_DOCS) and of compiled output resolve on disk;
 // documentation/decisions/*.md ADR cross-references (related: frontmatter + inline ADR-NNN mentions) resolve locally;
-// backticked repository paths in living documents resolve (scope: LIVING_DOCS).
+// backticked repository paths in living documents resolve.
 export const findLinkErrors = (repoRoot: string): string[] => [
-  ...walkMdFilesAbs(path.join(repoRoot, 'src')).flatMap((abs) =>
+  ...[...walkMdFilesAbs(path.join(repoRoot, 'src')), ...livingDocs(repoRoot).filter((rel) => !rel.startsWith('src/')).map((rel) => path.join(repoRoot, rel))].flatMap((abs) =>
     findDeadMarkdownLinks(abs, fs.readFileSync(abs, 'utf-8'), path.relative(repoRoot, abs)),
   ),
   ...findCompiledDeadMarkdownLinks(repoRoot),

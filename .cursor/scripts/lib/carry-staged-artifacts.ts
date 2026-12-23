@@ -298,7 +298,7 @@ const resolveExistingAncestor = (p: string): string => {
  * `resolveExistingAncestor` first — either side may traverse a symlink (an OS tmpdir routinely
  * is one), so a raw `path.resolve` + `startsWith` comparison decides containment on unresolved
  * strings and misses exactly the symlinked-ancestor case. */
-const isWithinRoot = (candidate: string, root: string): boolean => {
+export const isWithinRoot = (candidate: string, root: string): boolean => {
   const realCandidate = resolveExistingAncestor(candidate);
   const realRoot = resolveExistingAncestor(root);
   return realCandidate === realRoot || realCandidate.startsWith(realRoot + path.sep);

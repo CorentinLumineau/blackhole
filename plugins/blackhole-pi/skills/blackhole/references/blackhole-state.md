@@ -388,7 +388,8 @@ commit(s) behind origin/<branch>. Run git pull --rebase origin <branch> in <path
 fetch failure also refuses, since an unverified state is not a fresh one, and so does every guarded write while
 `config.json` does not parse, since the branch to compare with is then unknown. Uncommitted edits and
 origin commits on other paths never count as behind. A `local` repo is never fetched and never
-refused. `doctor` reports the same result as a `state-kind` WARN row at every start. This is not
+refused. `doctor` reports the same result as a `state-kind` row at every start: a checkout that is
+behind is a BLOCK, so it does not launch, and a failed fetch is a WARN. This is not
 the `state_store: local | branch` axis (ADR-049), which says whether the disk outlives the session.
 
 ## Doc-Health Signal
