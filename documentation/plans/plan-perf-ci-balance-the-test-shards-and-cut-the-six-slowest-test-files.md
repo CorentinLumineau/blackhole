@@ -7,7 +7,7 @@ review_trigger: "on issue-close #2935"
 created: 2026-12-23
 last_updated: 2026-12-23
 issue: "#2935"
-track: quick
+track: standard
 supersedes_adr: null
 ---
 
