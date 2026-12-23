@@ -39,45 +39,50 @@ interface RowOutcome {
   syntheticSeed: boolean;
 }
 
-function isSyntheticSeedCitation(
+/** What one behavioural citation proves: only a recording of the current prompt, or a unit test, is `behavioural`. */
+function citationProof(
   citation: TestCitation,
   outcomes: RowOutcome[] | undefined,
   fixtureSyntheticSeed: Map<string, boolean>,
-): boolean {
+  notReRecorded: ReadonlySet<string>,
+): 'behavioural' | 'notReRecorded' | 'syntheticSeed' {
   if (citation.path) {
     const posix = toPosixPath(citation.path);
     const fxId = path.posix.basename(posix);
     if (fixtureSyntheticSeed.has(fxId)) {
-      return fixtureSyntheticSeed.get(fxId)!;
+      if (fixtureSyntheticSeed.get(fxId)) return 'syntheticSeed';
+      return notReRecorded.has(fxId) ? 'notReRecorded' : 'behavioural';
     }
     if (!posix.startsWith(`${DEFAULT_EVALS_REL}/`)) {
-      return false;
+      return 'behavioural';
     }
   }
-  return Boolean(outcomes && outcomes.length > 0 && outcomes.every((o) => o.syntheticSeed));
+  if (!outcomes || outcomes.length === 0) return 'behavioural';
+  if (outcomes.every((o) => o.syntheticSeed)) return 'syntheticSeed';
+  return outcomes.some((o) => !o.syntheticSeed && !notReRecorded.has(o.fixture)) ? 'behavioural' : 'notReRecorded';
 }
 
 function proofKindOf(
   row: InventoryRow,
   outcomes: RowOutcome[] | undefined,
   fixtureSyntheticSeed: Map<string, boolean>,
+  notReRecorded: ReadonlySet<string>,
 ): keyof DimensionScore['proof'] {
   const rowCitations = (row.tests ?? []).filter((t) => t.strength === 'row');
-  const behaviouralCitations = rowCitations.filter((c) => c.kind === 'behavioural');
-  if (behaviouralCitations.length > 0) {
-    const hasRecordedOrUnitProof = behaviouralCitations.some(
-      (c) => !isSyntheticSeedCitation(c, outcomes, fixtureSyntheticSeed),
-    );
-    return hasRecordedOrUnitProof ? 'behavioural' : 'syntheticSeed';
+  const proofs = rowCitations
+    .filter((c) => c.kind === 'behavioural')
+    .map((c) => citationProof(c, outcomes, fixtureSyntheticSeed, notReRecorded));
+  if (proofs.length > 0) {
+    return (['behavioural', 'notReRecorded'] as const).find((p) => proofs.includes(p)) ?? 'syntheticSeed';
   }
   return rowCitations.length > 0 ? 'registration' : 'none';
 }
 
 const blankDimension = (): DimensionScore => ({
   rows: 0,
-  proof: { behavioural: 0, syntheticSeed: 0, registration: 0, none: 0 },
+  proof: { behavioural: 0, syntheticSeed: 0, notReRecorded: 0, registration: 0, none: 0 },
   assertionHealth: { healthy: 0, known: 0, failing: 0, applicable: 0 },
-  liveCoverage: { covered: 0, syntheticSeed: 0, known: 0, failing: 0, staleLock: 0, none: 0 },
+  liveCoverage: { covered: 0, syntheticSeed: 0, known: 0, failing: 0, staleLock: 0, notReRecorded: 0, none: 0 },
 });
 
 export interface ScoreInput {
@@ -85,6 +90,8 @@ export interface ScoreInput {
   workers: WorkerReplayResult[];
   reviewers: ReviewerReplayResult[];
   lockFresh: Record<string, boolean>;
+  /** Fixtures whose recording predates their current prompt (`FixtureLockCheckItem.notReRecorded`). */
+  notReRecorded?: ReadonlySet<string>;
 }
 
 /**
@@ -134,12 +141,15 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
     }
   }
 
+  const notReRecorded = input.notReRecorded ?? new Set<string>();
+  const reRecorded = (fixture: string): boolean => !notReRecorded.has(fixture);
+
   for (const row of input.rows) {
     const dim = dimensions[dimensionOf(row)];
     dim.rows += 1;
 
     const outcomes = byRow.get(row.id);
-    dim.proof[proofKindOf(row, outcomes, fixtureSyntheticSeed)] += 1;
+    dim.proof[proofKindOf(row, outcomes, fixtureSyntheticSeed, notReRecorded)] += 1;
 
     if (!outcomes || outcomes.length === 0) {
       dim.liveCoverage.none += 1;
@@ -157,7 +167,8 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
     const allFresh = outcomes.every((o) => input.lockFresh[o.fixture] === true);
     if (!allFresh) dim.liveCoverage.staleLock += 1;
     else if (status === 'healthy') {
-      if (outcomes.some((o) => !o.syntheticSeed)) dim.liveCoverage.covered += 1;
+      if (outcomes.some((o) => !o.syntheticSeed && reRecorded(o.fixture))) dim.liveCoverage.covered += 1;
+      else if (outcomes.some((o) => !reRecorded(o.fixture))) dim.liveCoverage.notReRecorded += 1;
       else dim.liveCoverage.syntheticSeed += 1;
     } else dim.liveCoverage[status] += 1;
   }
@@ -167,9 +178,10 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
   const revPassing = input.reviewers.filter((r) => r.pass).length;
   const revFailing = input.reviewers.filter((r) => !r.pass).length;
   const cleanBlocks = clean.reduce((sum, r) => sum + r.cleanBlocksCount, 0);
-  const revCovered = input.reviewers.filter(
+  const revRecorded = input.reviewers.filter(
     (r) => r.pass && input.lockFresh[r.id] === true && !isSyntheticSeed(r.provenance),
-  ).length;
+  );
+  const revNotReRecorded = revRecorded.filter((r) => !reRecorded(r.id)).length;
   const revSyntheticSeed = input.reviewers.filter(
     (r) => r.pass && input.lockFresh[r.id] === true && isSyntheticSeed(r.provenance),
   ).length;
@@ -187,9 +199,10 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
         cleanBlocks,
       },
       liveCoverage: {
-        covered: revCovered,
+        covered: revRecorded.length - revNotReRecorded,
         syntheticSeed: revSyntheticSeed,
         staleLock: revStale,
+        notReRecorded: revNotReRecorded,
       },
     },
   };
@@ -233,8 +246,8 @@ export function compareScoreToBaseline(
     if (c.proof.behavioural < b.proof.behavioural) {
       regressions.push(`${dim}: proof.behavioural dropped from ${b.proof.behavioural} to ${c.proof.behavioural}`);
     } else if (
-      c.proof.behavioural + c.proof.syntheticSeed <
-      b.proof.behavioural + (b.proof.syntheticSeed ?? 0)
+      c.proof.behavioural + c.proof.syntheticSeed + c.proof.notReRecorded <
+      b.proof.behavioural + (b.proof.syntheticSeed ?? 0) + (b.proof.notReRecorded ?? 0)
     ) {
       regressions.push(
         `${dim}: proof.syntheticSeed dropped from ${b.proof.syntheticSeed ?? 0} to ${c.proof.syntheticSeed} without graduating to behavioural`,
@@ -302,17 +315,17 @@ export function formatScoreReport(score: EvalScoreReport): string {
     ),
     table(
       'Live coverage (lock-fresh recorded fixtures; syntheticSeed tracked separately):',
-      ['covered', 'syntheticSeed', 'known', 'failing', 'staleLock', 'none'],
+      ['covered', 'syntheticSeed', 'known', 'failing', 'staleLock', 'notReRecorded', 'none'],
       (d, c) => d.liveCoverage[c as keyof DimensionScore['liveCoverage']],
     ),
     table(
       'Row proof composition (syntheticSeed separated from re-recorded behavioural proof):',
-      ['rows', 'behavioural', 'syntheticSeed', 'registration', 'none'],
+      ['rows', 'behavioural', 'syntheticSeed', 'notReRecorded', 'registration', 'none'],
       (d, c) => (c === 'rows' ? d.rows : d.proof[c as keyof DimensionScore['proof']]),
     ),
     `Reviewer dimension (${r.fixtures} fixtures: ${r.incidents} incidents, ${r.clean} clean):`,
     `  assertionHealth: passing=${r.assertionHealth.passing} failing=${r.assertionHealth.failing} cleanBlocks=${r.assertionHealth.cleanBlocks}`,
-    `  liveCoverage:    covered=${r.liveCoverage.covered} syntheticSeed=${r.liveCoverage.syntheticSeed} staleLock=${r.liveCoverage.staleLock}`,
+    `  liveCoverage:    covered=${r.liveCoverage.covered} syntheticSeed=${r.liveCoverage.syntheticSeed} staleLock=${r.liveCoverage.staleLock} notReRecorded=${r.liveCoverage.notReRecorded}`,
   ].join('\n\n');
 }
 
@@ -331,5 +344,6 @@ export function collectScoreInputs(repoRoot: string): ScoreInput {
     workers: replayed.workers,
     reviewers: replayed.reviewers,
     lockFresh,
+    notReRecorded: new Set(Object.entries(lockCheck.fixtures).filter(([, f]) => f.notReRecorded).map(([id]) => id)),
   };
 }

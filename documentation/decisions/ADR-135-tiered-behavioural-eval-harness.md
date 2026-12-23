@@ -4,7 +4,7 @@ summary: "A tiered behavioural eval harness with zero runtime dependencies: an o
 status: accepted
 review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows"
 created: 2026-12-11
-last_updated: 2026-12-11
+last_updated: 2026-12-23
 related:
   - documentation/reference/behavioural-eval-harness.md
   - documentation/decisions/ADR-007-drift-proof-toolchain-reseating.md
@@ -35,6 +35,6 @@ Every prompt-enforced V-code in `src/references/blackhole-vcodes.md` was proven 
 
 ## Consequences
 
-- `bun run verify` gains three blocking checks; any edit to `src/agents/*.md` or a declared audit module requires `bun run eval:lock write`.
+- `bun run verify` gains three blocking checks; any edit to `src/agents/*.md` or a declared audit module requires `bun run eval:lock write`. That refreshes the lock only: a recorded fixture whose `recordedInputs` no longer match its prompt is reported as not re-recorded and does not count as `covered` until `bun run eval:record` records it again.
 - Adding a V-code row requires an inventory regeneration (`bun run eval:inventory`) and a coverage-map entry.
 - The 84 pending-fixture rows are the backlog for real recorded fixtures.
