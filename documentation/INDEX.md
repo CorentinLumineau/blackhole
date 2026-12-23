@@ -639,6 +639,7 @@
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
 | reviews/review-docs-vcodes-v-doc-gov-02-cites-lifecycle-required-keys.md | Review artifact for issue #1940 (LGTM) | review | current | on file change |
+| reviews/review-drafts-the-owner-holds-use-up-the-cap-on-open-agent-pull-requests.md | Review artifact for issue #2946 (LGTM) | review | current | on file change |
 | reviews/review-e2e-route-the-18-scripts-no-t2-scenario-can-run-to-their-tier-in-coverage-ts-pd.md | Review artifact for issue #2564 (LGTM) | review | current | on file change |
 | reviews/review-e2e-runner-bound-each-scenario-step-spawn-and-name-the-stalled-step.md | Review artifact for issue #2571 (LGTM) | review | current | on file change |
 | reviews/review-eval-record-implementer-tdd-and-branch-re-records-flake-fixture-advertises-npm-t.md | Review artifact for issue #2656 (LGTM) | review | current | on file change |
