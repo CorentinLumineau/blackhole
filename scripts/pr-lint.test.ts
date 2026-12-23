@@ -387,6 +387,18 @@ describe.skipIf(IS_WINDOWS)('pr-lint review trace', () => {
     expect(r.out).toContain('pr-lint: OK');
   });
 
+  test('the run for `opened` only warns: the lane claim adds the label with GITHUB_TOKEN, which fires no `labeled` run', () => {
+    const r = lint(['ready'], { REVIEW_TRACE_TODAY: FROM, PR_EVENT_ACTION: 'opened' });
+    expect(r.code).toBe(0);
+    expect(r.out).toContain('::warning::Review trace: no review document');
+    expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, PR_EVENT_ACTION: 'synchronize' }).code).toBe(1);
+  });
+
+  test.each(['soon', '2027-1-5', '2027-01-05T00:00', ''])('a malformed REVIEW_TRACE_FAIL_FROM (%p) falls back to 2026-12-30', (bad) => {
+    expect(lint(['ready'], { REVIEW_TRACE_TODAY: '2026-12-29', REVIEW_TRACE_FAIL_FROM: bad }).code).toBe(0);
+    expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, REVIEW_TRACE_FAIL_FROM: bad }).code).toBe(1);
+  });
+
   test('taking the label off before the document is pushed fails, which is why the order is fixed', () => {
     expect(lint(['ready'], { REVIEW_TRACE_TODAY: FROM, FAKE_PR_LABELS: '', FAKE_FILES: 'scripts/x.ts' }).code).toBe(1);
   });

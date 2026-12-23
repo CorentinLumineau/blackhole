@@ -42,7 +42,7 @@ Delete]` — ADR-021 A2).
 *   **PR-body record**: `Promoted Review Artifact: <target_path> (from ledger issue #N)`.
 *   **CI presence check**: the blackhole repository's own `scripts/pr-lint.sh` looks for a review document for any issue a PR links,
     also on a merge path that never runs the campaign gate. A PR carrying `review:pending` (the lane claim puts it on every lane PR
-    when it opens) is only warned: it waits for its review, and the document is promoted after that review and a green CI, so a
+    when it opens, with `GITHUB_TOKEN`: no `labeled` run follows, so the run for `opened` only warns) is only warned: it waits for its review, and the document is promoted after that review and a green CI, so a
     failing check would hold back the push that adds it. Any other PR without the document is warned until `REVIEW_TRACE_FAIL_FROM`
     (2026-12-30) and fails from then on. A PR merged without one says why in its body: `Review: skipped, <reason>`.
 *   **Release the label last**: once the push that carries the document has landed, take `review:pending` off the PR
