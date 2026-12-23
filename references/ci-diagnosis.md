@@ -18,7 +18,7 @@ The orchestrator runs diagnosis **inline** — no worker spawn (precedent: `revi
 Docs-only PRs):
 
 ```bash
-bun run scripts/ci-diagnosis.ts --pr <n> [--repo owner/name]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-diagnosis.ts --pr <n> [--repo owner/name]
 ```
 
 - **Foreground only** — the orchestrator awaits stdout JSON before mutating `queue.json` or the
@@ -84,7 +84,7 @@ failure, such as `(fail) …`, else the first error line that is not about a pas
 hashes and timestamps removed). After diagnosing every red PR in the queue, the
 orchestrator writes one `{ pr, failingChecks, touchedFiles }` entry per red PR (its
 `failing_checks[]` plus its changed files) to a JSON file and runs
-`bun run scripts/trunk-red.ts --prs <file>` — exit 0 `per-pr`, 1 `trunk-red` (result JSON with
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/trunk-red.ts --prs <file>` — exit 0 `per-pr`, 1 `trunk-red` (result JSON with
 the PR `groups` on stdout either way), 2 malformed input, which is never read as `per-pr`. A group of `TRUNK_RED_MIN_PRS` (2) or more PRs sharing a check and
 fingerprint, none touching a failing path, is `trunk-red`; one PR, or a failing path inside the
 PR's own diff, stays `genuine`.
@@ -127,9 +127,9 @@ branch, the plan and the pull request carry its number.
 
 1. Push the revert to the group's branch, and take the member's `Closes #N` and its proof out of the pull request body.
    This comes first: the next forge sync links an issue again to a pull request that still closes it.
-2. `bun run scripts/record-group.ts --campaign-dir <abs .blackhole> --split <N> [--lane <pinned>]`: the member goes back to `ready` in phase
+2. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-group.ts --campaign-dir <abs .blackhole> --split <N> [--lane <pinned>]`: the member goes back to `ready` in phase
    `plan` (a `blocked` one stays blocked, with its note), is never grouped again, and its claim, lane label and configured `claim_labels` are released. The others keep their group and their claims.
-3. `bun run scripts/phase-label.ts --clear --issue <N>`, and a comment on the issue that says which step or criterion failed.
+3. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --clear --issue <N>`, and a comment on the issue that says which step or criterion failed.
 4. Take the member's block out of the group's plan, then review the new head: an approval of the old one does not cover it.
 
 ## Implementer spawn framing

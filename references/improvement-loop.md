@@ -68,7 +68,7 @@ attempts it took. Repeat until `max_budget.attempts` are spent or no hypothesis 
 3. Measure it against the commit before it:
 
    ```bash
-   bun run scripts/improvement-loop.ts attempt --loop <id> --base HEAD^
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/improvement-loop.ts attempt --loop <id> --base HEAD^
    ```
 
    It applies the same gate as the verifier and appends the ledger line. Never write or edit a line by hand.
@@ -87,7 +87,7 @@ Before opening the pull request, run the verifier on the whole branch. For timin
 each attempt kept, because a gain close to `min_delta` may not show again and small losses on a guard
 metric add up. If it refuses, take back the last kept attempt and verify again:
 
-1. `git fetch`, then `bun run scripts/improvement-loop.ts withdraw --loop <id> --base origin/<target branch>`.
+1. `git fetch`, then `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/improvement-loop.ts withdraw --loop <id> --base origin/<target branch>`.
    It marks the line `discarded` and prints the commit and its table row. The ledger names commits by
    id, so do this before any rebase.
 2. `git revert --no-edit <withdrawn commit>`, commit the ledger, and remove the row from the body.
@@ -97,7 +97,7 @@ Never change the manifest, the metric or a guard here; file that as its own issu
 ### Which loop is next
 
 With `kaizen.enabled`, an empty backlog starts a loop before it starts a hunt (`phase-loop.md`
-§ Campaign complete). `bun run scripts/improvement-loop.ts next` picks the loop left alone the
+§ Campaign complete). `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/improvement-loop.ts next` picks the loop left alone the
 longest. It skips a loop whose issue is open, one whose manifest or ledger is invalid, one whose
 initiative is paused (`phase-handle.md` § Stop rules), and one whose last
 `max_budget.attempts` attempts were all discarded; that loop rests until its `scope_version` changes.
@@ -105,7 +105,7 @@ initiative is paused (`phase-handle.md` § Stop rules), and one whose last
 ## Verifier
 
 ```bash
-bun run scripts/improvement-loop-verify.ts --base <sha> --head <sha> [--repo-root <dir>] [--body-file <file>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/improvement-loop-verify.ts --base <sha> --head <sha> [--repo-root <dir>] [--body-file <file>]
 ```
 
 It prints one JSON result and exits 0 when every claim holds or none is made, 1 when one does not,

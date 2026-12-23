@@ -23,10 +23,10 @@ Bootstrap order, every `run` start:
 2. Resolve the run context (`run-context.md`); on `state_store: branch`, pull the state branch. A
    `warn:` line saying the running plugin is older than an installed version, or that an installed
    mercure is newer than the reviewed one, is part of its output: restate it verbatim, never drop it.
-   For the mercure line, then run `bun run scripts/mercure-drift-issue.ts --campaign-dir .blackhole`,
+   For the mercure line, then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/mercure-drift-issue.ts --campaign-dir .blackhole`,
    which files at most one upstream issue per mercure minor on the plugin repo and always exits 0.
 3. Peer detection (ADR-057, `multitask-mode.md` § Peer campaign registry): run
-   `bun run scripts/peer-campaigns.ts heartbeat --turn 0` (add `--host-session <id>` on a host
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/peer-campaigns.ts heartbeat --turn 0` (add `--host-session <id>` on a host
    with a cross-session transport), so a peer bootstrapping at the same moment sees this one.
    The heartbeat stays the required bootstrap step: the state writers (`record-route`, `record-review`,
    and `campaign-record` `scope`, `decision`, `park`, `resolve`) also register a host-scoped session after
@@ -42,7 +42,7 @@ Bootstrap order, every `run` start:
    overrides here and prints the effective config (§ Headless run).
 7. The questions (§ Questions), unless print-only (§ Print-only mode).
 8. The rest is `coordinator.md`'s, in its order: publish or refresh the status page, then
-   `bun run scripts/doctor.ts` before the spawn (a non-zero exit stops it), then spawn or resume the
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts` before the spawn (a non-zero exit stops it), then spawn or resume the
    orchestrator.
 
 ## Config migration
@@ -50,7 +50,7 @@ Bootstrap order, every `run` start:
 A `run` or `catchup` start whose `.blackhole/config.json` exists runs, after the form (when it runs) and before the summary:
 
 ```bash
-bun run scripts/config-migrate.ts --campaign-dir .blackhole
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/config-migrate.ts --campaign-dir .blackhole
 ```
 
 The form writes a first bootstrap's `config.json`, so by now it exists. The script reads
@@ -71,8 +71,7 @@ the result atomically with a read-back check; a second run changes nothing.
 
 Restate every `config migrated: …` line verbatim at the top of the launch summary, one per change; the
 single line `config: up to date` needs no restatement. Exit `1` (unreadable or invalid `config.json`;
-nothing was written): restate its stderr line and stop the bootstrap before any spawn. `bun run
-scripts/doctor.ts` `D-CONFIG-03` stays as the backstop for a retired key that is still present.
+nothing was written): restate its stderr line and stop the bootstrap before any spawn. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts` `D-CONFIG-03` stays as the backstop for a retired key that is still present.
 
 ## Target check
 
@@ -80,7 +79,7 @@ A start with no scope argument resolves the campaign from the working directory,
 the repository the owner meant. Before any write, run:
 
 ```bash
-bun run scripts/campaign-status.ts target [--stated <repo>] [--json]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts target [--stated <repo>] [--json]
 ```
 
 It runs first, ahead of the run context and the state-branch pull (both write under `.blackhole/`). It prints `Target: <owner/repo> · <absolute campaign dir>`: `config.json`'s `repo`, else the
@@ -105,13 +104,13 @@ The summary heading repeats the target, `## Launch summary — <owner/repo> · <
 
 ## The summary
 
-Run `bun run scripts/campaign-status.ts --summary` and print its output; never hand-format the table. Its flags,
+Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --summary` and print its output; never hand-format the table. Its flags,
 rows and `--json` shape are documented once, in `coordinator-dashboard.md` § Command (Launch summary). The
 gate adds two steps of its own:
 
 - Before the summary, refresh the Budget row's usage source on hosts that have one. On a Claude
   cloud or Remote session, pipe the newest `rate_limit_event` from `list_events` to
-  `bun run scripts/usage-probe.ts --from-events -` (`run-context.md`, Claude usage sources). On
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/usage-probe.ts --from-events -` (`run-context.md`, Claude usage sources). On
   Cursor there is no source, so the row reads `not probed: cursor: no readable usage source,
   usage-aware pacing not applied` and, with `usage_budget` on, its consequence is `Usage not
   probed: workers are sized from parallel_max (<n>).`
@@ -127,7 +126,7 @@ gate adds two steps of its own:
   mode including print-only; it never becomes a question.
 - The summary also carries one `Release contract:` `> ` line (`releaseContractLine`): `declared` with the version-bump model, PR trailer names, hold-path count and release doc, `undeclared` with the release evidence found in the repo (path names only, never assumed), or `invalid` with the `release.*` key-path error. It states the defaults that apply when nothing is declared (no PR trailer, no version bump by the plugin, no changelog edit). Display-only; to change a declared or invalid contract, edit `release` in `config.json`. While `release` is undeclared and the recent history was readable, the `Release contract` row below follows as a question.
 - Restate the bootstrap backlog-hygiene report line (`Backlog hygiene: released N, closed N, relabelled N, …`, `forge-sync.md` § Backlog hygiene) under the summary, like the plugin-version `> ` line (display-only, no question).
-- Also run `bun run scripts/campaign-status.ts config-summary` once: the coordinator's docs-governance drift guard
+- Also run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts config-summary` once: the coordinator's docs-governance drift guard
   copies its `Docs governance` lines verbatim into the spawn text.
 
 ## Catchup form
@@ -135,7 +134,7 @@ gate adds two steps of its own:
 `/blackhole catchup` (`phase-catchup.md`) runs this gate with the full config, and the pacing preset
 (`catchup` block, `config-template.md`) pre-fills what the run gate leaves to `usage_budget`:
 
-- Run `bun run scripts/campaign-status.ts --summary --mode catchup [--usage-file <path>] [--parallel-max <n>] --json` instead of the plain
+- Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --summary --mode catchup [--usage-file <path>] [--parallel-max <n>] --json` instead of the plain
   summary. The rows are the run's 14, with the run's Pacing row swapped for the catchup's **Pacing**: the usage reading against the weekly line (`line 57.32% (107 h / 168 h × 90%) · gap 10.32 pts`: hours elapsed of the week times the weekly target) and, when the reading has a five_hour window, the 5-hour line (`5h 30% · line 40% (150 / 300 min × 80%) · gap 10 pts`, else `5h: none on this plan`), the reserve, the 5h caps, the lane and `override: none` or the flags in force. The Budget row judges by `workersAtFloor` (autoscaled from the smaller gap under the pace lines by default, with resource and gh-budget gates remaining the cuts; or capped by `--parallel-max`), failing closed to `0 workers (fail-closed)` when usage is unreadable.
 - Every value stays adjustable for this invocation only, as in a run: re-print the summary with
   `--weekly-target <pct>`, `--five-hour-target <pct>`, `--floor <pct>`, `--no-spawn-at <pct>`, `--stop-workers-at <pct>`, `--lane <name>` or `--parallel-max <n>`. Nothing
@@ -157,8 +156,8 @@ longer opens must surface before the first spawn, not on the first failed refres
    the recorder (`scripts/status-probe.ts`):
 
    ```bash
-   bun run scripts/status-probe.ts record --ok
-   bun run scripts/status-probe.ts record --fail --reason "<why>"
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/status-probe.ts record --ok
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/status-probe.ts record --fail --reason "<why>"
    ```
 
    `--url` defaults to the stored `url`. It writes atomically, keeps every other key, and leaves
@@ -191,7 +190,7 @@ row as shown. Adjust opens only that row's form steps, never the whole form:
 | Budget | Step 4 (`parallel_max`, then the usage caps: `enabled`, the 5-hour stop line, the weekly target; in `catchup` mode, set a per-invocation `--parallel-max <n>` cap or adjust 5h caps and pace targets); a stale or missing reading is refreshed with `usage-probe.ts`, then the summary re-runs |
 | Status page | Reuse the stored page, reuse another, publish new, or refresh template |
 | Kaizen and staging | Step 5 |
-| Release contract | Asked only while `release` is undeclared: Confirm writes the proposed block (current `version_bump`, the PR trailers found in the last 50 first-parent commits), Edit opens a form for the block and writes it, Keep undeclared writes nothing and asks again next launch. Both writes go through `bun run scripts/campaign-status.ts release-contract --answer <confirm\|edit\|keep> [--release-json <json>]`, which validates the block and keeps every other key |
+| Release contract | Asked only while `release` is undeclared: Confirm writes the proposed block (current `version_bump`, the PR trailers found in the last 50 first-parent commits), Edit opens a form for the block and writes it, Keep undeclared writes nothing and asks again next launch. Both writes go through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts release-contract --answer <confirm\|edit\|keep> [--release-json <json>]`, which validates the block and keeps every other key |
 | Autonomy, Resource policy, Wave scheduling | Display only: edit the block in `config.json` to change it |
 | Other config | Display only: the key names no row shows; never a value |
 | Peers | Display only (the configured role, or `solo (no live peer in this clone)`; the summary also runs the forge leg (`detect --issues <a,b,c>`, `reach: "clone+forge"`) for the issues in flight and the Roadmap row's first ready ones, at most 10, skipped with `--no-gh`: `solo (no live peer in this clone; forge clear for #a, #b)`, `no live peer in this clone; another lane holds #N (<holder>) on the forge`, or `unknown (forge unreadable for #N; no live peer in this clone)` on a forge failure, never `solo`; without the forge leg `detect` carries `reach: "clone"` and the row claims no more than the clone), unless a live peer is not yet coordinated with this session, or `unknown (N unreadable: <files>)`: then the peer question below. When `usage-history.jsonl` holds readings from two or more weekly windows observed within the 40-minute peer lease and no lane is set (`catchup.lane` or `--lane`), the value ends with `; N accounts read usage with no lane set: set catchup.lane per account`; the note never changes the verdict, options or unattended start |
@@ -202,7 +201,7 @@ With `merge_mode` unset the Merge card has no Accept option (R-002): the owner m
 The Peers question has no Accept option either: a live peer campaign in this clone is never
 ignored, and this session never starts as `solo` beside it.
 
-- **Stop**: run `bun run scripts/peer-campaigns.ts release`, then end the bootstrap.
+- **Stop**: run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/peer-campaigns.ts release`, then end the bootstrap.
 - **Join as peer**: offered only when an uncoordinated live peer gives a manager to join (a host
   listed in `claude-code-native.md` § Cross-session budget transport records `host_session`). The
   option names it: a live `manager` record, else the manager a live peer follows, else a solo
@@ -231,7 +230,7 @@ answers become the `usage_budget` block `campaign-status.ts usage-caps` prints.
 ## Print-only mode
 
 Print-only mode applies when this invocation is `--unattended`
-(`bun run scripts/campaign-status.ts --summary --unattended …`), or the run context has no
+(`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --summary --unattended …`), or the run context has no
 question channel (its route reports questions `none`, e.g. a headless run). `--unattended` is
 per invocation and never stored: a forgotten flag cannot silently skip the next interactive gate,
 and no config makes the gate print-only. Default parking (`decisions.mode`,
@@ -258,7 +257,7 @@ exception, the peer question:
   refuses the same question with a different option set). Join is always listed; the evidence
   says whether it applies, and the row's details (worktree, turn, heartbeat age, unreadable files)
   go in `--evidence` only:
-  `bun run scripts/campaign-record.ts park --gate peers --question "Another campaign may be running
+  `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts park --gate peers --question "Another campaign may be running
   in this clone: stop, join it, or take over after it drains?" --options "Stop|Join as peer: only
   when the evidence names a manager to join|Take over after drain" --recommended "Take over after
   drain" --evidence "<the Peers row value>; join: <id, or none>"` (`none` whenever the row offers no
@@ -277,7 +276,7 @@ without waiting. It is the print-only mode above applied to `run`, not a new mod
 without `--unattended` is a usage error (exit `2`), so an interactive gate never silently takes an override.
 
 ```bash
-bun run scripts/campaign-status.ts --summary --unattended [--merge-mode <immediate|gated-batch|leave-open>] \
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --summary --unattended [--merge-mode <immediate|gated-batch|leave-open>] \
   [--scope-milestone <name>] [--scope-labels <a,b>] [--parallel-max <n>] [--stop-workers-at <6-100>] \
   [--usage-budget <on|off>] [--kaizen <on|off>] [--staging <on|off>] [--json]
 ```

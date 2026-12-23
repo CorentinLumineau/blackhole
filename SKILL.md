@@ -10,6 +10,8 @@ disable-model-invocation: true
 Orchestrates issue implementation until the forge backlog is empty. Binding
 runbook: `references/blackhole-protocol.md`.
 
+Script invocations default to the project install, `.agents/skills/blackhole`. For any other install (`-g`, Unharnessed), export `BLACKHOLE_PLUGIN_ROOT` as the directory that holds this `SKILL.md`.
+
 ## Entry (Multitask Mode)
 
 Which pattern below applies is not a judgment call: resolve the run context first and follow the
@@ -33,7 +35,7 @@ clarify in the foreground. Full flow: [claude-code-native.md](references/claude-
 
 On **Unharnessed** (one Python REPL tool, no subagent tool) the owner starts this skill with
 `/skill:blackhole <mode>`; Pattern C runs with headless child sessions as workers, each started
-from `bash()` with `bun run scripts/unharnessed-worker.ts --role <agent> --prompt-file <path>` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
+from `bash()` with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/unharnessed-worker.ts --role <agent> --prompt-file <path>` ([claude-code-native.md](references/claude-code-native.md) § Unharnessed).
 
 Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (legacy Pattern A) — still follow all phases below.
 
@@ -51,12 +53,12 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 | `hunt [kind]` | `hunt`, `hunt <kind>` | Orchestrator — manual kaizen wave (`kaizen.trigger: manual`, or any time regardless of trigger) |
 | `stop` (drain, default) | `stop`, `pause`, `drain the campaign` (drains a `catchup` like a `run`) | Orchestrator (foreground, Pattern C/A) or Coordinator relay → orchestrator (Pattern B) — see `phase-stop.md` |
 | `stop --abandon` | `stop --abandon`, `abandon`, `kill`, `abort`, `force stop` | Orchestrator/Coordinator, explicit opt-in only — see `phase-stop.md` |
-| `decide` | `decide`, "process the decisions", "answer the decisions" | Coordinator or main-chat orchestrator — show what ran since the last round, ask every parked owner decision, PR held by the configured owner gate (`decisions.owner_gate`) and blocked owner question in cards of at most four, most-blocking first, resolve each answer and promote what it unblocks; a forge it cannot read is named unchecked, never none; parking stays on (`bun scripts/campaign-record.ts decide`, [decision-parking.md](references/decision-parking.md)) |
+| `decide` | `decide`, "process the decisions", "answer the decisions" | Coordinator or main-chat orchestrator — show what ran since the last round, ask every parked owner decision, PR held by the configured owner gate (`decisions.owner_gate`) and blocked owner question in cards of at most four, most-blocking first, resolve each answer and promote what it unblocks; a forge it cannot read is named unchecked, never none; parking stays on (`bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts decide`, [decision-parking.md](references/decision-parking.md)) |
 | `campaign-audit` | `audit`, `campaign audit` | Read-only campaign conformance check: load [campaign-audit.md](references/campaign-audit.md) when this mode is called, not before |
 
 ## Phase 0: Bootstrap (ALL modes)
 
-**Native forge sync** — automatic, never AskQuestion to confirm. In `run` and `catchup` modes the sync is followed by the re-score (`bun run scripts/pareto-score.ts detect`, then `apply`: `forge-sync.md` § Score on ingest and re-score) before the launch summary, so the run starts from a current order.
+**Native forge sync** — automatic, never AskQuestion to confirm. In `run` and `catchup` modes the sync is followed by the re-score (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/pareto-score.ts detect`, then `apply`: `forge-sync.md` § Score on ingest and re-score) before the launch summary, so the run starts from a current order.
 
 1. **Config** — `.blackhole/config.json` (from `config-template.md` in this repo). In `run` and `catchup` modes
    this step also runs the **Campaign launch configuration gate** (`coordinator.md` § Bootstrap
@@ -73,16 +75,16 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    (the owner-rulings ledger — `V-RULE-01`), create the file from
    `templates/companion-files/{name}.template` **only if it does not already exist**
    (for `product-principles.md` and `DESIGN.md`, from the path that
-   `bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --template-path <name>` prints:
+   `bun run --cwd <path> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/companion-file-sync.ts --repo-root <path> --template-path <name>` prints:
    the active mercure's template, else the bundled one),
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
    `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
-   `bash scripts/detect-frontend.sh` emits `frontend=yes`. Additionally create
+   `bash "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/detect-frontend.sh` emits `frontend=yes`. Additionally create
    `documentation/reference/journeys.md` under the same skip-if-exists rule **only when** the
    companion-file scaffold above is not skipped **and** `kaizen.enabled` is `true` **and**
    `kaizen.kinds` contains `ux-coherence`. When created (not skipped), run
-   `bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
+   `bun run --cwd <path> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary` to
    upsert its `documentation/INDEX.md` row (idempotent; no-op when `documentation/INDEX.md`
    does not yet exist in the target repo).
    Full contract: [templates/companion-files/README.md](templates/companion-files/README.md).
@@ -90,9 +92,9 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    companions is `implementer.md` § Companion-file Sync (`companion-file-sync.md`) — no
    duplicate scaffold logic in this step.
 3. **State init** — `queue.json`, `findings-ledger.json`, `plans/`
-4. **Validate** — `bun run scripts/lib/state-write-guard.ts --check <file>` on `queue.json` and `findings-ledger.json` (never `jq empty`
+4. **Validate** — `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --check <file>` on `queue.json` and `findings-ledger.json` (never `jq empty`
    alone — `blackhole-state.md` § Write protocol)
-5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run scripts/backlog-hygiene.ts run`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
+5. **Forge sync** — `gh auth status` then [forge-sync.md](references/forge-sync.md). Sandbox: `full_network`. In `run` and `catchup` modes, run backlog hygiene (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/backlog-hygiene.ts run`, `forge-sync.md` § Backlog hygiene) after the sync and before the Pareto re-score.
 6. **Dashboard** — print the text dashboard: open issues/PRs, new since sync, in-flight, LEDGER
    OPEN, ready set
 7. **Status page** — in `run` and `catchup` modes, publish or refresh the campaign's status page before the
