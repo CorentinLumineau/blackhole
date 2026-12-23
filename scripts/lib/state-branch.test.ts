@@ -1621,6 +1621,43 @@ describe('a malformed state file never replaces a good copy (#2957)', () => {
     });
   });
 
+  const PENDING = '.blackhole/pending-decisions.json';
+  const question = { id: 'PD-1', question: 'which one?', options: [], blocks: [1] };
+  const queueOf = (issues: object) => JSON.stringify({ issues });
+  const damageAll = (clone: (name: string) => string) => [QUEUE, LEDGER, PENDING].forEach((rel) => corruptRemote(clone, rel, ''));
+
+  test.each([
+    ['pull', (b: string) => void pullState(b)],
+    ['pull --force', (b: string) => void pullState(b, { force: true })],
+    ['a push that failed after its merge', (b: string) => {
+      const hook = () => {
+        throw new Error('network');
+      };
+      expect(() => pushState(b, 'cut off', 'origin', { onBeforePush: hook })).toThrow('network');
+    }],
+  ])('after %s of a damaged tip, a stale slot reverts no edit or removal of another slot', (_name, meet) => {
+    seeded((a, clone) => {
+      write(a, { [QUEUE]: queueOf({ '1': { status: 'ready', note: 'old' }, '2': { status: 'ready' } }), [LEDGER]: '{"findings":[{"id":"F-00001","status":"open"}]}', [PENDING]: JSON.stringify({ next_id: 2, decisions: [question] }) });
+      pushState(a, 'before');
+      const b = clone('b');
+      pullState(b);
+      write(a, { [QUEUE]: queueOf({ '1': { status: 'in-flight', note: 'new' } }), [LEDGER]: '{"findings":[{"id":"F-00001","status":"resolved"}]}', [PENDING]: JSON.stringify({ next_id: 2, decisions: [] }) });
+      pushState(a, 'edits and removals');
+      damageAll(clone);
+
+      withIssue(b, '9');
+      meet(b);
+      expect(pushState(b, 'stale slot').status).toBe('pushed');
+      for (const repo of [b, a]) {
+        if (repo === a) pushState(a, 'after the repair');
+        const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(repo, rel), 'utf-8'));
+        expect(read(QUEUE).issues).toEqual({ '1': { status: 'in-flight', note: 'new' }, '9': { status: 'ready' } });
+        expect(read(LEDGER).findings).toMatchObject([{ status: 'resolved' }]);
+        expect(read(PENDING).decisions).toEqual([]);
+      }
+    });
+  });
+
   test('a slot that pulled the damaged tip still pushes its own issue once another slot repaired it', () => {
     seeded((a, clone) => {
       const b = clone('b');
