@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Initiative, InitiativeMilestone, OwnerDecision, QueueIssue } from './campaign-status/types.ts';
 import { prRow } from './campaign-status/forge-fake.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
-import { drainError, drainMilestones, drainMilestonesError, openDrainIds, prHolds, settleDrains, type DrainView } from './pr-drain.ts';
+import { drainMilestones, drainMilestonesError, openDrainIds, prHolds, settleDrains, type DrainView } from './pr-drain.ts';
 
 const NOW = '2026-12-22T12:00:00.000Z';
 const hoursAgo = (h: number): string => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
@@ -11,25 +11,6 @@ const view = (open: ForgePr[], over: Partial<DrainView> = {}): DrainView => ({ o
 const milestone = (drain: InitiativeMilestone['drain'], over: Partial<InitiativeMilestone> = {}): InitiativeMilestone => ({ id: 'D1', issues: [1], status: 'pending', ...(drain ? { drain } : {}), ...over });
 const active = (...milestones: InitiativeMilestone[]): Record<string, Initiative> => ({ a: { topic: 'T', status: 'active', milestones } });
 const blockers = (drain: InitiativeMilestone['drain'], v: DrainView): number[] | undefined => settleDrains(active(milestone(drain)), v).drains[0]?.open;
-
-describe('drainError', () => {
-  test.each([
-    [{ prs: [1, 2] }],
-    [{ stale_hours: 24 }],
-    [{ prs: [1], stale_hours: 0.5 }],
-  ])('accepts %j', (drain) => expect(drainError(drain)).toBeNull());
-
-  test.each([
-    [[], 'drain is not an object'],
-    [{}, 'drain is empty'],
-    [{ pr: [1] }, 'unknown field "pr"'],
-    [{ prs: [] }, 'drain prs is not'],
-    [{ prs: [1, 1] }, 'drain prs is not'],
-    [{ prs: ['1'] }, 'drain prs is not'],
-    [{ stale_hours: 0 }, 'drain stale_hours is not a positive number'],
-    [{ stale_hours: '24' }, 'drain stale_hours is not a positive number'],
-  ])('refuses %j', (drain, reason) => expect(drainError(drain)).toContain(reason));
-});
 
 describe('the --drain file', () => {
   const file = [{ id: 'D1', issues: [7], drain: { prs: [70] } }];

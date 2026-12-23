@@ -1,12 +1,14 @@
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
-import { receiptId, type Receipt } from './wave-plan.ts';
+import type { Receipt } from './wave-plan.ts';
 import type { ChainStep, DrainWorkerStep } from './wave-shape.ts';
 
 // The reading side of the wave receipt (`wave-plan.ts check` writes it, V-WAVE-01): the state
 // write guard and the worker-return validator bind to it (V-WAVE-02). Integrity and membership
-// only; freshness is the `check` command's concern, never decided here.
+// only; freshness is the `check` command's concern, never decided here. Only types come from
+// `wave-plan.ts`: the guard loads this file in most CLIs, and the planner's modules must not follow.
 
 /** Name of the receipt `wave-plan.ts check` writes into each covered campaign dir. */
 export const RECEIPT_FILE = 'wave-receipt.json';
@@ -27,6 +29,12 @@ const STEP_ROLES: Record<ChainStep | DrainWorkerStep, readonly string[]> = {
   rebase: ['implementer'],
   'promote-artifact': ['implementer'],
 };
+
+/** The one definition of `receipt_id`: a hash of the inputs digest and the approved set, each unit with its step, chain and group members (`record-group` writes the members into queue.json). The writer and every verifier call it, so they cannot drift. */
+export function receiptId({ inputs_digest, units, actions, held }: Pick<Receipt, 'inputs_digest' | 'units' | 'actions' | 'held'>): string {
+  const approved = { units: units.map((u) => `${u.id}:${u.step ?? ''}:${(u.chain ?? []).join('>')}:${(u.members ?? []).join(',')}`).sort(), actions: actions.map((a) => `${a.id}:${a.action}`).sort(), held: held.map((h) => `${h.id}:${h.reason}`).sort() };
+  return createHash('sha256').update(`${inputs_digest}\n${JSON.stringify(approved)}`).digest('hex');
+}
 
 /** Outcome of `readReceiptFile`: the verified receipt, or the reason it was refused. */
 export type ReadReceiptResult = { ok: true; receipt: Receipt } | { ok: false; reason: string };
