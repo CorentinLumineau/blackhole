@@ -59,11 +59,14 @@ export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr
 
 export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow | null;
 
-const defaultFetch = (forge: ForgeType, repo: string, pr: number): PrRow | null => {
+/** Reads the rows through the forge's CLI; `checkout` is the working copy whose origin names the instance of a repo without a host. */
+export const prRowFetcher = (checkout?: string): PrRowFetcher => (forge, repo, pr) => {
   if (forge === 'github') return runGhApiRestJson<PrRow>('GET', `repos/${repo}/pulls/${pr}`);
-  if (forge === 'gitea') return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`).data;
+  if (forge === 'gitea') return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`, undefined, { repo, checkout }).data;
   return null;
 };
+
+const defaultFetch = prRowFetcher();
 
 const fetchPrRow = (
   forge: ForgeType,

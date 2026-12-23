@@ -11,7 +11,7 @@ import type { ForgeType, RepoMergeSettings } from './types.ts';
 export const readRepoMergeSettings = (forge: ForgeType, repo: string): RepoMergeSettings | null => {
   try {
     if (forge === 'github') return runGhApiRestJson<RepoMergeSettings>('GET', `repos/${repo}`);
-    if (forge === 'gitea') return runGtApiJson<RepoMergeSettings>('GET', `repos/${repo.split('/').slice(-2).join('/')}`).data;
+    if (forge === 'gitea') return runGtApiJson<RepoMergeSettings>('GET', `repos/${repo.split('/').slice(-2).join('/')}`, undefined, { repo }).data;
   } catch (error) {
     console.error(`merge settings of ${repo} not read: ${errorLine(error)}`);
     return null;

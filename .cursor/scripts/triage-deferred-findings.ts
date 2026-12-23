@@ -436,9 +436,10 @@ export async function runPatternMode(
     const configPath = path.join(campaignDir, 'config.json');
     const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: string; scope_milestone?: string };
     if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${configPath} has no repo`);
-    const forge = resolveForgeForRepo(path.dirname(campaignDir), config.forge);
+    const checkout = path.dirname(campaignDir);
+    const forge = resolveForgeForRepo(checkout, config.forge);
     if (!forge.ok) throw new Error(forge.detail);
-    const adapter = createAdapter({ repo: config.repo, forge: forge.forge });
+    const adapter = createAdapter({ repo: config.repo, forge: forge.forge, checkout });
 
     const { due, filed, reused } = await promoteFindings({ ledgerPath, adapter, config, dryRun });
     if (due.length === 0) console.log('No pattern is due for promotion.');

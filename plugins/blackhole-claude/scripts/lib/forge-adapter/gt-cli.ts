@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import { detectForgeFromOrigin, readOriginUrl, repoPathFromOrigin } from '../forge-detection.ts';
 import { FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
 
 export type GtSpawnResult = ForgeSpawnResult;
@@ -6,13 +7,13 @@ export type GtSpawnResult = ForgeSpawnResult;
 /** Marker `gt --version` prints for Gitea's CLI; Graphite's unrelated `gt` does not carry it. */
 const GITEA_CLI_ID = 'gitea.com/gitea/cli';
 
-/** Sole `gt` spawn site for the Gitea forge backend (ADR-027, ADR-066). */
-function spawnGt(args: string[], input?: string, timeoutMs?: number): GtSpawnResult {
+/** Sole `gt` spawn site for the Gitea forge backend (ADR-027, ADR-066). `host` is the instance to call; without it `gt` picks one itself. */
+function spawnGt(args: string[], input?: string, host?: string | null): GtSpawnResult {
   const options: { encoding: 'utf-8'; maxBuffer: number; timeout: number; env: NodeJS.ProcessEnv; input?: string } = {
     encoding: 'utf-8',
     maxBuffer: FORGE_CLI_MAX_BUFFER,
-    timeout: resolveForgeTimeoutMs(timeoutMs),
-    env: process.env,
+    timeout: resolveForgeTimeoutMs(),
+    env: host ? { ...process.env, GITEA_CLI_HOST: host } : process.env,
   };
   if (input !== undefined) options.input = input;
   return toForgeSpawnResult('gt', args, spawnSync('gt', args, options));
@@ -22,10 +23,13 @@ const GRAPHITE_CLASH = 'the `gt` on PATH is not Gitea\'s CLI (no gitea.com/gitea
 const NOT_FOUND = 'Gitea CLI (gt) not found — install it from https://gitea.com/gitea/cli and run `gt auth login --host URL`';
 
 let identityVerified = false;
+/** The instance picked for each named host or checkout; null leaves the choice to `gt`. */
+const pickedHosts = new Map<string, string | null>();
 
-/** Test seam: forgets a memoized identity pass. */
+/** Test seam: forgets a memoized identity pass and every picked instance. */
 export function resetGtIdentityCache(): void {
   identityVerified = false;
+  pickedHosts.clear();
 }
 
 type Identity = { ok: true } | { ok: false; detail: string; missing?: boolean };
@@ -48,9 +52,90 @@ function ensureGiteaGt(): void {
 const failure = (args: string[], result: GtSpawnResult): Error =>
   new Error([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || `gt ${args.join(' ')} failed`);
 
-export function runGt(args: string[]): GtSpawnResult {
+/**
+ * The repository a call is for, as `owner/name` or `host/owner/name`, and the checkout whose origin
+ * names the instance when `repo` does not (the working directory by default).
+ */
+export type GtTarget = { repo: string; checkout?: string };
+
+/** An instance as the config or the origin names it. An SSH origin may use another port than the web address the login carries. */
+type NamedInstance = { host: string; ssh: boolean };
+
+type GtAuthEntry = { host?: string; user?: string; active?: boolean; credential_available?: boolean };
+
+const normalizeHost = (host: string): string => host.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '').toLowerCase();
+
+const hostname = (host: string): string => normalizeHost(host).split(/[:/]/)[0];
+
+const LOGIN_HINT = 'run `gt auth login --host URL`';
+
+const namedHost = (repo: string): string => repo.split('/').slice(0, -2).join('/');
+
+function namedInstance({ repo, checkout = process.cwd() }: GtTarget): NamedInstance | null {
+  const named = namedHost(repo);
+  if (named) return { host: named, ssh: false };
+  const origin = readOriginUrl(checkout);
+  const parsed = repoPathFromOrigin(origin);
+  if (!origin || !parsed) return null;
+  const forge = detectForgeFromOrigin(origin);
+  if (forge && forge !== 'gitea') return null;
+  // An instance served under a sub-path keeps it in front of `owner/name`.
+  return { host: [parsed.host, ...parsed.path.split('/').slice(0, -2)].join('/'), ssh: !/^https?:/i.test(origin) };
+}
+
+/** The one of `hosts` that is `instance`: the same address, or for an SSH origin the only one with its hostname. */
+function matchHost(hosts: string[], { host, ssh }: NamedInstance): string | null {
+  const exact = hosts.find((h) => normalizeHost(h) === normalizeHost(host));
+  if (exact || !ssh) return exact ?? null;
+  const sameName = hosts.filter((h) => hostname(h) === hostname(host));
+  return sameName.length === 1 ? sameName[0] : null;
+}
+
+function readLogins(): GtAuthEntry[] {
+  const status = spawnGt(['auth', 'status', '--json', 'host,user,active,credential_available,verified']);
+  if (status.status !== 0) return [];
+  try {
+    const parsed: unknown = JSON.parse(status.stdout);
+    return Array.isArray(parsed) ? (parsed as GtAuthEntry[]) : [];
+  } catch {
+    // unparseable output reads as "not logged in", the same as an empty list
+    return [];
+  }
+}
+
+/**
+ * The instance `gt` must be told to call for `target`, as its login spells it; null when nothing
+ * names one. Throws when `gt` holds no login for the named instance: its own choice (the default
+ * host, or the only login) could be another forge that has a repository of the same name.
+ */
+function hostFor(target: GtTarget): string | null {
+  const key = namedHost(target.repo) || `checkout ${target.checkout ?? process.cwd()}`;
+  const known = pickedHosts.get(key);
+  if (known !== undefined) return known;
+  const instance = namedInstance(target);
+  const host = instance && pickHost(instance);
+  pickedHosts.set(key, host);
+  return host;
+}
+
+function pickHost(instance: NamedInstance): string | null {
+  if (process.env.GITEA_TOKEN) {
+    // `gt` sends this token to whatever instance it is given, so it may only be given the token's own.
+    const tokenHost = process.env.GITEA_CLI_HOST || process.env.GITEA_INSTANCE_URL || process.env.GITEA_SERVER_URL;
+    if (!tokenHost) return null;
+    const own = matchHost([tokenHost], instance);
+    if (!own) throw new Error(`GITEA_TOKEN is for ${tokenHost}, not for ${instance.host}`);
+    return own;
+  }
+  const hosts = [...new Set(readLogins().flatMap((e) => (typeof e.host === 'string' ? [e.host] : [])))];
+  const host = matchHost(hosts, instance);
+  if (!host) throw new Error(`no gt login for ${instance.host} — ${LOGIN_HINT}, or name the instance in config.json as "repo": "host/owner/name"`);
+  return host;
+}
+
+export function runGt(args: string[], target?: GtTarget): GtSpawnResult {
   ensureGiteaGt();
-  return spawnGt(args);
+  return spawnGt(args, undefined, target && hostFor(target));
 }
 
 export function runGtText(args: string[]): string {
@@ -67,54 +152,40 @@ export type GtApiResult = { body: string; headers: string };
  * One Gitea REST v1 call through `gt api`. The JSON body travels on stdin, never in argv. Response
  * headers (`X-Total-Count`) come back on stderr, so a caller can tell a short page from the last
  * one. `gt api` exits non-zero on a non-2xx reply and the thrown text keeps `HTTP <code>`.
+ * `target` picks the instance (`hostFor`).
  */
-export function runGtApi(method: GtApiMethod, endpoint: string, body?: unknown): GtApiResult {
+export function runGtApi(method: GtApiMethod, endpoint: string, body?: unknown, target?: GtTarget): GtApiResult {
   ensureGiteaGt();
   const args = ['api', '-i', '-X', method, endpoint];
   if (body !== undefined) args.push('--input', '-');
-  const result = spawnGt(args, body === undefined ? undefined : JSON.stringify(body));
+  const result = spawnGt(args, body === undefined ? undefined : JSON.stringify(body), target && hostFor(target));
   if (result.status !== 0) throw failure(args, result);
   return { body: result.stdout, headers: result.stderr };
 }
 
-export function runGtApiJson<T>(method: GtApiMethod, endpoint: string, body?: unknown): { data: T; headers: string } {
-  const { body: text, headers } = runGtApi(method, endpoint, body);
+export function runGtApiJson<T>(method: GtApiMethod, endpoint: string, body?: unknown, target?: GtTarget): { data: T; headers: string } {
+  const { body: text, headers } = runGtApi(method, endpoint, body, target);
   return { data: (text.trim() ? JSON.parse(text) : null) as T, headers };
 }
 
 export type GtProbe = { ok: true } | { ok: false; detail: string };
 
-type GtAuthEntry = { host?: string; user?: string; active?: boolean; credential_available?: boolean };
-
-const normalizeHost = (host: string): string => host.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '').toLowerCase();
-
-const LOGIN_HINT = 'run `gt auth login --host URL`';
-
 /**
  * The one readiness check for Gitea's `gt`, shared by `authStatus` and the doctor: the binary is
- * present, it is Gitea's and not Graphite's, and a credential exists (for `host` when it is known).
+ * present, it is Gitea's and not Graphite's, and a credential exists (for the instance of `target` when one is named).
  */
-export function probeGt(host?: string | null): GtProbe {
+export function probeGt(target?: GtTarget): GtProbe {
   const identity = checkIdentity();
   if (!identity.ok) return { ok: false, detail: identity.detail };
-  const status = spawnGt(['auth', 'status', '--json', 'host,user,active,credential_available,verified']);
-  let entries: GtAuthEntry[] = [];
-  if (status.status === 0) {
-    try {
-      const parsed: unknown = JSON.parse(status.stdout);
-      if (Array.isArray(parsed)) entries = parsed as GtAuthEntry[];
-    } catch {
-      // unparseable output reads as "not logged in", the same as an empty list
-    }
+  let host: string | null;
+  try {
+    host = target ? hostFor(target) : null;
+  } catch (error) {
+    return { ok: false, detail: (error as Error).message };
   }
-  if (host) {
-    const wanted = normalizeHost(host);
-    const forHost = entries.filter((e) => typeof e.host === 'string' && normalizeHost(e.host) === wanted);
-    if (forHost.length === 0) return { ok: false, detail: `no gt login for ${host} — ${LOGIN_HINT}` };
-    entries = forHost;
-  }
+  const entries = readLogins().filter((e) => !host || (typeof e.host === 'string' && normalizeHost(e.host) === normalizeHost(host)));
   if (!entries.some((e) => e.active === true && e.credential_available === true)) {
-    return { ok: false, detail: `no active gt login with a credential — ${LOGIN_HINT}` };
+    return { ok: false, detail: `no active gt login with a credential${host ? ` for ${host}` : ''} — ${LOGIN_HINT}` };
   }
   return { ok: true };
 }
