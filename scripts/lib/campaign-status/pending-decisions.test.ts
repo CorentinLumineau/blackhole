@@ -8,6 +8,7 @@ import {
   askOrPark,
   decisionsResolve,
   decisionsMode,
+  noteShownIds,
   PENDING_DECISIONS_FILE,
   pendingDecisionError,
   readPendingDecisions,
@@ -85,6 +86,14 @@ describe('pending-decision schema', () => {
     const file = readPendingDecisions(dir);
     expect(file.decisions.map((d) => d.id)).toEqual(['PD-1', 'PD-2']);
     expect(file.next_id).toBe(3);
+  });
+
+  test('the next id stays above every id this clone told, with or without a file', () => {
+    const dir = campaign();
+    noteShownIds(dir, [{ id: 'PD-7', question: 'merge PR 9?' }, { id: 'nonsense', question: 'x' }]);
+    expect(readPendingDecisions(dir)).toEqual({ next_id: 8, decisions: [] });
+    fs.copyFileSync(FIXTURE, path.join(dir, PENDING_DECISIONS_FILE));
+    expect(readPendingDecisions(dir).next_id).toBe(8);
   });
 
   test('rejects too few or too many options and an out-of-range recommendation', () => {
