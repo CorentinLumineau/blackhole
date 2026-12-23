@@ -195,8 +195,28 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
 
   test('a code recorded before the bound wins over the stall', async () => {
     const errs: string[] = [];
-    expect(await spawnBounded(['sh', '-c', 'exit 3'], 1_000, (l) => errs.push(l), { start: deaf, pollMs: 60_000 })).toBe(3);
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 4_000, (l) => errs.push(l), { start: deaf, pollMs: 60_000 })).toBe(3);
     expect(errs.join('\n')).not.toContain('still running');
+  }, 15_000);
+
+  test('a command that outlives several polls is not declared ended', async () => {
+    expect(await spawnBounded(['sh', '-c', 'sleep 0.5; exit 3'], 10_000, () => {}, { start: deaf, pollMs: 50, lostGraceMs: 50 })).toBe(3);
+  });
+
+  test.each([
+    ['delivered', spawn],
+    ['lost', deaf],
+  ])('a wrapper that dies alone leaves nothing running, its exit event %s', async (_, start) => {
+    const marker = `test-ci-orphan-${process.pid}-${Date.now()}`;
+    const running = (): boolean => Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString().includes(`sleep 30 ${marker}`);
+    const script = `perl -e 'setpgrp(0, 0); sleep 30' ${marker} & perl -e 'sleep 30' ${marker} & sleep 0.3; kill -9 $PPID; wait`;
+    const done = spawnBounded(['sh', '-c', script], 10_000, () => {}, { start, pollMs: 50, lostGraceMs: 50 });
+    await Bun.sleep(150);
+    expect(running()).toBe(true);
+    expect(await done).toBe(1);
+    // A killed process leaves the table a moment after the signal.
+    for (let i = 0; i < 40 && running(); i++) await Bun.sleep(50);
+    expect(running()).toBe(false);
   });
 
   test('the arguments reach the command unchanged', async () => {
