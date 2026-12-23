@@ -161,7 +161,8 @@ describe('an install in an empty repo runs its commands (#2955)', () => {
     const block = readme.slice(readme.indexOf('### Cursor')).split('```bash\n')[1].split('```')[0];
     expect(block).toContain('git clone');
     inEmptyRepo('cursor-install', (consumer) => {
-      const install = block.replace(/^git clone .*$/m, '').replaceAll('/tmp/blackhole', repo);
+      const clone = block.match(/^git clone .* (\S+)$/m)!;
+      const install = block.replace(clone[0], '').replaceAll(clone[1], repo);
       expect(bash(consumer, install).stderr).toBe('');
       expect(fs.existsSync(path.join(consumer, '.cursor', 'environment.json'))).toBe(false);
       const out = bash(consumer, command(path.join(consumer, '.cursor/agents/coordinator.md')));
