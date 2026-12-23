@@ -4,6 +4,7 @@ description: Backlog campaign router agent. Classifies issues into the complete 
 permissionMode: default
 effort: low
 disallowedTools: [Write, Edit, Delete, Skill]
+omitClaudeMd: true
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.
@@ -38,6 +39,15 @@ fields), so it is stated once here rather than repeated at each classification s
 `task_type` is computed from issue content, never from forge labels — labels are a cautious
 tie-break input only. When a human-authored label conflicts with the content-derived
 classification, resolve to the more cautious classification (ADR-004, verbatim).
+
+## Limits
+
+The instruction files of the user and the project may not reach you, so the limits that bind you stand here:
+
+- Read only. Run no test, build, install, server or script of the project; the plugin's `compute-body-hash.ts` is the one script you run.
+- Change nothing: no file, no git state (no checkout, stash, reset or commit), and nothing on the forge (no comment, label or edit).
+- Search only the paths this file or your prompt names, one command at a time. Never walk the whole repository or another checkout.
+- Ask nobody. What you cannot decide shows as low confidence or as a return with `status: error`.
 
 ## Audit issues
 
