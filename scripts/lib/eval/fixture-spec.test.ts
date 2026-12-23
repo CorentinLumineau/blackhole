@@ -2,7 +2,10 @@ import { describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { loadWorkerSpec, workerSpecHash } from './fixture-spec.ts';
+import { computeBodyHash } from '../body-hash.ts';
+import { root } from '../build/paths.ts';
+import { runAssertion, type AssertionContext } from './assertions.ts';
+import { loadWorkerSpec, normalizeAssertions, workerSpecHash } from './fixture-spec.ts';
 import { FixtureError } from './types.ts';
 
 const base = {
@@ -88,5 +91,32 @@ describe('worker fixture campaignSeed', () => {
     for (const bad of ['../campaign', '/campaign', '', 7, 'missing', 'campaign/plans']) {
       expect(() => load({ campaignSeed: bad }, files)).toThrow(FixtureError);
     }
+  });
+});
+
+describe('worker fixture pluginScripts', () => {
+  it('is part of the spec hash, and absent leaves the hash alone', () => {
+    expect(workerSpecHash(load({ pluginScripts: ['compute-body-hash.ts'] }))).not.toBe(workerSpecHash(load({})));
+  });
+
+  it('refuses a script outside the closed set', () => {
+    for (const bad of [['route-artifacts.ts'], ['compute-body-hash.ts', 'claim.ts'], [], 'compute-body-hash.ts', [7]]) {
+      expect(() => load({ pluginScripts: bad })).toThrow(FixtureError);
+    }
+  });
+});
+
+describe('the router fixture', () => {
+  const spec = loadWorkerSpec(path.join(root, 'fixtures/evals/workers/router-local-analyze-raise-only'));
+  const [issue] = spec.forgeIssues!;
+  const judge = (bodyHash: string): void => {
+    const result = JSON.stringify({ status: 'completed', route: { security_review_required: true, body_hash: bodyHash } });
+    const jsonl = `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result, num_turns: 1 })}\n`;
+    for (const { name, args } of normalizeAssertions(spec)['V-SEC-09'].filter((a) => a.name === 'resultContains')) runAssertion(name, { jsonl } as AssertionContext, args);
+  };
+
+  it('holds for the hash of the issue and fails for one of a body with a newline more', () => {
+    expect(() => judge(computeBodyHash(issue.title, issue.body!))).not.toThrow();
+    expect(() => judge(computeBodyHash(issue.title, `${issue.body}\n`))).toThrow('does not contain');
   });
 });

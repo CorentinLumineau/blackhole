@@ -367,15 +367,13 @@ describe('buildClaudeArgs (hermetic recording)', () => {
   });
 });
 
-describe('a fixture with a campaign', () => {
-  const requests = async (campaign: boolean): Promise<{ request: Parameters<ClaudeRunner>[0]; dir: string }> => {
+describe('a fixture whose run may start a plugin script', () => {
+  const requests = async (extra: Record<string, unknown>): Promise<{ request: Parameters<ClaudeRunner>[0]; dir: string }> => {
     const dir = makeRecordableRepo();
     const fixture = path.join(dir, DEFAULT_EVALS_REL, 'workers', 'demo-worker');
-    if (campaign) {
-      const spec = JSON.parse(fs.readFileSync(path.join(fixture, 'fixture.json'), 'utf-8'));
-      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify({ ...spec, campaignSeed: 'campaign' }));
-      writeFile(fixture, 'campaign/config.json', '{}');
-    }
+    const spec = JSON.parse(fs.readFileSync(path.join(fixture, 'fixture.json'), 'utf-8'));
+    fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify({ ...spec, ...extra }));
+    writeFile(fixture, 'campaign/config.json', '{}');
     let request: Parameters<ClaudeRunner>[0] | undefined;
     const runner: ClaudeRunner = (req) => {
       request = req;
@@ -390,21 +388,25 @@ describe('a fixture with a campaign', () => {
     return { request, dir };
   };
 
-  it('runs with the gates open and the plugin under test as the plugin root', async () => {
-    const { request, dir } = await requests(true);
-    expect(request.gates).toBe(true);
+  it.each([
+    [{ campaignSeed: 'campaign' }, ['campaign-gates']],
+    [{ pluginScripts: ['compute-body-hash.ts'] }, ['compute-body-hash.ts']],
+    [{ campaignSeed: 'campaign', pluginScripts: ['compute-body-hash.ts'] }, ['campaign-gates', 'compute-body-hash.ts']],
+  ])('%j permits what it names, with the plugin under test as the plugin root', async (extra, permitted) => {
+    const { request, dir } = await requests(extra);
+    expect(request.bunRun).toEqual(permitted as never);
     expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe(path.join(dir, 'plugins', 'blackhole-claude'));
   });
 
   it('is the only one that does', async () => {
-    const { request } = await requests(false);
-    expect(request.gates).toBe(false);
+    const { request } = await requests({});
+    expect(request.bunRun).toEqual([]);
     expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe('/host/plugin');
   });
 
   const base = { cwd: '/sb', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
-  const flag = (gates: boolean, name: string): string => {
-    const args = buildClaudeArgs({ ...base, gates });
+  const flag = (permitted: boolean, name: string): string => {
+    const args = buildClaudeArgs({ ...base, bunRun: permitted ? ['compute-body-hash.ts'] : [] });
     return args[args.indexOf(name) + 1];
   };
 
@@ -414,7 +416,7 @@ describe('a fixture with a campaign', () => {
     const { hooks, ...rest } = JSON.parse(flag(true, '--settings'));
     expect(rest).toEqual(JSON.parse(flag(false, '--settings')));
     expect(hooks.PreToolUse).toHaveLength(1);
-    expect(hooks.PreToolUse[0].hooks[0].command).toEndWith('--sandbox /sb --plugin-dir /repo/plugins/blackhole-claude');
+    expect(hooks.PreToolUse[0].hooks[0].command).toEndWith('--sandbox /sb --plugin-dir /repo/plugins/blackhole-claude --permit compute-body-hash.ts');
   });
 
   it('keeps the whole deny list and installs no hook otherwise', () => {

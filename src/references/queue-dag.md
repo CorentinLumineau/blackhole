@@ -244,12 +244,16 @@ normalization (no trim, no CRLF conversion). This matches the majority live samp
 plus the pre-corruption value of `#868`'s stored `body_hash`.
 
 **Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
-`scripts/compute-body-hash.ts` is its CLI wrapper — the copy-pasteable recipe for router
-agents (Bash-only tool access) and for `recovery-protocol.md` §8's recompute step:
+`scripts/compute-body-hash.ts` is its CLI wrapper, for router agents (Bash-only tool access) and for
+`recovery-protocol.md` §8's recompute step. Pipe the issue into it as the forge returns it. Never type
+the title or the body again: an added newline is another hash. On GitHub:
 
 ```bash
-echo '{"title": "Example Issue", "body": "This is the body."}' | bun run scripts/compute-body-hash.ts
+gh issue view <N> --json title,body | bun run scripts/compute-body-hash.ts
 ```
+
+On another forge, pipe that forge's answer. The script reads one JSON object with the strings `title` and
+`body` and ignores every other key.
 
 **Worked example**:
 

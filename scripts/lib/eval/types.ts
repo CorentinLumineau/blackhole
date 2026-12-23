@@ -113,6 +113,9 @@ export interface ForgeIssueSeed {
   labels?: string[];
 }
 
+export const PLUGIN_SCRIPTS = ['compute-body-hash.ts'] as const;
+export type PluginScript = (typeof PLUGIN_SCRIPTS)[number];
+
 export interface WorkerFixtureSpec {
   id: string;
   agent: string;
@@ -130,6 +133,8 @@ export interface WorkerFixtureSpec {
   knownFailures?: string[];
   forgeSeed?: string;
   forgeIssues?: ForgeIssueSeed[];
+  /** Scripts of the plugin under test the run may start besides the campaign gates (`gate-permission.ts`). */
+  pluginScripts?: PluginScript[];
   /** Directory in the fixture that holds the sandbox's campaign state (`.blackhole/`). */
   campaignSeed?: string;
   /** Digest of that directory's files. `loadWorkerSpec` computes it; `fixture.json` does not carry it. */

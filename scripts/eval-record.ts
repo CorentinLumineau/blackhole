@@ -22,7 +22,7 @@ import {
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
-import { gateHookSettings } from './lib/eval/gate-permission.ts';
+import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -40,8 +40,8 @@ export interface ClaudeRunRequest {
   env: NodeJS.ProcessEnv;
   /** The plugin agent the session runs as. */
   agent: string;
-  /** The sandbox holds a campaign, so the run may start its gate scripts (`gate-permission.ts`). */
-  gates?: boolean;
+  /** What the run may start through `bun run`; nothing when absent or empty. */
+  bunRun?: readonly RunPermission[];
 }
 
 export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
@@ -133,14 +133,14 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '--setting-sources',
     'project',
     '--settings',
-    JSON.stringify(req.gates ? { ...BLANK_ATTRIBUTION, ...gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }) } : BLANK_ATTRIBUTION),
+    JSON.stringify(req.bunRun?.length ? { ...BLANK_ATTRIBUTION, ...gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }, req.bunRun) } : BLANK_ATTRIBUTION),
     '--allowedTools',
     // The agent's own references: an agent that cannot read them refuses its task, as a campaign's never has to.
     [...RECORD_ALLOWED_TOOLS, `Read(/${path.resolve(req.pluginDir)}/**)`].join(','),
     '--disallowedTools',
     // A deny rule wins over the hook's allow. Without it a `bun run` the hook does not allow is still refused: no allow
     // rule names one, and `-p` has no one to ask.
-    RECORD_DISALLOWED_TOOLS.filter((rule) => !req.gates || rule !== NO_BUN_RUN).join(','),
+    RECORD_DISALLOWED_TOOLS.filter((rule) => !req.bunRun?.length || rule !== NO_BUN_RUN).join(','),
     '--permission-mode',
     'acceptEdits',
     '--agent',
@@ -285,6 +285,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
 
     if (fx.kind === 'worker') {
       const spec = loadWorkerSpec(fx.dir, { repoRoot: options.repoRoot });
+      const bunRun: RunPermission[] = [...(spec.campaignSeed ? (['campaign-gates'] as const) : []), ...(spec.pluginScripts ?? [])];
       const forgeSeedPath = spec.forgeSeed ? path.join(options.repoRoot, spec.forgeSeed) : undefined;
 
       const { result: runRes, effects } = await withEvalSandbox(
@@ -307,10 +308,10 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
               ...sandboxRunEnv(sb, env),
               ...effortEnv(options.effort),
               // Set here, or a value the caller pinned would send the gates to another copy of the plugin.
-              ...(spec.campaignSeed ? { BLACKHOLE_PLUGIN_ROOT: path.resolve(pluginDir) } : {}),
+              ...(bunRun.length ? { BLACKHOLE_PLUGIN_ROOT: path.resolve(pluginDir) } : {}),
             },
             agent: spec.agent,
-            gates: spec.campaignSeed !== undefined,
+            bunRun,
           }),
       );
 

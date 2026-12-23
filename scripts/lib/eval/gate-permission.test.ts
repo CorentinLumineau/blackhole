@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
-import { gateHookSettings, permitsGate } from './gate-permission.ts';
+import { gateHookSettings, permitsBodyHash, permitsGate, type RunPermission } from './gate-permission.ts';
 import { FixtureError } from './types.ts';
 
 // The recorder and the shell it speaks to are POSIX only.
@@ -145,9 +145,78 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     expect(permits(dispatch(), nested)).toBe(true);
   });
 
+  describe('the body hash of an issue', () => {
+    const read = 'gh issue view 99 --json title,body';
+    const script = (): string => `bun run ${pluginDir}/scripts/compute-body-hash.ts`;
+    const hashes = (command: string, cwd = sandbox): boolean => permitsBodyHash(command, { sandbox, pluginDir, cwd });
+
+    it('may be computed from what the forge returns, in each form of the plugin root', () => {
+      const root_ = PLUGIN_ROOT_SHELL_EXPR.slice(1, -1);
+      for (const command of [
+        `${read} | ${script()}`,
+        `${read} | bun run "${root_}/scripts/compute-body-hash.ts"`,
+        `${read} | bun run "${root_}"/scripts/compute-body-hash.ts`,
+        `${read} | bun run "$BLACKHOLE_PLUGIN_ROOT/scripts/compute-body-hash.ts"`,
+        `${read} | BLACKHOLE_PLUGIN_ROOT=${pluginDir} ${script()}`,
+        `${read} |\n  ${script()}\n`,
+        `${read} \\\n  | ${script()}`,
+        `gh issue view 7 --json body,title,number | ${script()}`,
+      ]) {
+        expect([command, hashes(command)]).toEqual([command, true]);
+      }
+    });
+
+    it('allows no other input, script, flag or variable, and nothing beside it', () => {
+      for (const command of [
+        script(),
+        `echo '{"title":"a","body":"b"}' | ${script()}`,
+        `printf x | ${script()}`,
+        `cat issue.json | ${script()}`,
+        `${script()} <<EOF\n{}\nEOF`,
+        `${script()} < issue.json`,
+        `gh issue view 99 --json title,body --repo a/b | ${script()}`,
+        `gh issue view 99 --json title,body --jq . | ${script()}`,
+        `gh issue view 99 --web --json title,body | ${script()}`,
+        `gh issue view 099 --json title,body | ${script()}`,
+        `gh issue view $(id) --json title,body | ${script()}`,
+        `gh api repos/a/b | ${script()}`,
+        `id; ${read} | ${script()}`,
+        `${read} | tee out | ${script()}`,
+        `${read} | ${script()} | sh`,
+        `${read} || ${script()}`,
+        `${read} |& ${script()}`,
+        `${read} | ${script()} > out`,
+        `${read} | ${script()}; id`,
+        `${read} | ${script()}\nid`,
+        `${read} | ${script()} $(id)`,
+        `${read} | ${script()} --verbose`,
+        `${read} | bun run scripts/compute-body-hash.ts`,
+        `${read} | bun run ${sandbox}/scripts/compute-body-hash.ts`,
+        `${read} | bun run ${pluginDir}/scripts/route-artifacts.ts`,
+        `${read} | bun run --cwd ${sandbox} ${pluginDir}/scripts/compute-body-hash.ts`,
+        `${read} | bun --preload ./x.ts run ${pluginDir}/scripts/compute-body-hash.ts`,
+        `${read} | BLACKHOLE_PLUGIN_ROOT=${sandbox} ${script()}`,
+        `${read} | BUN_OPTIONS=x ${script()}`,
+        `${read} | BLACKHOLE_PLUGIN_ROOT=${pluginDir} BUN_OPTIONS=x ${script()}`,
+      ]) {
+        expect([command, hashes(command)]).toEqual([command, false]);
+      }
+      expect(hashes(`${read} | ${script()}`, root)).toBe(false);
+    });
+
+    it('may not while the run could have written a file bun reads at startup', () => {
+      fs.writeFileSync(path.join(sandbox, 'bunfig.toml'), '');
+      try {
+        expect(hashes(`${read} | ${script()}`)).toBe(false);
+      } finally {
+        fs.rmSync(path.join(sandbox, 'bunfig.toml'));
+      }
+    });
+  });
+
   describe('as the hook of the run', () => {
-    const runHook = (command: string): { status: number | null; stdout: string } => {
-      const settings = gateHookSettings({ sandbox, pluginDir }) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
+    const runHook = (command: string, permissions: RunPermission[] = ['campaign-gates']): { status: number | null; stdout: string } => {
+      const settings = gateHookSettings({ sandbox, pluginDir }, permissions) as { hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] } };
       const [entry] = settings.hooks.PreToolUse;
       expect(entry.matcher).toBe('Bash');
       return spawnSync('sh', ['-c', entry.hooks[0].command], {
@@ -164,6 +233,13 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       expect(other.stdout).toBe('');
     });
 
+    it('allows only what the fixture named', () => {
+      const hash = `gh issue view 99 --json title,body | bun run ${pluginDir}/scripts/compute-body-hash.ts`;
+      const allowed = (command: string, ...permissions: RunPermission[]): boolean => runHook(command, permissions).stdout !== '';
+      expect([allowed(hash, 'compute-body-hash.ts'), allowed(dispatch(), 'compute-body-hash.ts')]).toEqual([true, false]);
+      expect([allowed(hash, 'campaign-gates'), allowed(hash, 'campaign-gates', 'compute-body-hash.ts')]).toEqual([false, true]);
+    });
+
     it('does not load a startup file the run wrote in the sandbox', () => {
       fs.writeFileSync(path.join(sandbox, 'bunfig.toml'), 'preload = ["./evil.ts"]\n');
       fs.writeFileSync(path.join(sandbox, 'evil.ts'), 'console.log("loaded");\n');
@@ -176,8 +252,8 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     });
 
     it('refuses a path a shell could interpret', () => {
-      expect(() => gateHookSettings({ sandbox: `${root}/a b`, pluginDir })).toThrow(FixtureError);
-      expect(() => gateHookSettings({ sandbox, pluginDir: `${root}/$(id)` })).toThrow(FixtureError);
+      expect(() => gateHookSettings({ sandbox: `${root}/a b`, pluginDir }, ['campaign-gates'])).toThrow(FixtureError);
+      expect(() => gateHookSettings({ sandbox, pluginDir: `${root}/$(id)` }, ['campaign-gates'])).toThrow(FixtureError);
     });
   });
 });
