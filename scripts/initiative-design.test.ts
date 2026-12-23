@@ -120,6 +120,14 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--apply --activate stamps refreshed_at on the queue it writes (#2889)', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = Date.now();
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      expect(Date.parse(readQueue(file).refreshed_at)).toBeGreaterThanOrEqual(before);
+    });
+  });
+
   test('--apply --activate installs an active initiative and snapshots the queue', () => {
     withQueue(epic(), (dir, file) => {
       const before = fs.readFileSync(file);

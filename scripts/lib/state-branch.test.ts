@@ -467,6 +467,56 @@ describe('state branch store (ADR-049)', () => {
       }, 30000);
     }
 
+    const roster = (...groups: number[][]) => {
+      const out: Record<string, object> = Object.fromEntries([1, 2, 3, 4].map((n) => [n, { status: 'ready' }]));
+      for (const members of groups) for (const n of members) out[n] = { status: 'ready', group_id: `grp-${members[0]}`, group_lead: members[0], group_members: members };
+      return groupQueue(out);
+    };
+    const settle = (base: unknown, local: unknown, remote: unknown) => {
+      const said: string[] = [];
+      const merged = mergeQueueJson(base, local, remote, (line) => said.push(line));
+      expect(refusalOf(merged, remote)).toBeNull();
+      return { issues: merged.issues, said };
+    };
+
+    test('two sides that add a different member to one group take the local group whole (#2889)', () => {
+      const { issues, said } = settle(roster([1, 2]), roster([1, 2, 3]), roster([1, 2, 4]));
+      expect(issues).toEqual(roster([1, 2, 3]).issues);
+      expect(said).toEqual(['Merged queue.json: group of #1, #2, #3, #4 taken from the local copy']);
+    });
+
+    test('one side removing a member while the other adds one takes the local group whole (#2889)', () => {
+      const [base, removed, added] = [roster([1, 2, 3]), roster([1, 2]), roster([1, 2, 3, 4])];
+      expect(settle(base, removed, added).issues).toEqual(removed.issues);
+      expect(settle(base, added, removed).issues).toEqual(added.issues);
+    });
+
+    test('two groups that no single side can hold are dissolved, never an entry lost (#2889)', () => {
+      const broken = (member: number) => groupQueue({ '1': { status: 'ready', group_id: 'g', group_lead: 1, group_members: [1, member] }, '2': { status: 'ready' }, '3': { status: 'ready' } });
+      const said: string[] = [];
+      const merged = mergeQueueJson(undefined, broken(2), broken(3), (line) => said.push(line));
+      expect(merged.issues).toEqual({ '1': { status: 'ready' }, '2': { status: 'ready' }, '3': { status: 'ready' } });
+      expect(said).toEqual(['Merged queue.json: group of #1, #2, #3 dissolved, neither copy fits']);
+    });
+
+    test('a re-plan of an entry whose initiative the other side removed leaves the initiative (#2889)', () => {
+      const removed = { issues: planned().issues, initiatives: {} };
+      for (const [local, remote, from] of [[removed, planned('M2'), 'local'], [planned('M2'), removed, 'remote']] as const) {
+        const { issues, said } = settle(planned('M1'), local, remote);
+        expect(issues).toEqual(removed.issues);
+        expect(said).toEqual([`Merged queue.json: initiative and milestone of #7 taken from the ${from} copy`]);
+      }
+    });
+
+    test('a tag neither side can hold is dropped, the entry kept (#2889)', () => {
+      const base = planned('M1');
+      const gone = { issues: planned('M1').issues, initiatives: {} };
+      const said: string[] = [];
+      const merged = mergeQueueJson(base, gone, { ...gone, issues: planned('M2').issues }, (line) => said.push(line));
+      expect(merged.issues).toEqual(planned().issues);
+      expect(said).toEqual(['Merged queue.json: #7 left its initiative, neither copy fits']);
+    });
+
     test('a side without the initiatives section removes none of it (#2870)', () => {
       const base = planned('M1');
       const without = { issues: base.issues };
