@@ -547,6 +547,7 @@
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |
+| reviews/review-bug-test-ci-killorphans-reports-a-zombie-as-a-process-the-pass-left-running.md | Review artifact for issue #2932 (LGTM) | review | current | on file change |
 | reviews/review-build-ship-additional-standalone-skills-from-src-skills-name-into-every-target.md | Review artifact for issue #2301 (LGTM) | review | current | on file change |
 | reviews/review-campaign-chains-decide-investigator-returns-partial-because-the-route-is-not-rec.md | Review artifact for issue #2611 (LGTM) | review | current | on file change |
 | reviews/review-campaign-chains-decide-mode-investigator-prompt-omits-computed-at-revision-and-d.md | Review artifact for issue #2615 (LGTM) | review | current | on file change |
