@@ -1,0 +1,48 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { readRatio } from './issues-per-pr.ts';
+import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
+
+const NOW = Date.parse('2026-12-23T12:00:00Z');
+const dirs: string[] = [];
+const campaign = (config: object): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'issues-per-pr-'));
+  dirs.push(dir);
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config));
+  return dir;
+};
+const run = (...args: string[]) => {
+  const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'issues-per-pr.ts'), ...args], { stdout: 'pipe', stderr: 'pipe' });
+  return { code: r.exitCode, out: r.stdout.toString(), err: r.stderr.toString() };
+};
+
+afterEach(() => {
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('issues-per-pr', () => {
+  test('reads the merged pull requests of the campaign repository and the issues they close', async () => {
+    const forge = fakeForge({
+      prs: { all: [prRow(1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z', body: 'Closes #7, closes #8' }), prRow(2, { state: 'MERGED', mergedAt: '2026-12-23T09:00:00Z', body: 'Part of #7' }), prRow(3)] },
+    });
+    const r = await readRatio(campaign({ repo: 'acme/widgets' }), NOW, forge);
+    expect(r).toMatchObject({ repo: 'acme/widgets', week: { merged_prs: 2, issues: 2, ratio: 1, closing_none: 1, closing_several: 1 } });
+  });
+
+  test('a listing at its limit that stops inside the window is not read', async () => {
+    const rows = Array.from({ length: MERGED_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z' }));
+    expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows } }))).week).toBeNull();
+    expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows.slice(1) } }))).week).toMatchObject({ merged_prs: MERGED_PR_LIMIT - 1 });
+  });
+
+  test('a campaign without a repository exits 1 and names the file; bad usage exits 2', () => {
+    const missing = run('--campaign-dir', campaign({}));
+    expect(missing.code).toBe(1);
+    expect(missing.err).toContain('config.json has no repo');
+    expect(run('--days', '3').code).toBe(2);
+    expect(run('--campaign-dir').code).toBe(2);
+  });
+});

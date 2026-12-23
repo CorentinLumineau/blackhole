@@ -1412,6 +1412,8 @@ describe('status --summary (the launch summary)', () => {
     expect(run(recorded).out).toContain('**CI wait (7 days):** median 2 min over 1 merged pull request');
 
     const missing = run(tempCampaign({}), '--json');
+    expect(JSON.parse(missing.out).issues_per_pr).toMatchObject({ week: null, not_read: 'merged pull requests not read' });
+    expect(run(recorded).out).toContain('**Issues per merged pull request (7 days):** not read (merged pull requests not read)');
     expect(JSON.parse(missing.out).agent_wait).toBeNull();
     expect(missing.err).not.toContain('CI wait not read');
     for (const readings of [undefined, [null], [{ ...reading, agent_wait_ms: undefined }]]) {

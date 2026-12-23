@@ -4,6 +4,7 @@ import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
 import { escapeRegExp } from '../check-common.ts';
+import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
 import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
@@ -70,6 +71,8 @@ export type StatusReportInput = {
   prSignals?: Record<number, PrSignal> | null;
   /** The forge's merged PRs; absent or null ⇒ not read, and no PR is counted as merged on the forge's word. */
   mergedPrs?: MergedPr[] | null;
+  /** Issues closed per merged pull request (`issuesPerPr`); absent ⇒ not read. */
+  issuesPerPr?: IssuesPerPr;
   /** The open issues as read; absent, null or `ok: false` ⇒ not read, and no owner item is dropped on the forge's word. */
   openIssues?: OpenIssueRead | null;
   /** The plugin's own version, shown in the config rows. */
@@ -512,6 +515,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
     worker_context: input.workerContext ?? null,
     agent_wait: input.agentWait ? summarizeAgentWait(input.agentWait, input.generatedAt) : null,
     initiatives: buildInitiativeReport(queue),
+    issues_per_pr: input.issuesPerPr ?? issuesPerPr(null, 0),
     pr_sizing_escape: computePrSizingEscapeRate(queue, ledger, input.mergedPrs ?? null, queue.campaign_started_at ?? null),
   };
 }

@@ -1,4 +1,5 @@
 import type { AgentWaitSummary } from '../agent-wait.ts';
+import type { IssuesPerPr } from './issues-per-pr.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
 import type { ScaleDecision } from '../scale.ts';
@@ -550,6 +551,8 @@ export type StatusReport = {
   worker_context: WorkerContextRecord | null;
   /** CI wait of the pull requests merged in the last 7 days; null when there is no readable record. Additive. */
   agent_wait: AgentWaitSummary | null;
+  /** Issues closed per merged pull request, by day and over the last 7 days (`issues-per-pr.ts`). Additive. */
+  issues_per_pr: IssuesPerPr;
   /** Post-merge BLOCK findings on grouped vs singleton merged PRs since campaign start (`pr-sizing-escape.ts`). Additive. */
   pr_sizing_escape: PrSizingEscapeRate;
 };

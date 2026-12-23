@@ -51,10 +51,13 @@ describe('fetchMergedPrs', () => {
         ],
       },
     });
-    expect(await fetchMergedPrs(forge)).toEqual([
-      { number: 30, title: 'feat(a): one', mergedAt: '2026-11-12T08:00:00Z', closes: [], labels: undefined },
-      { number: 33, title: 'fix(b): two', mergedAt: '2026-11-13T07:00:00Z', closes: [], labels: undefined },
-    ]);
+    expect(await fetchMergedPrs(forge)).toEqual({
+      prs: [
+        { number: 30, title: 'feat(a): one', mergedAt: '2026-11-12T08:00:00Z', closes: [], labels: undefined },
+        { number: 33, title: 'fix(b): two', mergedAt: '2026-11-13T07:00:00Z', closes: [], labels: undefined },
+      ],
+      cut_at: null,
+    });
     expect(forge.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`]);
   });
 
@@ -62,7 +65,7 @@ describe('fetchMergedPrs', () => {
     const forge = fakeForge({
       prs: { all: [prRow(40, { state: 'MERGED', mergedAt: '2026-11-12T08:00:00Z', body: 'Closes #7', labels: ['campaign'] })] },
     });
-    expect(await fetchMergedPrs(forge)).toEqual([{ number: 40, title: 'PR 40', mergedAt: '2026-11-12T08:00:00Z', closes: [7], labels: ['campaign'] }]);
+    expect(await fetchMergedPrs(forge)).toEqual({ prs: [{ number: 40, title: 'PR 40', mergedAt: '2026-11-12T08:00:00Z', closes: [7], labels: ['campaign'] }], cut_at: null });
   });
 
   test('a failed read is null ("not read"), never an empty list', async () => {

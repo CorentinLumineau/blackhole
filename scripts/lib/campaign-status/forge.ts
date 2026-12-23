@@ -3,7 +3,8 @@ import { issueMatchesScope, type CampaignScope } from '../../forge-scope.ts';
 import { errorLine } from '../error-line.ts';
 import type { ForgeAdapter, ForgeIssue } from '../forge-adapter/types.ts';
 import { closedIssues } from './merged.ts';
-import type { ForgeCounts, MergedPr } from './types.ts';
+import type { MergedRead } from './issues-per-pr.ts';
+import type { ForgeCounts } from './types.ts';
 
 // Open-issue and open-PR counts, and the merged PRs, read through the forge adapter of the
 // configured forge (GitHub, Gitea or GitLab). Scope (milestone, labels) is applied to the fetched
@@ -41,11 +42,14 @@ export async function fetchForgeCounts(scope: CampaignScope, adapter: ForgeAdapt
 }
 
 /** The merged PRs among the newest `MERGED_PR_LIMIT`, or null when the read failed: "not read" is never an empty list. */
-export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedPr[] | null> {
+export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedRead | null> {
   try {
-    return (await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }))
+    const listed = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
+    const prs = listed
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
+    const oldest = prs.map((p) => p.mergedAt).sort()[0] ?? null;
+    return { prs, cut_at: listed.length >= MERGED_PR_LIMIT ? oldest : null };
   } catch (error) {
     console.error(`status: merged PRs not read, the report leaves them out: ${errorLine(errorText(error))}`);
     return null;
