@@ -5,6 +5,9 @@ export const root = path.resolve(import.meta.dirname, '../../..');
 export const srcDir = path.join(root, 'src');
 export const templatesDir = path.join(root, 'templates');
 
+/** skills.sh copies the whole repo, scripts included, to the project's skill directory. */
+export const SKILLS_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}';
+
 /** Gemini workspace compile output — separate from ephemeral handoff dirs under `.agents/`. */
 export const AGENTS_BUILD_ROOT = path.join('.agents', 'build');
 export const AGENTS_BUILD_AGENT_DIR = '.agents/build';
