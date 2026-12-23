@@ -167,9 +167,9 @@ describe('parseStatusArgs --data', () => {
 });
 
 describe('buildStatusData: run dataset', () => {
-  test('has five rows, Docs lifecycle last', () => {
+  test('has the run rows, parallel work last', () => {
     const run = buildStatusData(report()).run;
-    expect(run.map((r) => r.key)).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle']);
+    expect(run.map((r) => r.key)).toEqual(['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle', 'Parallel workers', 'Worker slots', 'Lanes']);
   });
 });
 
