@@ -87,7 +87,11 @@ function checkBatchMain(argv: string[]): void {
   const queuePath = path.join(dir, 'queue.json');
   if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  const r = checkBatch(heldQueue(dir, queue, 1).issues ?? {}, proposed, lightOnly);
+  const configPath = path.join(dir, 'config.json');
+  const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
+  const peer = peerView(dir, queue.issues ?? {}, config);
+  const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, 1).issues ?? {};
+  const r = checkBatch(issues, proposed, lightOnly, peer.claims);
   if (!r.ok) {
     fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
   }
