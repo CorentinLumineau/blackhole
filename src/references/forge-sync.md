@@ -401,9 +401,7 @@ merge requests, so there it is MR blocked by MR. Per backend, through the forge 
   switches channel. Each plan row reports `native`, and the CLI names on stderr every issue whose
   edges went to body lines.
 
-**Read-back follows the same split.** A live stacked base (B's base is a queue PR's head branch,
-or a campaign branch of an already synced, unmerged parent whose PR is closed or not listed)
-and every forge "blocked by" edge become `depends_on` edges: a number resolves to the queue issue
+**Read-back follows the same split.** A live stacked base (B's base is a queue PR's head branch, or a campaign branch of an already synced, unmerged parent whose PR is closed or not listed) and every forge "blocked by" edge become `depends_on` edges: a number resolves to the queue issue
 it is, or whose `pr` it is; a native edge to an issue outside the queue is kept as one; a body
 line naming another number may be a PR, so it is kept where it is but is never a DAG edge.
 
