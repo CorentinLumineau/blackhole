@@ -153,8 +153,14 @@ describe('a stacked child whose parent has no listed PR', () => {
   test.each<[string, PrDepsIssue]>([
     ['was closed unmerged', { status: 'ready', pr: null }],
     ['is missing from the listing', open(101)],
-  ])('keeps the edge while the base names the branch of a parent whose PR %s', (_what, parent) => {
-    expect(planned(parent)).toMatchObject({ dependsOn: [1], forgeDeps: { synced: ['#1'] }, blockedBy: [], write: false, restack: null });
+  ])('keeps the edge, natively too, while the base names the branch of a parent whose PR %s', (_what, parent) => {
+    expect(planned(parent)).toMatchObject({ dependsOn: [1], forgeDeps: { synced: ['#1'] }, blockedBy: [ref(1)], write: true, restack: null, stackedOn: null });
+  });
+
+  test('restacks the child onto the branch of a parent redone under another one', () => {
+    const openPrs = [...withoutParentPr, { number: 120, headRefName: 'claude/issue-1' }];
+    const p = planOf(base({ '1': open(120), '4': child }, { reads: { '4': stacked }, openPrs }), 4);
+    expect(p).toMatchObject({ dependsOn: [1], stackedOn: null, restack: { parent: 1, parentPr: 120, parentBranch: 'claude/issue-1' } });
   });
 
   test('drops the edge once the base moved to another branch', () => {
