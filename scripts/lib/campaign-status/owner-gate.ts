@@ -1,7 +1,7 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
-import { waitReason } from './blocked-classes.ts';
+import { MERGE_ORDER_CYCLE_WAIT, cycleMembers, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
 import { isSameRepoKey } from './queue.ts';
@@ -164,18 +164,30 @@ export function ownerGateDecisions(
   });
 }
 
+/** A question takes four options, and Hold is one of them. */
+const CYCLE_OPTIONS = 3;
+
+const cycleOptions = (cycle: number[]): PendingDecision['options'] => [
+  ...cycle.slice(0, CYCLE_OPTIONS).map((n) => ({ label: `Merge #${n} first`, consequence: `the orchestrator drops the edge that makes #${n} wait and promotes the issues of the cycle blocked → ready` })),
+  { label: 'Hold', consequence: `${cycle.map((n) => `#${n}`).join(', ')} stay blocked` },
+];
+
 /**
  * One question per blocked queue issue only the owner can clear (`waitReason(...).owner`: an
- * `awaiting-*` gate or a `blocked-escalated:` note), unless it is already asked: its note is
- * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`.
+ * `awaiting-*` gate, a `blocked-escalated:` note or a merge-order cycle), unless it is already asked: its note is
+ * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`. The issues of one
+ * merge-order cycle share a single question, on the lowest of them that is asked.
  */
 export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: PendingDecision[], nowIso: string, ownerGateLabel?: string): PendingDecision[] {
   const all = issues ?? {};
   const queue = sameRepo(all);
   const parkedItems = new Set(asked.flatMap((d) => d.blocks));
-  return queue
-    .filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner)
-    .map(([n, i]) => {
+  const askable = queue.filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner);
+  const numbers = new Set(askable.map(([n]) => n));
+  return askable
+    .map(([n, i]) => ({ n, i, cycle: waitReason(i, all, ownerGateLabel).waitsOn === MERGE_ORDER_CYCLE_WAIT ? cycleMembers(n, all) : [] }))
+    .filter(({ n, cycle }) => !cycle.some((m) => m < n && numbers.has(m)))
+    .map(({ n, i, cycle }) => {
       const subject = `#${n}`;
       const title = oneLine(i.title ?? '');
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
@@ -184,7 +196,9 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
-        options: lowRoi
+        options: cycle.length
+          ? cycleOptions(cycle)
+          : lowRoi
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
               { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
@@ -194,7 +208,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
         recommended: lowRoi ? 1 : 0,
-        blocks: uniqueSorted([n, ...dependents(queue, [n])]),
+        blocks: uniqueSorted([n, ...cycle, ...dependents(queue, [n, ...cycle])]),
         gate: 'blocked-return',
         created_at: nowIso,
       };

@@ -32,7 +32,8 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef|needs-owner)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
-const MERGE_ORDER_CYCLE = /merge-order cycle with #\d+/;
+// Someone else is already on it: the investigator, or the orchestrator that runs the refused gate again.
+const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
@@ -68,12 +69,12 @@ const worker = (step: DrainWorkerStep, weight: 'light' | 'heavy'): DrainStep => 
 const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight: null });
 
 /**
- * The owner gates of an open PR. The `OWNER_GATE` tokens hold whatever the status. The other owner waits (`waitReason`,
- * a merge-order cycle) hold only while `blocked`, since a note left behind by an unblock holds nothing. No label is read:
+ * The owner gates of an open PR. The `OWNER_GATE` tokens hold whatever the status. The other owner waits (`waitReason`)
+ * hold only while `blocked`, since a note left behind by an unblock holds nothing. No label is read:
  * the default owner label is also the park label, which outlives the park.
  */
 const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
-  OWNER_GATE.test(notes) || (issue.status === 'blocked' && (MERGE_ORDER_CYCLE.test(notes) || waitReason(issue, {}, null).owner));
+  OWNER_GATE.test(notes) || (issue.status === 'blocked' && waitReason(issue, {}, null).owner);
 
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
@@ -107,7 +108,7 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if ((issue.pr_facts?.verdict ?? null) === null && issue.last_review?.status === 'rethink') return held('owner');
   const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
-  if (verdict !== 'LGTM') return worker('fix-round', 'heavy');
+  if (verdict !== 'LGTM') return issue.status === 'blocked' && BEING_RESOLVED.test(notes) ? held('running') : worker('fix-round', 'heavy');
   if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');
   if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
@@ -575,18 +576,19 @@ export function planWave(input: WaveInput): WavePlan {
 /**
  * Drain-first check of a proposed spawn batch: the new issues it holds (`offenders`) while an own
  * open PR that needs a worker is left out (`skipped`). `lightOnly` is the resource-gate `defer`
- * case, where only light worker steps count as spawnable. `ok` is false only when both are non-empty.
+ * case, where only light worker steps count as spawnable. `peerClaims` are the units a live peer holds: they cannot be spawned, so they are never `skipped`. `ok` is false only when both are non-empty.
  */
 export function checkBatch(
   issues: Issues,
   batch: number[],
   lightOnly = false,
+  peerClaims: Record<string, string> = {},
 ): { ok: boolean; offenders: number[]; skipped: number[] } {
   const inBatch = new Set(batch);
   const offenders = batch.filter((n) => !drainStep(issues[String(n)] ?? {}));
   const skipped = orderReady(issues).filter((n) => {
     const step = drainStep(issues[String(n)]);
-    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n);
+    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n) && peerClaims[String(n)] === undefined;
   });
   return { ok: !(offenders.length && skipped.length), offenders, skipped };
 }

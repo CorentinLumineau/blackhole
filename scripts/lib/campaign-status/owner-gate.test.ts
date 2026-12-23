@@ -169,6 +169,30 @@ describe('blockedReturnDecisions', () => {
   });
 });
 
+describe('issue 2911: the blocked return of a merge-order cycle', () => {
+  const cycle = (edges: Record<string, number>) =>
+    Object.fromEntries(Object.entries(edges).map(([n, next]) => [n, { status: 'blocked', title: `Issue ${n}`, notes: `merge-order cycle with #${next}` }])) as Record<string, QueueIssue>;
+
+  test('is asked once for the whole cycle, with the issue to merge first as the answer', () => {
+    const out = blockedReturnDecisions(cycle({ '8': 9, '9': 8 }), [], NOW_ISO);
+    expect(out.map((d) => d.id)).toEqual(['BR-8']);
+    expect(out[0].options.map((o) => o.label)).toEqual(['Merge #8 first', 'Merge #9 first', 'Hold']);
+    expect(out[0].blocks).toEqual([8, 9]);
+  });
+
+  test('a longer cycle is still one question of at most four options', () => {
+    const out = blockedReturnDecisions(cycle({ '4': 6, '5': 4, '6': 7, '7': 5 }), [], NOW_ISO);
+    expect(out.map((d) => d.id)).toEqual(['BR-4']);
+    expect(out[0].options).toHaveLength(4);
+    expect(out[0].blocks).toEqual([4, 5, 6, 7]);
+  });
+
+  test('is asked on the issue that is still blocked when the other one is not', () => {
+    const out = blockedReturnDecisions({ ...cycle({ '9': 8 }), '8': { status: 'ready' } as QueueIssue }, [], NOW_ISO);
+    expect(out.map((d) => d.id)).toEqual(['BR-9']);
+  });
+});
+
 describe('issue 2869: the blocked return of a low-ROI halt', () => {
   const entry = (notes: string) => ({ '50': { status: 'blocked', title: 'Small win', notes, low_roi_asked: true } }) as Record<string, QueueIssue>;
 

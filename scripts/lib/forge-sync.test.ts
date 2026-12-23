@@ -1456,6 +1456,15 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(both.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9,#10' });
   });
 
+  test('a merge-order cycle releases when the other issue lands, and on an owner decision', () => {
+    const q = queueOf({ '8': { notes: 'merge-order cycle with #9' } });
+    const landed = sync({ queue: q, issues: [issue(8), issue(9, { state: 'CLOSED' })], blockedRecheck: recheck({ ownerDecisions: {}, read: new Set(['8']) }) });
+    expect(landed.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released blocker-landed #9' });
+    const answered = sync({ queue: q, issues: [issue(8), issue(9)], blockedRecheck: recheck({ ownerDecisions: { '8': { id: 'PD-5', at: '2026-11-17T10:00:00Z' } }, read: new Set(['8']) }) });
+    expect(answered.queue.issues['8']).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-5' });
+    expect(sync({ queue: q, issues: [issue(8), issue(9)] }).queue.issues['8']).toMatchObject({ status: 'blocked' });
+  });
+
   test('a blocker already done in the queue and closed on the forge releases without a closed-list read', () => {
     const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'merged' } });
     const r = sync({ queue: q, issues: [issue(8)] });

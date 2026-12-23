@@ -5,7 +5,7 @@ import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type Campaig
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { parseFoldMarker, type PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
-import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
+import { MERGE_ORDER_CYCLE, foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
@@ -594,7 +594,8 @@ export function syncQueue(input: SyncInput): SyncResult {
       } else if (rc?.read?.has(key) && (!decision || !fresh || decision.id === entry.recheck_decision)) {
         issues[key] = { ...entry, recheck_at: rc.readAt };
       }
-      continue;
+      // The other side of a cycle landing ends the wait without an answer.
+      if (issues[key].status === 'ready' || !MERGE_ORDER_CYCLE.test(entry.notes ?? '')) continue;
     }
     const blockers = blockersOf(key, entry);
     if (blockers.length > 0 && blockers.every(landedOnForge)) {
