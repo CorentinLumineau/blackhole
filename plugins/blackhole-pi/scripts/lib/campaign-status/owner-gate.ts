@@ -1,6 +1,6 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
-import { approvalIsStale } from '../merge-gate/pr-readiness.ts';
+import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
 import { waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
@@ -50,8 +50,10 @@ export type OwnerGatePr = {
   number: number;
   title: string;
   labels: string[];
-  /** Set when the approved label does not cover the current head (`approvalIsStale`). */
-  approval_stale?: true;
+  /** The head the question is about, so that a commit pushed before the answer is not approved unseen. */
+  head_sha?: string;
+  /** Set when the approved label does not cover the current head. */
+  approval_gap?: ApprovalGap;
 };
 export type OwnerGateRead = { status: 'ok'; prs: OwnerGatePr[] } | { status: 'unavailable'; reason: string };
 /** Reads the open PRs carrying `gate.pending_label` in `repo`. Sync, so `campaign-record.ts` stays sync. */
@@ -68,7 +70,7 @@ export type OpenPrLister = (repo: string) => ForgePr[];
  * An approval is dated only on a PR that carries both labels, which costs its label history and one read of the head.
  */
 export const ownerGateReaderWith =
-  (list: OpenPrLister, isStale: (repo: string, pr: ForgePr, label: string) => boolean = approvalIsStale): OwnerGateReader =>
+  (list: OpenPrLister, gapOf: (repo: string, pr: ForgePr, label: string) => ApprovalGap | null = approvalGap): OwnerGateReader =>
   (config, gate) => {
     if (typeof config.repo !== 'string' || !config.repo.includes('/')) return { status: 'unavailable', reason: 'no repo in config.json' };
     const { repo } = config;
@@ -79,8 +81,8 @@ export const ownerGateReaderWith =
       const prs = open
         .filter((p) => p.labels?.includes(gate.pending_label))
         .map((p): OwnerGatePr => {
-          const stale = p.labels?.includes(gate.approved_label) && isStale(repo, p, gate.approved_label);
-          return { number: p.number, title: p.title, labels: p.labels ?? [], ...(stale ? { approval_stale: true } : {}) };
+          const gap = p.labels?.includes(gate.approved_label) ? gapOf(repo, p, gate.approved_label) : null;
+          return { number: p.number, title: p.title, labels: p.labels ?? [], ...(p.headRefOid ? { head_sha: p.headRefOid } : {}), ...(gap ? { approval_gap: gap } : {}) };
         });
       return { status: 'ok', prs };
     } catch (e) {
@@ -105,11 +107,11 @@ export const oneLine = (s: string): string => {
 
 /**
  * True when the PR still waits on the owner: it carries the pending label, and not the approved one
- * or one the merge train refuses as older than the head. Who added the label is the consumer repo's
+ * or one the merge train refuses (`approval_gap`). Who added the label is the consumer repo's
  * merge gate to judge, not the plugin's.
  */
 export const awaitsOwner = (pr: OwnerGatePr, gate: OwnerGateConfig): boolean =>
-  pr.labels.includes(gate.pending_label) && (!pr.labels.includes(gate.approved_label) || pr.approval_stale === true);
+  pr.labels.includes(gate.pending_label) && (!pr.labels.includes(gate.approved_label) || pr.approval_gap !== undefined);
 
 const sameRepo = (issues: Record<string, QueueIssue>): Array<[number, QueueIssue]> =>
   Object.entries(issues)
@@ -121,6 +123,11 @@ const dependents = (queue: Array<[number, QueueIssue]>, items: number[]): number
   queue.filter(([, i]) => (i.depends_on ?? []).some((d) => items.includes(d))).map(([n]) => n);
 
 const uniqueSorted = (ns: number[]): number[] => [...new Set(ns)].sort((a, b) => a - b);
+
+const GAP_QUESTION: Record<ApprovalGap, string> = {
+  stale: ' again? Its approval is older than the head.',
+  undated: ' again? Its approval could not be dated against the head.',
+};
 
 /**
  * One Approve / Hold question per PR that `awaitsOwner`. It blocks the PR, the queue
@@ -136,18 +143,20 @@ export function ownerGateDecisions(
   return prs.filter((pr) => awaitsOwner(pr, gate)).map((pr) => {
     const subject = `PR #${pr.number}`;
     const title = oneLine(pr.title);
+    const undated = pr.approval_gap === 'undated';
+    const head = pr.head_sha ? `head ${pr.head_sha.slice(0, 9)}` : 'the current head';
     const implementing = queue.filter(([, i]) => i.pr === pr.number || i.stacked_on_pr === pr.number).map(([n]) => n);
     return {
       id: `PR-${pr.number}`,
-      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}${pr.approval_stale ? ' again? Its approval is older than the head, or could not be dated.' : '?'}`,
+      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}${pr.approval_gap ? GAP_QUESTION[pr.approval_gap] : '?'}`,
       options: [
         {
           label: 'Approve',
-          consequence: `the orchestrator ${pr.approval_stale ? `removes ${gate.approved_label} and adds it again` : `adds ${gate.approved_label}`} on the current head of ${subject}, citing this answer`,
+          consequence: `the orchestrator ${pr.approval_gap ? `removes ${gate.approved_label} and adds it again` : `adds ${gate.approved_label}`} on ${head} of ${subject}, citing this answer${undated ? '; the merge train still refuses it when the head repository is deleted or closed to its token' : ''}`,
         },
-        { label: 'Hold', consequence: `${subject} stays gated; nothing is labelled` },
+        { label: 'Hold', consequence: `${subject} stays gated; nothing is labelled${undated ? ', and a read that failed only once is not asked again' : ''}` },
       ],
-      recommended: 0,
+      recommended: undated ? 1 : 0,
       blocks: uniqueSorted([pr.number, ...implementing, ...dependents(queue, implementing)]),
       gate: 'owner-gate',
       created_at: nowIso,

@@ -238,7 +238,7 @@ const fpr = (number: number, labels?: string[]): ForgePr => ({ number, title: `t
 describe('ownerGateReaderWith', () => {
   const config = { repo: 'acme/app' };
   test('keeps only PRs carrying the pending label, with their labels', () => {
-    const read = ownerGateReaderWith(() => [fpr(1, ['gate:pending']), fpr(2, ['other']), fpr(3), fpr(4, ['gate:pending', 'gate:approved'])], () => false)(config, GATE);
+    const read = ownerGateReaderWith(() => [fpr(1, ['gate:pending']), fpr(2, ['other']), fpr(3), fpr(4, ['gate:pending', 'gate:approved'])], () => null)(config, GATE);
     expect(read).toEqual({
       status: 'ok',
       prs: [

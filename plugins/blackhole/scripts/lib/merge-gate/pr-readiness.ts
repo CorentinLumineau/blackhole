@@ -72,9 +72,17 @@ const readApproval = (repo: string, pr: ForgePr, label: string, reader: Approval
 const isFresh = (approval: Approval): boolean =>
   !isFailed(approval) && approval.labeledAt !== null && Date.parse(approval.labeledAt) > Date.parse(approval.headArrivedAt);
 
-/** Whether the approved label of `pr` does not cover its current head, as the merge train judges it. */
-export const approvalIsStale = (repo: string, pr: ForgePr, label: string, reader: ApprovalReader = githubReadinessReader): boolean =>
-  !isFresh(readApproval(repo, pr, label, reader));
+/**
+ * Why the merge train refuses the approved label of `pr`, `null` when the label covers its current head.
+ * `undated`: a read failed, which a new label does not cure when the head repository is gone or closed
+ * to this token.
+ */
+export type ApprovalGap = 'stale' | 'undated';
+export const approvalGap = (repo: string, pr: ForgePr, label: string, reader: ApprovalReader = githubReadinessReader): ApprovalGap | null => {
+  const approval = readApproval(repo, pr, label, reader);
+  if (isFresh(approval)) return null;
+  return isFailed(approval) ? 'undated' : 'stale';
+};
 
 /** What was read for one PR; a read that failed is its message, never a throw. */
 export type ReadinessInput = {
