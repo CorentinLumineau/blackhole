@@ -20,6 +20,7 @@ Blackhole publishes JSON Schema 2020-12 files for the state other tools may read
 | `schemas/campaign-session.json` | `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat per campaign session |
 | `schemas/agent-wait.json` | `<repo>/.blackhole/agent-wait.json`: CI wait of each merged pull request, per issue |
 | `schemas/scaling.json` | the input and the answer of `scripts/scale.ts`: how many workers may run, and why |
+| `schemas/deviations.json` | `<repo>/documentation/reference/deviations.json`: differences from a reference that were chosen on purpose, committed by pull requests |
 | `schemas/lifecycle.json` | every state machine of the campaign as data: states, final states and allowed moves |
 
 Each file sits at the root of this repo and at the root of every bundle that ships templates, so an
@@ -38,8 +39,11 @@ nothing writes now. `legacy_aliases` beside a field maps the known ones to their
 
 ## Read only
 
-Only a blackhole campaign writes these files. Another tool reads them and
-never edits them. A missing file means that no campaign has run here, not that something is broken.
+Only a blackhole campaign writes the state files. Another tool reads them and never edits them. A missing file means
+that no campaign has run here, not that something is broken.
+
+The deviation journal is no state file: it changes by pull request, like any document, and a missing one means that no
+deviation is recorded.
 
 ## Is a campaign running?
 

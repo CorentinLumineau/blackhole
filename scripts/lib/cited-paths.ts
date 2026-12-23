@@ -35,7 +35,11 @@ export const PATHS_OUTSIDE_THIS_REPO: Readonly<Record<string, string>> = {
 };
 
 const ROOTS = ['src', 'scripts', 'documentation', 'e2e', 'templates', 'fixtures', 'schemas', 'workflows', '.github'];
-const CITATION_RE = new RegExp(`\`((?:${ROOTS.map(escapeRegExp).join('|')})/[^\`\\s]*)\`(?: \`([A-Za-z_$][\\w$]*)(?:\\(\\))?\`)?`, 'g');
+const ROOT_PATTERN = `(?:${ROOTS.map(escapeRegExp).join('|')})/`;
+const CITATION_RE = new RegExp(`\`(${ROOT_PATTERN}[^\`\\s]*)\`(?: \`([A-Za-z_$][\\w$]*)(?:\\(\\))?\`)?`, 'g');
+/** The direct form read backwards: a name, then its file in parentheses. */
+const REVERSE_CITATION_RE = new RegExp(`\`([A-Za-z_$][\\w$]*)(?:\\(\\))?\` \\(\`(${ROOT_PATTERN}[^\`\\s]*)\`\\)`, 'g');
+const IN_ROOT_RE = new RegExp(`^${ROOT_PATTERN}`);
 const PLACEHOLDER_RE = /[*<>{}$]|\.\.\.|…|X\.Y\.Z|\bN+\b/;
 
 export interface Citation {
@@ -47,16 +51,40 @@ export interface Citation {
 /** Source files whose declarations can be read with `declares`. */
 const CODE_RE = /\.[cm]?[jt]sx?$/;
 
-/** Every backticked repository path outside fenced blocks; `` `file.ts` `name` `` also cites the symbol. */
+/** The script right after a runner, its `run` or `test` and their flags. A package script name in that place is no file. */
+const RUN_SCRIPT_RE = /^\s*(?:bun|bash|sh|node)\s+(?:(?:run|test|--cwd(?:=|\s+)(?:<[^>]+>|[^\s<-]\S*)|-(?!-cwd[=\s])\S*)\s+)*(\S+\.(?:ts|mjs|js|sh))(?:\s|$)/;
+
+/**
+ * The scripts that the backticked commands of a line execute. Nothing else in a command is read: its other arguments and
+ * the scripts of any other runner may name files of a consumer repository, and so may `./` paths. Commands in fenced
+ * blocks are not read either.
+ */
+const commandScripts = (text: string): string[] =>
+  [...text.matchAll(/`([^`]+)`/g)]
+    .flatMap(([, span]) => span.split(/&&|\|\|?|;/))
+    .flatMap((command) => command.replace(/["']/g, '').match(RUN_SCRIPT_RE)?.[1] ?? [])
+    // The plugin root is this repository.
+    .map((script) => script.replace(/^\$(?:\{(?:CLAUDE|BLACKHOLE)_PLUGIN_ROOT\}|(?:CLAUDE|BLACKHOLE)_PLUGIN_ROOT)\//, ''))
+    .filter((script) => IN_ROOT_RE.test(script));
+
+/**
+ * Every backticked repository path outside fenced blocks, and the script a backticked command runs. `` `file.ts` `name` ``
+ * and `` `name` (`file.ts`) `` also cite the symbol.
+ */
 export const extractCitations = (content: string): Citation[] => {
   const lines = content.split('\n');
   const fenced = fencedLineMask(lines);
+  const citationsOf = (text: string): Omit<Citation, 'line'>[] => [
+    ...[...text.matchAll(CITATION_RE)].map((m) => ({ path: m[1], symbol: m[2] })),
+    ...[...text.matchAll(REVERSE_CITATION_RE)].map((m) => ({ path: m[2], symbol: m[1] })),
+    ...commandScripts(text).map((script) => ({ path: script })),
+  ];
   return lines.flatMap((text, i) =>
     fenced[i]
       ? []
-      : [...text.matchAll(CITATION_RE)]
-          .filter((m) => !PLACEHOLDER_RE.test(m[1]))
-          .map((m) => ({ line: i + 1, path: m[1].replace(/(?:::|#|:\d).*$/, '').replace(/[.,;:)]+$/, ''), symbol: m[2] })),
+      : citationsOf(text)
+          .filter((c) => !PLACEHOLDER_RE.test(c.path))
+          .map((c) => ({ ...c, line: i + 1, path: c.path.replace(/(?:::|#|:\d).*$/, '').replace(/[.,;:)]+$/, '') })),
   );
 };
 
@@ -67,7 +95,7 @@ export const extractCitations = (content: string): Citation[] => {
 export const declares = (source: string, name: string): boolean =>
   new RegExp(`^\\s*(?:(?:export|default|declare|async|abstract)\\s+)*(?:function\\*?|const|let|var|class|interface|enum|type(?=\\s+[\\w$]+\\s*[=<]))\\s+${escapeRegExp(name)}(?![\\w$])`, 'm').test(source);
 
-const livingDocs = (repoRoot: string): string[] => {
+export const livingDocs = (repoRoot: string): string[] => {
   const toRel = (abs: string): string => path.relative(repoRoot, abs).split(path.sep).join('/');
   const flat = LIVING_DOCS.flat.flatMap((dir) => {
     const abs = path.join(repoRoot, dir);
@@ -98,5 +126,6 @@ export const findUnresolvedCitations = (repoRoot: string, foreign: Readonly<Reco
     if (!cited.has(target)) errors.push(`PATHS_OUTSIDE_THIS_REPO: no living document cites ${target}, remove the entry`);
     else if (fs.existsSync(path.join(repoRoot, target))) errors.push(`PATHS_OUTSIDE_THIS_REPO: ${target} exists here, remove the entry`);
   }
-  return errors;
+  // A line may cite one file in two forms.
+  return [...new Set(errors)];
 };

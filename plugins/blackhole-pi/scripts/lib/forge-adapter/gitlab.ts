@@ -263,6 +263,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     const args = ['issue', 'list', ...this.repoFlag()];
     if (filter.state === 'closed') args.push('--closed');
     if (filter.state === 'open') args.push('--opened');
+    if (filter.state === 'all') args.push('--all');
     if (filter.labels?.length) args.push('--label', filter.labels.join(','));
     return listCli<GlabIssueRow>(args, filter.limit ?? 200).map(mapIssue);
   }
