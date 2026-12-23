@@ -14,6 +14,13 @@ describe('buildStatusData — one source with --json', () => {
   const r = report();
   const data = buildStatusData(r);
 
+  test('the usage budget ends with the issues per merged pull request', () => {
+    const week = { merged_prs: 4, issues: 3, ratio: 0.75, closing_none: 1, closing_several: 0 };
+    const last = (over: Partial<typeof r>) => buildStatusData({ ...r, ...over }).budget.at(-1);
+    expect(last({ issues_per_pr: { ...r.issues_per_pr, week } })).toEqual({ key: 'Issues per merged PR (7 days)', value: '0.75 (target 2): 3 issues in 4 merged pull requests, 1 close none, 0 close several' });
+    expect(last({})?.value).toBe('not read (merged pull requests not read)');
+  });
+
   test('overview is one row whose counts, headline and state equal the report', () => {
     expect(data.overview).toHaveLength(1);
     expect(data.overview[0]).toMatchObject({

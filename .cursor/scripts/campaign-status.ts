@@ -65,6 +65,7 @@ import { readLaunchPeers } from './lib/campaign-status/launch-peers.ts';
 import type { StatusArtifact, StatusPageInput } from './lib/campaign-status/status-page-row.ts';
 import type { RateLimits } from './lib/rate-limit-cache.ts';
 import { parseUsage } from './usage-budget.ts';
+import { issuesPerPr } from './lib/campaign-status/issues-per-pr.ts';
 import { readAgentWait, type AgentWaitReading } from './lib/agent-wait.ts';
 import { buildStatusReport } from './lib/campaign-status/report.ts';
 import { CampaignNotFoundError, loadCampaignState } from './lib/campaign-status/state.ts';
@@ -192,7 +193,7 @@ export async function collectStatusReport(
     ? await fetchForgeCounts(scope, source, openIssues)
     : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : 'no repo in config.json' };
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
-  const mergedPrs = source && forge.ok ? await fetchMergedPrs(source) : null;
+  const merged = source && forge.ok ? await fetchMergedPrs(source) : null;
   const crossRepoBlockers = !summaryOnly && openIssues
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
@@ -216,7 +217,8 @@ export async function collectStatusReport(
     publish: readPublishState(campaignDir),
     decisionJournal: buildDecisionJournal(campaignDir),
     prSignals,
-    mergedPrs,
+    mergedPrs: merged?.prs ?? null,
+    issuesPerPr: issuesPerPr(merged, Date.parse(generatedAt)),
     openIssues,
     pluginVersion: readPluginVersion(PLUGIN_ROOT),
     pluginUpdateDetail: readPluginUpdateDetail(campaignDir),
