@@ -95,6 +95,23 @@ describe('fetchMergedPrs', () => {
     expect(before.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`]);
   });
 
+  test('the first pages stand, cut, when the longer read fails', async () => {
+    const at = new Date(NOW - 3_600_000).toISOString();
+    const forge = fakeForge({ prs: { all: Array.from({ length: 400 }, (_, i) => prRow(400 - i, { state: 'MERGED', createdAt: at, mergedAt: at })) } });
+    const { prList } = forge;
+    forge.prList = async (query) => {
+      if (query?.limit === WINDOW_PR_LIMIT) throw new Error('HTTP 502');
+      return prList(query);
+    };
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await fetchMergedPrs(forge, NOW)).toMatchObject({ prs: { length: MERGED_PR_LIMIT }, cut_at: at });
+      expect(stderr.mock.calls).toEqual([[`status: only the newest ${MERGED_PR_LIMIT} PRs read: HTTP 502`]]);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   test('a failed read is null ("not read"), never an empty list', async () => {
     const forge = fakeForge();
     forge.prList = async () => {

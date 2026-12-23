@@ -1697,6 +1697,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: from('needs-chef'), candidate: to(null) })).toEqual({ ok: true });
     expect(verdict({ live: from(null), candidate: to('needs-chef: migrations') }).ok).toBe(false);
     expect(verdict({ live: from('waiting-on-trunk-fix'), candidate: to(null) }).ok).toBe(false);
+    expect(verdict({ live: from('waiting-on-trunk-fix'), candidate: to('needs-chef') }).ok).toBe(false);
   });
 
   test('the same advance is bound when it changes anything outside advance and reconcile keys, or when pr was already set', () => {

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { runRecord } from './campaign-record.ts';
 import { holdInForce } from './lib/hold-rulings.ts';
 import { runGit, withTempDir } from './lib/test-fixtures.ts';
 
@@ -347,7 +348,7 @@ describe('repo-state-guard fast-forward (#2868)', () => {
     const OWNER = '.blackhole/owner-decisions.json';
     const PENDING = '.blackhole/pending-decisions.json';
     const file = (body: Record<string, unknown>) => `${JSON.stringify(body, null, 2)}\n`;
-    const parked = (id: string, question: string, blocks: number[]) => ({ id, question, options: [{ label: 'Approve' }, { label: 'Hold' }], recommended: 'Hold', blocks, created_at: T(1) });
+    const parked = (id: string, question: string, blocks: number[]) => ({ id, question, options: [{ label: 'Approve' }, { label: 'Hold' }], recommended: 1, blocks, created_at: T(1) });
     const answered = (id: string, question: string, answer: string, refs: number[]) => ({ date: '2026-01-02', text: `${question} → ${answer}`, refs, id, answer });
     const files = (next_id: number, pending: unknown[], owner: unknown[]) => ({ [PENDING]: file({ next_id, decisions: pending }), [OWNER]: file({ decisions: owner }) });
     const rowsOf = (repo: string, rel: string) => JSON.parse(read(repo, rel)).decisions;
@@ -410,6 +411,66 @@ describe('repo-state-guard fast-forward (#2868)', () => {
         expect(run(['fast-forward'], a).status).toBe(0);
         expect(rowsOf(a, PENDING)).toEqual([]);
         expect(rowsOf(a, OWNER)).toEqual([answered('PD-1', 'merge PR 7?', 'Approve', [7])]);
+      });
+    });
+
+    test('an answer to an id the owner was told is refused once the fast-forward gave that id to another question', () => {
+      withTempDir('state-ff-told-', (dir) => {
+        const a = diverged(dir, { base: files(1, [], []), checkpoint: files(2, [parked('PD-1', 'merge PR 7?', [7])], []), local: {} });
+        const record = (...args: string[]) => runRecord([...args, '--campaign-dir', path.join(a, '.blackhole')], undefined, undefined, undefined, undefined, () => ({ status: 'skipped' }) as never);
+        expect(record('park', '--question', 'merge PR 9?', '--options', 'Approve|Hold', '--recommended', 'Hold', '--refs', '9')).toContain('Parked PD-1');
+
+        const result = run(['fast-forward'], a);
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain('Renumbered PD-1 "merge PR 9?": it is now PD-2');
+        expect(() => record('resolve', '--id', 'PD-1', '--answer', 'Approve')).toThrow('that question is now PD-2');
+        expect(rowsOf(a, OWNER)).toEqual([]);
+        record('resolve', '--id', 'PD-2', '--answer', 'Approve');
+        expect(rowsOf(a, OWNER)).toMatchObject([{ text: 'merge PR 9? → Approve', refs: [9] }]);
+      });
+    });
+
+    test.each([
+      ['a corrected ruling', [answered('PD-1', 'merge PR 7?', 'Approve', [7])]],
+      ['a removed ruling', []],
+    ])('an owner file with no local change stays the incoming copy: %s', (_name, owner) => {
+      withTempDir('state-ff-clean-', (dir) => {
+        const checkpoint = files(2, [], owner);
+        const a = diverged(dir, {
+          base: files(2, [], [answered('PD-1', 'merge PR 7?', 'Hold', [7])]),
+          checkpoint,
+          local: { [PENDING]: files(3, [parked('PD-2', 'merge PR 9?', [9])], [])[PENDING] },
+        });
+
+        expect(run(['fast-forward'], a).status).toBe(0);
+        expect(read(a, OWNER)).toBe(checkpoint[OWNER]);
+        expect(rowsOf(a, PENDING)).toMatchObject([{ id: 'PD-2' }]);
+      });
+    });
+
+    test('a parked list with no local change is written, and named, only when an answer recorded here empties it', () => {
+      withTempDir('state-ff-list-', (dir) => {
+        const checkpoint = files(3, [parked('PD-1', 'merge PR 7?', [7]), parked('PD-2', 'merge PR 9?', [9])], []);
+        const local = { [OWNER]: files(1, [], [answered('PD-1', 'merge PR 7?', 'Hold', [7])])[OWNER] };
+        const a = diverged(dir, { base: files(2, [parked('PD-1', 'merge PR 7?', [7])], []), checkpoint, local });
+
+        const result = run(['fast-forward'], a);
+        expect(result.status).toBe(0);
+        expect(rowsOf(a, PENDING)).toMatchObject([{ id: 'PD-2' }]);
+        expect(result.stdout).toContain(`Merged local and incoming state: ${PENDING}`);
+      });
+      withTempDir('state-ff-gone-', (dir) => {
+        const { a, upstream } = fixture(dir);
+        upstream(files(1, [], []));
+        expect(run(['fast-forward'], a).status).toBe(0);
+        const b = path.join(dir, 'b');
+        runGit(b, ['rm', '--quiet', PENDING]);
+        commitAll(b, 'drop');
+        runGit(b, ['push', '--quiet', 'origin', 'trunk']);
+        write(a, OWNER, file({ decisions: [{ date: '2026-01-02', text: 'ship on Friday' }] }));
+
+        expect(run(['fast-forward'], a).status).toBe(0);
+        expect(fs.existsSync(path.join(a, PENDING))).toBe(false);
       });
     });
 

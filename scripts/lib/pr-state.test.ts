@@ -37,6 +37,7 @@ describe('prStateOf', () => {
 describe('supersededBy', () => {
   const issues = { '7': entry({ status: 'merged', pr: 41 }), '8': entry({ pr: 40 }) };
   test('names the merged pull request', () => expect(supersededBy(pr(), issues)).toBe(41));
+  test('a link to another issue does not make it a part of its own', () => expect(supersededBy(pr({ body: 'Part of #3' }), issues)).toBe(41));
   test('reads the worker branch when the body names no issue', () => expect(supersededBy(pr({ body: '' }), issues)).toBe(41));
   test.each([
     ['it was opened after the merged one', pr({ number: 60 })],
