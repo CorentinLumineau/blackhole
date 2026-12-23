@@ -232,8 +232,9 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
 4.5. **Main-clone freshness refresh (issue #792, mandatory)**: immediately after step 4
    succeeds, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main
    clone (`blackhole-state.md` § State kind per repo). `tracked` state: uncommitted `.blackhole/`
-   files survive; for each `Kept local state` line, read `git diff HEAD -- <file>` and carry any
-   upstream-only entry into the local file before the next state write. `local` state is gitignored
+   files survive, merged with the incoming version where a merger exists; for each `Kept local
+   state` line, read `git diff HEAD -- <file>` and carry upstream-only entries over before the next
+   state write. `local` state is gitignored
    and never involved. A non-zero exit (diverged branch, or a conflicting dirty file outside
    `.blackhole/`) changes no file: treat it as a blocker, resolve it via the turn-start dirty-check
    (`orchestrator.md` § Git & Worktree Hygiene) before continuing this issue's post-merge work

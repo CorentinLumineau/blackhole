@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { checkStateWrite, fastForwardKeepingState, type StateKind } from './lib/repo-state-kind.ts';
+import { checkStateWrite, type StateKind } from './lib/repo-state-kind.ts';
+import { fastForwardKeepingState } from './lib/state-fast-forward.ts';
 
 // `check` runs before every campaign state write (blackhole-state.md § Write protocol step 0);
 // `fast-forward` refreshes a main clone that may hold uncommitted state (§ State kind per repo).
@@ -57,7 +58,11 @@ const main = (): number => {
       return 1;
     }
     console.log(`Fast-forwarded to ${targetBranch}.`);
-    for (const file of forwarded.kept) console.log(`Kept local state over the incoming version: ${file}`);
+    for (const file of forwarded.merged) console.log(`Merged local and incoming state: ${file}`);
+    for (const { file, reason } of forwarded.kept) {
+      console.log(`Kept local state over the incoming version: ${file}${reason ? ` (${reason})` : ''}`);
+    }
+    if (forwarded.backupDir) console.log(`Local copies from before this run: ${forwarded.backupDir}`);
     return 0;
   }
 

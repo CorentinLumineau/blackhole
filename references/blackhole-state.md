@@ -394,9 +394,12 @@ the `state_store: local | branch` axis (ADR-049), which says whether the disk ou
 
 A main clone is refreshed with `bun run scripts/repo-state-guard.ts fast-forward`, never a bare
 `git merge --ff-only`, which refuses once upstream changes a state file the clone has modified. The
-command moves HEAD to `origin/<target_branch>`, keeps the uncommitted `.blackhole/` copy of every such
-file (it is the newer state) and names it, and exits 1 with nothing changed on a diverged branch or a
-conflicting dirty file outside `.blackhole/`.
+command moves HEAD to `origin/<target_branch>` and keeps every uncommitted `.blackhole/` file the
+incoming commits also change. `queue.json`, `findings-ledger.json` and `decisions.jsonl` are merged
+entry by entry from the old HEAD, the local copy and the new HEAD (`Merged local and incoming state`).
+Any other file, or one whose merger refuses it, keeps the local copy (`Kept local state`). The
+pre-run local copies stay under `.blackhole/.tmp/ff-backup-*`. It exits 1 with nothing changed on a
+diverged branch or a conflicting dirty file outside `.blackhole/`.
 
 ## Doc-Health Signal
 
