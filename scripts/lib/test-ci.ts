@@ -51,7 +51,7 @@ export const SERIAL_TEST_FILES: readonly string[] = [
  * Milliseconds per test file, by which bun splits the shards evenly and starts the slowest file first. A file without an
  * entry counts as the median and an entry without a file is ignored, so the list may lag behind the suite. It is
  * committed because all shards of a run must split by the same numbers, or a file could run in none of them.
- * To measure again: `bun test --parallel=4 --timings=fixtures/test-timings.json --update-timings` on an idle machine.
+ * To measure again: add `--update-timings` to the command that `--pass parallel` prints, so that the serial files stay out.
  */
 export const TIMINGS_FILE = 'fixtures/test-timings.json';
 

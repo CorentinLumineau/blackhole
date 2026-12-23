@@ -36,7 +36,7 @@ None.
 
 ## Execution Strategy & Stop Conditions
 - **Profile of `scripts/e2e.test.ts`**, mean of three CI runs: 60.5 s for 73 tests, one after the other. 18.4 s of it are second runs of scenarios that the golden tests already ran. The rest is one run per scenario, up to 3 s each.
-- **Why the shards differ**: the shard with this file took 27 to 37 s longer than its work divided by four workers, because the file starts late and then runs alone. The other shard took 6 to 10 s longer.
+- **Why the shards differ**: the shard with this file took 34 to 37 s longer than its work divided by four workers, because the file starts late and then runs alone. The other shard took 6 to 10 s longer.
 - The timings are committed. A list in a cache could differ between the shards of one run, and then a file could run in neither.
 - If the two shards together do not run every file once, stop.
 

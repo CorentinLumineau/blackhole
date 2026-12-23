@@ -31,7 +31,7 @@ const captureLog = async (fn: () => Promise<number>): Promise<{ code: number; li
 };
 
 const committedRuns = new Map<string, ReturnType<typeof runScenario>>();
-/** The one run of a committed scenario that every test of this file reads; a run takes 1 to 3 seconds. */
+/** The one run of a committed scenario, for every test that only reads its output; a run takes 1 to 3 seconds. */
 const committedRun = (id: string): ReturnType<typeof runScenario> => {
   const run = committedRuns.get(id) ?? runScenario(path.join(SCENARIOS_DIR, id));
   committedRuns.set(id, run);
@@ -92,7 +92,7 @@ describe('bun run e2e', () => {
       damage('ingest-new-issue');
       const { code } = await captureLog(() => runCli(['--update', 'singleton-dispatch'], root));
       expect(code).toBe(0);
-      expect(compareGolden(path.join(root, 'singleton-dispatch'), await runScenario(path.join(root, 'singleton-dispatch')))).toEqual([]);
+      expect(compareGolden(path.join(root, 'singleton-dispatch'), await committedRun('singleton-dispatch'))).toEqual([]);
       expect(fs.readFileSync(path.join(root, 'ingest-new-issue', 'golden', 'trace.json'), 'utf8')).toBe('[]\n');
     });
   });
@@ -133,10 +133,6 @@ describe('grouped-dispatch pins milestone-mode behaviour', () => {
     const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
     const plan = trace.find((t) => t.name === 'wave-plan');
     expect(plan?.stdout).toContain('"members":[11,12]');
-  });
-
-  test('singleton-dispatch stays byte-identical with explicit mode issue rollback', async () => {
-    expect(compareGolden(path.join(SCENARIOS_DIR, 'singleton-dispatch'), await committedRun('singleton-dispatch'))).toEqual([]);
   });
 });
 

@@ -96,7 +96,8 @@ describe('command builders', () => {
         return fs.readFileSync(log, 'utf8').trim().split('\n');
       });
       expect(ran.flat().sort()).toEqual([...names].sort());
-      expect(ran.find((files) => files.includes('a.test.ts'))).not.toContain('b.test.ts');
+      // Without the timings, bun deals the files out in turn and this shard gets a second one.
+      expect(ran.find((files) => files.includes('a.test.ts'))).toEqual(['a.test.ts']);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
