@@ -760,6 +760,14 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     expect(r.err).toContain(`held o/a#1: peer-claim (${PEER})`);
   });
 
+  test('check-batch does not ask for a drain item that a live peer claims', () => {
+    const queue = { issues: { '1': { status: 'in-flight', pr: 9, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES' } }, '2': { status: 'ready', pareto: p(8, 2) } } };
+    fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
+    expect(runAs('check-batch', '2', '--campaign-dir', dirOf()).code).toBe(1);
+    expect(ensureHeartbeatForCampaign(dirOf(), deps(PEER, process.ppid), { claim: 1 })).toBe(true);
+    expect(runAs('check-batch', '2', '--campaign-dir', dirOf()).code).toBe(0);
+  });
+
   test('a peer record without campaign_dir (an older plugin) changes nothing', () => {
     ensureHeartbeatForCampaign(dirOf(), deps(PEER, process.ppid), { claim: 1 });
     const file = path.join(registry, `${PEER}.json`);
@@ -837,6 +845,18 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
     fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
     ensureHeartbeatForCampaign(dirOf(), deps(OWN, process.pid));
     expect(plan().units.map((u: { id: string; step: string }) => [u.id, u.step])).toContainEqual(['o/a#1', 'fix-round']);
+  });
+
+  test('check-batch counts a drain item that this session itself holds', () => {
+    const heldBy = (session: string) => {
+      const queue = { issues: { '1': { status: 'blocked', pr: 11, route: {}, notes: `another session: ${session}`, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } }, '2': { status: 'ready', pareto: p(8, 2) } } };
+      fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
+      return runAs('check-batch', '2', '--campaign-dir', dirOf());
+    };
+    expect(heldBy(PEER).code).toBe(0);
+    const own = heldBy(OWN);
+    expect(own.code).toBe(1);
+    expect(own.err).toContain('#1');
   });
 
   test('an accepted check claims each unit in this session record', () => {

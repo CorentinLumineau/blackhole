@@ -242,6 +242,12 @@ describe('drainStep notes tokens (#2901)', () => {
     expect(drainStep(openPr({ status: 'blocked', notes: 'blocked-escalated:Permanent:ci', ...facts(verdict) }))).toEqual(held('owner'));
   });
 
+  test.each(['investigator-escalated', 'dispatch-refused'])('a blocked PR noted %s gets no fix-round while that work runs', (notes) => {
+    const issue = openPr({ notes, ...facts('NEEDS_CHANGES') });
+    expect(drainStep({ ...issue, status: 'blocked' })).toEqual(held('running'));
+    expect(drainStep({ ...issue, status: 'in-flight' })).toEqual(worker('fix-round', 'heavy'));
+  });
+
   test('an adopted PR parked on the owner gets no adoption step', () => {
     expect(drainStep(adoptedPr('plan', { notes: 'awaiting-ruling-recheck' }))).toEqual(held('owner'));
   });
@@ -664,6 +670,9 @@ describe('checkBatch', () => {
   test('accepts a batch that includes the drain item, or one with no spawnable drain item', () => {
     expect(checkBatch(issues(open('NEEDS_CHANGES')), [5, 1]).ok).toBe(true);
     expect(checkBatch(issues(open('LGTM')), [1]).ok).toBe(true);
+  });
+  test('a drain item that a live peer holds is not left out', () => {
+    expect(checkBatch(issues(open('NEEDS_CHANGES')), [1], false, { '5': 'sess_peer' })).toEqual({ ok: true, offenders: [1], skipped: [] });
   });
   test('light-only: a heavy drain step does not count, a light one does', () => {
     expect(checkBatch(issues(open('NEEDS_CHANGES')), [1], true).ok).toBe(true);
