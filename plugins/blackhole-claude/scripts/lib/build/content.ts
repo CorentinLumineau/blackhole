@@ -4,7 +4,7 @@ import { walkFilesAbs } from '../fs.ts';
 import { stripClaudeOnlyAgentFrontmatter } from './agent-frontmatter.ts';
 import { BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, PLATFORM_TARGETS, type Target } from './facts.ts';
 import { rewriteRelativeMarkdownLinks } from './links.ts';
-import { root, srcDir } from './paths.ts';
+import { root, SKILLS_PLUGIN_ROOT_TOKEN, srcDir } from './paths.ts';
 
 // ADR-034: {{INCLUDE:<dir>/*}} build-time include marker. `<dir>` is resolved relative to
 // `srcDir` (src/) — the same anchor `BUILD_INPUT_ONLY_DIRS` declares its entries against, so
@@ -124,6 +124,10 @@ export const compileContent = (
   isAgent = false
 ): string => {
   let res = content;
+  // A skills.sh install is a repo copy: the pattern data sits under templates/, not a compiled hooks/.
+  if (target === 'skills') {
+    res = res.replaceAll('{{AGENT_DIR}}/hooks/patterns/', `${SKILLS_PLUGIN_ROOT_TOKEN}/templates/hooks/pretooluse/patterns/`);
+  }
   if (agentDir === '') {
     if (target === 'skills' && isAgent) {
       // skills.sh root agents: cite the skills/blackhole/ tree (not flat references/)

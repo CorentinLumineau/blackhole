@@ -167,6 +167,7 @@ export type LedgerFinding = {
   occurrences?: number;
   last_seen_at?: string;
   created_at?: string;
+  reconciliation_rule?: string | null;
 };
 
 export type LedgerJson = {
@@ -523,6 +524,8 @@ export type StatusReport = {
     summary: string;
     issue_ref: number | null;
   }>;
+  /** How many of `ledger_open` are parked as `manual-triage`: no rule could settle them, so each needs a look. Additive. */
+  ledger_manual_triage: number;
   host: {
     /** The `bun run status` pace line, or null when `pace-log.jsonl` has no record. */
     pace: string | null;

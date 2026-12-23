@@ -27,7 +27,7 @@ User: "finish the backlog" / attaches blackhole skill / /blackhole run
   ↓
 Coordinator: Phase 0 bootstrap (auto-sync) — run `bun run scripts/campaign-status.ts` → print **full** dashboard (`coordinator-dashboard.md`)
   ↓
-Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md, instructions: `.agents/build/skills/blackhole/references/agents/orchestrator.md`, stating `BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>`
   ↓
 Coordinator: END TURN (do not busy-wait)
   ↓

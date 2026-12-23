@@ -10,15 +10,22 @@ export const isRewritableFile = (filePath: string): boolean =>
   REWRITABLE_EXTENSIONS.some((ext) => filePath.endsWith(ext));
 
 // Bare bundled template paths (`templates/companion-files/...` or `templates/status-dashboard/...`)
-// not already preceded by a path/variable prefix (`../`, `${CLAUDE_PLUGIN_ROOT}/`, etc.).
+// not already preceded by a path/variable prefix (`../`, `${CLAUDE_PLUGIN_ROOT}/`, etc.) and not a
+// markdown link target, which resolves against the file that holds it.
 export const BUNDLED_TEMPLATE_PATH_RE = new RegExp(
-  `(?<![\\w./$-])templates\\/((?:${BUNDLED_TEMPLATE_SUBDIRS.join('|')})\\/[^\\s\`'"()\\[\\]<>]*)`,
+  `(?<![\\w./$-])(?<!\\]\\()templates\\/((?:${BUNDLED_TEMPLATE_SUBDIRS.join('|')})\\/[^\\s\`'"()\\[\\]<>]*)`,
   'g',
 );
 
 /** Rewrites bare bundled `templates/{companion-files,status-dashboard}/…` paths to `pluginRootPrefix`. */
 export const rewriteBundledTemplatePaths = (content: string, pluginRootPrefix: string): string =>
   content.replace(BUNDLED_TEMPLATE_PATH_RE, (_m, rel: string) => `${pluginRootPrefix}/templates/${rel}`);
+
+/** The rewritable files at `target`, a directory tree or a single file; none when absent. */
+export const rewritableFiles = (target: string): string[] => {
+  if (!fs.existsSync(target)) return [];
+  return (fs.statSync(target).isDirectory() ? walkFilesAbs(target) : [target]).filter(isRewritableFile);
+};
 
 const compareStrings = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -50,10 +57,8 @@ export const unrewrittenTemplatePathErrors = (
   bundleLabel = 'Claude bundle',
   relBase: string = dir,
 ): string[] => {
-  if (!fs.existsSync(dir)) return [];
   const errors: string[] = [];
-  const entries = walkFilesAbs(dir)
-    .filter(isRewritableFile)
+  const entries = rewritableFiles(dir)
     .map((file) => ({ file, rel: path.relative(relBase, file).split(path.sep).join('/') }))
     .sort((a, b) => compareStrings(a.rel, b.rel));
   for (const { file, rel } of entries) {

@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
-import { root, srcDir, templatesDir, STANDALONE_SKILLS_DIR, listStandaloneSkillNames } from './paths.ts';
+import { root, srcDir, templatesDir, ROLE_PROMPTS_DIR, STANDALONE_SKILLS_DIR, listStandaloneSkillNames } from './paths.ts';
 import { compileFolder, processFile } from './content.ts';
 import { BUNDLED_TEMPLATE_SUBDIRS } from './links.ts';
 import { allowedToolEntries, isUnrestrictedBash } from './allowed-tools.ts';
@@ -23,7 +23,7 @@ export const copyCursorCloudConfig = (cursorRoot: string) => {
   }
 };
 
-/** Copies the published state schemas (`schemas/*.json`, repo root) to `<destRoot>/schemas/`, so another
+/** Copies the published state schemas and vendored contracts (`schemas/*.json`, repo root) to `<destRoot>/schemas/`, so another
  * plugin can read them from an installed copy. A repo with no `schemas/` ships nothing. */
 export const copySchemasDir = (destRoot: string, repoRoot: string = root) => {
   const src = path.join(repoRoot, 'schemas');
@@ -148,6 +148,10 @@ export const compileGeminiTree = (
   const isolatedBundleRoot = options.isolatedBundle ? destRoot : undefined;
   if (options.includeAgents !== false) {
     compileFolder('agents', path.join(destRoot, 'agents'), agentDir, rulesPath, target, true, isolatedBundleRoot);
+  }
+  // Antigravity registers no plugin agents, so each spawn is handed its role prompt as a reference file.
+  if (target === 'gemini') {
+    compileFolder('agents', path.join(destRoot, ROLE_PROMPTS_DIR), agentDir, rulesPath, target, true, isolatedBundleRoot);
   }
   const rulesList = target === 'claude' ? CLAUDE_RULES_LIST : RULES_LIST;
   for (const rule of rulesList) {

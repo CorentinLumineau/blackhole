@@ -506,11 +506,13 @@
 | plans/plan-status-page-prints-the-full-local-path-of-the-rate-limit-cache.md | Status page prints the full local path of the rate-limit cache | plan | archived | on issue-close #2852 |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | archived | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
+| plans/plan-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | test: apply the kept release-cadence tests once the release pull requests land | plan | archived | on issue-close #2954 |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | archived | on ADR acceptance |
 | plans/plan-test-ci-a-pass-whose-exit-event-is-lost-is-reported-as-a-10-minute-stall.md | test-ci: a pass whose exit event is lost is reported as a 10-minute stall | plan | archived | on issue-close #2839 |
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-ci-kill-the-rest-of-a-pass-when-only-its-wrapper-died.md | test-ci: kill the rest of a pass when only its wrapper died | plan | archived | on issue-close #2843 |
 | plans/plan-test-ci-spawnbounded-waits-without-a-bound-after-it-kills-a-stalled-pass.md | test-ci: spawnBounded waits without a bound after it kills a stalled pass | plan | archived | on issue-close #2814 |
+| plans/plan-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | test(eval): add live eval fixtures for the six agent roles that have none, and measure their effort | plan | archived | on issue-close #2820 |
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
@@ -846,12 +848,14 @@
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
 | reviews/review-state-write-guard-exemption-rationale-misstates-decide-round-freshness-gate-park.md | Review artifact for issue #2619 (LGTM) | review | current | on file change |
 | reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
+| reviews/review-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | Review artifact for issue #2954 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |
 | reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
 | reviews/review-test-config-a-legacy-config-with-every-retired-key-still-loads-and-runs.md | Review artifact for issue #1866 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
+| reviews/review-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | Review artifact for issue #2820 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
 | reviews/review-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Review artifact for issue #2008 (LGTM) | review | current | on file change |

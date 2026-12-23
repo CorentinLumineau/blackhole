@@ -457,11 +457,13 @@ is a git toplevel with that remote, else the project's own repository URL (a
 marketplace-installed plugin cache has no `origin`). The lookup runs with
 `GIT_TERMINAL_PROMPT=0`, a 5 s timeout and fails open: offline or ls-remote failure writes
 `behind: false`, prints no advisory line, and the CLI prints `plugin_update=unavailable`
-instead of `plugin_update=current`. `bootstrap` also refreshes the file when
+instead of `plugin_update=current`; a running version that cannot be read prints
+`plugin_update=unknown`. `bootstrap` also refreshes the file when
 `run-context.ts` writes `run-context.json` (not with `--no-write`).
 
-The advisory line is one sentence: `update available: X -> Y; run /plugin update, then
-/reload-plugins at the next wave boundary`. Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized host plugin-directory install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
+The advisory line is one sentence: `update available: X -> Y; <update step> at the next wave
+boundary`, the step following the install layout (`/plugin update` then `/reload-plugins`, `git pull`
+in a clone, the README Cursor copy commands, or `npx skills add`). Never applied mid-wave. The file also carries `host_install` (`running`, `newest`, `newest_source`, `behind`, `installed_versions`, `cached_versions`, `warning`): sanitized host plugin-directory install drift, readable inside a sandbox that cannot see the home directory and holding no host paths. It is informational only; the top-level `behind` and `detail` stay release-tag only. Visibility only: no ledger
 append, no phase gate. `campaign-status.ts` surfaces `detail` on the launch summary (`warnings`
 and `--json`) and on the status page Plugin row when the file is present.
 

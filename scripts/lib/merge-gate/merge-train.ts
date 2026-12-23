@@ -21,6 +21,13 @@ export type TrainPr = {
   gate_timeout_reruns: number;
   rebases: number;
   transient_reruns: number;
+  /** Merge attempts whose landing no later read confirmed while the PR stayed open. */
+  unconfirmed_attempts: number;
+  /**
+   * When a block that waiting can clear was last set; null for a block only a new head clears. It stays
+   * on the re-queued entry, where it orders the retries (`nextReady`).
+   */
+  expiring_block_since: string | null;
   last_class: TrainClass | null;
   last_reason: string | null;
   merging_head: string | null;
@@ -52,6 +59,8 @@ export const GATE_TIMEOUT_EXIT_CODE = 124;
 export const MAX_GATE_TIMEOUT_RERUNS = 1;
 export const MAX_REBASES = 1;
 export const MAX_TRANSIENT_RERUNS = 3;
+/** A merge attempt that never landed is repeated this many times before the PR stops holding the train. */
+export const MAX_UNCONFIRMED_RERUNS = 3;
 /** A held queue lock older than this is reclaimed even when its pid is still alive. */
 export const MERGE_TRAIN_LOCK_LEASE_MS = 10 * 60 * 1000;
 /** A merge command is killed this long after it starts, a minute inside the lease, so the lock outlives it. */
@@ -67,10 +76,12 @@ const parsePr = (raw: unknown, index: number, nowIso: string): TrainPr => {
   if (typeof e.pr !== 'number' || !Number.isInteger(e.pr) || e.pr <= 0) throw new Error(`${where}.pr must be a positive integer`);
   const status = e.status ?? 'queued';
   if (!(QUEUE_STATUSES as readonly unknown[]).includes(status)) throw new Error(`${where}.status must be one of ${QUEUE_STATUSES.join(', ')}`);
-  for (const key of ['gate_timeout_reruns', 'rebases', 'transient_reruns'] as const) {
+  for (const key of ['gate_timeout_reruns', 'rebases', 'transient_reruns', 'unconfirmed_attempts'] as const) {
     if (e[key] !== undefined && !isCount(e[key])) throw new Error(`${where}.${key} must be a non-negative integer`);
   }
-  if (e.gate_absent_since != null && !isIso(e.gate_absent_since)) throw new Error(`${where}.gate_absent_since must be an ISO8601 string or null`);
+  for (const key of ['gate_absent_since', 'expiring_block_since'] as const) {
+    if (e[key] != null && !isIso(e[key])) throw new Error(`${where}.${key} must be an ISO8601 string or null`);
+  }
   if (e.last_class != null && !CLASSES.includes(e.last_class as TrainClass)) throw new Error(`${where}.last_class must be one of ${CLASSES.join(', ')} or null`);
   if (e.stacked_into != null && (typeof e.stacked_into !== 'string' || e.stacked_into === '')) throw new Error(`${where}.stacked_into must be a non-empty string`);
   return {
@@ -82,6 +93,8 @@ const parsePr = (raw: unknown, index: number, nowIso: string): TrainPr => {
     gate_timeout_reruns: (e.gate_timeout_reruns as number | undefined) ?? 0,
     rebases: (e.rebases as number | undefined) ?? 0,
     transient_reruns: (e.transient_reruns as number | undefined) ?? 0,
+    unconfirmed_attempts: (e.unconfirmed_attempts as number | undefined) ?? 0,
+    expiring_block_since: (e.expiring_block_since as string | null | undefined) ?? null,
     last_class: (e.last_class as TrainClass | null | undefined) ?? null,
     last_reason: typeof e.last_reason === 'string' ? e.last_reason : null,
     merging_head: typeof e.merging_head === 'string' ? e.merging_head : null,
@@ -267,13 +280,65 @@ export type Outcome = { entry: TrainPr; action: StepAction };
 const STDERR_TAIL_CHARS = 400;
 const tail = (s: string): string => s.trim().slice(-STDERR_TAIL_CHARS);
 
+/** The blocked entry; `expiringSince` is the time of a block that waiting can clear. */
+const blockEntry = (entry: TrainPr, reason: string, expiringSince: string | null = null): TrainPr => ({
+  ...entry,
+  status: 'blocked',
+  last_class: 'blocked',
+  last_reason: reason,
+  expiring_block_since: expiringSince,
+});
+
+/**
+ * A blocked entry back in the queue for one attempt once an expiring block is `windowMinutes` old, else
+ * the entry itself. Its counters stay at their limit, so a PR refused again waits out another window
+ * instead of taking a full round of reruns. `merging_head` stays too, to notice a new head.
+ */
+export const releaseExpiredBlock = (entry: TrainPr, now: Date, windowMinutes: number): TrainPr => {
+  if (entry.status !== 'blocked' || entry.expiring_block_since === null) return entry;
+  if (now.getTime() - Date.parse(entry.expiring_block_since) < windowMinutes * 60_000) return entry;
+  return { ...entry, status: 'queued' };
+};
+
+/**
+ * The ready PR to attempt: queue order, but a retry of an expired block goes after every other PR, the
+ * one blocked longest ago first. Otherwise a PR that is always refused would take every step.
+ */
+export const nextReady = (ready: readonly number[], prs: readonly TrainPr[]): number | undefined => {
+  const since = (pr: number): string => prs.find((p) => p.pr === pr)?.expiring_block_since ?? '';
+  return [...ready].sort((a, b) => (since(a) < since(b) ? -1 : since(a) > since(b) ? 1 : 0))[0];
+};
+
+/** A blocked entry back in the queue with every counter cleared: its PR has a new head. */
+export const releaseForNewHead = (entry: TrainPr): TrainPr => ({
+  ...entry,
+  status: 'queued',
+  merging_head: null,
+  gate_absent_since: null,
+  gate_timeout_reruns: 0,
+  rebases: 0,
+  transient_reruns: 0,
+  unconfirmed_attempts: 0,
+  expiring_block_since: null,
+});
+
+/** The entry whose attempt was recorded but whose PR is still open: retried up to the limit, then blocked. */
+export const applyUnconfirmedAttempt = (entry: TrainPr, nowIso: string): TrainPr => {
+  const attempts = entry.unconfirmed_attempts + 1;
+  const counted = { ...entry, unconfirmed_attempts: attempts };
+  if (attempts > MAX_UNCONFIRMED_RERUNS) {
+    return blockEntry(counted, `merge attempted ${attempts} times, landing never confirmed`, nowIso);
+  }
+  return { ...counted, status: 'queued', merging_head: null };
+};
+
 /** The entry after a merge attempt that did not (or could not be confirmed to) land. `rebase` is the one forge write a drift may cause. */
 export const applyMergeExit = (
   entry: TrainPr,
   attempt: MergeAttempt,
-  ctx: { driftExitCode: number; transientExitCode?: number | null; gated: boolean; rebase: (head: string) => { ok: boolean; detail: string } },
+  ctx: { driftExitCode: number; transientExitCode?: number | null; gated: boolean; nowIso: string; rebase: (head: string) => { ok: boolean; detail: string } },
 ): Outcome => {
-  const block = (reason: string): Outcome => ({ entry: { ...entry, status: 'blocked', last_class: 'blocked', last_reason: reason }, action: 'none' });
+  const block = (reason: string, expiringSince: string | null = null): Outcome => ({ entry: blockEntry(entry, reason, expiringSince), action: 'none' });
   if (attempt.status === GATE_TIMEOUT_EXIT_CODE) {
     if (entry.gate_timeout_reruns >= MAX_GATE_TIMEOUT_RERUNS) return block('gate timed out again after a rerun');
     return {
@@ -295,6 +360,7 @@ export const applyMergeExit = (
         detail
           ? `transient refusal (exit ${attempt.status}) persisted after ${entry.transient_reruns} reruns: ${detail}`
           : `transient refusal (exit ${attempt.status}) persisted after ${entry.transient_reruns} reruns`,
+        ctx.nowIso,
       );
     }
     return {

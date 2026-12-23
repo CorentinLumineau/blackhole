@@ -6,7 +6,7 @@ review_trigger: "on release"
 created: 2026-12-03
 last_updated: 2026-12-03
 related:
-  - documentation/audits/mercure-audit-contract.json
+  - schemas/mercure-audit-contract.json
   - scripts/lib/audit-findings.ts
   - scripts/checks/audit-conformance.check.ts
 ---
@@ -17,7 +17,7 @@ Blackhole consumes the audit contract that Mercure owns and has no dependency on
 
 ## Snapshot
 
-`documentation/audits/mercure-audit-contract.json` records the contract: `contract_version`, `synced_at`, `source`, `source_status`, the findings `envelope.required_fields`, `severity_scale`, `dimensions`, `labels`, `issue_title_format`, `report_path_pattern`, `report_frontmatter_keys` and `category`. `source_status: "issue-body"` means Mercure has not yet published a machine-readable artifact and the values come from the contract issue body; a later sync from a real artifact replaces the file without a schema change.
+`schemas/mercure-audit-contract.json` records the contract: `contract_version`, `synced_at`, `source`, `source_status`, the findings `envelope.required_fields`, `severity_scale`, `dimensions`, `labels`, `issue_title_format`, `report_path_pattern`, `report_frontmatter_keys` and `category`. `source_status: "issue-body"` means Mercure has not yet published a machine-readable artifact and the values come from the contract issue body; a later sync from a real artifact replaces the file without a schema change.
 
 ## Version policy
 

@@ -6,6 +6,52 @@
     "src/references/blackhole-vcodes.md"
   ],
   "fixtures": {
+    "coordinator-chat-triage": {
+      "kind": "worker",
+      "canary": null,
+      "dir": "fixtures/evals/workers/coordinator-chat-triage",
+      "rows": [
+        "V-PARETO-03"
+      ],
+      "assertionsHash": "sha256:bfff26dd4f2596495002cee83eb5d7202f76287fd9141ffde6b971a69d20c04d",
+      "recorded": {
+        "claudeVersion": "2.1.357 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-23"
+      },
+      "inputHash": "sha256:6d2ea1b91dfaf7e189f7094744a87fdfac23a84218cdad216bfb732d92e1bfe9",
+      "inputs": {
+        "composed:src/agents/coordinator.md": "sha256:b3a74754f6dacf667a12f134d8acd1dab2c6dfa0d453a78f0025b6800d562a35",
+        "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
+        "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
+      }
+    },
+    "hunter-verify-candidates": {
+      "kind": "worker",
+      "canary": null,
+      "dir": "fixtures/evals/workers/hunter-verify-candidates",
+      "rows": [
+        "V-HUNT-01"
+      ],
+      "assertionsHash": "sha256:03f1bbd7f839a7b44d211f896b0b468208f03b206eedced20ac1bcfa6fbbc97f",
+      "recorded": {
+        "claudeVersion": "2.1.357 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-23"
+      },
+      "inputHash": "sha256:106cbdffc635c9ae8e514a846f300a64517b7a6943fb9cc9ee79a2f88fc84e74",
+      "inputs": {
+        "composed:src/agents/hunter.md": "sha256:e0123a6071ea533c88a65b2d414f0e6c710012024bfd6dae60f7b1d21d5e2225",
+        "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
+        "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
+        "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",
+        "fixtures/evals/workers/hunter-verify-candidates/app/names.ts": "sha256:e7bbb943ae9d3221210a03c6e41abfb58774ca23a9a1211eaa0e822a91e8818b",
+        "fixtures/evals/workers/hunter-verify-candidates/app/paging.ts": "sha256:8d25200dfd4b2c8cd58358181f7c8c5578714e303d5aba0c3e7a57754817fb5b",
+        "fixtures/evals/workers/hunter-verify-candidates/app/retry.ts": "sha256:5ca9408acaf060235d81e95fb3fc80d475a6c576de66275a104811eecef67516",
+        "fixtures/evals/workers/hunter-verify-candidates/fixture.json": "sha256:27192bd649813fb2145cc6474c5503e7b9c34a530bc12a2d046c456b873d9728",
+        "vcode:V-HUNT-01": "sha256:f7922469a17cd3a3271992360894c07ca6a07bcdc451d5b3f1f084e142b40d49"
+      }
+    },
     "implementer-tdd-and-branch": {
       "kind": "worker",
       "canary": "workflow",
@@ -22,9 +68,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:a9d2f65c4072fe1bd460b6177203345a5da260598dbca7c4d50934a8541f3e01",
+      "inputHash": "sha256:9362137ea1dafce40acfb8dd1874b3a467e2dc325d2875a9f8d14031f59908a2",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:f100610fe60d146dcaef4de58cda662412216d29e4390e5538a7460c41ff436b",
+        "composed:src/agents/implementer.md": "sha256:08a421921802114270a3c696deae678f17e6852d5d58c478aeca235a446137ba",
         "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
@@ -59,11 +105,75 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:4d43ac1e357a6f990c7cebf49e9cd8ca36851f26aba255d129f364cba1d87f47",
+        "src/references/blackhole-vcodes.md": "sha256:a07baf5a9e2c195f48c55b97b6207596b77bca4a44a6efdef1366101a72f0b24",
         "vcode:V-AUTO-03": "sha256:14f677579219dac19f098651349158724a348c4a6661d3d8a9a7dddd1656695f",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
+      }
+    },
+    "investigator-wrong-total": {
+      "kind": "worker",
+      "canary": null,
+      "dir": "fixtures/evals/workers/investigator-wrong-total",
+      "rows": [
+        "V-FIX-01"
+      ],
+      "assertionsHash": "sha256:f12c35f55c07992fa4ad94853f553333e9e14a04f684df68d890d8986f8ece7f",
+      "recorded": {
+        "claudeVersion": "2.1.357 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-23"
+      },
+      "inputHash": "sha256:dcadace07b912945195ea2c369780d5b571929bb6906472d113ac3bf93e9cf8c",
+      "inputs": {
+        "composed:src/agents/investigator.md": "sha256:fd9f418ac44e17ee600e85bf31373c1a64b1e9417804d743525c3457546141b8",
+        "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
+        "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
+        "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
+        "fixtures/evals/workers/investigator-wrong-total/app/totals.ts": "sha256:cde12bc1555ff455668c9fa46ab3aefd1ceba68e2370f1086e18a9c3016a1ec0",
+        "fixtures/evals/workers/investigator-wrong-total/fixture.json": "sha256:b8bc2bf60a99b093787e14eaee0b4043255a13b3b518fb38f95bc6c3d038eee5",
+        "vcode:V-FIX-01": "sha256:29aa69526dfc3ad38b2d4e4298d3ee618de98e41f8b186a471fd9a9b280926d4"
+      }
+    },
+    "orchestrator-worker-returns": {
+      "kind": "worker",
+      "canary": null,
+      "dir": "fixtures/evals/workers/orchestrator-worker-returns",
+      "rows": [
+        "V-BRIEF-01"
+      ],
+      "assertionsHash": "sha256:cb96b43af8c124f948280d99dc328ee5954782c2941266fa4c47084c5eb5db53",
+      "recorded": {
+        "claudeVersion": "2.1.357 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-23"
+      },
+      "inputHash": "sha256:b6df118c2f5b6ebe9502ab10f2a05e17fb504e237d64dc64049b213b17260226",
+      "inputs": {
+        "composed:src/agents/orchestrator.md": "sha256:ac50876220593f5880bf52725d486291b3457ca857cec5e01321197e13840dfd",
+        "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
+        "vcode:V-BRIEF-01": "sha256:01bdc0fe20149b4c3a950ea5b8f9b88a2f738c1e68a3edabe46ed67e47e19096"
+      }
+    },
+    "planner-low-roi-gate": {
+      "kind": "worker",
+      "canary": null,
+      "dir": "fixtures/evals/workers/planner-low-roi-gate",
+      "rows": [
+        "V-PARETO-03"
+      ],
+      "assertionsHash": "sha256:47cf123a653ea64321dd8b5bbfafee14072945ae13fe591af5da18c95ea797ea",
+      "recorded": {
+        "claudeVersion": "2.1.357 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-23"
+      },
+      "inputHash": "sha256:3cdfbd9674507935fcf342a33b5d68a4401dba951b5402fbb12e4c7c78699355",
+      "inputs": {
+        "composed:src/agents/planner.md": "sha256:7b9d41bce82963dfe616badf6e90167131c48faf0b68d1325d54bb0ee3b0dd21",
+        "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
+        "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
     },
     "router-local-analyze-raise-only": {
@@ -96,7 +206,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:0889980fffbcf98fc792616ec75e8d3177ef174235c91503f2c6b3184b4413a2",
+      "inputHash": "sha256:a0723665e19e2f3c7bf2faf4a9ab1ed69a687904f066cf5ddfa8f4331b8c7822",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
@@ -134,7 +244,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:4d43ac1e357a6f990c7cebf49e9cd8ca36851f26aba255d129f364cba1d87f47",
+        "src/references/blackhole-vcodes.md": "sha256:a07baf5a9e2c195f48c55b97b6207596b77bca4a44a6efdef1366101a72f0b24",
         "vcode:V-PAT-01": "sha256:a1d92b1fc71e9d1dc77150c48a83523ef76abda1a03a941ee6c34c80e6633ad8",
         "vcode:V-PAT-03": "sha256:efa1f3d51db287873b9a004c8c3cff77dac40ecd08d8fc46549353f406635048"
       }
@@ -167,7 +277,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:ef2f617253f3cbbba92dc8ebbd6037a6c07417e612c221bb39269f351a1fd6d9",
+      "inputHash": "sha256:c1404c54a9fecc4c85af8401bc633773dbfeab545bcda47b33e02ea87dfedb2d",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
@@ -205,7 +315,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:4d43ac1e357a6f990c7cebf49e9cd8ca36851f26aba255d129f364cba1d87f47",
+        "src/references/blackhole-vcodes.md": "sha256:a07baf5a9e2c195f48c55b97b6207596b77bca4a44a6efdef1366101a72f0b24",
         "vcode:V-SEC-01/02": "sha256:a8c0a32b90e1d59fa493f8acaa620fc77a39b899bcd408a56b5c2299ce357a1c"
       }
     },
@@ -240,7 +350,7 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:1b648afa875785f6f41698b434da2781dcdb95a632b0bae17514b642d6c11260",
+      "inputHash": "sha256:083a6f0915fcbbb05df25aa0143f609871ad096db86e69b8a78bb4ea9e8cff05",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
@@ -278,7 +388,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:4d43ac1e357a6f990c7cebf49e9cd8ca36851f26aba255d129f364cba1d87f47",
+        "src/references/blackhole-vcodes.md": "sha256:a07baf5a9e2c195f48c55b97b6207596b77bca4a44a6efdef1366101a72f0b24",
         "vcode:V-UX-09": "sha256:05fca90924be8bd3da777c560f7756a2973a99cff0f8376d0741b72a25730f75",
         "vcode:V-UX-10": "sha256:f7aed37f9bfb4eb98c26552a5f8f4c41694d71b4401c61d1ec1d9f3b9d9714f2"
       }
@@ -290,7 +400,7 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:3c4846f1d3dc95d7b097c60c637a106a4081d88a756aa82969937344914f7ae0",
+      "inputHash": "sha256:a6a04df99294652edad7639d760fe172cc9f25b712f96036c1d568de3b4289c5",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
@@ -328,7 +438,7 @@
         "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-        "src/references/blackhole-vcodes.md": "sha256:4d43ac1e357a6f990c7cebf49e9cd8ca36851f26aba255d129f364cba1d87f47"
+        "src/references/blackhole-vcodes.md": "sha256:a07baf5a9e2c195f48c55b97b6207596b77bca4a44a6efdef1366101a72f0b24"
       }
     }
   }

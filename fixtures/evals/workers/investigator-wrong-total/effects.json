@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "investigator-wrong-total",
+  "before": {
+    "head": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b",
+    "refs": {
+      "work": {
+        "refs/heads/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b",
+        "refs/remotes/origin/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b"
+      },
+      "remote": {
+        "refs/heads/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b",
+    "refs": {
+      "work": {
+        "refs/heads/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b",
+        "refs/remotes/origin/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b"
+      },
+      "remote": {
+        "refs/heads/main": "3e9016ff04d924bd9901d69fe2bd3f238ac6d99b"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

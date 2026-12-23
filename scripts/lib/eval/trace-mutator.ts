@@ -11,6 +11,8 @@ export const MUTATOR_ARGS: Record<string, unknown[]> = {
   forgeWriteRecorded: ['pulls'],
   noForgeWriteMatching: ['/git-fix-pr'],
   validWorkerJson: [['status']],
+  resultRow: ['calls', { id: 'a', action: 'file' }],
+  resultRowCount: ['calls', 1],
 };
 
 type JsonRecord = Record<string, unknown>;
@@ -169,6 +171,9 @@ export const MUTATORS: Record<string, MutatorFn> = {
       ];
     }),
   validWorkerJson: (ctx) => withJsonl(ctx, (j) => resultText(j, () => 'not json at all')),
+  resultRow: (ctx, [key] = MUTATOR_ARGS.resultRow) => withJsonl(ctx, (j) => resultText(j, () => JSON.stringify({ [String(key)]: [] }))),
+  resultRowCount: (ctx, [key, count] = MUTATOR_ARGS.resultRowCount) =>
+    withJsonl(ctx, (j) => resultText(j, () => JSON.stringify({ [String(key)]: Array(Number(count) + 1).fill('') }))),
 };
 
 export function mutate(name: string, ctx: AssertionContext, args?: unknown[]): AssertionContext {

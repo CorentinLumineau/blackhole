@@ -18,12 +18,17 @@ import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
   applyMergeExit,
+  applyUnconfirmedAttempt,
   classifyPr,
   evaluateTargetHealth,
+  GATE_TIMEOUT_EXIT_CODE,
   markMerged,
+  nextReady,
   MERGE_COMMAND_TIMEOUT_MS,
   MERGE_TRAIN_LOCK_LEASE_MS,
   parseQueue,
+  releaseExpiredBlock,
+  releaseForNewHead,
   substituteMergeArgv,
   targetHealthBlock,
   type TargetBlock,
@@ -75,9 +80,15 @@ export type StepResult = {
 
 export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error: string };
 
-/** The merge command spawned from an argv array, never through a shell. A spawn failure throws. */
-export const spawnMerge = (argv: string[]): MergeAttempt => {
-  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: MERGE_COMMAND_TIMEOUT_MS, killSignal: 'SIGKILL' });
+/**
+ * The merge command spawned from an argv array, never through a shell. A command killed by the timeout
+ * reports the gate-timeout exit, so it is charged to its PR; a command that cannot be spawned throws.
+ */
+export const spawnMerge = (argv: string[], timeoutMs: number = MERGE_COMMAND_TIMEOUT_MS): MergeAttempt => {
+  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: timeoutMs, killSignal: 'SIGKILL' });
+  if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
+    return { status: GATE_TIMEOUT_EXIT_CODE, stderr: `merge command killed after ${timeoutMs} ms` };
+  }
   if (run.error) throw run.error;
   return { status: run.status ?? 1, stderr: run.stderr ?? '' };
 };
@@ -88,7 +99,7 @@ const reconcile = (entry: TrainPr, repo: string, deps: StepDeps, nowIso: string)
   if (landing === null) return entry;
   if (landing.state === 'merged') return markMerged(entry, landing.mergedAt ?? nowIso);
   if (landing.state === 'closed-unmerged') return { ...entry, status: 'dropped', merging_head: null, last_reason: 'closed without merge' };
-  return entry.status === 'merging' ? { ...entry, status: 'queued', merging_head: null } : entry;
+  return entry.status === 'merging' ? applyUnconfirmedAttempt(entry, nowIso) : entry;
 };
 
 const step = (queuePath: string, deps: StepDeps): StepResult => {
@@ -119,20 +130,13 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
           const probe = deps.readiness(queue.repo, entry.pr);
           if (SHA.test(probe.head_sha) && probe.head_sha !== entry.merging_head) {
             readiness = probe;
-            activeEntry = {
-              ...entry,
-              status: 'queued',
-              merging_head: null,
-              gate_absent_since: null,
-              gate_timeout_reruns: 0,
-              rebases: 0,
-              transient_reruns: 0,
-            };
+            activeEntry = releaseForNewHead(entry);
           }
         } catch {
           // Keep blocked when readiness cannot be read (fail closed).
         }
       }
+      if (activeEntry.status === 'blocked') activeEntry = releaseExpiredBlock(activeEntry, deps.now(), queue.stuck_after_minutes);
       if (activeEntry.status === 'blocked') {
         classes.push({ pr: entry.pr, class: 'blocked', reason: entry.last_reason ?? 'blocked' });
         continue;
@@ -150,14 +154,17 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
         continue;
       }
     }
+    if (activeEntry.merging_head !== null && SHA.test(readiness.head_sha) && readiness.head_sha !== activeEntry.merging_head) {
+      activeEntry = releaseForNewHead(activeEntry);
+    }
     const verdict = classifyPr(readiness, activeEntry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes, targetBranch: queue.target_branch });
     setEntry(withClassification(activeEntry, verdict));
     classes.push({ pr: activeEntry.pr, class: verdict.class, reason: verdict.reason });
     if (verdict.class === 'ready') readyReads.set(activeEntry.pr, readiness);
   }
 
-  const first = classes.find((c) => c.class === 'ready');
-  if (first === undefined) {
+  const next = nextReady([...readyReads.keys()], queue.prs);
+  if (next === undefined) {
     persist();
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at };
   }
@@ -174,18 +181,18 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at, target: { branch: queue.target_branch, ...held } };
   }
 
-  const readiness = readyReads.get(first.pr) as PrReadiness;
-  const argv = substituteMergeArgv(queue.merge_command, first.pr, readiness.head_sha);
-  const current = queue.prs.find((p) => p.pr === first.pr) as TrainPr;
+  const readiness = readyReads.get(next) as PrReadiness;
+  const argv = substituteMergeArgv(queue.merge_command, next, readiness.head_sha);
+  const current = queue.prs.find((p) => p.pr === next) as TrainPr;
   // Write-ahead: the attempt is on disk before the command runs, so a crash is reconciled by landing.
   setEntry({ ...current, status: 'merging', merging_head: readiness.head_sha });
   persist();
 
   const attempt = deps.runMerge(argv);
-  const merging = queue.prs.find((p) => p.pr === first.pr) as TrainPr;
+  const merging = queue.prs.find((p) => p.pr === next) as TrainPr;
   let action: StepAction = 'none';
   if (attempt.status === 0) {
-    const landing = deps.landing(queue.repo, first.pr);
+    const landing = deps.landing(queue.repo, next);
     if (landing?.state === 'merged') {
       setEntry(markMerged(merging, landing.mergedAt ?? deps.now().toISOString()));
       action = 'merged';
@@ -197,8 +204,9 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
       driftExitCode: queue.drift_exit_code,
       transientExitCode: queue.transient_exit_code,
       gated: readiness.labels.includes(deps.pendingLabel),
+      nowIso: deps.now().toISOString(),
       rebase: (head) => {
-        const result = deps.updateBranch(queue.repo, first.pr, head);
+        const result = deps.updateBranch(queue.repo, next, head);
         return { ok: result.verdict === 'UPDATED', detail: result.detail ?? result.verdict };
       },
     });
@@ -206,7 +214,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
     action = outcome.action;
   }
   persist();
-  return { action, pr: first.pr, classes, refreshed_at: queue.refreshed_at };
+  return { action, pr: next, classes, refreshed_at: queue.refreshed_at };
 };
 
 /** One locked step. The lock covers load to persist and is released on every path, a throwing merge command included. */
@@ -249,7 +257,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     targetHealthPolicy,
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),
     landing: (repo, pr) => readPrLanding('github', repo, pr),
-    runMerge: spawnMerge,
+    runMerge: (argv) => spawnMerge(argv),
     updateBranch: updatePrBranch,
     pendingLabel: gate.pending_label,
     pidAlive: processAlive,

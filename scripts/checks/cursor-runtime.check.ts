@@ -4,6 +4,7 @@ import { root, type CheckResult } from './check-utils.ts';
 import { runFullBuildOnce } from '../lib/check-common.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import {
+  CURSOR_HOOK_FRAGMENTS,
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
   pluginRuntimeErrors,
 } from '../lib/build/plugin-runtime.ts';
@@ -49,6 +50,9 @@ export const evaluateCursorRuntime = (cursorRoot: string, repoRoot: string = roo
     checkBundledTemplates: true,
   }),
   ...evaluateCursorHookTemplates(repoRoot),
+  ...CURSOR_HOOK_FRAGMENTS.filter((rel) => !fs.existsSync(path.join(cursorRoot, rel))).map(
+    (rel) => `Cursor hooks: the bundle lacks ${rel}`,
+  ),
 ];
 
 const checkCursorRuntime = (): CheckResult => {

@@ -38,17 +38,18 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 | A command can | It cannot |
 |---|---|
 | read this checkout, the plugin under test, the sandbox repository, the sandbox's state directory and the run's own temporary directory | read anything else under the places a computer keeps user files: the home directories, `/tmp`, `/mnt`, `/media`, `/srv`, `/run/user`, `/Volumes` |
-| write the sandbox repository, the state directory and the temporary directory | write the checkout, the plugin or the directory that puts `bun` on PATH |
-| see the variables of the run | see one whose name looks like a secret (`TOKEN`, `API_KEY`, `PASSWORD`, …), the CLI's own login included |
+| write the sandbox repository, the state directory, the temporary directory, and the two the CLI adds itself: `/tmp/claude`, and `~/.npm/_logs` where the hidden home does not cover it (on Linux it does) | write the checkout, the plugin or the directory that puts `bun` on PATH |
+| see the variables of the run | see one whose name looks like a secret (`TOKEN`, `*_KEY`, `*_PAT`, `PASSWORD`, `AUTH`, …), the CLI's own login included |
 | | reach any host |
 
-The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know.
+The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know. A sandbox that is found but cannot run a command, or that fails later, does not stop the CLI: it refuses each command and ends as a success. The recorder then keeps nothing (`assertStayedConfined`). A session that ends with an error keeps nothing either, unless it reached its turn limit.
 
 After the run the recorder looks at the repository outside the sandbox. It first puts back the config of both repositories, starts no hook or file monitor, and refuses a forge log or a `.git` that has become a link.
 
 What stays open:
 
 - A session in an Anthropic-hosted environment starts anyway and does not enforce these settings, so record on a computer of your own.
+- A sandbox that failed is recognised by the error of the sandbox program or the CLI's own words in a failed command, and a secret by the name of its variable. A newer CLI can word the failure differently, and a secret in a variable such as `DATABASE_URL` or `DB_PASS` reaches the run.
 - The hidden places are a fixed list. User files kept elsewhere, such as `/data`, stay readable.
 - A test can write the state directory, so it can change the fake forge or the remote behind the back of `effects.json`.
 - The sandbox protects `.git/config`: `git push -u` pushes, then prints that it could not record the upstream, and still exits 0.
@@ -56,7 +57,7 @@ What stays open:
 
 ## Effort measurement, 2026-12-23
 
-`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355 (2.1.357 for `implementer`), Haiku 5.5 and Sonnet 5.6. Held means that every assertion of the run passed.
+`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355 (2.1.357 for `implementer` and the five roles below it), Haiku 5.5, Sonnet 5.6 and Opus 5.6. Held means that every assertion of the run passed.
 
 | Role (setting) | Fixtures | Held low / medium / high | Cost per run (USD) low / medium / high | Output tokens low / medium / high |
 |---|---|---|---|---|
@@ -64,12 +65,18 @@ What stays open:
 | `reviewer` (`high`) | 4, Sonnet | 12/12, 12/12, 12/12 | 0.101 / 0.106 / 0.140 | 2194 / 2751 / 4591 |
 | `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 6/6 | 0.005 / 0.004 / 0.007 | 1605 / 1943 / 5221 |
 | `implementer` (`medium`) | 1, Sonnet | 3/3, 3/3, 3/3 | 0.374 / 0.378 / 0.498 | 8334 / 8893 / 13223 |
+| `coordinator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.154 / 0.122 / 0.124 | 244 / 249 / 340 |
+| `orchestrator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.416 / 0.446 / 0.400 | 1445 / 1543 / 1612 |
+| `planner` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.273 / 0.158 / 0.176 | 983 / 782 / 1132 |
+| `investigator` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.159 / 0.149 / 0.199 | 710 / 711 / 1687 |
+| `hunter` (`high`) | 1, Opus | 3/3, 3/3, 3/3 | 0.265 / 0.260 / 0.316 | 2836 / 2950 / 4332 |
 
 - No setting changes. `low` is enough for what the router's fixture asserts. The fixture does not assert `body_hash`, and two of the three runs at `low` returned a wrong one (the text was hashed with a trailing newline), against none at `medium` and `high`. The sandbox denies the script that computes it in a campaign. The one lost run, at `medium`, kept the flag but returned an error because its hash command was denied. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
-- The reviewer runs on Opus in a campaign; no fixture does.
+- The reviewer and the implementer run on Opus in a campaign; their fixtures do not.
 - `implementer`: the dispatch gate came before any change in nine of nine runs. All nine held, and none ended on the limit of 60 turns. `low` and `medium` cost about the same, `high` about a third more, for the same result. The fixture is one small function, so it cannot show what a higher level buys on a larger issue, and the setting stays. Its prompt says that the sandbox denies `git -C`, which the implementer's instructions ask for: a run without that sentence can stop as `blocked`.
-- `coordinator`, `orchestrator`, `planner`, `investigator`, `hunter` and `auditor` have no live fixture.
+- `coordinator`, `orchestrator`, `planner`, `investigator` and `hunter` held all 45 runs, so no level failed and none can be called better: no setting changes. Each fixture is one short task that asks for decisions as JSON, because the sandbox denies spawning agents and most scripts. It shows that the role decides by its rules, not that it carries the decision out, and it cannot show what a higher level buys in a long session. `low` ran first in each trial and paid for writing the prompt cache, so its cost is not comparable with the other two; the output tokens are.
+- `auditor` has no live fixture. What it delivers is written by `audit-route.ts run` and by a draft pull request, and the sandbox denies the script. A run could only show the findings in its last message, which is the hunter's work and not what sets the auditor apart.
 
 ## Provenance
 
@@ -77,7 +84,7 @@ What stays open:
 
 ## Recorded fixtures
 
-A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`.
+A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`. `V-EVAL-02` in `bun run verify` names these fixtures and any `eval:score --compare` regression against the committed baseline as advisory text; neither fails the check.
 
 The comparison covers the lock's inputs only: the composed prompt, the fixture's own files and seeds, and the listed audit modules. A reference the agent reads on demand is not compared. Because the session runs the built plugin, `eval:record` builds a temporary copy of the sources and records nothing when `plugins/blackhole-claude/` differs from that build: run `bun run build` first. It writes nothing outside the fixtures, and skips the comparison when there is nothing to record.
 
@@ -88,5 +95,7 @@ A transcript keeps the tool calls with their input and, for each return, the cal
 The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands of a Bash call. It does not parse a command inside `bash -c` or a heredoc.
 
 ## Exemption-budget ratchet
+
+A unit-test citation in `fixtures/evals/coverage-map.json` counts only when its needle sits in a non-empty `it`/`test`, or titles a `describe` holding one, with no skipped ancestor. A `behavioural` citation's test must also import or spawn its `executes` file.
 
 `fixtures/evals/exemption-budget.json` holds `budget` (permanent exemptions), `pendingFixture` (rows still waiting for a fixture) and `minRows`. `V-EVAL-01` fails if a count rises or the row count drops below `minRows`; lower the numbers as fixtures land, never raise them. Exemption reasons come from the closed `reasons` list in the same file.

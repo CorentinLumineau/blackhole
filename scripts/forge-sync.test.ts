@@ -937,6 +937,7 @@ describe('forge-sync ledger reconciliation', () => {
       openExamined: 3,
       openResolved: 1,
       openManualTriage: 2,
+      openRestored: 0,
       changed: 4,
     });
     expect(summaryLine(r, {})).toContain('ledger: 2 resolved, 2 manual-triage');
