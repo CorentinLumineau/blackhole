@@ -347,13 +347,17 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(withJobs([['labels', 'success'], ['gate', 'skipped']], [])).toEqual(['gate-failed:cancelled']);
     expect(withJobs([['gate', 'success']], ['gate', 'e2e'])).toEqual(['gate-failed:cancelled']);
     expect(withJobs([], [])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([['gate', 'success']], []), 'cancelled before it had a job').toEqual([]);
     expect(withJobs([['gate', 'success'], ['e2e', 'neutral']], ['e2e'])).toEqual([]);
     const unread = check({ ...viaRuns(['success', 'cancelled']), listRunJobs: () => { throw new Error('HTTP 403'); } });
     expect(unread.blocking_reasons).toEqual(['gate-failed:cancelled']);
   });
 
   test('#2893 in the fallback a workflow whose name only starts like the gate is not the gate', () => {
-    expect(check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => [run('pr-fast-gate / docs')] }).blocking_reasons).toEqual(['gate-absent']);
+    const beside = (...runs: ReturnType<typeof run>[]) => check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => runs }).blocking_reasons;
+    expect(beside(run('pr-fast-gate / docs'))).toEqual(['gate-absent']);
+    expect(beside(run('pr-fast-gate'), run('pr-fast-gate / docs', 'queued', null))).toEqual(['checks-pending']);
+    expect(beside(run('pr-fast-gate'), run('pr-fast-gate / docs', 'completed', 'failure'))).toEqual(['checks-failed:pr-fast-gate / docs']);
   });
 
   const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
