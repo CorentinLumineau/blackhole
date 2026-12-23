@@ -77,7 +77,7 @@ const refuse = (message: string): never => {
 };
 
 function install(dir: string, livePath: string, next: QueueJson): void {
-  const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
+  const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify({ ...next, refreshed_at: new Date().toISOString() }, null, 2)}\n`, entityKey: 'issues' });
   if (!result.ok) refuse(`queue write refused: ${result.reason}`);
 }
 

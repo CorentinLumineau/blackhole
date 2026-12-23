@@ -4,10 +4,12 @@ import { DECISIONS_LOG } from './decision-events.ts';
 import { readJsonFile } from './fs.ts';
 import {
   git,
+  keepFinished,
   LEDGER_ARRAYS,
   mergeAppendOnlyLog,
   mergeFindingsLedgerJson,
   mergeQueueJson,
+  settleCoupled,
   STATE_DIR,
   tryBlobJson,
   validateMergedJson,
@@ -15,16 +17,17 @@ import {
 } from './state-branch.ts';
 
 export type FastForwardResult =
-  | { ok: true; merged: string[]; kept: Array<{ file: string; reason?: string }>; backupDir: string | null }
+  | { ok: true; notes: string[]; merged: string[]; kept: Array<{ file: string; reason?: string }>; backupDir: string | null }
   | { ok: false; message: string };
 
 type LocalEdit = { file: string; inHead: boolean; backup: string | null };
 
 type Sides = { repoPath: string; base: string; upstream: string; file: string; localPath: string };
-type Merger = (sides: Sides) => string;
+type Report = (line: string) => void;
+type Merger = (sides: Sides, report: Report) => string;
 
 type State = Record<string, unknown>;
-type Combine = (base: unknown, local: State, remote: State) => State;
+type Combine = (base: unknown, local: State, remote: State, report: Report) => State;
 
 const asState = (value: unknown): State =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as State) : {};
@@ -41,13 +44,30 @@ const addUpstreamOnly = (base: unknown, local: unknown, remote: unknown): State 
   ...asState(local),
 });
 
-const combineQueue: Combine = (base, local, remote) => {
-  if (isNewer(remote, local)) return mergeQueueJson(base, local, remote);
+/** A finished issue has no way back in the lifecycle, so the local entry does not win over an incoming one that finished it. */
+const keepIncomingFinished = (issues: State, remote: State, report: Report): State =>
+  Object.fromEntries(
+    Object.entries(issues).map(([id, entry]) => {
+      const kept = keepFinished(entry, entry, remote[id]) as State;
+      const { status } = asState(entry);
+      if (kept.status !== status) report(`Merged queue.json: #${id} stays ${String(kept.status)}, as the incoming copy finished it`);
+      return [id, kept];
+    }),
+  );
+
+const combineQueue: Combine = (base, local, remote, report) => {
+  if (isNewer(remote, local)) return mergeQueueJson(base, local, remote, report);
   const out: State = { ...local };
   for (const section of ['issues', 'initiatives']) {
     if (local[section] !== undefined || remote[section] !== undefined) {
       out[section] = addUpstreamOnly(asState(base)[section], local[section], remote[section]);
     }
+  }
+  if (out.issues !== undefined) {
+    const incoming = asState(remote.issues);
+    out.issues = keepIncomingFinished(asState(out.issues), incoming, report);
+    // No base: the local copy wins here too.
+    settleCoupled(out as { issues: State; initiatives?: unknown }, undefined, asState(local.issues), incoming, report);
   }
   return out;
 };
@@ -74,11 +94,11 @@ const combineLedger: Combine = (base, local, remote) => {
 
 const jsonMerger =
   (entityKey: 'issues' | 'findings', combine: Combine): Merger =>
-  ({ repoPath, base, upstream, file, localPath }) => {
+  ({ repoPath, base, upstream, file, localPath }, report) => {
     const remoteObj = tryBlobJson(repoPath, upstream, file);
     if (remoteObj === undefined) throw new Error('deleted upstream');
     const localObj = asState(readJsonFile(localPath, file));
-    const merged = combine(tryBlobJson(repoPath, base, file), localObj, asState(remoteObj));
+    const merged = combine(tryBlobJson(repoPath, base, file), localObj, asState(remoteObj), report);
     return validateMergedJson(repoPath, file, entityKey, merged, remoteObj);
   };
 
@@ -136,7 +156,7 @@ export const fastForwardKeepingState = (
     );
   }
   const upstream = `${remote}/${targetBranch}`;
-  const nothing: FastForwardResult = { ok: true, merged: [], kept: [], backupDir: null };
+  const nothing: FastForwardResult = { ok: true, notes: [], merged: [], kept: [], backupDir: null };
   let base: string;
   let incoming: string[];
   try {
@@ -221,6 +241,7 @@ export const fastForwardKeepingState = (
   }
 
   const merged: string[] = [];
+  const notes: string[] = [];
   const kept: Array<{ file: string; reason?: string }> = [];
   for (const { file, backup } of edits) {
     if (blobOnDisk(file) === blobAt(upstream, file)) continue;
@@ -230,12 +251,14 @@ export const fastForwardKeepingState = (
       continue;
     }
     try {
-      writeAtomic(path.join(repoPath, file), merger({ repoPath, base, upstream, file, localPath: backup }));
+      const said: string[] = [];
+      writeAtomic(path.join(repoPath, file), merger({ repoPath, base, upstream, file, localPath: backup }, (line) => said.push(line)));
       merged.push(file);
+      notes.push(...said);
     } catch (err) {
       kept.push({ file, reason: messageOf(err) });
     }
   }
   if (marker) fs.rmSync(marker);
-  return { ok: true, merged, kept, backupDir };
+  return { ok: true, notes, merged, kept, backupDir };
 };

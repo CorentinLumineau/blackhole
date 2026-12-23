@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { GROUP_FIELDS, validateStateWrite } from './state-write-guard.ts';
+import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
 // linked git worktree sharing a repo with concurrent slots, campaign state is committed to a
@@ -87,8 +87,10 @@ const mergeRecord3Way = (
   return out;
 };
 
+const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
+
 /** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [['initiative', 'milestone_id'], GROUP_FIELDS];
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
 
 /** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. */
 const mergeQueueEntry = (
@@ -115,8 +117,68 @@ const compareIssueKeys = (a: string, b: string): number => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
+type Entries = Record<string, unknown>;
+
+const fieldsOf = (fields: readonly string[], entry: unknown): Entries =>
+  Object.fromEntries(fields.flatMap((f) => (isPlainObject(entry) && entry[f] !== undefined ? [[f, entry[f]]] : [])));
+
+const withFields = (fields: readonly string[], entry: unknown, from: unknown): Entries => ({
+  ...Object.fromEntries(Object.entries(entry as Entries).filter(([k]) => !fields.includes(k))),
+  ...fieldsOf(fields, from),
+});
+
+/** The issues tied by a group of any of `sides`, so one side's grouping of a whole set names nothing outside it. */
+const groupClusters = (sides: Entries[]): string[][] => {
+  const clusterOf = new Map<string, Set<string>>();
+  for (const [num, entry] of sides.flatMap((side) => Object.entries(side))) {
+    if (!isPlainObject(entry) || GROUP_FIELDS.every((f) => entry[f] === undefined)) continue;
+    const members = Array.isArray(entry.group_members) ? entry.group_members.map(String) : [];
+    const cluster = new Set([num, ...members].flatMap((n) => [...(clusterOf.get(n) ?? [n])]));
+    for (const n of cluster) clusterOf.set(n, cluster);
+  }
+  return [...new Set(clusterOf.values())].map((cluster) => [...cluster].sort(compareIssueKeys));
+};
+
+/**
+ * Makes `merged.issues`, combined entry by entry, pass the rules the write guard judges across entries: a group over all
+ * its members, and an entry's initiative against the merged `initiatives`. What fails takes those fields whole from one
+ * copy, the local one unless it left them as `base` had them, and drops them when neither copy fits. No entry is removed.
+ */
+export const settleCoupled = (
+  merged: { issues: Entries; initiatives?: unknown },
+  base: Entries | undefined,
+  local: Entries,
+  remote: Entries,
+  report: (line: string) => void,
+): void => {
+  const { issues } = merged;
+  const sides = [
+    { from: 'local', side: local },
+    { from: 'remote', side: remote },
+  ];
+  for (const cluster of groupClusters([local, remote, issues])) {
+    const nums = cluster.filter((n) => isPlainObject(issues[n]));
+    if (groupError(Object.fromEntries(nums.map((n) => [n, issues[n]]))) === null) continue;
+    const untouched = base !== undefined && cluster.every((n) => isDeepStrictEqual(fieldsOf(GROUP_FIELDS, local[n]), fieldsOf(GROUP_FIELDS, base[n])));
+    const taking = (side: Entries): Entries => Object.fromEntries(nums.map((n) => [n, withFields(GROUP_FIELDS, issues[n], side[n])]));
+    const fit = (untouched ? [...sides].reverse() : sides).find(({ side }) => groupError(taking(side)) === null);
+    Object.assign(issues, taking(fit?.side ?? {}));
+    report(`Merged queue.json: group of ${cluster.map((n) => `#${n}`).join(', ')} ${fit ? `taken from the ${fit.from} copy` : 'dissolved, neither copy fits'}`);
+  }
+
+  const tagError = (num: string, entry: unknown): string | null => initiativeError({ initiatives: merged.initiatives, issues: { [num]: entry } });
+  // With no section in either copy, or one the guard refuses by itself, there is nothing to judge the entries by.
+  if (merged.initiatives === undefined || initiativeError({ initiatives: merged.initiatives }) !== null) return;
+  for (const [num, entry] of Object.entries(issues)) {
+    if (tagError(num, entry) === null) continue;
+    const fit = sides.find(({ side }) => side[num] !== undefined && tagError(num, withFields(TAG_FIELDS, entry, side[num])) === null);
+    issues[num] = withFields(TAG_FIELDS, entry, fit?.side[num]);
+    report(`Merged queue.json: ${fit ? `initiative and milestone of #${num} taken from the ${fit.from} copy` : `#${num} left its initiative, neither copy fits`}`);
+  }
+};
+
 /** `merged` with the status and phase of the copy that finished the issue: work one side saw end never starts again. */
-const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown => {
+export const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown => {
   const finished = terminalOf('issue')
     .map((status) => [local, remote].find((side) => isPlainObject(side) && side.status === status))
     .find((side) => side !== undefined) as Record<string, unknown> | undefined;
@@ -167,6 +229,7 @@ export const mergeQueueJson = (
   base: unknown,
   local: unknown,
   remote: unknown,
+  report: (line: string) => void = (line) => console.error(line),
 ): Record<string, unknown> => {
   if (!isPlainObject(local) || !isPlainObject(local.issues)) {
     throw new Error('local queue.json is missing a valid "issues" object');
@@ -217,6 +280,7 @@ export const mergeQueueJson = (
   }
 
   mergedTop.issues = mergedIssues;
+  settleCoupled(mergedTop as { issues: Entries; initiatives?: unknown }, baseIssues, localIssues, remoteIssues, report);
   return mergedTop;
 };
 
