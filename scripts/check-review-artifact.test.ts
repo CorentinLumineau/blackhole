@@ -143,6 +143,13 @@ describe('check-review-artifact CLI — absolute-path enforcement', () => {
     expect(stderr).toContain('Usage:');
   });
 
+  test('without --title it reads the title from the queue beside the ledger', async () => {
+    const args = baseArgs().filter((arg) => arg !== '--title' && arg !== issueTitle);
+    expect(await run(args).exited).toBe(2);
+    fs.writeFileSync(path.join(repoRoot, 'queue.json'), JSON.stringify({ issues: { [issueNumber]: { title: issueTitle } } }));
+    expect(await run(args).exited).toBe(0);
+  });
+
   test('all-absolute paths with matching content exits 0', async () => {
     const proc = run(baseArgs());
     const [code, stdout] = await Promise.all([proc.exited, new Response(proc.stdout).text()]);

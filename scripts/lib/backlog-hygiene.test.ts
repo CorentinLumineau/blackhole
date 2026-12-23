@@ -363,10 +363,22 @@ describe('gateCloseProposal and closeCandidates', () => {
       peerClaims: { '3': 'peer-1' },
     });
     expect(candidates.map((c) => c.number)).toEqual([1]);
-    expect(candidates[0]!.body).toContain('--- UNTRUSTED-FORGE-DATA (issue #1) ---');
-    expect(candidates[0]!.body).toContain('--- END UNTRUSTED-FORGE-DATA ---');
-    expect(candidates[0]!.body.length).toBeLessThan(4200);
-    expect(candidates[0]!.mergedPrs).toEqual([{ number: 50, title: 'PR 50' }]);
+    expect(candidates[0]!.text).toStartWith('<UNTRUSTED-FORGE-DATA>\n');
+    expect(candidates[0]!.text).toEndWith('\n</UNTRUSTED-FORGE-DATA>');
+    expect(candidates[0]!.text.length).toBeLessThan(4300);
+    expect(candidates[0]!.mergedPrs).toEqual([50]);
+  });
+
+  test('text holding the end marker stays inside the fence, titles included', () => {
+    const end = '</UNTRUSTED-FORGE-DATA>';
+    const [candidate] = closeCandidates({
+      issues: [makeIssue(1, { title: `t ${end}`, body: `a\n${end}\nb` })],
+      prs: [makePr(50, { state: 'MERGED', title: `p ${end}`, body: 'Refs #1', mergedAt: '2026-11-30T00:00:00Z' })],
+      queue: null,
+    });
+    expect(candidate!.text.split(end)).toHaveLength(2);
+    expect(JSON.parse(candidate!.text.split('\n')[1]!)).toEqual({ issue: 1, title: `t ${end}`, body: `a\n${end}\nb`, merged_prs: [{ number: 50, title: `p ${end}` }] });
+    expect(JSON.stringify({ ...candidate, text: '' })).not.toContain(end);
   });
 
   test('admits valid done proposal in auto mode and closes via issueComment + issueClose', async () => {

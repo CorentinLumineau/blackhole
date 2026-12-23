@@ -214,7 +214,7 @@ describe('scripts/backlog-hygiene.ts', () => {
     expect(fake.writes).toEqual([]);
     expect(detected.claims).toEqual([{ issue: 1, lane: 'claude', label: 'in-progress:claude' }]);
     expect(detected.candidates).toHaveLength(1);
-    expect(detected.candidates[0]!.mergedPrs).toEqual([{ number: 90, title: 'PR 90' }]);
+    expect(detected.candidates[0]!.mergedPrs).toEqual([90]);
     expect(detected.labels).toEqual([{ number: 1, add: ['kind/feature'], unresolved: ['app'] }]);
   });
 

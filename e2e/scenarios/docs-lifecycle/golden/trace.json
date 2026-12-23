@@ -113,6 +113,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "missing required flag --issue\nusage: analysis-path.ts --title <issue title> --issue <n> [--repo-root <path>]\n"
+    "stderr": "missing required flag --issue\nusage: analysis-path.ts --issue <n> [--repo-root <path>] [--campaign-dir <path>] [--title <issue title>]\nWithout --title it is read from <campaign-dir>/queue.json (default <repo-root>/.blackhole)\n"
   }
 ]

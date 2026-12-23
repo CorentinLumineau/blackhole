@@ -168,14 +168,17 @@ export interface StateCommentOps {
   updateComment(id: number, body: string): Promise<void>;
 }
 
-/** Finds the issue's existing Blackhole state comment (matching `markerPrefix`) and edits it in place, or creates it once. */
+/** The campaign writes its marker at the start of a line; a person's quote reply copies it behind `>`, and that reply is not ours to edit. */
+const carriesMarker = (body: string, markerPrefix: string): boolean => body.split(/\r?\n/).some((line) => line.startsWith(markerPrefix));
+
+/** Finds the issue's existing Blackhole state comment (`carriesMarker`) and edits it in place, or creates it once. */
 export async function upsertStateCommentWithOps(
   ops: StateCommentOps,
   markerPrefix: string,
   body: string,
 ): Promise<'created' | 'updated'> {
   const comments = await ops.listComments();
-  const existing = [...comments].reverse().find((c) => c.body.includes(markerPrefix));
+  const existing = [...comments].reverse().find((c) => carriesMarker(c.body, markerPrefix));
   if (existing) {
     await ops.updateComment(existing.id, body);
     return 'updated';
