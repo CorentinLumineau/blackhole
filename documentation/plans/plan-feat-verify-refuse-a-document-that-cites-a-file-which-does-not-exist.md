@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "feat(verify): refuse a document that cites a file which does not exist"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #2833"
 created: 2026-12-23
 last_updated: 2026-12-23
