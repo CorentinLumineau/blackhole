@@ -536,15 +536,25 @@ describe('checkStateKind', () => {
     }
   };
 
-  test('a tracked repo behind origin warns, naming repo and branch', () => {
+  test('a tracked repo behind origin blocks, naming repo and branch', () => {
     withClones((a, b) => {
       fs.writeFileSync(path.join(b, '.blackhole', 'queue.json'), '{"v":2}\n');
       commitAll(b, 'state');
       runGit(b, ['push', '--quiet', 'origin', 'main']);
       const check = checkStateKind(a, config);
-      expect(check).toMatchObject({ id: 'state-kind', severity: 'WARN', ok: false });
+      expect(check).toMatchObject({ id: 'state-kind', severity: 'BLOCK', ok: false });
       expect(check?.detail).toContain('o/r');
       expect(check?.detail).toContain('origin/main');
+      expect(exitCodeFromChecks([check as DoctorCheck])).not.toBe(0);
+    });
+  });
+
+  test('a tracked repo that cannot be fetched warns: offline is not stale', () => {
+    withClones((a) => {
+      runGit(a, ['remote', 'set-url', 'origin', path.join(a, 'missing.git')]);
+      const check = checkStateKind(a, config);
+      expect(check).toMatchObject({ id: 'state-kind', severity: 'WARN', ok: false });
+      expect(check?.detail).toContain('cannot verify');
       expect(exitCodeFromChecks([check as DoctorCheck])).toBe(0);
     });
   });

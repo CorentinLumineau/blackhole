@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { budgetRows, buildBudgetPanel, NOT_PROBED, parallelMaxOf, readBudgetPanel } from './budget.ts';
+import { budgetRows, buildBudgetPanel, NOT_PROBED, parallelMaxOf, readBudgetPanel, withoutHome } from './budget.ts';
 import { appendUsageReading } from '../usage-history.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
@@ -78,6 +78,33 @@ describe('buildBudgetPanel', () => {
     expect(panel).toEqual({ ...NOT_PROBED, reason: 'no rate-limit cache at /x' });
     expect(lines(panel)).toEqual(['Usage: usage not probed — no rate-limit cache at /x', 'Pace: unknown — no usage reading']);
   });
+
+  it('names a path in the home directory without the user, on the report and on the page', () => {
+    const home = path.join(path.sep, 'home', 'ada');
+    const cache = (user: string): string => path.join(path.sep, 'home', user, '.claude', 'cache', 'rate-limits.json');
+    const at = (user: string) => buildBudgetPanel({ limits: null, reason: `no rate-limit cache at ${cache(user)}`, ageSeconds: null, now: NOW, config: enabled(), home });
+    const shown = `no rate-limit cache at ${path.join('~', '.claude', 'cache', 'rate-limits.json')}`;
+    expect(lines(at('ada'))[0]).toBe(`Usage: usage not probed — ${shown}`);
+
+    const page = renderStatusHtml({ ...fixtureReport(), budget: at('ada') });
+    expect(page).toContain(shown);
+    expect(page).not.toContain(home);
+    // Another directory whose name only starts like the home directory keeps its own path.
+    expect(at('adam').reason).toBe(`no rate-limit cache at ${cache('adam')}`);
+  });
+
+  it('reads a home with a separator at its end, and leaves a home at the root alone', () => {
+    const home = path.join(path.sep, 'home', 'ada');
+    const file = path.join(home, 'x.json');
+    expect(withoutHome(file, `${home}${path.sep}`)).toBe(path.join('~', 'x.json'));
+    expect(withoutHome(file, path.sep)).toBe(file);
+  });
+
+  it('leaves out the home directory of the process when none is given', () => {
+    const cache = path.join(os.homedir(), '.claude', 'cache', 'rate-limits.json');
+    const panel = buildBudgetPanel({ limits: null, reason: `no rate-limit cache at ${cache}`, ageSeconds: null, now: NOW, config: enabled() });
+    expect(panel.reason).toBe(`no rate-limit cache at ${path.join('~', '.claude', 'cache', 'rate-limits.json')}`);
+  });
 });
 
 describe('a stale reading', () => {
@@ -139,9 +166,11 @@ describe('readBudgetPanel', () => {
     const cache = path.join(dir, 'missing.json');
     const panel = readBudgetPanel({ resource_policy: { pace: { cache_path: cache } } }, 'claude', NOW);
     expect(panel.probed).toBe(false);
-    expect(panel.reason).toBe(`no rate-limit cache at ${cache}`);
+    // The system's temporary directory can lie in the home directory.
+    const shown = withoutHome(`no rate-limit cache at ${cache}`);
+    expect(panel.reason).toBe(shown);
     expect(panel.stale).toBeNull();
-    expect(lines(panel)).toEqual([`Usage: usage not probed — no rate-limit cache at ${cache}`, 'Pace: unknown — no usage reading']);
+    expect(lines(panel)).toEqual([`Usage: usage not probed — ${shown}`, 'Pace: unknown — no usage reading']);
   });
 
   it('a cache past max_age_seconds: not probed, with the last reading and its age', () => {

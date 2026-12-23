@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, test, spyOn } from 'bun:test';
+import type { ForgeIssue } from './lib/forge-adapter/types.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
@@ -553,13 +554,14 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
     expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github' }]);
   });
 
-  test('--promote files nothing when an argument is not one it takes, so a misspelt --dry-run is safe', async () => {
+  test('--promote files nothing when an argument is not one it takes, and names the milestone to set when it files or reuses', async () => {
     config({ repo: 'owner/consumer', forge: 'github', scope_milestone: 'v2' });
     await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
     const filed: string[] = [];
+    const existing: ForgeIssue[] = [];
     const promote = (...extra: string[]) =>
       runPatternMode(['--promote', ...extra], () => ({
-        issueList: async () => [],
+        issueList: async () => existing,
         issueCreate: async ({ title, body, labels }) => {
           filed.push(title);
           return { number: 7, title, body, labels: labels ?? [], state: 'OPEN', milestone: null };
@@ -570,8 +572,23 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       expect({ slip, code: await promote('--ledger', ledgerPath, ...slip) }).toEqual({ slip, code: 1 });
     }
     expect(filed).toEqual([]);
-    expect(await promote('--ledger', ledgerPath)).toBe(0);
-    expect(filed).toEqual(['[Kaizen] promote: copied-parser']);
+
+    const untouched = ledger();
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      expect(await promote('--ledger', ledgerPath)).toBe(0);
+      expect(filed).toEqual(['[Kaizen] promote: copied-parser']);
+      expect(log.mock.calls.flat()).toEqual(['Filed #7 to promote copied-parser.', 'Set milestone v2 on #7.']);
+
+      log.mockClear();
+      fs.writeFileSync(ledgerPath, untouched);
+      existing.push({ number: 8, title: filed[0]!, body: '', labels: [], state: 'CLOSED', milestone: null });
+      expect(await promote('--ledger', ledgerPath)).toBe(0);
+      expect(filed).toHaveLength(1);
+      expect(log.mock.calls.flat()).toEqual(['Promotion of copied-parser reuses #8.', 'Set milestone v2 on #8.']);
+    } finally {
+      log.mockRestore();
+    }
   });
 
   test('--promote with an unusable forge says why', async () => {

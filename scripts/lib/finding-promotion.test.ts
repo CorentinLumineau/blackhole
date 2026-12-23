@@ -192,19 +192,36 @@ describe('the filed issue', () => {
   });
 
   test('lists each finding with its place in the repository and ends with the Pareto line', async () => {
-    const body = await bodyOf([row({ id: 'F-00001', file: 'src/`@someone`\na.ts' }), row({ id: 'F-00002', file: 'src/b.ts', line: null })]);
-    expect(body).toContain('\n- `F-00001` (`V-DRY-01`) at `src/@someone a.ts:3`\n');
+    const body = await bodyOf([row({ id: 'F-00001', file: 'src/@scope/a.ts' }), row({ id: 'F-00002', file: 'src/b.ts', line: null })]);
+    expect(body).toContain('\n- `F-00001` (`V-DRY-01`) at `src/@scope/a.ts:3`\n');
     expect(body).toContain('\n- `F-00002` (`V-DRY-01`) at `src/b.ts`\n');
     expect(body.endsWith('Pareto: gain=6 effort=4 priority=42')).toBe(true);
   });
 
   test('never publishes a summary, a path outside the repository or the place of a security finding', async () => {
-    const outside = ['/srv/someone/a.ts', '~/a.ts', 'C:\\someone\\a.ts', '\\\\host\\a.ts', '../someone/a.ts', 'src/../../someone/a.ts'];
-    const rows = outside.map((file, i) => row({ id: `F-0001${i}`, file }));
+    const outside = ['/srv/someone/a.ts', '~/a.ts', 'C:\\someone\\a.ts', '\\\\host\\a.ts', '../someone/a.ts', 'src/../../someone/a.ts', '.blackhole/x.log:/srv/someone/a.ts', 'see /srv/someone/a.ts', '`/srv/someone/a.ts`', ' /srv/someone/a.ts', 'src//srv/someone/a.ts'];
+    const rows = outside.map((file, i) => row({ id: `F-${10_000 + i}`, file }));
     const body = await bodyOf([...rows, row({ id: 'F-00002', vcode: 'V-SEC-01', file: 'src/open-door.ts' })]);
     for (const { id } of rows) expect(body).toContain(`\n- \`${id}\` (\`V-DRY-01\`)\n`);
     expect(body).toContain('\n- `F-00002` (`V-SEC-01`)\n');
     expect(body).not.toMatch(/free text|someone|open-door/);
+  });
+
+  test('publishes an id, a code and a line only in the shape the ledger gives them', async () => {
+    const secret = '/srv/someone';
+    const body = await bodyOf([
+      row({ id: 'F-00001' }),
+      row({ id: 'F-00002', line: secret as unknown as number }),
+      row({ id: 'F-00003', vcode: `see ${secret}`, file: 'src/open-door.ts' }),
+      row({ id: 'F-00004', vcode: ' v-sec-01', file: 'src/open-door.ts' }),
+      row({ id: `F-00005 ${secret}` }),
+      row({ id: 6 as unknown as string }),
+    ]);
+    expect(body).toContain('\n- `F-00002` (`V-DRY-01`) at `src/a.ts`\n');
+    expect(body).toContain('\n- `F-00003`\n- `F-00004`\n');
+    expect(body).toContain('\n- an id that is not in the ledger format (`V-DRY-01`) at `src/a.ts:3`\n');
+    expect(body).toContain('\n- `6` (`V-DRY-01`) at `src/a.ts:3`\n');
+    expect(body).not.toMatch(/someone|open-door/);
   });
 
   test('carries the campaign scope labels, the campaign label and the Pareto label', async () => {
