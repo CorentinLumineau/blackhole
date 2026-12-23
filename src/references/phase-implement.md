@@ -264,6 +264,25 @@ never aborts on that alone. Distinct, non-duplicate PRs that only overlap
 on files still stack (R-005). Evidence, 2026-W50 closed-unmerged PRs: #1985/#1984, #1961/#1959,
 #1954/#1953, #1950/#1948, #1885/#1840, #1901/#1884.
 
+## Carry check
+
+After the last commit and before every hand-back of an issue that has a route, check that no staged
+document was left behind (`V-AUTO-03`). Run each line as its own command; `<base>` is the ref the PR
+targets, as for `--base-ref`:
+
+```bash
+mkdir -p "{repo_root}/.blackhole/.tmp"
+git -C "<this worktree>" diff --name-only <base>...HEAD > "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+bun run scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+```
+
+A consumer repo pins `--cwd <plugin root>` on the last command. Exit 1 prints its reasons: do what each
+one says, carry again, commit and repeat the check. A target named as missing is carried all the same when
+`<base>` already holds the staged text below the frontmatter, or when search-before-write updated another
+document for it: name both in the PR body and go on. With any other reason left, return `status: blocked`
+with the output, never a hand-back. Exit 2 is a wrong call: correct it. `append_row` targets are not
+checked here; the reviewer's audit covers them.
+
 ## Recovery (mixed worktrees)
 
 When a worktree is dirty after crash, compaction, or mixed-issue edits, the orchestrator **must** complete the recovery checklist in [recovery-protocol.md](recovery-protocol.md) §5 before any `implementer` (re)spawn — do not resume implementation until the worktree matches a single issue scope.

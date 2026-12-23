@@ -26,7 +26,7 @@ Harder alternative: make `carry-staged-artifacts.ts` check itself. Rejected: the
 
 ## Touch-Paths
 - `src/references/gates/10-carry-staged-artifacts.md`
-- `src/agents/implementer.md`
+- `src/references/phase-implement.md`
 - `scripts/carry-check-step.test.ts`
 - `scripts/lib/eval/gate-permission.ts`
 - `scripts/lib/eval/gate-permission.test.ts`

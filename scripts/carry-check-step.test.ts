@@ -2,18 +2,20 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { root } from './lib/build/paths.ts';
 import { readComposedAgentDoc } from './lib/check-common.ts';
 import { IS_WINDOWS, runGit, withTempDir } from './lib/test-fixtures.ts';
 
 const carry = readComposedAgentDoc('src/agents/implementer.md').split('## Carry Staged Artifacts')[1]?.split('\n## ')[0] ?? '';
-const block = carry.match(/```bash\n([\s\S]*?)```/)?.[1] ?? '';
+const step = fs.readFileSync(path.join(root, 'src/references/phase-implement.md'), 'utf-8').split('\n## Carry check\n')[1]?.split('\n## ')[0] ?? '';
+const block = step.match(/```bash\n([\s\S]*?)```/)?.[1] ?? '';
 
 describe.skipIf(IS_WINDOWS)('the last check of the carry', () => {
   test('comes after the carried files are committed and refuses the hand-back', () => {
-    const order = ['*   **Commit**', '*   **Check that nothing was left behind**', '*   **PR-body record**'].map((anchor) => carry.indexOf(anchor));
+    const order = ['*   **Commit**', '*   **Last check** (`V-AUTO-03`): `phase-implement.md` § Carry check, before every hand-back.', '*   **PR-body record**'].map((anchor) => carry.indexOf(anchor));
     expect(order[0]).toBeGreaterThan(0);
     expect(order).toEqual([...order].sort((a, b) => a - b));
-    expect(carry.replace(/\s+/g, ' ')).toMatch(/before every hand-back.*carry again, commit and repeat the check\..*With any other reason left, return `status: blocked` with the output, never a hand-back/);
+    expect(step.replace(/\s+/g, ' ')).toMatch(/before every hand-back.*carry again, commit and repeat the check\..*With any other reason left, return `status: blocked` with the output, never a hand-back/);
   });
 
   test('run as written, refuses a document that was not carried and passes once it is', () => {
