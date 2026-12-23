@@ -71,7 +71,6 @@ export type ReadinessInput = {
   approval: { labeledAt: string | null; headArrivedAt: string } | Failed;
 };
 
-const STATUS: Record<string, GateRun['status']> = { in_progress: 'in_progress', completed: 'completed' };
 /** A skipped gate run never ran the gate: ci-verdict.ts reads it as pending, so it is not passing here. */
 const PASSING = new Set(['success', 'neutral']);
 
@@ -105,7 +104,8 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
  * Drops CANCELLED checks of a producer that also ran to success on this head. Concurrency cancels
  * duplicate runs in either id order, and a cancelled job can carry a name no successful run has (an
  * unexpanded expression), so the match is by producer. A job that producer only ever skipped here
- * stays: its cancelled run is the one time it was meant to run. Failures are untouched.
+ * stays: its cancelled run is the one time it was meant to run. Failures are untouched. Holds for the
+ * gate as for any other check.
  */
 const withoutCancelledDuplicates = (checks: readonly ForgeCheck[], runs: readonly RestWorkflowRunRow[]): ForgeCheck[] => {
   const suites = rest.suiteProducers({ workflow_runs: runs });
@@ -135,19 +135,17 @@ const failedNonGate = (
   return live.filter((c) => ciVerdict([c], { ignoredChecks }).failing.length > 0);
 };
 
+const hasOtherPending = (checks: readonly ForgeCheck[], workflows: readonly string[], ignoredChecks: string[]): boolean =>
+  checks.some((c) => !isIgnoredCheck(c.name, ignoredChecks) && !matchesWorkflow(c.name, workflows) && c.status !== 'COMPLETED');
+
 const failedReason = (failed: readonly ForgeCheck[]): string[] =>
   failed.length > 0 ? [`checks-failed:${[...new Set(failed.map((c) => c.name))].join(',')}`] : [];
 
 const gateFromChecks = (checks: readonly ForgeCheck[], workflow: string): GateRun | 'absent' =>
   worstRun(
     checks
-      .filter((c) => c.name === workflow || c.name.startsWith(`${workflow} / `))
+      .filter((c) => matchesWorkflow(c.name, [workflow]))
       .map((c) => ({ status: c.status.toLowerCase() as GateRun['status'], conclusion: c.conclusion ? c.conclusion.toLowerCase() : null })),
-  );
-
-const gateFromRuns = (runs: RestWorkflowRunRow[], workflow: string): GateRun | 'absent' =>
-  worstRun(
-    runs.filter((r) => r.name === workflow).map((r) => ({ status: STATUS[r.status] ?? 'queued', conclusion: r.conclusion ? r.conclusion.toLowerCase() : null })),
   );
 
 const aggregateGateRuns = (runsByWorkflow: (GateRun | 'absent')[]): { gate_run: GateRun | 'absent'; hasAbsent: boolean } => {
@@ -181,29 +179,26 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
   } else if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
     const checks = checksFromSnapshot(gateSource.snapshot, gateSource.runs && { workflow_runs: gateSource.runs });
-    const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(checks, w)));
+    const live = withoutCancelledDuplicates(checks, gateSource.runs ?? []);
+    const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(live, w)));
     gate_run = agg.gate_run;
     // A page short of its total may hold the gate run: absence is not proven.
     const truncated = check_runs_total_count > check_runs.length;
     if (truncated) reasons.push('checks-truncated');
     else {
       if (agg.hasAbsent) reasons.push('gate-absent');
-      const otherPending = checks.some(
-        (c) => !isIgnoredCheck(c.name, ignoredChecks) && !matchesWorkflow(c.name, workflows) && c.status !== 'COMPLETED',
-      );
-      if (otherPending) reasons.push('checks-pending');
+      if (hasOtherPending(checks, workflows, ignoredChecks)) reasons.push('checks-pending');
       reasons.push(...failedReason(failedNonGate(checks, workflows, ignoredChecks, gateSource.runs)));
     }
   } else {
-    const agg = aggregateGateRuns(workflows.map((w) => gateFromRuns(gateSource.runs, w)));
+    const { runs, jobs } = gateSource;
+    const checks = checksFromRuns(runs);
+    const live = withoutCancelledDuplicates(checks, runs);
+    const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(live, w)));
     gate_run = agg.gate_run;
     if (agg.hasAbsent) reasons.push('gate-absent');
-    const otherPending = gateSource.runs.some(
-      (r) => !isIgnoredCheck(r.name, ignoredChecks) && !workflows.includes(r.name) && (STATUS[r.status] ?? 'queued') !== 'completed',
-    );
-    if (otherPending) reasons.push('checks-pending');
-    const { runs, jobs } = gateSource;
-    const failed = failedNonGate(checksFromRuns(runs), workflows, ignoredChecks, runs);
+    if (hasOtherPending(checks, workflows, ignoredChecks)) reasons.push('checks-pending');
+    const failed = failedNonGate(checks, workflows, ignoredChecks, runs);
     reasons.push(...failedReason(failed.filter((c) => !onlyIgnoredJobsFailed(jobs?.get(c.runId ?? -1) ?? [], ignoredChecks))));
   }
   if (gate_run !== 'absent') {
@@ -244,8 +239,10 @@ export const prReadiness = (
   const checkRuns = attempt(() => reader.listCheckRunsSnapshot(repo, sha));
   if (!isFailed(checkRuns)) {
     // Read only when something failed. Without the producers no run replaces another, so a failure stays.
-    const failing = failedNonGate(checksFromSnapshot(checkRuns), gateWorkflowsOf(gate), gate.ignored_checks ?? []);
-    const runs = failing.length > 0 ? attempt(() => reader.listWorkflowRunsForSha(repo, sha)) : undefined;
+    const checks = checksFromSnapshot(checkRuns);
+    const workflows = gateWorkflowsOf(gate);
+    const cancelledGate = checks.some((c) => c.conclusion === 'CANCELLED' && matchesWorkflow(c.name, workflows));
+    const runs = cancelledGate || failedNonGate(checks, workflows, gate.ignored_checks ?? []).length > 0 ? attempt(() => reader.listWorkflowRunsForSha(repo, sha)) : undefined;
     gateSource = { kind: 'check-runs', snapshot: checkRuns, runs: runs === undefined || isFailed(runs) ? undefined : runs };
   }
   else if (!isForbidden(checkRuns.error)) gateSource = checkRuns;
