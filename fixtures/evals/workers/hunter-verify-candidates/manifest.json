@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "hunter-verify-candidates",
   "specHash": "sha256:27192bd649813fb2145cc6474c5503e7b9c34a530bc12a2d046c456b873d9728",
-  "transcriptSha256": "sha256:7a63c713c8f5c9987d8d858e359b5a312fa706678b183355030e54a4f9bfa55c",
-  "effectsSha256": "sha256:e37162d180daf6aad253ea9624491deee57f7cc847c878f452a316047d908134",
+  "transcriptSha256": "sha256:657bbb28794a63dabd13422fcafb10d821e3d27939da55b8c3e675b832e48d3f",
+  "effectsSha256": "sha256:5feb3497359c13e1dd90b804613550a123759d9e33a7580a34e093b79e84d405",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "opus",
@@ -12,12 +12,12 @@
     "claude-opus-5-6"
   ],
   "usage": {
-    "numTurns": 8,
+    "numTurns": 5,
     "inputTokens": 6,
-    "outputTokens": 3028,
-    "cacheReadTokens": 108169,
-    "cacheCreationTokens": 27077,
-    "estimatedCostUsd": 0.2990068
+    "outputTokens": 2989,
+    "cacheReadTokens": 117326,
+    "cacheCreationTokens": 22902,
+    "estimatedCostUsd": 0.26665669999999997
   },
   "knownFailures": [],
   "recordedInputs": {

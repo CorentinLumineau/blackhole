@@ -31,7 +31,7 @@ export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
  * stay absent. `autoCompactWindow` is banned on every agent: a 100k cap sits below the base context some consumer repos
  * inject, and the agent then thrashes on auto-compaction until it dies. Effort levels: on the fixtures there
  * are, `eval:live --effort` (3 runs per fixture and level) could not tell `low` from `high` for any role, so it moves no row. The auditor is
- * unmeasured: no fixture can judge its work (behavioural-eval-harness.md § Effort measurement has the numbers and the reason). */
+ * unmeasured: the eval sandbox denies the script that does its work (behavioural-eval-harness.md § Effort measurement). */
 export const AGENT_1M_MODEL = 'opus[1m]';
 export type AgentFrontmatterPolicy = { effort: 'low' | 'medium' | 'high'; model?: string };
 

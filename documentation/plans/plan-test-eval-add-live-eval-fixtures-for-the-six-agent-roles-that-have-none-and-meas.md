@@ -19,7 +19,7 @@ Every agent role has a live eval fixture whose assertions tell a right decision 
 - `fixtures/evals/workers/orchestrator-worker-returns/**`
 - `fixtures/evals/workers/planner-low-roi-gate/**`
 - `fixtures/evals/workers/hunter-verify-candidates/**`
-- `fixtures/evals/workers/investigator-shared-total/**`
+- `fixtures/evals/workers/investigator-wrong-total/**`
 - `fixtures/evals/coverage-map.json`
 - `fixtures/evals/exemption-budget.json`
 - `fixtures/evals/fixtures.lock.json`
@@ -44,7 +44,7 @@ Every agent role has a live eval fixture whose assertions tell a right decision 
 - `pendingFixture` in the exemption budget only goes down.
 
 ## Database/API Schema Changes
-None. Two assertions are added, `resultRow` and `noResultRow`.
+None. Two assertions are added, `resultRow` and `resultRowCount`.
 
 ## Execution Strategy & Stop Conditions
 - The sandbox denies spawning and most scripts, so each fixture asks for the decisions of its role as JSON and judges those, one assertion per decision.
@@ -61,7 +61,7 @@ None. Two assertions are added, `resultRow` and `noResultRow`.
 | 3 | Each new fixture is measured at low, medium and high, and the result is in the rationale | the table in the harness document, and the comment on `AGENT_FRONTMATTER_POLICY` |
 
 ## Task Breakdown
-- [x] **Add `resultRow` and `noResultRow`**. — **AC**: `assertions.test.ts` covers a match, a mismatch and a result that cannot be judged.
+- [x] **Add `resultRow` and `resultRowCount`**. — **AC**: `assertions.test.ts` covers a match, a mismatch, a row too many and a result that cannot be judged.
 - [x] **Write and record the five fixtures**. — **AC**: rows 1 and 2 hold.
 - [x] **Measure and write down the effort of each role**. — **AC**: row 3 holds.
 

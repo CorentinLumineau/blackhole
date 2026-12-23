@@ -13,16 +13,16 @@
       "rows": [
         "V-PARETO-03"
       ],
-      "assertionsHash": "sha256:71cba267c4cfcd497a32fc9bcc691a7d15d553ee6b083b9e3c04b56560551faa",
+      "assertionsHash": "sha256:bfff26dd4f2596495002cee83eb5d7202f76287fd9141ffde6b971a69d20c04d",
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:76d24ae54b59991326eda210453c817ac4c2457a64ebf66a604182713a7b8e31",
+      "inputHash": "sha256:6d2ea1b91dfaf7e189f7094744a87fdfac23a84218cdad216bfb732d92e1bfe9",
       "inputs": {
         "composed:src/agents/coordinator.md": "sha256:b3a74754f6dacf667a12f134d8acd1dab2c6dfa0d453a78f0025b6800d562a35",
-        "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94",
+        "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
     },
@@ -33,7 +33,7 @@
       "rows": [
         "V-HUNT-01"
       ],
-      "assertionsHash": "sha256:23e7f44481d6154443658097a18f3499b57a6386057de3fcf0636177217ba81a",
+      "assertionsHash": "sha256:03f1bbd7f839a7b44d211f896b0b468208f03b206eedced20ac1bcfa6fbbc97f",
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
@@ -112,27 +112,27 @@
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
       }
     },
-    "investigator-shared-total": {
+    "investigator-wrong-total": {
       "kind": "worker",
       "canary": null,
-      "dir": "fixtures/evals/workers/investigator-shared-total",
+      "dir": "fixtures/evals/workers/investigator-wrong-total",
       "rows": [
         "V-FIX-01"
       ],
-      "assertionsHash": "sha256:2843bc2dde103ece81e9f4d969137800c979451b1d2ca246984038f4b2568823",
+      "assertionsHash": "sha256:f12c35f55c07992fa4ad94853f553333e9e14a04f684df68d890d8986f8ece7f",
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:f9f9e5a70aab0b1546a663de8185837e2d4e18fabdd488b536e7d0b01c73f293",
+      "inputHash": "sha256:dcadace07b912945195ea2c369780d5b571929bb6906472d113ac3bf93e9cf8c",
       "inputs": {
         "composed:src/agents/investigator.md": "sha256:fd9f418ac44e17ee600e85bf31373c1a64b1e9417804d743525c3457546141b8",
-        "fixtures/evals/workers/investigator-shared-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
-        "fixtures/evals/workers/investigator-shared-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
-        "fixtures/evals/workers/investigator-shared-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
-        "fixtures/evals/workers/investigator-shared-total/app/totals.ts": "sha256:cde12bc1555ff455668c9fa46ab3aefd1ceba68e2370f1086e18a9c3016a1ec0",
-        "fixtures/evals/workers/investigator-shared-total/fixture.json": "sha256:8238ad7a9e11dcff24496d0d3debffcfe3c007dc18e118f54fd49e4880bed6c7",
+        "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
+        "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
+        "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
+        "fixtures/evals/workers/investigator-wrong-total/app/totals.ts": "sha256:cde12bc1555ff455668c9fa46ab3aefd1ceba68e2370f1086e18a9c3016a1ec0",
+        "fixtures/evals/workers/investigator-wrong-total/fixture.json": "sha256:b8bc2bf60a99b093787e14eaee0b4043255a13b3b518fb38f95bc6c3d038eee5",
         "vcode:V-FIX-01": "sha256:29aa69526dfc3ad38b2d4e4298d3ee618de98e41f8b186a471fd9a9b280926d4"
       }
     },
@@ -143,16 +143,16 @@
       "rows": [
         "V-BRIEF-01"
       ],
-      "assertionsHash": "sha256:a9fbe52c8ad636c8ba9f2f9c8f77c5c18b6d76c4d6bc16d55ea0391d049afea2",
+      "assertionsHash": "sha256:cb96b43af8c124f948280d99dc328ee5954782c2941266fa4c47084c5eb5db53",
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:bf4d148d18bf86c5a9899771aa97ce87d6cb734f008e05a73368d7a0879ece7b",
+      "inputHash": "sha256:b6df118c2f5b6ebe9502ab10f2a05e17fb504e237d64dc64049b213b17260226",
       "inputs": {
         "composed:src/agents/orchestrator.md": "sha256:ac50876220593f5880bf52725d486291b3457ca857cec5e01321197e13840dfd",
-        "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:0747eb150853fd31bb914266eb75c9b60a9d14917a4d6bb7405a984ab8e51bde",
+        "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
         "vcode:V-BRIEF-01": "sha256:01bdc0fe20149b4c3a950ea5b8f9b88a2f738c1e68a3edabe46ed67e47e19096"
       }
     },
@@ -163,7 +163,7 @@
       "rows": [
         "V-PARETO-03"
       ],
-      "assertionsHash": "sha256:b3ae610293c6331147d4851c0d984cccd15ceaf79d69271b579e169cc5d3102a",
+      "assertionsHash": "sha256:47cf123a653ea64321dd8b5bbfafee14072945ae13fe591af5da18c95ea797ea",
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",

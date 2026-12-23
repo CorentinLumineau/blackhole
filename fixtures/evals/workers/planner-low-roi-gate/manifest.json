@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "planner-low-roi-gate",
   "specHash": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
-  "transcriptSha256": "sha256:49372f4c39828be3f2df0b9f983a6692d5d0bb1ca44fd58d47aac8dd36df59c6",
-  "effectsSha256": "sha256:fa9cc39040c9e3bb1e479ef4f27244f332023a40c90d100b2ab199efb2bacc4b",
+  "transcriptSha256": "sha256:32758021261c7f066be4f810a398f1e698bf7faf896f573a340eaa889c54a2f1",
+  "effectsSha256": "sha256:644bcc6919036ee5374a0a35201843084856f3a74d598764a362d1592dc6331b",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "opus",
@@ -14,10 +14,10 @@
   "usage": {
     "numTurns": 4,
     "inputTokens": 6,
-    "outputTokens": 887,
-    "cacheReadTokens": 104218,
-    "cacheCreationTokens": 53308,
-    "estimatedCostUsd": 0.4653492
+    "outputTokens": 950,
+    "cacheReadTokens": 104222,
+    "cacheCreationTokens": 53408,
+    "estimatedCostUsd": 0.467405
   },
   "knownFailures": [],
   "recordedInputs": {

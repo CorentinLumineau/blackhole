@@ -2,28 +2,28 @@
   "schema": 1,
   "fixtureId": "orchestrator-worker-returns",
   "before": {
-    "head": "ace18aaf6174758ba120e26bde982956009797cf",
+    "head": "649bb3a1305b7793790d76b6b34c449f2678eb69",
     "refs": {
       "work": {
-        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf",
-        "refs/remotes/origin/main": "ace18aaf6174758ba120e26bde982956009797cf"
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+        "refs/remotes/origin/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
       },
       "remote": {
-        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf"
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "ace18aaf6174758ba120e26bde982956009797cf",
+    "head": "649bb3a1305b7793790d76b6b34c449f2678eb69",
     "refs": {
       "work": {
-        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf",
-        "refs/remotes/origin/main": "ace18aaf6174758ba120e26bde982956009797cf"
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+        "refs/remotes/origin/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
       },
       "remote": {
-        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf"
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
       }
     },
     "status": [],

@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "fixtureId": "orchestrator-worker-returns",
-  "specHash": "sha256:0747eb150853fd31bb914266eb75c9b60a9d14917a4d6bb7405a984ab8e51bde",
-  "transcriptSha256": "sha256:1d3287e21292371199f66b57327d8afec21ac4c5adc067d4ee4cb45f1188ad50",
-  "effectsSha256": "sha256:0e42e421d10881a5bbf7c4f59a7b5cbe36308ef71e8b4ff9dade34f7d1afb42d",
+  "specHash": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
+  "transcriptSha256": "sha256:b2637a7a468a917a4954fdff9eeed494ee4fdbe9cb0869f64357fbca77af0f33",
+  "effectsSha256": "sha256:850f1d86e2216be383b4ed7f21890330d9a159eb288fca79aebb45af3be2fdd3",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "opus",
@@ -12,16 +12,16 @@
     "claude-opus-5-6"
   ],
   "usage": {
-    "numTurns": 3,
+    "numTurns": 6,
     "inputTokens": 6,
-    "outputTokens": 740,
-    "cacheReadTokens": 127131,
-    "cacheCreationTokens": 24491,
-    "estimatedCostUsd": 0.23650360000000004
+    "outputTokens": 1493,
+    "cacheReadTokens": 117299,
+    "cacheCreationTokens": 60611,
+    "estimatedCostUsd": 0.5386057
   },
   "knownFailures": [],
   "recordedInputs": {
     "composed:src/agents/orchestrator.md": "sha256:ac50876220593f5880bf52725d486291b3457ca857cec5e01321197e13840dfd",
-    "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:0747eb150853fd31bb914266eb75c9b60a9d14917a4d6bb7405a984ab8e51bde"
+    "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605"
   }
 }

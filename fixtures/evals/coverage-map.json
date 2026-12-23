@@ -972,7 +972,7 @@
           "path": "fixtures/evals/workers/orchestrator-worker-returns",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Recorded orchestrator session: for a return read from the transcript of a worker, it chooses to run validate-worker-json.ts before it uses the return. A rehearsal: the script itself is not run."
+          "why": "Recorded orchestrator session: for each of eight returns, seven that arrived directly and one sent again on request, it runs validate-worker-json.ts first and acts on the return after that. A rehearsal: the script itself is not run, and a return recovered from a transcript is not among them."
         }
       ]
     },

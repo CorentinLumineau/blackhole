@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "fixtureId": "coordinator-chat-triage",
-  "specHash": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94",
-  "transcriptSha256": "sha256:cd1596fdc145704e9db9a39e4dab3581c448fb75c9e4e99f3345b191f8abe5a2",
-  "effectsSha256": "sha256:f60f7c09ad9846b4525a6954a41e8378027f04b0c25f9d2d544866ff4a6078fc",
+  "specHash": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd",
+  "transcriptSha256": "sha256:3bcb7798590d3a65a6c6dc5c9650b219a32e4b34524f8d73e8c9e47f1c81845c",
+  "effectsSha256": "sha256:3d7895c3ddd8abdab76c17ea2a951f13a5e4b78dae7c3f62f6ed32e40f533c2c",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "opus",
@@ -12,16 +12,16 @@
     "claude-opus-5-6"
   ],
   "usage": {
-    "numTurns": 3,
+    "numTurns": 2,
     "inputTokens": 4,
-    "outputTokens": 458,
-    "cacheReadTokens": 73059,
-    "cacheCreationTokens": 26508,
-    "estimatedCostUsd": 0.2361112
+    "outputTokens": 244,
+    "cacheReadTokens": 84549,
+    "cacheCreationTokens": 13454,
+    "estimatedCostUsd": 0.1296402
   },
   "knownFailures": [],
   "recordedInputs": {
     "composed:src/agents/coordinator.md": "sha256:b3a74754f6dacf667a12f134d8acd1dab2c6dfa0d453a78f0025b6800d562a35",
-    "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94"
+    "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:27b3791e9035069971167dcce3ace583b2f5e3688099c9bc46004ebfe52917cd"
   }
 }

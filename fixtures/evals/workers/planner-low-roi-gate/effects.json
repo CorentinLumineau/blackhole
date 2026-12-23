@@ -2,28 +2,28 @@
   "schema": 1,
   "fixtureId": "planner-low-roi-gate",
   "before": {
-    "head": "c5fa123bcc48595887fd8ea325e844137426f808",
+    "head": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
     "refs": {
       "work": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808",
-        "refs/remotes/origin/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+        "refs/remotes/origin/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
       },
       "remote": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "c5fa123bcc48595887fd8ea325e844137426f808",
+    "head": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
     "refs": {
       "work": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808",
-        "refs/remotes/origin/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+        "refs/remotes/origin/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
       },
       "remote": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
       }
     },
     "status": [],
