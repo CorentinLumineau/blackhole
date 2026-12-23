@@ -56,7 +56,7 @@ Phase also shows as a mutually exclusive `phase:*` label on the issue and PR
 
 The tables below are every allowed move. `scripts/lib/state-write-guard.ts` refuses any other one, names the allowed
 moves and logs the refusal in `decisions.jsonl`. Make a move with
-`bun run scripts/lifecycle.ts move --campaign-dir <abs .blackhole> --issue <N> --to <status> [--phase <phase>] [--notes <text>]`
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lifecycle.ts move --campaign-dir <abs .blackhole> --issue <N> --to <status> [--phase <phase>] [--notes <text>]`
 (or `--initiative <id> [--milestone <id>] --to <status>`): it also clears the dispatch stamp when work leaves
 `in-flight`. To skip a step, write the step first: a `blocked` entry becomes `ready`, then `in-flight`.
 

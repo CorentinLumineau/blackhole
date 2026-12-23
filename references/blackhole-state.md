@@ -48,7 +48,7 @@ Every queue `status` and `phase`, its transition owner and its forge claim label
 | `status-artifact.json` | `{url, kind, created_at, template_version, template_sha256, last_probe?}` of the campaign's one published status page; the optional `last_probe` (`{at, ok, url, reason?}`) is the launch gate's reachability probe, written only by `scripts/status-probe.ts record` (**tracked** — commit it, un-ignore it with `!.blackhole/status-artifact.json` under a `.blackhole/*` ignore, so every session and machine redeploys the same link; see `status-page.md`) |
 | `decide-baseline.json` | `{at, done, weekly_pct}` — when the last `/blackhole decide` round ran, the issues done then and the weekly usage % then; the next round's report measures against it. Written only by `scripts/campaign-record.ts decide` (gitignored; travels on the state branch; see `decision-parking.md` § Decide round) |
 | `.tmp/keep-awake-hold.json` | `{pid, tool, started_at, identity}` of the keep-awake inhibitor a running campaign holds on a local host, written and removed by `scripts/campaign-record.ts keep-awake` (a record at the retired `.tmp/sleep-hold.json` is moved here on first read; gitignored, local only; see `keep-awake.md`) |
-| `.tmp/status.html` | Latest rendered status page, rewritten by `bun run scripts/campaign-status.ts --html` (gitignored, local only) |
+| `.tmp/status.html` | Latest rendered status page, rewritten by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --html` (gitignored, local only) |
 | `usage-stale-aborts.jsonl` | One sanitized row (`at`, `age_seconds`, `max_age_seconds`, `reason`, `host`) per explicit usage file that failed closed as stale; rolling 30 days, newest 200 lines (gitignored, local only — never pushed to `blackhole/state`, appended by `scripts/lib/usage-source.ts`) |
 
 Outside `.blackhole/`, the peer campaign registry (ADR-057) lives in the clone's git common dir,
@@ -89,7 +89,7 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
 § Transitions): it does the steps below itself.
 
 0. **Tracked-state freshness (every campaign, skip nothing)**: run
-   `bun run scripts/repo-state-guard.ts check` (§ State kind per repo). On a refusal, stop the write:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/repo-state-guard.ts check` (§ State kind per repo). On a refusal, stop the write:
    pull or rebase the repo as the message says, then restart this protocol from step 1. Every
    script that installs state through `installStateFile` is checked there, before the snapshot;
    the CLI stays for writers that bypass it. The exemptions are `owner-decisions.json` and
@@ -102,11 +102,11 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
 2. Write the candidate output to `<file>.tmp`.
 3. Validate the `.tmp` file before installing it:
    ```
-   bun run scripts/lib/state-write-guard.ts --tmp <file>.tmp --live <file> --entity-key <key> [--allow-shrink]
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --tmp <file>.tmp --live <file> --entity-key <key> [--allow-shrink]
    ```
 
    To validate an existing live file in place (bootstrap, `SKILL.md` Phase 0 step 4), use
-   `bun run scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>`: same
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts --check <queue.json|findings-ledger.json>`: same
    validator, entity key inferred from the file name, exit 1 on invalid.
 
    **Consumer-repo invocation** (issue #796): `scripts/lib/state-write-guard.ts` does not
@@ -117,7 +117,7 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    `vendor/blackhole`, else `node_modules/blackhole`. From a consumer repo:
 
    ```bash
-   bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" scripts/lib/state-write-guard.ts \
+   bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/lib/state-write-guard.ts \
      --tmp <consumer-repo-abs-path>.tmp --live <consumer-repo-abs-path> --entity-key <key>
    ```
 
@@ -380,7 +380,7 @@ A repo's `.blackhole/` is one of two kinds. `tracked`: committed on the repo's t
 otherwise `detectStateKind` calls it `tracked` when `git ls-files -- .blackhole` is non-empty and
 `local` when it is empty.
 
-Run `bun run scripts/repo-state-guard.ts check` before a state write. With no flags it checks the
+Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/repo-state-guard.ts check` before a state write. With no flags it checks the
 current directory and reads `repo` and `target_branch` from `.blackhole/config.json`; `--repo`,
 `--path`, `--target-branch`, `--kind tracked|local` and `--remote <name>` override. For a `tracked`
 repo it fetches only that branch and refuses (exit 1) when `origin/<branch>` has commits touching
@@ -395,7 +395,7 @@ refused. `doctor` reports the same result as a `state-kind` row at every start: 
 behind is a BLOCK, so it does not launch, and a failed fetch is a WARN. This is not
 the `state_store: local | branch` axis (ADR-049), which says whether the disk outlives the session.
 
-A main clone is refreshed with `bun run scripts/repo-state-guard.ts fast-forward`, never a bare
+A main clone is refreshed with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/repo-state-guard.ts fast-forward`, never a bare
 `git merge --ff-only`, which refuses once upstream changes a state file the clone has modified. The
 command moves HEAD to `origin/<target_branch>` and keeps every uncommitted `.blackhole/` file the
 incoming commits also change. `queue.json`, `findings-ledger.json` and `decisions.jsonl` are merged
@@ -418,9 +418,9 @@ Same cadence as § Sync above — start of every orchestrator turn (`doc-governa
 Doc-Tree Health Signal).
 
 Self-hosting: when `scripts/checks/doc-health.check.ts` exists at repo root, refresh
-`.blackhole/doc-health.json` via `bun run scripts/doc-health-signal.ts`. Consumer repo: when
+`.blackhole/doc-health.json` via `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doc-health-signal.ts`. Consumer repo: when
 `docs_governance.enabled` resolves `true` and the repo has a `documentation/` directory, run
-`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/doc-health-signal.ts --repo-root <abs consumer root>`;
+`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doc-health-signal.ts --repo-root <abs consumer root>`;
 it reads the consumer tree and writes only that repo's `.blackhole/doc-health.json`. Otherwise
 the step is inert — no error, no attempted invocation. The consumer pass is advisory and
 read-only; the blocking `V-DOCHEALTH-01/02/04` stay Scope-1, and `reviewer.md` §
@@ -443,7 +443,7 @@ here).
 
 Same cadence as § Sync above — start of every orchestrator turn (ADR-063 M10).
 
-Refresh `.blackhole/plugin-update.json` via `bun run scripts/plugin-update-signal.ts`
+Refresh `.blackhole/plugin-update.json` via `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/plugin-update-signal.ts`
 (`--campaign-dir` defaults to `.blackhole`; `--plugin-root` defaults to the installed plugin
 checkout; `--remote <url>` overrides the tag source). The script compares the running plugin
 version with the newest `v*` tag from `git ls-remote --tags`. The remote is, in order:

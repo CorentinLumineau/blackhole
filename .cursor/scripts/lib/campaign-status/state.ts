@@ -19,6 +19,18 @@ export class CampaignNotFoundError extends Error {
   }
 }
 
+/** A campaign directory with no `config.json`: the launch gate has not run yet. */
+export class CampaignNotConfiguredError extends CampaignNotFoundError {
+  constructor(campaignDir: string) {
+    super(campaignDir);
+    this.name = 'CampaignNotConfiguredError';
+    this.message = `Campaign not configured yet: no config.json in ${campaignDir}. Start it with /blackhole run.`;
+  }
+}
+
+/** The state file, or `empty` when the first forge sync has not written it yet. */
+const readSynced = <T>(file: string, empty: T): T => (fs.existsSync(file) ? (readJsonFile(file, file) as T) : empty);
+
 export function loadCampaignState(campaignDir: string) {
   // Guard-before-load (reuses the shape of doctor.ts's checkConfigExists, not its DoctorCheck
   // return type — V-INT-02): one existence check ahead of all three JSON reads below, since an
@@ -35,9 +47,11 @@ export function loadCampaignState(campaignDir: string) {
   const ledgerPath = path.join(campaignDir, 'findings-ledger.json');
   const checkpointPath = path.join(campaignDir, 'campaign-checkpoint.md');
 
+  if (!fs.existsSync(configPath)) throw new CampaignNotConfiguredError(campaignDir);
+
   const config = readJsonFile(configPath, configPath) as ConfigSummaryInput & { repo?: string; forge?: string };
-  const queue = readJsonFile(queuePath, queuePath) as QueueJson;
-  const ledger = readJsonFile(ledgerPath, ledgerPath) as LedgerJson;
+  const queue = readSynced<QueueJson>(queuePath, { issues: {} });
+  const ledger = readSynced<LedgerJson>(ledgerPath, { findings: [] });
 
   let checkpoint: ReturnType<typeof parseCheckpointFrontmatter> = {};
   let checkpointBody = '';

@@ -42,6 +42,8 @@ type AlertInput = {
   publishExpected: boolean;
   /** State files that exist on disk but failed to parse as JSON. */
   corruptFiles?: CorruptStateFile[];
+  /** `queue.json` or the ledger is missing: no forge sync has run yet. */
+  notSynced?: boolean;
 };
 
 /** Loud lines for a campaign whose state stopped being written, whose status page was never published,
@@ -49,7 +51,10 @@ type AlertInput = {
 export function computeStatusAlerts(i: AlertInput): StatusAlert[] {
   const alerts: StatusAlert[] = [];
   const ageHours = stateAgeHours(newestStateWrite(i.checkpointRefreshedAt, i.queueRefreshedAt), i.nowIso);
-  if (isStateStale(ageHours)) {
+  if (i.notSynced) {
+    const forgeSync = path.resolve(import.meta.dir, '..', '..', 'forge-sync.ts');
+    alerts.push({ kind: 'not_synced', message: `⚠ Not synced yet: run bun run "${forgeSync}".` });
+  } else if (isStateStale(ageHours)) {
     alerts.push({
       kind: 'stale_state',
       message:
@@ -92,6 +97,7 @@ export function readPublishState(campaignDir: string): {
   artifactPublished: boolean;
   publishExpected: boolean;
   corruptFiles: CorruptStateFile[];
+  notSynced: boolean;
 } {
   const corruptFiles: CorruptStateFile[] = [];
   let host: unknown;
@@ -116,6 +122,7 @@ export function readPublishState(campaignDir: string): {
     artifactPublished,
     publishExpected: host === 'claude',
     corruptFiles,
+    notSynced: ['queue.json', 'findings-ledger.json'].some((f) => !fs.existsSync(path.join(campaignDir, f))),
   };
 }
 

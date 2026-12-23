@@ -49,7 +49,7 @@ issue plan. Treat both as binding — `V-SCOPE-02` applies.
 Your work is strictly governed by the 5-field contract delegated to you by the orchestrator. You must:
 1.  **Objective**: Fully satisfy the specified acceptance criteria and issue requirements.
 2.  **Output Format**: Adhere strictly to the requested deliverables.
-3.  **Scope Boundaries (Touch-Paths)**: Never modify files outside the Touch-Paths list (`V-SCOPE-02`). Resolve plan paths per plan-template.md (package_root join; leading `/` = repo root); effective list: `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>`.
+3.  **Scope Boundaries (Touch-Paths)**: Never modify files outside the Touch-Paths list (`V-SCOPE-02`). Resolve plan paths per plan-template.md (package_root join; leading `/` = repo root); effective list: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <N>`.
 4.  **Tool Guidance**: Run the designated tools, including the mandatory baseline verification.
 5.  **Stop Condition**: Confirm all completion criteria are fully met before exiting.
 
@@ -375,7 +375,7 @@ this section states only what the script does not decide.
     whether an existing doc at the target directory already covers the same concern; if so,
     update it in place (bump `last_updated`, preserve its original `created`) instead of letting
     the script create a duplicate.
-*   **Invoke**: `bun run --cwd <this worktree's absolute path> scripts/carry-staged-artifacts.ts
+*   **Invoke**: `bun run --cwd <this worktree's absolute path> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/carry-staged-artifacts.ts
     --manifest {repo_root}/.blackhole/staged/<issue>/manifest.json --repo-root <this worktree's
     absolute path> --staging-root {repo_root}` (optional `--config <path>`; `--package-root <plan package_root>` when the plan sets one, which also admits that package's `documentation/**` and `ARCHITECTURE.md`) — `--cwd` MUST equal `--repo-root` (pins module
     resolution to the worktree, issue #798). `{repo_root}` is the main-clone path used for the plan

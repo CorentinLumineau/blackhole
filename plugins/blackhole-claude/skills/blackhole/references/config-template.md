@@ -14,13 +14,21 @@ Committed template: `.blackhole/config.json`
     "campaign": "blackhole/backlog",
     "apps": {}
   },
-  "scope_milestone": "v0.4.0",
-  "scope_labels": ["blackhole/backlog", "size:m"],
   "docs_governance": { "enabled": true },
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
   "experiment": { "fresh_session_every_turns": null },
-  "autonomy": { "design_autonomy": true },
+  "autonomy": { "design_autonomy": true }
+}
+```
+
+Optional blocks, added only when the owner wants them (an issue scope, grouped pull requests); not
+part of the file a first bootstrap copies:
+
+```json
+{
+  "scope_milestone": "v0.4.0",
+  "scope_labels": ["blackhole/backlog", "size:m"],
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
@@ -34,7 +42,7 @@ Committed template: `.blackhole/config.json`
 |-------|----------|-------------|
 | `repo` | yes | `owner/name` for the configured forge backend |
 | `target_branch` | yes | Merge target (usually `main`) |
-| `forge` | yes | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). Default `github`. When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
+| `forge` | no | `github` \| `gitea` \| `gitlab` (v2 — see ADR-027). When unset at bootstrap, infer from `git remote get-url origin`; explicit value always wins. Mismatch between configured `forge` and detected origin host **must** fail bootstrap loudly (never silently fall back to `github` on a non-GitHub origin). Backend CLIs: `gh` (GitHub), `gt` (Gitea's CLI, used as a REST transport; ADR-066), `glab` (GitLab). The CLI follows from `forge`: there is no `forge_cli` key, and an unknown key such as `forge_cli` is ignored. Detection/validation implementation: #682 |
 | `decide_publish` | no | `"direct"` opts a tracked-state repo into `campaign-record.ts decision\|park\|resolve` committing the two decision files and pushing them to `target_branch`; refused while HEAD has unpushed commits. Absent (default): the files stay uncommitted in the working tree for the consumer's checkpoint flow. Ignored on `state_store: branch` (`decision-parking.md` § Decide round) |
 | `state_store` | no | `"local"` \| `"branch"`: the campaign state store `scripts/run-context.ts` routes to when no `--state-store` flag is passed (the flag wins). Absent (default): derived from the run context, `local` on a persistent disk in a main clone, else `branch` (`run-context.md` § Routing table). Pin `"local"` when a repo keeps campaign state on `target_branch` through checkpoint PRs and runs from linked worktrees, so a stale `blackhole/state` branch is never consulted. Any other value exits 2 naming the key, even when the flag is passed; an unparseable `config.json` prints `warn: config.json unreadable, state_store not applied` and falls back to derivation |
 | `parallel_max` | no | The single worker cap (default 4), or the start size when a `scaling` block is set. `run` mode (`usage_budget`) uses this as its ceiling; `catchup` mode autoscales from the pace lines by default (pass `--parallel-max <n>` for a per-invocation cap); `run --unattended` takes the same flag and every other launch setting as a per-invocation override that never persists (`launch-gate.md` § Headless run). While `incident_mode.enabled` is true, `incident_mode.parallel_max_override` (default 1) replaces it. There is no `usage_budget.max_workers`. |
@@ -219,7 +227,7 @@ An issue carrying a label of `audit_scope_labels` (default `audit`) is in scope 
 `issue_labels.campaign` is independent of `scope_labels` — scope labels are additive
 filters for ingest/completion, not auto-merged into scope unless listed in `scope_labels`.
 
-Runtime state files (gitignored in consumer repos):
+Runtime state files (gitignored in consumer repos; `scripts/run-context.ts` adds `.blackhole/*` to `.git/info/exclude` when no rule covers it and nothing under it is tracked):
 
 | File | Purpose |
 |------|---------|

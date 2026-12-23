@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import * as fs from 'fs';
 import * as path from 'path';
 import { gitSpawnGuard } from './git-network.ts';
 
@@ -26,6 +27,26 @@ const git = (cwd: string, args: string[]): { ok: true; out: string } | { ok: fal
 export const detectStateKind = (repoPath: string): StateKind => {
   const tracked = git(repoPath, ['ls-files', '--', STATE_PATH]);
   return tracked.ok && tracked.out !== '' ? 'tracked' : 'local';
+};
+
+/** `/*`, not the directory itself: an excluded directory would stop a consumer's own `!` rule from
+ * re-including a file under it (`status-artifact.json`). */
+const STATE_EXCLUDE_RULE = `${STATE_PATH}/*`;
+
+export const stateIgnored = (repoPath: string): boolean =>
+  git(repoPath, ['check-ignore', '-q', `${STATE_PATH}/queue.json`]).ok;
+
+/** Ignores untracked, not yet ignored campaign state in the clone's own `info/exclude` (no commit).
+ * Returns the file written, or null when there was nothing to do or `repoPath` is not in git. */
+export const ensureStateIgnored = (repoPath: string): string | null => {
+  if (detectStateKind(repoPath) === 'tracked' || stateIgnored(repoPath)) return null;
+  const exclude = git(repoPath, ['rev-parse', '--git-path', 'info/exclude']);
+  if (!exclude.ok) return null;
+  const file = path.resolve(repoPath, exclude.out);
+  const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, `${current === '' || current.endsWith('\n') ? '' : '\n'}${STATE_EXCLUDE_RULE}\n`);
+  return file;
 };
 
 /** Commits on `<remote>/<targetBranch>` that touch `.blackhole/` and are not in HEAD. Uncommitted
