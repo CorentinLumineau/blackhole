@@ -43,7 +43,7 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 /** One line: these texts are shown to agents beside instructions, so they cannot look like a block of their own. */
 const isText = (v: unknown): v is string => typeof v === 'string' && /^[^\n\r]*\S[^\n\r]*$/.test(v);
 /** A path that stays in the repository: an agent reads the document it names. */
-const isRepoPath = (v: unknown): boolean => isText(v) && !/^\/|^[A-Za-z]:|\\|(?:^|\/)\.\.(?:\/|$)/.test(v);
+const isRepoPath = (v: unknown): boolean => isText(v) && !/^[/~]|^[A-Za-z]:|\\|(?:^|\/)\.\.(?:\/|$)/.test(v);
 const isNumbers = (v: unknown): boolean => Array.isArray(v) && v.every((n) => Number.isInteger(n) && n > 0);
 const isOver = (m: PlanMilestone | undefined): boolean => m?.state === 'done' || m?.state === 'dropped';
 const titleOf = (m: PlanMilestone): string => m.title ?? m.id;
@@ -88,7 +88,8 @@ export function readInitiativePlan(root: string, name: string): InitiativePlan |
     if (others.length === 0) return null;
     throw new Error(`initiative ${name} has no plan file; there is one for ${others.join(', ')}`);
   }
-  if (fs.realpathSync(path.join(root, file)) !== path.join(fs.realpathSync(root), file)) throw new Error(`${file} is reached through a symbolic link; not read`);
+  const steps = file.split('/').map((_, i, parts) => path.join(root, ...parts.slice(0, i + 1)));
+  if (steps.some((step) => fs.lstatSync(step).isSymbolicLink())) throw new Error(`${file} is reached through a symbolic link; not read`);
   const raw = readJsonFile(path.join(root, file), file);
   const bad = planFileError(raw);
   if (bad) throw new Error(`${file}: ${bad}`);
@@ -277,7 +278,7 @@ export function recordMilestone(root: string, source: InitiativePlan, milestone:
     ...(state === 'done' || state === 'dropped' ? { finished_at: before.finished_at ?? at, ...(result ? { result } : {}) } : {}),
   };
   if (!Bun.deepEquals(after, before)) {
-    // The temporary name holds the process id, so a commit cannot put a link at that path.
+    // The temporary name holds the process id, so a commit cannot know the path to put a link at.
     writeJsonAtomic(path.join(root, file), { ...plan, milestones: plan.milestones.map((m) => (m.id === milestone ? after : m)) }, { pidScopedTmp: true, cleanupTmpOnError: true });
   }
   return state;

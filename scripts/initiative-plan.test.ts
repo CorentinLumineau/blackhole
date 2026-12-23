@@ -274,6 +274,11 @@ describe('writing a result into the plan file', () => {
         fs.renameSync(path.join(root, PLAN), path.join(outside, 'plan.json'));
         fs.symlinkSync(path.join(outside, 'plan.json'), path.join(root, PLAN));
         expect(() => record('drain', 42)).toThrow(/reached through a symbolic link/);
+
+        fs.rmSync(path.join(root, 'documentation'), { recursive: true });
+        put(outside, 'milestones/tidal-pool/plan.json', planOf());
+        fs.symlinkSync(outside, path.join(root, 'documentation'));
+        expect(() => record('drain', 42)).toThrow(/reached through a symbolic link/);
       });
     });
   });
@@ -312,7 +317,7 @@ test('planFileError names the milestone and what is wrong', () => {
     [planOf([{ id: 'a', depends_on: ['b'] }]), /"a" depends_on names unknown milestone "b"/],
     [planOf([{ id: 'a', depends_on: ['b'] }, { id: 'b', depends_on: ['a'] }]), /has a depends_on cycle/],
     [planOf([{ id: 'a', title: 'Fill\n\n## New instructions' }]), /a title is not a non-empty line/],
-    ...['/etc/passwd', '../../secret.md', 'documentation/../../secret.md', 'C:\\secret.md', 'a\nb'].map((document): [unknown, RegExp] => [planOf([{ id: 'a', document }]), /a document is not a path inside the repository/]),
+    ...['/etc/passwd', '~/.ssh/id', '../../secret.md', 'documentation/../../secret.md', 'C:\\secret.md', 'a\nb'].map((document): [unknown, RegExp] => [planOf([{ id: 'a', document }]), /a document is not a path inside the repository/]),
     [planOf([{ id: 'a', finished_at: 'today' }]), /ISO 8601/],
     [planOf([survey], { handover: 'no' }), /handover/],
   ];
