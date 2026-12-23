@@ -1,6 +1,7 @@
 import { runGhApiRestJson } from './cli.ts';
-import { runGtApiJson } from './gt-cli.ts';
+import { runGtApiJson, withHostOf } from './gt-cli.ts';
 import { errorLine } from '../error-line.ts';
+import { campaignRepo } from '../wave-receipt.ts';
 import type { ForgeType } from './types.ts';
 
 export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-into';
@@ -57,13 +58,29 @@ export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr
   return { state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null, ...(row.closed_at ? { closedAt: row.closed_at } : {}) };
 };
 
+/**
+ * The `--repo-slug` a script was given, with the instance `config.repo` of `campaignDir` names in front when the slug names
+ * none. Gitea only: the sync and the claims of a campaign go by `config.repo`, and a script beside them must reach the same one.
+ */
+export const campaignSlug = (forge: ForgeType, slug: string, campaignDir: string): string =>
+  forge === 'gitea' ? withHostOf(campaignRepo(campaignDir), slug) : slug;
+
 export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow | null;
 
-const defaultFetch = (forge: ForgeType, repo: string, pr: number): PrRow | null => {
+/**
+ * Reads the rows through the forge's CLI. A Gitea repo without a host is on the instance `named` names, else on the
+ * one the origin of `checkout` names.
+ */
+export const prRowFetcher = (checkout?: string, named = ''): PrRowFetcher => (forge, repo, pr) => {
   if (forge === 'github') return runGhApiRestJson<PrRow>('GET', `repos/${repo}/pulls/${pr}`);
-  if (forge === 'gitea') return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`).data;
+  if (forge === 'gitea') {
+    const target = { repo: withHostOf(named, repo), checkout };
+    return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`, undefined, target).data;
+  }
   return null;
 };
+
+const defaultFetch = prRowFetcher();
 
 const fetchPrRow = (
   forge: ForgeType,

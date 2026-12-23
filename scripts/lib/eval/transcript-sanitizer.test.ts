@@ -37,6 +37,10 @@ describe('transcript-sanitizer', () => {
     expect(scrubbed).toContain('<redacted>');
   });
 
+  it("scrubs a run's own temporary directory as it does the shared one, so two recordings of a run match", () => {
+    expect(scrubText('/tmp/bh-aB3xYz/claude-1001/-x/1f-2e/scratchpad/a.txt')).toBe('/tmp/claude-<uid>/-x/1f-2e/scratchpad/a.txt');
+  });
+
   it('reduces stream-json records and respects keepReport / keepUsage / keepProse', () => {
     const rawJsonl = [
       JSON.stringify({ type: 'system', subtype: 'init', model: 'claude-sonnet-4-6', cwd: '/home/bob/repo' }),

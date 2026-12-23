@@ -36,7 +36,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       expect([written, permits(`bun run --cwd ${sandbox} ${written}/scripts/carry-staged-artifacts.ts${close} ${carryArgs()}`)]).toEqual([written, true]);
     }
     expect(permits(`bun run --cwd ${pluginDir} scripts/route-artifacts.ts ${dispatchArgs()}`)).toBe(true);
-    expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir ${sandbox}/.blackhole --phase pr --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt`)).toBe(true);
+    expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir ${sandbox}/.blackhole --phase pr --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt --base-ref origin/main`)).toBe(true);
     expect(permits(`bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/route-artifacts.ts \\\n  ${dispatchArgs()}\n`)).toBe(true);
     expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir "${sandbox}/.blackhole" --phase dispatch`)).toBe(true);
   });
@@ -58,6 +58,23 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       `${pr} --campaign-dir ${tmp}/${mine}/1f-2e/scratchpad/c`,
     ];
     for (const command of refused) expect([command, permits(command)]).toEqual([command, false]);
+  });
+
+  it('reads the file list from the temporary directory the run was given, in the scratchpad of its own session only', () => {
+    const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
+    const list = (file: string): string => `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
+    const own = list(`/run-tmp/${mine}/1f-2e/scratchpad/changed.txt`);
+    const saved = process.env.CLAUDE_CODE_TMPDIR;
+    try {
+      delete process.env.CLAUDE_CODE_TMPDIR;
+      expect(permits(own)).toBe(false);
+      process.env.CLAUDE_CODE_TMPDIR = '/run-tmp';
+      expect(permits(own)).toBe(true);
+      expect(permits(list('/run-tmp/changed.txt'))).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
+      else process.env.CLAUDE_CODE_TMPDIR = saved;
+    }
   });
 
   it('follows no link out of the scratchpad', () => {
@@ -240,7 +257,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
 
   it('takes only the flags and values the gates need', () => {
     const script = `bun run ${pluginDir}/scripts/route-artifacts.ts`;
-    for (const args of ['--issue 0', '--issue x', '--phase review', `--diff-file ${root}/d`, 'constructor x', '--issue', `${sandbox}/a ${sandbox}/b`, '--campaign-dir -x']) {
+    for (const args of ['--issue 0', '--issue x', '--phase review', `--diff-file ${root}/d`, 'constructor x', '--issue', `${sandbox}/a ${sandbox}/b`, '--campaign-dir -x', '--base-ref main:documentation', '--base-ref --output=x']) {
       expect([args, permits(`${script} ${args}`)]).toEqual([args, false]);
     }
     expect(permits(`bun run ${pluginDir}/scripts/carry-staged-artifacts.ts ${carryArgs()} --config ${sandbox}/c.json`)).toBe(false);

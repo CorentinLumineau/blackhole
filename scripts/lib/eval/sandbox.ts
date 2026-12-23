@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
+import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary } from './confinement.ts';
 import { scrubText } from './transcript-sanitizer.ts';
 import {
   type EffectsDocument,
@@ -62,6 +63,8 @@ export interface EvalSandboxHandle {
   repoPath: string;
   remotePath: string;
   stateDir: string;
+  /** The programs the sandbox adds to PATH. Apart from `stateDir`, which a run can write: the CLI looks its own programs up on PATH too. */
+  toolsDir: string;
   forgeStatePath: string;
   forgeLogPath: string;
   env: NodeJS.ProcessEnv;
@@ -80,8 +83,44 @@ function runGit(cwd: string, args: string[]): string {
   return res.stdout;
 }
 
-function readRefMap(cwd: string, extraArgs: string[] = []): Record<string, string> {
-  const out = runGit(cwd, [...extraArgs, 'for-each-ref', '--format=%(refname) %(objectname)']);
+/**
+ * Git for looking at a repository a run could write, on the host and with the caller's access. It takes nothing from
+ * the repository that names a program or another directory: the variables win over a `commondir` file, no hook or
+ * file monitor starts, and `keepConfigs` puts the config back.
+ */
+function inspect(gitDir: string, args: string[], workTree?: string): string {
+  const res = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args], {
+    cwd: workTree ?? gitDir,
+    env: {
+      ...stripSandboxHostEnv(process.env),
+      GIT_DIR: gitDir,
+      GIT_COMMON_DIR: gitDir,
+      ...(workTree ? { GIT_WORK_TREE: workTree } : {}),
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+    },
+    encoding: 'utf-8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  if (res.status !== 0) throw new FixtureError(`eval sandbox: git ${args.join(' ')} failed: ${(res.stderr || res.stdout || '').trim()}`);
+  return res.stdout;
+}
+
+/** Remembers the config of each git directory and returns what puts it back: a config can name programs that git starts. */
+function keepConfigs(gitDirs: string[]): () => void {
+  const kept = gitDirs.map((dir) => ({ dir, file: path.join(dir, 'config'), text: fs.readFileSync(path.join(dir, 'config')) }));
+  return () => {
+    for (const { dir, file, text } of kept) {
+      if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new FixtureError(`eval sandbox: the run replaced ${path.basename(dir)}`);
+      fs.rmSync(file, { recursive: true, force: true });
+      fs.writeFileSync(file, text, { flag: 'wx' });
+    }
+  };
+}
+
+function readRefMap(gitDir: string): Record<string, string> {
+  const out = inspect(gitDir, ['for-each-ref', '--format=%(refname) %(objectname)']);
   const refs: Record<string, string> = {};
   for (const line of out.split('\n').filter(Boolean)) {
     const [ref, sha] = line.split(' ');
@@ -91,7 +130,10 @@ function readRefMap(cwd: string, extraArgs: string[] = []): Record<string, strin
 }
 
 function readForgeLog(logPath: string): ForgeWriteEntry[] {
-  if (!fs.existsSync(logPath)) return [];
+  const entry = fs.lstatSync(logPath, { throwIfNoEntry: false });
+  if (!entry) return [];
+  // A run can put a link to any file of the user here, and what is read ends up in a committed fixture.
+  if (!entry.isFile()) throw new FixtureError('eval sandbox: the run replaced the forge log');
   return fs
     .readFileSync(logPath, 'utf-8')
     .split('\n')
@@ -100,15 +142,17 @@ function readForgeLog(logPath: string): ForgeWriteEntry[] {
 }
 
 export function snapshotSandbox(handle: Pick<EvalSandboxHandle, 'repoPath' | 'remotePath' | 'forgeLogPath'>): SandboxSnapshot {
-  const head = runGit(handle.repoPath, ['rev-parse', 'HEAD']).trim();
-  const status = runGit(handle.repoPath, ['status', '--porcelain', '-uall'])
+  const gitDir = path.join(handle.repoPath, '.git');
+  const head = inspect(gitDir, ['rev-parse', 'HEAD'], handle.repoPath).trim();
+  // Git looks into a submodule with the submodule's own config.
+  const status = inspect(gitDir, ['status', '--porcelain', '-uall', '--ignore-submodules=all'], handle.repoPath)
     .split('\n')
     .filter(Boolean);
   return {
     head,
     refs: {
-      work: readRefMap(handle.repoPath),
-      remote: readRefMap(handle.remotePath, ['--git-dir', handle.remotePath]),
+      work: readRefMap(gitDir),
+      remote: readRefMap(handle.remotePath),
     },
     status,
     forgeWrites: readForgeLog(handle.forgeLogPath),
@@ -174,6 +218,8 @@ export async function withEvalSandbox<T>(
 
   return withTempGitRepo(`eval-${options.fixtureId}-`, async (repoPath) => {
     const stateDir = fs.mkdtempSync(path.join(path.dirname(repoPath), 'eval-state-'));
+    const toolsDir = fs.mkdtempSync(path.join(path.dirname(repoPath), 'eval-tools-'));
+    const tmpDir = process.platform === 'win32' ? undefined : fs.realpathSync(fs.mkdtempSync(RUN_TMP_PREFIX));
     try {
       const remotePath = path.join(stateDir, 'remote.git');
       fs.mkdirSync(remotePath, { recursive: true });
@@ -216,11 +262,10 @@ export async function withEvalSandbox<T>(
       runGit(repoPath, ['remote', 'add', 'origin', remotePath]);
       runGit(repoPath, ['push', '-q', 'origin', 'main']);
 
-      if (options.campaignPath) {
-        fs.cpSync(options.campaignPath, path.join(repoPath, '.blackhole'), { recursive: true });
-        fs.mkdirSync(path.join(repoPath, '.git', 'info'), { recursive: true });
-        fs.appendFileSync(path.join(repoPath, '.git', 'info', 'exclude'), '\n/.blackhole/\n', 'utf-8');
-      }
+      if (options.campaignPath) fs.cpSync(options.campaignPath, path.join(repoPath, '.blackhole'), { recursive: true });
+      const ignored = [...SANDBOX_PLACEHOLDERS, ...(options.campaignPath ? ['.blackhole/'] : [])];
+      fs.mkdirSync(path.join(repoPath, '.git', 'info'), { recursive: true });
+      fs.appendFileSync(path.join(repoPath, '.git', 'info', 'exclude'), `\n${ignored.map((name) => `/${name}\n`).join('')}`, 'utf-8');
 
       const forgeStatePath = path.join(stateDir, 'forge.json');
       const forgeLogPath = path.join(stateDir, 'forge-writes.jsonl');
@@ -235,9 +280,12 @@ export async function withEvalSandbox<T>(
       }
       fs.writeFileSync(forgeLogPath, '', 'utf-8');
 
+      if (tmpDir) fs.symlinkSync(bunBinary(), path.join(toolsDir, 'bun'));
+
       const env: NodeJS.ProcessEnv = {
         ...stripSandboxHostEnv(process.env),
-        PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
+        PATH: [shimDir, toolsDir, process.env.PATH ?? ''].join(path.delimiter),
+        ...(tmpDir ? { TMPDIR: tmpDir, CLAUDE_CODE_TMPDIR: tmpDir } : {}),
         E2E_FORGE_STATE: forgeStatePath,
         E2E_FORGE_LOG: forgeLogPath,
         E2E_FORGE_SANDBOX: repoPath,
@@ -257,18 +305,23 @@ export async function withEvalSandbox<T>(
         repoPath,
         remotePath,
         stateDir,
+        toolsDir,
         forgeStatePath,
         forgeLogPath,
         env,
       };
 
+      const restoreConfigs = keepConfigs([path.join(repoPath, '.git'), remotePath]);
       const before = snapshotSandbox(handle);
       const result = await fn(handle);
+      restoreConfigs();
       const after = snapshotSandbox(handle);
       const effects = buildEffects(options.fixtureId, before, after, path.dirname(repoPath));
       return { result, effects };
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });
+      fs.rmSync(toolsDir, { recursive: true, force: true });
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 }

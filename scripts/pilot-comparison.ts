@@ -38,9 +38,10 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
   const inputs = readInputs(opts.queue ?? path.join(campaignDir, 'queue.json'), opts.ledger ?? path.join(campaignDir, 'findings-ledger.json'));
   let adapter = opts.adapter;
   if (!adapter) {
-    const resolved = resolveForgeForRepo(path.dirname(path.resolve(campaignDir)), config.forge);
+    const checkout = path.dirname(path.resolve(campaignDir));
+    const resolved = resolveForgeForRepo(checkout, config.forge);
     if (!resolved.ok) throw new Error(resolved.detail);
-    adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge });
+    adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge, checkout });
   }
   const readCap = opts.readCap ?? MERGED_PR_LIMIT;
   const scope = opts.scope === undefined ? undefined : { ...opts.scope, readCap };

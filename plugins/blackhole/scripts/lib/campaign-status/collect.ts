@@ -13,7 +13,7 @@ import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { latestRoute, promisedRoutes } from '../route-artifacts.ts';
 import { resolveHost } from '../usage-source.ts';
 import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, readOpenIssues, type OpenIssueRead } from './forge.ts';
-import { readPrLanding } from '../forge-adapter/pr-landing.ts';
+import { prRowFetcher, readPrLanding } from '../forge-adapter/pr-landing.ts';
 import { DONE_STATUSES, isSameRepoKey } from './queue.ts';
 import { fetchPrSignals } from './pr-signals.ts';
 import { readPublishState } from './staleness.ts';
@@ -103,10 +103,11 @@ export async function collectStatusReport(
   const state = loadCampaignState(campaignDir);
   const { config, queue, ledger, checkpoint, checkpointBody } = state;
   const scope = readScope(config);
-  const resolved = resolveForgeForRepo(path.dirname(path.resolve(campaignDir)), config.forge);
+  const checkout = path.dirname(path.resolve(campaignDir));
+  const resolved = resolveForgeForRepo(checkout, config.forge);
   const forgeType = resolved.ok ? resolved.forge : config.forge && isForgeType(config.forge) ? config.forge : 'github';
   // Loaded only for a forge read, so `--no-gh` starts without the adapters.
-  const source = skipGh || !config.repo ? null : (adapter ?? (await import('../forge-adapter/index.ts')).createForgeAdapter({ repo: config.repo, forge: forgeType }));
+  const source = skipGh || !config.repo ? null : (adapter ?? (await import('../forge-adapter/index.ts')).createForgeAdapter({ repo: config.repo, forge: forgeType, checkout }));
   // One open-issue read per run, shared by the counts and the cross-repo blockers.
   const openIssues = source ? await readOpenIssues(source) : null;
   const forge = source && openIssues
@@ -115,7 +116,7 @@ export async function collectStatusReport(
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
   const merged = source && forge.ok ? await fetchMergedPrs(source) : null;
   const crossRepoBlockers = !summaryOnly && openIssues
-    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
+    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n, prRowFetcher(checkout, config.repo)), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;
   const host = readHostLines(campaignDir);
   const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));
