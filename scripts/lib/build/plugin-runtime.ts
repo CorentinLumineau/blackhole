@@ -4,9 +4,11 @@ import { walkFilesAbs } from '../fs.ts';
 import { REWRITABLE_EXTENSIONS, isRewritableFile, missingBundledTemplateErrors, rewritableFiles, rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 import { root, SKILLS_PLUGIN_ROOT_TOKEN, srcDir } from './paths.ts';
 import { INVOCATION_RE, SHELL_INVOCATION_RE, listInvokedScripts } from '../script-invocations.ts';
+import { CURSOR_HOOK_FRAGMENTS, copyCursorHookFragments } from './cursor-hook-fragments.ts';
+import { importMetaReadErrors } from './import-meta-reads.ts';
 import { copySensitiveFilePatterns, copyTemplatesDir } from './trees.ts';
 
-export { REWRITABLE_EXTENSIONS, isRewritableFile };
+export { CURSOR_HOOK_FRAGMENTS, REWRITABLE_EXTENSIONS, isRewritableFile };
 
 // Shared runtime script-closure, invocation-rewriting, and parity-check helpers used by all
 // harness plugin targets (Claude, Antigravity and Cursor).
@@ -159,21 +161,6 @@ export const unrewrittenInvocationErrorsForDir = (
   return errors;
 };
 
-const IMPORT_META_PATH_RE = /path\.(?:join|resolve)\(\s*import\.meta\.dir(?:name)?\s*((?:,\s*['"][^'"]*['"]\s*)+),?\s*\)/g;
-
-/** Files a shipped script reads by an `import.meta`-relative literal path that the source repo has and
- * the bundle lacks. */
-const importMetaReadErrors = (destRoot: string, label: string, repoRoot: string, scripts: string[]): string[] =>
-  scripts.flatMap((script) =>
-    [...fs.readFileSync(path.join(repoRoot, script), 'utf-8').matchAll(IMPORT_META_PATH_RE)].flatMap((match) => {
-      const segments = [...match[1].matchAll(/['"]([^'"]*)['"]/g)].map((m) => m[1]);
-      const source = path.resolve(repoRoot, path.dirname(script), ...segments);
-      const rel = path.relative(repoRoot, source).split(path.sep).join('/');
-      if (!fs.existsSync(source) || !fs.statSync(source).isFile() || fs.existsSync(path.join(destRoot, rel))) return [];
-      return [`${label}: ${script} reads ${rel}, which the bundle lacks`];
-    }),
-  );
-
 export interface PluginRuntimeCheckOptions {
   label: string;
   /** Bundle root where `scripts/` and `hooks/patterns/file-patterns.json` live. */
@@ -231,31 +218,6 @@ export const pluginRuntimeErrors = (opts: PluginRuntimeCheckOptions): string[] =
     for (const dir of scanDirs) errors.push(...unrewrittenTemplatePathErrors(dir, opts.label, relBase));
   }
   return errors;
-};
-
-/** The SubagentStop hook fragments and their install guide, which a Cursor user merges by hand. */
-export const CURSOR_HOOK_FRAGMENTS = [
-  'templates/hooks/subagent-stop-validate.json',
-  'templates/hooks/subagent-stop-resume.json',
-  'templates/hooks/README.md',
-] as const;
-
-const copyCursorHookFragments = (cursorRoot: string, repoRoot: string): void => {
-  fs.mkdirSync(path.join(cursorRoot, 'templates', 'hooks'), { recursive: true });
-  for (const rel of CURSOR_HOOK_FRAGMENTS) {
-    const text = fs.readFileSync(path.join(repoRoot, rel), 'utf-8');
-    // The guide links to the source doc; the bundle holds its compiled copy.
-    fs.writeFileSync(path.join(cursorRoot, rel), text.replaceAll('../../src/references/', '../../skills/blackhole/references/'));
-  }
-  for (const file of rewritableFiles(cursorRoot)) {
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = CURSOR_HOOK_FRAGMENTS.reduce(
-      // A path already under a prefix, and a markdown link target, are left as written.
-      (text, rel) => text.replace(new RegExp(`(?<![\\w./}-])(?<!\\]\\()${rel.replaceAll('.', '\\.')}`, 'g'), `.cursor/${rel}`),
-      before,
-    );
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
 };
 
 /** Finalizes `.cursor/`: bundles runtime scripts + Cursor hook scripts, copies file-patterns.json and templates, rewrites `.md`/`.mdc`, and adds SKILL.md note. */
