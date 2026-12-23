@@ -56,8 +56,10 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
 
 ## Leave-open rule
 
-The audit issue is not closed by the route. It stays open until the owner merges or closes the
-draft PR; the campaign dedups later audits of the same skill, mode and repo by the audit key.
+The audit issue is not closed by the route. The draft PR body says `Closes #N` (`Closes <owner/repo>#N` when the audited repo
+differs), so the owner's merge closes it and the next forge sync ends the queue entry. An owner who refuses the report closes
+the audit issue; closing only the PR leaves the entry parked. The campaign never reviews, fixes or merges the draft
+(`drainStep` holds every audit entry with a PR), and dedups later audits of the same skill, mode and repo by the audit key.
 
 ## Boundary with kaizen/hunt and `campaign-audit`
 

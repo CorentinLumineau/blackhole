@@ -192,7 +192,9 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
   const all = issues ?? {};
   const queue = sameRepo(all);
   const parkedItems = new Set(asked.flatMap((d) => d.blocks));
-  const askable = queue.filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner);
+  const askable = queue.filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON)
+    // The owner answers an audit on the forge; a resumed entry would only run the audit again.
+    && i.kind !== 'audit' && waitReason(i, all, ownerGateLabel).owner);
   const next = new Map(askable.filter(([, i]) => waitReason(i, all, ownerGateLabel).waitsOn === MERGE_ORDER_CYCLE_WAIT).map(([n, i]) => [n, Number(MERGE_ORDER_CYCLE.exec(i.notes ?? '')?.[1])]));
   return askable
     .map(([n, i]) => ({ n, i, cycle: next.has(n) ? cycleOf(n, next) : [] }))

@@ -103,7 +103,7 @@ const OWNER_GATE_STEPS: Record<string, string> = {
   'awaiting-plan-approval': 'Owner: approve the plan',
   'awaiting-design-approval': 'Owner: approve the design',
   'awaiting-ruling-recheck': 'Owner: re-confirm the product ruling',
-  'awaiting-audit-pr': 'Owner: merge or close the audit draft PR',
+  'awaiting-audit-pr': 'Owner: merge the audit draft PR, or close the audit issue to refuse it',
   'merge-order-cycle': 'Owner: pick the merge-order edge to break',
   'awaiting-owner-on-return': 'Owner: answer the parked decision — run /blackhole decide',
 };

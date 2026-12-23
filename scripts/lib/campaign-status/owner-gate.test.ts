@@ -365,3 +365,9 @@ describe('systemOwnerGateReader', () => {
     expect(systemOwnerGateReader({ repo: 'acme/app', forge: 'gitea' }, GATE).status).toBe('unavailable');
   });
 });
+
+describe('an audit waiting on its draft pull request', () => {
+  test('gets no decide card, so no Approve can run the audit again', () => {
+    expect(blockedReturnDecisions({ '10': { status: 'blocked', kind: 'audit', notes: 'awaiting-audit-pr #41' } }, [], '2026-12-23T00:00:00Z')).toEqual([]);
+  });
+});
