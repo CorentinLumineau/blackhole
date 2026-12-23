@@ -7,7 +7,7 @@ import { listNativeStacks } from './lib/forge-adapter/github.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
 import { qualifiedRepo } from './lib/forge-adapter/gt-cli.ts';
-import { prRowFetcher, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { campaignSlug, prRowFetcher, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
 import { booleanFlag, parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
@@ -28,6 +28,7 @@ import {
 } from './lib/stack-merge.ts';
 import { describeTip, resolveParentTip } from './lib/parent-tip.ts';
 import { forgeParentState, parentLandedReport, parentMergeMethod } from './lib/stack-lifecycle.ts';
+import { readOriginUrl } from './lib/forge-detection.ts';
 import { effectiveParent } from './lib/stack-overlap.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
 import type { ForgeType, PrChangeBaseResult, RepoMergeSettings } from './lib/forge-adapter/types.ts';
@@ -324,7 +325,16 @@ const forgeOf = (flags: Flags): ForgeType => (typeof flags.forge === 'string' ? 
 /** The checkout a command acts for: `--repo-root`, else the one that holds the campaign of `--queue`, else the working directory. */
 const checkoutOf = (flags: Flags): string => {
   if (typeof flags['repo-root'] === 'string') return flags['repo-root'];
-  return typeof flags.queue === 'string' ? path.dirname(path.dirname(path.resolve(flags.queue))) : process.cwd();
+  const holder = typeof flags.queue === 'string' ? path.dirname(path.dirname(path.resolve(flags.queue))) : null;
+  return holder !== null && readOriginUrl(holder) !== null ? holder : process.cwd();
+};
+
+/** `flags` with the `--repo-slug` on the instance of the campaign that holds `--queue`, else of the one in the checkout. */
+const onCampaignInstance = (flags: Flags): Flags => {
+  const slug = flags['repo-slug'];
+  if (typeof slug !== 'string' || forgeOf(flags) !== 'gitea') return flags;
+  const campaignDir = typeof flags.queue === 'string' ? path.dirname(path.resolve(flags.queue)) : path.join(path.resolve(checkoutOf(flags)), '.blackhole');
+  return { ...flags, 'repo-slug': campaignSlug('gitea', slug, campaignDir) };
 };
 
 const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
@@ -834,9 +844,10 @@ const USAGE = `Usage:
 
 export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const [subcommand, ...rest] = argv;
-  const flags = parseFlags(rest);
+  const given = parseFlags(rest);
   try {
-    booleanFlag(flags, 'apply');
+    booleanFlag(given, 'apply');
+    const flags = onCampaignInstance(given);
     if (subcommand === 'capture') return capture(flags, fetchRow, git);
     if (subcommand === 'repair') return repair(flags, fetchRow, git);
     if (subcommand === 'restack') return restack(flags, fetchRow, git);
