@@ -23,7 +23,7 @@ export const copyCursorCloudConfig = (cursorRoot: string) => {
   }
 };
 
-/** Copies the published state schemas (`schemas/*.json`, repo root) to `<destRoot>/schemas/`, so another
+/** Copies the published state schemas and vendored contracts (`schemas/*.json`, repo root) to `<destRoot>/schemas/`, so another
  * plugin can read them from an installed copy. A repo with no `schemas/` ships nothing. */
 export const copySchemasDir = (destRoot: string, repoRoot: string = root) => {
   const src = path.join(repoRoot, 'schemas');

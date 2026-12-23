@@ -2,73 +2,40 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { runGit, withTempDir } from '../test-fixtures.ts';
+import { withTempDir } from '../test-fixtures.ts';
 import { evaluateCursorRuntime } from '../../checks/cursor-runtime.check.ts';
 import { AGENT_NAMES } from './facts.ts';
-import { compileFolder, processFile } from './content.ts';
-import { compileGeminiTree, writeGeminiManifest } from './trees.ts';
-import { buildGeminiPluginManifest } from './manifests.ts';
-import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
-import { antigravityPluginRuntimeErrors, finalizeAntigravityPluginBundle } from './antigravity-plugin-runtime.ts';
+import { antigravityPluginRuntimeErrors } from './antigravity-plugin-runtime.ts';
+import { pluginRuntimeErrors, skillsRootInvocationErrors } from './plugin-runtime.ts';
 import {
-  finalizeCursorBundle,
-  finalizeSkillsRootTrees,
-  pluginRuntimeErrors,
-  skillsRootInvocationErrors,
-} from './plugin-runtime.ts';
-import {
-  CLAUDE_DISTRIBUTION_CITED_VCODES, CLAUDE_PLUGIN_ROOT_TOKEN,
-  DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES, root, srcDir,
-} from './paths.ts';
+  buildAntigravity, buildClaude, buildSkillsInstall, installCursor, runInConsumer,
+} from './installed-bundle-fixtures.ts';
 
-// Each harness bundle is compiled into a temp dir, then exercised there the way an install is.
-
-const buildClaude = (dest: string) => {
-  compileGeminiTree(dest, CLAUDE_PLUGIN_ROOT_TOKEN, CLAUDE_DISTRIBUTION_CITED_VCODES, { includeAgents: true, target: 'claude' });
-  finalizeClaudePluginBundle(dest);
-};
-
-const buildAntigravity = (dest: string) => {
-  compileGeminiTree(dest, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES, { includeAgents: false });
-  finalizeAntigravityPluginBundle(dest);
-  writeGeminiManifest(path.join(dest, 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
-};
-
-const buildCursor = (dest: string) => {
-  compileFolder('references', path.join(dest, 'skills', 'blackhole', 'references'), '.cursor', '.cursor/rules/blackhole-vcodes.mdc', 'cursor', false, dest);
-  finalizeCursorBundle(dest);
-};
-
-const buildSkillsInstall = (dest: string) => {
-  processFile(path.join(srcDir, 'SKILL.md'), path.join(dest, 'SKILL.md'), '', 'references/blackhole-vcodes.md', 'skills');
-  compileFolder('references', path.join(dest, 'references'), '', 'references/blackhole-vcodes.md', 'skills');
-  compileFolder('agents', path.join(dest, 'agents'), '', 'rules/blackhole-vcodes.mdc', 'skills', true);
-  finalizeSkillsRootTrees(dest);
-  fs.cpSync(path.join(root, 'templates'), path.join(dest, 'templates'), { recursive: true });
-};
-
-/** Runs a bundled script from a consumer repo that is not the bundle. */
-const runInConsumer = (consumer: string, args: string[]) => {
-  fs.mkdirSync(consumer, { recursive: true });
-  runGit(consumer, ['init', '-q']);
-  const env = { ...process.env };
-  delete env.BLACKHOLE_PLUGIN_ROOT;
-  return spawnSync('bun', args, { cwd: consumer, encoding: 'utf-8', env });
-};
+// What an install carries: each harness bundle is compiled into a temp dir and exercised there.
 
 describe('audit contract', () => {
-  for (const [label, build] of [['Claude', buildClaude], ['Antigravity', buildAntigravity], ['Cursor', buildCursor]] as const) {
+  const builtInto = (build: (dest: string) => void) => (tmp: string) => {
+    const bundle = path.join(tmp, 'bundle');
+    build(bundle);
+    return bundle;
+  };
+  const installs = [
+    ['Claude', builtInto(buildClaude)],
+    ['Antigravity', builtInto(buildAntigravity)],
+    ['Cursor (README install)', (tmp: string) => installCursor(tmp, path.join(tmp, 'consumer'))],
+  ] as const;
+  for (const [label, install] of installs) {
     test(`#3020 audit-route.ts target runs from a ${label} bundle`, () => {
       withTempDir('bh-bundle-audit', (tmp) => {
-        const bundle = path.join(tmp, 'bundle');
-        build(bundle);
+        const bundle = install(tmp);
         const consumer = path.join(tmp, 'consumer');
-        fs.mkdirSync(consumer);
+        fs.mkdirSync(consumer, { recursive: true });
         fs.writeFileSync(path.join(consumer, 'issue.json'), JSON.stringify({ number: 1, title: '[audit] x-analyze security — app', body: 'dimension: security', labels: [{ name: 'audit' }] }));
         fs.writeFileSync(path.join(consumer, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github' }));
         const r = runInConsumer(consumer, [path.join(bundle, 'scripts', 'audit-route.ts'), 'target', '--issue-file', 'issue.json', '--config-file', 'config.json']);
         expect(r.stderr).toBe('');
         expect(JSON.parse(r.stdout).dimension).toBe('security');
+        expect(fs.existsSync(path.join(bundle, 'documentation'))).toBe(false);
       });
     });
   }
@@ -135,11 +102,32 @@ describe('Antigravity role prompts', () => {
   });
 });
 
+describe('Antigravity role prompts without BLACKHOLE_PLUGIN_ROOT', () => {
+  test('#3020 a role file says where the plugin root is, and the staging gate list is there', () => {
+    withTempDir('bh-bundle-agy-root', (tmp) => {
+      const bundle = path.join(tmp, 'bundle');
+      buildAntigravity(bundle);
+      const refs = path.join(bundle, 'skills', 'blackhole', 'references');
+      for (const name of AGENT_NAMES) {
+        const body = fs.readFileSync(path.join(refs, 'agents', `${name}.md`), 'utf-8').replace(/^---\n[\s\S]*?\n---\n\s*/, '');
+        expect(body.split('\n')[0]).toContain('four directories above the one holding this file');
+      }
+      const derived = path.resolve(refs, 'agents', '..', '..', '..', '..');
+      const implementer = fs.readFileSync(path.join(refs, 'agents', 'implementer.md'), 'utf-8');
+      const cited = /`\$\{BLACKHOLE_PLUGIN_ROOT\}(\/[^`\n]*file-patterns\.json)`/.exec(implementer)?.[1] ?? 'not cited';
+      expect(fs.existsSync(path.join(derived, cited))).toBe(true);
+      for (const file of ['multitask-mode.md', 'campaign-prompt.md']) {
+        expect(fs.readFileSync(path.join(refs, file), 'utf-8')).toContain('BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>');
+      }
+      expect(fs.readFileSync(path.join(bundle, 'skills', 'blackhole', 'SKILL.md'), 'utf-8')).toContain('BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>');
+    });
+  });
+});
+
 describe('Cursor hook fragments', () => {
   test('#3020 hook-schemas.md cites files the bundle carries', () => {
     withTempDir('bh-bundle-cursor', (tmp) => {
-      const bundle = path.join(tmp, '.cursor');
-      buildCursor(bundle);
+      const bundle = installCursor(tmp, path.join(tmp, 'consumer'));
       const doc = fs.readFileSync(path.join(bundle, 'skills', 'blackhole', 'references', 'hook-schemas.md'), 'utf-8');
       for (const name of ['subagent-stop-validate.json', 'subagent-stop-resume.json', 'README.md']) {
         expect(doc).toContain(`/templates/hooks/${name}`);
@@ -151,74 +139,6 @@ describe('Cursor hook fragments', () => {
       expect(links.filter((l) => !fs.existsSync(path.join(bundle, 'templates', 'hooks', l)))).toEqual([]);
       fs.rmSync(path.join(bundle, 'templates', 'hooks', 'README.md'));
       expect(evaluateCursorRuntime(bundle).join('; ')).toContain('lacks templates/hooks/README.md');
-    });
-  });
-});
-
-describe('plugin update signal', () => {
-  const signalFrom = (bundle: string, tmp: string) => {
-    const origin = path.join(tmp, 'origin');
-    fs.mkdirSync(origin);
-    runGit(origin, ['init', '-q']);
-    runGit(origin, ['-c', 'user.email=a@b', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'x']);
-    runGit(origin, ['tag', 'v99.0.0']);
-    return runInConsumer(path.join(tmp, 'consumer'), [path.join(bundle, 'scripts', 'plugin-update-signal.ts'), '--remote', origin]).stdout.trim();
-  };
-
-  test('#3020 an Antigravity bundle reports the update and says how to take it', () => {
-    withTempDir('bh-bundle-update', (tmp) => {
-      const bundle = path.join(tmp, 'bundle');
-      buildAntigravity(bundle);
-      const out = signalFrom(bundle, tmp);
-      expect(out).toContain('update available: 1.0.0 -> 99.0.0; run git pull');
-      expect(out).not.toContain('/plugin update');
-    });
-  });
-
-  test('#3020 a Cursor bundle is told to copy again, a skills.sh install to re-add', () => {
-    for (const [dir, expected] of [['.cursor', 'README § Cursor'], [path.join('skills', 'blackhole'), 'npx skills add']] as const) {
-      withTempDir('bh-bundle-update-host', (tmp) => {
-        const bundle = path.join(tmp, dir);
-        buildCursor(bundle);
-        fs.writeFileSync(path.join(bundle, 'package.json'), JSON.stringify({ version: '1.0.0' }));
-        expect(signalFrom(bundle, tmp)).toContain(expected);
-      });
-    }
-  });
-
-  test('#3020 an unreadable running version is `unknown`, not `current`', () => {
-    withTempDir('bh-bundle-update-unknown', (tmp) => {
-      const bundle = path.join(tmp, 'bundle');
-      buildCursor(bundle);
-      expect(signalFrom(bundle, tmp)).toStartWith('plugin_update=unknown running=unknown');
-    });
-  });
-});
-
-describe('printed follow-up commands', () => {
-  test('#3020 the stale-check refresh command names a script that exists in the bundle', () => {
-    withTempDir('bh-bundle-printed', (tmp) => {
-      const bundle = path.join(tmp, 'bundle');
-      buildClaude(bundle);
-      const consumer = path.join(tmp, 'consumer');
-      fs.mkdirSync(path.join(consumer, '.blackhole'), { recursive: true });
-      const r = runInConsumer(consumer, [path.join(bundle, 'scripts', 'campaign-status.ts'), '--stale-check']);
-      const script = /Refresh: bun run "([^"]+)"/.exec(r.stdout)?.[1] ?? r.stdout;
-      expect(script).toBe(path.join(fs.realpathSync(bundle), 'scripts', 'campaign-status.ts'));
-    });
-  });
-
-  test('#3020 no shipped script prints a repo-relative command for the agent to run', () => {
-    withTempDir('bh-bundle-printed-scan', (tmp) => {
-      const bundle = path.join(tmp, 'bundle');
-      buildClaude(bundle);
-      const offenders: string[] = [];
-      for (const rel of ['lib/campaign-status/stale-check.ts', 'stack-check.ts', 'lib/pr-dependencies.ts', 'lib/campaign-status/run-state.ts', 'lib/doc-index-generate.ts']) {
-        const printed = fs.readFileSync(path.join(bundle, 'scripts', rel), 'utf-8')
-          .split('\n').filter((l) => /bun (run )?scripts\//.test(l) && !/^\s*(\/\/|\*|\/\*)|Usage:|usage:|^\s*'\s+bun/.test(l));
-        offenders.push(...printed.map((l) => `${rel}: ${l.trim().slice(0, 60)}`));
-      }
-      expect(offenders).toEqual([]);
     });
   });
 });
