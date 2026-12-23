@@ -201,7 +201,7 @@ describe('the Autonomy, Resource policy and Wave scheduling rows', () => {
   test('Autonomy names the mode and what it decides without asking', () => {
     const row = autonomyRow({ autonomy: { mode: 'full' } });
     expect(row.value).toContain('mode full');
-    for (const word of ['design approvals', 'split sign-offs', 'plan waivers', 'BLOCK remedies']) expect(row.consequence.toLowerCase()).toContain(word.toLowerCase());
+    expect(row.consequence).toBe('Split sign-offs, plan waivers and BLOCK remedies are decided without asking you; a design or concept approval still asks you.');
   });
 
   test('Autonomy names the plan critic only when the config turned it off', () => {
