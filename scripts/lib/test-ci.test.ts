@@ -211,13 +211,17 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     const running = (): boolean => Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString().includes(`sleep 30 ${marker}`);
     const script = `perl -e 'setpgrp(0, 0); sleep 30' ${marker} & perl -e 'sleep 30' ${marker} & sleep 0.3; kill -9 $PPID; wait`;
     const done = spawnBounded(['sh', '-c', script], 10_000, () => {}, { start, pollMs: 50, lostGraceMs: 50 });
-    await Bun.sleep(150);
-    expect(running()).toBe(true);
+    // Reading the table in a loop keeps this process busy, so nothing is killed before the two were seen.
+    const until = (wanted: boolean): boolean => {
+      const end = Date.now() + 5_000;
+      while (running() !== wanted) if (Date.now() > end) return false;
+      return true;
+    };
+    expect(until(true)).toBe(true);
     expect(await done).toBe(1);
     // A killed process leaves the table a moment after the signal.
-    for (let i = 0; i < 40 && running(); i++) await Bun.sleep(50);
-    expect(running()).toBe(false);
-  });
+    expect(until(false)).toBe(true);
+  }, 15_000);
 
   test('the arguments reach the command unchanged', async () => {
     expect(await spawnBounded(['sh', '-c', 'test "$1" = "a  b" && test "$#" = 1', 'x', 'a  b'], 10_000)).toBe(0);
