@@ -332,12 +332,12 @@ const checkoutOf = (flags: Flags): string => {
   return holder !== null && readOriginUrl(holder) !== null ? holder : process.cwd();
 };
 
-/** `flags` with the `--repo-slug` on the instance of the campaign that holds `--queue`, else of the one in the checkout. */
+/** `flags` with the `--repo-slug` on the instance of the campaign (`campaignSlug`). */
 const onCampaignInstance = (flags: Flags): Flags => {
   const slug = flags['repo-slug'];
   if (typeof slug !== 'string' || forgeOf(flags) !== 'gitea') return flags;
-  const campaignDir = typeof flags.queue === 'string' ? path.dirname(path.resolve(flags.queue)) : path.join(path.resolve(checkoutOf(flags)), '.blackhole');
-  return { ...flags, 'repo-slug': campaignSlug('gitea', slug, campaignDir) };
+  const queue = typeof flags.queue === 'string' ? flags.queue : undefined;
+  return { ...flags, 'repo-slug': campaignSlug('gitea', slug, { queue, checkout: checkoutOf(flags) }) };
 };
 
 const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {

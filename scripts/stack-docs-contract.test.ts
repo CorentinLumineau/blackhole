@@ -43,6 +43,22 @@ describe('merge-conflict-protocol class 1 root index step', () => {
   });
 });
 
+describe('stack commands on a forge other than GitHub', () => {
+  const dir = join(import.meta.dir, '..', 'src', 'references');
+  const commands = readdirSync(dir)
+    .filter((f) => f.endsWith('.md'))
+    .flatMap((f) => [...readFileSync(join(dir, f), 'utf8').matchAll(/stack-(?:check|parent|repair)\.ts[^`]*--repo-slug[^`]*/g)].map((m) => `${f}: ${m[0].replace(/\s+/g, ' ')}`));
+
+  test('every command that names the repo names its forge, since the scripts default to github', () => {
+    expect(commands.length).toBeGreaterThan(5);
+    expect(commands.filter((c) => !c.includes('--forge <config.forge>'))).toEqual([]);
+  });
+
+  test('parent-landed names the checkout, whose origin picks the instance', () => {
+    expect(commands.filter((c) => c.includes(' parent-landed ')).every((c) => c.includes('--repo-root'))).toBe(true);
+  });
+});
+
 describe('parent-landed doc rule', () => {
   test('merge-gate § 7 names parent-landed and forbids deciding landing by ancestry', () => {
     const body = section(ref('merge-gate.md'), '## 7. Stacked-child tip capture and post-merge repair');
