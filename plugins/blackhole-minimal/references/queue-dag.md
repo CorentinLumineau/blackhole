@@ -253,8 +253,9 @@ the title or the body again: an added newline is another hash. On GitHub:
 gh issue view <N> --json title,body | bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/compute-body-hash.ts
 ```
 
-On another forge, pipe that forge's answer. The script reads one JSON object with the strings `title` and
-`body` and ignores every other key.
+The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
+issue answer has both. GitLab calls the body `description`, so rename it on the way:
+`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/compute-body-hash.ts`.
 
 **Worked example**:
 

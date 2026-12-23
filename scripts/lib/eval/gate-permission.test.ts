@@ -198,6 +198,15 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
         `${read} | BLACKHOLE_PLUGIN_ROOT=${sandbox} ${script()}`,
         `${read} | BUN_OPTIONS=x ${script()}`,
         `${read} | BLACKHOLE_PLUGIN_ROOT=${pluginDir} BUN_OPTIONS=x ${script()}`,
+        `${read} | BLACKHOLE_PLUGIN_ROOT=${pluginDir} \n${script()}`,
+        `${read} | bun run \\\\\n\n${pluginDir}/scripts/compute-body-hash.ts`,
+        `${read} | bun \\\\\n\nrun ${pluginDir}/scripts/compute-body-hash.ts`,
+        `${read} | bun run ${pluginDir}/\\\\\n\nscripts/compute-body-hash.ts`,
+        `${read} \\\\\n\n| ${script()}`,
+        `${read} |\r${script()}`,
+        `${read} | \u00a0${script()}`,
+        `${read}\t| ${script()}`,
+        `${read}\n| ${script()}`,
       ]) {
         expect([command, hashes(command)]).toEqual([command, false]);
       }

@@ -109,3 +109,4 @@ Checked on 2026-12-23, before implementation.
 ## Scope Amendments
 
 - 2026-12-23 — widen — `scripts/lib/eval/types.ts` — the new fixture field is declared where the fixture type lives.
+- 2026-12-23 — widen — `scripts/eval-live.test.ts` — its fake router runs this fixture, which now asserts the digest.

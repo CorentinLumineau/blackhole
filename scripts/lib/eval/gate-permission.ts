@@ -38,7 +38,10 @@ const PLAIN_PATH = /^[\w@+./-]+$/;
 /** Files `bun` reads from its working directory before the script runs, and which can load code or set variables. In any case, since a disk may ignore it. */
 const BUN_STARTUP_FILE = /^(?:\.?bunfig\.toml|\.env.*)$/i;
 
-/** One line, with the plugin root filled in. A backslash before a newline joins its two lines without a space, as in a shell. */
+/**
+ * The command with its joined lines and the plugin root filled in. A backslash before a newline joins two lines without
+ * a space, as in a shell. Apply it once: a second pass would join lines that the shell keeps apart.
+ */
 function withPluginRoot(command: string, pluginDir: string): string {
   let line = command.replace(/\\\n/g, '').replace(/^[ \n]+|[ \n]+$/g, '');
   for (const form of PLUGIN_ROOT_FORMS) line = line.replaceAll(form, () => pluginDir);
@@ -46,12 +49,11 @@ function withPluginRoot(command: string, pluginDir: string): string {
 }
 
 /**
- * The words of a command that is only plain characters, single spaces and balanced double quotes once the plugin root is
- * filled in, else null. A list of what is accepted, so an operator, a substitution, an assignment, a glob, an escape or
+ * The words of a line from `withPluginRoot` that is only plain characters, spaces and balanced double quotes, else null.
+ * A list of what is accepted, so an operator, a substitution, an assignment, a glob, an escape or
  * a single quote needs no rule of its own.
  */
-function plainWords(command: string, pluginDir: string): string[] | null {
-  const line = withPluginRoot(command, pluginDir);
+function plainWords(line: string): string[] | null {
   if (!/^[\w@+./ "-]+$/.test(line)) return null;
   const words = line.split(/ +/);
   if (words.some((word) => word.split('"').length % 2 === 0)) return null;
@@ -70,7 +72,7 @@ function hasStartupFile(dir: string, sandbox: string): boolean {
 /** Whether `command` is one gate script of the plugin under test, acting on the sandbox only. */
 export function permitsGate(command: string, scope: GateScope): boolean {
   const pluginDir = path.resolve(scope.pluginDir);
-  const words = plainWords(command, pluginDir);
+  const words = plainWords(withPluginRoot(command, pluginDir));
   if (!words || words[0] !== 'bun' || words[1] !== 'run' || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
 
   const pinned = words[2] === '--cwd';
@@ -97,11 +99,12 @@ const READ_ISSUE = /^gh issue view [1-9]\d* --json [A-Za-z]+(?:,[A-Za-z]+)*$/;
 export function permitsBodyHash(command: string, scope: GateScope): boolean {
   const pluginDir = path.resolve(scope.pluginDir);
   const sides = withPluginRoot(command, pluginDir).split('|');
-  if (sides.length !== 2 || !READ_ISSUE.test(sides[0].trimEnd()) || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
+  if (sides.length !== 2 || !READ_ISSUE.test(sides[0].replace(/ +$/, '')) || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
   // The run already has this value; written again it changes nothing.
   const pinned = `BLACKHOLE_PLUGIN_ROOT=${pluginDir} `;
-  const hash = sides[1].trimStart();
-  const words = plainWords(hash.startsWith(pinned) ? hash.slice(pinned.length) : hash, pluginDir);
+  // Not `trimStart`, which also drops characters that a shell takes as part of the command's name.
+  const hash = sides[1].replace(/^[ \n]+/, '');
+  const words = plainWords(hash.startsWith(pinned) ? hash.slice(pinned.length) : hash);
   const wanted = ['bun', 'run', path.join(pluginDir, 'scripts', 'compute-body-hash.ts')];
   return words !== null && words.length === wanted.length && words.every((word, i) => word === wanted[i]) && !hasStartupFile(path.resolve(scope.cwd), scope.sandbox);
 }
