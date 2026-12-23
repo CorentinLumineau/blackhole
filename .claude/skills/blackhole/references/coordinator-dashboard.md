@@ -216,7 +216,7 @@ The status script emits markdown with:
    deliberately narrow: it says nothing about doc-tree health, which is a
    separate signal read elsewhere.
 3. **In-flight** — table: issue, phase, PR, notes
-4. **Blocked** — one line per owner gate (`awaiting-*`, `blocked-escalated:`, the owner-gate pending label) with its note, then one line per reason class: label, count, first 3 issue numbers and "and N more". The same `classifyBlocked()` as `blocked_classes` (`scripts/lib/campaign-status/blocked-classes.ts`), so counts match `--json`
+4. **Blocked** — one line per owner gate (`awaiting-*`, `blocked-escalated:`, the owner-gate pending label) with its note, then one line per reason class: label, count, first 3 issue numbers and "and N more". `classifyBlocked()` (`scripts/lib/campaign-status/blocked-classes.ts`) also fills `blocked_classes`, so counts match `--json`
 5. **Ready** — Pareto-ready issue numbers
 6. **Routing** — per active issue carrying a `route{}`: the **planned** conditional chain
    `Handle → [research?] → [investigate?] → [design-gate?] → Plan(tier) → Implement → Review([security?])`

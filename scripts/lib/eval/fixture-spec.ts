@@ -102,6 +102,12 @@ export function loadWorkerSpec(
     fail('seeds', 'must be an array of safe repo-relative paths');
   }
   if (spec.forgeIssues !== undefined) validateForgeIssues(spec.forgeIssues, fail);
+  if (spec.campaignSeed !== undefined) {
+    if (!isSafeRepoPath(spec.campaignSeed)) fail('campaignSeed', 'must be a safe path relative to the fixture');
+    const campaign = path.join(dir, spec.campaignSeed);
+    if (!fs.existsSync(path.join(campaign, 'config.json'))) fail('campaignSeed', `"${spec.campaignSeed}" holds no config.json`);
+    spec.campaignHash = treeHash(campaign);
+  }
   if (!Array.isArray(spec.rows) || spec.rows.length === 0 || !spec.rows.every(isNonEmptyString)) {
     fail('rows', 'must be a non-empty array of V-code row ids');
   }
@@ -199,6 +205,11 @@ export function fileSha256(filePath: string): string {
   return sha256Text(fs.readFileSync(filePath));
 }
 
+function treeHash(root: string): string {
+  const files = (fs.readdirSync(root, { recursive: true }) as string[]).filter((name) => fs.statSync(path.join(root, name)).isFile());
+  return sha256Text(JSON.stringify(files.map((name) => [name.split(path.sep).join('/'), fileSha256(path.join(root, name))]).sort()));
+}
+
 export function workerSpecHash(spec: WorkerFixtureSpec): string {
   const hashed = {
     agent: spec.agent,
@@ -210,6 +221,7 @@ export function workerSpecHash(spec: WorkerFixtureSpec): string {
     keep: spec.keep ?? null,
     ...(spec.forgeSeed !== undefined ? { forgeSeed: spec.forgeSeed } : {}),
     ...(spec.forgeIssues !== undefined ? { forgeIssues: spec.forgeIssues } : {}),
+    ...(spec.campaignSeed !== undefined ? { campaignSeed: spec.campaignSeed, campaignHash: spec.campaignHash } : {}),
   };
   return sha256Text(JSON.stringify(stableSort(hashed)));
 }

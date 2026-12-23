@@ -130,6 +130,10 @@ export interface WorkerFixtureSpec {
   knownFailures?: string[];
   forgeSeed?: string;
   forgeIssues?: ForgeIssueSeed[];
+  /** Directory in the fixture that holds the sandbox's campaign state (`.blackhole/`). */
+  campaignSeed?: string;
+  /** Digest of that directory's files. `loadWorkerSpec` computes it; `fixture.json` does not carry it. */
+  campaignHash?: string;
   provenance?: string;
 }
 

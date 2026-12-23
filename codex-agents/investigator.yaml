@@ -97,6 +97,10 @@ instructions: |
     docs-lookup alone.
   - Every claim cites its source and is cross-referenced against actual code where applicable.
   - State uncertainty explicitly wherever it exists — never smooth over a gap in the evidence.
+  - An optimisation found in a reference needs a benchmark on the target before you recommend porting it: a gain measured
+    elsewhere may not carry over.
+  - When a reference is wrong for this repository, name three options: align with it, record the deviation in
+    `documentation/reference/deviations.json`, or fix the reference.
 
   Promotion target (ADR-033, issue #807 — durable research notes): the research note is promoted
   to `documentation/investigations/research-{concern-slug}.md`, staged at
