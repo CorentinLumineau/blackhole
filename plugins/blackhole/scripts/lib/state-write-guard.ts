@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
-import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { INITIATIVE_STATUSES, isActiveHoldNote, MILESTONE_STATUSES, NEEDS_CHEF_LABEL, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { logQueueDecisions, logRefusals } from './decision-events.ts';
 import { drainError } from './drain-shape.ts';
 import { briefError } from './initiative-brief.ts';
@@ -173,13 +173,13 @@ const milestoneShapeError = (name: string, raw: unknown, index: number, seen: Se
   return null;
 };
 
-/** The first `depends_on` edge of one initiative that names an unknown milestone or itself, or a cycle, as a refusal reason. */
-const milestoneGraphError = (name: string, milestones: Array<Record<string, unknown>>): string | null => {
+/** The first `depends_on` edge of `milestones` that names an unknown milestone or itself, or a cycle, as a reason. */
+export const dependencyError = (milestones: Array<Record<string, unknown>>): string | null => {
   const edges = new Map<string, string[]>(milestones.map((m) => [m.id as string, (m.depends_on as string[] | undefined) ?? []]));
   for (const [id, deps] of edges) {
     for (const dep of deps) {
-      if (dep === id) return `initiative ${JSON.stringify(name)} milestone ${JSON.stringify(id)} depends_on names itself`;
-      if (!edges.has(dep)) return `initiative ${JSON.stringify(name)} milestone ${JSON.stringify(id)} depends_on names unknown milestone ${JSON.stringify(dep)}`;
+      if (dep === id) return `milestone ${JSON.stringify(id)} depends_on names itself`;
+      if (!edges.has(dep)) return `milestone ${JSON.stringify(id)} depends_on names unknown milestone ${JSON.stringify(dep)}`;
     }
   }
   const state = new Map<string, 'open' | 'done'>();
@@ -191,7 +191,12 @@ const milestoneGraphError = (name: string, milestones: Array<Record<string, unkn
     state.set(id, 'done');
     return found;
   };
-  return [...edges.keys()].some(cyclic) ? `initiative ${JSON.stringify(name)} has a depends_on cycle` : null;
+  return [...edges.keys()].some(cyclic) ? 'has a depends_on cycle' : null;
+};
+
+const milestoneGraphError = (name: string, milestones: Array<Record<string, unknown>>): string | null => {
+  const reason = dependencyError(milestones);
+  return reason && `initiative ${JSON.stringify(name)} ${reason}`;
 };
 
 /**
@@ -212,6 +217,7 @@ export const initiativeError = (queueRoot: Record<string, unknown>): string | nu
       if (!ini) return `initiative ${JSON.stringify(name)} is not an object`;
       if (!isNonEmptyString(ini.topic)) return `initiative ${JSON.stringify(name)} topic is not a non-empty string`;
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
+      if (ini.plan_file !== undefined && !isNonEmptyString(ini.plan_file)) return `initiative ${JSON.stringify(name)} plan_file is not a non-empty string`;
       const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
       if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
       if (ini.perpetual !== undefined && ini.perpetual !== true) return `initiative ${JSON.stringify(name)} perpetual is not true; leave it out instead`;
@@ -346,16 +352,18 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 
 // The fields a forge-sync link of an entry's own PR writes: the PR number, the phase, and `pr_facts` (the facts forge-sync derives from that PR).
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts'];
-// Fields `reconcile` in scripts/lib/forge-sync.ts rewrites on every sync pass.
-const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps'];
+// Fields the forge sync derives from the issue on every pass (`syncQueue`, `reconcile` in scripts/lib/forge-sync.ts).
+// One missing here refuses every sync that changes it together with an advance.
+const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind'];
 const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
-/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while reconcile may refresh forge metadata. Any other changed field makes it a bound transition. */
+/** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` derived from it) while the sync may refresh forge metadata and set or clear its bare `needs-chef` note. Any other changed field makes it a bound transition. */
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
+  const syncNote = (cur.notes === NEEDS_CHEF_LABEL && !isActiveHoldNote(prev.notes)) || (prev.notes === NEEDS_CHEF_LABEL && cur.notes === null);
   const rest = (e: Record<string, unknown>) =>
-    Object.fromEntries(Object.entries(e).filter(([k]) => !FORGE_SYNC_EXEMPT_KEYS.includes(k)));
+    Object.fromEntries(Object.entries(e).filter(([k]) => !FORGE_SYNC_EXEMPT_KEYS.includes(k) && !(syncNote && k === 'notes')));
   return isDeepStrictEqual(rest(cur), rest(prev));
 };
 

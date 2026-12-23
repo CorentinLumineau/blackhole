@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { main, readRatio } from './issues-per-pr.ts';
-import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
+import { WINDOW_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 
 const NOW = Date.parse('2026-12-23T12:00:00Z');
@@ -33,9 +33,9 @@ describe('issues-per-pr', () => {
   });
 
   test('a listing at its limit that stops inside the window is not read', async () => {
-    const rows = Array.from({ length: MERGED_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z' }));
+    const rows = Array.from({ length: WINDOW_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z' }));
     expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows } }))).week).toBeNull();
-    expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows.slice(1) } }))).week).toMatchObject({ merged_prs: MERGED_PR_LIMIT - 1 });
+    expect((await readRatio(campaign({ repo: 'acme/widgets' }), NOW, fakeForge({ prs: { all: rows.slice(1) } }))).week).toMatchObject({ merged_prs: WINDOW_PR_LIMIT - 1 });
   });
 
   test('prints every repository, and exits 1 when one of them was not read', async () => {

@@ -41,7 +41,7 @@ export function fakeForge(script: FakeForge = {}): FakeForgeAdapter {
     async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}) {
       calls.push(`prList:${filter.state ?? 'open'}:${filter.limit ?? ''}`);
       const rows = filter.state === 'open' || filter.state === undefined ? script.prs?.open : script.prs?.all;
-      return rows ?? missing(`prList ${filter.state}`);
+      return rows?.slice(0, filter.limit) ?? missing(`prList ${filter.state}`);
     },
     async prView(n: number) {
       calls.push(`prView:${n}`);

@@ -22,7 +22,7 @@ import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readPromotedReviews, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { promotionGap } from './lib/merge-gate/review-independence.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
@@ -32,8 +32,8 @@ import { prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
 import { pauseBroken } from './lib/stop-rules.ts';
 import { isMilestoneOpen } from './lib/wave-group.ts';
 import { worktreeActivity } from './lib/worktree-activity.ts';
-import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
-import { addPendingDecision, readPendingDecisions, withDecisionsLock, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
+import { prRowFetcher, readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { addPendingDecision, noteShownIdsLocked, readPendingDecisions, withDecisionsLock, writePendingDecisions, type PendingFile } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, ownerGoneForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
@@ -84,7 +84,7 @@ const MERGEABILITY_WAIT_MS = 1000;
 
 /**
  * The PR rows, with `mergeable` read from the PR itself for each open one in `linked` whose list row does not carry it
- * (GitHub's never does). The forge computes it on demand, so after the base moved the first read only starts the work and
+ * (GitHub's never does) or leaves it unknown (a Gitea row that is not a draft: a draft has no answer to read). The forge computes it on demand, so after the base moved the first read only starts the work and
  * answers null: those are read once more, after one shared wait. A read that fails leaves it unknown.
  */
 async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: ReadonlySet<number>, wait: (ms: number) => Promise<void>): Promise<ForgePr[]> {
@@ -102,7 +102,8 @@ async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: R
     }
     return unknown;
   };
-  const pending = await read(prs.filter((row) => row.state === 'OPEN' && row.mergeable === undefined && linked.has(row.number)).map((row) => row.number));
+  const unanswered = (row: ForgePr): boolean => row.mergeable === undefined || (row.mergeable === null && !row.draft);
+  const pending = await read(prs.filter((row) => row.state === 'OPEN' && unanswered(row) && linked.has(row.number)).map((row) => row.number));
   if (pending.length > 0) {
     await wait(MERGEABILITY_WAIT_MS);
     await read(pending);
@@ -212,6 +213,15 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
 }
 
 /**
+ * Installs the parked list and notes each id minted since `before`, under the caller's lock: the owner reads it on the
+ * dashboard. The id of a question that was already parked is not noted again, since it may have been told for another one.
+ */
+function writeParked(campaignDir: string, before: PendingFile, file: PendingFile): void {
+  writePendingDecisions(campaignDir, file);
+  noteShownIdsLocked(campaignDir, file.decisions.filter((d) => !before.decisions.some((b) => b.id === d.id)));
+}
+
+/**
  * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
  * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
  */
@@ -221,7 +231,8 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   withDecisionsLock(campaignDir, () => {
-    let file = readPendingDecisions(campaignDir);
+    const before = readPendingDecisions(campaignDir);
+    let file = before;
     for (const { issue, pr } of result.landed) {
       ({ file } = addPendingDecision(file, {
         question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
@@ -236,7 +247,7 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
         created_at: now,
       }));
     }
-    writePendingDecisions(campaignDir, file);
+    writeParked(campaignDir, before, file);
   });
 }
 
@@ -263,7 +274,8 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   withDecisionsLock(campaignDir, () => {
-    let file = readPendingDecisions(campaignDir);
+    const before = readPendingDecisions(campaignDir);
+    let file = before;
     for (const { id, issues } of result.paused) {
       const ini = result.queue.initiatives![id];
       const resume = `initiative-design.ts --resume --initiative ${id}`;
@@ -284,7 +296,7 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
         created_at: now,
       }));
     }
-    writePendingDecisions(campaignDir, file);
+    writeParked(campaignDir, before, file);
   });
 }
 
@@ -392,17 +404,19 @@ export async function runForgeSync(
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const tips = readClaims(store);
   const claims = tips && claimView(tips, me, Date.parse(now));
-  const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null));
+  const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n, prRowFetcher(path.dirname(path.resolve(campaignDir)))) : null));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), readLanding);
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
+  const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
+  const promotedReviews = readPromotedReviews(first.queue, prs, headGap);
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, landedDeps, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
@@ -422,7 +436,6 @@ export async function runForgeSync(
   landedDeps = await readLandedDeps(adapter, preview, { issues, prs }, readLanding);
   const linkedPrs = Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : []));
   prs = await withMergeability(adapter, prs, new Set(linkedPrs), opts.wait ?? ((ms) => Bun.sleep(ms)));
-  const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
   const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {
     const dryResult: ForgeSyncResult = sync(first.queue, verdictReads);

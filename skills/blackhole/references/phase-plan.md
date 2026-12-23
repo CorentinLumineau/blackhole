@@ -120,6 +120,12 @@ alone included. For a round that no longer has the claim output, take the entry'
 re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
+When the entry's initiative has a `plan_file`, say so in the implementer's Objective, with the initiative and milestone id, and
+tell it to follow `.cursor/skills/blackhole/references/initiative-outcome.md`: the pull request then carries the
+milestone's result. The implementer prompt does not name that file, so without this line the result is lost. The claim reads the plan
+file of the main clone, so fast-forward that clone first (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/repo-state-guard.ts fast-forward`). A claim refused
+because the plan file shows the milestone over, started or taken elsewhere is not retried: re-run `phase-handle.md` § Initiatives from a plan file.
+
 ## Phase label
 
 On planner spawn, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --set plan --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked at an owner gate.

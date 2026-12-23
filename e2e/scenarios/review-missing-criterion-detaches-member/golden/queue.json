@@ -41,12 +41,12 @@
     },
     "12": {
       "title": "Back off on retry",
-      "phase": "review",
+      "phase": "plan",
       "status": "ready",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 13,
+      "pr": null,
       "migration_slot": false,
       "touch_paths": [
         "src/sync/**"
@@ -61,18 +61,12 @@
       "milestone": null,
       "epic_parent": 10,
       "ac_count": 1,
-      "notes": "auto-sync ingest",
+      "notes": null,
+      "group_demoted": true,
       "pareto": {
         "gain": 7,
         "effort": 2,
         "priority": 63
-      },
-      "pr_facts": {
-        "state": "open",
-        "verdict": null,
-        "mergeable": null,
-        "read_at": "<ts>",
-        "draft": false
       }
     }
   }

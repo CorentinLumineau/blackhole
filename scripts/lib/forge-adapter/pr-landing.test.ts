@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { parseFoldMarker, prLandingFromRow, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
+import * as gtCli from './gt-cli.ts';
+import { parseFoldMarker, prLandingFromRow, prRowFetcher, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
 
 describe('readPrHeadSha', () => {
   const SHA = 'c'.repeat(40);
@@ -82,6 +83,23 @@ describe('readPrLanding', () => {
 
   test('a forge with no reader is null', () => {
     expect(readPrLanding('gitlab' as never, 'o/r', 7, () => ({ state: 'open' }))).toBeNull();
+  });
+});
+
+describe('prRowFetcher', () => {
+  test.each([
+    ['a repo beside a campaign repo with a host is on that host', 'team/lib', 'git.corp.test/team/app', 'git.corp.test/team/lib'],
+    ['a sub-path stays part of the host', 'team/lib', 'corp.test/git/team/app', 'corp.test/git/team/lib'],
+    ['a repo that names its host keeps it', 'other.test/team/lib', 'git.corp.test/team/app', 'other.test/team/lib'],
+    ['with no host anywhere the checkout decides', 'team/lib', 'team/app', 'team/lib'],
+  ])('%s', (_label, repo, campaignRepo, named) => {
+    const spy = spyOn(gtCli, 'runGtApiJson').mockReturnValue({ data: { state: 'open' }, headers: '' });
+    try {
+      prRowFetcher('/work', campaignRepo)('gitea', repo, 4);
+      expect(spy.mock.calls).toEqual([['GET', 'repos/team/lib/pulls/4', undefined, { repo: named, checkout: '/work' }]]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

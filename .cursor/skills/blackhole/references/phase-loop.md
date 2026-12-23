@@ -75,8 +75,8 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 | `action` | What to do |
 |----------|------------|
 | `none` | Continue. A younger PR that overlaps this one triggers nothing: the younger PR stacks on this one, and this one stays put |
-| `restack` | An older open PR newly overlaps. Run `stack-repair.ts restack --apply --child-issue <N> --parent-branch <b> --parent-pr <P'> --repo-slug <owner/repo> --repo-root <abs> --queue <abs queue.json>`: the parent PR is mapped to its queue issue, so the child gets `stacked_on` (a parent PR outside the queue records `stacked_on_pr` only, which every stack lookup also reads) (`merge-gate.md` § 7): a merge of the older head plus a retarget, never a rebase or force-push. Edit the stack comment and `notes`. The head changed, so CI reruns: at point (iv) STOP this issue's merge for the turn |
-| `restack` with `alsoOverlaps` | The parent is the tip of the lowest-numbered chain. For each other overlapping chain whose root the campaign owns, restack that root onto the chosen tip (linearize). An external root is left alone and noted `also-overlaps:#<N>` |
+| `restack` | An older open PR newly overlaps. Run `stack-repair.ts restack --apply --child-issue <N> --parent-branch <b> --parent-pr <P'> --repo-slug <owner/repo> --repo-root <abs> --queue <abs queue.json>`: the parent PR is mapped to its queue issue, so the child gets `stacked_on` (a parent PR outside the queue records `stacked_on_pr` and clears `stacked_on`; every stack lookup reads both) (`merge-gate.md` § 7): a merge of the older head plus a retarget, never a rebase or force-push. `restack conflict` (exit 1) moves the base and pushes nothing: the worker merges `origin/<b>` into the child (never a rebase) and pushes, then run the same command again, which records the edge. `restack refused` pushes nothing and records nothing: `stale-parent-work` names the files in which the child still holds work the rewritten parent dropped, for the worker to take out before the next run; after `push-rejected` the base has already moved, so run the command again. Edit the stack comment and `notes`. The head changed, so CI reruns: at point (iv) STOP this issue's merge for the turn |
+| `restack` or `keep` with `alsoOverlaps` | The parent is the tip of the lowest-numbered chain, or, for `keep`, the open one the PR already has: its base stays, because moving it would drop that parent's work and bring the overlap back on the next check. For each other overlapping chain, take its lowest PR that is not below this one (a PR both chains stand on stays where it is): when the campaign owns it, restack it onto `parentBranch` (linearize). An external one is left alone and noted `also-overlaps:#<N>`; once the parent lands, the re-check stacks the PR on it. `keep` stops nothing else in this protocol |
 | `defer` | Depth cap: leave the PR as it is and note it |
 | `hold` | A fork parent (`unstackable-parent:fork:#<N>`): hold this PR's merge until #<N> merges or closes |
 | `unknown` (exit 3) | The snapshot or a merge-tree check could not run. STOP this issue's merge for the turn and retry next turn; unknown never certifies "no overlap" |
@@ -84,7 +84,7 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 Gate (V-STACK-02): once the decision above is applied, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/stack-check.ts --pr <P>
 --repo-slug <owner/repo> --repo-root <abs>` at the same four points. Exit 1 means the PR still
 overlaps an open PR it is not stacked on: do not request review and STOP this issue's merge for the
-turn. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
+turn. A `keep` decision passes (exit 0) and its message names each `also-overlaps:#<N>`. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
 pass the snapshot with `--open-prs <json>`. `--fix` prints the restack command.
 
 A parent idle for 72 hours, or in `needs-chef` or `blocked`, can be left through an owner-approved
@@ -309,8 +309,8 @@ For issue N, PR P:
    turn's normal `hunt_state` read-modify-write. If `loop_counter % 5 == 0` (a fixed interval),
    dispatch **one** hunt wave — round-robin kind selection per the "Round-robin kind selection"
    convention (cycle `kaizen.kinds` in array order; among kinds where
-   `hunt_state.kinds.<kind>.exhausted != true`, pick the lowest `waves` count, ties broken by
-   array order) — following the full wave protocol in § Kaizen hunt dispatch below, **before**
+   `hunt_state.kinds.<kind>.exhausted != true` and `waves < kaizen.max_waves`, pick the lowest
+   `waves` count, ties broken by array order) — following the full wave protocol in § Kaizen hunt dispatch below, **before**
    building the ready set in step 2. Hunted issues never displace human-authored ones beyond
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
@@ -350,6 +350,8 @@ queue.json: no in-flight entries
 ```
 
 When `docs_governance.enabled` resolves `true` and `documentation/` exists, also check `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`: do not report campaign complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists (file it via Continuous Discovery above and continue the loop).
+
+When an initiative in `queue.json` has a `plan_file`, also run `scripts/initiative-plan.ts` for it without `--apply` (`phase-handle.md` § Initiatives from a plan file): do not report campaign complete while it lists a milestone under `unrecorded`. A docs-only pull request records it (`initiative-outcome.md`).
 
 When the block above is all-empty (the pre-existing `leave-open`-aware check, unchanged and
 extended, not replaced), do **not** immediately declare campaign complete — first evaluate the
@@ -392,7 +394,8 @@ campaign?"
 
 - **Yes** — re-fire the Campaign Launch Configuration Gate (`coordinator.md`
   § Bootstrap preflight, ADR-005) before the next orchestrator spawn, so the
-  user reconfigures scope and `merge_mode` for the new campaign. The actor is
+  user reconfigures scope and `merge_mode` for the new campaign, and its step 6
+  reopens the hunt kinds (`scripts/hunt-reset.ts`). The actor is
   the coordinator under Pattern B; under Pattern C there is no coordinator, so
   the **foreground orchestrator** (main chat) re-fires it — see
   `claude-code-native.md` § Bootstrap gate ownership. A restart is a new
@@ -464,7 +467,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    path, `V-INT-02`) with:
    - Title: `[Kaizen] <summary>`
    - `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` per `forge-sync.md` § Pareto line and label (`pareto_line` closes the body, `--label "$pareto_label"`)
-   - Body: `src/references/hunt/filing.md` template verbatim
+   - Body: `.cursor/skills/blackhole/references/hunt/filing.md` template verbatim
    - Size label: effort 1–2 → `size:xs`; effort 3 → `size:s`; effort 4–6 → `size:m`;
      effort 7–8 → `size:l`; effort 9–10 **or** multi-file blast radius (any effort) →
      `size:xl` (Codebase Conventions "Size-label mid-band fill" note). If the `size:l`/
@@ -497,12 +500,14 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    that issue's pull request carries the report into `documentation/audits/`. A wave that filed nothing keeps its
    findings in the ledger only. Then update `hunt_state.kinds.<kind>` atomically in the same write: merge this
    wave's `territory.bands_scanned` into `bands_done`, increment `waves`, set
-   `last_wave_at` to now. Same atomic write protocol as every other `hunt_state`/ledger
+   `last_wave_at` to now, and set `exhausted: true` when `territory.exhausted` is. Same atomic write protocol as every other `hunt_state`/ledger
    mutation (`blackhole-state.md` § Write protocol): validate via `state-write-guard.ts`
    (never `jq empty` alone), `.tmp` + `mv`, bump `refreshed_at`.
-   - **Dry-wave counter.** `hunt_state.kinds.<kind>.dry_waves` (new, additive per-kind
-     integer field): increment when this completed wave filed zero issues (step 3
-     produced nothing above the gate); reset to `0` on any wave that files `>= 1` issue.
+   - **Dry-wave counter.** `hunt_state.kinds.<kind>.dry_waves`: increment when this completed
+     wave filed zero issues (step 3 produced nothing above the gate); reset to `0` on any wave
+     that files `>= 1` issue. A wave returned with `degraded: true` leaves it unchanged: it could
+     not run, so it proves nothing about the territory. It still counts in `waves`, so
+     `max_waves` ends the hunt of a kind that never can run.
      When `dry_waves` reaches `3`, force `hunt_state.kinds.<kind>.exhausted = true` in
      this same atomic write.
 
@@ -510,14 +515,19 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
 
 - **Territory exhausted** — every kind in `kaizen.kinds` has
   `hunt_state.kinds.<kind>.exhausted == true` (via the hunter's own `territory.exhausted`
-  signal merging into `bands_done`, via `max_waves`, or via 3 dry waves below): no further
+  signal, or via 3 dry waves below) or has reached `max_waves`: no further
   automatic hunt waves dispatch; the on-empty check in § Campaign complete falls through to
   campaign-complete.
-- **`max_waves` reached (per-kind)** — `hunt_state.kinds.<kind>.waves >= kaizen.max_waves`
-  forces that kind `exhausted: true`; other, non-exhausted kinds remain eligible for
-  round-robin selection.
+- **`max_waves` reached (per-kind)** — while `hunt_state.kinds.<kind>.waves >= kaizen.max_waves`
+  the kind gets no wave; other, non-exhausted kinds remain eligible for round-robin selection.
+  The cap is compared at each dispatch and never written as `exhausted`, so raising
+  `kaizen.max_waves` reopens the kind where it stopped.
 - **3 consecutive dry waves (per-kind)** — see step 5's dry-wave counter above; forces that
   kind `exhausted: true` in the same atomic write as the third dry wave.
+- **Reopening** — `exhausted` lasts for the campaign. `scripts/hunt-reset.ts` clears it, with
+  `waves`, `dry_waves` and `bands_done`, for every kind in `kaizen.kinds` when a new campaign
+  starts or the owner asks to hunt again (`coordinator.md` § Bootstrap preflight, steps 5 and 6).
+  Restate its one line; exit `1` changes nothing, so report it and go on.
 - **Gated-batch mid-flight no-op** — see above; a per-turn skip, not a per-kind exhaustion —
   no counters are consumed and no wave is counted dry.
 

@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "title": "Tidal pool",
+  "milestones": [
+    {
+      "id": "drain",
+      "title": "Drain",
+      "issues": [
+        41
+      ]
+    },
+    {
+      "id": "refill",
+      "title": "Refill",
+      "depends_on": [
+        "drain"
+      ],
+      "issues": [
+        42
+      ]
+    },
+    {
+      "id": "opening",
+      "title": "Open",
+      "depends_on": [
+        "refill"
+      ],
+      "document": "documentation/milestones/tidal-pool/opening.md"
+    }
+  ],
+  "house": "kept as it is"
+}

@@ -182,6 +182,23 @@ describe('(h) integration base SHA pins the throwaway integration', () => {
     expect(out.reason).toContain('target_branch moved past integration base');
   });
 
+  test('a moved base voids only the batch verdict: green singles on the current heads still merge', () => {
+    for (const batch of ['green', 'red', 'pending'] as const) {
+      const out = settleBatch({
+        members: three,
+        target_branch: 'main',
+        batch,
+        batch_heads: heads(three),
+        integration_base_sha: base,
+        target_branch_tip: newer,
+        singles: { 1: 'green', 2: 'red', 3: 'green' },
+        single_heads: { ...heads(three), 3: hex('older') },
+      });
+      expect(out).toMatchObject({ merge: [1], failing: [2], verify_singly: [3], pending: [] });
+      expect(out.reason).toContain('target_branch moved past integration base');
+    }
+  });
+
   test('settle merges on a green batch when the target tip still matches the integration base', () => {
     const out = settleBatch({ members: three, target_branch: 'main', batch: 'green', batch_heads: heads(three), integration_base_sha: base, target_branch_tip: base });
     expect(out.merge).toEqual([1, 2, 3]);

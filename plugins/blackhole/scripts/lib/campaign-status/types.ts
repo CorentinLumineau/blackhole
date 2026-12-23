@@ -129,6 +129,8 @@ export type StopRules = { max_consecutive_failures?: number; min_kpi_delta?: num
 export type Initiative = {
   topic: string;
   status: string;
+  /** The plan file its milestones were taken from (`initiative-plan.ts`); absent on an initiative the campaign designed itself. */
+  plan_file?: string;
   /** It never becomes `done`: with every milestone over it is designed again. */
   perpetual?: true;
   brief?: InitiativeBrief;

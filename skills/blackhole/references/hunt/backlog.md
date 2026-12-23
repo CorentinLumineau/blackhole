@@ -33,7 +33,9 @@ and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 **Data sources** (read-only):
 
-1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,body,labels`
+1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,body,labels --limit 1000`
+   (without `--limit` the forge CLI returns the 30 newest). A list of exactly `1000` rows is truncated:
+   raise the limit and read it again before you compare anything.
 2. `queue.json` for `touch_paths`, `phase`, `status` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 

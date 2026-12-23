@@ -38,7 +38,7 @@ vcodes: [V-SEC-01, V-SEC-02, V-SEC-03, V-SEC-04, V-SEC-11, V-SEC-13, V-SEC-14]
     logic the PR ships, not the worker's own shell commands (PreToolUse hooks).
 *   **Security-mode attack-signature scan** (when `review-core.md` § Security-mode review's gate
     resolves `true`): run the diff-scoped pattern scan per
-    `src/references/security-attack-signatures.md` — cite by path; do not restate patterns in
+    `{{AGENT_DIR}}/skills/blackhole/references/security-attack-signatures.md` — cite by path; do not restate patterns in
     this section. Apply only signatures whose matching constructs appear on changed lines.
 *   **Non-goal**: a pattern match alone is never sufficient for a `BLOCK` finding — every
     security issue still requires a concrete attack scenario per `V-SEC-06`.

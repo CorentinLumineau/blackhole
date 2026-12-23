@@ -17,7 +17,6 @@ import {
   parentPrOf,
   planRepair,
   planRestack,
-  recordParentTip,
   recordStackEdge,
   nativeRetargetGuard,
   retargetAndVerify,
@@ -121,34 +120,27 @@ describe('planRepair (pure)', () => {
   });
 });
 
-describe('planRestack and recordParentTip (pure)', () => {
-  test('a restack merges the parent head, then retargets onto the parent branch', () => {
+describe('planRestack and recordStackEdge (pure)', () => {
+  test('a restack computes the merge, then retargets onto the parent branch, then pushes', () => {
     const plan = planRestack(child(), 'blackhole/issue-2400', 'o/r', '/repo');
-    expect(plan.commands[1]).toBe('gh api -X PATCH repos/o/r/pulls/2403 -f base=blackhole/issue-2400');
-    expect(plan.commands[3]).toContain('merge-tree --write-tree --name-only blackhole/issue-2403 origin/blackhole/issue-2400');
+    expect(plan.commands[1]).toContain('merge-tree --write-tree --name-only blackhole/issue-2403 origin/blackhole/issue-2400');
+    expect(plan.commands[3]).toBe('gh api -X PATCH repos/o/r/pulls/2403 -f base=blackhole/issue-2400');
+    expect(plan.commands.at(-1)).toContain(' push origin ');
   });
 
   test('a child with no PR cannot be restacked', () => {
     expect(planRestack(child({ pr: null }), 'p', 'o/r', '/repo').refusal).toContain('no PR recorded');
   });
 
-  test('records the new parent tip, and the stack link when a parent issue is given', () => {
-    const queue = { issues: { '2403': { status: 'ready', stacked_on: 2400, parent_tip_sha: 'old' } } };
-    expect(recordParentTip(queue, 2403, 'newtip')).toBe(true);
-    expect(queue.issues['2403']).toMatchObject({ parent_tip_sha: 'newtip', stacked_on: 2400 });
-    expect(recordParentTip(queue, 2403, 'tip3', 2411)).toBe(true);
-    expect(queue.issues['2403']).toMatchObject({ parent_tip_sha: 'tip3', stacked_on: 2411 });
+  test('writes the whole edge, so a parent with no queue issue leaves nothing of the previous one', () => {
+    const queue = { issues: { '2403': { status: 'ready', stacked_on: 2400, stacked_on_pr: 10, parent_branch: 'blackhole/issue-2400', parent_tip_sha: 'old' } } };
+    const edge = { stacked_on: null, stacked_on_pr: 157, parent_branch: 'feat/external', parent_tip_sha: 'new' };
+    expect(recordStackEdge(queue, 2403, edge)).toBe(true);
+    expect(queue.issues['2403']).toEqual({ status: 'ready', ...edge } as never);
   });
 
   test('an issue absent from the queue is reported, not invented', () => {
-    expect(recordParentTip({ issues: {} }, 1, 'x')).toBe(false);
-  });
-
-  test('records the open PR a child was restacked onto, queue issue or not', () => {
-    const queue = { issues: { '2403': { status: 'ready' } } };
-    expect(recordStackEdge(queue, 2403, 157, 'feat/external')).toBe(true);
-    expect(queue.issues['2403']).toMatchObject({ stacked_on_pr: 157, parent_branch: 'feat/external' });
-    expect(recordStackEdge({ issues: {} }, 1, 2, 'b')).toBe(false);
+    expect(recordStackEdge({ issues: {} }, 1, { stacked_on: null, stacked_on_pr: 2, parent_branch: 'b', parent_tip_sha: 'x' })).toBe(false);
   });
 });
 
@@ -486,10 +478,8 @@ describe('stacked_on_pr edge (restack onto a campaign parent)', () => {
     const parent = issueOfPr(queue.issues, 70);
     expect(parent).toBe(7);
     expect(issueOfPr(queue.issues, 999)).toBeUndefined();
-    recordStackEdge(queue, 9, 70, 'blackhole/issue-7');
+    recordStackEdge(queue, 9, { stacked_on: parent ?? null, stacked_on_pr: 70, parent_branch: 'blackhole/issue-7', parent_tip_sha: 'bbb' });
     expect(findStackedChildren(queue.issues, 7).map((c) => c.issue)).toEqual([9]);
-    recordParentTip(queue, 9, 'bbb', parent);
-    expect(queue.issues['9']).toMatchObject({ stacked_on: 7, stacked_on_pr: 70, parent_tip_sha: 'bbb' });
   });
 });
 
@@ -573,11 +563,13 @@ describe('parent-landed resolves the parent PR from the queue', () => {
 
 describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge settings', () => {
   /** Answers the identity gate, then each `gt api` call with `reply(argv, stdin)`; a non-zero status mirrors `gt api` on a non-2xx. */
-  const gtReply = (reply: (argv: string[], input?: string) => { status?: number; stdout?: unknown; stderr?: string }) => {
+  const gtReply = (reply: (argv: string[], input?: string) => { status?: number; stdout?: unknown; stderr?: string }, origin?: string) => {
     gtCli.resetGtIdentityCache();
     return spyOn(childProcess, 'spawnSync').mockImplementation(((_tool: string, argv: string[], options?: { input?: string }) => {
       const base = { pid: 1, output: [], signal: null };
+      if (_tool === 'git') return origin ? { ...base, status: 0, stdout: origin, stderr: '' } : { ...base, status: 1, stdout: '', stderr: 'no origin' };
       if (argv[0] === '--version') return { ...base, status: 0, stdout: 'gt version 2.0.0\nhttps://gitea.com/gitea/cli/releases/tag/v2.0.0\n', stderr: '' };
+      if (argv[0] === 'auth') return { ...base, status: 0, stdout: '[{"host":"https://host"}]', stderr: '' };
       const r = reply(argv, options?.input);
       return { ...base, status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? {}), stderr: r.stderr ?? 'HTTP/1.1 200 OK\n' };
     }) as never);
@@ -607,8 +599,8 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
 
   test('a Gitea plan names the gt api PATCH and its read-back, never gh', () => {
     const plan = planRepair(child(), 'main', 'git.example/owner/repo', '/repo', 'gitea');
-    expect(plan.commands[1]).toBe(`gt api -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
-    expect(plan.commands[2]).toBe('gt api repos/owner/repo/pulls/2403 (compare .base.ref)');
+    expect(plan.commands[1]).toBe(`gt api --host git.example -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
+    expect(plan.commands[2]).toBe('gt api --host git.example repos/owner/repo/pulls/2403 (compare .base.ref)');
     const restack = planRestack(child(), 'blackhole/issue-2400', 'owner/repo', '/repo', 'gitea');
     expect([...plan.commands, ...restack.commands].some((c) => c.startsWith('gh '))).toBe(false);
   });
@@ -616,7 +608,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
   test('a Gitea retarget PATCHes then reads the base back; equality passes', () => {
     const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('main') }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'host/owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'host/owner/repo', 'gitea', '/work'));
       expect(value).toBe(true);
       expect(logs).toEqual(['#2403: retarget — base.ref == main']);
       const api = spy.mock.calls.filter((c) => (c[1] as string[])[0] === 'api');
@@ -629,10 +621,23 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
     }
   });
 
+  test('a Gitea retarget is sent to the instance of the checkout it is given', () => {
+    const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('main') }), 'https://host/owner/repo.git');
+    try {
+      expect(captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work')).value).toBe(true);
+      const calls = spy.mock.calls as unknown as Array<[string, string[], { env?: NodeJS.ProcessEnv }]>;
+      expect(calls.find(([tool]) => tool === 'git')?.[1]).toEqual(['-C', '/work', 'remote', 'get-url', 'origin']);
+      expect(calls.filter(([, argv]) => argv[0] === 'api').map(([, , options]) => options.env?.GITEA_CLI_HOST)).toEqual(['https://host', 'https://host']);
+    } finally {
+      spy.mockRestore();
+      gtCli.resetGtIdentityCache();
+    }
+  });
+
   test('a Gitea retarget whose read-back base differs is reported as a failure', () => {
     const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('blackhole/issue-2400') }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work'));
       expect(value).toBe(false);
       expect(logs.join('\n')).toContain('retarget did not apply — base.ref is "blackhole/issue-2400", expected "main"');
     } finally {
@@ -643,7 +648,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
   test('a Gitea retarget whose PATCH fails is a failure, not an exception', () => {
     const spy = gtReply(() => ({ status: 1, stdout: { message: 'nope' }, stderr: 'HTTP/1.1 422 Unprocessable Entity\nError: validation failed (HTTP 422 PATCH /api/v1/repos/owner/repo/pulls/2403)\n' }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work'));
       expect(value).toBe(false);
       expect(logs.join('\n')).toContain('HTTP 422');
     } finally {
@@ -667,7 +672,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
       error: null,
     }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work'));
       expect(value).toBe(true);
       expect(logs).toEqual(['#2403: retarget — base.ref == main']);
       const calls = spy.mock.calls.map((c) => [c[0], c[1], c[2]]);
@@ -688,7 +693,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
       error: null,
     });
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work'));
       expect(value).toBe(false);
       expect(logs).toEqual(['#2403: retarget failed — base not read back: gh: Validation Failed (HTTP 422)']);
       expect(spy.mock.calls.map((c) => c[0])).toEqual(['PATCH']);
@@ -1102,7 +1107,7 @@ describe('G1: a native stack member is never retargeted', () => {
     const err = console.error;
     console.error = (m: string) => void errors.push(m);
     try {
-      return { ok: retargetAndVerify(child(), 'main', 'owner/repo', 'github', nativeRetargetGuard(campaignDir(stackApi))), calls, errors };
+      return { ok: retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work', nativeRetargetGuard(campaignDir(stackApi))), calls, errors };
     } finally {
       console.error = err;
       spy.mockRestore();
@@ -1560,6 +1565,7 @@ describe('folded-into parent skips destructive replay', () => {
       expect(output).toContain('skip-folded');
       expect(output).not.toContain('stack-parent-abandoned');
       expect(gitCalls).toEqual([]);
+      expect(JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['11']).toMatchObject({ stacked_on: 10, parent_tip_sha: 'a'.repeat(40) });
 
       const landed = capture(() => main(['parent-landed', '--parent-pr', '110', '--repo-slug', 'o/r'], fetchFolded));
       expect(landed.value).toBe(5);
@@ -1724,5 +1730,355 @@ describe('restack --apply against a parent head that moved', () => {
     expect(r.output).toContain('restack conflict in: shared.txt — nothing pushed');
     expect(r.childAfter).toBe(r.childBefore);
     expect(r.queue).toBe(r.queueBefore);
+  });
+});
+
+describe('a child that changes parent', () => {
+  type Edge = Record<'stacked_on' | 'stacked_on_pr' | 'parent_branch' | 'parent_tip_sha', unknown>;
+  const [first, childBranch, second] = [1, 2, 3].map((n) => childBranchFor(n));
+
+  /** `first` changes a.txt and carries the child; `second` changes b.txt and is cut from the same trunk. `run` gets the CLI and the forge's base of PR 42. */
+  const withRepo = (
+    issues: (tips: { first: string; second: string }) => QueueIssues,
+    run: (h: {
+      tips: { first: string; second: string };
+      git: (...args: string[]) => string;
+      write: (file: string, text: string) => void;
+      commit: (message: string) => void;
+      landFirst: () => void;
+      cli: (...args: string[]) => number;
+      base: () => string;
+      setParentBase: (ref: string) => void;
+      output: () => string;
+      edge: () => Edge;
+      published: (file: string) => string;
+    }) => void,
+  ) => {
+    const root = makeTempDir('blackhole-parent-change');
+    const work = `${root}/work`;
+    const queuePath = `${root}/queue.json`;
+    const exec = (cwd: string, ...args: string[]) => {
+      const r = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf-8' });
+      if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+      return r.stdout.trim();
+    };
+    const git = (...args: string[]) => exec(work, ...args);
+    const write = (file: string, text: string) => fs.writeFileSync(`${work}/${file}`, text);
+    const commit = (message: string) => {
+      git('add', '-A');
+      git('commit', '-qm', message);
+    };
+    let prBase = first;
+    let parentBase: string | null = null;
+    const logs: string[] = [];
+    const log = (m: string) => void logs.push(m);
+    const spies = [
+      spyOn(console, 'log').mockImplementation(log),
+      spyOn(console, 'error').mockImplementation(log),
+      spyOn(ghCli, 'runGhApi').mockImplementation((method: string, _endpoint: string, body?: unknown) => {
+        if (method === 'PATCH') prBase = (body as { base: string }).base;
+        return {
+          status: 0,
+          stdout: JSON.stringify({ number: 42, state: 'open', head: { ref: childBranch, sha: 'abc' }, base: { ref: prBase } }),
+          stderr: '',
+          error: null,
+        };
+      }),
+    ];
+    try {
+      exec(root, 'init', '-q', '--bare', '-b', 'main', `${root}/origin.git`);
+      exec(root, 'init', '-q', '-b', 'main', work);
+      git('config', 'user.email', 'campaign@example.invalid');
+      git('config', 'user.name', 'campaign');
+      git('remote', 'add', 'origin', `${root}/origin.git`);
+      for (const file of ['a.txt', 'b.txt', 'c.txt']) write(file, '0\n');
+      commit('base');
+      git('checkout', '-qb', second);
+      write('b.txt', 'second\n');
+      commit('second work');
+      git('checkout', '-qb', first, 'main');
+      write('a.txt', 'first\n');
+      commit('first work');
+      git('checkout', '-qb', childBranch);
+      write('c.txt', 'child\n');
+      commit('child work');
+      git('push', '-q', 'origin', 'main', first, second, childBranch);
+      const tips = { first: git('rev-parse', first), second: git('rev-parse', second) };
+      fs.writeFileSync(queuePath, JSON.stringify({ issues: issues(tips) }));
+      const flags = ['--queue', queuePath, '--repo-root', work, '--repo-slug', 'o/r', '--child-issue', '2', '--apply'];
+      run({
+        tips,
+        git,
+        write,
+        commit,
+        landFirst: () => {
+          git('checkout', '-q', 'main');
+          write('trunk.txt', 'trunk\n');
+          commit('trunk moves');
+          git('merge', '--squash', '-q', first);
+          commit('first squashed');
+          git('push', '-q', 'origin', 'main');
+          git('checkout', '-q', childBranch);
+        },
+        cli: (subcommand, ...args) => main([subcommand, ...flags, ...args], () => (parentBase === null ? null : { base: { ref: parentBase } })),
+        base: () => prBase,
+        setParentBase: (ref) => void (parentBase = ref),
+        output: () => logs.join('\n'),
+        edge: () => {
+          const { stacked_on, stacked_on_pr, parent_branch, parent_tip_sha } = JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['2'];
+          return { stacked_on, stacked_on_pr, parent_branch, parent_tip_sha };
+        },
+        published: (file) => {
+          git('fetch', '-q', 'origin');
+          return git('show', `origin/${childBranch}:${file}`);
+        },
+      });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  };
+
+  const onFirst = (tips: { first: string }): QueueIssues => ({
+    '1': { status: 'in-flight', pr: 41 },
+    '2': { status: 'ready', pr: 42, stacked_on: 1, stacked_on_pr: 41, parent_branch: first, parent_tip_sha: tips.first },
+  });
+  const noEdge = { stacked_on: null, stacked_on_pr: null, parent_branch: null, parent_tip_sha: null };
+  const repairOffFirst = ['repair', '--base', 'main', '--parent-issue', '1', '--parent-state', 'merged'] as const;
+  const restackOnSecond = ['restack', '--parent-pr', '43', '--parent-branch', second] as const;
+
+  test('a repair onto the target branch clears the edge, and the next restack takes the new parent', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        h.landFirst();
+        expect(h.cli(...repairOffFirst)).toBe(0);
+        expect(h.edge()).toEqual(noEdge);
+        expect(h.base()).toBe('main');
+
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+        expect(h.base()).toBe(second);
+        expect(['a.txt', 'b.txt', 'c.txt'].map(h.published)).toEqual(['first', 'second', 'child']);
+      },
+    );
+  });
+
+  test('a tip recorded for another parent is never the merge base of a restack', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(['a.txt', 'b.txt', 'c.txt'].map(h.published)).toEqual(['first', 'second', 'child']);
+      },
+    );
+  });
+
+  test('a parent PR outside the queue replaces the previous parent, whose merge then leaves the child alone', () => {
+    withRepo(onFirst, (h) => {
+      expect(h.cli(...restackOnSecond)).toBe(0);
+      expect(h.edge()).toEqual({ stacked_on: null, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      h.landFirst();
+      expect(h.cli(...repairOffFirst)).toBe(0);
+      expect(h.output()).toContain('nothing to repair');
+      expect(h.base()).toBe(second);
+      expect(h.published('b.txt')).toBe('second');
+    });
+  });
+
+  test('a parent named by its campaign branch alone is recorded with its issue and PR', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        expect(h.cli('restack', '--parent-branch', second)).toBe(0);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      },
+    );
+  });
+
+  test('a refused restack leaves the PR base and the edge where they were', () => {
+    withRepo(
+      () => ({ '1': { status: 'in-flight', pr: 41 }, '2': { status: 'ready', pr: 42, stacked_on: 1, stacked_on_pr: 41, parent_branch: first, parent_tip_sha: 'f'.repeat(40) } }),
+      (h) => {
+        const before = h.edge();
+        expect(h.cli('restack', '--parent-pr', '41', '--parent-branch', first)).toBe(1);
+        expect(h.output()).toContain('restack refused (unresolved-rev)');
+        h.git('branch', 'spare');
+        expect(h.cli(...restackOnSecond, '--child-branch', 'spare')).toBe(1);
+        expect(h.output()).toContain('restack refused (unowned)');
+        expect(h.base()).toBe(first);
+        expect(h.edge()).toEqual(before);
+      },
+    );
+  });
+
+  test('a conflicting restack moves the base and records the parent once the worker has merged it', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        const before = h.edge();
+        h.write('b.txt', 'child\n');
+        h.commit('child edits b');
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack conflict in: b.txt — nothing pushed');
+        expect(h.base()).toBe(second);
+        expect(h.edge()).toEqual(before);
+
+        h.git('merge', '-q', '-X', 'ours', '--no-edit', second);
+        h.git('push', '-q', 'origin', childBranch);
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      },
+    );
+  });
+
+  test('an outside PR whose branch looks like a campaign one is not taken for that issue', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 12 } }),
+      (h) => {
+        const outside = { stacked_on: null, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second };
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(h.edge()).toEqual(outside);
+        // Run again by branch alone: the recorded PR still says whose branch it is.
+        expect(h.cli('restack', '--parent-branch', second)).toBe(0);
+        expect(h.edge()).toEqual(outside);
+      },
+    );
+  });
+
+  test('a parent built on the child is refused, so the bases never form a cycle', () => {
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 }, '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        h.git('checkout', '-q', second);
+        h.git('merge', '-q', '--no-edit', childBranch);
+        h.git('push', '-q', 'origin', second);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+        expect(h.base()).toBe(first);
+        expect(h.edge().parent_branch).toBeUndefined();
+      },
+    );
+  });
+
+  test('a parent stacked on the child stays refused after the child gets another commit', () => {
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 }, '3': { status: 'in-flight', pr: 43, stacked_on: 2 } }),
+      (h) => {
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+        expect(h.base()).toBe(first);
+      },
+    );
+    // Outside the queue only the forge knows what the parent stands on.
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 } }),
+      (h) => {
+        h.setParentBase(childBranch);
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+      },
+    );
+  });
+
+  test('work a rewritten parent dropped is named until the child lets go of it', () => {
+    withRepo(
+      () => ({ '1': { status: 'in-flight', pr: 41 }, '2': { status: 'ready', pr: 42 } }),
+      (h) => {
+        const restackOnFirst = ['restack', '--parent-pr', '41', '--parent-branch', first] as const;
+        const rest = 'b\nc\nd\ne\nf\ng\n';
+        h.git('checkout', '-q', first);
+        h.write('shared.txt', `a\n${rest}`);
+        h.commit('kept');
+        const kept = h.git('rev-parse', 'HEAD');
+        h.write('dropped.txt', 'parent\n');
+        h.write('shared.txt', `dropped\n${rest}`);
+        h.commit('to be dropped');
+        h.git('push', '-q', 'origin', first);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(0);
+        h.git('fetch', '-q', 'origin');
+        h.git('merge', '-q', '--ff-only', `origin/${childBranch}`);
+        h.write('shared.txt', `dropped\n${rest}child\n`);
+        h.commit('the child edits the same file elsewhere');
+        h.git('push', '-q', 'origin', childBranch);
+
+        h.git('checkout', '-q', '-B', first, kept);
+        h.write('c.txt', 'parent\n');
+        h.commit('rewritten');
+        h.git('push', '-qf', 'origin', first);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(1);
+        h.git('merge', '-q', '-X', 'ours', '--no-edit', first);
+        h.git('push', '-q', 'origin', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(1);
+        expect(h.output()).toContain('restack refused (stale-parent-work)');
+        expect(h.output()).toContain('dropped, in dropped.txt, shared.txt;');
+
+        h.git('rm', '-q', 'dropped.txt');
+        h.write('shared.txt', `a\n${rest}child\n`);
+        h.git('commit', '-qam', 'let go of the dropped work');
+        h.git('push', '-q', 'origin', childBranch);
+        expect(h.cli(...restackOnFirst)).toBe(0);
+        expect(h.edge().parent_tip_sha).toBe(h.git('rev-parse', first));
+      },
+    );
+  });
+
+  test('a child may undo a change of a parent that only moved forward', () => {
+    withRepo(onFirst, (h) => {
+      h.git('checkout', '-q', first);
+      h.write('b.txt', 'parent\n');
+      h.commit('more parent work');
+      h.git('push', '-q', 'origin', first);
+      h.git('checkout', '-q', childBranch);
+      h.git('merge', '-q', '--no-edit', first);
+      h.write('b.txt', '0\n');
+      h.commit('undo it here');
+      h.git('push', '-q', 'origin', childBranch);
+      expect(h.cli('restack', '--parent-pr', '41', '--parent-branch', first)).toBe(0);
+      expect(h.published('b.txt')).toBe('0');
+    });
+  });
+
+  test('a rewritten parent that conflicts is recorded once the worker has merged it', () => {
+    withRepo(onFirst, (h) => {
+      h.write('a.txt', 'child\n');
+      h.commit('child edits a');
+      h.git('push', '-q', 'origin', childBranch);
+      h.git('checkout', '-q', first);
+      h.write('a.txt', 'rewritten\n');
+      h.git('commit', '-qa', '--amend', '-m', 'first work, rewritten');
+      h.git('push', '-qf', 'origin', first);
+      const rewritten = h.git('rev-parse', first);
+      h.git('checkout', '-q', childBranch);
+      const restackOnFirst = ['restack', '--parent-pr', '41', '--parent-branch', first] as const;
+      expect(h.cli(...restackOnFirst)).toBe(1);
+      expect(h.output()).toContain('restack conflict in: a.txt');
+      h.git('merge', '-q', '-X', 'ours', '--no-edit', first);
+      h.git('push', '-q', 'origin', childBranch);
+      expect(h.cli(...restackOnFirst)).toBe(0);
+      expect(h.edge().parent_tip_sha).toBe(rewritten);
+      expect(h.published('a.txt')).toBe('child');
+    });
+  });
+
+  test('a parent cut back to an older commit still takes its dropped commit out of the child', () => {
+    withRepo(onFirst, (h) => {
+      h.git('push', '-qf', 'origin', `main:${first}`);
+      expect(h.cli('restack', '--parent-pr', '41', '--parent-branch', first)).toBe(0);
+      expect(['a.txt', 'c.txt'].map(h.published)).toEqual(['0', 'child']);
+    });
+  });
+
+  test('capture replaces every field of an earlier edge', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        expect(h.cli('capture', '--parent-issue', '3', '--parent-branch', second)).toBe(0);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      },
+    );
   });
 });

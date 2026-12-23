@@ -19,7 +19,7 @@
 - [ ] Branch Tracking Sweep clean before this wave's dispatch → orchestrator-dispatch.md § Branch Tracking Sweep (issue #516)
 - [ ] install dependencies in worktree (e.g. `npm install`, `bun install`, etc.)
 - [ ] Target-repo setup (existence-gated allowlist — first present wins; see § Target-repo setup below)
-- [ ] Spawn implementer worker (run_in_background: true); an entry with an `initiative` ends the prompt with that initiative's brief → phase-plan.md § Initiative milestone claim
+- [ ] Spawn implementer worker (run_in_background: true); an entry with an `initiative` ends the prompt with that initiative's brief and, when it has a `plan_file`, the line that names `initiative-outcome.md` → phase-plan.md § Initiative milestone claim
 - [ ] Fix round (`review_iteration >= 1`): continue the warm implementer via `SendMessage` when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds, else spawn fresh with a lean brief; a fix-round respawn has no new router return, so skip the Record step
 - [ ] Worker returns new_findings[] — orchestrator appends to ledger
 - [ ] Worker returns companion_repairs[] — orchestrator matches (vcode, file) against open/deferred V-ADA-01/V-ADA-05 ledger rows and sets fixed-in-pr (findings-ledger.md § Status transitions)
@@ -282,13 +282,14 @@ targets, as for `--base-ref`:
 ```bash
 mkdir -p "{repo_root}/.blackhole/.tmp"
 git -C "<this worktree>" diff --name-only <base>...HEAD > "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
-bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --base-ref <base> --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
 ```
 
-A consumer repo pins `--cwd <plugin root>` on the last command. Exit 1 prints its reasons: do what each
-one says, carry again, commit and repeat the check. A target named as missing is carried all the same when
-`<base>` already holds the staged text below the frontmatter, or when search-before-write updated another
-document for it: name both in the PR body and go on. With any other reason left, return `status: blocked`
+A consumer repo pins `--cwd <plugin root>` on the last command. A target that `<base>` already holds with
+the staged text below the frontmatter, as after an earlier PR of the issue, passes. Exit 1 prints its
+reasons: do what each one says, carry again, commit and repeat the check. A target named as missing is
+carried all the same when search-before-write updated another document for it: name both in the PR body
+and go on. With any other reason left, return `status: blocked`
 with the output, never a hand-back. Exit 2 is a wrong call: correct it. `append_row` targets are not
 checked here; the reviewer's audit covers them.
 

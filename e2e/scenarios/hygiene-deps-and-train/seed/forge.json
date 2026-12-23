@@ -5,8 +5,140 @@
       "number": 31,
       "title": "feat: add widget cache",
       "state": "open",
-      "labels": ["blackhole/backlog", "ready", "pareto:P2"]
+      "labels": [
+        "blackhole/backlog",
+        "ready",
+        "pareto:P2"
+      ]
     }
   ],
-  "prs": []
+  "prs": [
+    {
+      "number": 41,
+      "title": "Resolve #51",
+      "body": "Closes #51",
+      "head": {
+        "ref": "blackhole/issue-51",
+        "sha": "4141414141414141414141414141414141414141",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": false,
+      "updated_at": "2999-01-01T00:00:00Z"
+    },
+    {
+      "number": 42,
+      "title": "Resolve #52",
+      "body": "Closes #52",
+      "head": {
+        "ref": "blackhole/issue-52",
+        "sha": "4242424242424242424242424242424242424242",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true,
+      "draft": true,
+      "updated_at": "2999-01-01T00:00:00Z"
+    },
+    {
+      "number": 43,
+      "title": "Resolve #53",
+      "body": "Closes #53",
+      "head": {
+        "ref": "blackhole/issue-53",
+        "sha": "4343434343434343434343434343434343434343",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true,
+      "labels": [
+        "needs-chef"
+      ],
+      "updated_at": "2999-01-01T00:00:00Z"
+    },
+    {
+      "number": 44,
+      "title": "Resolve #54",
+      "body": "Closes #54",
+      "head": {
+        "ref": "blackhole/issue-54",
+        "sha": "4444444444444444444444444444444444444444",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true,
+      "updated_at": "2999-01-01T00:00:00Z"
+    },
+    {
+      "number": 45,
+      "title": "Resolve #55",
+      "body": "Closes #55",
+      "head": {
+        "ref": "blackhole/issue-55",
+        "sha": "4545454545454545454545454545454545454545",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true,
+      "updated_at": "2999-01-01T00:00:00Z"
+    }
+  ],
+  "branches": {
+    "main": "abababababababababababababababababababab"
+  },
+  "checkRuns": {
+    "4141414141414141414141414141414141414141": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "4242424242424242424242424242424242424242": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "4343434343434343434343434343434343434343": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "4444444444444444444444444444444444444444": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "failure"
+      }
+    ],
+    "4545454545454545454545454545454545454545": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "abababababababababababababababababababab": [
+      {
+        "id": 1,
+        "name": "Verify",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  }
 }

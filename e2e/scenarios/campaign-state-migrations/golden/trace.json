@@ -33,5 +33,16 @@
     ],
     "exit": 0,
     "stdout": "{\n  \"records\": [\n    {\n      \"id\": \"parked:PD-1\",\n      \"kind\": \"parked\",\n      \"at\": \"<ts>\",\n      \"actor\": \"orchestrator\",\n      \"refs\": {\n        \"issues\": [\n          22\n        ],\n        \"prs\": []\n      },\n      \"text\": \"#22: keep the backoff cap at 30 s?\",\n      \"reason\": \"retry storms seen at 10 s\",\n      \"outcome\": \"open\",\n      \"pareto\": null,\n      \"source\": {\n        \"store\": \"pending-decisions.json\",\n        \"locator\": \"PD-1\"\n      },\n      \"repo\": \"acme/widgets\"\n    }\n  ],\n  \"skipped\": 0\n}\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "hunt-reset",
+    "args": [
+      "--campaign-dir",
+      ".blackhole"
+    ],
+    "exit": 0,
+    "stdout": "hunt state reset: coverage\n"
   }
 ]

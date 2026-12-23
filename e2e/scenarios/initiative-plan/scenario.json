@@ -1,0 +1,84 @@
+{
+  "id": "initiative-plan",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "initiative-plan",
+      "args": [
+        "--initiative",
+        "tidal-pool",
+        "--repo-root",
+        "<repo>/.blackhole/plan-repo",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "initiative-plan",
+      "args": [
+        "--initiative",
+        "tidal-pool",
+        "--repo-root",
+        "<repo>/.blackhole/plan-repo",
+        "--apply",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "initiative-plan",
+      "args": [
+        "--initiative",
+        "tidal-pool",
+        "--milestone",
+        "drain",
+        "--pr",
+        "50",
+        "--closes",
+        "41",
+        "--worktree",
+        "<repo>/.blackhole/plan-repo",
+        "--notes",
+        "The pool is dry",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
+      "run": "initiative-plan",
+      "args": [
+        "--initiative",
+        "coral",
+        "--repo-root",
+        "<repo>/.blackhole/plan-repo",
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ],
+      "expect_exit": 1
+    }
+  ],
+  "outputs": [
+    ".blackhole/plan-repo/documentation/milestones/tidal-pool/plan.json"
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:initiative-plan"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:initiative-plan"
+      ]
+    },
+    {
+      "golden": "outputs.json",
+      "covers": [
+        "script:initiative-plan"
+      ]
+    }
+  ]
+}

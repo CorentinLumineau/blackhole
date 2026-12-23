@@ -53,7 +53,8 @@ Two different questions minted under one `PD-` id are both kept: the local one i
 and in its recorded answer, with `renumbered_from`. A `PD-` id already quoted outside the state files (a comment,
 a commit message) still names the published question.
 `park` and `resolve` print the id as it stands after their publish. Each clone notes in `.tmp/pd-shown.json` which
-question every id it printed stood for: `resolve` syncs first and, like `apply-owner-approval.ts`, refuses an id
+question an id stood for when it was printed, when the forge sync minted it, and when a merge renumbered it (the
+former and the new id): `resolve` syncs first and, like `apply-owner-approval.ts`, refuses an id
 that now names another question, recording nothing.
 An unreadable `pd-shown.json` counts as empty, and it is ignored for an approval whose `refs` name the PR unless the noted question concerns that PR too.
 `decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides

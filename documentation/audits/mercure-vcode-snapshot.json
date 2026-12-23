@@ -251,7 +251,7 @@
       "description": "Stale documentation — content contradicts current code, **or** a doc under `documentation/` no longer describes the structure it indexes (superseded chain unresolved, INDEX row pointing at a moved/split file, folder reorganized without its index following)",
       "summary": "Stale documentation - content contradicts current code, or a doc under documentation/ no longer describes the structure it indexes (superseded chain unresolved, INDEX row pointing at a moved/split file, folder reorganized without its index following)",
       "semantic_hash": "1477044b2acba1df",
-      "local_semantic_hash": "1b8f62e1824f226f"
+      "local_semantic_hash": "64a6daf5d9768628"
     },
     "V-DOC-05": {
       "id": "V-DOC-05",

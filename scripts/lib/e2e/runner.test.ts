@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyOrigin, assertNoUnscripted, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, STEP_TIMEOUT_MS, type Scenario } from './runner.ts';
+import { applyOrigin, assertNoUnscripted, BARE_ORIGIN, listScenarios, loadScenario, runGitCommit, runScenario, SCENARIOS_DIR, STEP_TIMEOUT_MS, type Scenario } from './runner.ts';
 import { makeTempDir } from '../fs.ts';
 import { readOriginUrl, resolveForgeForRepo } from '../forge-detection.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
@@ -281,6 +281,45 @@ describe('runScenario', () => {
         expect(trace[0]).toEqual({ step: 1, kind: 'git_commit', name: 'side', args: ['Parse the retry header (#32)', 'side'], exit: 0, stdout: '<sha:1>' });
         expect(trace[1]).toMatchObject({ kind: 'git_commit', stdout: '<sha:2>' });
         expect(trace[3].stderr).toContain('is not an ancestor of HEAD');
+      },
+    );
+  });
+
+  test('under a bare origin a PR carries its pushed branch, a merge lands on main there, and a stacked commit starts from its parent', async () => {
+    const guard = (base: string, target: string, expect_exit?: number) => ({
+      run: 'merge-base-guard',
+      args: ['--mode', 'plan-base', '--base-commit', base, '--target-branch', target, '--repo-root', '<repo>/.worktrees/child'],
+      ...(expect_exit === undefined ? {} : { expect_exit }),
+    });
+    await withScenarioCopy(
+      'singleton-dispatch',
+      (dir) =>
+        fs.writeFileSync(
+          path.join(dir, 'scenario.json'),
+          JSON.stringify({
+            id: 'bare-origin',
+            forge: 'github',
+            repo: 'acme/widgets',
+            origin: BARE_ORIGIN,
+            steps: [
+              { git_commit: 'parent', branch: 'blackhole/issue-11', files: { 'a.ts': 'a\n' } },
+              { git_commit: 'child', branch: 'blackhole/issue-12', from: 'blackhole/issue-11', files: { 'b.ts': 'b\n' } },
+              { forge_event: 'open-pr', issue: 11, branch: 'blackhole/issue-11', body: 'Closes #11' },
+              { forge_event: 'open-pr', issue: 12, branch: 'blackhole/issue-12', base: 'blackhole/issue-11', body: 'Closes #12', worktree: '.worktrees/child' },
+              { forge_event: 'check-run', pr: 14, name: 'ci' },
+              guard('blackhole/issue-11', 'blackhole/issue-12'),
+              guard('blackhole/issue-11', 'main', 1),
+              { forge_event: 'merge-pr', pr: 14, merge_method: 'merge' },
+              guard('blackhole/issue-11', 'main'),
+            ],
+          }),
+        ),
+      async (dir) => {
+        const out = await runScenario(dir);
+        const trace = out['trace.json'] as Array<{ stdout: string }>;
+        const writes = out['forge-writes.jsonl'] as Array<{ op: string }>;
+        expect(writes.find((w) => w.op === 'check-run')).toMatchObject({ sha: trace[0].stdout });
+        expect(writes.find((w) => w.op === 'pr-merge')).toMatchObject({ base: 'main', merge_sha: expect.stringMatching(/^<sha:\d+>$/) });
       },
     );
   });

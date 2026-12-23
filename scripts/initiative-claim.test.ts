@@ -43,6 +43,29 @@ describe('runInitiativeClaim', () => {
     expect(q.initiatives.x.milestones[0]).toMatchObject({ status: 'in-flight', dropped: [{ issue: 2, reason: 'closed' }] });
   });
 
+  test('a linked milestone that somebody took in the plan file meanwhile is not claimed', async () => {
+    const campaign = path.join(dir, '.blackhole');
+    const plan_file = 'documentation/milestones/x/plan.json';
+    const put = (rel: string, value: unknown) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), JSON.stringify(value));
+    };
+    put('.blackhole/config.json', { repo: 'o/r', forge: 'github' });
+    put('.blackhole/queue.json', { issues: { 1: { status: 'ready' } }, initiatives: { x: { topic: 't', status: 'active', plan_file, milestones: [{ id: 'M1', issues: [1], status: 'pending' }] } } });
+    const f = fakeAdapter();
+    const claim = () => runInitiativeClaim(['--campaign-dir', campaign, '--initiative', 'x', '--milestone', 'M1'], { adapter: f.adapter, remoteBranches: noHeads });
+    await expect(claim()).rejects.toThrow(/x\/plan\.json is gone/);
+    put(plan_file, { schema_version: 1, milestones: [{ id: 'M1', taken_by: 'crab' }] });
+    await expect(claim()).rejects.toThrow(/M1 is taken by crab/);
+    for (const state of ['done', 'dropped']) {
+      put(plan_file, { schema_version: 1, milestones: [{ id: 'M1', state, taken_by: 'blackhole' }] });
+      await expect(claim()).rejects.toThrow(`M1 is ${state} in`);
+    }
+    expect(f.calls).toEqual([]);
+    put(plan_file, { schema_version: 1, milestones: [{ id: 'M1' }] });
+    expect(await claim()).toMatchObject({ claimed: [1] });
+  });
+
   test('hands over the brief of an initiative that has one', async () => {
     write({ initiatives: { x: { topic: 't', status: 'active', brief: { not_goals: ['Touch the release scripts'] }, milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } } });
     const out = await runInitiativeClaim(args(), { adapter: fakeAdapter().adapter, remoteBranches: noHeads });

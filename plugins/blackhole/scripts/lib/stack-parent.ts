@@ -126,9 +126,13 @@ export const touchPathsOverlap = (a: string[], b: string[]): boolean => {
   return (left.flat() as string[]).some((ga) => spellings.some((gb) => pathsMeet(ga, gb)));
 };
 
-/** True when any of `globs` matches any concrete file path. */
+/** True when any of `globs` matches any concrete file path. A path without a wildcard may name a directory: it covers every file below it. */
 export const globsMatchFiles = (globs: string[], files: string[]): boolean =>
   globs.some((g) => {
+    if (!hasWildcard(g)) {
+      const named = g.replace(/\/+$/, '');
+      return files.some((f) => f === named || f.startsWith(`${named}/`));
+    }
     const matcher = new Bun.Glob(g);
     return files.some((f) => matcher.match(f));
   });

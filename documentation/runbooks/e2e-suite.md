@@ -39,6 +39,7 @@ The fake forge answers this `gh api` subset: `GET user`, `GET rate_limit` (a ful
 (every create succeeds; the fake keeps no label registry), `POST repos/<repo>/pulls`, `PATCH repos/<repo>/issues/<n>`,
 `PATCH repos/<repo>/pulls/<n>`, `GET repos/<repo>/pulls/<n>/{files,reviews}`, `POST repos/<repo>/pulls/<n>/reviews`,
 `PUT repos/<repo>/pulls/<n>/{merge,merge-async,update-branch}`, `GET repos/<repo>/commits/<sha>/{check-runs,status}`,
+`GET repos/<repo>/commits/<branch>` (the tip sha only, from a local origin or the state's `branches`; a read by sha is unscripted),
 `POST repos/<repo>/check-runs`, `GET repos/<repo>/actions/runs?head_sha=` and `GET repos/<repo>/stacks`.
 A `gh api` body comes from `--input -` or from `-f`/`--raw-field` and `-F`/`--field` (`-F` types `true`, `false`, `null`
 and integers); with no `-X` either makes the method POST, and an `-X GET` sends its fields as query parameters. A nested
@@ -112,6 +113,9 @@ answer it, with a test; never loosen the shim to guess.
 
 - `forge`: `github` or `gitea`. `origin`: optional URL added as the throwaway repo's `origin` remote; a Gitea scenario
   needs one (for example `https://gitea.e2e.invalid/acme/widgets.git`) because a Gitea web URL needs a known host.
+  `"origin": "bare"` gives the sandbox a bare repository of its own instead, with `main` at the seed commit: `open-pr`
+  pushes its branch there, a PR's head is the pushed commit and a merge is written onto the base branch, as in a live
+  run (§ Live tier). Use it for a script that fetches, pushes or reads what landed, such as `stack-repair repair`.
 - `outputs`: optional repo-relative JSON files read after the last step (for example the datasets
   `campaign-status --data` writes). They are compared as `golden/outputs.json`, a map from path to the file's parsed
   content. A declared file no step wrote fails the scenario. Declare only deterministic datasets: the budget, config
@@ -123,13 +127,18 @@ answer it, with a test; never loosen the shim to guess.
   By default the fake forge derives the PR head sha from the ref name and the branch is then forced to `HEAD`, so the
   two never agree. `"track_branch": true` makes the PR head the branch's real tip instead: the branch is created from
   `HEAD` when absent and kept as it is otherwise (for example after a `git_commit` step), for a path that compares a
-  PR head with a branch, such as `merged-branch-cleanup` deleting a merged branch.
+  PR head with a branch, such as `merged-branch-cleanup` deleting a merged branch. `"worktree": "<repo-relative path>"`
+  also leaves the branch checked out there, for a script that takes a child's worktree as `--repo-root`.
+- A forge event stands for someone outside Blackhole, or for a step a playbook leaves to the agent (the pull request body
+  edit before `record-group --split`). When a script performs the behaviour the scenario names, run that script: an event
+  in its place keeps the scenario green while the script is broken.
 - `git_commit: "<subject>"`, `branch: "<name>"`, optional `files: { "<repo-relative path>": "<content>" }`: a commit with
-  that subject on `branch` (created from `HEAD` when absent), without checking it out; `files` go into the commit's tree
+  that subject on `branch` (created from `HEAD`, or from the branch `from` names, when absent), without checking it out; `files` go into the commit's tree
   only, and without them the commit is empty. The checked-out branch is refused. The sandbox otherwise holds one empty `seed` commit, so this is how a scenario
   gives a git guard history to read: a non-ancestor base, a commit naming a PR (`(#N)`), a remote branch ahead of
   `HEAD` when `origin` is `"."` (with a `.blackhole/` file in `files` for a guard that counts state commits). The trace records the new sha as stdout.
 - `seed/forge.json`: `{ repo, issues[], prs[] }`; an issue needs `number` and `title`, and may carry `body`, `labels` (names), `milestone`, `state`.
+  A PR may also carry `mergeable` (unknown when absent) and `draft`; `checkRuns` by head sha and `branches` (tip sha by name) feed the merge gate.
 
 ## Goldens
 
@@ -295,8 +304,8 @@ rebase commit by commit. A conflicting merge is refused with GitHub's `not merge
 where it was. A merge the origin cannot take (a missing branch, a git failure, or a base that kept moving under three
 compare-and-swap tries) fails the call with `HTTP 500` and logs `pr-merge-failed`, so the forge never records a merge the
 origin lacks. Only a merge that reached the origin logs `base` and `merge_sha`. The `merge-async` path (a merge queue)
-stays in the forge. A scenario's origin is a URL, so its heads stay
-synthetic and its merges stay in the forge.
+stays in the forge. A scenario with `"origin": "bare"` gets the same treatment; with any other origin its scripted
+events keep synthetic heads and their merges stay in the forge.
 
 To measure one run before paying for k = 3, `mini` runs a single graded mini-campaign and keeps its directory (the
 sandbox, `forge/forge-log.jsonl`, `stream.jsonl` and `stderr.txt`); `--dir` is resolved to an absolute path and must be

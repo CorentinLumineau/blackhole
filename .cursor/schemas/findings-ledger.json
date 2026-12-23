@@ -85,6 +85,7 @@
       "properties": {
         "bands_done": { "type": "array", "items": { "type": "string" } },
         "waves": { "type": "integer" },
+        "dry_waves": { "type": "integer" },
         "exhausted": { "type": "boolean" },
         "last_wave_at": { "type": ["string", "null"] }
       }

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownsBuildOutput } from './lib/build/paths.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
+import { campaignSlug } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
@@ -14,7 +15,7 @@ import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from 
 // follow merge-base-guard.ts: 0 proceed, 1 overlapping and not stacked, 2 usage, 3 could not check
 // (an unreadable snapshot is never read as "no overlap").
 
-export type GateResult = { exit: 0 | 1 | 3; message: string; parentBranch?: string };
+export type GateResult = { exit: 0 | 1 | 3; message: string; parentBranch?: string; parentPr?: number };
 
 type Conflicts = (
   me: { number: number; headSha: string; files?: readonly string[] | null },
@@ -41,6 +42,11 @@ export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflict
         exit: 0,
         message: `stack-check: exempt — PR #${pr} overlaps #${result.parent}, unstackable-parent:${result.reason}:#${result.parent}; hold the merge until #${result.parent} merges or closes`,
       };
+    case 'keep':
+      return {
+        exit: 0,
+        message: `stack-check: ok — PR #${pr} is stacked on #${result.parent}; ${result.alsoOverlaps.map((n) => `also-overlaps:#${n}`).join(', ')} in another chain, checked again once #${result.parent} lands`,
+      };
     case 'defer':
       return {
         exit: 1,
@@ -54,6 +60,7 @@ export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflict
       return {
         exit: 1,
         parentBranch: result.parentBranch,
+        parentPr: result.parent,
         message: `V-STACK-02: PR #${pr} overlaps open PR #${result.parent} but is not stacked on it. Retarget it to ${result.parentBranch} and merge that branch in (no rebase, no force push).${also}`,
       };
     }
@@ -102,7 +109,7 @@ const main = async (): Promise<number> => {
     const forgeFlag = typeof flags.forge === 'string' ? flags.forge : 'github';
     if (!FORGES.includes(forgeFlag)) usage();
     const forge = forgeFlag as ForgeType;
-    const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge });
+    const adapter = createForgeAdapter({ repo: campaignSlug(forge, flags['repo-slug'] as string, path.join(repoRoot, '.blackhole')), forge, checkout: repoRoot });
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
     );
@@ -119,7 +126,7 @@ const main = async (): Promise<number> => {
   if (result.exit === 1 && flags.fix === true) {
     const parentBranch = result.parentBranch ?? '<parent-branch>';
     console.error(
-      `fix: bun run scripts/stack-repair.ts restack --queue .blackhole/queue.json --repo-slug <owner/repo> --repo-root <abs> --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch} --apply`,
+      `fix: bun run scripts/stack-repair.ts restack --queue .blackhole/queue.json --repo-slug <owner/repo> --repo-root <abs> --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch}${result.parentPr === undefined ? '' : ` --parent-pr ${result.parentPr}`} --apply`,
     );
   }
   return result.exit;

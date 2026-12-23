@@ -25,16 +25,25 @@
         ".blackhole",
         "--json"
       ]
+    },
+    {
+      "run": "hunt-reset",
+      "args": [
+        "--campaign-dir",
+        ".blackhole"
+      ]
     }
   ],
   "outputs": [
-    ".blackhole/config.json"
+    ".blackhole/config.json",
+    ".blackhole/findings-ledger.json"
   ],
   "assert": [
     {
       "golden": "outputs.json",
       "covers": [
-        "script:config-migrate"
+        "script:config-migrate",
+        "script:hunt-reset"
       ]
     },
     {

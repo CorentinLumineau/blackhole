@@ -63,6 +63,19 @@
     "name": "pr-readiness",
     "args": [
       "--json",
+      "21",
+      "22",
+      "23"
+    ],
+    "exit": 0,
+    "stdout": "{\"pr\":21,\"head_sha\":\"<sha:3>\",\"base_ref\":\"main\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":true,\"owner_approved_fresh\":null,\"blocking_reasons\":[]}\n{\"pr\":22,\"head_sha\":\"<sha:4>\",\"base_ref\":\"main\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":false,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"not-mergeable\"]}\n{\"pr\":23,\"head_sha\":\"<sha:5>\",\"base_ref\":\"main\",\"gate_run\":{\"status\":\"completed\",\"conclusion\":\"success\"},\"labels\":[],\"mergeable\":true,\"owner_approved_fresh\":null,\"blocking_reasons\":[\"draft\"]}\n"
+  },
+  {
+    "step": 7,
+    "kind": "run",
+    "name": "pr-readiness",
+    "args": [
+      "--json",
       "33",
       "--config",
       ".blackhole/config-no-gate.json"
@@ -72,7 +85,7 @@
     "stderr": "config decisions.owner_gate with gate_workflow is required\nUsage: bun run scripts/pr-readiness.ts --json <pr>... [--repo <owner/name>] [--config <path>]\n  --json: one or more PR numbers; prints one JSON object per PR (head_sha, gate_run or \"absent\", labels, mergeable, owner_approved_fresh, blocking_reasons)\n  --repo: default config.repo\n  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow\n"
   },
   {
-    "step": 7,
+    "step": 8,
     "kind": "run",
     "name": "merge-stacks",
     "args": [
@@ -82,7 +95,7 @@
       "--pr",
       "33",
       "--sha",
-      "<sha:3>",
+      "<sha:6>",
       "--merge-method",
       "squash",
       "--repo-root",
@@ -92,7 +105,7 @@
     "stdout": "{\"transport\":\"sync\",\"status\":\"advised\",\"reason\":\"PR #33 is not in an open native stack\",\"attempts\":0}\n"
   },
   {
-    "step": 8,
+    "step": 9,
     "kind": "run",
     "name": "merge-stacks",
     "args": [
@@ -113,7 +126,7 @@
     "stderr": "merge-stacks: --sha must be 40 hex digits, got \"not-a-sha\"\nUsage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\nPrints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).\n"
   },
   {
-    "step": 9,
+    "step": 10,
     "kind": "forge_event",
     "name": "merge-pr",
     "args": [
@@ -124,7 +137,7 @@
     "stdout": ""
   },
   {
-    "step": 10,
+    "step": 11,
     "kind": "run",
     "name": "merged-branch-cleanup",
     "args": [
@@ -140,7 +153,7 @@
     "stdout": "{\"lane\":null,\"dryRun\":true,\"swept\":1,\"cleaned\":0,\"skipped\":0,\"failed\":0,\"results\":[{\"branch\":\"blackhole/issue-31\",\"pr\":33,\"status\":\"dry-run\",\"worktree\":{\"path\":null,\"outcome\":\"not-applicable\"},\"local\":{\"outcome\":\"refused\",\"reason\":\"local-tip-mismatch\"},\"remote\":{\"outcome\":\"refused\",\"reason\":\"remote-tip-mismatch\"}}],\"errors\":[]}\n"
   },
   {
-    "step": 11,
+    "step": 12,
     "kind": "run",
     "name": "merged-branch-cleanup",
     "args": [
@@ -152,7 +165,7 @@
     "stderr": "merged-branch-cleanup: --dry-run takes no value\nusage: merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>] [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]\n"
   },
   {
-    "step": 12,
+    "step": 13,
     "kind": "run",
     "name": "merged-branch-cleanup",
     "args": [
@@ -164,7 +177,7 @@
     "stderr": "merged-branch-cleanup: --lane must match [a-z0-9][a-z0-9._-]*\nusage: merged-branch-cleanup.ts [--campaign-dir <dir>] [--repo-root <dir>] [--lane <name>] [--branch <name>] [--remote <name>] [--dry-run]\n"
   },
   {
-    "step": 13,
+    "step": 14,
     "kind": "run",
     "name": "gh-budget",
     "args": [
@@ -175,7 +188,7 @@
     "stdout": "{\"verdict\":\"ok\",\"remaining\":4500,\"limit\":5000,\"pct\":90,\"reset\":1767229200,\"source\":\"consumer\"}\n"
   },
   {
-    "step": 14,
+    "step": 15,
     "kind": "run",
     "name": "gh-budget",
     "args": [
@@ -186,7 +199,7 @@
     "stdout": "{\"verdict\":\"back-off\",\"remaining\":1000,\"limit\":5000,\"pct\":20,\"reset\":1767229200,\"source\":\"consumer\"}\n"
   },
   {
-    "step": 15,
+    "step": 16,
     "kind": "run",
     "name": "gh-budget",
     "args": [

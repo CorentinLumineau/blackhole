@@ -2,9 +2,17 @@
   "id": "stacked-child-replay-after-parent-merges",
   "forge": "github",
   "repo": "acme/widgets",
+  "origin": "bare",
   "steps": [
     {
       "run": "forge-sync"
+    },
+    {
+      "git_commit": "Add the base retry client (#11)",
+      "branch": "blackhole/issue-11",
+      "files": {
+        "src/sync/retry.ts": "export const attempts = 3;\n"
+      }
     },
     {
       "forge_event": "open-pr",
@@ -14,14 +22,42 @@
       "body": "Closes #11"
     },
     {
+      "git_commit": "Add jitter to the retry client (#12)",
+      "branch": "blackhole/issue-12",
+      "from": "blackhole/issue-11",
+      "files": {
+        "src/sync/retry.ts": "export const attempts = 3;\nexport const jitter = 0.2;\n"
+      }
+    },
+    {
       "forge_event": "open-pr",
       "issue": 12,
       "branch": "blackhole/issue-12",
       "base": "blackhole/issue-11",
-      "body": "Closes #12"
+      "body": "Closes #12",
+      "worktree": ".worktrees/wt-12"
     },
     {
       "run": "forge-sync"
+    },
+    {
+      "run": "stack-repair",
+      "args": [
+        "capture",
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--repo-root",
+        "<repo>",
+        "--child-issue",
+        "12",
+        "--parent-issue",
+        "11",
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--apply"
+      ]
     },
     {
       "run": "stack-repair",
@@ -67,9 +103,30 @@
       "expect_exit": 0
     },
     {
-      "forge_event": "rebase",
+      "run": "stack-repair",
+      "args": [
+        "repair",
+        "--queue",
+        "<repo>/.blackhole/queue.json",
+        "--repo-root",
+        "<repo>/.worktrees/wt-12",
+        "--repo-slug",
+        "acme/widgets",
+        "--base",
+        "main",
+        "--parent-issue",
+        "11",
+        "--child-issue",
+        "12",
+        "--forge",
+        "github",
+        "--apply"
+      ]
+    },
+    {
+      "forge_event": "check-run",
       "pr": 14,
-      "base": "main"
+      "name": "ci"
     },
     {
       "run": "forge-sync"
