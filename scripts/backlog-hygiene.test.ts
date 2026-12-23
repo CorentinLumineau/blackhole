@@ -546,6 +546,18 @@ describe('state-label repair in run', () => {
     expect(String(fake.writes[1].args[1])).toContain('#41 finished the work');
     expect(result.reportLine).toContain('superseded agent PRs closed 1');
   });
+
+  test('leaves a quiet follow-up of a merged PR open', async () => {
+    const quiet = new Date(NOW - 30 * 3_600_000).toISOString();
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
+    const prs = [
+      makePr(60, { headRefName: 'claude/issue-7', body: 'Closes #7', updatedAt: quiet }),
+      makePr(61, { headRefName: 'claude/issue-7-part2', body: 'Follows #7', updatedAt: quiet }),
+    ];
+    const fake = makeFakeForge({ issues: [makeIssue(7, { updatedAt: FRESH })], prs });
+    await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers });
+    expect(fake.writes.filter((w) => w.op.startsWith('pr'))).toEqual([]);
+  });
 });
 
 describe('hygiene write failures are reported and the pass continues', () => {

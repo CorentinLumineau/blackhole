@@ -3,7 +3,7 @@ import { issueMatchesScope, type CampaignScope } from '../../forge-scope.ts';
 import { errorLine } from '../error-line.ts';
 import type { ForgeAdapter, ForgeIssue } from '../forge-adapter/types.ts';
 import { closedIssues } from './merged.ts';
-import type { MergedRead } from './issues-per-pr.ts';
+import { isCutInsideWindow, type MergedRead } from './issues-per-pr.ts';
 import type { ForgeCounts } from './types.ts';
 
 // Open-issue and open-PR counts, and the merged PRs, read through the forge adapter of the
@@ -14,6 +14,8 @@ export const COUNT_LIMIT = 1000;
 
 /** The newest PRs of any state read to find the merged ones: a few pages, not the whole history. */
 export const MERGED_PR_LIMIT = 300;
+/** The most PRs read when `MERGED_PR_LIMIT` does not reach the start of the issues-per-pull-request window. */
+export const WINDOW_PR_LIMIT = 1500;
 
 /** The open issues, read once per status run and shared by every consumer; `ok: false` keeps the error text. */
 export type OpenIssueRead = { ok: true; issues: ForgeIssue[] } | { ok: false; error: string };
@@ -41,16 +43,28 @@ export async function fetchForgeCounts(scope: CampaignScope, adapter: ForgeAdapt
   }
 }
 
-/** The merged PRs among the newest `MERGED_PR_LIMIT`, or null when the read failed: "not read" is never an empty list. */
-export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedRead | null> {
-  try {
-    const listed = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
+/**
+ * The merged PRs among the newest `MERGED_PR_LIMIT`, or among the newest `WINDOW_PR_LIMIT` when the first read was cut inside
+ * the window of `issuesPerPr`; the first read stands, cut, when the longer one fails. Null when the first read failed: "not
+ * read" is never an empty list.
+ */
+export async function fetchMergedPrs(adapter: ForgeAdapter, now: number): Promise<MergedRead | null> {
+  const read = async (limit: number): Promise<MergedRead> => {
+    const listed = await adapter.prList({ state: 'all', limit });
     const prs = listed
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
     // GitLab rows carry no opening time; the merge time is later, so it can only make the reach look shorter.
     const opened = listed.map((p) => p.createdAt ?? p.mergedAt).filter((at): at is string => typeof at === 'string').sort();
-    return { prs, cut_at: listed.length >= MERGED_PR_LIMIT ? (opened[0] ?? new Date().toISOString()) : null };
+    return { prs, cut_at: listed.length >= limit ? (opened[0] ?? new Date().toISOString()) : null };
+  };
+  try {
+    const newest = await read(MERGED_PR_LIMIT);
+    if (!isCutInsideWindow(newest, now)) return newest;
+    return await read(WINDOW_PR_LIMIT).catch((error) => {
+      console.error(`status: only the newest ${MERGED_PR_LIMIT} PRs read: ${errorLine(errorText(error))}`);
+      return newest;
+    });
   } catch (error) {
     console.error(`status: merged PRs not read, the report leaves them out: ${errorLine(errorText(error))}`);
     return null;

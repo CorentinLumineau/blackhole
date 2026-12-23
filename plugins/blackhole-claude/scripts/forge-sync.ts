@@ -33,7 +33,7 @@ import { pauseBroken } from './lib/stop-rules.ts';
 import { isMilestoneOpen } from './lib/wave-group.ts';
 import { worktreeActivity } from './lib/worktree-activity.ts';
 import { prRowFetcher, readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
-import { addPendingDecision, readPendingDecisions, withDecisionsLock, writePendingDecisions } from './lib/campaign-status/pending-decisions.ts';
+import { addPendingDecision, noteShownIdsLocked, readPendingDecisions, withDecisionsLock, writePendingDecisions, type PendingFile } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, ownerGoneForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
@@ -213,6 +213,15 @@ async function readOwnerDecisions(adapter: ForgeAdapter, campaignDir: string, qu
 }
 
 /**
+ * Installs the parked list and notes each id minted since `before`, under the caller's lock: the owner reads it on the
+ * dashboard. The id of a question that was already parked is not noted again, since it may have been told for another one.
+ */
+function writeParked(campaignDir: string, before: PendingFile, file: PendingFile): void {
+  writePendingDecisions(campaignDir, file);
+  noteShownIdsLocked(campaignDir, file.decisions.filter((d) => !before.decisions.some((b) => b.id === d.id)));
+}
+
+/**
  * Parks one owner decision per entry whose linked PR merged while its issue stays open. Written before
  * the queue install: a failed install re-runs the transition, and the same question is never listed twice.
  */
@@ -222,7 +231,8 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   withDecisionsLock(campaignDir, () => {
-    let file = readPendingDecisions(campaignDir);
+    const before = readPendingDecisions(campaignDir);
+    let file = before;
     for (const { issue, pr } of result.landed) {
       ({ file } = addPendingDecision(file, {
         question: `PR #${pr} merged but issue #${issue} is still open: close the issue, or re-route the remainder?`,
@@ -237,7 +247,7 @@ function parkLanded(campaignDir: string, queuePath: string, result: SyncResult, 
         created_at: now,
       }));
     }
-    writePendingDecisions(campaignDir, file);
+    writeParked(campaignDir, before, file);
   });
 }
 
@@ -264,7 +274,8 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   withDecisionsLock(campaignDir, () => {
-    let file = readPendingDecisions(campaignDir);
+    const before = readPendingDecisions(campaignDir);
+    let file = before;
     for (const { id, issues } of result.paused) {
       const ini = result.queue.initiatives![id];
       const resume = `initiative-design.ts --resume --initiative ${id}`;
@@ -285,7 +296,7 @@ function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncRes
         created_at: now,
       }));
     }
-    writePendingDecisions(campaignDir, file);
+    writeParked(campaignDir, before, file);
   });
 }
 

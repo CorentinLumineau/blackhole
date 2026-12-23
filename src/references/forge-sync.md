@@ -537,7 +537,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
 5. **State labels** (ADR-082): `planStateLabels` adds or removes the configured `claim_labels` and the `phase:*` label where the forge disagrees with `queue.json`, and adds a blocked entry's `park_kind` label (never removes one), own lane only, at most `STATE_LABEL_WRITE_CAP` forge requests per run (the rest is `deferred`).
 6. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
-   in the launch summary), with `superseded agent PRs closed N` (another merged PR finished every issue it names and it was quiet for a day; branch kept, a held PR never), `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
+   in the launch summary), with `superseded agent PRs closed N` (a merged PR opened after it finished every issue it closes and it was quiet for a day; branch kept; never a held PR, nor one that names its issue only with `Part of` or `Follows`), `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
 
 ## Phase labels (issue #1778)
 
