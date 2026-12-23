@@ -2,7 +2,8 @@
 //   1. Parallel pass (`bun test --parallel=<N>`) across every read-only/tmpdir test file,
 //      excluding repo-mutating files via `--path-ignore-patterns`.
 //   2. Serial pass across `SERIAL_TEST_FILES` after the parallel pass completes.
-// Each pass is bounded by `PASS_TIMEOUT_MS`.
+// Each pass is bounded by `PASS_TIMEOUT_MS`. `--pass` runs one of them alone and `--shard` a part of the parallel one,
+// so CI can spread them over jobs, each with its own checkout.
 //
 // Pass order matters: `scripts/verify.hooks.test.ts` (in pass 1) reads committed bundle mirrors
 // straight off disk before any test invokes `bun run build`. Running repo-mutating tests in pass 2
@@ -46,8 +47,8 @@ export const SERIAL_TEST_FILES: readonly string[] = [
   'scripts/verify.runner.test.ts',
 ];
 
-const KNOWN_FLAGS = ['workers', 'cap-env'];
-const USAGE = 'Usage: bun run scripts/lib/test-ci.ts [--workers <N>] [--cap-env <ENV_VAR>]';
+const KNOWN_FLAGS = ['workers', 'cap-env', 'pass', 'shard'];
+const USAGE = 'Usage: bun run scripts/lib/test-ci.ts [--workers <N>] [--cap-env <ENV_VAR>] [--pass parallel [--shard <i>/<n>] | --pass serial]';
 
 export const parsePositiveInt = (raw: string | undefined): number | undefined => {
   if (raw === undefined) return undefined;
@@ -88,12 +89,14 @@ export const buildParallelCommand = (
   workers: number,
   serialFiles: readonly string[] = SERIAL_TEST_FILES,
   timeoutMs = TEST_TIMEOUT_MS,
+  shard?: string,
 ): string[] => [
   'bun',
   'test',
   '--timeout',
   String(timeoutMs),
   `--parallel=${workers}`,
+  ...(shard === undefined ? [] : [`--shard=${shard}`]),
   ...serialFiles.flatMap((file) => ['--path-ignore-patterns', file]),
 ];
 
@@ -101,6 +104,20 @@ export const buildSerialCommand = (
   serialFiles: readonly string[] = SERIAL_TEST_FILES,
   timeoutMs = TEST_TIMEOUT_MS,
 ): string[] => ['bun', 'test', '--timeout', String(timeoutMs), ...serialFiles];
+
+/** `<i>/<n>` with 1 <= i <= n. */
+const isShard = (raw: string): boolean => {
+  const [index, total, ...rest] = raw.split('/').map(parsePositiveInt);
+  return rest.length === 0 && index !== undefined && total !== undefined && index <= total;
+};
+
+/** Why the pass selection is refused, or null. A shard covers the parallel pass only, so it must name that pass. */
+const selectionError = (pass: string | true | undefined, shard: string | true | undefined): string | null => {
+  if (pass !== undefined && pass !== 'parallel' && pass !== 'serial') return '--pass takes parallel or serial';
+  if (shard === undefined) return null;
+  if (pass !== 'parallel') return '--shard needs --pass parallel';
+  return shard !== true && isShard(shard) ? null : '--shard takes <i>/<n> with 1 <= i <= n';
+};
 
 export interface RunTestCiDeps {
   spawn?: (cmd: string[], timeoutMs: number) => Promise<number> | number;
@@ -351,10 +368,19 @@ export const runTestCi = async (argv: string[], deps: RunTestCiDeps = {}): Promi
     return 2;
   }
 
-  const parallelCmd = buildParallelCommand(workers);
-  log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
-  const parallelCode = await spawn(parallelCmd, PASS_TIMEOUT_MS);
-  if (parallelCode !== 0) return parallelCode;
+  const { pass, shard } = flags;
+  const refused = selectionError(pass, shard);
+  if (refused) {
+    error(`${refused}\n${USAGE}`);
+    return 2;
+  }
+
+  if (pass !== 'serial') {
+    const parallelCmd = buildParallelCommand(workers, SERIAL_TEST_FILES, TEST_TIMEOUT_MS, typeof shard === 'string' ? shard : undefined);
+    log(`[test-ci] pass 1/2 (parallel=${workers}): ${parallelCmd.join(' ')}`);
+    const parallelCode = await spawn(parallelCmd, PASS_TIMEOUT_MS);
+    if (parallelCode !== 0 || pass === 'parallel') return parallelCode;
+  }
 
   const serialCmd = buildSerialCommand();
   log(`[test-ci] pass 2/2 (serial): ${serialCmd.join(' ')}`);
