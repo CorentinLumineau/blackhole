@@ -21,6 +21,7 @@ const SHA = 'a'.repeat(40);
 const readiness = (over: Partial<PrReadiness> = {}): PrReadiness => ({
   pr: 7,
   head_sha: SHA,
+  base_ref: 'main',
   gate_run: { status: 'completed', conclusion: 'success' },
   labels: [],
   mergeable: true,
@@ -28,7 +29,7 @@ const readiness = (over: Partial<PrReadiness> = {}): PrReadiness => ({
   blocking_reasons: [],
   ...over,
 });
-const ctx = { gated: false, now: NOW, stuckAfterMinutes: 20 };
+const ctx = { gated: false, now: NOW, stuckAfterMinutes: 20, targetBranch: 'main' };
 const none = { gate_absent_since: null };
 
 const entry = (over: Partial<TrainPr> = {}): TrainPr => ({
@@ -78,6 +79,30 @@ describe('classifyPr', () => {
       expect(verdict.gate_absent_since).toBe(since);
     });
   }
+
+  test('#2872 failed non-gate checks block, naming them', () => {
+    const verdict = classifyPr(readiness({ blocking_reasons: ['checks-failed:tests'] }), none, ctx);
+    expect(verdict).toMatchObject({ class: 'blocked', reason: 'checks-failed:tests' });
+  });
+
+  test('#2872 the needs-chef label blocks, whatever its case and even while the gate runs', () => {
+    const verdict = classifyPr(readiness({ labels: ['Needs-Chef'], gate_run: { status: 'queued', conclusion: null } }), none, ctx);
+    expect(verdict).toMatchObject({ class: 'blocked', reason: 'needs-chef' });
+  });
+
+  test('#2872 a base other than the target blocks unless the entry names that base', () => {
+    const stacked = readiness({ base_ref: 'parent' });
+    expect(classifyPr(stacked, none, ctx).class).toBe('blocked');
+    expect(classifyPr(stacked, { ...none, stacked_into: 'other' }, ctx).class).toBe('blocked');
+    expect(classifyPr(stacked, { ...none, stacked_into: 'parent' }, ctx).class).toBe('ready');
+    expect(classifyPr(readiness({ base_ref: '' }), { ...none, stacked_into: 'parent' }, ctx).class).toBe('blocked');
+  });
+
+  test('#2872 parseQueue keeps stacked_into and rejects a non-string one', () => {
+    const q = (extra: Record<string, unknown>) => ({ version: 1, repo: 'o/n', merge_command: ['m'], prs: [{ pr: 1, ...extra }] });
+    expect(parseQueue(q({ stacked_into: 'parent' }), NOW.toISOString()).prs[0].stacked_into).toBe('parent');
+    expect(() => parseQueue(q({ stacked_into: true }), NOW.toISOString())).toThrow('stacked_into');
+  });
 
   test('a gate run that appears clears gate_absent_since', () => {
     const verdict = classifyPr(readiness(), { gate_absent_since: minutesAgo(30) }, ctx);

@@ -1,5 +1,7 @@
 import type { CommitSummary, RestCheckRun } from '../forge-adapter/github-rest.ts';
 import { checksFromSnapshot, ciVerdict, type CiVerdict, type TargetHealthPolicy } from './ci-verdict.ts';
+import { assertPreMergeBase } from './merge-base.ts';
+import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-risk.ts';
 import type { PrReadiness } from './pr-readiness.ts';
 
 // The pure half of the file-backed merge train (`scripts/merge-train.ts` wires it): the queue-file
@@ -22,6 +24,8 @@ export type TrainPr = {
   last_reason: string | null;
   merging_head: string | null;
   merged_at: string | null;
+  /** Stacked-merge opt-in for this PR: the base branch it may land into instead of `target_branch`. */
+  stacked_into?: string;
 };
 
 export type TrainQueue = {
@@ -67,8 +71,10 @@ const parsePr = (raw: unknown, index: number, nowIso: string): TrainPr => {
   }
   if (e.gate_absent_since != null && !isIso(e.gate_absent_since)) throw new Error(`${where}.gate_absent_since must be an ISO8601 string or null`);
   if (e.last_class != null && !CLASSES.includes(e.last_class as TrainClass)) throw new Error(`${where}.last_class must be one of ${CLASSES.join(', ')} or null`);
+  if (e.stacked_into != null && (typeof e.stacked_into !== 'string' || e.stacked_into === '')) throw new Error(`${where}.stacked_into must be a non-empty string`);
   return {
     pr: e.pr,
+    ...(typeof e.stacked_into === 'string' ? { stacked_into: e.stacked_into } : {}),
     status: status as TrainStatus,
     first_seen_at: isIso(e.first_seen_at) ? e.first_seen_at : nowIso,
     gate_absent_since: (e.gate_absent_since as string | null | undefined) ?? null,
@@ -197,7 +203,8 @@ const PASSING = new Set(['success', 'neutral']);
 const SHA = /^[0-9a-f]{40}$/;
 
 /**
- * Where one queued PR stands. `ready` needs a passing gate run, a known-mergeable PR and, when the PR
+ * Where one queued PR stands. `ready` needs a passing gate run, no failed non-gate check, a
+ * known-mergeable PR without the `needs-chef` hold whose base passes `assertPreMergeBase`, and, when it
  * carries the owner gate's pending label, a fresh owner approval. Absent gate runs, pending non-ignored
  * checks, truncated check snapshots, and unreadable check snapshots are `waiting` until
  * `stuckAfterMinutes` have passed since first observed (`gate_absent_since`), then `stuck`.
@@ -205,8 +212,8 @@ const SHA = /^[0-9a-f]{40}$/;
  */
 export const classifyPr = (
   readiness: PrReadiness,
-  entry: Pick<TrainPr, 'gate_absent_since'>,
-  ctx: { gated: boolean; now: Date; stuckAfterMinutes: number },
+  entry: Pick<TrainPr, 'gate_absent_since' | 'stacked_into'>,
+  ctx: { gated: boolean; now: Date; stuckAfterMinutes: number; targetBranch: string },
 ): Classification => {
   const done = (cls: TrainClass, reason: string, since: string | null = null): Classification => ({ class: cls, reason, gate_absent_since: since });
   const timedWait = (waitingReason: string, stuckPrefix: string): Classification => {
@@ -218,12 +225,17 @@ export const classifyPr = (
   };
   if (readiness.blocking_reasons.includes('pr-not-open')) return done('blocked', 'pr-not-open');
   if (readiness.mergeable === false) return done('blocked', 'not-mergeable');
+  if (hasNeedsChefLabel(readiness.labels)) return done('blocked', NEEDS_CHEF_LABEL);
+  const base = assertPreMergeBase({ baseRefName: readiness.base_ref, targetBranch: ctx.targetBranch, stackedInto: entry.stacked_into });
+  if (!base.ok) return done('blocked', base.reason as string);
   if (readiness.blocking_reasons.includes('checks-truncated')) return timedWait('checks truncated', 'checks truncated');
   if (readiness.blocking_reasons.includes('checks-unreadable')) return timedWait('checks unreadable', 'checks unreadable');
   const gate = readiness.gate_run;
   if (gate === 'absent') return timedWait('gate run absent', 'gate run absent');
   if (gate.status !== 'completed') return done('waiting', `gate run ${gate.status}`);
   if (!PASSING.has(gate.conclusion ?? '')) return done('blocked', `gate-${gate.conclusion ?? 'unknown'}`);
+  const failedChecks = readiness.blocking_reasons.find((r) => r.startsWith('checks-failed:'));
+  if (failedChecks !== undefined) return done('blocked', failedChecks);
   if (readiness.blocking_reasons.includes('checks-pending')) return timedWait('checks pending', 'checks pending');
   if (readiness.mergeable === null) return done('waiting', 'mergeable-unknown');
   if (ctx.gated && readiness.owner_approved_fresh !== true) return done('blocked', 'owner-approval-not-fresh');
