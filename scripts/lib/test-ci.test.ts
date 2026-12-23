@@ -12,9 +12,11 @@ import {
   buildSerialCommand,
   descendantPids,
   parsePositiveInt,
+  readRecordedExit,
   resolveWorkers,
   runTestCi,
   spawnBounded,
+  wrapCommand,
 } from './test-ci.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -147,7 +149,60 @@ describe('descendantPids', () => {
   });
 });
 
+describe('wrapCommand and readRecordedExit', () => {
+  test('a shell records the exit code, except on Windows', () => {
+    expect(wrapCommand(['bun', 'test'], 'record', 'win32')).toEqual(['bun', 'test']);
+    const wrapped = wrapCommand(['bun', 'test'], 'record', 'linux');
+    expect(wrapped[0]).toBe('sh');
+    expect(wrapped.slice(-3)).toEqual(['record', 'bun', 'test']);
+  });
+
+  test('only a complete record is an exit code', () => {
+    expect(readRecordedExit('3\n')).toBe(3);
+    expect(readRecordedExit('0\n')).toBe(0);
+    for (const text of ['', '0', 'x\n', '\n']) expect(readRecordedExit(text), JSON.stringify(text)).toBeUndefined();
+  });
+});
+
+/** Starts a real child whose `exit` event never reaches the caller. */
+const deaf = ((...args: Parameters<typeof spawn>) => {
+  const child = spawn(...args);
+  const once = child.once.bind(child);
+  child.once = ((event: string, listener: () => void) => (event === 'exit' ? child : once(event, listener))) as typeof child.once;
+  return child;
+}) as typeof spawn;
+
 describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
+  test('a lost exit event still returns the real exit code, long before the bound', async () => {
+    for (const code of [3, 0]) {
+      const errs: string[] = [];
+      const began = Date.now();
+      const got = await spawnBounded(['sh', '-c', `exit ${code}`], 10_000, (l) => errs.push(l), { start: deaf, pollMs: 50, lostGraceMs: 50 });
+      expect(got).toBe(code);
+      expect(Date.now() - began).toBeLessThan(5_000);
+      expect(errs).toHaveLength(1);
+      expect(errs[0]).toMatch(new RegExp(`exit event was lost \\(pid \\d+\\): its recorded exit code is ${code}$`));
+    }
+  });
+
+  test('a lost exit event with no recorded code fails the pass and says so', async () => {
+    const errs: string[] = [];
+    const code = await spawnBounded(['sh', '-c', 'kill -9 $PPID'], 10_000, (l) => errs.push(l), { start: deaf, pollMs: 50, lostGraceMs: 50 });
+    expect(code).toBe(1);
+    expect(errs).toHaveLength(1);
+    expect(errs[0]).toMatch(/exit event was lost \(pid \d+\): no exit code was recorded/);
+  });
+
+  test('a code recorded before the bound wins over the stall', async () => {
+    const errs: string[] = [];
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 1_000, (l) => errs.push(l), { start: deaf, pollMs: 60_000 })).toBe(3);
+    expect(errs.join('\n')).not.toContain('still running');
+  });
+
+  test('the arguments reach the command unchanged', async () => {
+    expect(await spawnBounded(['sh', '-c', 'test "$1" = "a  b" && test "$#" = 1', 'x', 'a  b'], 10_000)).toBe(0);
+  });
+
   test('returns the pass exit code when it finishes inside the bound', async () => {
     // Printed as it comes, so a hang after the stall report still leaves the report in the job log.
     expect(await spawnBounded(['sh', '-c', 'exit 3'], 10_000, console.error)).toBe(3);
@@ -155,12 +210,6 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
 
   test('a killed pass whose exit event never comes is given up after the grace', async () => {
     const errs: string[] = [];
-    const deaf = ((...args: Parameters<typeof spawn>) => {
-      const child = spawn(...args);
-      const once = child.once.bind(child);
-      child.once = ((event: string, listener: () => void) => (event === 'exit' ? child : once(event, listener))) as typeof child.once;
-      return child;
-    }) as typeof spawn;
     const code = await spawnBounded(['sh', '-c', 'exec sleep 30'], 100, (l) => errs.push(l), { start: deaf, graceMs: 100 });
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs.at(-1)).toMatch(/^\[test-ci\] no exit event 100 ms after the kill, giving up on pid \d+$/);
@@ -175,7 +224,7 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     const code = await spawnBounded(['sh', '-c', `${stuck} & wait`], 300, (l) => errs.push(l));
     expect(code).toBe(PASS_TIMEOUT_EXIT);
     expect(errs[0]).toContain('still running after 300 ms');
-    expect(errs[1]).toMatch(/descendants \d+ \d+:/);
+    expect(errs[1]).toMatch(/descendants \d+ \d+ \d+:/);
     expect(errs[1]).toContain(`perl -e setpgrp(0, 0); sleep 30 ${marker}`);
     if (process.platform === 'linux') expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
