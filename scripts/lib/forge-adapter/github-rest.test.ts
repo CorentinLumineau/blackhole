@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { listCheckRunsSnapshot, listLabelEvents, listRunJobs, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitDate, viewCommitSummary } from './github-rest.ts';
+import { listCheckRunsSnapshot, listLabelEvents, listRunJobs, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -55,12 +55,15 @@ describe('readiness readers (REST)', () => {
     expect(endpoints[0]).toBe('repos/o/r/issues/7/events?per_page=100&page=1');
   });
 
-  test('viewCommitDate reads the committer date and refuses a commit without one', () => {
-    mockApi(() => ({ commit: { committer: { date: '2026-12-01T10:00:00Z' } } }));
-    expect(viewCommitDate('o/r', 'abc')).toBe('2026-12-01T10:00:00Z');
-    expect(endpoints).toEqual(['repos/o/r/commits/abc']);
-    mockApi(() => ({ commit: {} }));
-    expect(() => viewCommitDate('o/r', 'abc')).toThrow('no committer date');
+  test('#2873 viewHeadArrivalTime reads the newest update of the branch and refuses one that did not set this head', () => {
+    const entry = { ref: 'refs/heads/claude/x', after: 'abc', timestamp: '2026-12-01T10:00:00Z' };
+    mockApi(() => [entry]);
+    expect(viewHeadArrivalTime('o/r', 'claude/x', 'abc')).toBe('2026-12-01T10:00:00Z');
+    expect(endpoints).toEqual(['repos/o/r/activity?ref=refs%2Fheads%2Fclaude%2Fx&direction=desc&per_page=1']);
+    for (const body of [[], [{ ...entry, after: 'old' }], [{ ...entry, ref: 'refs/heads/other' }], [{ ...entry, timestamp: 'soon' }], {}]) {
+      mockApi(() => body);
+      expect(() => viewHeadArrivalTime('o/r', 'claude/x', 'abc')).toThrow('not shown');
+    }
   });
 
   test('viewBranchHeadSha reads the branch tip sha and refuses a reply without one', () => {

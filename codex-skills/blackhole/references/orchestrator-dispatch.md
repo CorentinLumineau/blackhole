@@ -28,10 +28,10 @@ command with `--campaign-dir <abs repo-root>/.blackhole`, then the gate again. A
 Runs at the same cadence as the turn-start worktree/branch hygiene step already documented in
 `orchestrator.md` § Git & Worktree Hygiene (`git worktree prune` / `git fetch --prune`) — this
 section adds the sweep that step did not previously run, closing the gap the 2026-08-10 turn-4
-wave incident exposed: campaign branches left tracking `origin/main` instead of their own remote
+wave incident exposed: campaign branches left tracking the target branch instead of their own remote
 branch, one bare `git push` away from a direct push to a protected branch
 (`V-BRANCH-01`/`V-BRANCH-02`). Confirmed root cause (reproduced independently): `git worktree
-add -b <branch> origin/main` sets that upstream by default on every branch it creates — a
+add -b <branch> origin/<target_branch>` sets that upstream by default on every branch it creates — a
 foreign-worktree `git push -u` (the original 2026-08-10 incident write-up) is a real but
 *separate*, compounding failure mode, not the primary one. `phase-implement.md` § "Git
 operations must not depend on inherited cwd" now passes `--no-track` at creation, which prevents
@@ -44,7 +44,7 @@ corruption:
 
 ```bash
 git for-each-ref --format='%(refname:short)|%(upstream:short)' refs/heads/blackhole/ \
-  | awk -F'|' '$2 == "origin/main" || $2 == "origin/master" {print $1}'
+  | awk -F'|' -v target='origin/<target_branch>' '$2 == target || $2 == "origin/main" || $2 == "origin/master" {print $1}'
 ```
 
 Any branch name printed by this sweep tracks a protected branch instead of its own remote

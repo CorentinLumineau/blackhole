@@ -9,10 +9,10 @@
 - [ ] Route-artifact gate (V-AUTO-03, unwaivable — no brief can waive or override it): `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/route-artifacts.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole --phase dispatch`; any non-zero exit → do not spawn; exit 1 = park (`needs_clarification`, `needs_split`, or `concept-approval` for `needs_design`/`needs_brainstorm`) or stage the missing plan/investigator artifacts, never continue; exit 2 = fix the invocation (a consumer repo pins `--cwd <plugin root>`)
 - [ ] queue.json: phase implement, status in-flight
 - [ ] git worktree prune (V-WORKTREE-01)
-- [ ] bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/main` below with `origin/<parentBranch>` and the PR uses `--base <parentBranch>` (`parentBranch` from the JSON output)
+- [ ] bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/<target_branch>` below with `origin/<parentBranch>` and the PR uses `--base <parentBranch>` (`parentBranch` from the JSON output)
 - [ ] Blocked worktrees (`.blackhole/run-context.json` → `route.worker_isolation: "agent-worktree"`): skip the four worktree steps below (resolve the path, `git worktree add`, both `git config`) and run the dependency install in the worker's cwd instead of `wt-<issue>`; follow § Blocked worktrees instead
 - [ ] Resolve the worktree path, refusing another clone's: `wt=$(bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/worktree-path.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole) || exit 1` (a consumer repo pins `--cwd <plugin root>`); `<scratchpad>/wt-<issue>` below means `$wt`. Exit 1 = the path belongs to another repo or is a stray directory: never stash, reset or remove it, report it to the owner
-- [ ] Open the worktree, continuing what an earlier worker left: after `git fetch origin`, `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/worktree-path.ts --issue <issue> --branch ${lane}/issue-<issue> --base origin/main --campaign-dir <abs repo-root>/.blackhole` (V-BRANCH-03; `blackhole/issue-<issue>` when no catchup lane is set; add `--fresh` when the entry's last PR was closed unmerged) prints `{path, branch, from, args}`. Run `git -C <abs repo-root>` with `args` exactly as printed (`git worktree add --no-track <path> -b <branch> origin/main` for new work); `args: null` means the worktree is open, so go to the recovery step below. With `from` other than `base`, tell the implementer the branch already holds work and to continue it. Exit 1 = the path is open on another branch: recovery-protocol.md §4. An adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11 (ADR-084)
+- [ ] Open the worktree, continuing what an earlier worker left: after `git fetch origin`, `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/worktree-path.ts --issue <issue> --branch ${lane}/issue-<issue> --base origin/<target_branch> --campaign-dir <abs repo-root>/.blackhole` (V-BRANCH-03; `blackhole/issue-<issue>` when no catchup lane is set; add `--fresh` when the entry's last PR was closed unmerged) prints `{path, branch, from, args}`. Run `git -C <abs repo-root>` with `args` exactly as printed (`git worktree add --no-track <path> -b <branch> origin/<target_branch>` for new work); `args: null` means the worktree is open, so go to the recovery step below. With `from` other than `base`, tell the implementer the branch already holds work and to continue it. Exit 1 = the path is open on another branch: recovery-protocol.md §4. An adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11 (ADR-084)
 - [ ] git -C <scratchpad>/wt-<issue> config extensions.worktreeConfig true (one-time per repo, idempotent; issue #516 — required before `--worktree`-scoped config below can confine anything)
 - [ ] git -C <scratchpad>/wt-<issue> config --worktree push.default nothing (issue #516 — scoped to this worktree only; no bare `git push` can silently succeed here)
 - [ ] Contract claim labels: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim-labels.ts --issue <issue> --campaign-dir .blackhole` before spawning the implementer; exit 1 = warn in the turn notes, never block → orchestrator-dispatch.md § Contract claim labels
@@ -45,12 +45,12 @@ branch, Write and Edit calls, commits and pushes work there. Two parallel worker
    is the path measured under the sandbox, and capability C1's Workflow fan-out (`claude-code-native.md`) is not used for
    implementers on this route.
    The 5-Field Delegation Contract names the branch (`${lane}/issue-<issue>`, or `blackhole/issue-<issue>` with no lane)
-   and the base (`origin/main`, or `origin/<parentBranch>` from `stack-parent.ts`), and no worktree path: the worker's
+   and the base (`origin/<target_branch>`, or `origin/<parentBranch>` from `stack-parent.ts`), and no worktree path: the worker's
    cwd is its worktree, and wherever another playbook names `wt-<issue>` it means that directory.
 2. The worker's first command, before any edit, depends on whether the branch exists yet:
    - **New branch** (first implement pass): `git switch -c <branch> --no-track <base>`. Never `git checkout -b`: the
      sandbox's `.git/config.lock` placeholder makes it create the branch without switching to it, so the first commits
-     land on the base branch. `--no-track` keeps the branch off `origin/main`, as `git worktree add --no-track` does.
+     land on the base branch. `--no-track` keeps the branch off `origin/<target_branch>`, as `git worktree add --no-track` does.
    - **Existing branch** (a fix round with `review_iteration >= 1`, a conflict respawn from `merge-conflict-protocol.md`,
      or any other re-entry): `git fetch origin <branch>`, then `git switch --detach origin/<branch>`. The worker commits
      on the detached HEAD and pushes with the refspec of step 3. A kept isolation worktree may still hold `<branch>`, so
@@ -109,15 +109,15 @@ campaign notes; redact secret-shaped lines before logging (`V-SEC`).
 The 2026-08-10 turn-4 wave incident: the orchestrator's own session cwd silently drifted into a
 sibling worktree, and a worker recovered by running `git push -u` from that foreign worktree —
 setting upstream on the *wrong* branch. `push.default=simple` refusing a same-name-mismatched
-push is the only thing that stood between that and a direct push to `origin/main`. The campaign
+push is the only thing that stood between that and a direct push to `origin/<target_branch>`. The campaign
 must not rely on a git default it never chose.
 
 - Every git command the orchestrator runs in this phase — worktree creation, pruning, branch
   inspection — MUST target the worktree with an absolute `-C <path>` argument (the same
   convention `recovery-protocol.md` already uses for its own dirty-worktree checks), never an
   inherited `cwd`.
-- **Root cause, confirmed by reproduction**: `git worktree add -b <branch> origin/main` — the
-  exact dispatch command above — sets the new branch's upstream to `origin/main` by default
+- **Root cause, confirmed by reproduction**: `git worktree add -b <branch> origin/<target_branch>` — the
+  exact dispatch command above — sets the new branch's upstream to `origin/<target_branch>` by default
   (git's `branch.autoSetupMerge` default is on; branching from a remote-tracking ref sets that
   ref as upstream). This is not an edge case triggered by cwd drift — it is the *routine* outcome
   of this checklist's own worktree-creation step, confirmed independently with `git rev-parse
@@ -125,8 +125,8 @@ must not rely on a git default it never chose.
   unless prevented.
 - **Prevent it at creation**: pass `--no-track` to `git worktree add` (already reflected in the
   checklist above) — the new branch gets no upstream configured at all, so nothing can read a
-  stale `origin/main` pointer from it. Verified independently: with `--no-track`, `<branch>@{u}`
-  errors `fatal: no upstream configured` instead of resolving to `origin/main`; the worktree is
+  stale `origin/<target_branch>` pointer from it. Verified independently: with `--no-track`, `<branch>@{u}`
+  errors `fatal: no upstream configured` instead of resolving to `origin/<target_branch>`; the worktree is
   still created, checked out, and clean. An explicit-refspec push (below) never needs an
   upstream to be configured, so this has no effect on the push flow.
 - **Scope `push.default` to the worktree, never to the shared repo config**: every linked

@@ -25,7 +25,7 @@ const reader = (over: Partial<ReadinessReader> = {}): ReadinessReader => ({
   listWorkflowRunsForSha: () => [],
   listLabelEvents: () => [],
   listRunJobs: () => [],
-  viewCommitDate: () => '2026-12-01T10:00:00Z',
+  viewHeadArrivalTime: () => '2026-12-01T10:00:00Z',
   ...over,
 });
 

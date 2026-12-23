@@ -226,7 +226,7 @@ const agreeOn = (a: Record<string, unknown>, b: Record<string, unknown>, keys: s
   keys.every((key) => isDeepStrictEqual(a[key], b[key]));
 
 /** Rows of one ledger array: `counter` names its id counter, `same` tells one row edited twice from two rows under one id. */
-const LEDGER_ARRAYS = [
+export const LEDGER_ARRAYS = [
   {
     key: 'findings',
     prefix: 'F',
@@ -345,7 +345,7 @@ const readBaseTip = (repoRoot: string): string | null => {
   return !check.error && check.status === 0 ? tip : null;
 };
 
-const writeAtomic = (absPath: string, content: string | Buffer): void => {
+export const writeAtomic = (absPath: string, content: string | Buffer): void => {
   const tmp = `${absPath}.${process.pid}.tmp`;
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   try {
@@ -369,7 +369,7 @@ const writeBaseTip = (repoRoot: string, commit: string): void => {
   writeAtomic(path.join(repoRoot, BASE_TIP_REL), `${commit}\n`);
 };
 
-const tryBlobJson = (repoRoot: string, commit: string, rel: string): unknown | undefined => {
+export const tryBlobJson = (repoRoot: string, commit: string, rel: string): unknown | undefined => {
   const spec = `${commit}:${rel}`;
   const result = spawnSync('git', ['cat-file', 'blob', spec], {
     cwd: repoRoot,
@@ -392,7 +392,7 @@ const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): numbe
   return isPlainObject(val) ? Object.keys(val).length : 0;
 };
 
-const validateMergedJson = (
+export const validateMergedJson = (
   repoRoot: string,
   rel: string,
   entityKey: 'issues' | 'findings',

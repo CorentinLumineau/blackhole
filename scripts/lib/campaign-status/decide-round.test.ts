@@ -507,7 +507,7 @@ describe('publishDecideState', () => {
     git(other, 'push', 'origin', 'main');
     const line = runRecord(['decision', '--text', 'Late', '--campaign-dir', behind.campaign], NOW);
     expect(line).toContain('State: refused target-branch');
-    expect(line).toContain('git pull --rebase');
+    expect(line).toContain('repo-state-guard.ts fast-forward');
     expect(fs.readFileSync(path.join(behind.campaign, 'owner-decisions.json'), 'utf-8')).toContain('Late');
 
     const off = trackedRepo(direct);
