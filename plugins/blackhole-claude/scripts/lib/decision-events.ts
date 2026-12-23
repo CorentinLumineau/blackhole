@@ -100,14 +100,17 @@ export function decisionEvents(before: QueueJson, after: QueueJson, at: string, 
     const initiative_id = e.initiative ?? null;
     const unit = e.group_id ?? key;
     if (e.status === 'in-flight' && old.status === 'ready' && !initiative_id) units.add(`claim ${unit}`, n, { initiative_id, action: 'claim', reason: `starts at ${e.phase ?? 'handle'}` });
-    if (e.group_demoted === true && old.group_demoted !== true) units.add(`demote ${old.group_id ?? key}`, n, { initiative_id, action: 'demote', reason: 'the planned group is over budget; planned alone from now on' });
+    // An over-budget group is demoted whole; when its lead stays, `planSplitMember` took this one out of the shared pull request.
+    const demoted = e.group_demoted === true && old.group_demoted !== true;
+    const split = demoted && old.group_lead !== undefined && now[String(old.group_lead)]?.group_demoted !== true;
+    if (demoted) units.add(`demote ${split ? key : (old.group_id ?? key)}`, n, { initiative_id, action: 'demote', reason: split ? `split out of the group of #${old.group_lead}; planned alone from now on` : 'the planned group is over budget; planned alone from now on' });
     const [from, to] = [old.pareto?.priority, e.pareto?.priority];
     if (from !== undefined && to !== undefined && from !== to) units.add(`priority ${key}`, n, { initiative_id, action: 'reprioritize', reason: `priority ${from} → ${to}` });
     const landed = landedPr(e);
     if (landed && landed !== landedPr(old)) units.add(`merge ${landed}`, n, { initiative_id, action: 'merge', reason: `pull request #${landed} merged, issue still open`, refs: { pr: landed } });
     if (e.status === 'merged' && old.status !== 'merged' && !(e.pr && e.pr === landedPr(old))) units.add(`merge ${e.pr ?? key}`, n, { initiative_id, action: 'merge', reason: e.pr ? `pull request #${e.pr} merged` : 'closed by a merged pull request', refs: e.pr ? { pr: e.pr } : {} });
     // The sync clears `pr` of an open issue only when that pull request closed unmerged; a hold may already have replaced its note.
-    const closed = closedPr(e) ?? (typeof old.pr === 'number' && e.pr === null && old.pr !== landedPr(old) && !DONE_STATUSES.includes(e.status ?? '') ? old.pr : undefined);
+    const closed = closedPr(e) ?? (!split && typeof old.pr === 'number' && e.pr === null && old.pr !== landedPr(old) && !DONE_STATUSES.includes(e.status ?? '') ? old.pr : undefined);
     if (closed && closed !== closedPr(old)) units.add(`closed ${closed}`, n, { initiative_id, action: 'pr-closed', reason: `pull request #${closed} closed unmerged`, refs: { pr: closed } });
     const stamp = old.dispatch;
     if (stamp && e.dispatch?.at !== stamp.at) {

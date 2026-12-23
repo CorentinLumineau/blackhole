@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { planDemoteGroup, planRecordGroup } from './record-group.ts';
-import { validateStateWrite } from './state-write-guard.ts';
+import { planDemoteGroup, planRecordGroup, planSplitMember } from './record-group.ts';
+import { groupError, validateStateWrite } from './state-write-guard.ts';
 import { receiptId, type Receipt } from './wave-plan.ts';
 
 let campaignDir: string;
@@ -200,5 +200,52 @@ describe('planDemoteGroup', () => {
     const plan = planDemoteGroup({ queue, lead: 11, now });
     expect(plan.ok).toBe(false);
     expect(plan.ok ? '' : plan.reason).toContain('#12');
+  });
+});
+
+describe('planSplitMember', () => {
+  const working = { status: 'in-flight', phase: 'review', pr: 90, notes: 'ci-red', review_iteration: 2, last_review: { status: 'changes_requested' }, group_id: 'grp-11', group_lead: 11 };
+  const groupOf = (...members: number[]) => ({ refreshed_at: 'x', issues: Object.fromEntries(members.map((n) => [String(n), { ...working, title: `Issue ${n}`, group_members: members }])) as Record<string, Record<string, unknown>> });
+  const split = (queue: ReturnType<typeof groupOf>, member: number) => planSplitMember({ queue, member, now });
+
+  test('sends the member back to ready with nothing of the shared pull request, and the others keep their group', () => {
+    const plan = split(groupOf(11, 12, 13), 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.split).toEqual({ issue: 12, lead: 11, members: [11, 13] });
+    expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status: 'ready', phase: 'plan', pr: null, worktree: null, notes: null, group_demoted: true });
+    for (const n of [11, 13]) expect(plan.queue.issues[String(n)]).toEqual({ ...working, title: `Issue ${n}`, group_members: [11, 13] });
+    expect(groupError(plan.queue.issues)).toBeNull();
+  });
+
+  test('a split that leaves one issue makes it a singleton that keeps its pull request', () => {
+    const plan = split(groupOf(11, 12), 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    const { group_id: _id, group_lead: _lead, ...alone } = working;
+    expect(plan.queue.issues['11']).toEqual({ ...alone, title: 'Issue 11' });
+  });
+
+  test('a blocked member stays blocked with its note', () => {
+    const queue = groupOf(11, 12);
+    Object.assign(queue.issues['12'], { status: 'blocked', notes: 'needs-owner: which format?' });
+    const plan = split(queue, 12);
+    if (!plan.ok) throw new Error(plan.reason);
+    expect(plan.queue.issues['12']).toEqual({ title: 'Issue 12', status: 'blocked', phase: 'plan', pr: null, worktree: null, notes: 'needs-owner: which format?', group_demoted: true });
+  });
+
+  test('an issue in no group writes nothing', () => {
+    expect(split({ refreshed_at: 'x', issues: { '12': { status: 'ready' } } }, 12)).toMatchObject({ ok: true, written: false });
+  });
+
+  test.each<[string, (q: ReturnType<typeof groupOf>) => void, number, string]>([
+    ['the lead', () => {}, 11, 'leads its group'],
+    ['an issue that is not in the queue', () => {}, 99, '#99'],
+    ['a member that is done', (q) => { q.issues['12'].status = 'merged'; }, 12, 'already merged'],
+    ['a member while a worker runs on the group', (q) => { q.issues['11'].dispatch = { role: 'implementer' }; }, 12, 'worker is running on #11'],
+    ['a member of a group its entries do not agree on', (q) => { q.issues['13'].group_lead = 7; }, 12, '#13'],
+  ])('refuses %s', (_name, change, member, reason) => {
+    const queue = groupOf(11, 12, 13);
+    change(queue);
+    const plan = split(queue, member);
+    expect(plan.ok ? '' : plan.reason).toContain(reason);
   });
 });

@@ -57,7 +57,7 @@ export type QueueIssue = {
   touch_paths?: string[];
   /** Owns the schema migration; at most one such issue runs at a time. */
   migration_slot?: boolean;
-  /** Demoted from an over-budget group (`planDemoteGroup`); never grouped again. */
+  /** Demoted from an over-budget group (`planDemoteGroup`) or split out of one (`planSplitMember`); never grouped again. */
   group_demoted?: boolean;
   /** What the last PR-dependency sync saw on the forge (forge-sync.md § 6.8). */
   forge_deps?: { synced: string[]; body_cross: string[]; read_at?: string };
