@@ -237,6 +237,7 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
     PATH: sb.env.PATH,
     E2E_FORGE_STATE: sb.env.E2E_FORGE_STATE,
     E2E_FORGE_LOG: sb.env.E2E_FORGE_LOG,
+    E2E_FORGE_SANDBOX: sb.env.E2E_FORGE_SANDBOX,
     ...sandboxIsolationEnv(sb.stateDir),
   });
 }

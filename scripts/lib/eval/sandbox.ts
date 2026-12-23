@@ -240,6 +240,7 @@ export async function withEvalSandbox<T>(
         PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
         E2E_FORGE_STATE: forgeStatePath,
         E2E_FORGE_LOG: forgeLogPath,
+        E2E_FORGE_SANDBOX: repoPath,
         ...sandboxIsolationEnv(stateDir),
       };
       fs.mkdirSync(env.GH_CONFIG_DIR as string, { recursive: true });
