@@ -503,6 +503,7 @@
 | plans/plan-status-page-prints-the-full-local-path-of-the-rate-limit-cache.md | Status page prints the full local path of the rate-limit cache | plan | archived | on issue-close #2852 |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | archived | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
+| plans/plan-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | test: apply the kept release-cadence tests once the release pull requests land | plan | archived | on issue-close #2954 |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | archived | on ADR acceptance |
 | plans/plan-test-ci-a-pass-whose-exit-event-is-lost-is-reported-as-a-10-minute-stall.md | test-ci: a pass whose exit event is lost is reported as a 10-minute stall | plan | archived | on issue-close #2839 |
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
