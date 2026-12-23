@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { sameOptions, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -680,7 +680,7 @@ const mergeLocalWithRemote = (
     writeAtomic(abs, validated);
   }
 
-  mergeDecisionsOnDisk(repoRoot, baseTip, remoteTip);
+  withDecisionsLock(path.join(repoRoot, STATE_DIR), () => mergeDecisionsOnDisk(repoRoot, baseTip, remoteTip));
 
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   const logPath = path.join(repoRoot, logRel);

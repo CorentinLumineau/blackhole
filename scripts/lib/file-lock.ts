@@ -121,3 +121,26 @@ export const acquireLock = (lockPath: string, { now, pidAlive, leaseMs }: LockOp
     return tryCreate(lockPath, body) ? handle : null;
   });
 };
+
+/**
+ * Runs `fn` holding the lock at `lockPath`, waiting up to `waitMs` for it. Past that it throws, naming
+ * the holder. A dead holder, or one past `leaseMs`, is reclaimed (`acquireLock`).
+ */
+export const withFileLock = <T>(lockPath: string, { waitMs, leaseMs }: { waitMs: number; leaseMs: number }, fn: () => T): T => {
+  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
+  const deadline = Date.now() + waitMs;
+  let handle: LockHandle | null;
+  while (!(handle = acquireLock(lockPath, { now: Date.now, pidAlive: processAlive, leaseMs }))) {
+    if (Date.now() > deadline) {
+      const holder = readHolder(lockPath)?.holder;
+      const who = holder ? `pid ${holder.pid} since ${new Date(holder.acquired_at).toISOString()}` : 'an unreadable lock file';
+      throw new Error(`${lockPath} is held by ${who}; gave up after ${waitMs} ms`);
+    }
+    sleep(20);
+  }
+  try {
+    return fn();
+  } finally {
+    handle.release();
+  }
+};
