@@ -58,3 +58,7 @@ None.
 
 ## Sprint Contract
 Done means the acceptance criteria of the three tasks above.
+
+## Scope Amendments
+- 2026-12-23 — widen — `src/references/shadcn-skill.md` — it sends the planner to a skill, which the planner can no longer call.
+- 2026-12-23 — widen — `documentation/reference/enforcement-inventory.json` — generated from `fixtures/evals/coverage-map.json`, where one proof text said more than its recording shows.

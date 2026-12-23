@@ -87,9 +87,11 @@ export const validateAgentToolPolicyFrontmatter = (
       errors.push(`${file}: must NOT have disallowedTools (implementer requires full tool access)`);
     }
   } else if (expected) {
-    const denied = /^disallowedTools:\s*\[(.*)\]\s*$/m.exec(fmBody)?.[1].split(',').map((tool) => tool.trim());
-    if (!denied) {
+    const denied = /^disallowedTools:[ \t]*\[([\w, ]*)\]\s*$/m.exec(fmBody)?.[1].split(',').map((tool) => tool.trim());
+    if (!/^disallowedTools:/m.test(fmBody)) {
       errors.push(`${file}: missing disallowedTools`);
+    } else if (!denied) {
+      errors.push(`${file}: disallowedTools must be one line of unquoted names in brackets`);
     } else {
       for (const tool of expected) {
         if (!denied.includes(tool)) {
