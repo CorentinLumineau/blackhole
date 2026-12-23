@@ -460,6 +460,19 @@ export function checkAttributionSetting(repoRoot: string, homeDir: string, env: 
 const PROJECT_SKILL_DIR = path.join('.claude', 'skills', 'blackhole');
 const PROJECT_AGENTS_DIR = path.join('.claude', 'agents');
 
+/** Install folders the built playbooks default `$BLACKHOLE_PLUGIN_ROOT` to, relative to the repo root. */
+const RELATIVE_INSTALL_ROOTS = ['.cursor', '.agents/skills/blackhole'];
+
+/** An untracked install is absent from worktrees, so only an absolute plugin root reaches it from `--cwd <worktree>`. */
+function untrackedInstallRoot(repoRoot: string): string | null {
+  const found = RELATIVE_INSTALL_ROOTS.find((root) => {
+    const script = path.join(root, 'scripts', 'campaign-status.ts');
+    return fs.existsSync(path.join(repoRoot, script))
+      && spawnSync('git', ['ls-files', '--error-unmatch', '--', script], { cwd: repoRoot, ...gitSpawnGuard(['ls-files']) }).status !== 0;
+  });
+  return found ? path.resolve(repoRoot, found) : null;
+}
+
 /**
  * `D-SCRIPTS-01`: every script the project-local playbooks run must exist under `$BLACKHOLE_PLUGIN_ROOT`. The plugin
  * cache is version-keyed, so playbooks newer than the installed version call scripts it never shipped and the run
@@ -468,6 +481,17 @@ const PROJECT_AGENTS_DIR = path.join('.claude', 'agents');
 export function checkPluginRootScripts(repoRoot: string, env: NodeJS.ProcessEnv = {}): DoctorCheck {
   const id = 'D-SCRIPTS-01';
   const pluginRoot = env.BLACKHOLE_PLUGIN_ROOT;
+  const untracked = pluginRoot && path.isAbsolute(pluginRoot) ? null : untrackedInstallRoot(repoRoot);
+  if (untracked) {
+    return {
+      id,
+      severity: 'WARN',
+      ok: false,
+      detail:
+        `The plugin install is untracked, so worktree commands cannot find it: export BLACKHOLE_PLUGIN_ROOT="${untracked}" ` +
+        'or commit the installed folder.',
+    };
+  }
   if (!pluginRoot) return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (BLACKHOLE_PLUGIN_ROOT unset)' };
   if (!fs.existsSync(path.join(repoRoot, PROJECT_SKILL_DIR))) {
     return { id, severity: 'WARN', ok: true, status: 'skip', detail: 'skipped (no project-local blackhole skill)' };

@@ -42,7 +42,7 @@ type AlertInput = {
   publishExpected: boolean;
   /** State files that exist on disk but failed to parse as JSON. */
   corruptFiles?: CorruptStateFile[];
-  /** `queue.json` or the ledger is missing: no forge sync has run yet. */
+  /** `queue.json` is missing: no forge sync has run yet. */
   notSynced?: boolean;
 };
 
@@ -122,7 +122,7 @@ export function readPublishState(campaignDir: string): {
     artifactPublished,
     publishExpected: host === 'claude',
     corruptFiles,
-    ...(['queue.json', 'findings-ledger.json'].some((f) => !fs.existsSync(path.join(campaignDir, f))) ? { notSynced: true } : {}),
+    ...(fs.existsSync(path.join(campaignDir, 'queue.json')) ? {} : { notSynced: true }),
   };
 }
 

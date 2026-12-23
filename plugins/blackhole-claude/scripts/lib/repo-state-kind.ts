@@ -36,14 +36,36 @@ const STATE_EXCLUDE_RULE = `${STATE_PATH}/*`;
 export const stateIgnored = (repoPath: string): boolean =>
   git(repoPath, ['check-ignore', '-q', `${STATE_PATH}/queue.json`]).ok;
 
-/** Ignores untracked, not yet ignored campaign state in the clone's own `info/exclude` (no commit).
- * Returns the file written, or null when there was nothing to do or `repoPath` is not in git. */
+/** `info/exclude` is shared by every worktree of a clone, so state tracked in any one of them rules the line out.
+ * `status-artifact.json` does not count: a local-state repo commits that file alone. */
+const stateTrackedInAnyWorktree = (repoPath: string): boolean => {
+  const list = git(repoPath, ['worktree', 'list', '--porcelain']);
+  if (!list.ok) return false;
+  return list.out
+    .split('\n')
+    .filter((line) => line.startsWith('worktree '))
+    .some((line) => {
+      const tracked = git(line.slice('worktree '.length), [
+        'ls-files', '--', STATE_PATH, `:(exclude)${STATE_PATH}/status-artifact.json`,
+      ]);
+      return tracked.ok && tracked.out !== '';
+    });
+};
+
+/** Ignores untracked, not yet ignored campaign state in the clone's own `info/exclude` (no commit), and takes
+ * that line back once the state is tracked. Returns the file when the line was added, else null. */
 export const ensureStateIgnored = (repoPath: string): string | null => {
-  if (detectStateKind(repoPath) === 'tracked' || stateIgnored(repoPath)) return null;
   const exclude = git(repoPath, ['rev-parse', '--git-path', 'info/exclude']);
   if (!exclude.ok) return null;
   const file = path.resolve(repoPath, exclude.out);
-  const current = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : '';
+  // latin1 maps bytes one to one, so the lines kept are rewritten unchanged whatever their encoding.
+  const current = fs.existsSync(file) ? fs.readFileSync(file, 'latin1') : '';
+  if (stateTrackedInAnyWorktree(repoPath)) {
+    const kept = current.split(/(?<=\n)/).filter((line) => line !== `${STATE_EXCLUDE_RULE}\n` && line !== STATE_EXCLUDE_RULE).join('');
+    if (kept !== current) fs.writeFileSync(file, kept, 'latin1');
+    return null;
+  }
+  if (detectStateKind(repoPath) === 'tracked' || stateIgnored(repoPath)) return null;
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.appendFileSync(file, `${current === '' || current.endsWith('\n') ? '' : '\n'}${STATE_EXCLUDE_RULE}\n`);
   return file;
