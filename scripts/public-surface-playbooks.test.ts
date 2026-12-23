@@ -104,3 +104,18 @@ test('coordinator.md hands queue and ledger changes to the orchestrator', () => 
   expect(triage).toMatch(/send the orchestrator.{0,80}ledger/i);
   expect(triage).toMatch(/send the orchestrator.{0,80}losing edge/i);
 });
+
+test('a design or concept approval is owner-gated and recorded through park and resolve', () => {
+  const section = between(read('src/references/decision-parking.md'), '## Design and concept approvals', '\n## ');
+  expect(section).toContain('ask --owner-gated');
+  expect(section).toMatch(/`park`.{0,40}`resolve`/);
+  expect(section).toMatch(/`Approve`.{0,80}`Revise`.{0,20}`Reject`/);
+  expect(section).toContain('--gate mockup');
+  expect(between(read('src/references/orchestrator-dispatch.md'), '## Design Autonomy Dispatch', '\n## Caller-side Design Fan-out')).toContain('§ Design and concept approvals');
+});
+
+test('a ready brainstorm still needs the owner approval that dispatch requires', () => {
+  const row = between(read('src/references/phase-plan.md'), '| Brainstorm track', '\n\n');
+  expect(row).toContain('recorded owner approval');
+  expect(row).not.toContain('without a human gate, unlike');
+});

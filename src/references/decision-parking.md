@@ -15,7 +15,7 @@ value other than `ask`) or `ask` (every gate asks as it comes). Nothing else cha
 `recommended` mode (autonomous runs) a question that is not owner-gated is not parked or asked: the
 orchestrator takes its recommended option and records it (`campaign-record.ts decision --text
 "<question> → <recommended> (resolve: recommended)"`). **Owner gates stay blocking in every
-mode**: merges, migrations, secrets, prod, release, deletions and PRs held by
+mode**: design and concept approvals (§ Design and concept approvals), merges, migrations, secrets, prod, release, deletions and PRs held by
 `decisions.owner_gate` are asked as `campaign-record.ts ask --owner-gated` and follow
 `decisions.mode` alone.
 
@@ -56,6 +56,14 @@ again with the same options adds its new blocked items to the existing record; i
 twice. The same question with different options is refused — reword it or reuse the options.
 
 `bun scripts/campaign-record.ts ask` prints which of the two applies, read from `config.json`.
+
+## Design and concept approvals
+
+Dispatch needs an approval that only `resolve` writes (ADR-069), so a design or concept approval is owner-gated
+(`campaign-record.ts ask --owner-gated`), and in `ask` as in `park` mode it is recorded by `park` then `resolve`, never by
+`decision`. The card (`--gate design-approval` or `concept-approval`) offers `Approve`, `Revise` and `Reject`; a choice
+between options names each `Approve option <x>`. Only an answer that starts with an approval word records the approval.
+A plan-time UI mockup card parks with `--gate mockup`, which approves no design.
 
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,
 so `askOrPark()` does not apply to them: the launch configuration gate on an interactive start
@@ -137,9 +145,9 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
-     When `gate` is `concept-approval` or `design-approval` (and the answer is not a rejection), `resolve` also records
-     `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash` (a `design-approval` on no design or brainstorm issue records none), covering
-     both `needs_design` and `needs_brainstorm` until `route.body_hash` changes.
+     When `gate` is `concept-approval` or `design-approval` and the answer approves, `resolve` also records
+     `concept_approval: {issue, body_hash}` for each `needs_design` or `needs_brainstorm` issue of the card (a
+     `design-approval` over none records nothing), with the `route.body_hash` it was parked on, until that hash changes.
    - `PR-<n>` **Approve**: the orchestrator reads the PR's head again. When it is still the one the card names, it adds
      the gate's `approved_label` (when the label is already there, removes it first, so that the forge records a new time)
      and comments on the PR citing the answer. When the head moved, nothing is labelled: the answer covered other

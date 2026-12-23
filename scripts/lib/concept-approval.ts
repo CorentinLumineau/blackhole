@@ -17,6 +17,10 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isConceptRejection = (answer: string): boolean =>
   /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
 
+/** An answer that approves; anything else, a rejection included, is not an approval. */
+export const isAffirmativeAnswer = (answer: string): boolean =>
+  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
+
 /**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
  * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.
@@ -50,13 +54,13 @@ export function conceptApprovalsFor(campaignDir: string, issue: number): Concept
   if (!Array.isArray(list)) return [];
 
   const rows = list.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
-  const notRejected = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || !isConceptRejection(row.answer);
+  const approves = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || isAffirmativeAnswer(row.answer);
   const out: ConceptApproval[] = [];
   for (const d of rows) {
     if (typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE_RE.test(d.date)) continue;
     const approval = parseConceptApproval(d.concept_approval);
     if (!approval || approval.issue !== issue) continue;
-    if (typeof d.id === 'string' && latestAnswers(rows, d.id, notRejected).refusal) continue;
+    if (!approves(d) || (typeof d.id === 'string' && latestAnswers(rows, d.id, approves).refusal)) continue;
     out.push(approval);
   }
   return out;

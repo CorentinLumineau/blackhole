@@ -48,6 +48,11 @@ describe('conceptApprovalsFor', () => {
     expect(conceptApprovalsFor(dir, 7)).toHaveLength(1);
   });
 
+  test('a row whose recorded answer is not an approval does not count', () => {
+    writeDecisions({ decisions: [{ date: '2026-12-01', text: 'Design #7? → Revise', id: 'PD-1', answer: 'Revise', concept_approval: { issue: 7, body_hash: 'hash-7' } }] });
+    expect(conceptApprovalsFor(dir, 7)).toEqual([]);
+  });
+
   test('returns empty list when owner-decisions.json is absent', () => {
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);
   });

@@ -204,34 +204,47 @@ function readQueueIssues(campaignDir: string): Record<string, QueueIssue> | null
   return queue?.issues ?? null;
 }
 
+const DESIGN_GATES = ['concept-approval', 'design-approval'];
+
+/** The blocked issues a design gate's approval covers. A `design-approval` on no design or brainstorm issue (a plan-time UI gate) approves no concept. */
+function designTargets(campaignDir: string, decision: Pick<PendingDecision, 'gate' | 'blocks'>): Array<{ issue: number; bodyHash: string }> {
+  if (!DESIGN_GATES.includes(decision.gate ?? '')) return [];
+  const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
+  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
+  const routes = decision.blocks.map((issue) => ({ issue, route: latestRoute(ledger, queue, issue) }));
+  const flagged = routes.filter(({ route }) => route?.needs_design === true || route?.needs_brainstorm === true);
+  const targets = flagged.length || decision.gate === 'design-approval' ? flagged : routes.slice(0, 1);
+  return targets.map(({ issue, route }) => ({ issue, bodyHash: typeof route?.body_hash === 'string' ? route.body_hash.trim() : '' }));
+}
+
 /**
- * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` or `design-approval` decision so
- * `route-artifacts.ts` can verify the approval against the issue's current `route.body_hash`.
- * A `design-approval` on no design or brainstorm issue (a plan-time UI gate) approves no concept.
+ * The `(issue, body_hash)` approvals resolving `decision` records, for `route-artifacts.ts` to verify against the
+ * issue's current `route.body_hash`, and why any is missing. The hash is the one the question was parked on.
  */
-function conceptApprovalForResolve(
+function conceptApprovalsForResolve(
   campaignDir: string,
   decision: PendingDecision,
   answer: string,
-): { issue: number; body_hash: string } | undefined {
-  if ((decision.gate !== 'concept-approval' && decision.gate !== 'design-approval') || isConceptRejection(answer)) return undefined;
-  const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
-  const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
-  const flagged = decision.blocks.find((b) => {
-    const r = latestRoute(ledger, queue, b);
-    return r?.needs_design === true || r?.needs_brainstorm === true;
-  });
-  if (flagged === undefined && decision.gate === 'design-approval') return undefined;
-  if (decision.blocks.length === 0) {
-    throw new Error(`Cannot resolve ${decision.gate} ${decision.id}: no blocked issue in blocks.`);
+): { approvals: { issue: number; body_hash: string }[]; notes: string[] } {
+  if (!DESIGN_GATES.includes(decision.gate ?? '')) return { approvals: [], notes: [] };
+  if (decision.gate === 'concept-approval' && decision.blocks.length === 0) {
+    throw new Error(`Cannot resolve concept-approval ${decision.id}: no blocked issue in blocks.`);
   }
-  const issue = flagged ?? decision.blocks[0];
-  const route = latestRoute(ledger, queue, issue);
-  const bodyHash = typeof route?.body_hash === 'string' ? route.body_hash.trim() : '';
-  if (!bodyHash) {
-    throw new Error(`Cannot resolve ${decision.gate} ${decision.id}: issue #${issue} has no route.body_hash.`);
+  const targets = designTargets(campaignDir, decision);
+  if (targets.length === 0) return { approvals: [], notes: [] };
+  if (!isAffirmativeAnswer(answer)) {
+    return { approvals: [], notes: [`No design approval recorded: "${answer}" does not start with an approval word ("Approve", "Approve option B").`] };
   }
-  return { issue, body_hash: bodyHash };
+  const approvals: { issue: number; body_hash: string }[] = [];
+  const notes: string[] = [];
+  for (const { issue, bodyHash } of targets) {
+    const asked = decision.body_hashes?.[String(issue)];
+    const hash = asked ?? bodyHash;
+    if (!hash) notes.push(`No design approval recorded for #${issue}: it has no route.body_hash. Record its route, then park the question again.`);
+    else approvals.push({ issue, body_hash: hash });
+    if (asked && bodyHash && asked !== bodyHash) notes.push(`#${issue} changed since the question was parked: this approval does not cover the new body.`);
+  }
+  return { approvals, notes };
 }
 /** The status page's budget panel for this host, now. */
 const readBudget = (campaignDir: string, config: Record<string, unknown>, now: Date) =>
@@ -356,6 +369,8 @@ export function runRecord(
         ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
       };
     }
+    const hashes = Object.fromEntries(designTargets(flags.campaignDir, fields).filter((t) => t.bodyHash).map((t) => [String(t.issue), t.bodyHash]));
+    if (Object.keys(hashes).length) fields = { ...fields, body_hashes: hashes };
     const { decision } = withDecisionsLock(flags.campaignDir, () => {
       const added = addPendingDecision(readPendingDecisions(flags.campaignDir), { ...fields, created_at: now.toISOString() });
       writePendingDecisions(flags.campaignDir, added.file);
@@ -472,26 +487,27 @@ export function runRecord(
         return { late, priorAnswer: prior.answer };
       }
       const { file, decision } = resolvePendingDecision(synced, id);
-      const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
+      const { approvals, notes } = conceptApprovalsForResolve(flags.campaignDir, decision, answer);
       const record: OwnerDecision = {
         date: dateOf(input ? { ...flags, date: input.date } : flags, now),
         text: `${decision.question} → ${answer}`,
         ...(decision.blocks.length ? { refs: decision.blocks } : {}),
-        ...(conceptApproval ? { concept_approval: conceptApproval } : {}),
+        ...(approvals[0] ? { concept_approval: approvals[0] } : {}),
         id: decision.id,
         answer,
       };
-      const decisions = addDecision(readDecisions(flags.campaignDir, true), record);
-      writeDecisionsFile(flags.campaignDir, decisions);
+      // A row holds one approval, so a card over several design issues takes one row for each.
+      const rows = [record, ...approvals.slice(1).map((approval) => ({ ...record, concept_approval: approval }))];
+      writeDecisionsFile(flags.campaignDir, rows.reduce(addDecision, readDecisions(flags.campaignDir, true)));
       writePendingDecisions(flags.campaignDir, file, true);
-      return { decision, record };
+      return { decision, record, notes };
     });
     if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
       if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
       return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".`, false, sent);
     }
-    const { decision, record } = written;
+    const { decision, record, notes } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
     const recorded = readDecisions(flags.campaignDir).reverse().find((d) => d.text === record.text && d.answer === answer && d.date === record.date);
     const current = recorded?.id ?? decision.id;
@@ -499,11 +515,12 @@ export function runRecord(
     const moved = current === decision.id ? '' : ` — recorded as ${current}, not ${decision.id}: another slot's state was merged`;
     if (json) {
       if (moved) process.stderr.write(`Resolved ${current}${moved}\n`);
+      for (const note of notes) process.stderr.write(`${note}\n`);
       return published(JSON.stringify({ ...record, ...recorded }, null, 2), true, sent);
     }
     const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
     const pending = readPendingDecisions(flags.campaignDir).decisions.length;
-    return published(`Resolved ${current} → ${answer}. ${unblock} (${pending} still pending)${moved}`, false, sent);
+    return published(`Resolved ${current} → ${answer}. ${unblock} (${pending} still pending)${moved}${notes.map((n) => `\n${n}`).join('')}`, false, sent);
   }
 
   throw new Error(`Unknown subcommand "${sub ?? ''}". ${USAGE}`);

@@ -137,3 +137,73 @@ describe('resolving a parked design', () => {
     });
   });
 });
+
+describe('which answers approve a design', () => {
+  const rows = (campaignDir: string) => (JSON.parse(fs.readFileSync(path.join(campaignDir, 'owner-decisions.json'), 'utf-8')) as { decisions: { concept_approval?: { issue: number; body_hash: string } }[] }).decisions;
+  const approvals = (campaignDir: string) => rows(campaignDir).flatMap((d) => (d.concept_approval ? [d.concept_approval] : []));
+  const queueOf = (campaignDir: string, issues: Record<string, object>) =>
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: Object.fromEntries(Object.entries(issues).map(([n, route]) => [n, { route }])) }));
+  const park = (campaignDir: string, gate: string, refs = '7') =>
+    runRecord(['park', '--question', 'Ship the design?', '--options', 'Approve|Revise|Reject', '--recommended', 'Approve', '--refs', refs, '--gate', gate, '--campaign-dir', campaignDir]);
+  const resolve = (campaignDir: string, answer: string) => runRecord(['resolve', '--id', 'PD-1', '--answer', answer, '--campaign-dir', campaignDir]);
+  const design = { needs_design: true, body_hash: 'abc' };
+
+  test.each([
+    ['design-approval', 'Revise'], ['design-approval', 'Not yet'], ['design-approval', 'Later'], ['design-approval', 'Option B instead'],
+    ['design-approval', 'Wait, I have questions'], ['concept-approval', 'Revise'], ['concept-approval', 'Option B instead'],
+  ])('%s answered "%s" records no approval', (gate, answer) => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design });
+      park(campaignDir, gate);
+      expect(resolve(campaignDir, answer)).toContain('No design approval recorded');
+      expect(approvals(campaignDir)).toEqual([]);
+    });
+  });
+
+  test('a choice between options approves when the label says so', () => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design });
+      park(campaignDir, 'concept-approval');
+      resolve(campaignDir, 'Approve option B');
+      expect(approvals(campaignDir)).toEqual([{ issue: 7, body_hash: 'abc' }]);
+    });
+  });
+
+  test('a mockup card does not approve the design', () => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': { ...design, ui: true } });
+      park(campaignDir, 'mockup');
+      resolve(campaignDir, 'Approve');
+      expect(approvals(campaignDir)).toEqual([]);
+    });
+  });
+
+  test('one card over two design issues records both', () => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design, '8': { needs_brainstorm: true, body_hash: 'def' } });
+      park(campaignDir, 'design-approval', '7,8');
+      resolve(campaignDir, 'Approve');
+      expect(approvals(campaignDir)).toEqual([{ issue: 7, body_hash: 'abc' }, { issue: 8, body_hash: 'def' }]);
+    });
+  });
+
+  test('an issue with no body hash still gets its answer recorded, without an approval, and is told why', () => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': { needs_design: true } });
+      park(campaignDir, 'design-approval');
+      expect(resolve(campaignDir, 'Approve')).toContain('No design approval recorded for #7: it has no route.body_hash');
+      expect(rows(campaignDir)).toHaveLength(1);
+      expect(approvals(campaignDir)).toEqual([]);
+    });
+  });
+
+  test('the approval covers the body the question was parked on, not a later edit', () => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design });
+      park(campaignDir, 'design-approval');
+      queueOf(campaignDir, { '7': { ...design, body_hash: 'edited' } });
+      expect(resolve(campaignDir, 'Approve')).toContain('#7 changed since the question was parked');
+      expect(approvals(campaignDir)).toEqual([{ issue: 7, body_hash: 'abc' }]);
+    });
+  });
+});

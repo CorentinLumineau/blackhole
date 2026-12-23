@@ -33,6 +33,8 @@ export type PendingDecision = {
   blocks: number[];
   /** Which gate parked it (clarify, plan-approval, design-approval, mockup, ruling, …). */
   gate?: string;
+  /** A design gate's `route.body_hash` per issue when parked: the body the owner is asked about. */
+  body_hashes?: Record<string, string>;
   created_at: string;
 };
 
@@ -190,7 +192,8 @@ export function addPendingDecision(
           'park it again with the same options, or reword the question.',
       );
     }
-    const merged = { ...twin, blocks: [...new Set([...twin.blocks, ...next.blocks])] };
+    const hashes = { ...twin.body_hashes, ...next.body_hashes };
+    const merged = { ...twin, blocks: [...new Set([...twin.blocks, ...next.blocks])], ...(Object.keys(hashes).length ? { body_hashes: hashes } : {}) };
     return { file: { ...file, decisions: file.decisions.map((d) => (d === twin ? merged : d)) }, decision: merged };
   }
   const decision: PendingDecision = { id: `PD-${file.next_id}`, ...next };

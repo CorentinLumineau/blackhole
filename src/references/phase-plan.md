@@ -80,7 +80,7 @@ classes.
 | Plan critic reported a `blocker` or `major` | One revision and one re-audit, no AskQuestion; what is left is recorded and the issue proceeds (`orchestrator-dispatch.md` § Plan Critic) |
 | Design track (ADR-004) | ALWAYS AskQuestion — no confidence bypass, regardless of AC clarity |
 | Design track, autonomy gate ready (`design_autonomy`, `design-aggregate.ts` verdict `ready`) | Promoted without a design question, then parked for one owner approval: dispatch needs it (ADR-069) |
-| Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a human gate, unlike Design track's unconditional block |
+| Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a question here; dispatching the issue still needs a recorded owner approval (ADR-069, `decision-parking.md` § Design and concept approvals) |
 
 Design-track artifact content depth (Options + trade-off matrix, adversarial evaluation via
 multiplicity, component decomposition, principles validation, refactoring impact, assumption
