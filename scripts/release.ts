@@ -1,11 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { execSync, spawnSync } from 'child_process';
+import { execSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { releaseGateRefusals, type ReleaseGateIo } from './lib/release-gate.ts';
 import { VERSIONED_MANIFESTS } from './lib/build/manifests.ts';
 import { gitExecGuard } from './lib/git-network.ts';
+import type { ReleaseGateIo } from './lib/release-gate.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -13,8 +13,6 @@ export type ReleaseDeps = {
   build?: () => void;
   execGit?: (cmd: string) => string;
   sleep?: (ms: number) => void;
-  /** Refusals of the ADR-053 release gate for `rev`; empty lets the release through. */
-  releaseGate?: (rev: string) => string[];
 };
 
 const RELEASE_PUSH_RETRIES = 2;
@@ -87,29 +85,6 @@ export function findManifestVersionMismatches(
   return mismatches;
 }
 
-// validateRelease runs twice per cut (validate, then tagRelease), so one result per checkout and rev.
-const gateResults = new Map<string, string[]>();
-
-/** Runs `release.ts gate` on `rev` in a child: its forge reads are async, and validateRelease stays sync. */
-function runReleaseGate(repoRoot: string, rev: string): string[] {
-  const key = `${repoRoot}\0${rev}`;
-  const cached = gateResults.get(key);
-  if (cached) return cached;
-  const refusals = spawnReleaseGate(repoRoot, rev);
-  gateResults.set(key, refusals);
-  return refusals;
-}
-
-function spawnReleaseGate(repoRoot: string, rev: string): string[] {
-  const result = spawnSync(process.execPath, ['run', path.join(repoRoot, 'scripts', 'release.ts'), 'gate', '--repo-root', repoRoot, '--rev', rev], {
-    cwd: repoRoot,
-    encoding: 'utf-8',
-  });
-  if (result.status === 0) return [];
-  const lines = (result.stderr ?? '').split('\n').filter((line) => line.trim());
-  return lines.length ? lines : [`release gate exited ${result.status ?? 'without a status'}`];
-}
-
 function tagExists(git: (cmd: string) => string, tag: string): boolean {
   // Empty output means absent; a git failure throws, as in `remoteTagExists`.
   return git(`git tag -l ${tag}`).trim().length > 0;
@@ -123,7 +98,7 @@ export function remoteTagExists(git: (cmd: string) => string, tag: string): bool
 export function validateRelease(
   repoRoot: string,
   tag: string,
-  opts: { allowDirty?: boolean; deps?: ReleaseDeps; rev?: string } = {}
+  opts: { allowDirty?: boolean; deps?: ReleaseDeps } = {}
 ): void {
   const { releasesDir, pkgPath } = repoPaths(repoRoot);
   const git = createGit(repoRoot, opts.deps);
@@ -166,15 +141,7 @@ export function validateRelease(
     }
   }
 
-  const rev = opts.rev ?? 'HEAD';
-  const refusals = (opts.deps?.releaseGate ?? ((r: string) => runReleaseGate(repoRoot, r)))(rev);
-  if (refusals.length) {
-    console.error(`Release gate refused ${tag} at ${rev} (documentation/runbooks/e2e-suite.md § Release gate):`);
-    for (const refusal of refusals) console.error(`  ${refusal}`);
-    process.exit(1);
-  }
-
-  console.log(`✓ ${tag} validated — notes file OK, package.json ${version}, release gate passed`);
+  console.log(`✓ ${tag} validated — notes file OK, package.json ${version}`);
 }
 
 /** Bump package.json and regenerate VERSIONED_MANIFESTS via `bun run build`. */
@@ -188,7 +155,7 @@ export function bumpVersionAndBuild(repoRoot: string, version: string, deps?: Re
 
 /** Annotated tag on `rev` (default HEAD); a resume passes the prepare commit so later commits on main stay outside the release. */
 export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps, rev?: string): void {
-  validateRelease(repoRoot, tag, { deps, rev });
+  validateRelease(repoRoot, tag, { deps });
   const git = createGit(repoRoot, deps);
   const message = `Release ${tag}`;
   git(`git tag -a ${tag} -m "${message}"${rev ? ` ${rev}` : ''}`);
@@ -216,32 +183,32 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
 }
 
-const GATE_USAGE = 'Usage: bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>] [--repo-root <dir>]';
+const GATE_USAGE = 'Usage: bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>] [--repo-root <dir>] [--summary <file>]';
+const GATE_FLAGS = ['rev', 'previous-tag', 'repo-root', 'summary'];
 
 /**
- * `bun run scripts/release.ts gate`: the ADR-053 release gate on `--rev` (default HEAD) against the
- * previous `v*` tag. One refusal per stderr line; exit 0 when the release may be tagged, 1 on a
- * refusal, 2 on usage. Rules: lib/release-gate.ts; runbook: documentation/runbooks/e2e-suite.md § Release gate.
+ * `bun run scripts/release.ts gate`: what the e2e tiers report about `--rev` (default HEAD) against the previous
+ * `v*` tag. Report only: findings never change the exit code (0, or 2 on usage), and no release step calls this.
+ * One finding per stderr entry; `--summary` also appends them to that file as Markdown. The gate modules are
+ * imported here, not at the top, so nothing that imports the release path loads them.
  */
 export async function runGateCli(argv: string[], repoRootDefault: string = root, io?: ReleaseGateIo): Promise<number> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['rev', 'previous-tag', 'repo-root']);
-  const bare = ['rev', 'previous-tag', 'repo-root'].filter((name) => flags[name] === true);
+  const unknown = unknownFlagKeys(flags, GATE_FLAGS);
+  const bare = GATE_FLAGS.filter((name) => flags[name] === true);
   if (unknown.length || bare.length) {
     console.error(`${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `--${bare[0]} needs a value`}\n${GATE_USAGE}`);
     return 2;
   }
   const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : repoRootDefault;
   const rev = typeof flags.rev === 'string' ? flags.rev : 'HEAD';
-  // Loaded lazily so release-cadence, which imports this module, does not load the tier and forge code.
+  const { releaseGateFindings, renderGateReport } = await import('./lib/release-gate.ts');
   const gateIo = io ? null : await import('./lib/release-gate-io.ts');
   const previousTag = typeof flags['previous-tag'] === 'string' ? flags['previous-tag'] : (gateIo?.previousReleaseTag(repoRoot, rev) ?? null);
-  const refusals = await releaseGateRefusals({ rev, previousTag }, io ?? gateIo!.defaultIo(repoRoot));
-  if (refusals.length) {
-    for (const refusal of refusals) console.error(refusal);
-    return 1;
-  }
-  console.log(`✓ release gate: ${rev} passes T2-T5 and coverage (previous tag ${previousTag ?? 'none'})`);
+  const findings = await releaseGateFindings({ rev, previousTag }, io ?? gateIo!.defaultIo(repoRoot));
+  for (const finding of findings) console.error(finding);
+  console.log(`release gate report: ${findings.length} finding(s) on ${rev} (previous tag ${previousTag ?? 'none'})`);
+  if (typeof flags.summary === 'string') fs.appendFileSync(flags.summary, renderGateReport(rev, findings));
   return 0;
 }
 

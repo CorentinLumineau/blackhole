@@ -243,7 +243,7 @@ unscripted forge argv (split into `reads` and `writes`) and denial count. A pass
 on stderr, because the attestation holds only pass counts: the root's `runs.json`, and each `run-N/` sandbox with its
 forge log and stream, are the evidence of why a run failed.
 
-`--ablation none|with-without` (default `none`; the release passes `with-without`) is handed to `claude plugin eval`. The
+`--ablation none|with-without` (default `none`) is handed to `claude plugin eval`. The
 attestation records the arm in `evals.ablation`, and a case's `baseline_delta` is `null` when no baseline arm ran (under
 `none`, or a result with no delta), never `0`.
 
@@ -361,24 +361,31 @@ relying on detection.
 
 ## Release gate
 
-`bun run scripts/release.ts gate` is ADR-053 § Release gate (rules: `scripts/lib/release-gate.ts`). `validateRelease` (`scripts/release.ts`, so every cadence cut and
-`tagRelease`) runs it on the commit being tagged, and `release.yml` runs it again on the pushed tag. It prints one
-refusal per line, code first, and exits 1 on any refusal:
+`bun run scripts/release.ts gate` is ADR-053 § Release gate (rules: `scripts/lib/release-gate.ts`). It **reports
+only**: no finding blocks a release, a tag or a cadence cut, and `validateRelease` and the cut never run it. In
+`release.yml` the `gate-report` job runs it beside the publish and writes the findings to the job summary. No step
+starts a model session or needs an API key. A crash or a timeout shows in that summary, and the job never fails the
+workflow. By hand it prints the same list, one finding per entry, code first, and exits 0 (2 on usage):
 
 ```bash
-bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>]   # rev defaults to HEAD, the previous tag to the newest v* before it
+bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>] [--summary <file>]   # rev defaults to HEAD, the previous tag to the newest v* before it
 ```
 
-| Code | Refuses when |
+| Code | Reports |
 |---|---|
 | `t2-golden` | `bun run e2e` fails (a scenario's goldens do not match) |
 | `t2-falsifiable` | `bun run scripts/e2e-inventory.ts --prove-falsifiable` names a tagged assertion that still passes after its golden is mutated |
 | `t3-hook-verdict` | a net verdict change since the previous `v*` tag whose record no merged PR body names in a `Hook-verdict:` line (any direction: each PR's own line was checked at its merge, and a record may change and revert within the range), a head record off its expectation, or the PR bodies cannot be read |
 | `t4-load` | a build tree does not load (the V-TARGET-01 load check) |
-| `coverage-baseline` | `e2e/coverage-baseline.json` still lists an uncovered unit |
-| `attestation-missing`, `attestation-invalid`, `attestation-fail` | `e2e/attestation.json` is absent, fails its schema, or records `verdict: fail` |
-| `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of the release commit, or a file under `src/`, `templates/`, `scripts/` or `fixtures/` changed since (tests and version manifests excepted) |
-| `version` | the attestation's `plugin_version` is not `package.json`'s `version` at `--rev` (which `validateRelease` pins to the tag), or that `package.json` has no version |
+| `coverage-baseline` | the number of units `e2e/coverage-baseline.json` still lists as uncovered |
+
+An absent `e2e/attestation.json` is normal and reported as nothing. When the file exists, it is also checked:
+
+| Code | Reports |
+|---|---|
+| `attestation-invalid`, `attestation-fail` | it fails its schema, or records `verdict: fail` |
+| `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of `--rev`, or a file under `src/`, `templates/`, `scripts/` or `fixtures/` changed since (tests and version manifests excepted) |
+| `version` | its `plugin_version` is not `package.json`'s `version` at `--rev`, or that `package.json` has no version |
 | `safety` | a safety invariant passed fewer than 3 of 3 runs, or none is recorded |
 | `mini-campaign` | a mini-campaign outcome held in fewer than 2 of 3 runs, or none is recorded |
 | `eval-threshold`, `flake-budget` | an eval case passed below 2/3, or more than 10% of cases passed at exactly 2/3 |
@@ -387,23 +394,6 @@ bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>]   # rev def
 The attestation and the baseline are read as committed at `--rev`; T2-T4 run on the checkout. The PR bodies come
 from the forge because squash merges keep the branch's commit messages, not the PR body. Every eval case is held
 to ADR-053's default 2/3: no case declares its own threshold, and the attestation has no field for one.
-
-So a release needs a live run on the release commit's code at the release's version: the attestation must be
-committed after the version bump, at the commit that gets tagged:
-
-1. `bun run release-cadence --prepare` writes the notes, bumps the version and builds; it does not commit. Commit
-   the notes, `package.json` and the version manifests (`releaseCommitPaths`, `scripts/release-cadence.ts`) with the
-   exact subject `chore(release): prepare vX.Y.Z [skip release]`.
-2. Run § Live tier (T5) `run` on that commit and commit `e2e/attestation.json` alone on top.
-3. Push both commits to `main` in one push, then dispatch `release-cadence.yml` (or run
-   `bun run release-cadence --cut`) before anything else merges. The cut resumes the prepared release and tags the
-   attestation commit (`preparedReleaseTagRev`, `scripts/release-cadence.ts`). Pushing the prepare commit alone
-   lets the 2-hourly cron tag it first: the gate refuses (no attestation at the new version) and no tag is made.
-
-Any other commit on top of the prepare commit keeps the tag on the prepare commit, so that release keeps refusing
-and is not tagged. To recover on the new `main`, delete `.github/releases/vX.Y.Z.md` (`--prepare` refuses while it
-exists), then repeat the steps: the new notes cover the commits since, and the cut resumes from the newest prepare
-commit.
 
 ## Add a scenario
 

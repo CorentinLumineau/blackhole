@@ -10,9 +10,9 @@ import {
   MANIFEST_PATHS,
   normalizeTag,
   pushRelease,
-  runGateCli,
   tagRelease,
   validateRelease,
+  runGateCli,
 } from './release.ts';
 import type { ReleaseGateIo } from './lib/release-gate.ts';
 
@@ -61,7 +61,6 @@ type SeedRepoOptions = {
 };
 
 const tempDirs: string[] = [];
-const passGate = (): string[] => [];
 
 function seedRepo(opts: SeedRepoOptions): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-test-'));
@@ -393,7 +392,7 @@ describe('validateRelease', () => {
   test('warns on a dirty working tree but still succeeds', () => {
     const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
     withExitMocked((exitSpy, _errorSpy, warnSpy, logSpy) => {
-      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({ dirty: true }), releaseGate: passGate } });
+      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({ dirty: true }) } });
       expect(exitSpy).not.toHaveBeenCalled();
       expect(warnSpy).toHaveBeenCalledWith('Warning: working tree is not clean:');
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('validated'));
@@ -403,28 +402,12 @@ describe('validateRelease', () => {
   test('succeeds when all checks pass', () => {
     const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
     withExitMocked((exitSpy, errorSpy, warnSpy, logSpy) => {
-      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}), releaseGate: passGate } });
+      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}) } });
       expect(exitSpy).not.toHaveBeenCalled();
       expect(errorSpy).not.toHaveBeenCalled();
       expect(warnSpy).not.toHaveBeenCalled();
-      expect(logSpy).toHaveBeenCalledWith(`✓ ${TAG} validated — notes file OK, package.json ${VERSION}, release gate passed`);
+      expect(logSpy).toHaveBeenCalledWith(`✓ ${TAG} validated — notes file OK, package.json ${VERSION}`);
     });
-  });
-
-  test('exits listing every release gate refusal, gated on HEAD by default', () => {
-    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
-    const revs: string[] = [];
-    const releaseGate = (rev: string) => {
-      revs.push(rev);
-      return ['attestation-missing: e2e/attestation.json is not committed', 'coverage-baseline: 2 units still uncovered (a, b)'];
-    };
-    withExitMocked((exitSpy, errorSpy) => {
-      expect(() => validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}), releaseGate } })).toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalledWith('  attestation-missing: e2e/attestation.json is not committed');
-      expect(errorSpy).toHaveBeenCalledWith('  coverage-baseline: 2 units still uncovered (a, b)');
-    });
-    expect(revs).toEqual(['HEAD']);
   });
 });
 
@@ -442,7 +425,7 @@ describe('tagRelease', () => {
     const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
     const calls: string[] = [];
     withExitMocked((exitSpy, _errorSpy, _warnSpy, logSpy) => {
-      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }), releaseGate: passGate });
+      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }) });
       expect(exitSpy).not.toHaveBeenCalled();
       expect(calls.some((cmd) => cmd.startsWith(`git tag -a ${TAG}`))).toBe(true);
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(`Created annotated tag ${TAG}`));
@@ -452,12 +435,10 @@ describe('tagRelease', () => {
   test('tags the given revision instead of HEAD', () => {
     const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
     const calls: string[] = [];
-    const gated: string[] = [];
     withExitMocked(() => {
-      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }), releaseGate: (rev) => (gated.push(rev), []) }, 'abc1234');
+      tagRelease(root, TAG, { execGit: defaultExecGit({ calls }) }, 'abc1234');
       expect(calls.some((cmd) => cmd.startsWith(`git tag -a ${TAG}`) && cmd.endsWith(' abc1234'))).toBe(true);
     });
-    expect(gated).toEqual(['abc1234']);
   });
 });
 
@@ -542,7 +523,7 @@ describe("release.ts's build() step (ADR-007 T2/R5′)", () => {
   });
 });
 
-describe('runGateCli', () => {
+describe('runGateCli (report only)', () => {
   const capture = async (run: () => Promise<number>): Promise<{ code: number; errors: string[]; logs: string[] }> => {
     const errors: string[] = [];
     const logs: string[] = [];
@@ -556,11 +537,8 @@ describe('runGateCli', () => {
     }
   };
 
-  const gateIo = (attestation: string | null): ReleaseGateIo => ({
-    readFile: (rel) => {
-      if (rel.endsWith('coverage-baseline.json')) return '{"version":1,"uncovered":[]}';
-      return rel === 'package.json' ? '{"version":"2.0.0"}' : attestation;
-    },
+  const gateIo = (over: Partial<ReleaseGateIo> = {}): ReleaseGateIo => ({
+    readFile: (rel) => (rel.endsWith('coverage-baseline.json') ? '{"version":1,"uncovered":[]}' : null),
     runScenarios: () => ({ ok: true, output: '' }),
     runFalsifiable: () => ({ ok: true, output: '' }),
     runHookReplay: () => ({ ok: true, output: '' }),
@@ -568,58 +546,40 @@ describe('runGateCli', () => {
     isAncestor: () => true,
     changedPaths: () => [],
     prBodies: async () => '',
+    ...over,
   });
 
-  test('exits 1 with one refusal per stderr line', async () => {
-    const out = await capture(() => runGateCli(['--previous-tag', 'v1.0.0'], '/nonexistent', gateIo(null)));
-    expect(out.code).toBe(1);
-    expect(out.errors).toEqual(['attestation-missing: e2e/attestation.json is not committed']);
+  const failing = gateIo({
+    runScenarios: () => ({ ok: false, output: 'FAIL singleton-dispatch\n  queue.json differs' }),
+    loadErrors: () => ['claude: agent reviewer does not resolve'],
   });
 
-  test('exits 0 and names the revision and the previous tag when the gate passes', async () => {
-    const attestation = JSON.stringify({
-      model: 'm', claude_code_version: '2.1.346', plugin_version: '2.0.0', k: 3, cost_usd: 1, commit: 'abc',
-      safety_invariants: [{ id: 's', passes: 3, runs: 3, pass_k: true }],
-      evals: { status: 'ran', ablation: 'none', cases: [{ name: 'c', score: 1, pass_rate: 1, baseline_delta: null }] },
-      mini_campaign: [{ id: 'queue-drained', passes: 3, runs: 3, pass: true }], verdict: 'pass', fail_reasons: [],
-    });
-    const out = await capture(() => runGateCli(['--rev', 'v2.0.0', '--previous-tag', 'v1.0.0'], '/nonexistent', gateIo(attestation)));
+  test('exits 0 with findings, printing each and appending the same list to the summary file', async () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const summary = path.join(root, 'summary.md');
+    fs.writeFileSync(summary, 'earlier step\n');
+    const out = await capture(() => runGateCli(['--rev', 'v2.0.0', '--previous-tag', 'v1.0.0', '--summary', summary], root, failing));
+
     expect(out.code).toBe(0);
-    expect(out.logs).toEqual(['✓ release gate: v2.0.0 passes T2-T5 and coverage (previous tag v1.0.0)']);
+    expect(out.errors).toEqual(['t2-golden: FAIL singleton-dispatch\n  queue.json differs', 't4-load: claude: agent reviewer does not resolve']);
+    expect(out.logs).toEqual(['release gate report: 2 finding(s) on v2.0.0 (previous tag v1.0.0)']);
+    const written = fs.readFileSync(summary, 'utf-8');
+    expect(written.startsWith('earlier step\n## Release gate report: v2.0.0\n')).toBe(true);
+    for (const finding of out.errors) expect(written).toContain(finding);
+  });
+
+  test('says so in the summary when there is no finding', async () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const summary = path.join(root, 'summary.md');
+    const out = await capture(() => runGateCli(['--previous-tag', 'v1.0.0', '--summary', summary], root, gateIo()));
+
+    expect(out.code).toBe(0);
+    expect(out.errors).toEqual([]);
+    expect(fs.readFileSync(summary, 'utf-8')).toContain('No findings.');
   });
 
   test('exits 2 on an unknown flag or a flag with no value', async () => {
-    expect((await capture(() => runGateCli(['--bogus'], '/nonexistent', gateIo(null)))).code).toBe(2);
-    expect((await capture(() => runGateCli(['--rev'], '/nonexistent', gateIo(null)))).code).toBe(2);
+    expect((await capture(() => runGateCli(['--bogus'], '/nonexistent', gateIo()))).code).toBe(2);
+    expect((await capture(() => runGateCli(['--summary'], '/nonexistent', gateIo()))).code).toBe(2);
   });
 });
-
-describe('validateRelease default gate', () => {
-  // A checkout whose scripts/release.ts stands in for the gate, so the real child-process path runs.
-  const withStubGate = (stub: string): string => {
-    const root = seedRepo({ pkgVersion: VERSION, notesContent: LONG_NOTES });
-    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'scripts', 'release.ts'), stub, 'utf-8');
-    return root;
-  };
-
-  test('spawns release.ts gate on the revision and lists each stderr line as a refusal', () => {
-    const root = withStubGate(`console.error('argv ' + process.argv.slice(2).join(' '));\nconsole.error('safety: s passed 2/3, needs 3/3');\nprocess.exit(1);\n`);
-    withExitMocked((exitSpy, errorSpy) => {
-      expect(() => validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}) }, rev: 'abc1234' })).toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(errorSpy).toHaveBeenCalledWith(`  argv gate --repo-root ${root} --rev abc1234`);
-      expect(errorSpy).toHaveBeenCalledWith('  safety: s passed 2/3, needs 3/3');
-    });
-  });
-
-  test('passes when the gate exits 0', () => {
-    const root = withStubGate(`process.exit(0);\n`);
-    withExitMocked((exitSpy, _errorSpy, _warnSpy, logSpy) => {
-      validateRelease(root, TAG, { deps: { execGit: defaultExecGit({}) } });
-      expect(exitSpy).not.toHaveBeenCalled();
-      expect(logSpy).toHaveBeenCalledWith(expect.stringContaining('release gate passed'));
-    });
-  });
-});
-

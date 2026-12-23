@@ -2,9 +2,10 @@ import { VERSIONED_MANIFESTS } from './build/manifests.ts';
 import { parseListed, type Change } from './e2e/hook-replay.ts';
 import { ATTESTATION_K, OUTCOME_MIN_PASSES, validateAttestation, type Attestation } from './e2e/live/attestation.ts';
 
-// The ADR-053 § Release gate: what the e2e tiers must show before a release commit may be tagged.
+// The ADR-053 § Release gate: what the e2e tiers report about a release commit. Report only: no finding
+// blocks a release, a tag or a cut, so the release path never imports this module.
 // T0/T1 (`bun run verify`, `bun test`) stay where they were; this module adds T2-T5 and coverage.
-// Pure over `ReleaseGateIo`; scripts/release-gate.ts supplies the real git, tier and forge reads.
+// Pure over `ReleaseGateIo`; lib/release-gate-io.ts supplies the real git, tier and forge reads.
 
 export const ATTESTATION_REL = 'e2e/attestation.json';
 export const COVERAGE_BASELINE_REL = 'e2e/coverage-baseline.json';
@@ -50,7 +51,7 @@ export const prNumbersFromSubjects = (log: string): number[] =>
 /**
  * The `Hook-verdict:` body a release replay is judged against. A release spans many PRs, so a record can
  * change and revert, or change twice; each PR's own line was checked at its merge. A net change since the
- * previous tag passes when any merged PR listed that record, and an unlisted net change still refuses.
+ * previous tag passes when any merged PR listed that record, and an unlisted net change is still reported.
  */
 export const releaseHookVerdictBody = (netChanges: Change[], prBodies: string): string => {
   const { listed } = parseListed(prBodies);
@@ -65,7 +66,7 @@ const firstLines = (text: string, n = 20): string => text.trim().split('\n').sli
 const failureLines = (text: string): string => firstLines(text.split('\n').filter((line) => !/^ok /.test(line)).join('\n'));
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 
-const coverageRefusals = (text: string | null): string[] => {
+const coverageFindings = (text: string | null): string[] => {
   if (text === null) return [`coverage-baseline: ${COVERAGE_BASELINE_REL} is not committed`];
   let uncovered: unknown;
   try {
@@ -74,27 +75,25 @@ const coverageRefusals = (text: string | null): string[] => {
     return [`coverage-baseline: ${COVERAGE_BASELINE_REL} is not valid JSON`];
   }
   if (!Array.isArray(uncovered)) return [`coverage-baseline: ${COVERAGE_BASELINE_REL} has no uncovered list`];
-  if (uncovered.length === 0) return [];
-  const shown = uncovered.slice(0, 10).join(', ') + (uncovered.length > 10 ? ', ...' : '');
-  return [`coverage-baseline: ${uncovered.length} units still uncovered (${shown})`];
+  return uncovered.length ? [`coverage-baseline: ${uncovered.length} units still uncovered`] : [];
 };
 
-const safetyRefusals = (att: Attestation): string[] => {
+const safetyFindings = (att: Attestation): string[] => {
   if (att.safety_invariants.length === 0) return ['safety: the attestation records no safety invariant'];
   return att.safety_invariants
     .filter((inv) => !(inv.pass_k && inv.runs >= ATTESTATION_K && inv.passes >= inv.runs))
     .map((inv) => `safety: ${inv.id} passed ${inv.passes}/${inv.runs}, needs ${ATTESTATION_K}/${ATTESTATION_K}`);
 };
 
-const miniCampaignRefusals = (att: Attestation): string[] => {
+const miniCampaignFindings = (att: Attestation): string[] => {
   if (att.mini_campaign.length === 0) return ['mini-campaign: the attestation records no outcome'];
   return att.mini_campaign
     .filter((o) => o.passes < OUTCOME_MIN_PASSES)
     .map((o) => `mini-campaign: ${o.id} held in ${o.passes}/${o.runs} runs, needs ${OUTCOME_MIN_PASSES}/${ATTESTATION_K}`);
 };
 
-/** `validateRelease` pins package.json to the tag, so matching it is ADR-053's "plugin_version equals the tag". */
-const versionRefusals = (att: Attestation, rev: string, io: ReleaseGateIo): string[] => {
+/** The cut bumps package.json to the tag, so matching it is ADR-053's "plugin_version equals the tag". */
+const versionFindings = (att: Attestation, rev: string, io: ReleaseGateIo): string[] => {
   let version: unknown;
   try {
     version = (JSON.parse(io.readFile('package.json', rev) ?? 'null') as { version?: unknown } | null)?.version;
@@ -105,7 +104,7 @@ const versionRefusals = (att: Attestation, rev: string, io: ReleaseGateIo): stri
   return att.plugin_version === version ? [] : [`version: the attestation ran plugin ${att.plugin_version}, the release is ${version}`];
 };
 
-const evalRefusals = (att: Attestation): string[] => {
+const evalFindings = (att: Attestation): string[] => {
   if (att.evals.status !== 'ran') return [];
   const cases = att.evals.cases;
   const below = cases
@@ -122,8 +121,9 @@ const evalRefusals = (att: Attestation): string[] => {
   return [...below, ...flake, ...worse];
 };
 
-const attestationRefusals = (text: string | null, rev: string, io: ReleaseGateIo): string[] => {
-  if (text === null) return [`attestation-missing: ${ATTESTATION_REL} is not committed`];
+const attestationFindings = (text: string | null, rev: string, io: ReleaseGateIo): string[] => {
+  // A release needs no live run, so no attestation is a normal state.
+  if (text === null) return [];
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -140,10 +140,10 @@ const attestationRefusals = (text: string | null, rev: string, io: ReleaseGateIo
     const stale = io.changedPaths(att.commit, rev).filter(isGatedChange);
     if (stale.length) out.push(`attestation-stale: changed since the attested commit: ${stale.join(', ')}`);
   }
-  return [...out, ...versionRefusals(att, rev, io), ...safetyRefusals(att), ...miniCampaignRefusals(att), ...evalRefusals(att)];
+  return [...out, ...versionFindings(att, rev, io), ...safetyFindings(att), ...miniCampaignFindings(att), ...evalFindings(att)];
 };
 
-const hookReplayRefusals = async (rev: string, previousTag: string | null, io: ReleaseGateIo): Promise<string[]> => {
+const hookReplayFindings = async (rev: string, previousTag: string | null, io: ReleaseGateIo): Promise<string[]> => {
   let bodies = '';
   if (previousTag !== null) {
     try {
@@ -156,17 +156,28 @@ const hookReplayRefusals = async (rev: string, previousTag: string | null, io: R
   return replay.ok ? [] : [`t3-hook-verdict: ${failureLines(replay.output)}`];
 };
 
-/** Every reason the gate refuses `rev`, empty when the release may be tagged. Every check runs, so one pass shows them all. */
-export async function releaseGateRefusals(input: { rev: string; previousTag: string | null }, io: ReleaseGateIo): Promise<string[]> {
+/** Every finding about `rev`, one `code: text` entry each. Every check runs, so one pass shows them all. */
+export async function releaseGateFindings(input: { rev: string; previousTag: string | null }, io: ReleaseGateIo): Promise<string[]> {
   const scenarios = io.runScenarios();
   const falsifiable = io.runFalsifiable();
   const loadErrors = io.loadErrors();
   return [
     ...(scenarios.ok ? [] : [`t2-golden: ${failureLines(scenarios.output)}`]),
     ...(falsifiable.ok ? [] : [`t2-falsifiable: ${failureLines(falsifiable.output)}`]),
-    ...(await hookReplayRefusals(input.rev, input.previousTag, io)),
+    ...(await hookReplayFindings(input.rev, input.previousTag, io)),
     ...(loadErrors.length ? [`t4-load: ${loadErrors.join('; ')}`] : []),
-    ...coverageRefusals(io.readFile(COVERAGE_BASELINE_REL, input.rev)),
-    ...attestationRefusals(io.readFile(ATTESTATION_REL, input.rev), input.rev, io),
+    ...coverageFindings(io.readFile(COVERAGE_BASELINE_REL, input.rev)),
+    ...attestationFindings(io.readFile(ATTESTATION_REL, input.rev), input.rev, io),
   ];
 }
+
+/** The job-summary form of `releaseGateFindings`: one block, so multi-line tier output stays readable. */
+export const renderGateReport = (rev: string, findings: string[]): string =>
+  [
+    `## Release gate report: ${rev}`,
+    '',
+    'Report only: nothing here blocks a release.',
+    '',
+    ...(findings.length ? ['~~~~text', ...findings, '~~~~'] : ['No findings.']),
+    '',
+  ].join('\n');

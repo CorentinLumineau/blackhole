@@ -12,7 +12,6 @@ import {
   dryRunStatus,
   parseCadenceArgs,
   prepareCadenceRelease,
-  preparedReleaseTagRev,
   releaseCommitPaths,
   verifyFreshness,
   type CliArgs,
@@ -26,7 +25,7 @@ import {
   type CutState,
   type PendingCommit,
 } from './lib/release-policy.ts';
-import { NOTES_FOOTER, headHasSkipRelease, releasePrepareSubject, type MergedPr } from './lib/release-cadence.ts';
+import { NOTES_FOOTER, headHasSkipRelease, type MergedPr } from './lib/release-cadence.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
@@ -414,6 +413,27 @@ describe('release-cadence.yml', () => {
     expect(yaml).toContain("if: needs.cut.outputs.tag != ''");
     expect(releaseYaml).toContain('workflow_call:');
     expect(releaseYaml).toContain('tag_name: ${{ inputs.tag || github.ref_name }}');
+  });
+
+  test('the release gate only reports, in its own job that can neither delay nor fail the publish', () => {
+    type Step = { run?: string; id?: string; if?: string; 'continue-on-error'?: boolean; 'timeout-minutes'?: number };
+    type Job = { needs?: unknown; steps: Step[]; permissions?: Record<string, string>; 'continue-on-error'?: boolean; 'timeout-minutes'?: number };
+    const { jobs } = Bun.YAML.parse(releaseYaml) as { jobs: Record<string, Job> };
+
+    expect(jobs.release.steps.some((s) => s.run?.includes('release.ts gate'))).toBe(false);
+    expect(jobs.release.needs).toBeUndefined();
+
+    const report = jobs['gate-report'];
+    expect(report['continue-on-error']).toBe(true);
+    expect(report.permissions).toEqual({ contents: 'read' });
+    const gate = report.steps.find((s) => s.run?.includes('release.ts gate'))!;
+    expect(gate.run).toContain('--summary "$GITHUB_STEP_SUMMARY"');
+    expect(gate['continue-on-error']).toBe(true);
+    // A step timeout is a failure the next step reports; a job timeout would cancel the job instead.
+    expect(gate['timeout-minutes']).toBeLessThan(report['timeout-minutes']!);
+    expect(report.steps.some((s) => s.if === `steps.${gate.id}.outcome == 'failure'` && s.run?.includes('GITHUB_STEP_SUMMARY'))).toBe(true);
+    expect(releaseYaml).not.toContain('secrets.');
+    expect(releaseYaml).not.toContain('ANTHROPIC');
   });
 
   test('sets no repo variable or secret, and hands the cut no model token or CLI', () => {
@@ -886,33 +906,5 @@ describe('detectCutState exhaustiveness', () => {
       notesExist: () => false,
       openPendingCount: 0,
     })).toBe('nothing-pending');
-  });
-});
-
-describe('preparedReleaseTagRev', () => {
-  const commit = (sha: string, subject: string, paths: string[]): PendingCommit => ({
-    sha, committedAt: '2026-12-15T00:00:00Z', subject, body: '', paths, prNumber: null, isReleaseCommit: false,
-  });
-  const prepare = commit('p', releasePrepareSubject('v1.2.0'), ['package.json', '.github/releases/v1.2.0.md']);
-  const attest = (sha: string) => commit(sha, 'chore(e2e): attest v1.2.0', ['e2e/attestation.json']);
-
-  test('tags the prepare commit when it is the newest', () => {
-    expect(preparedReleaseTagRev([prepare], 'v1.2.0')).toBe('p');
-  });
-
-  test('tags the newest of several attestation-only commits on top', () => {
-    expect(preparedReleaseTagRev([attest('a2'), attest('a1'), prepare], 'v1.2.0')).toBe('a2');
-  });
-
-  test('falls back to the prepare commit when a commit on top lists no path', () => {
-    expect(preparedReleaseTagRev([commit('m', 'Merge branch', []), prepare], 'v1.2.0')).toBe('p');
-  });
-
-  test('falls back to the prepare commit when a commit on top changes the attestation and anything else', () => {
-    expect(preparedReleaseTagRev([commit('x', 'chore: mixed', ['e2e/attestation.json', 'README.md']), prepare], 'v1.2.0')).toBe('p');
-  });
-
-  test('is undefined when no pending commit prepares the tag', () => {
-    expect(preparedReleaseTagRev([attest('a1')], 'v1.2.0')).toBeUndefined();
   });
 });

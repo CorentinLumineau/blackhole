@@ -1,5 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { execSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
@@ -11,6 +13,7 @@ import {
   type ReleaseCadenceDeps,
 } from './release-cadence.ts';
 import type { MergedPr } from './lib/release-cadence.ts';
+import { tagRelease, validateRelease } from './release.ts';
 import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -54,7 +57,6 @@ function makeDeps(opts: {
   const remoteTags = opts.remoteTags ?? new Set<string>();
   const gitCalls: string[] = [];
   const validated: string[] = [];
-  const validatedRevs: Array<string | undefined> = [];
   const tagged: string[] = [];
   const taggedRevs: Array<string | undefined> = [];
   const pushed: string[] = [];
@@ -92,9 +94,8 @@ function makeDeps(opts: {
     bumpVersionAndBuild: (version) => {
       builtVersions.push(version);
     },
-    validateRelease: (tag, rev) => {
+    validateRelease: (tag) => {
       validated.push(tag);
-      validatedRevs.push(rev);
     },
     tagRelease: (tag, rev) => {
       tagged.push(tag);
@@ -108,7 +109,7 @@ function makeDeps(opts: {
     now: () => new Date('2026-12-03T18:00:00Z'),
   };
 
-  return { deps, gitCalls, validated, validatedRevs, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
+  return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
 }
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
@@ -144,32 +145,6 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     expect(state.tagged).toEqual(['v1.2.0']);
     expect(state.pushed).toEqual(['v1.2.0']);
     expect(state.taggedRevs).toEqual([String(11).padStart(40, '0')]);
-    expect(state.validatedRevs).toEqual(state.taggedRevs);
-  });
-
-  test('tags an attestation commit made on top of the prepare commit, so the gate reads that attestation', async () => {
-    const [attest, prepare] = logCommits('chore(e2e): attest v1.2.0', 'chore(release): prepare v1.2.0 [skip release]');
-    const state = makeDeps({
-      headSubject: 'chore(e2e): attest v1.2.0',
-      commits: [{ ...attest, paths: ['e2e/attestation.json'] }, prepare],
-    });
-    await cutRelease(cutArgs, state.deps);
-
-    expect(state.tagged).toEqual(['v1.2.0']);
-    expect(state.taggedRevs).toEqual([attest.sha]);
-    expect(state.validatedRevs).toEqual(state.taggedRevs);
-  });
-
-  test('keeps the tag on the prepare commit when a commit on top changes more than the attestation', async () => {
-    const [docs, attest, prepare] = logCommits('docs: later change', 'chore(e2e): attest v1.2.0', 'chore(release): prepare v1.2.0 [skip release]');
-    const state = makeDeps({
-      headSubject: 'docs: later change',
-      commits: [docs, { ...attest, paths: ['e2e/attestation.json'] }, prepare],
-    });
-    await cutRelease(cutArgs, state.deps);
-
-    expect(state.taggedRevs).toEqual([prepare.sha]);
-    expect(state.validatedRevs).toEqual(state.taggedRevs);
   });
 
   test('resumes a below-threshold prepared release (forced cut) with a PR on top, without --force', async () => {
@@ -451,5 +426,48 @@ describe('cutRelease orphan resume before the [skip release] gate', () => {
 
     expect(state.tagged).toEqual([]);
     expect(state.pushed).toEqual([]);
+  });
+});
+
+// A checkout whose `release.ts gate` leaves a marker and then misbehaves: the release path must not start it.
+describe('the release path never waits on the release gate (#2427)', () => {
+  const stubs = {
+    'reports a finding': "console.error('coverage-baseline: 1 unit still uncovered'); process.exit(1);",
+    crashes: "throw new Error('gate crashed');",
+    hangs: 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000); process.exit(1);',
+  };
+
+  test.each(Object.entries(stubs))('a cut validates, tags and pushes when the gate %s', async (_name, stub) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-path-'));
+    const exit = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      fs.mkdirSync(path.join(root, '.github', 'releases'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'scripts'));
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'x', version: '1.2.0' }));
+      fs.writeFileSync(path.join(root, '.github', 'releases', 'v1.2.0.md'), 'n'.repeat(120));
+      const marker = path.join(root, 'gate-ran');
+      fs.writeFileSync(path.join(root, 'scripts', 'release.ts'), `require('fs').writeFileSync(${JSON.stringify(marker)}, '');\n${stub}\n`);
+      const gitCalls: string[] = [];
+      const releaseDeps = { execGit: (cmd: string) => (gitCalls.push(cmd), '') };
+      const state = makeDeps();
+      await cutRelease(cutArgs, {
+        ...state.deps,
+        validateRelease: (tag) => validateRelease(root, tag, { allowDirty: true, deps: releaseDeps }),
+        tagRelease: (tag, rev) => tagRelease(root, tag, releaseDeps, rev),
+      });
+
+      expect(gitCalls.some((cmd) => cmd.startsWith('git tag -a v1.2.0'))).toBe(true);
+      expect(state.pushed).toEqual(['v1.2.0']);
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      exit.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });
