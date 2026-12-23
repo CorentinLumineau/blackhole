@@ -37,7 +37,12 @@ describe('prStateOf', () => {
 describe('supersededBy', () => {
   const issues = { '7': entry({ status: 'merged', pr: 41 }), '8': entry({ pr: 40 }) };
   test('names the merged pull request', () => expect(supersededBy(pr(), issues)).toBe(41));
+  test('reads the worker branch when the body names no issue', () => expect(supersededBy(pr({ body: '' }), issues)).toBe(41));
   test.each([
+    ['it was opened after the merged one', pr({ number: 60 })],
+    ['it was opened after the merged one and only follows the issue', pr({ number: 61, body: 'Follows #7', headRefName: 'blackhole/issue-7-part2' })],
+    ['it is a part of the issue', pr({ body: 'Part of #7' })],
+    ['it follows the issue', pr({ body: 'Follows #7' })],
     ['one of its issues is still to do', pr({ body: 'Closes #7\nCloses #8' })],
     ['it finished the issue itself', pr({ number: 41 })],
     ['a person wrote it', pr({ headRefName: 'fix/login' })],

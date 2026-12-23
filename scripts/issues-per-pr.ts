@@ -19,7 +19,7 @@ export async function readRatio(campaignDir: string, now: number, adapter?: Forg
   const config = readJsonFile(file, file) as { repo?: unknown; forge?: string };
   if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${file} has no repo`);
   const source = adapter ?? adapterForCampaign(campaignDir, { repo: config.repo, forge: config.forge });
-  return { repo: config.repo, ...issuesPerPr(await fetchMergedPrs(source), now) };
+  return { repo: config.repo, ...issuesPerPr(await fetchMergedPrs(source, now), now) };
 }
 
 export async function main(argv: string[], read: typeof readRatio = readRatio): Promise<number> {

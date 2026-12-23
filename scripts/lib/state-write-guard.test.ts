@@ -7,6 +7,8 @@ import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { installStateFile, resolveArchiveRetention, validateStateWrite } from './state-write-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES } from './campaign-status/queue.ts';
 import { receiptId } from './wave-plan.ts';
+import { syncQueue } from './forge-sync.ts';
+import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
 const root = path.resolve(import.meta.dirname, '..', '..');
 const scriptPath = path.join(root, 'scripts/lib/state-write-guard.ts');
@@ -1661,6 +1663,40 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
         },
       }),
     ).toEqual({ ok: true });
+  });
+
+  test('a sync that links the pull request and finds every forge-derived field changed passes the guard', () => {
+    const issue = (over: Partial<ForgeIssue>): ForgeIssue => ({ number: 42, title: 'old', body: 'See src/a.ts', labels: [], milestone: null, state: 'OPEN', ...over });
+    const pr: ForgePr = { number: 7, title: 'fix', body: 'Closes #42', headRefName: 'blackhole/issue-42', labels: ['needs-chef'], state: 'OPEN', mergedAt: null };
+    const sync = (queue: Parameters<typeof syncQueue>[0]['queue'], issues: ForgeIssue[], prs: ForgePr[]) =>
+      syncQueue({ queue, issues, prs, scope: { auditLabels: ['audit'] }, config: {}, now: '2026-12-04T00:00:00.000Z' }).queue;
+
+    const queued = sync(null, [issue({})], []);
+    const live = { '42': { ...queued.issues['42'], ...flying['42'], notes: null } };
+    const edited = issue({
+      title: 'new',
+      body: 'Edit src/b.ts\n\n- [ ] works\n\nDepends on #41\nPart of #40\n\nPareto: gain=5 effort=2 priority=45',
+      labels: [{ name: 'audit' }, { name: 'size:s' }],
+      milestone: { title: 'v1' },
+    });
+    const dependency = issue({ number: 41, state: 'CLOSED' });
+    const candidate = sync({ ...queued, issues: live }, [edited, dependency], [pr]).issues;
+
+    const [before, after] = [live['42'], candidate['42']] as Record<string, unknown>[];
+    const changed = Object.keys(after).filter((key) => !Bun.deepEquals(after[key], before[key]));
+    expect(changed.sort()).toEqual(
+      ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
+    );
+    expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
+  });
+
+  test('of the notes, an advance may only set or clear the bare needs-chef hold', () => {
+    const from = (notes: string | null) => ({ '42': { ...flying['42'], notes } });
+    const to = (notes: string | null) => ({ '42': { status: 'in-flight', phase: 'review', pr: 7, notes } });
+    expect(verdict({ live: from('auto-sync ingest'), candidate: to('needs-chef') })).toEqual({ ok: true });
+    expect(verdict({ live: from('needs-chef'), candidate: to(null) })).toEqual({ ok: true });
+    expect(verdict({ live: from(null), candidate: to('needs-chef: migrations') }).ok).toBe(false);
+    expect(verdict({ live: from('waiting-on-trunk-fix'), candidate: to(null) }).ok).toBe(false);
   });
 
   test('the same advance is bound when it changes anything outside advance and reconcile keys, or when pr was already set', () => {

@@ -1,7 +1,9 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import type { ForgeIssue } from '../forge-adapter/types.ts';
 import { fakeForge, prRow } from './forge-fake.ts';
-import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, MERGED_PR_LIMIT, readOpenIssues } from './forge.ts';
+import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, MERGED_PR_LIMIT, readOpenIssues, WINDOW_PR_LIMIT } from './forge.ts';
+
+const NOW = Date.parse('2026-12-23T12:00:00Z');
 
 const issue = (number: number, milestone: string | null = null): ForgeIssue => ({
   number,
@@ -51,7 +53,7 @@ describe('fetchMergedPrs', () => {
         ],
       },
     });
-    expect(await fetchMergedPrs(forge)).toEqual({
+    expect(await fetchMergedPrs(forge, NOW)).toEqual({
       prs: [
         { number: 30, title: 'feat(a): one', mergedAt: '2026-11-12T08:00:00Z', closes: [], labels: undefined },
         { number: 33, title: 'fix(b): two', mergedAt: '2026-11-13T07:00:00Z', closes: [], labels: undefined },
@@ -65,18 +67,32 @@ describe('fetchMergedPrs', () => {
     const forge = fakeForge({
       prs: { all: [prRow(40, { state: 'MERGED', mergedAt: '2026-11-12T08:00:00Z', body: 'Closes #7', labels: ['campaign'] })] },
     });
-    expect(await fetchMergedPrs(forge)).toEqual({ prs: [{ number: 40, title: 'PR 40', mergedAt: '2026-11-12T08:00:00Z', closes: [7], labels: ['campaign'] }], cut_at: null });
+    expect(await fetchMergedPrs(forge, NOW)).toEqual({ prs: [{ number: 40, title: 'PR 40', mergedAt: '2026-11-12T08:00:00Z', closes: [7], labels: ['campaign'] }], cut_at: null });
   });
 
   test('a list at its limit reaches back to the oldest opening in it, merged or not', async () => {
-    const rows = Array.from({ length: MERGED_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', createdAt: '2026-12-20T08:00:00Z', mergedAt: '2026-12-22T08:00:00Z' }));
+    const rows = Array.from({ length: WINDOW_PR_LIMIT }, (_, i) => prRow(i + 1, { state: 'MERGED', createdAt: '2026-12-20T08:00:00Z', mergedAt: '2026-12-22T08:00:00Z' }));
     rows[5] = prRow(6, { createdAt: '2026-12-18T08:00:00Z' });
     rows[9] = prRow(10, { state: 'MERGED', createdAt: '2026-12-19T08:00:00Z', mergedAt: '2026-12-19T09:00:00Z' });
-    const cutAt = async (all: typeof rows) => (await fetchMergedPrs(fakeForge({ prs: { all } })))?.cut_at;
+    const cutAt = async (all: typeof rows) => (await fetchMergedPrs(fakeForge({ prs: { all } }), NOW))?.cut_at;
     expect(await cutAt(rows)).toBe('2026-12-18T08:00:00Z');
     expect(await cutAt(rows.slice(1))).toBeNull();
     expect(await cutAt(rows.map((r) => ({ ...r, createdAt: undefined })))).toBe('2026-12-19T09:00:00Z');
     expect(Date.parse((await cutAt(rows.map((r) => ({ ...r, createdAt: undefined, mergedAt: null })))) ?? '')).toBeGreaterThan(Date.parse('2026-12-22T08:00:00Z'));
+  });
+
+  test('reads further back when the first pages stop inside the seven days, and no further otherwise', async () => {
+    const busy = (days: number) =>
+      Array.from({ length: 700 }, (_, i) => {
+        const at = new Date(NOW - (i / 700) * days * 86_400_000).toISOString();
+        return prRow(1000 - i, { state: 'MERGED', createdAt: at, mergedAt: at });
+      });
+    const inside = fakeForge({ prs: { all: busy(7) } });
+    expect(await fetchMergedPrs(inside, NOW)).toMatchObject({ prs: { length: 700 }, cut_at: null });
+    expect(inside.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`, `prList:all:${WINDOW_PR_LIMIT}`]);
+    const before = fakeForge({ prs: { all: busy(30) } });
+    expect((await fetchMergedPrs(before, NOW))?.prs).toHaveLength(MERGED_PR_LIMIT);
+    expect(before.calls).toEqual([`prList:all:${MERGED_PR_LIMIT}`]);
   });
 
   test('a failed read is null ("not read"), never an empty list', async () => {
@@ -86,7 +102,7 @@ describe('fetchMergedPrs', () => {
     };
     const stderr = spyOn(console, 'error').mockImplementation(() => {});
     try {
-      expect(await fetchMergedPrs(forge)).toBeNull();
+      expect(await fetchMergedPrs(forge, NOW)).toBeNull();
       expect(stderr.mock.calls).toEqual([['status: merged PRs not read, the report leaves them out: HTTP 502 check your connection']]);
     } finally {
       stderr.mockRestore();
