@@ -271,7 +271,6 @@ describe('blackhole-vcodes.md — documentation alignment registration (#446)', 
     const governance = read('src/references/doc-governance.md');
     const maintenance = governance.slice(governance.indexOf('**Generated, not hand-appended'));
     expect(maintenance.slice(0, 700)).toContain('first H1');
-    expect(read('scripts/backfill-adr-frontmatter.ts')).not.toMatch(/the six required keys|six `doc-governance\.md` lifecycle/);
   });
 
   test('product-principles template uses retired ruling status enum', () => {

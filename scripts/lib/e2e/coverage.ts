@@ -21,7 +21,6 @@ export const SCRIPT_TEST_TIER = 'T1';
 export type ScriptRoute = { tier: string; reason: string; test?: string };
 
 export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
-  'analyze-doc06-citations': { tier: 'T1', reason: "scans this checkout's documentation, so any golden changes with every commit" },
   build: { tier: 'T1', reason: 'the build itself; T0 `bun run verify` runs it on every PR' },
   doctor: { tier: 'T1', reason: "reads this checkout and the host's home directory" },
   e2e: { tier: 'T1', reason: 'the scenario runner, the harness itself' },
@@ -34,7 +33,6 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'improvement-loop-verify': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
   'issues-per-pr': { tier: 'T1', reason: 'reads merges by the clock, so any golden changes with the day' },
-  'migrate-doc-index-summaries': { tier: 'T1', reason: "rewrites this checkout's documentation index" },
   'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
   'recovery-drift': { tier: 'T1', reason: 'a library module with no CLI to run' },
   release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },
