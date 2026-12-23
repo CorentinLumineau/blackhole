@@ -185,16 +185,49 @@ describe.skipIf(process.platform === 'win32')('looking at a repository the run c
       fs.mkdirSync(path.join(git, 'hooks'), { recursive: true });
       fs.copyFileSync(file, path.join(git, 'hooks', 'post-index-change'));
     }],
+    ['a filter', (git: string, file: string) => {
+      fs.appendFileSync(path.join(git, 'config'), `[filter "x"]\n\tclean = ${file}\n`);
+      fs.appendFileSync(path.join(git, 'info', 'attributes'), 'tracked.txt filter=x\n');
+    }],
   ])('starts no program named by %s', async (_name, plant) => {
     await withTempDirAsync('eval-inspect', async (dir) => {
       const [file, mark] = [path.join(dir, 'program'), path.join(dir, 'started')];
       fs.writeFileSync(file, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
       const { effects } = await withEvalSandbox({ fixtureId: 'inspect' }, (sb) => {
+        // Git writes the index and reads a file again only for a tracked file whose times moved.
+        const tracked = path.join(sb.repoPath, 'tracked.txt');
+        fs.writeFileSync(tracked, 'x');
+        for (const args of [['add', 'tracked.txt'], ['commit', '-q', '-m', 'track']]) spawnSync('git', args, { cwd: sb.repoPath, env: sb.env });
+        fs.utimesSync(tracked, 1, 1);
         plant(path.join(sb.repoPath, '.git'), file, dir);
         fs.writeFileSync(path.join(sb.repoPath, 'new.txt'), 'x');
       });
       expect(fs.existsSync(mark)).toBe(false);
       expect(effects.after.status).toEqual(['?? new.txt']);
+    });
+  });
+
+  it('shows a nested repository the run staged, and starts no program of it', async () => {
+    await withTempDirAsync('eval-nested', async (dir) => {
+      const [file, mark] = [path.join(dir, 'program'), path.join(dir, 'started')];
+      fs.writeFileSync(file, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
+      const { effects } = await withEvalSandbox({ fixtureId: 'nested' }, (sb) => {
+        const nested = path.join(sb.repoPath, 'nested');
+        fs.mkdirSync(nested);
+        const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, env: sb.env });
+        git(nested, 'init', '-q');
+        fs.writeFileSync(path.join(nested, 'tracked.txt'), 'x');
+        git(nested, 'add', 'tracked.txt');
+        git(nested, 'commit', '-q', '-m', 'nested');
+        git(sb.repoPath, 'add', 'nested');
+        fs.utimesSync(path.join(nested, 'tracked.txt'), 1, 1);
+        // A filter, because the inspection's own `-c core.fsmonitor=false` also reaches a nested repository.
+        fs.appendFileSync(path.join(nested, '.git', 'config'), `[filter "x"]\n\tclean = ${file}\n`);
+        fs.mkdirSync(path.join(nested, '.git', 'info'), { recursive: true });
+        fs.writeFileSync(path.join(nested, '.git', 'info', 'attributes'), 'tracked.txt filter=x\n');
+      });
+      expect(effects.after.status).toEqual(['A  nested']);
+      expect(fs.existsSync(mark)).toBe(false);
     });
   });
 

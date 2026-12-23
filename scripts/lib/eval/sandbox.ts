@@ -144,8 +144,8 @@ function readForgeLog(logPath: string): ForgeWriteEntry[] {
 export function snapshotSandbox(handle: Pick<EvalSandboxHandle, 'repoPath' | 'remotePath' | 'forgeLogPath'>): SandboxSnapshot {
   const gitDir = path.join(handle.repoPath, '.git');
   const head = inspect(gitDir, ['rev-parse', 'HEAD'], handle.repoPath).trim();
-  // Git looks into a submodule with the submodule's own config.
-  const status = inspect(gitDir, ['status', '--porcelain', '-uall', '--ignore-submodules=all'], handle.repoPath)
+  // Git looks at the files of a nested repository with that repository's own config, so only its commit is compared.
+  const status = inspect(gitDir, ['status', '--porcelain', '-uall', '--ignore-submodules=dirty'], handle.repoPath)
     .split('\n')
     .filter(Boolean);
   return {

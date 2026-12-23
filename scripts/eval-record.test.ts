@@ -568,6 +568,12 @@ describe('defaultClaudeRunner', () => {
     });
   });
 
+  it('raises an infrastructure error when the sandbox fails during the run', () => {
+    withClaudeStub('if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\necho "Sandbox is required but failed to initialize"', (dir) => {
+      expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+    });
+  });
+
   it('raises an infrastructure error when the CLI cannot be spawned', () => {
     withClaudeStub('echo "9.9.9 (stub)"', () => {
       expect(() => defaultClaudeRunner(request('/nonexistent-eval-cwd', { ...process.env }))).toThrow(

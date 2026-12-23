@@ -26,7 +26,7 @@ import {
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
-import { assertConfines, confinedSettings } from './lib/eval/confinement.ts';
+import { assertConfines, assertStayedConfined, confinedSettings } from './lib/eval/confinement.ts';
 import { walkFilesAbs } from './lib/fs.ts';
 import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
@@ -175,6 +175,7 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
     const kind = classifyInfraFailure(msg) ?? 'cli';
     throw new EvalInfraError(kind, msg);
   }
+  assertStayedConfined(`${res.stdout ?? ''}\n${res.stderr ?? ''}`);
   return { status: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '', claudeVersion };
 }
 

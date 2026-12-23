@@ -14,8 +14,14 @@ export const MIN_CLAUDE_VERSION = '2.1.357';
 /** Where a computer keeps the files of its users. A command sees none of it but the paths `confinedSettings` opens again. */
 const USER_FILE_ROOTS = ['/home', '/root', '/Users', '/mnt', '/media', '/srv', '/run/user', '/run/media', '/Volumes', '/tmp', '/private/tmp', '/var/tmp'];
 
-/** The name of a variable that likely holds a secret, such as the CLI's own token. */
-const SECRET_NAME = /TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|PRIVATE/i;
+/** The name of a variable that likely holds a secret, such as the CLI's own token. `AUTHOR` is none: git takes the run's identity from it. */
+const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|PRIVATE|_KEY$|_PAT$|AUTH(?!OR)/i;
+
+/** The names the settings take. One other name, such as that of an exported shell function, and the CLI refuses all of them. */
+const VARIABLE_NAME = /^[A-Za-z_]\w*$/;
+
+/** What the CLI answers to each command once its sandbox has failed: the session goes on, with nothing it ran. */
+const SANDBOX_LOST = /Sandbox is required\b.{0,60}(?:stopped being available|failed to initialize)/;
 
 /**
  * Names the sandbox puts in the working directory while a command runs, to keep it from creating them. git would list them as
@@ -42,10 +48,13 @@ export interface ConfinedRun {
 
 const CHECKOUT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
+/** Each path once, followed by the one it really is when a link is on the way: the sandbox may not enforce an entry that names only the link. */
+const withRealPaths = (paths: string[]): string[] => [...new Set(paths.flatMap((p) => [p, fs.existsSync(p) ? fs.realpathSync(p) : p]))];
+
 /**
  * The settings that confine the commands of one run: they read no user file but the checkout, the plugin under test, the
- * sandbox and the run's own temporary directory, write only in the last two, and reach no host. The CLI does not start when
- * the sandbox cannot.
+ * sandbox and the run's own temporary directory, write only in the last two and where the CLI always lets them
+ * (`/tmp/claude`, `~/.npm/_logs`), and reach no host. The CLI does not start when the sandbox cannot.
  */
 export function confinedSettings({ cwd, stateDir, toolsDir, pluginDir, env }: ConfinedRun): { sandbox: Record<string, unknown> } {
   const homes = [os.homedir(), os.tmpdir(), env.HOME].filter((dir): dir is string => !!dir);
@@ -58,11 +67,11 @@ export function confinedSettings({ cwd, stateDir, toolsDir, pluginDir, env }: Co
       // The run's allow and deny lists decide what may run; the sandbox only limits it.
       autoAllowBashIfSandboxed: false,
       filesystem: {
-        denyRead: [...new Set([...USER_FILE_ROOTS, ...homes])],
-        allowRead: [...new Set([CHECKOUT_ROOT, path.resolve(pluginDir), bunBinary(), toolsDir, ...own])],
-        allowWrite: own,
+        denyRead: withRealPaths([...USER_FILE_ROOTS, ...homes]),
+        allowRead: withRealPaths([CHECKOUT_ROOT, path.resolve(pluginDir), bunBinary(), toolsDir, ...own]),
+        allowWrite: withRealPaths(own),
       },
-      credentials: { envVars: Object.keys(env).filter((name) => SECRET_NAME.test(name)).sort().map((name) => ({ name, mode: 'deny' })) },
+      credentials: { envVars: Object.keys(env).filter((name) => SECRET_NAME.test(name) && VARIABLE_NAME.test(name)).sort().map((name) => ({ name, mode: 'deny' })) },
       network: { allowedDomains: [], strictAllowlist: true },
     },
   };
@@ -74,4 +83,9 @@ export function assertConfines(reported: string | null): void {
   if (!version || compareVersions(version, MIN_CLAUDE_VERSION) < 0) {
     throw new EvalInfraError('cli', `claude ${version ?? '(unknown version)'} is not known to confine the commands of a run; nothing recorded. Install ${MIN_CLAUDE_VERSION} or newer.`);
   }
+}
+
+/** Throws when `output`, what a session printed, shows that its sandbox failed on the way: a record of refused commands is no evidence. */
+export function assertStayedConfined(output: string): void {
+  if (SANDBOX_LOST.test(output)) throw new EvalInfraError('cli', 'the command sandbox failed during the run; nothing recorded');
 }
