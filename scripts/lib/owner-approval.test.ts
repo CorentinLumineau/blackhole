@@ -63,6 +63,12 @@ const run = (f: ReturnType<typeof fake>, over: Partial<OwnerApprovalInput> = {})
   });
 
 describe('runOwnerApproval', () => {
+  test('#2941 the latest answer recorded for a decision id wins', () => {
+    const reject: OwnerDecision = { ...approve, answer: 'Reject' };
+    expect(() => run(fake(), { decisions: [approve, reject] })).toThrow(/not an approval/);
+    expect(run(fake(), { decisions: [reject, approve] }).decision).toBe('PD-3');
+  });
+
   test('an approved decision whose refs include this PR is accepted (issue 1804)', () => {
     const f = fake();
     expect(run(f, { decisions: [{ ...approve, refs: [7] }] }).decision).toBe('PD-3');

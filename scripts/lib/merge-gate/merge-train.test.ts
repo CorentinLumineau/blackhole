@@ -111,6 +111,13 @@ describe('classifyPr', () => {
   });
 });
 
+describe('classifyPr skipped gate (#2941)', () => {
+  test('#2941 a skipped gate run never merges', () => {
+    const verdict = classifyPr(readiness({ gate_run: { status: 'completed', conclusion: 'skipped' } }), none, ctx);
+    expect(verdict).toMatchObject({ class: 'blocked', reason: 'gate-skipped' });
+  });
+});
+
 describe('substituteMergeArgv', () => {
   test('replaces {pr} and {head}', () => {
     expect(substituteMergeArgv(['bash', 'merge.sh', '{pr}', '--head={head}'], 12, SHA)).toEqual(['bash', 'merge.sh', '12', `--head=${SHA}`]);
