@@ -415,7 +415,7 @@ non-zero exit goes to HITL (`AskQuestion` with an R-003 executive summary, `clar
 - `gated-batch`: § 4 per-issue loop, after each parent's merge; the child re-reaches CI green before its batch turn.
 - `leave-open`: § 3 externally-observed merge, at turn start; the child's `delivered-at-LGTM` note is revoked until recovery and CI finish.
 
-Each landing runs `repair --apply --child-issue <N>`:
+Each landing runs `repair --apply --child-issue <N>`. Except for a folded parent, success clears the child's `stacked_on`, `stacked_on_pr`, `parent_branch` and `parent_tip_sha`, so a later restack never replays from the landed parent's tip:
 
 - Merge commit: retarget only, no commit or push. HITL (failed retarget read-back): retry or hold the child.
 - Squash or rebase (two landings): replay merge with the recorded parent tip, fast-forward push. HITL (replay conflict): resolve via `merge-conflict-protocol.md` § Worker delegation or hold.
@@ -540,8 +540,8 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    `merge-batch.ts settle --members <json> --target-branch <b> --batch <green|red|pending> --batch-heads <json> --integration-base-sha <sha> --target-branch-tip <sha> [--singles <json>]`
    re-applies the plan's exclusions (an excluded member, or fewer than two members, never enters `merge`).
    - **Integration-base guard**: when `target_branch_tip` differs from `integration_base_sha`,
-     `settle` voids the batch for every member (`verify_singly`) — the combination was verified on a
-     base that has since moved, so no member may merge on the old verdict.
+     `settle` voids the batch verdict for every member (`verify_singly`): the combination was verified on a
+     base that has since moved. Each member then settles on its own single verdict, as below.
    - **Stale-verdict guard**: a green batch merges its members only when every member's current head is a
      40-hex SHA equal to the head the batch ran on. A moved, unrecorded or malformed head voids the verdict.
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`

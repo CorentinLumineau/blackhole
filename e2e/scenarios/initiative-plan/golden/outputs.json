@@ -1,0 +1,41 @@
+{
+  ".blackhole/plan-repo/documentation/milestones/tidal-pool/plan.json": {
+    "schema_version": 1,
+    "title": "Tidal pool",
+    "milestones": [
+      {
+        "id": "drain",
+        "title": "Drain",
+        "issues": [
+          41
+        ],
+        "state": "done",
+        "taken_by": "blackhole",
+        "pull_requests": [
+          50
+        ],
+        "finished_at": "<ts>",
+        "result": "The pool is dry"
+      },
+      {
+        "id": "refill",
+        "title": "Refill",
+        "depends_on": [
+          "drain"
+        ],
+        "issues": [
+          42
+        ]
+      },
+      {
+        "id": "opening",
+        "title": "Open",
+        "depends_on": [
+          "refill"
+        ],
+        "document": "documentation/milestones/tidal-pool/opening.md"
+      }
+    ],
+    "house": "kept as it is"
+  }
+}

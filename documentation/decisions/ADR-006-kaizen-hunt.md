@@ -387,3 +387,11 @@ all build targets; `src/` sole edit surface.
 
 Each step: `bun run build && bun run verify` green; `src/` sole edit surface; one PR per
 issue.
+
+## Post-acceptance amendments
+
+- **2026-12-23 — exhaustion lasts for one campaign.** A new campaign reopens every enabled kind
+  (`scripts/hunt-reset.ts`, run by the launch form). `max_waves` is compared at dispatch and no longer
+  stored as `exhausted`, so raising it reopens a capped kind. A wave that could not run (no test
+  runner, no CI) returns `degraded: true` and is not a dry wave; the risk table's "kind marked
+  exhausted" for a repo without test tooling no longer holds.

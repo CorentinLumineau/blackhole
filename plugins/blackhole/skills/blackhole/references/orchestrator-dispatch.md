@@ -424,10 +424,10 @@ Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.
 `{verdict, issue, lane, user, held_by, warning}`.
 
 **The claim ref decides** (`scripts/lib/claim-ref.ts`, ADR-139 § 5), with or without a lane: the git ref
-`refs/blackhole/claims/issue-<N>` on `origin` names one campaign on one machine, so two hosts, two lanes or
-two clones of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
+`refs/blackhole/claims/issue-<N>` on `origin` names one campaign in one clone, so two hosts, two lanes, two clones or
+two cloud containers of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
 milestone in flight. Not renewed for 2 hours it is expired, and 4 hours later another campaign may take it over
-and continue its branch; a session of the same lane,
+and continue its branch; one of the same lane on the same state branch, such as a restarted container, or of the same lane,
 account and machine need not wait those 4 hours. So two sessions of one lane on one machine can take a claim from each
 other once one was silent for 2 hours: give parallel sessions their own lanes. `held_by` is then `<lane>@<holder>`.
 
@@ -458,13 +458,14 @@ forge refuses one, the refs and labels won for the others are given back, and `i
 row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
 
 **Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
-renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
+renews the claim and answers `OWN`; an expired claim that this session may take over without the 4 hours
+is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
 a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
-`wave-plan`, `labelClaims`, for a session with no registry record, until the claim is over), on `stop --abandon` and on a
+`wave-plan`, `labelClaims`, for a session with no registry record, until the claim's lease has passed), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
 with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
 

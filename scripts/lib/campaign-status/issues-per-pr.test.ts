@@ -21,11 +21,25 @@ describe('issuesPerPr', () => {
     expect(r.week).toMatchObject({ merged_prs: 2, issues: 1, ratio: 0.5 });
   });
 
+  test('a list that stops inside the window keeps the days it holds whole', () => {
+    const r = issuesPerPr({ prs: [pr(1, '2026-12-21T19:00:00Z', [1]), pr(2, '2026-12-22T08:00:00Z', [2, 3]), pr(3, '2026-12-23T08:00:00Z', [4])], cut_at: '2026-12-21T18:00:00Z' }, NOW);
+    expect(r).toMatchObject({ week: null, not_read: 'the list of pull requests reaches back to 2026-12-21T18:00:00Z only', opened_since: '2026-12-21T18:00:00Z' });
+    expect(r.days.map((d) => [d.day, d.merged_prs, d.issues])).toEqual([['2026-12-22', 1, 2], ['2026-12-23', 1, 1]]);
+    expect(ratioTable('acme/widgets', r).split('\n')).toEqual([
+      'acme/widgets: not read (the list of pull requests reaches back to 2026-12-21T18:00:00Z only)',
+      '',
+      '| Day (UTC) | Merged PRs | Issues closed | Ratio | Closing none | Closing several |',
+      '|---|---|---|---|---|---|',
+      '| 2026-12-22 | 1 | 2 | 2.00 | 0 | 1 |',
+      '| 2026-12-23 | 1 | 1 | 1.00 | 0 | 0 |',
+    ]);
+  });
+
   test('a failed read, and a list that stops inside the window, is not read', () => {
     expect(issuesPerPr(null, NOW)).toMatchObject({ week: null, days: [], not_read: 'merged pull requests not read' });
-    const cut = issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-22T00:00:00Z' }, NOW);
+    const cut = issuesPerPr({ prs: [pr(1, '2026-12-23T09:00:00Z', [1])], cut_at: '2026-12-23T08:00:00Z' }, NOW);
     expect(cut).toMatchObject({ week: null, days: [] });
-    expect(ratioLine(cut)).toBe('not read (the list of pull requests reaches back to 2026-12-22T00:00:00Z only)');
+    expect(ratioLine(cut)).toBe('not read (the list of pull requests reaches back to 2026-12-23T08:00:00Z only)');
     expect(issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-01T00:00:00Z' }, NOW)).toMatchObject({ week: { merged_prs: 1 }, opened_since: '2026-12-01T00:00:00Z' });
     const line = (prs: MergedPr[]) => ratioLine(issuesPerPr({ prs, cut_at: '2026-12-01T00:00:00Z' }, NOW));
     expect(line([])).toBe('nothing merged; pull requests opened before 2026-12-01 not counted');

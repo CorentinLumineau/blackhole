@@ -64,8 +64,8 @@ golden. An empty golden proves nothing, and:
 | dispatch.grouped | issues grouped into one wave open one PR closing all members |
 | grouping.mixed-concern-refusal | a group of mixed concerns is refused by group-check |
 | grouping.demotion-after-plan-rescore | a group the plan rescored over budget is demoted to singletons |
-| review.missing-criterion-detach | a review naming a missing criterion detaches that member from the group PR |
-| stacking.child-replay-after-parent-merge | a stacked child is rebased onto main once its parent squash-merges |
+| review.missing-criterion-detach | when a review finds a member's criterion unmet, `record-group --split` takes that member out of the group and back to planning, and the lead keeps the PR (a criterion with no verdict re-dispatches the reviewer instead) |
+| stacking.child-replay-after-parent-merge | once its parent squash-merges, `stack-repair repair` retargets a stacked child to main and pushes the replay merge |
 | epic.milestone-stacked-prs | an epic becomes milestone PRs stacked in order |
 | status.page-github-forge-read | the status page datasets read a GitHub forge: a PR's review label, check runs and merged PRs become board cards |
 | status.page-gitea-ci-signals | on a Gitea forge a PR's combined commit status reads as failing, running or green on the board |

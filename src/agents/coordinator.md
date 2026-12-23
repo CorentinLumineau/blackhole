@@ -179,18 +179,18 @@ The full 6-step form follows:
    (gated by `kaizen.enabled`); `kaizen.trigger` (every `5` loops when
    `trigger: every-n-loops`); and the caps: the fixed `30` priority floor, the
    fixed `10` issues per wave, and `kaizen.max_waves`.
-   Then, only when `.blackhole/findings-ledger.json` already has a
-   `hunt_state` object (it is absent until the first hunt wave ever runs —
-   skip this part entirely when absent), append a per-kind territory/waves
-   summary read directly from `hunt_state.kinds.<kind>`: bands scanned
-   (`bands_done.length`), waves consumed vs. cap (`waves` / `kaizen.max_waves`),
-   and `exhausted` status.
+   Then, only when `.blackhole/findings-ledger.json` already has a `hunt_state` object (absent until the
+   first hunt wave runs), append a per-kind territory/waves summary read directly from `hunt_state.kinds.<kind>`:
+   bands scanned (`bands_done.length`), waves consumed vs. cap (`waves` / `kaizen.max_waves`), and `exhausted`
+   status. When it shows an exhausted kind and condition 2 does not hold, use `AskQuestion`: "Keep the hunt
+   progress (default)" | "Hunt every enabled kind again from the start".
 
 6. Copy the committed template to `.blackhole/config.json` if it does not yet exist, with `repo` and `target_branch` read from origin
    (`git remote get-url origin`, `git symbolic-ref --short refs/remotes/origin/HEAD`, else ask), then write the confirmed
    `scope_labels`/`scope_milestone`/`merge_mode`/`parallel_max`/`kaizen` values and the `usage_budget` block step 4 printed
    into it atomically (`blackhole-state.md` § Write protocol). A scope answer of All open issues leaves both `scope_milestone`
-   and `scope_labels` out. Then run `bun run scripts/forge-sync.ts`, so the queue exists before the dashboard, and ask step 3's
+   and `scope_labels` out. On condition 2, or when step 5 chose to hunt again, run `bun run scripts/hunt-reset.ts --campaign-dir .blackhole`
+   (`phase-loop.md` § Stop conditions). Then run `bun run scripts/forge-sync.ts`, so the queue exists before the dashboard, and ask step 3's
    ordering question when it applies. Record the confirmed scope in words, then each answer of the form
    as a decision (`status-page.md` § What the orchestrator records):
    `bun scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,

@@ -53,6 +53,7 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
 
 - PR number + diff summary
 - Dispatch mode (`full` / `security-mode` / `recheck` / `verification`) plus that mode's inputs — V-code checklist scope, PR diff scope, Touch-Paths baseline, findings input, attack-signature scan — per `review-core.md` § Reviewer prompt requirements (per-mode table; not restated here)
+- Implementer return: the `<implementer-return>` block (`review-core.md` § Reviewer prompt requirements), in `full` and `security-mode`
 - Model: use the designated worker agent (`reviewer`)
 - Output format: `reviewer-schemas.md` reviewer contract
 - Route check: when the recheck-mode trigger is satisfied, see `review-core.md` § Recheck mode for the exact trigger conditions and scoped-audit mechanism (not restated here)

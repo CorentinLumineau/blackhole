@@ -14,7 +14,7 @@ import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
-import { claimHolder, gitClaimStore, isClaimOver } from './lib/claim-ref.ts';
+import { claimHolder, gitClaimStore, isClaimAbandoned } from './lib/claim-ref.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
@@ -95,7 +95,7 @@ function checkBatchMain(argv: string[]): void {
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
   const configPath = path.join(dir, 'config.json');
   const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
-  const peer = peerView(dir, queue.issues ?? {}, config);
+  const peer = peerView(dir, queue.issues ?? {}, config, false);
   const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, 1).issues ?? {};
   const r = checkBatch(issues, proposed, lightOnly, peer.claims);
   if (!r.ok) {
@@ -116,11 +116,11 @@ function sizingOf(config: Config): PrSizing {
 }
 
 /**
- * `labelled` (`labelClaims`) without the issues whose claim is over (`isClaimOver`): a session that stopped leaves its label
- * behind. An issue with no claim ref keeps its hold, and so does every one when the refs cannot be read. The refs are read
- * only for a label that holds something.
+ * `labelled` (`labelClaims`) without the issues whose claim was left behind (`isClaimAbandoned`), as by a session that
+ * stopped. An issue with no claim ref keeps its hold, and so does every one when the refs cannot be read. The refs are
+ * read only for a label that holds something.
  */
-function withoutEndedClaims(dir: string, lane: string | null | undefined, labelled: Record<string, string>): Record<string, string> {
+function withoutAbandonedClaims(dir: string, lane: string | null | undefined, labelled: Record<string, string>): Record<string, string> {
   const issues = Object.keys(labelled).map(Number);
   if (!issues.length) return labelled;
   try {
@@ -129,7 +129,7 @@ function withoutEndedClaims(dir: string, lane: string | null | undefined, labell
     const now = Date.now();
     return Object.fromEntries(Object.entries(labelled).filter(([n]) => {
       const tip = tips?.get(Number(n));
-      return !tip || !isClaimOver(tip.record, me, now);
+      return !tip || !isClaimAbandoned(tip.record, me, now);
     }));
   } catch (error) {
     console.error(`wave-plan: claims unreadable, every label holds: ${error instanceof Error ? error.message : String(error)}`);
@@ -138,15 +138,19 @@ function withoutEndedClaims(dir: string, lane: string | null | undefined, labell
 }
 
 /**
- * The live peers' claims on this campaign dir, then the same-lane labels no own record claims and no ended
- * claim leaves behind (`labelClaims`, `withoutEndedClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
+ * The live peers' claims on this campaign dir, then the same-lane labels no own record claims
+ * (`labelClaims`, less `withoutAbandonedClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
  * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
- * plan: an unreadable one adds no record claim and says so on stderr, and every own-lane label holds.
+ * plan: an unreadable one adds no record claim and says so on stderr, and this session's own labels count as another's.
+ * `areRefsRead` is false for `check-batch`, whose verdict no label hold changes: it is spared the call to the remote.
  */
-function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config): { claims: Record<string, string>; own: string[] } {
+function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config, areRefsRead = true): { claims: Record<string, string>; own: string[] } {
   const { lane } = readLaneConfig(config);
   const lanes = ownLanes(lane);
-  const labelHolds = (own: readonly number[]): Record<string, string> => withoutEndedClaims(dir, lane, labelClaims(issues, lanes, own));
+  const labelHolds = (own: readonly number[]): Record<string, string> => {
+    const labelled = labelClaims(issues, lanes, own);
+    return areRefsRead ? withoutAbandonedClaims(dir, lane, labelled) : labelled;
+  };
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     const own = ownViewForCampaign(dir);

@@ -19,6 +19,13 @@
       ]
     },
     {
+      "run": "record-group",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole"
+      ]
+    },
+    {
       "forge_event": "open-pr",
       "issue": 11,
       "branch": "blackhole/issue-11-12",
@@ -28,10 +35,19 @@
       "run": "forge-sync"
     },
     {
+      "run": "validate-worker-json",
+      "args": [
+        "--role",
+        "reviewer",
+        "--file",
+        ".blackhole/reviewer-output.json"
+      ]
+    },
+    {
       "forge_event": "review",
       "pr": 13,
       "event": "REQUEST_CHANGES",
-      "body": "Criterion #12.1 missing; detach #12"
+      "body": "Criterion #12.1 is not met"
     },
     {
       "run": "review-aggregate",
@@ -60,12 +76,27 @@
       "body": "Closes #11"
     },
     {
+      "run": "record-group",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--split",
+        "12"
+      ]
+    },
+    {
       "run": "forge-sync"
     }
   ],
   "assert": [
     {
       "golden": "trace.json",
+      "covers": [
+        "behaviour:review.missing-criterion-detach"
+      ]
+    },
+    {
+      "golden": "queue.json",
       "covers": [
         "behaviour:review.missing-criterion-detach"
       ]

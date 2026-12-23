@@ -98,7 +98,7 @@ the human-approval resume directive (below).
   judgment for the script's verdict.
 
 8.  **Gate (ADR-010 D4 — config-gated, otherwise unchanged)**: Staged ADR bodies must follow
-    `src/references/adr-template.md`'s `designTrack` shape (`ADR_SHAPES` in `facts.ts`; `##` missing = blocked). The design note MUST include a
+    `references/adr-template.md`'s `designTrack` shape (`ADR_SHAPES` in `facts.ts`; `##` missing = blocked). The design note MUST include a
     `### What the owner needs to decide (R-003 executive summary)` block satisfying
     `clarify-gates.md` § Gate Content Contract's four elements (`.blackhole/plans/issue-496-design.md`
     § 8 is a worked example), regardless of the `status` outcome below. When

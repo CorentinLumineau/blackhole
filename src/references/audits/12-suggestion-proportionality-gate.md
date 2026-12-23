@@ -3,9 +3,9 @@ section: Suggestion Proportionality Gate
 vcodes: [V-KISS-01, V-YAGNI-01, V-PARETO-01, V-SCOPE-01]
 ---
 ### Suggestion Proportionality Gate
-*   **Scope**: this is a pre-finalize self-check the reviewer runs over its **own draft finding
-    set**, immediately before returning `status: complete` — distinct from the core audit checklist's audits of
-    the diff itself.
+*   **Scope**: before returning `status: complete`, check your own draft **suggestions and
+    optional improvements**. A finding an audit section or module requires is exempt, wherever its
+    evidence is (plan, manifest, PR body, comment, companion doc).
 *   **Checklist**:
     *   No finding recommends an abstraction layer (interface, factory, strategy) for a single
         current consumer (`V-KISS-01`, `V-YAGNI-01`).

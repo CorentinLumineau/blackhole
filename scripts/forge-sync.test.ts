@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { collectStatusReport } from './lib/campaign-status/collect.ts';
+import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
@@ -11,7 +12,7 @@ import { claimHolder, type ClaimStore } from './lib/claim-ref.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
-import { planWave } from './lib/pareto-order.ts';
+import { drainStep, planWave } from './lib/pareto-order.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
 import * as gtCli from './lib/forge-adapter/gt-cli.ts';
@@ -490,6 +491,23 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     const again = await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z', readLanding: () => MERGED });
     expect(again.landed).toEqual([]);
     expect(parked()).toHaveLength(1);
+  });
+
+  test('the id of a question it parks is noted, and a note is left alone when that question was already parked', async () => {
+    const note = (question: string) => {
+      fs.mkdirSync(path.join(campaign(), '.tmp'), { recursive: true });
+      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ 'PD-1': question }));
+    };
+    note('left from before a state reset?');
+    seed();
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
+    expect(readShownIds(campaign())['PD-1']).toBe(String(parked()[0]!.question));
+
+    note('told for another question?');
+    seed();
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
+    expect(parked()).toHaveLength(1);
+    expect(readShownIds(campaign())['PD-1']).toBe('told for another question?');
   });
 
   test('an unreadable landing records unknown and parks nothing', async () => {
@@ -1105,6 +1123,20 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
       expect(entry(1).dispatch).toBeUndefined();
     });
 
+    test('a new container on the state branch waits for the lease of the one before it, then continues the work where it stood', async () => {
+      fs.writeFileSync(path.join(campaign(), 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
+      seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(1) } });
+      const { store: claimRefs, refs } = memoryStore();
+      const sync = (hoursAgo: number) => {
+        refs.set(1, { oid: `s${hoursAgo}`, record: claimRecord({ lane: 'claude', holder: 'bbbbbbbbbbbb', shared: true }, at(hoursAgo)) });
+        return runForgeSync(campaign(), { adapter: forge([issue(1)], [prRow(10, { headRefName: 'claude/issue-1', body: 'Closes #1' })]), now: NOW, signs, claimRefs });
+      };
+      await sync(1);
+      expect(entry(1)).toMatchObject({ status: 'blocked', phase: 'review', pr: 10, notes: 'another lane: in-progress:claude@bbbbbbbb' });
+      await sync(3);
+      expect(entry(1)).toMatchObject({ status: 'ready', phase: 'review', pr: 10, notes: null });
+    });
+
     test('a sync renews the claims behind running work and frees those of finished issues; a dry run writes none', async () => {
       const { store: claimRefs, refs } = memoryStore();
       const queue = () => seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(0) }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } });
@@ -1241,6 +1273,27 @@ describe('forge-sync dates an ai-review label against the head (#2939)', () => {
   test('a forge that cannot date a label keeps it as it stands', async () => {
     const r = await runForgeSync(campaign(), { adapter: forge(row('aaa')), now: NOW });
     expect((r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts?.verdict).toBe('NEEDS_CHANGES');
+  });
+});
+
+describe('an approved campaign review across a push on an entry awaiting the artifact promotion', () => {
+  const moved = async (headGap?: () => string | null) => {
+    const entry = { title: 't', status: 'ready', phase: 'review', pr: 10, notes: 'artifact-unpromoted', route: {}, last_review: { status: 'approved', head_sha: 'aaa', at: NOW } };
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ refreshed_at: NOW, campaign_started_at: NOW, issues: { '1': entry } }));
+    const pr = prRow(10, { headRefName: 'blackhole/issue-1', headRefOid: 'bbb', body: 'Closes #1' });
+    const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [pr] } }), now: NOW, ...(headGap ? { headGap } : {}) });
+    return drainStep(r.queue.issues['1']);
+  };
+
+  test('a promotion-only push keeps the review', async () => {
+    expect(await moved(() => null)).toMatchObject({ step: 'promote-artifact' });
+  });
+
+  test.each<[string, (() => string) | undefined]>([
+    ['a code push', () => 'changed since aaa: src/a.ts'],
+    ['a push git cannot read', undefined],
+  ])('%s sends the new head to review', async (_name, headGap) => {
+    expect(await moved(headGap)).toMatchObject({ step: 'review' });
   });
 });
 

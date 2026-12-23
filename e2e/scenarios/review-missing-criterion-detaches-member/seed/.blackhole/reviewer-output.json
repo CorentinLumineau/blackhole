@@ -4,10 +4,18 @@
   "loaded_modules": [],
   "criteria": [
     {
-      "criterion": "#11.1",
+      "criterion": "AC1",
       "issue": 11,
-      "verdict": "pass",
-      "evidence": "src/sync/retry.test.ts passes"
+      "check": "bun test src/sync/retry.test.ts",
+      "result": "1 pass, 0 fail",
+      "verdict": "PASS"
+    },
+    {
+      "criterion": "AC1",
+      "issue": 12,
+      "check": "bun test src/sync/backoff.test.ts",
+      "result": "0 pass, 1 fail: the delay ignores the header",
+      "verdict": "FAIL"
     }
   ]
 }

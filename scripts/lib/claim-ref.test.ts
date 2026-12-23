@@ -11,7 +11,7 @@ import {
   claimHolder,
   claimRef,
   gitClaimStore,
-  isClaimOver,
+  isClaimAbandoned,
   releaseClaims,
   renewClaims,
   standingOf,
@@ -42,13 +42,13 @@ describe('standingOf', () => {
   });
 
   test.each([
-    ['a released one', { ...held(B, T0), state: 'free' as const }, true],
+    ['a released one: its label came later', { ...held(B, T0 - 90 * HOUR), state: 'free' as const }, false],
     ['an own one inside the lease: another session of this folder may work under it', held(A, T0 - HOUR), false],
     ['an own one past the lease', held(A, T0 - CLAIM_LEASE_MS - 1), true],
     ['another holder in the grace', held(B, T0 - CLAIM_LEASE_MS - HOUR), false],
     ['another holder past the grace', held(B, T0 - CLAIM_LEASE_MS - CLAIM_GRACE_MS - 1), true],
-  ])('isClaimOver: %s', (_name, record, expected) => {
-    expect(isClaimOver(record, A, T0)).toBe(expected);
+  ])('isClaimAbandoned: %s', (_name, record, expected) => {
+    expect(isClaimAbandoned(record, A, T0)).toBe(expected);
   });
 
   test('a session that shares its state through the state branch resumes the claim of the one before it after the lease, without the grace', () => {
@@ -222,6 +222,85 @@ describe('gitClaimStore on a real remote', () => {
     expect(b.write([{ issue: 7, parent: old.oid, record: held(B, T0) }], { atomic: true }).landed).toEqual([]);
     expect(acquireClaims(b, [7], B, T0 + 1).won).toEqual([7]);
     expect([...a.read()].map(([n, t]) => [n, t.record.holder])).toEqual([[7, B.holder], [8, A.holder]]);
+  });
+
+  describe('two containers with one host name and one path', () => {
+    const lane = 'claude';
+    /** A session of a new container: a clone at the path the one before it had, on the same host name. */
+    const session = (store: 'branch' | 'local' = 'branch'): { me: ClaimHolder; claims: ClaimStore } => {
+      const at = path.join(dir, 'repo');
+      if (fs.existsSync(at)) fs.renameSync(at, fs.mkdtempSync(path.join(dir, 'gone-')));
+      const claims = clone('repo');
+      const campaign = path.join(at, '.blackhole');
+      fs.mkdirSync(campaign);
+      fs.writeFileSync(path.join(campaign, 'run-context.json'), JSON.stringify({ route: { state_store: store } }));
+      const me = claimHolder(campaign, lane);
+      expect(claimHolder(campaign, lane)).toEqual(me);
+      return { me, claims };
+    };
+
+    test('exactly one wins an issue; the other can neither pass its check nor free it', () => {
+      const first = session();
+      expect(acquireClaims(first.claims, [7], first.me, T0).won).toEqual([7]);
+      const second = session();
+      expect(acquireClaims(second.claims, [7], second.me, T0 + 1)).toMatchObject({ won: [], lost: [{ issue: 7, by: { holder: first.me.holder } }] });
+      expect(checkClaim(second.claims, 7, second.me, T0 + 1)).toMatchObject({ verdict: 'LOST' });
+      expect(releaseClaims(second.claims, [7], second.me, T0 + 1)).toEqual([]);
+      expect(checkClaim(second.claims, 7, first.me, T0 + 1)).toEqual({ verdict: 'OWN' });
+    });
+
+    test('the later one continues the work after the lease, on the state branch as on local state', () => {
+      for (const [issue, store] of [[7, 'branch'], [8, 'local']] as const) {
+        const first = session(store);
+        acquireClaims(first.claims, [issue], first.me, T0);
+        const next = session(store);
+        expect(acquireClaims(next.claims, [issue], next.me, T0 + CLAIM_LEASE_MS).won).toEqual([]);
+        expect(acquireClaims(next.claims, [issue], next.me, T0 + CLAIM_LEASE_MS + 1).won).toEqual([issue]);
+      }
+    });
+  });
+
+  test('a check before a merge takes over what the last container of this work left, after the lease, and nothing else', () => {
+    const [a, b, c] = [clone('a'), clone('b'), clone('c')];
+    const [gone, next, rival] = ['a', 'b', 'c'].map((h): ClaimHolder => ({ lane: 'claude', holder: h.repeat(12), shared: true }));
+    const late = T0 + CLAIM_LEASE_MS + 1;
+    acquireClaims(a, [7, 8], gone, T0);
+    expect(checkClaim(b, 7, next, late - 1)).toMatchObject({ verdict: 'LOST', by: { holder: gone.holder } });
+    expect(checkClaim(b, 7, next, late)).toEqual({ verdict: 'OWN' });
+    expect(checkClaim(c, 7, rival, late + 1)).toMatchObject({ verdict: 'LOST', by: { holder: next.holder } });
+
+    const foreign = { ...rival, lane: 'cursor' };
+    expect(checkClaim(c, 8, foreign, late + CLAIM_GRACE_MS)).toMatchObject({ verdict: 'LOST', by: { holder: gone.holder } });
+  });
+
+  test('a replaced holder gets its claim back from a new dispatch only, never from the check', () => {
+    const [a, b] = [clone('a'), clone('b')];
+    const [old, next] = ['a', 'b'].map((h): ClaimHolder => ({ lane: 'claude', holder: h.repeat(12), shared: true }));
+    const step = CLAIM_LEASE_MS + 1;
+    acquireClaims(a, [7], old, T0);
+    expect(acquireClaims(b, [7], next, T0 + step).won).toEqual([7]);
+    expect(renewClaims(b, [7], next, T0 + step + 1)).toEqual([7]);
+    expect(checkClaim(a, 7, old, T0 + 3 * step)).toMatchObject({ verdict: 'LOST', by: { holder: next.holder } });
+    expect(acquireClaims(a, [7], old, T0 + 3 * step).won).toEqual([7]);
+    expect(checkClaim(a, 7, old, T0 + 3 * step + 1)).toEqual({ verdict: 'OWN' });
+    expect(checkClaim(b, 7, next, T0 + 5 * step)).toMatchObject({ verdict: 'LOST' });
+  });
+
+  test('a copy of a clone is another holder than its original', () => {
+    clone('a');
+    const holderOf = (name: string): string => claimHolder(path.join(dir, name, '.blackhole'), 'claude').holder;
+    const original = holderOf('a');
+    fs.cpSync(path.join(dir, 'a'), path.join(dir, 'b'), { recursive: true });
+    expect(holderOf('b')).not.toBe(original);
+    expect(holderOf('a')).toBe(original);
+  });
+
+  test('a git directory that takes no file gives an identity that matches no claim', () => {
+    clone('a');
+    fs.writeFileSync(path.join(dir, 'a', '.git', 'blackhole'), 'not a directory');
+    const holderOf = (): string => claimHolder(path.join(dir, 'a', '.blackhole'), 'claude').holder;
+    expect(holderOf()).toMatch(/^[0-9a-f]{12}$/);
+    expect(holderOf()).not.toBe(holderOf());
   });
 
   test('a new worktree on the same host takes over the claim of a stopped session after the lease', () => {

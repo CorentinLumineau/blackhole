@@ -9,6 +9,7 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
+import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { releaseMilestone } from './lib/lifecycle-repair.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
@@ -23,6 +24,7 @@ import { installStateFile } from './lib/state-write-guard.ts';
 // `in-progress:<lane>` label from the entries nobody works on, clears their claim fields and sets the milestone `pending` (`releaseMilestone`);
 // an issue with a worker or an open pull request is listed under `kept` and holds the milestone. `--brief --initiative <id>` only prints `{initiative, brief}` (`null` without one):
 // it reads the queue alone, so a later round can have the text without a second claim.
+// A milestone taken from a plan file is claimed only while that file still leaves it to this campaign.
 // Exit 0 on success, 2 on a usage error, 1 on an ineligible milestone, a forge or `ls-remote` failure or a refused write.
 const USAGE = 'usage: initiative-claim.ts --initiative <id> --milestone <id> [--campaign-dir <dir>] [--lane <name>] [--user <login>] [--release]\n       initiative-claim.ts --brief --initiative <id> [--campaign-dir <dir>]';
 
@@ -78,6 +80,11 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
     return { initiative, milestone, released, ...(kept.length ? { kept } : {}) };
   }
 
+  if (ini.plan_file !== undefined) {
+    const source = readInitiativePlan(path.dirname(campaignDir), initiative);
+    const hold = source ? claimHold(source, milestone) : `${ini.plan_file} is gone`;
+    if (hold) throw new Error(hold);
+  }
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
   const outcome = await claimMilestone(

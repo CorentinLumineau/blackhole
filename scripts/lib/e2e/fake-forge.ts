@@ -51,6 +51,8 @@ export type ForgeState = {
   workflowJobs?: Record<string, Array<Record<string, unknown>>>;
   jobLogs?: Record<string, string>;
   prFiles?: Record<string, string[]>;
+  /** Tip sha by branch name, for a run with no local origin to read it from. */
+  branches?: Record<string, string>;
   stacks?: FakeStackRow[];
   mergeAsync?: Record<string, FakeMergeAsyncEntry>;
   comments?: Record<string, FakeComment[]>;
@@ -577,7 +579,7 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
   if (method === 'GET' && path.length === 1 && head === 'user') return ok(state, { login: state.user?.login ?? 'e2e' });
   if (method === 'GET' && path.length === 1 && head === 'rate_limit') return ok(state, { resources: { core: RATE_LIMIT }, rate: RATE_LIMIT });
   if (head !== 'repos' || owner !== repoPath[0] || repo !== repoPath[1]) return unscripted(state, argv);
-  if (method === 'GET' && path.length === 3) return ok(state, { full_name: state.repo, default_branch: 'main' });
+  if (method === 'GET' && path.length === 3) return ok(state, { full_name: state.repo, default_branch: 'main', allow_squash_merge: true, allow_merge_commit: true });
 
   const issueIndex = kind === 'issues' && id ? state.issues.findIndex((i) => i.number === Number(id)) : -1;
   const prIndex = kind === 'pulls' && id ? state.prs.findIndex((p) => p.number === Number(id)) : -1;
@@ -715,6 +717,11 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     }
     const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status: 'pending' } } };
     return ok(next, { status: 'pending', details: { uuid: name, message: entry.message ?? 'Merge in progress.' } });
+  }
+  // Only a branch's tip sha is modeled: a read by sha wants the commit's files and parents, so it stays unscripted.
+  if (method === 'GET' && kind === 'commits' && path.length === 5) {
+    const sha = ctx.headSha?.(id) ?? state.branches?.[id];
+    return sha === undefined ? unscripted(state, argv) : ok(state, { sha });
   }
   if (method === 'GET' && kind === 'commits' && path.length === 6 && sub === 'check-runs') {
     const runs = state.checkRuns?.[id] ?? [];

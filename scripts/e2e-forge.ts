@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isRunFile } from './lib/eval/gate-permission.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
+import { cleanGitEnv } from './lib/git-env-guard.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
 import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
 import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
@@ -57,7 +58,7 @@ const currentBranch = (): string | undefined => {
  * real remote; a scenario's URL origin gets undefined from each of them.
  */
 const localOrigin = (cwd?: string): string | undefined => {
-  const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8' });
+  const url = spawnSync('git', ['remote', 'get-url', 'origin'], { cwd, encoding: 'utf8', env: cleanGitEnv() });
   const gitDir = url.status === 0 ? url.stdout.trim() : '';
   return gitDir && fs.existsSync(gitDir) ? gitDir : undefined;
 };

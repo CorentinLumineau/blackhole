@@ -23,4 +23,4 @@ when the diff trigger predicates in `companion-file-sync.md` are true.
 *   **Return JSON**: `companion_repairs[]` — one `{ vcode, file, action }` row per repair
     performed (`implementer-schemas.md` § Implementer).
 
-Full trigger tables, ledger contract, and helper names: `src/references/companion-file-sync.md`.
+Full trigger tables, ledger contract, and helper names: `{{AGENT_DIR}}/skills/blackhole/references/companion-file-sync.md`.

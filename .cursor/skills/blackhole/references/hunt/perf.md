@@ -119,7 +119,8 @@ findings list to be read as "perf is fine."
 
 The wave note must say plainly that no baseline artifact and no measurement runner were found and
 no regression analysis ran. Path 1 static heuristics remain fully applicable in the same wave when
-the territory band contains scannable source — only the regression branch is skipped.
+the territory band contains scannable source — only the regression branch is skipped, and the wave
+counts as an ordinary one. Return `degraded: true` only when Path 1 had nothing to scan either.
 
 This distinction matters for the orchestrator's dry-wave counting: ADR-006's stop condition
 ("3 consecutive waves filing zero issues → territory exhausted") is about *waves that ran and

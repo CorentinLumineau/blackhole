@@ -4,7 +4,7 @@ summary: "A campaign PR that would conflict with any open PR in the target repo 
 status: accepted
 review_trigger: "on a change to the forge's PR retargeting behavior, or on a request for a stacking toggle"
 created: 2026-11-11
-last_updated: 2026-11-18
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
@@ -81,3 +81,4 @@ never saw.
   predicate stays a real merge-tree conflict, with no toggle and no config key; owner-approved
   2026-11-18.
 - **2026-12-03 — Native stacked PRs leave D4 unchanged for Blackhole's own actions (#1802, ADR-078).** A PR that is a member of an open GitHub native stack is never retargeted, merges only as the bottom of its stack, and is offered as a stack parent only as the top (`guardNativeMember`, `scripts/lib/native-stack.ts`). These guards narrow what Blackhole does to a stack it does not own; the V-STACK-02 overlap predicate, the stack depth cap and D4 itself are untouched, and nothing creates a native stack or changes the merge transport.
+- **2026-12-23 — A stacked PR is not moved to another chain (D3 refined).** A PR has one base, so a PR that overlaps two unrelated chains cannot sit on both: following the overlap that is not in its own chain dropped its parent's work and brought that overlap back on the next check, every turn. While its parent is open, a PR now moves only to a PR stacked above that parent; an overlap in any other chain is reported (`keep`, `pickParent` in `scripts/lib/stack-overlap.ts`). A root the campaign owns is still linearized onto the kept parent. The V-STACK-02 gate accepts the PR meanwhile: it cannot merge before its parent, and the re-check that follows that landing stacks it on what is left.

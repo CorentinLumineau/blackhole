@@ -9,7 +9,7 @@ vcodes: [V-INT-01, V-INT-02, V-INT-03, V-INT-04, V-CONFIG-01]
     Accept all three valid artifact forms (ADR-011 D1):
     - `Reuse Check: reusing <name> (<file:line>)` — an existing utility was adopted.
     - `Reuse Check: none found — first occurrence of <concern> (repo-wide)` — the repo-wide existence search came up empty.
-    - `Reuse Check: <N> bespoke occurrences of <concern> — reusing <closest>, extraction filed` — the rule-of-three threshold fired; confirm a matching `new_findings[]` extraction entry is in the worker's return payload.
+    - `Reuse Check: <N> bespoke occurrences of <concern> — reusing <closest>, extraction filed` — the rule-of-three threshold fired; confirm a matching `new_findings[]` extraction entry is in the return (§ Implementer Return).
     A missing entry in any form is severity `BLOCK` (`V-INT-02`).
     Spot-check accuracy: re-verify at least one `Reuse Check: reusing <name>` claim against the
     cited `file:line` (cf. § Docs-Only Execution Mode Compliance's Drift-Check spot-check).

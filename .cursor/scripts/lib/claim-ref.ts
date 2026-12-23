@@ -1,9 +1,11 @@
 import { spawnSync } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { resolveStateStore } from './campaign-status/keep-awake.ts';
+import { withDirMutex } from './file-lock.ts';
+import { readTextIfPresent } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { LANE_NAME } from './lane.ts';
@@ -25,12 +27,13 @@ export const CLAIM_GRACE_MS = 4 * 60 * 60_000;
 export const CLAIM_RENEW_MS = 30 * 60_000;
 
 /**
- * One campaign on one machine. `host`: a hash that the campaign folders of one account on one machine have in common, for
+ * One campaign in one clone. `host`: a hash that the campaign folders of one account on one machine have in common, for
  * one repository. The repository is part of it, so that the public refs of two repositories cannot be linked.
  * `shared`: its state travels on the state branch, so another machine can continue its work.
  */
 export type ClaimHolder = { lane: string; holder: string; host?: string; shared?: true };
-export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string };
+/** `replaced`: the holders whose claim was taken over, latest last. */
+export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string; replaced?: string[] };
 export type ClaimTip = { oid: string; record: ClaimRecord };
 /** `parent` is the tip the writer read, null when it read none. */
 export type ClaimWrite = { issue: number; parent: string | null; record: ClaimRecord };
@@ -53,6 +56,29 @@ const isStateShared = (campaignDir: string, env: Record<string, string | undefin
   }
 };
 
+/**
+ * A random id of the clone `repoDir` sits in, made on first use. It lives in the git common dir, which no clone, push or state
+ * branch carries over: cloud containers share a host name and a path, so only this tells two of them apart. Empty outside a
+ * repository, where there is no claim ref to hold.
+ */
+function cloneId(repoDir: string): string {
+  const common = claimGit(repoDir, ['rev-parse', '--git-common-dir']);
+  if (!common.ok) return '';
+  const file = path.join(path.resolve(repoDir, common.stdout.trim()), 'blackhole', 'clone-id');
+  const make = (): string => {
+    const id = randomUUID();
+    fs.writeFileSync(`${file}.tmp`, id);
+    fs.renameSync(`${file}.tmp`, file);
+    return id;
+  };
+  try {
+    return readTextIfPresent(file) || withDirMutex(`${file}.lock`, () => readTextIfPresent(file) || make());
+  } catch {
+    // A read-only git directory: a new identity each time holds nothing, where a constant one would match another container's.
+    return randomUUID();
+  }
+}
+
 const hashOf = (...parts: string[]): string => createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12);
 
 /** The URL of `origin`, or nothing. Clones with another spelling of it do not count as one host: the longer wait is the safe side. */
@@ -65,7 +91,7 @@ const originOf = (dir: string): string => {
 export function claimHolder(campaignDir: string, lane: string, env: Record<string, string | undefined> = process.env): ClaimHolder {
   const dir = path.resolve(campaignDir);
   const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
-  return { lane, holder: hashOf(os.hostname(), real), host: hashOf(os.hostname(), os.homedir(), accountKey(env), originOf(dir)), ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
+  return { lane, holder: hashOf(os.hostname(), real, cloneId(path.dirname(dir))), host: hashOf(os.hostname(), os.homedir(), accountKey(env), originOf(dir)), ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
 }
 
 export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
@@ -88,13 +114,20 @@ export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: num
 }
 
 /**
- * Whether the claim says that nobody works on the issue: it is free, or past its lease and open to `me`. `mine` alone does
- * not say so, because two sessions of one campaign folder are the same holder.
+ * Whether the claim was left behind: still held, past its lease and open to `me`. `mine` alone does not say so, because two
+ * sessions of one campaign folder are the same holder. Nor does a free claim: a release takes the lane label off, so a label
+ * beside one was put there later, by something that writes no claim ref.
  */
-export const isClaimOver = (record: ClaimRecord, me: ClaimHolder, now: number): boolean =>
-  record.state === 'free' || (idleOf(record, now) > CLAIM_LEASE_MS && standingOf(record, me, now) !== 'held');
+export const isClaimAbandoned = (record: ClaimRecord, me: ClaimHolder, now: number): boolean =>
+  record.state === 'held' && idleOf(record, now) > CLAIM_LEASE_MS && standingOf(record, me, now) !== 'held';
 
-const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number): ClaimRecord => ({ v: 1, state, ...me, at: new Date(now).toISOString() });
+const MAX_REPLACED = 20;
+
+/** The next record on top of `before`; a holder that claims again leaves the replaced ones. */
+const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number, before?: ClaimRecord): ClaimRecord => {
+  const replaced = [...new Set([...(before?.replaced ?? []), ...(before ? [before.holder] : [])])].filter((h) => h !== me.holder).slice(-MAX_REPLACED);
+  return { v: 1, state, ...me, ...(replaced.length ? { replaced } : {}), at: new Date(now).toISOString() };
+};
 
 export type AcquireOutcome = {
   won: number[];
@@ -125,7 +158,7 @@ export function acquireClaims(store: ClaimStore, issues: number[], me: ClaimHold
     const want = issues.filter((n) => !lost.some((l) => l.issue === n));
     const before = new Map(want.flatMap((n) => (tips.has(n) ? [[n, (tips.get(n) as ClaimTip).record] as const] : [])));
     if (!want.length) return { won: [], lost, before };
-    const { landed, reason } = store.write(want.map((issue) => ({ issue, parent: tips.get(issue)?.oid ?? null, record: recordOf('held', me, now) })), { atomic: true });
+    const { landed, reason } = store.write(want.map((issue) => ({ issue, parent: tips.get(issue)?.oid ?? null, record: recordOf('held', me, now, tips.get(issue)?.record) })), { atomic: true });
     if (landed.length === want.length) return { won: want, lost, before };
     last = { tips, want, reason: reason ?? 'the push failed' };
   }
@@ -137,7 +170,7 @@ function rewrite(store: ClaimStore, tips: Map<number, ClaimTip>, issues: number[
   const writes = issues.flatMap((issue) => {
     const tip = tips.get(issue);
     if (!tip || standingOf(tip.record, me, now) !== 'mine' || now - Date.parse(tip.record.at) < olderThan) return [];
-    return [{ issue, parent: tip.oid, record: recordOf(state, me, now) }];
+    return [{ issue, parent: tip.oid, record: recordOf(state, me, now, tip.record) }];
   });
   return writes.length ? store.write(writes, { atomic: false }).landed : [];
 }
@@ -150,7 +183,12 @@ export const releaseClaims = (store: ClaimStore, issues: number[], me: ClaimHold
 
 export type ClaimCheck = { verdict: 'OWN' } | { verdict: 'NONE' } | { verdict: 'LOST'; by: ClaimRecord };
 
-/** Whether `me` still holds `issue`, asked before a push and before a merge; an own claim is renewed, so it cannot expire in between. */
+/**
+ * Whether `me` still holds `issue`, asked before a push and before a merge; an own claim is renewed, so it cannot expire in
+ * between. An expired claim it is the successor of is taken over: a PR that only waits for its merge is never dispatched
+ * again, so nothing else would claim it for a new container. A holder that was itself replaced gets nothing back this way:
+ * its work is the older one, and only a new dispatch may give it the issue again.
+ */
 export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, now: number): ClaimCheck {
   const judge = (tips: Map<number, ClaimTip>): ClaimCheck => {
     const record = tips.get(issue)?.record ?? null;
@@ -158,6 +196,11 @@ export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, no
     return standingOf(record, me, now) === 'mine' ? { verdict: 'OWN' } : { verdict: 'LOST', by: record };
   };
   const tips = store.read([issue]);
+  const tip = tips.get(issue);
+  if (tip && standingOf(tip.record, me, now) === 'expired' && isSuccessor(tip.record, me) && !tip.record.replaced?.includes(me.holder)) {
+    const { won } = acquireClaims(store, [issue], me, now);
+    return won.length ? { verdict: 'OWN' } : judge(store.read([issue]));
+  }
   const first = judge(tips);
   if (first.verdict !== 'OWN' || renewClaims(store, [issue], me, now, 0, tips).length) return first;
   return judge(store.read([issue]));
@@ -177,7 +220,8 @@ function parseRecord(message: string, committed: string): ClaimRecord {
   try {
     const r = JSON.parse(message) as Partial<ClaimRecord>;
     if (r.v === 1 && (r.state === 'held' || r.state === 'free') && LANE_NAME.test(r.lane ?? '') && /^[0-9a-f]{12}$/.test(r.holder ?? '') && Number.isFinite(Date.parse(r.at ?? ''))) {
-      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), at: r.at as string };
+      const replaced = Array.isArray(r.replaced) ? r.replaced.filter((h) => /^[0-9a-f]{12}$/.test(h)) : [];
+      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), ...(replaced.length ? { replaced } : {}), at: r.at as string };
     }
   } catch {
     // Not JSON: read as unknown below.

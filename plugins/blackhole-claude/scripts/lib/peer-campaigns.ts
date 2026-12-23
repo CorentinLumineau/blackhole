@@ -247,7 +247,7 @@ export function peerClaims(peers: Pick<PeerRecord, 'session' | 'claims'>[]): Rec
  * publish no record this clone can read (a linked worktree with no queue). A claim this campaign
  * wrote outlives a step (the entry returns to `ready` with a later phase) or comes from
  * `initiative-claim.ts`, so neither counts. Another lane's label is not counted: forge-sync holds it
- * as `another lane:`. `wave-plan` drops a label whose claim ref is over; the label itself leaves with the label lease
+ * as `another lane:`. `wave-plan` drops a label whose claim was left behind (`isClaimAbandoned`); the label itself leaves with the label lease
  * (`findStaleOwnClaims`).
  */
 export function labelClaims(issues: Record<string, QueueIssue>, lanes: ReadonlySet<string>, own: readonly number[]): Record<string, string> {
