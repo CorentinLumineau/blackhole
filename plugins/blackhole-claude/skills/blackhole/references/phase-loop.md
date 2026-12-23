@@ -185,11 +185,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    live findings ledger and diffs it against the committed file, not just checking it exists
    (`merge-gate.md` §5) — exit non-zero blocks merge the same way. Inert when either governance
    flag is `false`. Bypassed under `merge_mode: leave-open`.
-   **Review independence** — unconditional, not gated by `docs_governance` — also run, in the same
-   places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>
-   --reviewed-head <sha> --repo-root <abs repo-root>` with `--cwd` equal to the repo root, `--head`
-   the PR's current head and `--reviewed-head` the SHA passed to promotion; exit non-zero blocks
-   merge (`merge-gate.md` § Review independence).
+   **Review independence** — unconditional, not gated by `docs_governance`: in the same places, run
+   `check-review-independence.ts` as `merge-gate.md` § Review independence gives it; non-zero blocks merge.
 2.6. **Staged artifact promotion gate (pre-merge & pre-closure, mandatory when `docs_governance.enabled` resolves `true`)**:
    before merging the PR (step 4) or closing the issue without a PR, run the read-only gate
    `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --ref <PR head SHA or target branch> --issue N --check [--package-root <issue N's plan package_root>]`.
@@ -201,9 +198,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
    `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
-2.7. **CI on the head to merge**: steps 2.5 and 2.6 can push after step 2 went green. Read
-   `headRefOid`, repeat step 2's CI-wait for it, and re-read it on green; a changed value repeats the
-   wait. That value is `<green sha>`, the only head step 4 may merge.
+2.7. **CI on the head to merge** (2.5/2.6 can push): repeat step 2's CI-wait until `headRefOid` reads the
+   same before and after a green run. That value is `<green sha>`, the only head step 4 may merge.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
    files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
