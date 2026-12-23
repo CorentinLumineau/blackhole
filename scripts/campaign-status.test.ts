@@ -2169,7 +2169,7 @@ test('readDocCarry counts an open issue with a corrupt manifest as unreadable an
       fs.mkdirSync(path.join(dir, 'staged', n), { recursive: true });
       fs.writeFileSync(path.join(dir, 'staged', n, 'manifest.json'), '{bad');
     }
-    const queue = { issues: { '10': { status: 'ready' }, '11': { status: 'merged' } } };
+    const queue = { issues: { '10': { status: 'in-flight', phase: 'implement' }, '11': { status: 'merged' } } };
     expect(readDocCarry(dir, { docs_governance: { enabled: true } }, queue, {})).toMatchObject({ unreadable: 1, unrouted: [] });
   });
 });
