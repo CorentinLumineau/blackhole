@@ -268,7 +268,7 @@ export function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
     }
     const modules = path.join(repoRoot, 'node_modules');
     if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(copy, 'node_modules'), 'junction');
-    const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
+    const build = spawnSync(process.execPath, ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
     if (build.status !== 0) throw new Error(`build failed: ${build.stderr || build.stdout}`);
     const relative = path.relative(repoRoot, pluginDir);
     if (digest(path.join(copy, relative)) !== digest(pluginDir)) {
