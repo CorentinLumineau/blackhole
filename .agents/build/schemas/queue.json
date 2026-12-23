@@ -124,6 +124,7 @@
             "verdict": { "type": ["string", "null"] },
             "mergeable": { "type": ["boolean", "null"], "description": "null means not computed or not read, never clean." },
             "read_at": { "type": "string" },
+            "draft": { "type": "boolean", "description": "Absent means not read, never a draft." },
             "verdict_read": {
               "type": "object",
               "properties": { "label": { "type": "string" }, "head": { "type": "string" }, "current": { "type": "boolean" }, "updated_at": { "type": ["string", "null"] }, "undated": { "type": "boolean" }, "promoted_from": { "type": "string" } }

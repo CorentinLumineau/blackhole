@@ -295,6 +295,8 @@ export type PrFacts = {
   verdict: string | null;
   mergeable: boolean | null;
   read_at: string;
+  /** Absent when the listing did not say, or the PR was not in it: an unknown draft state is never read as a draft. */
+  draft?: boolean;
   /** How the label was dated against the head, on a forge that can date one; absent elsewhere. */
   verdict_read?: VerdictRead;
 };
