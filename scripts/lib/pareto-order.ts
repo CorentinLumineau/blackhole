@@ -225,6 +225,8 @@ export type WaveInput = {
   campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative>;
     /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
     peerClaims?: Record<string, string>;
+    /** Issue keys of a shared queue that another holder holds: their workers take none of this holder's slots. */
+    otherHolders?: string[];
     /** The config's `default_touch_paths`: an issue that still carries one has no known paths. */
     defaultTouchPaths?: string[];
     /** The config's `pr_sizing.solo_paths`; absent reads `sizing`, which holds the first campaign's. */
@@ -310,8 +312,8 @@ export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
-  const liveIn = (issues: Issues): number => Object.values(issues).filter(holdsStamp).length;
-  const live = campaigns.reduce((n, c) => n + liveIn(c.issues), 0);
+  const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
+  const live = campaigns.reduce((n, c) => n + liveIn(c), 0);
   const stop = stopReason(input);
   const pause = stop !== null;
   const lightOnly = resource?.verdict === 'defer';
@@ -451,7 +453,7 @@ export function planWave(input: WaveInput): WavePlan {
     const lines = campaigns.map((c) => ({
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
-      running: liveIn(c.issues),
+      running: liveIn(c),
       pullRequests: pullRequestsOf(c),
     }));
     const waitingLine = () => {
@@ -499,7 +501,7 @@ export function planWave(input: WaveInput): WavePlan {
   /** The units that could start with no limit, in total and with the live ones per repo. */
   const demand = () => {
     const units = fill(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false).units;
-    return { ready: units.length, wants: new Map(campaigns.map((c) => [c.repo, liveIn(c.issues) + units.filter((u) => u.repo === c.repo).length])) };
+    return { ready: units.length, wants: new Map(campaigns.map((c) => [c.repo, liveIn(c) + units.filter((u) => u.repo === c.repo).length])) };
   };
   /**
    * Gives slots nothing else can use to parts of a milestone that do not touch the rest of it (`disjointParts`). Only issues

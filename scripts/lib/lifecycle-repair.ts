@@ -22,7 +22,7 @@ export type RepairView = {
   activityAt: (issue: number) => number | null;
   /** Whether the session that was running at `at` on this campaign dir is proven gone (`ownerGoneAt`). */
   ownerGone?: (at: number) => boolean;
-  /** Whether another holder of a shared queue holds the issue: its worker may run where this host sees no sign of it. */
+  /** Whether another holder of a shared queue holds, or may hold, the issue: its worker runs where this host sees no sign of it, so no sign here frees it. */
   heldElsewhere?: (issue: number) => boolean;
   /** When the pull request last changed on the forge. */
   prUpdatedAt?: (pr: number) => string | null | undefined;
@@ -57,7 +57,7 @@ export function repairOrphans<T extends QueueIssue>(issues: Record<string, T>, v
     }
     const idle = now - Math.max(...signs);
     const isGone = stamp !== undefined && view.ownerGone?.(Date.parse(stamp.at)) === true;
-    if (idle < (isGone ? GONE_OWNER_LEASE_MS : WORKER_LEASE_MS) || (!isGone && view.heldElsewhere?.(Number(key)))) continue;
+    if (idle < (isGone ? GONE_OWNER_LEASE_MS : WORKER_LEASE_MS) || view.heldElsewhere?.(Number(key))) continue;
     const { dispatch: _stamp, ...rest } = entry;
     const status = entry.status === 'in-flight' && typeof entry.pr !== 'number' ? 'ready' : (entry.status ?? 'ready');
     out[key] = { ...rest, status } as T;

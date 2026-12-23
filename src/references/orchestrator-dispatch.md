@@ -163,8 +163,8 @@ Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do no
    Blocked-Iteration Counter (`checkpoint-protocol.md`) backstops to HITL after 3 consecutive
    `blocked` turns.
 
-**`claim_lost` branch**: another campaign holds the issue now. Run the forge sync, which blocks the entry with
-that campaign's name; spawn nothing for it until the note is gone.
+**`claim_lost` branch**: another campaign holds the issue now. Run the forge sync (`forge-sync.md`: it blocks a private
+entry with that campaign's name, and in a shared queue only drops this holder's stamp); spawn nothing for it while the claim is theirs.
 
 For `failed_attempts` or `touch_paths_overrun` only — do **not** re-spawn `implementer` and do
 not treat this as a generic worker error — route to root-cause investigation instead:
@@ -446,7 +446,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | Verdict | Action |
 |---------|--------|
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
-| `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
+| `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes). With `state_store: branch` write nothing: the queue is shared, so leave the entry and skip it this wave (`wave-plan` holds a claimed issue from its ref) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6, without the drafts an answered owner decision holds) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |

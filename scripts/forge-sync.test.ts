@@ -8,7 +8,7 @@ import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
-import { acquireClaims, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
+import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
@@ -1393,10 +1393,10 @@ describe('two holders on one shared queue, with real claim refs', () => {
   const write = (clone: string, issues: unknown) => fs.writeFileSync(path.join(home(clone), 'queue.json'), JSON.stringify({ issues }));
   const entries = (clone: string) => (JSON.parse(fs.readFileSync(path.join(home(clone), 'queue.json'), 'utf8')) as QueueJson).issues ?? {};
   const push = (from: string, to: string) => fs.copyFileSync(path.join(home(from), 'queue.json'), path.join(home(to), 'queue.json'));
-  const sync = (clone: string) =>
-    runForgeSync(home(clone), { adapter: fakeForge({ issues: [7, 8].map((n) => issue(n, { body: 'Pareto: gain=6 effort=5 priority=36' })), prs: { all: [] } }), now: new Date(now).toISOString(), claimRefs: store(clone), signs: { activityAt: () => null } });
-  const plan = (clone: string): { units: Array<{ issue: number }>; held: Array<{ issue: number; reason: string }> } => {
-    const r = spawnSync(process.execPath, [script, 'plan', '--campaign-dir', home(clone)], { encoding: 'utf8' });
+  const sync = (clone: string, claimRefs = store(clone)) =>
+    runForgeSync(home(clone), { adapter: fakeForge({ issues: [7, 8].map((n) => issue(n, { body: 'Pareto: gain=6 effort=5 priority=36' })), prs: { all: [] } }), now: new Date(now).toISOString(), claimRefs, signs: { activityAt: () => null } });
+  const plan = (clone: string, ...extra: string[]): { units: Array<{ issue: number }>; held: Array<{ issue: number; reason: string }>; slots: number } => {
+    const r = spawnSync(process.execPath, [script, 'plan', '--campaign-dir', home(clone), ...extra], { encoding: 'utf8' });
     expect(r.stderr).not.toContain('wave-plan:');
     return JSON.parse(r.stdout);
   };
@@ -1418,6 +1418,44 @@ describe('two holders on one shared queue, with real claim refs', () => {
     await sync('a');
     expect(entries('a')['7']).toMatchObject({ status: 'in-flight' });
     expect(plan('a').units.map((u) => u.issue)).toEqual([8]);
+  });
+
+  const scored = (title: string, over = {}) => ({ title, status: 'ready', phase: 'handle', pareto: { gain: 6, effort: 5, priority: 36 }, ...over });
+
+  test('a claim under a pinned lane is this campaign own, with or without the flag', () => {
+    acquireClaims(store('a'), [7], claimHolder(home('a'), 'cursor'), now);
+    write('a', { '7': scored('Issue 7'), '8': scored('Issue 8', { labels: ['in-progress:cursor'] }) });
+    expect(plan('a').units.map((u) => u.issue)).toContain(7);
+    const pinned = plan('a', '--lane', 'cursor');
+    expect(pinned.units.map((u) => u.issue)).toEqual([7]);
+    expect(pinned.held).toContainEqual(expect.objectContaining({ issue: 8, reason: 'peer-claim' }));
+    const check = spawnSync(process.execPath, [script, 'check', '--campaign-dir', home('a'), '--lane', 'cursor', '--proposal', '{"units":[]}'], { encoding: 'utf8' });
+    expect(check.stderr).not.toContain('Unknown flag');
+  });
+
+  test('another holder live workers take none of this holder slots', () => {
+    const issues = Object.fromEntries([1, 2, 3, 4].map((n) => [String(n), running(stamp(0))]));
+    acquireClaims(store('a'), [1, 2, 3, 4], holder('a'), now);
+    write('b', { ...issues, '8': scored('Issue 8') });
+    expect(plan('b').units.map((u) => u.issue)).toEqual([8]);
+  });
+
+  test('with claim refs unreadable no worker is freed on age, and the next readable sync frees a lapsed one', async () => {
+    acquireClaims(store('a'), [7], holder('a'), now);
+    const at = stamp(3);
+    write('b', { '7': running(at) });
+    const offline: ClaimStore = { read: () => { throw new Error('offline'); }, write: () => ({ landed: [] }) };
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await sync('b', offline);
+      expect(errors.mock.calls.map((c) => String(c[0])).join('\n')).toContain('no worker is freed');
+    } finally {
+      errors.mockRestore();
+    }
+    expect(entries('b')['7']).toMatchObject({ status: 'in-flight', dispatch: at });
+    releaseClaims(store('a'), [7], holder('a'), now);
+    await sync('b');
+    expect(entries('b')['7'].dispatch).toBeUndefined();
   });
 
   test('a claim that was taken over is reported to its old holder, which stops its own stamp and leaves the newer one', async () => {

@@ -464,7 +464,7 @@ Others with `migration_slot: true` stay `blocked` until slot frees.
 
 ### Steps 4-5 — Wave plan
 
-`bun run scripts/wave-plan.ts plan` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
+`bun run scripts/wave-plan.ts plan [--lane <pinned>]` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
 computes the gates, the fill and the holds, and prints the wave. Read the code for the rule, not this
 page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
 **drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the

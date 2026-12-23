@@ -55,3 +55,8 @@ test('tendClaims renews what is worked on, frees what is finished and leaves the
   expect(tendClaims(store, read, { issues, initiatives }, ME, T0)).toEqual({ renewed: [1, 2, 3], freed: [5] });
   expect(writes.map((w) => [w.issue, w.parent, w.record.state])).toEqual([[1, 'o1', 'held'], [2, 'o2', 'held'], [3, 'o3', 'held'], [5, 'o5', 'free']]);
 });
+
+test('claimView: a holder is told it was taken over only by a record that says since when', () => {
+  const taken = { ...record(OTHER, T0), replaced: [ME.holder] };
+  expect(claimView(tips({ 1: { ...taken, since: undefined }, 2: { ...taken, since: taken.at } }), ME, T0).takenOver).toEqual({ '2': taken.at });
+});

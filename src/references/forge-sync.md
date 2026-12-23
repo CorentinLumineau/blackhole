@@ -45,7 +45,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
 - in a campaign with no scope milestone or label, ingests an issue filed by an outside account as `blocked` (`awaiting-owner: filed by an outside account…`): the forge must report the author's association, and
   `OWNER`, `MEMBER`, `COLLABORATOR` and bots are not held (GitHub reports it; Gitea and GitLab issue rows do not, so nothing is held there). The `ready` label on the issue, or an owner decision (§ 5), releases it;
-- blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`). With `state_store: branch` the queue is shared, so no claim-ref note is written and another holder's status and stamp stay (`wave-plan` holds the issue from the refs); only a holder that was taken over loses its own stamp and reports `claim lost`. The sync also renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
+- blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`). With `state_store: branch` the queue is shared, so no claim-ref note is written and another holder's status and stamp stay (`wave-plan` holds the issue from the refs); only a holder that was taken over loses its own stamp and reports `claim lost`. A worker another holder holds is not freed here and takes none of this holder's slots; while the refs cannot be read, a shared queue frees no worker. The sync also renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane) with `another lane: <label|branch>`
   (`open PR: <branch>` for renovate/dependabot); only an entry carrying exactly that note goes back.
   With a lane set (`catchup.lane`, or `--lane <name>`) ownership is the own lane label, and the
@@ -506,7 +506,7 @@ or a scored one that is stale for a reason named in step 1.
    replaced), `already-scored` (the score is current: the forge line wins and is never overwritten;
    only its label is reconciled, which also heals an interrupted earlier run) or `skipped` with a
    reason (not in the queue, not open). Re-running it with the same file changes nothing.
-4. `bun run scripts/wave-plan.ts plan` holds every unscored ready issue as `unscored`: a wave is never
+4. `bun run scripts/wave-plan.ts plan [--lane <pinned>]` holds every unscored ready issue as `unscored`: a wave is never
    spawned from one. The orchestrator runs steps 1-3 for the issues held `unscored`, then plans again.
 
 `bun run scripts/pareto-score.ts verify` is the read-only audit: it lists open `ready` issues whose

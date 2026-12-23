@@ -42,7 +42,7 @@ export function claimView(tips: Map<number, ClaimTip>, me: ClaimHolder, now: num
     const standing = standingOf(record, me, now);
     if (standing === 'held') {
       view.held[issue] = `${LANE_LABEL_PREFIX}${holderName(record)}`;
-      if (record.replaced?.includes(me.holder)) view.takenOver[issue] = record.since ?? record.at;
+      if (record.since && record.replaced?.includes(me.holder)) view.takenOver[issue] = record.since;
       continue;
     }
     takeable.add(String(issue));
