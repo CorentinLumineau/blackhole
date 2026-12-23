@@ -64,11 +64,11 @@ What stays open:
 | `reviewer` (`high`) | 4, Sonnet | 12/12, 12/12, 12/12 | 0.101 / 0.106 / 0.140 | 2194 / 2751 / 4591 |
 | `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 6/6 | 0.005 / 0.004 / 0.007 | 1605 / 1943 / 5221 |
 | `implementer` (`medium`) | 1, Sonnet | 3/3, 3/3, 3/3 | 0.374 / 0.378 / 0.498 | 8334 / 8893 / 13223 |
-| `coordinator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.216 / 0.122 / 0.133 | 246 / 246 / 356 |
-| `orchestrator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.304 / 0.300 / 0.408 | 664 / 917 / 1168 |
-| `planner` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.254 / 0.166 / 0.183 | 724 / 956 / 1173 |
-| `investigator` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.166 / 0.149 / 0.220 | 517 / 593 / 2389 |
-| `hunter` (`high`) | 1, Opus | 3/3, 3/3, 3/3 | 0.281 / 0.274 / 0.315 | 3187 / 3217 / 4267 |
+| `coordinator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.154 / 0.122 / 0.124 | 244 / 249 / 340 |
+| `orchestrator` (`low`) | 1, Opus | 3/3, 3/3, 3/3 | 0.416 / 0.446 / 0.400 | 1445 / 1543 / 1612 |
+| `planner` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.273 / 0.158 / 0.176 | 983 / 782 / 1132 |
+| `investigator` (`medium`) | 1, Opus | 3/3, 3/3, 3/3 | 0.159 / 0.149 / 0.199 | 710 / 711 / 1687 |
+| `hunter` (`high`) | 1, Opus | 3/3, 3/3, 3/3 | 0.265 / 0.260 / 0.316 | 2836 / 2950 / 4332 |
 
 - No setting changes. `low` is enough for what the router's fixture asserts. The fixture does not assert `body_hash`, and two of the three runs at `low` returned a wrong one (the text was hashed with a trailing newline), against none at `medium` and `high`. The sandbox denies the script that computes it in a campaign. The one lost run, at `medium`, kept the flag but returned an error because its hash command was denied. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.

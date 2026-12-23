@@ -10,7 +10,6 @@
   ],
   "canary": "ux",
   "model": "sonnet",
-  "provenance": "synthetic-seed",
   "recordedInputs": {
     "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
     "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",

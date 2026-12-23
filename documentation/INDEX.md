@@ -349,6 +349,7 @@
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | archived | on file change |
 | plans/plan-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Narrow mergeTreeVerdict conflicts to files both PRs touched so a stale-base older PR cannot force a false V-STACK-02 | plan | archived | on issue-close #2270 |
 | plans/plan-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Make mergeTreeVerdict's touched-file narrowing rename-aware so rename conflicts stay conflicts | plan | archived | on issue-close #2281 |
+| plans/plan-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | fix(stacks): name the forge and the checkout in every stack command on Gitea | plan | archived | on issue-close #2997 |
 | plans/plan-fix-state-stage-tracked-archive-deletions-with-git-rm-during-snapshot-rotation.md | Stage git-tracked archive snapshot deletions with git rm and stage the replacement snapshot during rotation in state-write-guard.ts | plan | archived | on issue-close #2164 |
 | plans/plan-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Plan to withhold security-sensitive text on the status page's pending-decisions, owner/blocked-note and open-findings panels | plan | archived | on issue-close #2132 |
 | plans/plan-fix-status-text-dashboard-and-stale-owner-filter-still-miss-forge-resolved-and-c.md | Filter text dashboard owner rows via view.waiting_on_owner, honour custom pending_label in dropStaleOwnerItems, and share COUNT_LIMIT from forge.ts (#2139) | plan | archived | on issue-close #2139 |
@@ -505,6 +506,7 @@
 | plans/plan-status-page-prints-the-full-local-path-of-the-rate-limit-cache.md | Status page prints the full local path of the rate-limit cache | plan | archived | on issue-close #2852 |
 | plans/plan-stop-release-contract-claim-labels-in-progress-even-when-no-lane-is-set.md | Release contract claim labels for issues a stop resets or triages, lane or no lane | plan | archived | on release |
 | plans/plan-tea-json-output-flag.md | Plan for making Gitea adapter tea calls work on tea 0.14.2 (output flag, paged lists, REST create) | plan | current | on file change |
+| plans/plan-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | test: apply the kept release-cadence tests once the release pull requests land | plan | archived | on issue-close #2954 |
 | plans/plan-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | skills.sh-target integration test for model-routing.md's per-role tier resolution, closing the self-declared Unverified note | plan | archived | on ADR acceptance |
 | plans/plan-test-ci-a-pass-whose-exit-event-is-lost-is-reported-as-a-10-minute-stall.md | test-ci: a pass whose exit event is lost is reported as a 10-minute stall | plan | archived | on issue-close #2839 |
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
@@ -790,6 +792,7 @@
 | reviews/review-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Review artifact for issue #728 (LGTM, 2 deferred WARN) | review | current | on file change |
 | reviews/review-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Review artifact for issue #2270 (LGTM) | review | current | on file change |
 | reviews/review-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Review artifact for issue #2281 (LGTM) | review | current | on file change |
+| reviews/review-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | Review artifact for issue #2997 (LGTM) | review | current | on file change |
 | reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Review artifact for issue #2132 (LGTM) | review | current | on file change |
@@ -845,6 +848,7 @@
 | reviews/review-skill-pareto-standalone-skill-over-pareto-score-ts.md | Review artifact for issue #2302 (LGTM) | review | current | on file change |
 | reviews/review-state-write-guard-exemption-rationale-misstates-decide-round-freshness-gate-park.md | Review artifact for issue #2619 (LGTM) | review | current | on file change |
 | reviews/review-status-page-decisions-panel-and-board-card-decision-counts-adr-083-slice-2.md | Review artifact for issue #2059 (LGTM) | review | current | on file change |
+| reviews/review-test-apply-the-kept-release-cadence-tests-once-the-release-pull-requests-land.md | Review artifact for issue #2954 (LGTM) | review | current | on file change |
 | reviews/review-test-build-harness-integration-test-for-the-skills-sh-branch-of-model-routing-md.md | Review artifact for issue #713 (LGTM) | review | current | on file change |
 | reviews/review-test-campaign-status-reconcile-summaryonly-test-against-mergedonly-after-1806-18.md | Review artifact for issue #1811 (LGTM) | review | current | on file change |
 | reviews/review-test-carry-target-allowlist-reject-branch-is-untested-coverage-reads-100-but-the.md | Review artifact for issue #979 (LGTM) | review | current | on file change |

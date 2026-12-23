@@ -54,6 +54,23 @@ describe('stack-parent.ts --issue', () => {
   });
 });
 
+describe('stack-parent.ts --pr', () => {
+  const recheck = (state: string, ...args: string[]) => {
+    const r = Bun.spawnSync(['bun', 'run', script, '--queue', path.join(state, 'queue.json'), '--pr', '1385', '--forge', 'gitea', ...args], { cwd: tmp });
+    return { code: r.exitCode, out: r.stdout.toString() };
+  };
+  test('an unreadable config.json is "unknown" with exit 3, not a crash', () => {
+    const state = setup();
+    fs.writeFileSync(path.join(state, 'config.json'), '{ "repo": ');
+    const { code, out } = recheck(state, '--repo-slug', 'o/r');
+    expect(code).toBe(3);
+    expect(JSON.parse(out)).toMatchObject({ action: 'unknown', reason: expect.stringContaining('config.json') });
+  });
+  test('a missing --repo-slug stays a usage error, which no retry can clear', () => {
+    expect(recheck(setup())).toEqual({ code: 1, out: '' });
+  });
+});
+
 describe('stack-parent.ts --issue reads config.json beside the queue (#1458)', () => {
   const writeConfig = (state: string, cfg: unknown): void =>
     fs.writeFileSync(path.join(state, 'config.json'), JSON.stringify(cfg));

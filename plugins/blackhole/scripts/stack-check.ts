@@ -68,12 +68,12 @@ export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflict
 };
 
 const FORGES = ['github', 'gitea', 'gitlab'];
-const KNOWN_KEYS = ['pr', 'open-prs', 'fix', 'repo-slug', 'repo-root', 'forge'];
+const KNOWN_KEYS = ['pr', 'open-prs', 'fix', 'repo-slug', 'repo-root', 'forge', 'queue'];
 
 const usage = (): never => {
   console.error(
     'Usage: bun run scripts/stack-check.ts --pr <N> [--fix] [--open-prs <snapshot.json>]\n' +
-      '       bun run scripts/stack-check.ts --pr <N> --repo-slug <owner/repo> [--repo-root <abs>] [--forge github|gitea|gitlab]\n' +
+      '       bun run scripts/stack-check.ts --pr <N> --repo-slug <owner/repo> [--repo-root <abs>] [--queue <abs queue.json>] [--forge github|gitea|gitlab]\n' +
       '--open-prs serves the mcp channel, where scripts cannot reach the forge: a shared file other than a regenerated one counts as the overlap.\n' +
       'Exit: 0 ok, 1 overlapping and not stacked, 2 usage, 3 could not check.',
   );
@@ -97,6 +97,7 @@ const main = async (): Promise<number> => {
   const pr = typeof flags.pr === 'string' ? Number(flags.pr) : NaN;
   if (!Number.isInteger(pr) || pr < 1) usage();
 
+  const queue = typeof flags.queue === 'string' ? flags.queue : undefined;
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const buildOutput = ownsBuildOutput(repoRoot);
   let snapshot: OpenPrSnapshot | null;
@@ -109,7 +110,7 @@ const main = async (): Promise<number> => {
     const forgeFlag = typeof flags.forge === 'string' ? flags.forge : 'github';
     if (!FORGES.includes(forgeFlag)) usage();
     const forge = forgeFlag as ForgeType;
-    const adapter = createForgeAdapter({ repo: campaignSlug(forge, flags['repo-slug'] as string, path.join(repoRoot, '.blackhole')), forge, checkout: repoRoot });
+    const adapter = createForgeAdapter({ repo: campaignSlug(forge, flags['repo-slug'] as string, { queue, checkout: repoRoot }), forge, checkout: repoRoot });
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
     );
@@ -126,7 +127,7 @@ const main = async (): Promise<number> => {
   if (result.exit === 1 && flags.fix === true) {
     const parentBranch = result.parentBranch ?? '<parent-branch>';
     console.error(
-      `fix: bun run scripts/stack-repair.ts restack --queue .blackhole/queue.json --repo-slug <owner/repo> --repo-root <abs> --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch}${result.parentPr === undefined ? '' : ` --parent-pr ${result.parentPr}`} --apply`,
+      `fix: bun run scripts/stack-repair.ts restack --queue ${queue ?? '.blackhole/queue.json'} --repo-slug <owner/repo> --repo-root <abs> --forge ${typeof flags.forge === 'string' ? flags.forge : 'github'} --child-issue <issue of PR #${pr}> --parent-branch ${parentBranch}${result.parentPr === undefined ? '' : ` --parent-pr ${result.parentPr}`} --apply`,
     );
   }
   return result.exit;
