@@ -97,7 +97,7 @@ export function readPublishState(campaignDir: string): {
   artifactPublished: boolean;
   publishExpected: boolean;
   corruptFiles: CorruptStateFile[];
-  notSynced: boolean;
+  notSynced?: true;
 } {
   const corruptFiles: CorruptStateFile[] = [];
   let host: unknown;
@@ -122,7 +122,7 @@ export function readPublishState(campaignDir: string): {
     artifactPublished,
     publishExpected: host === 'claude',
     corruptFiles,
-    notSynced: ['queue.json', 'findings-ledger.json'].some((f) => !fs.existsSync(path.join(campaignDir, f))),
+    ...(['queue.json', 'findings-ledger.json'].some((f) => !fs.existsSync(path.join(campaignDir, f))) ? { notSynced: true } : {}),
   };
 }
 
