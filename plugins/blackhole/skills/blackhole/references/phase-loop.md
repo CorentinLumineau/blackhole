@@ -172,7 +172,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    Artifact: run `scripts/promote-review-artifact.ts`, carry staged `route: review` entries into
    `documentation/reviews/` + `documentation/INDEX.md`, commit and push on the PR branch. If
    promotion fails to land `documentation/reviews/review-{slug}.md` in the PR, **STOP** — do not
-   call `gh pr merge`. Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
+   call `gh pr merge`. Once the promotion push has landed, take `review:pending` off the PR (never before it: `pr-lint` fails a PR
+   without the document once the label is gone; gate-modules/11-promote-review-artifact.md). Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
    `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-artifact.ts --config <abs> --issue <N>
    --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head <sha>
    --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
