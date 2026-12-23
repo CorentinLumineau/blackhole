@@ -31,7 +31,7 @@ import { walkFilesAbs } from './lib/fs.ts';
 import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
-import { EvalInfraError } from './lib/eval/types.ts';
+import { EvalInfraError, SYNTHETIC_SEED_PROVENANCE } from './lib/eval/types.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
@@ -431,7 +431,10 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         keepUsage: true,
       });
       fs.writeFileSync(path.join(fx.dir, 'transcript.jsonl'), sanitized, 'utf-8');
-      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...meta, recordedInputs }, null, 2)}\n`, 'utf-8');
+      const { provenance, ...kept } = meta;
+      // The transcript above replaced the hand-written one.
+      const label = provenance === undefined || provenance === SYNTHETIC_SEED_PROVENANCE ? {} : { provenance };
+      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...kept, ...label, recordedInputs }, null, 2)}\n`, 'utf-8');
     }
 
     // Incrementally update fixtures.lock.json after each fixture so reruns are resumable
