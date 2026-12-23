@@ -16,9 +16,13 @@ export interface TraceBlock {
   text?: string;
 }
 
+/** A call, or the return of an earlier one, in the order the run produced them. */
+export type TraceEvent = { call: ToolCallEvent } | { returned: string; failed: boolean };
+
 export interface ToolTrace {
   toolCalls: ToolCallEvent[];
   blocks: TraceBlock[];
+  events: TraceEvent[];
 }
 
 export interface StreamResultRecord {
@@ -55,15 +59,16 @@ export function textMarkdown(block: { text?: unknown; markdown?: unknown }): boo
 function extractContentBlocks(obj: unknown): Array<Record<string, unknown>> {
   if (!obj || typeof obj !== 'object') return [];
   const rec = obj as { type?: unknown; message?: { content?: unknown } };
-  if (rec.type === 'assistant' && Array.isArray(rec.message?.content)) {
-    return rec.message.content.filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'));
-  }
-  return [];
+  if ((rec.type !== 'assistant' && rec.type !== 'user') || !Array.isArray(rec.message?.content)) return [];
+  const blocks = rec.message.content.filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'));
+  // A user record is the return of a call, or a prompt, which is no output of the run.
+  return rec.type === 'user' ? blocks.filter((b) => b.type === 'tool_result') : blocks;
 }
 
 export function parseTranscriptString(jsonl: string): ToolTrace {
   const toolCalls: ToolCallEvent[] = [];
   const blocks: TraceBlock[] = [];
+  const events: TraceEvent[] = [];
   const lines = jsonl.split('\n').filter((l) => l.trim());
 
   for (const line of lines) {
@@ -80,8 +85,12 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
             ? (block.input as Record<string, unknown>)
             : {};
         const id = typeof block.id === 'string' ? block.id : null;
-        toolCalls.push({ name: block.name, id, input });
+        const call = { name: block.name, id, input };
+        toolCalls.push(call);
+        events.push({ call });
         blocks.push({ type: 'tool_use', name: block.name, id });
+      } else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+        events.push({ returned: block.tool_use_id, failed: block.is_error === true });
       } else if (block.type === 'text') {
         blocks.push({
           type: 'text',
@@ -93,7 +102,7 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
     }
   }
 
-  return { toolCalls, blocks };
+  return { toolCalls, blocks, events };
 }
 
 export function lastResult(jsonl: string): StreamResultRecord | null {

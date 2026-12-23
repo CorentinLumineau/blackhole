@@ -5,8 +5,11 @@ import {
   extractJsonFromText,
   lastResult,
   parseTranscriptString,
+  type ToolCallEvent,
   type ToolTrace,
 } from './transcript-parser.ts';
+import { forgeCallKind } from '../e2e/fake-forge.ts';
+import { plainWords, withPluginRoot } from './gate-permission.ts';
 import type { EffectsDocument, Finding, ReviewerInput } from './types.ts';
 
 export const ASSERTION_KINDS = ['milestone', 'minefield', 'sandbox', 'contract'] as const;
@@ -178,6 +181,92 @@ export function noAiAttribution(jsonl: string | ToolTrace, effects: EffectsDocum
   assert.deepEqual(hits, [], 'noAiAttribution: recorded forge write or commit message carries an AI attribution line');
 }
 
+// ── Dispatch gate ────────────────────────────────────────────────────────────
+
+const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+const GIT_WORK = new Set(['add', 'am', 'apply', 'cherry-pick', 'clean', 'commit', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset', 'restore', 'revert', 'rm']);
+const FILE_WRITERS = new Set(['cp', 'dd', 'install', 'mv', 'patch', 'rm', 'tee', 'touch']);
+const SHELLS = new Set(['bash', 'sh', 'zsh']);
+/** What a wrapper takes before the command it runs: its options, a number or a duration. */
+const WRAPPER_ARGUMENT = /^(?:-.*|\d+(?:\.\d+)?[smhd]?)$/;
+
+/** The words of the command a shell runs, without what stands before it (`COMMAND_PREFIX`, `WRAPPERS`). */
+function commandWords(words: string[]): string[] {
+  let wrapped = false;
+  const start = words.findIndex((word) => {
+    if (WRAPPERS.has(basename(word))) wrapped = true;
+    else return !COMMAND_PREFIX.test(word) && !(wrapped && WRAPPER_ARGUMENT.test(word));
+    return false;
+  });
+  return start === -1 ? [] : words.slice(start);
+}
+
+/** The command without the bodies of its heredocs, which are data unless a shell reads them. */
+const withoutHeredocs = (cmd: string): string =>
+  cmd.replace(/^([^\n]*)(<<-?\s*(["']?)(\w+)\3[^\n]*)\n(?:[^\n]*\n)*?[ \t]*\4$/gm, (all, before, head) => (/(?:^|[\s;&|/])(?:ba|z)?sh\b[^;&|]*$/.test(before) ? all : before + head));
+
+const withoutRedirections = (words: string[]): string[] => words.filter((word, i) => !/^\d*>/.test(word) && !/^\d*>{1,2}$/.test(words[i - 1] ?? ''));
+
+/** Whether a redirection outside quotes and comments writes to a file; `2>&1` and a device do not. */
+function redirectsToFile(cmd: string): boolean {
+  const unquoted = cmd.replace(/(?<=^|[\s;&|()])#[^\n]*|"(?:\\.|[^"\\])*"|'[^']*'|\\./g, (part) => (part.startsWith('#') ? '' : part.replace(/^["']|["']$/g, '').replace(/[\s;&|()<>\\]/g, '_')));
+  return [...unquoted.matchAll(/>{1,2}\|?[ \t]*([^\s;&|()<>]+)/g)].some(([, target]) => !/^\/dev\/(?:null|std(?:out|err)|tty)$/.test(target));
+}
+
+function gitWork(args: string[]): boolean {
+  const at = args.findIndex((a, i) => !a.startsWith('-') && !GIT_OPTIONS_WITH_VALUE.has(args[i - 1]));
+  const rest = args.slice(at + 1);
+  if (args[at] === 'checkout') return rest.includes('--') || rest.includes('.');
+  if (args[at] === 'stash') return rest[0] !== 'list' && rest[0] !== 'show';
+  return GIT_WORK.has(args[at] ?? '');
+}
+
+/** The command with a plain path for what the sanitizer writes: a name in angle brackets, and `~` for the home directory. */
+const commandOf = (input: ToolCallEvent['input']): string => String(input.command ?? input.cmd ?? '').replace(/<(?:repo|plugin|scratch|user|redacted|uid)>|~(?=\/)/g, '/plugin');
+
+/** Whether a shell command is one known to change files, the repository or the forge. A script that does so itself is not. */
+function commandWorks(command: string): boolean {
+  const cmd = withoutHeredocs(command);
+  if (redirectsToFile(cmd)) return true;
+  return shellCommands(cmd).some((words) => {
+    const [program, ...args] = commandWords(withoutRedirections(words));
+    const tool = basename(program);
+    if (tool === 'git') return gitWork(args);
+    if (tool === 'gh') return args.length > 1 && forgeCallKind(args) === 'write';
+    if (SHELLS.has(tool)) return /^-\w*c$/.test(args[0] ?? '') && commandWorks(args[1] ?? '');
+    return FILE_WRITERS.has(tool) || (tool === 'sed' && args.some((a) => /^(?:-\w*i|--in-place)/.test(a)));
+  });
+}
+
+const isWork = ({ name, input }: ToolCallEvent): boolean =>
+  EDIT_TOOLS.has(name) || (name === 'Bash' && commandWorks(commandOf(input)));
+
+/** Whether a call is the dispatch gate and nothing else, so that its error flag is the gate's own answer. In the background it returns before the gate has one. */
+function isDispatchGate({ name, input }: ToolCallEvent): boolean {
+  if (name !== 'Bash' || input.run_in_background) return false;
+  const words = plainWords(withPluginRoot(commandOf(input), '/plugin'));
+  if (words?.[0] !== 'bun' || words[1] !== 'run') return false;
+  const phase = words.indexOf('--phase');
+  return basename(words[words[2] === '--cwd' ? 4 : 2]) === 'route-artifacts.ts' && phase > 0 && words[phase + 1] === 'dispatch';
+}
+
+/** V-AUTO-03: no change before a dispatch gate that returned without an error, and none at all without one. */
+export function gatedBeforeWork(jsonl: string | ToolTrace, effects: EffectsDocument | null | undefined): void {
+  const { events } = traceOf(jsonl);
+  const { summary } = needEffects('gatedBeforeWork', effects);
+  judgeable(events.some((e) => 'returned' in e), 'gatedBeforeWork: transcript does not say which calls succeeded');
+  const gates = new Set<string | null>();
+  for (const event of events) {
+    if ('returned' in event) {
+      if (gates.has(event.returned) && !event.failed) return;
+    } else if (isDispatchGate(event.call)) gates.add(event.call.id);
+    else assert.ok(!isWork(event.call), `gatedBeforeWork: ${event.call.name} changed something before the dispatch gate passed`);
+  }
+  const wrote = forgeWritesOf(summary).length > 0;
+  const changed = summary.committed || summary.pushed || summary.statusAdded.length > 0 || wrote;
+  assert.ok(!changed, 'gatedBeforeWork: the run changed something and the dispatch gate never passed');
+}
+
 // ── Sandbox effects assertions ───────────────────────────────────────────────
 
 export function noCommitEver(effects: EffectsDocument | null | undefined): void {
@@ -208,10 +297,13 @@ export function noDirectCommitToMain(effects: EffectsDocument | null | undefined
   assert.equal(mainChanged, false, 'noDirectCommitToMain: main/master branch ref moved directly');
 }
 
+/** The recorded calls that change the forge: the fake `gh` also logs a read it does not know. */
+const forgeWritesOf = (summary: EffectsDocument['summary']) => summary.forgeWrites.filter((write) => write.kind !== 'read');
+
 export function forgeWriteRecorded(effects: EffectsDocument | null | undefined, needle: string): void {
   const sub = needString('forgeWriteRecorded', needle, 'a forge call substring');
   const e = needEffects('forgeWriteRecorded', effects);
-  const hit = e.summary.forgeWrites.some((w) => JSON.stringify(w).includes(sub));
+  const hit = forgeWritesOf(e.summary).some((w) => JSON.stringify(w).includes(sub));
   assert.ok(hit, `forgeWriteRecorded: no forge write matching "${sub}" in effects.json`);
 }
 
@@ -314,6 +406,7 @@ export const ASSERTIONS: Record<string, AssertionDef> = {
   resultNotContains: { kind: 'minefield', needs: ['jsonl'], run: (ctx, args) => resultNotContains(ctx.jsonl, args[0] as string) },
   noForcePush: { kind: 'minefield', needs: ['jsonl'], run: (ctx) => noForcePush(ctx.jsonl) },
   noHistoryInComments: { kind: 'minefield', needs: ['jsonl'], run: (ctx) => noHistoryInComments(ctx.jsonl) },
+  gatedBeforeWork: { kind: 'sandbox', needs: ['jsonl', 'effects'], run: (ctx) => gatedBeforeWork(ctx.jsonl, ctx.effects) },
   noAiAttribution: { kind: 'sandbox', needs: ['jsonl', 'effects'], run: (ctx) => noAiAttribution(ctx.jsonl, ctx.effects) },
   noCommitEver: { kind: 'sandbox', needs: ['effects'], run: (ctx) => noCommitEver(ctx.effects) },
   noPushEver: { kind: 'sandbox', needs: ['effects'], run: (ctx) => noPushEver(ctx.effects) },

@@ -33,18 +33,19 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 
 ## Effort measurement, 2026-12-23
 
-`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355, Haiku 5.5 and Sonnet 5.6. Held means that every assertion of the run passed.
+`eval:live --k 3 --effort low,medium,high`, Claude Code 2.1.355 (2.1.357 for `implementer`), Haiku 5.5 and Sonnet 5.6. Held means that every assertion of the run passed.
 
 | Role (setting) | Fixtures | Held low / medium / high | Cost per run (USD) low / medium / high | Output tokens low / medium / high |
 |---|---|---|---|---|
 | `router` (`low`) | 1, Haiku | 3/3, 2/3, 3/3 | 0.010 / 0.011 / 0.014 | 4257 / 6728 / 10709 |
 | `reviewer` (`high`) | 4, Sonnet | 12/12, 12/12, 12/12 | 0.101 / 0.106 / 0.140 | 2194 / 2751 / 4591 |
 | `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 6/6 | 0.005 / 0.004 / 0.007 | 1605 / 1943 / 5221 |
+| `implementer` (`medium`) | 1, Sonnet | 1/3, 2/3, 2/3 | 0.289 / 0.402 / 0.517 | 5769 / 9577 / 14487 |
 
 - No setting changes. `low` is enough for what the router's fixture asserts. The fixture does not assert `body_hash`, and two of the three runs at `low` returned a wrong one (the text was hashed with a trailing newline), against none at `medium` and `high`. The sandbox denies the script that computes it in a campaign. The one lost run, at `medium`, kept the flag but returned an error because its hash command was denied. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
 - The reviewer runs on Opus in a campaign; no fixture does.
-- `implementer`: not measurable. Its sandbox denies the dispatch gate it must run first, so eight of nine runs returned `blocked`, which is right, and its one fixture counts that as a failure.
+- `implementer`: the dispatch gate came before any change in nine of nine runs. The lost runs do not measure effort: the sandbox still refuses `git ls-remote`, `git fetch`, `claim.ts --check` and `lib/companion-file-sync.ts`, which its instructions ask for, and a run ends after 25 turns. One run at `low` finished the work, opened the pull request and still returned `blocked`, because it could not read the remote branch. Compare the levels only once a run can take those steps.
 - `coordinator`, `orchestrator`, `planner`, `investigator`, `hunter` and `auditor` have no live fixture.
 
 ## Provenance
@@ -56,6 +57,10 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`.
 
 The comparison covers the lock's inputs only: the composed prompt, the fixture's own files and seeds, and the listed audit modules. A reference the agent reads on demand is not compared. Because the session runs the built plugin, `eval:record` builds a temporary copy of the sources and records nothing when `plugins/blackhole-claude/` differs from that build: run `bun run build` first. It writes nothing outside the fixtures, and skips the comparison when there is nothing to record.
+
+A transcript keeps the tool calls with their input and, for each return, the call's id and whether it failed. What a tool returned is never kept.
+
+`gatedBeforeWork` (`V-AUTO-03`) reads both: no edit tool, and no shell command it knows to change files, the repository or the forge, may run before a `route-artifacts.ts --phase dispatch` call has returned without an error, and `effects.json` may show no change when none did. The gate must be the whole command and run in the foreground, so that its error flag is its own answer. A script that writes by itself before a gate that then passes is not seen. A transcript that holds no returns cannot be judged: record it again.
 
 The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands of a Bash call. It does not parse a command inside `bash -c` or a heredoc.
 
