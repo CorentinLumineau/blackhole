@@ -82,8 +82,8 @@ describe('findUnresolvedCitations', () => {
 
   test('an imported or mentioned name is not declared', () => {
     const root = tree({
-      'src/a.md': '`scripts/a.ts` `Moved` `scripts/a.ts` `gone` `scripts/a.ts` `run`\n',
-      'scripts/a.ts': "import { type Moved } from './b.ts';\n// the const gone was removed\nexport async function run() {}\n",
+      'src/a.md': '`scripts/a.ts` `Moved` `scripts/a.ts` `gone` `scripts/a.ts` `run` `scripts/a.ts` `Kept` `scripts/a.ts` `Box`\n',
+      'scripts/a.ts': "import {\n  type Moved,\n} from './b.ts';\n// the const gone was removed\nexport async function run() {}\nexport type Kept = 1;\ntype Box<T> = T;\n",
     });
     expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:1: scripts/a.ts does not declare Moved', 'src/a.md:1: scripts/a.ts does not declare gone']);
   });

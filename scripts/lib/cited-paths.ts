@@ -60,9 +60,12 @@ export const extractCitations = (content: string): Citation[] => {
   );
 };
 
-/** Whether `source` declares `name`. It need not export it: a document may point at an internal function. */
+/**
+ * Whether `source` declares `name`. It need not export it: a document may point at an internal function. `type` alone
+ * also starts a line of a multi-line import, so it declares only with a `=` or a `<` after the name.
+ */
 export const declares = (source: string, name: string): boolean =>
-  new RegExp(`^\\s*(?:(?:export|default|declare|async|abstract)\\s+)*(?:function\\*?|const|let|var|class|interface|type|enum)\\s+${escapeRegExp(name)}(?![\\w$])`, 'm').test(source);
+  new RegExp(`^\\s*(?:(?:export|default|declare|async|abstract)\\s+)*(?:function\\*?|const|let|var|class|interface|enum|type(?=\\s+[\\w$]+\\s*[=<]))\\s+${escapeRegExp(name)}(?![\\w$])`, 'm').test(source);
 
 const livingDocs = (repoRoot: string): string[] => {
   const toRel = (abs: string): string => path.relative(repoRoot, abs).split(path.sep).join('/');
