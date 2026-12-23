@@ -821,10 +821,9 @@ describe('GiteaForgeAdapter claim and release', () => {
       await expect(adapter.issueComments(78)).rejects.toThrow('HTTP 500');
     });
 
-    test('the account that owns the repo is its owner, with no lookup', async () => {
-      mock$(() => [comment(1, 'Owner')]);
-      expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['OWNER']);
-      expect(permissionCalls()).toEqual([]);
+    test('the account named in front of the repo has the access the forge reports, which a transfer takes away', async () => {
+      mock$((m, e) => (e.includes('/collaborators/') ? { permission: 'none' } : [comment(1, 'Owner')]));
+      expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['NONE']);
     });
 
     describe('when gt may not read another author\'s permission (HTTP 403)', () => {
@@ -837,6 +836,14 @@ describe('GiteaForgeAdapter claim and release', () => {
         expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['NONE', 'NONE', 'COLLABORATOR', 'NONE']);
         expect(permissionCalls()).toHaveLength(1);
         expect(apiCalls.filter((c) => c.endpoint.endsWith('/assignees'))).toHaveLength(1);
+      });
+
+      test('the account that owns the repo is its owner while it is on the assignee list', async () => {
+        const notAnOrganization = denied('gt api: repo is not owned by an organization (HTTP 405 GET /api/v1/x)');
+        mock$((m, e) => (e.endsWith('/assignees') ? answers(m, e) : [comment(1, 'Owner')]), notAnOrganization);
+        expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['OWNER']);
+        mock$((_m, e) => (e.endsWith('/assignees') ? [{ login: 'new-owner' }] : [comment(1, 'Owner')]), notAnOrganization);
+        expect((await adapter.issueComments(78)).map((c) => c.authorAssociation)).toEqual(['NONE']);
       });
 
       test('on an organization\'s repo, whose assignees may be read-only members, it throws and says what is missing', async () => {

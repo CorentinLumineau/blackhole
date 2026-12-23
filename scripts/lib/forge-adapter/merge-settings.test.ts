@@ -28,9 +28,9 @@ describe('readRepoMergeSettings', () => {
       data: { allow_squash_merge: true, allow_merge_commits: true, allow_rebase: false },
     });
     spies.push(spy);
-    const settings = readRepoMergeSettings('gitea', 'codeberg.org/acme/widgets');
+    const settings = readRepoMergeSettings('gitea', 'codeberg.org/acme/widgets', '/work');
     expect(settings).toEqual({ allow_squash_merge: true, allow_merge_commits: true, allow_rebase: false });
-    expect(spy).toHaveBeenCalledWith('GET', 'repos/acme/widgets', undefined, { repo: 'codeberg.org/acme/widgets' });
+    expect(spy).toHaveBeenCalledWith('GET', 'repos/acme/widgets', undefined, { repo: 'codeberg.org/acme/widgets', checkout: '/work' });
   });
 
   test('returns null for unsupported forge (gitlab)', () => {
