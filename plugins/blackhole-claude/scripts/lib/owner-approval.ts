@@ -1,8 +1,9 @@
 import { isAffirmativeAnswer } from './campaign-status/record.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
+import { headArrivalPath, headArrivalTime } from './forge-adapter/github-rest.ts';
 
-// Re-applies the owner-approval label on a PR after its head commit, as the owner (never the agent
-// App), so a merge gate that wants "label newer than head" accepts it. All forge access goes through
+// Re-applies the owner-approval label on a PR after its head reached the branch, as the owner (never
+// the agent App), so a merge gate that wants "label newer than head" accepts it. All forge access goes through
 // the injected `rest`, so the orchestration is testable without `gh` or a network.
 
 export type RestResult = { status: number; body: unknown };
@@ -66,11 +67,15 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
     if (!ok(user) || !login || obj(user.body).type !== 'User' || /\[bot\]$/i.test(login)) {
       throw new Error('the owner credential does not belong to a user account (bot or unreadable); refusing.');
     }
-    const headNow = (): string => String(obj(obj(rest('GET', `${base}/pulls/${pr}`).body).head).sha ?? '');
+    const headOf = (): Record<string, any> => obj(obj(rest('GET', `${base}/pulls/${pr}`).body).head);
+    const headNow = (): string => String(headOf().sha ?? '');
     const moved = (head: string): Error => new Error(`head moved: PR #${pr} is at ${head || 'unknown'}, expected ${expectedHead}.`);
 
-    const head = headNow();
+    const headRow = headOf();
+    const head = String(headRow.sha ?? '');
     if (head !== expectedHead) throw moved(head);
+    const ref = String(headRow.ref ?? '');
+    const headRepo = String(obj(headRow.repo).full_name ?? '');
 
     const labelPath = `${base}/issues/${pr}/labels`;
     const removed = rest('DELETE', `${labelPath}/${encodeURIComponent(label)}`);
@@ -99,10 +104,9 @@ export function runOwnerApproval(input: OwnerApprovalInput): OwnerApprovalResult
       if (!latest) throw new Error(`no "labeled" event for "${label}" found after adding it.`);
       const labeledAt = String(latest.created_at ?? '');
       if (String(obj(latest.actor).login ?? '') !== login) throw new Error(`the labeled event actor is not the owner (${login}).`);
-      const commit = rest('GET', `${base}/commits/${head}`);
-      const committedAt = String(obj(obj(obj(commit.body).commit).committer).date ?? '');
-      if (!(Date.parse(labeledAt) > Date.parse(committedAt))) {
-        throw new Error(`the label time ${labeledAt} is not newer than the head commit ${committedAt}.`);
+      const arrivedAt = headArrivalTime(rest('GET', headArrivalPath(headRepo, ref)).body, ref, head);
+      if (!(Date.parse(labeledAt) > Date.parse(arrivedAt))) {
+        throw new Error(`the label time ${labeledAt} is not newer than the head's arrival on ${ref} at ${arrivedAt}.`);
       }
 
       const after = headNow();

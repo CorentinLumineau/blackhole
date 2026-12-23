@@ -5,7 +5,7 @@ import type { OwnerDecision } from './campaign-status/types.ts';
 const HEAD = 'a'.repeat(40);
 const MOVED = 'b'.repeat(40);
 const TOKEN = 'ghp_FAKEOWNERTOKEN0123456789';
-const HEAD_DATE = '2026-11-13T10:00:00Z';
+const PUSHED_AT = '2026-11-13T10:00:00Z';
 const LABELED_AT = '2026-11-13T10:05:00Z';
 const approve: OwnerDecision = { date: '2026-11-13', text: 'Ship PR 7? → Approve', id: 'PD-3', answer: 'Approve' };
 
@@ -17,7 +17,7 @@ type Script = {
   delSeq?: number[];
   post?: number;
   events?: unknown[];
-  commitDate?: string;
+  pushedAt?: string;
   throwOn?: (c: Call) => void;
 };
 
@@ -30,7 +30,7 @@ function fake(script: Script = {}) {
     calls.push(call);
     script.throwOn?.(call);
     if (method === 'GET' && path === 'user') return { status: 200, body: script.user ?? { login: 'the-owner', type: 'User' } };
-    if (method === 'GET' && /^repos\/o\/r\/pulls\/7$/.test(path)) return { status: 200, body: { head: { sha: heads.length > 1 ? heads.shift() : heads[0] } } };
+    if (method === 'GET' && /^repos\/o\/r\/pulls\/7$/.test(path)) return { status: 200, body: { head: { ref: 'b', repo: { full_name: 'o/r' }, sha: heads.length > 1 ? heads.shift() : heads[0] } } };
     if (method === 'DELETE') return { status: script.delSeq?.shift() ?? script.del ?? 204, body: null };
     if (method === 'POST' && path.endsWith('/labels')) return { status: script.post ?? 200, body: [] };
     if (method === 'GET' && path.includes('/events')) {
@@ -41,7 +41,7 @@ function fake(script: Script = {}) {
       ];
       return { status: 200, body: path.includes('page=1') ? events : [] };
     }
-    if (method === 'GET' && path.startsWith('repos/o/r/commits/')) return { status: 200, body: { commit: { committer: { date: script.commitDate ?? HEAD_DATE } } } };
+    if (method === 'GET' && path.startsWith('repos/o/r/activity?')) return { status: 200, body: [{ ref: 'refs/heads/b', after: HEAD, timestamp: script.pushedAt ?? PUSHED_AT }] };
     if (method === 'POST' && path.endsWith('/comments')) return { status: 201, body: {} };
     throw new Error(`unexpected ${method} ${path}`);
   };
@@ -135,8 +135,8 @@ describe('runOwnerApproval', () => {
     expect(run(fake(), { decisions: [{ ...approve, answer: 'yes' }] }).decision).toBe('PD-3');
   });
 
-  test('a labeled event not newer than the head commit, or by another actor, throws with no comment', () => {
-    const stale = fake({ commitDate: '2026-11-13T10:30:00Z' });
+  test('#2873 a labeled event not newer than the head arrival on the branch, or by another actor, throws with no comment', () => {
+    const stale = fake({ pushedAt: '2026-11-13T10:30:00Z' });
     expect(() => run(stale)).toThrow(/not newer/);
     expect(stale.mutations().some((c) => c.path.endsWith('/comments'))).toBe(false);
     const other = fake({
@@ -155,10 +155,10 @@ describe('runOwnerApproval', () => {
   });
 
   test('a failure after the label POST removes the label and reports a failed removal', () => {
-    const stale = fake({ commitDate: '2026-11-13T10:30:00Z' });
+    const stale = fake({ pushedAt: '2026-11-13T10:30:00Z' });
     expect(() => run(stale)).toThrow(/not newer.*label removed/);
     expect(stale.mutations().at(-1)).toEqual({ method: 'DELETE', path: 'repos/o/r/issues/7/labels/owner-approved' });
-    const stuck = fake({ commitDate: '2026-11-13T10:30:00Z', delSeq: [204, 500] });
+    const stuck = fake({ pushedAt: '2026-11-13T10:30:00Z', delSeq: [204, 500] });
     expect(() => run(stuck)).toThrow(/not newer.*label NOT removed \(HTTP 500\), remove it manually/);
     const moved = fake({ heads: [HEAD, MOVED], delSeq: [204, 500] });
     expect(() => run(moved)).toThrow(/head moved.*label NOT removed.*manually/);

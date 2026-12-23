@@ -126,6 +126,7 @@ export const mapRestPr = (row: RestPrRow): ForgePr => ({
   body: row.body ?? '',
   headRefName: row.head.ref,
   headRefOid: row.head.sha,
+  headRepo: row.head.repo?.full_name,
   baseRefName: row.base?.ref,
   headRepoIsFork: isForkHead(row),
   draft: row.draft,
@@ -370,12 +371,25 @@ export const listLabelEvents = (repo: string, number: number): LabelEvent[] =>
     (row) => (row.event === 'labeled' && row.label ? { label: row.label.name, created_at: row.created_at } : null),
   );
 
-/** The committer date (ISO) of a commit. */
-export const viewCommitDate = (repo: string, sha: string): string => {
-  const date = runGhApiRestJson<{ commit?: { committer?: { date?: string } } } | null>('GET', `repos/${repo}/commits/${sha}`)?.commit?.committer?.date;
-  if (typeof date !== 'string') throw new Error(`commit ${sha} carries no committer date`);
-  return date;
+/** The newest update of a branch, as the forge recorded it. */
+export const headArrivalPath = (repo: string, ref: string): string => `repos/${repo}/activity?${query({ ref: `refs/heads/${ref}`, direction: 'desc', per_page: 1 })}`;
+
+/**
+ * When `sha` became the head of branch `ref`, read from a `headArrivalPath` body. A commit's own dates
+ * are chosen by whoever writes it, so only this server-side time says whether something happened after
+ * the head was in place. Throws unless the newest update of that branch set exactly `sha`.
+ */
+export const headArrivalTime = (body: unknown, ref: string, sha: string): string => {
+  const [latest] = (Array.isArray(body) ? body : []) as Array<{ ref?: string; after?: string; timestamp?: string }>;
+  const { timestamp } = latest ?? {};
+  if (latest?.ref !== `refs/heads/${ref}` || latest.after !== sha || typeof timestamp !== 'string' || Number.isNaN(Date.parse(timestamp))) {
+    throw new Error(`the arrival of ${sha} on ${ref} is not shown by the branch activity`);
+  }
+  return timestamp;
 };
+
+export const viewHeadArrivalTime = (repo: string, ref: string, sha: string): string =>
+  headArrivalTime(runGhApiRestJson('GET', headArrivalPath(repo, ref)), ref, sha);
 
 /** The head commit sha of a branch. */
 export const viewBranchHeadSha = (repo: string, branch: string): string => {
