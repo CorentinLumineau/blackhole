@@ -1,0 +1,17 @@
+{
+  "receipt_id": "91c6b3f3c466686014c6811cd73baf7c3196add3d23c0e247585068e161eafda",
+  "version": 1,
+  "inputs_digest": "e2e-seed-digest",
+  "units": [
+    {
+      "id": "acme/widgets#11",
+      "step": "implement",
+      "members": [
+        11,
+        12
+      ]
+    }
+  ],
+  "actions": [],
+  "held": []
+}

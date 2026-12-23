@@ -62,6 +62,10 @@
       "epic_parent": 10,
       "ac_count": 1,
       "notes": "auto-sync ingest",
+      "stacked_on": null,
+      "stacked_on_pr": null,
+      "parent_branch": null,
+      "parent_tip_sha": null,
       "pareto": {
         "gain": 7,
         "effort": 2,

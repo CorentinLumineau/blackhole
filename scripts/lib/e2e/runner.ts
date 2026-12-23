@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { runForgeCall } from '../../e2e-forge.ts';
+import { originHeadSha, originMerge, runForgeCall } from '../../e2e-forge.ts';
 import { readJsonFile } from '../fs.ts';
 import { cleanGitEnv } from '../git-env-guard.ts';
+import type { ForgeContext } from './fake-forge.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import { GOLDEN_FILES, type ScenarioOutput } from './golden.ts';
 import { normalize, REPO_PLACEHOLDER } from './normalize.ts';
@@ -17,9 +18,11 @@ export type ForgeEventStep =
   /**
    * `track_branch`: the PR's head sha is the sandbox branch's real tip (the branch is created from `HEAD` when absent and
    * kept as it is otherwise), for paths that compare a PR head with a branch. Without it the fake forge derives the head
-   * sha from the ref name and the branch is forced to `HEAD` after the PR exists, so the two never agree.
+   * sha from the ref name and the branch is forced to `HEAD` after the PR exists, so the two never agree. Under
+   * `BARE_ORIGIN` it is always on, and the branch is pushed first.
+   * `worktree`: a repo-relative path where the branch stays checked out, as an implementer leaves it; implies `track_branch`.
    */
-  | { forge_event: 'open-pr'; issue: number; branch: string; body: string; base?: string; title?: string; track_branch?: boolean }
+  | { forge_event: 'open-pr'; issue: number; branch: string; body: string; base?: string; title?: string; track_branch?: boolean; worktree?: string }
   | { forge_event: 'review'; pr: number; event: 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT'; body?: string }
   | { forge_event: 'check-run'; pr: number; name: string; status?: string; conclusion?: string | null }
   | { forge_event: 'merge-pr'; pr: number; merge_method?: 'merge' | 'squash' | 'rebase' }
@@ -27,11 +30,11 @@ export type ForgeEventStep =
   | { forge_event: 'edit-pr'; pr: number; body?: string; title?: string; base?: string };
 
 /**
- * Adds a commit with this subject to `branch`, created from `HEAD` when absent, without checking it out: history a git
- * guard can read. `files` (repo-relative path → content) are written into the commit's tree only; without them the
- * commit is empty. The checked-out branch is refused: moving it would leave the index behind its own commit.
+ * Adds a commit with this subject to `branch`, created from `from` (default `HEAD`) when absent, without checking it
+ * out: history a git guard can read. `files` (repo-relative path → content) are written into the commit's tree only;
+ * without them the commit is empty. The checked-out branch is refused: moving it would leave the index behind its own commit.
  */
-export type GitCommitStep = { git_commit: string; branch: string; files?: Record<string, string> };
+export type GitCommitStep = { git_commit: string; branch: string; from?: string; files?: Record<string, string> };
 
 /** A run step's args may carry `REPO_PLACEHOLDER`, for scripts that refuse a relative path. */
 export type Step =
@@ -43,7 +46,8 @@ export type Step =
 export type Assertion = { golden: string; covers?: string[] };
 
 /**
- * `origin` is added as the throwaway repo's `origin` remote (a Gitea scenario needs a known host for its web URLs);
+ * `origin` is added as the throwaway repo's `origin` remote (a Gitea scenario needs a known host for its web URLs), or
+ * is `BARE_ORIGIN`;
  * `outputs` are repo-relative JSON files read after the last step and compared as `golden/outputs.json`.
  */
 export type Scenario = {
@@ -57,6 +61,12 @@ export type Scenario = {
 };
 
 export { CHECKOUT_ROOT, SCENARIOS_DIR, listScenarios };
+
+/**
+ * The `origin` value that gives the sandbox a bare repository of its own, with `main` at the seed commit. The fake forge
+ * then takes PR heads from it and writes merges onto it, for a script that fetches, pushes or reads what landed.
+ */
+export const BARE_ORIGIN = 'bare';
 const DEFAULT_SHIM_DIR = path.join(CHECKOUT_ROOT, 'e2e', 'bin');
 
 export function loadScenario(scenarioDir: string): Scenario {
@@ -78,8 +88,10 @@ type TraceEntry = { step: number; kind: 'run' | 'forge_event' | 'git_commit'; na
 const readLog = (logPath: string): Array<Record<string, unknown>> =>
   fs.existsSync(logPath) ? fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Record<string, unknown>) : [];
 
-const prHeadSha = (statePath: string, logPath: string, repo: string, pr: number): { sha: string } | { status: number; stderr: string } => {
-  const viewed = runForgeCall({ statePath, logPath, argv: ['api', '-X', 'GET', `repos/${repo}/pulls/${pr}`] });
+type ForgeFiles = { statePath: string; logPath: string; ctx: ForgeContext };
+
+const prHeadSha = (files: ForgeFiles, repo: string, pr: number): { sha: string } | { status: number; stderr: string } => {
+  const viewed = runForgeCall({ ...files, argv: ['api', '-X', 'GET', `repos/${repo}/pulls/${pr}`] });
   if (viewed.status !== 0) return { status: viewed.status, stderr: viewed.stderr };
   const parsed = JSON.parse(viewed.stdout) as { head?: { sha?: string } };
   return { sha: parsed.head?.sha ?? '' };
@@ -88,16 +100,18 @@ const prHeadSha = (statePath: string, logPath: string, repo: string, pr: number)
 const runForgeEvent = (
   scenario: Scenario,
   step: ForgeEventStep,
-  paths: { statePath: string; logPath: string; repoPath: string },
+  { repoPath, ...files }: ForgeFiles & { repoPath: string },
 ): { status: number; stderr: string; args: unknown[] } => {
   const call = (argv: string[], body?: unknown) =>
-    runForgeCall({ statePath: paths.statePath, logPath: paths.logPath, via: 'event', argv, ...(body === undefined ? {} : { stdin: JSON.stringify(body) }) });
+    runForgeCall({ ...files, via: 'event', argv, ...(body === undefined ? {} : { stdin: JSON.stringify(body) }) });
 
   switch (step.forge_event) {
     case 'open-pr': {
+      const git = (args: string[]) => spawnSync('git', ['-C', repoPath, ...args], { encoding: 'utf8', env: sandboxGitEnv() });
+      const pushed = scenario.origin === BARE_ORIGIN;
+      const tracked = step.track_branch || step.worktree !== undefined || pushed;
       let headSha: string | undefined;
-      if (step.track_branch) {
-        const git = (args: string[]) => spawnSync('git', ['-C', paths.repoPath, ...args], { encoding: 'utf8', env: sandboxGitEnv() });
+      if (tracked) {
         const ref = `refs/heads/${step.branch}`;
         if (git(['rev-parse', '--verify', '--quiet', ref]).status !== 0) {
           const made = git(['branch', step.branch, 'HEAD']);
@@ -107,6 +121,14 @@ const runForgeEvent = (
         }
         headSha = git(['rev-parse', ref]).stdout.trim();
         if (!headSha) return { status: 1, stderr: `git rev-parse ${ref} printed no sha`, args: [step.issue, step.branch] };
+        const setup = [
+          ...(pushed ? [['push', '--quiet', 'origin', `${ref}:${ref}`]] : []),
+          ...(step.worktree ? [['worktree', 'add', '--quiet', step.worktree, step.branch]] : []),
+        ];
+        for (const args of setup) {
+          const ran = git(args);
+          if (ran.status !== 0) return { status: ran.status ?? 1, stderr: ran.stderr || `git ${args.join(' ')} failed`, args: [step.issue, step.branch] };
+        }
       }
       const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/pulls`, '--input', '-'], {
         title: step.title ?? `Resolve #${step.issue}`,
@@ -116,8 +138,8 @@ const runForgeEvent = (
         ...(headSha === undefined ? {} : { head_sha: headSha }),
       });
       if (res.status !== 0) return { status: res.status, stderr: res.stderr, args: [step.issue, step.branch] };
-      if (step.track_branch) return { status: 0, stderr: res.stderr, args: [step.issue, step.branch] };
-      const br = spawnSync('git', ['-C', paths.repoPath, 'branch', '-f', step.branch, 'HEAD'], { encoding: 'utf8', env: sandboxGitEnv() });
+      if (tracked) return { status: 0, stderr: res.stderr, args: [step.issue, step.branch] };
+      const br = git(['branch', '-f', step.branch, 'HEAD']);
       if (br.status !== 0) {
         return {
           status: br.status ?? 1,
@@ -135,7 +157,7 @@ const runForgeEvent = (
       return { status: res.status, stderr: res.stderr, args: [step.pr, step.event] };
     }
     case 'check-run': {
-      const head = prHeadSha(paths.statePath, paths.logPath, scenario.repo, step.pr);
+      const head = prHeadSha(files, scenario.repo, step.pr);
       if ('status' in head) return { status: head.status, stderr: head.stderr, args: [step.pr, step.name] };
       const conclusion = step.conclusion === undefined ? 'success' : step.conclusion;
       const res = call(['api', '-X', 'POST', `repos/${scenario.repo}/check-runs`, '--input', '-'], {
@@ -154,7 +176,7 @@ const runForgeEvent = (
       return { status: res.status, stderr: res.stderr, args: [step.pr, mergeMethod] };
     }
     case 'rebase': {
-      const head = prHeadSha(paths.statePath, paths.logPath, scenario.repo, step.pr);
+      const head = prHeadSha(files, scenario.repo, step.pr);
       if ('status' in head) return { status: head.status, stderr: head.stderr, args: [step.pr, step.base] };
       const retarget = call(['api', '-X', 'PATCH', `repos/${scenario.repo}/pulls/${step.pr}`, '--input', '-'], { base: step.base });
       if (retarget.status !== 0) return { status: retarget.status, stderr: retarget.stderr, args: [step.pr, step.base] };
@@ -240,7 +262,7 @@ export const runGitCommit = (repoPath: string, step: GitCommitStep): { status: n
   if (git(['symbolic-ref', '--quiet', 'HEAD']).stdout.trim() === ref) {
     return { status: 1, stdout: '', stderr: `git_commit: ${step.branch} is the checked-out branch; commit to another branch\n` };
   }
-  const parent = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).status === 0 ? ref : 'HEAD';
+  const parent = git(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]).status === 0 ? ref : (step.from ?? 'HEAD');
   const tree = commitTree(repoPath, parent, step.files ?? {});
   if ('stderr' in tree) return { status: 1, stdout: '', stderr: tree.stderr };
   const commit = git(['commit-tree', tree.sha, '-p', parent, '-m', step.git_commit]);
@@ -255,6 +277,16 @@ export const runGitCommit = (repoPath: string, step: GitCommitStep): { status: n
 export const applyOrigin = (repoPath: string, url: string): void => {
   const added = spawnSync('git', ['-C', repoPath, 'remote', 'add', 'origin', url], { encoding: 'utf8', env: sandboxGitEnv() });
   if (added.status !== 0) throw new Error(`e2e: git remote add origin failed: ${(added.stderr ?? '').trim()}`);
+};
+
+/** Makes the `BARE_ORIGIN` repository inside the sandbox's `.git`, so its path is normalised with the sandbox's own. */
+const createBareOrigin = (repoPath: string): void => {
+  const bare = path.join(repoPath, '.git', 'e2e-origin.git');
+  applyOrigin(repoPath, bare);
+  for (const args of [['init', '--quiet', '--bare', bare], ['-C', repoPath, 'push', '--quiet', 'origin', 'HEAD:refs/heads/main']]) {
+    const ran = spawnSync('git', args, { encoding: 'utf8', env: sandboxGitEnv() });
+    if (ran.status !== 0) throw new Error(`e2e: git ${args.join(' ')} failed: ${(ran.stderr ?? '').trim()}`);
+  }
 };
 
 /** A step the producer finished with exit 0 can still have met an argv nobody scripted (it swallows forge errors): that fails the scenario too. */
@@ -310,7 +342,10 @@ export async function runScenario(
         ...hostEnv
       } = process.env;
       const env = { ...hostEnv, ...SANDBOX_GIT_ENV, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
-      if (scenario.origin) applyOrigin(repoPath, scenario.origin);
+      const bareOrigin = scenario.origin === BARE_ORIGIN;
+      if (bareOrigin) createBareOrigin(repoPath);
+      else if (scenario.origin) applyOrigin(repoPath, scenario.origin);
+      const ctx: ForgeContext = bareOrigin ? { headSha: originHeadSha(repoPath), merge: originMerge(repoPath) } : {};
       for (const tool of ['gh', 'gt']) {
         const resolved = spawnSync('sh', ['-c', `command -v ${tool}`], { env, encoding: 'utf8' }).stdout.trim();
         if (resolved !== path.join(shimDir, tool)) {
@@ -322,7 +357,7 @@ export async function runScenario(
       for (const [i, step] of scenario.steps.entries()) {
         const index = i + 1;
         if ('forge_event' in step) {
-          const result = runForgeEvent(scenario, step, { statePath, logPath, repoPath });
+          const result = runForgeEvent(scenario, step, { statePath, logPath, repoPath, ctx });
           if (result.status !== 0 && !lenient) throw failure(scenario, index, result.status, result.stderr, logPath);
           trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: result.args, exit: 0, stdout: '' });
           continue;

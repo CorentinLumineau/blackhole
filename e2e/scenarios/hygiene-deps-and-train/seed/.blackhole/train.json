@@ -2,7 +2,31 @@
   "version": 1,
   "repo": "acme/widgets",
   "target_branch": "main",
-  "merge_command": ["echo", "merge", "{pr}"],
+  "merge_command": [
+    "gh",
+    "pr",
+    "merge",
+    "{pr}",
+    "--squash",
+    "--match-head-commit",
+    "{head}"
+  ],
   "refreshed_at": "2026-01-02T12:00:00.000Z",
-  "prs": []
+  "prs": [
+    {
+      "pr": 41
+    },
+    {
+      "pr": 42
+    },
+    {
+      "pr": 43
+    },
+    {
+      "pr": 44
+    },
+    {
+      "pr": 45
+    }
+  ]
 }

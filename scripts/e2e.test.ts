@@ -158,16 +158,19 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     expect(created[1]).toMatchObject({ base: 'blackhole/issue-11', head: 'blackhole/issue-13' });
   });
 
-  test('review-missing-criterion-detaches-member flags criteria_gaps and edits PR body', async () => {
-    const out = await runScenario(path.join(SCENARIOS_DIR, 'review-missing-criterion-detaches-member'));
-    const trace = out['trace.json'] as Array<{ name: string; stdout: string }>;
-    const agg = trace.find((t) => t.name === 'review-aggregate');
-    expect(agg?.stdout).toContain('"lgtm": false');
-    expect(agg?.stdout).toContain('"criteria_gaps"');
-    const writes = out['forge-writes.jsonl'] as Array<{ op: string; state?: string; fields?: string[] }>;
-    expect(writes.map((w) => w.op)).toEqual(['pr-create', 'pr-review', 'pr-edit']);
-    expect(writes[1].state).toBe('CHANGES_REQUESTED');
-    expect(writes[2].fields).toEqual(['body']);
+  test('review-missing-criterion-detaches-member splits the unmet member out and leaves the lead its PR', async () => {
+    const dir = path.join(SCENARIOS_DIR, 'review-missing-criterion-detaches-member');
+    const out = await runScenario(dir);
+    const trace = out['trace.json'] as Array<{ name: string; args: string[]; stdout: string }>;
+    const agg = JSON.parse(trace.find((t) => t.name === 'review-aggregate')!.stdout) as { lgtm: boolean; criteria_gaps: unknown[] };
+    expect(agg.lgtm).toBe(false);
+    expect(agg.criteria_gaps).toEqual([{ issue: 12, reason: 'unmet', criterion: 'AC1' }]);
+    const issuesOf = (o: typeof out) => (o['queue.json'] as { issues: Record<string, Record<string, unknown>> }).issues;
+    expect(issuesOf(out)['11']).toMatchObject({ phase: 'review', pr: 13 });
+    expect(issuesOf(out)['12']).toMatchObject({ phase: 'plan', status: 'ready', pr: null, group_demoted: true });
+    // Without the script the member keeps the shared PR, so the split is what detaches it.
+    const without = issuesOf(await runScenario(dir, { stub: new Set(['record-group']) }));
+    expect(without['12']).toMatchObject({ phase: 'review', pr: 13 });
   });
 
   test('mixed-concern-refusal refuses grouping across unrelated concerns and domains', async () => {
@@ -186,20 +189,54 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     expect(created.map((p) => p.body)).toEqual(['Closes #11', 'Closes #12']);
   });
 
-  test('stacked-child-replay-after-parent-merges merges parent and rebases child onto main', async () => {
-    const out = await runScenario(path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges'));
-    const writes = out['forge-writes.jsonl'] as Array<{ op: string; number?: number }>;
-    expect(writes.map((w) => w.op)).toEqual(['pr-create', 'pr-create', 'check-run', 'pr-review', 'pr-merge', 'pr-edit', 'pr-update-branch']);
-    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
-    const checks = trace.filter((t) => t.name === 'stack-repair');
-    expect(checks).toHaveLength(2);
-    expect(checks[0].exit).toBe(1);
-    expect(JSON.parse(checks[0].stdout)).toMatchObject({ parentPr: 13, state: 'open', landed: false });
-    expect(checks[1].exit).toBe(0);
-    expect(JSON.parse(checks[1].stdout)).toMatchObject({ parentPr: 13, state: 'merged', landed: true });
+  test('stacked-child-replay-after-parent-merges replays the child onto main with stack-repair', async () => {
+    const dir = path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges');
+    const out = await runScenario(dir);
+    const writes = (o: typeof out) => o['forge-writes.jsonl'] as Array<{ op: string; number?: number; fields?: string[]; via?: string }>;
+    const byScripts = writes(out).filter((w) => w.via === undefined);
+    expect(byScripts).toEqual([{ op: 'pr-edit', number: 14, fields: ['base'] }]);
+    const trace = out['trace.json'] as Array<{ name: string; args: string[]; exit: number; stdout: string }>;
+    const runs = (sub: string) => trace.filter((t) => t.name === 'stack-repair' && t.args[0] === sub);
+    expect(runs('parent-landed').map((t) => [t.exit, (JSON.parse(t.stdout) as { state: string }).state])).toEqual([[1, 'open'], [0, 'merged']]);
+    const repaired = runs('repair')[0].stdout;
+    expect(repaired).toContain('parent landing is "rewrite" — action replay');
+    expect(repaired).toContain('changed-file count 1 matches the pre-merge value; pushed <sha:');
     const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
     expect(issues['11']).toMatchObject({ status: 'merged', pr: 13 });
-    expect(issues['12']).toMatchObject({ status: 'ready', pr: 14 });
+    expect(issues['12']).toMatchObject({ status: 'ready', pr: 14, stacked_on: null, parent_tip_sha: null });
+    // Without the script nothing retargets the child, so the replay is what moves it to main.
+    expect(writes(await runScenario(dir, { stub: new Set(['stack-repair']) })).filter((w) => w.op === 'pr-edit')).toEqual([]);
+  });
+
+  test('hygiene-deps-and-train merges the one ready PR and gives each other PR its reason', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'hygiene-deps-and-train'));
+    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
+    const step = JSON.parse(trace.find((t) => t.name === 'merge-train' && t.exit === 0)!.stdout) as { action: string; pr: number; classes: Array<{ pr: number; class: string; reason: string }> };
+    expect(step).toMatchObject({ action: 'merged', pr: 45 });
+    expect(step.classes.map((c) => [c.pr, c.class, c.reason])).toEqual([
+      [41, 'blocked', 'not-mergeable'],
+      [42, 'waiting', 'draft'],
+      [43, 'blocked', 'needs-chef'],
+      [44, 'blocked', 'gate-failure'],
+      [45, 'ready', 'gate passed'],
+    ]);
+    const merges = (out['forge-writes.jsonl'] as Array<{ op: string; number: number }>).filter((w) => w.op === 'pr-merge');
+    expect(merges.map((w) => w.number)).toEqual([45]);
+  });
+
+  test('pr-readiness-and-cleanup reports a mergeable, a conflicted and a draft PR', async () => {
+    const out = await runScenario(path.join(SCENARIOS_DIR, 'pr-readiness-and-cleanup'));
+    const trace = out['trace.json'] as Array<{ name: string; exit: number; stdout: string }>;
+    const rows = trace
+      .filter((t) => t.name === 'pr-readiness' && t.exit === 0)
+      .flatMap((t) => t.stdout.trim().split('\n').map((line) => JSON.parse(line) as { pr: number; blocking_reasons: string[] }));
+    expect(rows.map((r) => [r.pr, r.blocking_reasons])).toEqual([
+      [33, ['mergeable-unknown']],
+      [34, ['gate-failed:failure', 'mergeable-unknown']],
+      [21, []],
+      [22, ['not-mergeable']],
+      [23, ['draft']],
+    ]);
   });
 
   test('worker-return-per-role validates every role and rejects malformed decision_records', async () => {
