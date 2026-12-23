@@ -7,6 +7,7 @@ import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter
 import { isManualTriage, severityRank } from './lib/worker-json/constants.ts';
 import { readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { isRecheckNotFixed, type LedgerFinding as ReviewedFinding } from './lib/promote-review-artifact.ts';
 import { promoteFindings, tagPattern, type PromotionAdapter } from './lib/finding-promotion.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapterConfig } from './lib/forge-adapter/types.ts';
@@ -29,6 +30,7 @@ export type LedgerFinding = {
   deferred_to_issue?: number | null;
   reconciled_at?: string | null;
   reconciliation_rule?: string | null;
+  recheck?: ReviewedFinding['recheck'];
   [key: string]: unknown;
 };
 
@@ -181,9 +183,11 @@ export type OpenReconcileSummary = {
  * The outcome of a second look at a parked row; null when it stays parked. A row that still names
  * its deferral target is judged as that deferral, never against `issue_ref`: a merged `issue_ref`
  * says where the finding was found, not that it was fixed. A target the queue does not hold proves
- * nothing and leaves the row parked.
+ * nothing and leaves the row parked. So does a last recheck of `not_fixed`: a reviewer saw the defect in
+ * the code, which outranks what a rule reads from an issue.
  */
 const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): LedgerFinding | null => {
+  if (isRecheckNotFixed(f)) return null;
   const deferral = isIssueNumber(f.deferred_to_issue);
   const target = deferral ? f.deferred_to_issue : f.issue_ref;
   const entry = isIssueNumber(target) ? queueIssues[String(target)] : undefined;
@@ -203,7 +207,8 @@ const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): 
  * which do not yet carry `reconciled_at`. A closed issue whose title mentions the finding's `vcode`
  * or `file` basename resolves (`status: 'resolved'`, `reconciliation_rule: 'closed-pr-title-match'`);
  * any unmatched row — including an unmatched `BLOCK` row, which is never auto-closed — stays
- * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`. A row parked
+ * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`, and so does one whose
+ * last recheck is `not_fixed`, whatever the title says. A row parked
  * that way earlier goes through `settleParked`; it is counted only when its outcome changes.
  */
 export const reconcileOpenFindings = (
@@ -238,7 +243,7 @@ export const reconcileOpenFindings = (
 
     summary.examined++;
     const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry.title });
-    if (classification.outcome === 'resolved') {
+    if (classification.outcome === 'resolved' && !isRecheckNotFixed(f)) {
       summary.resolved++;
       out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule });
     } else {
@@ -374,7 +379,14 @@ function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledg
 }
 
 function main(): number {
-  const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(process.argv.slice(2));
+  const argv = process.argv.slice(2);
+  // This mode writes, so a misspelt read-only flag must not land in it.
+  const unknown = unknownFlagKeys(parseFlags(argv), ['dry-run', 'offline', 'ledger', 'queue']);
+  if (unknown.length) {
+    console.error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}\n${USAGE}`);
+    return 2;
+  }
+  const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(argv);
 
   if (!fs.existsSync(ledgerPath)) {
     console.error(`Ledger file not found: ${ledgerPath}`);

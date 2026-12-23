@@ -5,6 +5,7 @@ import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import * as forgeCli from './lib/forge-adapter/cli.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
+import { planRecordReview } from './lib/record-review.ts';
 import {
   classifyDeferredFinding,
   fetchUntrackedIssue,
@@ -292,6 +293,21 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
   });
 
+  test('a flag the default mode does not take is refused before anything is written', async () => {
+    const ledgerPath = path.join(dir, 'findings-ledger.json');
+    const queuePath = path.join(dir, 'queue.json');
+    fs.writeFileSync(ledgerPath, JSON.stringify({ next_id: 2, findings: [finding({ id: 'F-00001', deferred_to_issue: 545 })] }));
+    fs.writeFileSync(queuePath, JSON.stringify({ issues: { '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' } } }));
+    const before = fs.readFileSync(ledgerPath, 'utf-8');
+
+    const proc = run(['--manual-batch=5', '--offline', '--ledger', ledgerPath, '--queue', queuePath]);
+    const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
+
+    expect(code).toBe(2);
+    expect(stderr).toContain('unknown flag(s): --manual-batch=5');
+    expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
+  });
+
   test('a real (non-dry-run) run writes the reconciled ledger back through the write-guard', async () => {
     const ledgerPath = path.join(dir, 'findings-ledger.json');
     const queuePath = path.join(dir, 'queue.json');
@@ -534,6 +550,34 @@ describe('rows parked as manual-triage are examined on every pass', () => {
     const row = parked({ id: 'F-00045', status: 'deferred', deferred_to_issue: 700 });
     expect(reconcileLedgerFromQueue([row], queueIssues, NOW).findings[0]).toMatchObject({ status: 'resolved', reconciled_at: NOW });
     expect(triageFindings([row], queueIssues, () => null, NOW).findings[0]).toMatchObject({ status: 'resolved', reconciled_at: NOW });
+  });
+
+  test('a finding a reviewer reopened as not fixed stays open, whatever its issues say', () => {
+    const queue = { refreshed_at: AT, issues: { ...queueIssues, '7': { status: 'in-flight', phase: 'review', pr: 12 } } };
+    const reopen = (row: LedgerFinding): LedgerFinding => {
+      const plan = planRecordReview({
+        aggregate: { status: 'changes_requested', findings: [] },
+        reviewer: { recheck: [{ finding_id: row.id, verdict: 'not_fixed', evidence: 'still there' }] },
+        ledger: { next_id: 90, findings: [row] },
+        queue, issue: 7, pr: 12, head: 'a'.repeat(40), reviewerAgent: 'reviewer', now: NOW,
+      } as never);
+      if (!plan.ok || !plan.recorded) throw new Error(JSON.stringify(plan));
+      return (plan.ledger as { findings: LedgerFinding[] }).findings[0]!;
+    };
+    for (const deferred_to_issue of [700, 702]) {
+      const row = reopen(parked({ id: 'F-00046', severity: 'BLOCK', status: 'fixed-in-pr', issue_ref: 7, pr_ref: 12, deferred_to_issue }));
+      expect(row).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
+      const synced = reconcileLedgerFromQueue([row], queue.issues, NOW);
+      expect(synced.findings[0]).toBe(row);
+      expect(synced.summary.changed).toBe(0);
+    }
+
+    // Never parked before, and the title of its closed issue names the file: parked for a look, not resolved.
+    const { reconciled_at: _at, reconciliation_rule: _rule, ...fresh } = parked({ id: 'F-00047', status: 'fixed-in-pr', issue_ref: 7, pr_ref: 12 });
+    const closed = { ...queue.issues, '7': { status: 'merged', title: 'Fix a.ts' } };
+    const first = reconcileLedgerFromQueue([reopen(fresh as LedgerFinding)], closed, NOW).findings;
+    expect(first[0]).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
+    expect(reconcileLedgerFromQueue(first, closed, NOW).summary.changed).toBe(0);
   });
 
   test('the batch lists parked rows only, BLOCK first, then the oldest id', () => {
