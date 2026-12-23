@@ -494,20 +494,20 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
   });
 
   test('the id of a question it parks is noted, and a note is left alone when that question was already parked', async () => {
-    const note = (question: string) => {
+    const note = (id: string, question: string) => {
       fs.mkdirSync(path.join(campaign(), '.tmp'), { recursive: true });
-      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ 'PD-1': question }));
+      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ [id]: question }));
     };
-    note('left from before a state reset?');
+    note('PD-1', 'left from before a state reset?');
     seed();
     await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
-    expect(readShownIds(campaign())['PD-1']).toBe(String(parked()[0]!.question));
+    expect(readShownIds(campaign())).toEqual({ 'PD-1': 'left from before a state reset?', 'PD-2': String(parked()[0]!.question) });
 
-    note('told for another question?');
+    note('PD-2', 'told for another question?');
     seed();
     await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
     expect(parked()).toHaveLength(1);
-    expect(readShownIds(campaign())['PD-1']).toBe('told for another question?');
+    expect(readShownIds(campaign())['PD-2']).toBe('told for another question?');
   });
 
   test('an unreadable landing records unknown and parks nothing', async () => {

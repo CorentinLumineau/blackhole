@@ -293,18 +293,23 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
   });
 
-  test('a flag the default mode does not take is refused before anything is written', async () => {
+  test.each([
+    [['--manual-batch=5', '--offline'], '--manual-batch=5'],
+    [['-dry-run', '--offline'], '-dry-run'],
+    [['manual-batch', '5', '--offline'], 'manual-batch, 5'],
+    [['--offline', '-dry-run'], '--offline'],
+  ])('%j is refused before anything is written', async (args, named) => {
     const ledgerPath = path.join(dir, 'findings-ledger.json');
     const queuePath = path.join(dir, 'queue.json');
     fs.writeFileSync(ledgerPath, JSON.stringify({ next_id: 2, findings: [finding({ id: 'F-00001', deferred_to_issue: 545 })] }));
     fs.writeFileSync(queuePath, JSON.stringify({ issues: { '545': { status: 'merged', title: 'V-CONTENTGATE-01 fix' } } }));
     const before = fs.readFileSync(ledgerPath, 'utf-8');
 
-    const proc = run(['--manual-batch=5', '--offline', '--ledger', ledgerPath, '--queue', queuePath]);
+    const proc = run([...args, '--ledger', ledgerPath, '--queue', queuePath]);
     const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
 
     expect(code).toBe(2);
-    expect(stderr).toContain('unknown flag(s): --manual-batch=5');
+    expect(stderr.split('\n')[0]).toContain(named);
     expect(fs.readFileSync(ledgerPath, 'utf-8')).toBe(before);
   });
 
@@ -564,20 +569,24 @@ describe('rows parked as manual-triage are examined on every pass', () => {
       if (!plan.ok || !plan.recorded) throw new Error(JSON.stringify(plan));
       return (plan.ledger as { findings: LedgerFinding[] }).findings[0]!;
     };
-    for (const deferred_to_issue of [700, 702]) {
-      const row = reopen(parked({ id: 'F-00046', severity: 'BLOCK', status: 'fixed-in-pr', issue_ref: 7, pr_ref: 12, deferred_to_issue }));
-      expect(row).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
-      const synced = reconcileLedgerFromQueue([row], queue.issues, NOW);
-      expect(synced.findings[0]).toBe(row);
-      expect(synced.summary.changed).toBe(0);
-    }
-
-    // Never parked before, and the title of its closed issue names the file: parked for a look, not resolved.
-    const { reconciled_at: _at, reconciliation_rule: _rule, ...fresh } = parked({ id: 'F-00047', status: 'fixed-in-pr', issue_ref: 7, pr_ref: 12 });
     const closed = { ...queue.issues, '7': { status: 'merged', title: 'Fix a.ts' } };
-    const first = reconcileLedgerFromQueue([reopen(fresh as LedgerFinding)], closed, NOW).findings;
-    expect(first[0]).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
-    expect(reconcileLedgerFromQueue(first, closed, NOW).summary.changed).toBe(0);
+    // Parked before, or resolved by a rule the reviewer refutes: both had been reconciled.
+    const before = [
+      ...[700, 702, null].map((deferred_to_issue) => ({ status: 'fixed-in-pr', deferred_to_issue })),
+      { status: 'resolved', reconciliation_rule: 'merged-deferral-target', deferred_to_issue: 700 },
+    ];
+    for (const over of before) {
+      const row = reopen(parked({ id: 'F-00046', severity: 'BLOCK', issue_ref: 7, pr_ref: 12, ...over }));
+      expect(row.status).toBe('open');
+      expect(row).not.toHaveProperty('reconciled_at');
+      expect(row).not.toHaveProperty('reconciliation_rule');
+      expect(reconcileLedgerFromQueue([row], queue.issues, NOW).findings[0]).toBe(row);
+
+      // The title of its closed issue names the file: still parked for a look, never resolved.
+      const first = reconcileLedgerFromQueue([row], closed, NOW).findings;
+      expect(manualTriageBatch(first, 9)).toHaveLength(1);
+      expect(reconcileLedgerFromQueue(first, closed, NOW).summary.changed).toBe(0);
+    }
   });
 
   test('the batch lists parked rows only, BLOCK first, then the oldest id', () => {
