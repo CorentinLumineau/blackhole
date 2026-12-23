@@ -30,6 +30,19 @@ export const isDesignApproval = (answer: string): boolean =>
     answer.normalize('NFC').replace(/[*_`]|[✅✔☑✓]\uFE0F?/gu, '').trim(),
   );
 
+/** What a design card's answer asks for; `ask` is an unclear answer. */
+export const designAnswerKind = (answer: string): 'approve' | 'revise' | 'reject' | 'ask' => {
+  if (isDesignApproval(answer)) return 'approve';
+  if (/^(revise|rework|change)\b/i.test(answer.trim())) return 'revise';
+  return isConceptRejection(answer) ? 'reject' : 'ask';
+};
+
+/** Who moves next on a design answered `revise` or `reject`: the card is not asked again for that body. */
+export const DESIGN_NEXT_STEP = {
+  revise: 'Campaign: revise the design, then park it again',
+  reject: 'Owner: close the issue, or edit it to ask for another design',
+} as const;
+
 /**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
  * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.

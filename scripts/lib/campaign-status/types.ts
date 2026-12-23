@@ -237,6 +237,8 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a design card's answer: the `route.body_hash` each issue was asked about. */
+  body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
   /** On a release: the holds it saw in force (`holdInForce`). */

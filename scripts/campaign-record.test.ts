@@ -1,3 +1,5 @@
+import * as os from 'os';
+import { collectStatusReport } from './lib/campaign-status/collect.ts';
 import { conceptApprovalsFor } from './lib/concept-approval.ts';
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
@@ -264,5 +266,80 @@ describe('decide over a design that waits with no parked question', () => {
     withCampaign((campaignDir) => {
       expect(decide(campaignDir, { route: { ui: true } }).map((c) => c.id)).toEqual(['BR-7']);
     });
+  });
+});
+
+describe('a design the owner did not approve is not asked again', () => {
+  const rejected = 'Owner: close the issue, or edit it to ask for another design';
+  const revising = 'Campaign: revise the design, then park it again';
+  const queue = (campaignDir: string, hash = 'abc') =>
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'blocked', title: 'Motion', notes: 'awaiting-design-approval', route: { needs_design: true, body_hash: hash } } } }));
+  const decide = (campaignDir: string) => {
+    const round = JSON.parse(runRecord(['decide', '--campaign-dir', campaignDir])) as { report: string; cards: { id: string }[][] };
+    return { report: round.report, ids: round.cards.flat().map((c) => c.id) };
+  };
+  const answer = (campaignDir: string, id: string, text: string) => runRecord(['resolve', '--id', id, '--answer', text, '--campaign-dir', campaignDir]);
+
+  test.each([['Reject', rejected], ['Revise: split the schema step', revising]])('"%s": three later rounds give no card and say what comes next', (text, next) => {
+    withCampaign((campaignDir) => {
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', text);
+      for (let turn = 0; turn < 3; turn++) {
+        const round = decide(campaignDir);
+        expect(round.ids).toEqual([]);
+        expect(round.report).toContain('#7');
+        expect(round.report).toContain(next);
+      }
+    });
+  });
+
+  test('a changed body is asked once', () => {
+    withCampaign((campaignDir) => {
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', 'Reject');
+      queue(campaignDir, 'def');
+      expect(decide(campaignDir).ids).toHaveLength(1);
+      expect(decide(campaignDir).ids).toHaveLength(1);
+    });
+  });
+
+  test('an unclear answer is asked again with one card', () => {
+    withCampaign((campaignDir) => {
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', 'Not yet');
+      expect(decide(campaignDir).ids).toHaveLength(1);
+      expect(decide(campaignDir).ids).toHaveLength(1);
+    });
+  });
+
+  test('a card parked after the revision is asked and its approval recorded', () => {
+    withCampaign((campaignDir) => {
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', 'Revise: split the schema step');
+      runRecord(['park', '--question', 'Revised design of #7?', '--options', 'Approve|Revise|Reject', '--recommended', 'Approve', '--refs', '7', '--gate', 'design-approval', '--campaign-dir', campaignDir]);
+      const [id] = decide(campaignDir).ids;
+      expect(decide(campaignDir).ids).toEqual([id!]);
+      answer(campaignDir, id!, 'Approve');
+      expect(conceptApprovalsFor(campaignDir, 7)).toEqual([{ issue: 7, body_hash: 'abc' }]);
+    });
+  });
+
+  test('the status report names the next step of a rejected design', async () => {
+    const campaignDir = fs.mkdtempSync(path.join(os.tmpdir(), 'design-held-'));
+    try {
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), '{}');
+      fs.writeFileSync(path.join(campaignDir, 'findings-ledger.json'), '{"findings":[]}');
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', 'Reject');
+      const { report } = await collectStatusReport(campaignDir, true);
+      expect(JSON.stringify(report.blocked)).toContain(rejected);
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+    }
   });
 });

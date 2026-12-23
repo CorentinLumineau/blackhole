@@ -5,6 +5,7 @@ import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
 import { escapeRegExp } from '../check-common.ts';
 import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
+import { DESIGN_NEXT_STEP } from '../concept-approval.ts';
 import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
@@ -149,6 +150,8 @@ function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIs
 
 function blockedStep(issue: QueueIssue, reason: WaitReason): string {
   if (reason.waitsOn === 'blocked-escalated') return 'Owner: decide on the escalated blocker';
+  const answered = Object.values(DESIGN_NEXT_STEP).find((step) => reason.waitsOn === 'awaiting-design-approval' && issue.notes?.endsWith(step));
+  if (answered) return answered;
   if (reason.owner) return OWNER_GATE_STEPS[reason.waitsOn] ?? `Owner: clear ${reason.waitsOn}`;
   if (reason.waitsOn === 'dependency') return `Wait for #${(issue.depends_on ?? []).join(', #')}`;
   if (reason.waitsOn === 'merge-conflict') return 'Resolve the merge conflict';

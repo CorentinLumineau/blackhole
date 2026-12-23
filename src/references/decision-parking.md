@@ -65,6 +65,7 @@ Dispatch needs an approval that only `resolve` writes (ADR-069), so a design or 
 between options names each `Approve option <x>`. Only a bare approval records it (`isDesignApproval`). Otherwise the entry
 stays `blocked`, note `awaiting-design-approval`, and `resolve` prints what follows: a revision (spawn `planner`,
 `track: design`, with the owner's text and the existing note, then park again), a rejection, or asking again.
+After a revision or a rejection, `decide` asks nothing until a card is parked or the body changes (`heldDesigns`).
 A plan-time UI mockup card parks with `--gate mockup`, which approves no design.
 
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,

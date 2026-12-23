@@ -188,7 +188,7 @@ function cycleOf(start: number, next: Map<number, number>): number[] {
  * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`. The issues of one
  * merge-order cycle share a single question, on the lowest of them; one that waits on something else is asked for itself.
  */
-export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: PendingDecision[], nowIso: string, ownerGateLabel?: string): PendingDecision[] {
+export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: Pick<PendingDecision, 'blocks'>[], nowIso: string, ownerGateLabel?: string): PendingDecision[] {
   const all = issues ?? {};
   const queue = sameRepo(all);
   const parkedItems = new Set(asked.flatMap((d) => d.blocks));
