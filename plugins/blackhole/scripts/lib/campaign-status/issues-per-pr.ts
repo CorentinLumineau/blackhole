@@ -5,7 +5,10 @@ export const RATIO_WINDOW_DAYS = 7;
 /** Issues closed per merged pull request that grouping aims for. */
 export const RATIO_TARGET = 2;
 
-/** `cut_at`: the listing hit its limit and reaches back to this merge only; null when it is whole. */
+/**
+ * `cut_at`: the listing hit its limit, and holds every pull request opened since this time; null when it is whole. The forge
+ * lists by opening, not by merge, so one opened earlier and merged since is missing from `prs`.
+ */
 export type MergedRead = { prs: MergedPr[]; cut_at: string | null };
 
 export type RatioBucket = {
@@ -18,9 +21,11 @@ export type RatioBucket = {
 };
 export type IssuesPerPr = {
   target: number;
-  /** The last `RATIO_WINDOW_DAYS` days; null when they were not read whole, with `not_read` naming why. */
+  /** The last `RATIO_WINDOW_DAYS` UTC days, today included; null when they were not read whole, with `not_read` naming why. */
   week: RatioBucket | null;
   not_read: string | null;
+  /** Set when the listing was cut before the window: a pull request opened earlier is not in the count (`MergedRead`). */
+  opened_since: string | null;
   /** The UTC days of the window on which something merged, oldest first. */
   days: Array<{ day: string } & RatioBucket>;
 };
@@ -38,16 +43,17 @@ function bucketOf(prs: MergedPr[]): RatioBucket {
 }
 
 export function issuesPerPr(read: MergedRead | null, now: number): IssuesPerPr {
-  const from = now - RATIO_WINDOW_DAYS * DAY_MS;
-  const unread = (reason: string): IssuesPerPr => ({ target: RATIO_TARGET, week: null, not_read: reason, days: [] });
+  const from = (Math.floor(now / DAY_MS) - RATIO_WINDOW_DAYS + 1) * DAY_MS;
+  const unread = (reason: string): IssuesPerPr => ({ target: RATIO_TARGET, week: null, not_read: reason, opened_since: null, days: [] });
   if (!read) return unread('merged pull requests not read');
-  if (read.cut_at !== null && Date.parse(read.cut_at) > from) return unread(`the merged list reaches back to ${read.cut_at} only`);
-  const merged = read.prs.filter((p) => Date.parse(p.mergedAt) > from && Date.parse(p.mergedAt) <= now);
+  if (read.cut_at !== null && Date.parse(read.cut_at) > from) return unread(`the list of pull requests reaches back to ${read.cut_at} only`);
+  const merged = read.prs.filter((p) => Date.parse(p.mergedAt) >= from && Date.parse(p.mergedAt) <= now);
   const days = [...new Set(merged.map((p) => new Date(p.mergedAt).toISOString().slice(0, 10)))].sort();
   return {
     target: RATIO_TARGET,
     week: bucketOf(merged),
     not_read: null,
+    opened_since: read.cut_at,
     days: days.map((day) => ({ day, ...bucketOf(merged.filter((p) => new Date(p.mergedAt).toISOString().startsWith(day))) })),
   };
 }
@@ -69,6 +75,7 @@ export function ratioTable(repo: string, r: IssuesPerPr): string {
   if (r.week) {
     lines.push('', '| Day (UTC) | Merged PRs | Issues closed | Ratio | Closing none | Closing several |', '|---|---|---|---|---|---|');
     lines.push(...r.days.map((d) => row(d.day, d)), row(`${RATIO_WINDOW_DAYS} days`, r.week));
+    if (r.opened_since) lines.push('', `Pull requests opened before ${r.opened_since} are not counted.`);
   }
   return lines.join('\n');
 }

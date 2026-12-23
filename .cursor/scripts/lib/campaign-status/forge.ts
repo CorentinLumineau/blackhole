@@ -48,8 +48,9 @@ export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedRead 
     const prs = listed
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
-    const oldest = prs.map((p) => p.mergedAt).sort()[0] ?? null;
-    return { prs, cut_at: listed.length >= MERGED_PR_LIMIT ? oldest : null };
+    // GitLab rows carry no opening time; the merge time is later, so it can only make the reach look shorter.
+    const opened = listed.map((p) => p.createdAt ?? p.mergedAt).filter((at): at is string => typeof at === 'string').sort();
+    return { prs, cut_at: listed.length >= MERGED_PR_LIMIT ? (opened[0] ?? new Date().toISOString()) : null };
   } catch (error) {
     console.error(`status: merged PRs not read, the report leaves them out: ${errorLine(errorText(error))}`);
     return null;
