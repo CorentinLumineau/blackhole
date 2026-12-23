@@ -8,6 +8,7 @@ import { GIT_NETWORK_TIMEOUT_MS } from './lib/git-network.ts';
 import {
   findManifestVersionMismatches,
   MANIFEST_PATHS,
+  bumpVersionAndBuild,
   normalizeTag,
   pushRelease,
   tagRelease,
@@ -518,5 +519,16 @@ describe("release.ts's build() step (ADR-007 T2/R5′)", () => {
     expect(releaseSrc).not.toMatch(/bun run build --all/);
     expect(releaseSrc).not.toMatch(/bun run build --gemini/);
     expect(releaseSrc).not.toMatch(/bun run build --no-codex/);
+  });
+});
+
+describe('bumpVersionAndBuild', () => {
+  test('writes the new version before regenerating manifests', () => {
+    const root = seedRepo({ pkgVersion: '1.0.0' });
+    const read = (): { name: string; version: string } => JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8'));
+    const seenByBuild: string[] = [];
+    bumpVersionAndBuild(root, VERSION, { build: () => void seenByBuild.push(read().version) });
+    expect(seenByBuild).toEqual([VERSION]);
+    expect(read()).toEqual({ name: 'blackhole-test', version: VERSION });
   });
 });
