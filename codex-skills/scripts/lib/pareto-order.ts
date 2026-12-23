@@ -488,6 +488,9 @@ export function planWave(input: WaveInput): WavePlan {
     for (const { c, fresh, begun } of unstarted) {
       let prs = wave.prRoom(c.repo);
       const numbers = fresh.map((x) => x.unit.issue);
+      // Milestone mode may have grouped one of them with an issue from outside: that unit is not this milestone's to cut.
+      const grouped = cands.some((x) => x.unit.repo === c.repo && x.unit.members?.some((n) => numbers.includes(n)) && !x.unit.members.every((n) => numbers.includes(n)));
+      if (grouped) continue;
       const parts = disjointParts(c.issues, [...begun, ...numbers], { begun, defaultTouchPaths: c.defaultTouchPaths, hotFiles: c.hotFiles }).slice(1);
       const cut = parts.map((p) => fresh.filter((x) => p.includes(x.unit.issue))).filter((p) => {
         const isHeavy = p[0].unit.weight === 'heavy';
