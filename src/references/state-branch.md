@@ -37,9 +37,15 @@ edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` wi
 deletions, so what only one side holds is kept.
 Two machines can give one id to two different findings (or routing decisions). Both rows are kept: the remote one keeps the id,
 and the local one takes the next free id and adds its old one to `renumbered_from`.
-`owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date; a hold one
-slot still has on a number is repeated, for that number, after a release of the same day that the slot never saw. The
-repeat carries `repeats_after` and no row is ever moved, so a later merge keeps what an earlier one decided. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
+`owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date, a row both hold
+once. The merge decides nothing about holds: the reader does (`holdInForce`, `scripts/lib/hold-rulings.ts`), from what
+each release row saw. A hold carries a `nonce`, and a release recorded by `campaign-record.ts` lists in `releases` the
+holds its own copy had in force for its `refs`. A number is held while a hold on it is released by no row: a release
+releases it when dated later, or on the same day when `releases` names it, so a hold recorded elsewhere that day stays
+held until a slot that has pulled it releases it. A same-day release without `releases` (hand-written, or recorded
+before the field existed), and an undated one, release the holds listed before them. A merge keeps the order one slot
+wrote, but such a row can end up listed after another slot's same-day hold and release it; record the hold again to
+hold the number. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
 union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
 row. Items another slot added to a question that was answered without them are parked again under a new id: the
 recorded answer and its `refs` are never widened.

@@ -8,6 +8,7 @@ import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
 import { installStateFile, validateStateWrite } from './state-write-guard.ts';
 import { runApplyOwnerApproval } from '../apply-owner-approval.ts';
 import { runRecord, type Publisher } from '../campaign-record.ts';
+import { addDecision } from './campaign-status/record.ts';
 import { receiptId } from './wave-plan.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
 import { answeredHolds } from './owner-hold.ts';
@@ -1181,8 +1182,6 @@ describe('decision files written by two slots (#2936)', () => {
   test.each([
     ['an older local answer goes before a newer published one', '2026-12-21', 'Hold', '2026-12-22', 'Proceed', 'Proceed'],
     ['a newer local answer goes after an older published one', '2026-12-22', 'Proceed', '2026-12-21', 'Hold', 'Proceed'],
-    ['on one date a published hold is not released', '2026-12-21', 'Proceed', '2026-12-21', 'Hold', 'Hold'],
-    ['on one date a local hold is not released', '2026-12-21', 'Hold', '2026-12-21', 'Proceed', 'Hold'],
   ])('%s', (_name, localDate, localAnswer, remoteDate, remoteAnswer, last) => {
     twoSlots({ 'owner-decisions.json': { decisions: [row('base')] } }, (a, b) => {
       writeState(a, 'owner-decisions.json', { decisions: [row('base'), { date: remoteDate, text: 'remote', refs: [7], answer: remoteAnswer }] });
@@ -1426,103 +1425,135 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
   });
 });
 
-describe('a hold the first merge protected, after a second merge (#2936)', () => {
-  const at = '2026-12-21';
-  const unrelated = { date: at, text: 'unrelated' };
-  const go = { date: at, text: 'PR-2: go', refs: [2], answer: 'go' };
-  const another = { date: at, text: 'another' };
-  /** `a` publishes a hold `b` never saw; `b` releases the same number the same day. */
-  const released = (refs: number[], push: (a: () => void, b: (onBeforePush?: (attempt: number) => void) => void) => void) =>
-    twoSlots({ 'owner-decisions.json': { decisions: [] } }, (a, b, fresh) => {
-      const hold = { date: at, text: 'PR-2: Hold', refs, answer: 'Hold' };
-      writeState(a, 'owner-decisions.json', { decisions: [hold, unrelated] });
-      pushState(a, 'a');
-      writeState(b, 'owner-decisions.json', { decisions: [go] });
-      const more = () => {
-        writeState(a, 'owner-decisions.json', { decisions: [...readState(a, 'owner-decisions.json').decisions, another] });
-        pushState(a, 'a moved');
-      };
-      push(more, (onBeforePush) => pushState(b, 'b', 'origin', { onBeforePush }));
-      for (const repo of [b, fresh()]) {
-        const { decisions } = readState(repo, 'owner-decisions.json') as { decisions: OwnerDecision[] };
-        for (const ref of refs) expect(answeredHolds(decisions)(ref)?.answer).toBe('Hold');
-        expect(decisions.map((d) => d.text).sort()).toEqual(['PR-2: Hold', 'PR-2: Hold', 'PR-2: go', 'another', 'unrelated']);
-      }
-    });
+/** A ruling recorded the way `campaign-record.ts` records one, on the copy `rows`. */
+const ruled = (rows: OwnerDecision[], refs: number[], answer: string, text = `${answer} ${refs.join(',')}`): OwnerDecision[] =>
+  addDecision(rows, { date: '2026-12-21', text, refs, answer });
+const held = (rows: OwnerDecision[], ...numbers: number[]) => numbers.filter((n) => answeredHolds(rows)(n) !== undefined);
 
-  test.each([
-    ['one number', [2]],
-    ['two numbers', [2, 3]],
-  ])('the remote moving under the push keeps a hold on %s', (_name, refs) => {
-    released(refs, (more, push) => push((attempt) => attempt === 0 && more()));
+describe('holds across two slots, on real clones (#2936)', () => {
+  const rows = (repo: string): OwnerDecision[] => readState(repo, 'owner-decisions.json').decisions;
+  const record = (repo: string, refs: number[], answer: string, text?: string) => writeState(repo, 'owner-decisions.json', { decisions: ruled(rows(repo), refs, answer, text) });
+  const slots = (fn: (a: string, b: string, fresh: () => string) => void) => twoSlots({ 'owner-decisions.json': { decisions: [] } }, fn);
+
+  test('a release pushed over a rejected push keeps what the other slot holds, and its own hold', () => {
+    slots((a, b, fresh) => {
+      record(b, [2], 'hold');
+      record(b, [3], 'hold');
+      pushState(b, 'b');
+      record(b, [2], 'hold', 'hold 2 again');
+      record(b, [3], 'hold', 'hold 3 again');
+      record(a, [2], 'hold');
+      record(a, [3], 'hold');
+      record(a, [2], 'go');
+      pushState(a, 'a', 'origin', { onBeforePush: (attempt) => attempt === 0 && pushState(b, 'b again') });
+      record(b, [3], 'go');
+      pushState(b, 'b releases');
+      for (const repo of [b, fresh()]) expect(held(rows(repo), 2, 3)).toEqual([2, 3]);
+    });
+  });
+
+  test('a slot releasing its own hold does not release the same hold of a slot it never pulled', () => {
+    slots((a, b, fresh) => {
+      record(b, [2], 'hold');
+      pushState(b, 'b');
+      record(a, [2], 'hold');
+      record(a, [2], 'go');
+      pushState(a, 'a');
+      expect(held(rows(fresh()), 2)).toEqual([2]);
+    });
+  });
+
+  test('a release of another number does not carry one slot past the other hold of the same day', () => {
+    slots((a, b, fresh) => {
+      record(b, [9], 'hold', 'owner: hold');
+      record(b, [7], 'go');
+      record(a, [7], 'hold', 'owner: hold');
+      pushState(a, 'a');
+      pushState(b, 'b');
+      expect(held(rows(fresh()), 7, 9)).toEqual([7, 9]);
+    });
   });
 
   test.each([
     ['one number', [2]],
     ['two numbers', [2, 3]],
-  ])('a failed push followed by a later one keeps a hold on %s', (_name, refs) => {
-    released(refs, (more, push) => {
-      expect(() => push(() => { throw new Error('offline'); })).toThrow('offline');
-      more();
-      push();
+  ])('a hold on %s survives a release that never saw it, through a failed push and a later one', (_name, refs) => {
+    slots((a, b, fresh) => {
+      record(a, refs, 'hold');
+      pushState(a, 'a');
+      record(b, [2], 'go');
+      expect(() => pushState(b, 'b', 'origin', { onBeforePush: () => { throw new Error('offline'); } })).toThrow('offline');
+      record(a, [5], 'hold');
+      pushState(a, 'a moved');
+      pushState(b, 'b', 'origin', { onBeforePush: (attempt) => attempt === 0 && (record(a, [6], 'hold'), pushState(a, 'a moved again')) });
+      expect(held(rows(fresh()), ...refs, 5, 6)).toEqual([...refs, 5, 6]);
+    });
+  });
+
+  test('a release recorded after pulling the hold releases it everywhere, and holding again holds again', () => {
+    slots((a, b, fresh) => {
+      record(a, [2], 'hold');
+      pushState(a, 'a');
+      pullState(b, { force: true });
+      record(b, [2], 'go');
+      pushState(b, 'b');
+      pushState(a, 'a again');
+      for (const repo of [a, b, fresh()]) expect(held(rows(repo), 2)).toEqual([]);
+      record(a, [2], 'hold');
+      pushState(a, 'held again');
+      expect(held(rows(fresh()), 2)).toEqual([2]);
     });
   });
 });
 
-describe('holds across two slots (#2936)', () => {
-  type Ruling = [number[], string] | null;
-  const rows: Ruling[] = [[[7], 'hold'], [[7], 'proceed'], [[9], 'hold'], [[9], 'proceed'], [[7, 9], 'hold'], [[7, 9], 'proceed'], null];
-  const sequences = (length: number): Ruling[][] => (length === 0 ? [[]] : sequences(length - 1).flatMap((head) => rows.map((row) => [...head, row])));
-  const sides = [0, 1, 2].flatMap(sequences);
-  const rulings = (slot: string, side: Ruling[]): OwnerDecision[] =>
-    side.map((row, i) => ({ date: '2026-12-21', text: `${slot}${i}`, ...(row ? { refs: row[0], answer: row[1] } : {}) }));
-  const merge = (local: OwnerDecision[], remote: OwnerDecision[]): OwnerDecision[] =>
-    (mergeDecisionFiles({}, { owner: { decisions: local } }, { owner: { decisions: remote } }).owner as { decisions: OwnerDecision[] }).decisions;
-
-  test('a merge merged again, with the remote it came from or a moved one, loses no hold and no release, and grows nothing', () => {
-    const moves: Ruling[] = [null, [[7], 'proceed'], [[9], 'proceed'], [[7], 'hold']];
-    const last = (side: Ruling[], ref: number) => side.filter((row) => row?.[0].includes(ref)).at(-1)?.[1];
-    const same = (a: OwnerDecision[], b: OwnerDecision[]) => JSON.stringify(a) === JSON.stringify(b);
-    const bothReleased: OwnerDecision = { date: '2026-12-21', text: 'saw it', refs: [7, 9], answer: 'proceed' };
-    // One ruling published, up to two unpublished: enough for every ordering of a hold, its release and a later one.
-    for (const left of sides) {
-      for (const right of [0, 1].flatMap(sequences)) {
-        const remote = rulings('r', right);
-        const first = merge(rulings('l', left), remote);
-        const why = JSON.stringify({ left, right });
-        if (!same(merge(first, remote), first)) throw new Error(`not stable with ${why}`);
-        const released = answeredHolds(merge([...first, bothReleased], remote));
-        if (released(7) || released(9)) throw new Error(`release lost with ${why}`);
-        for (const move of moves) {
-          // Published on top of `remote`, so it saw what `right` recorded and nothing of `left`.
-          const moved = [...remote, ...rulings('c', [move])];
-          const again = merge(first, moved);
-          const holds = answeredHolds(again);
-          for (const ref of [7, 9]) {
-            const mine = move?.[0].includes(ref) ? move[1] : undefined;
-            const held = mine === 'hold' || last(left, ref) === 'hold' || (mine === undefined && last(right, ref) === 'hold');
-            if (held !== (holds(ref) !== undefined)) throw new Error(`#${ref} after ${JSON.stringify(move)} with ${why}`);
-          }
-          if (!same(merge(again, moved), again) || !same(merge(again, remote), again)) throw new Error(`growth after ${JSON.stringify(move)} with ${why}`);
-        }
-      }
-    }
+/** The reference: an observed-remove set. A release removes, per number, the holds its own slot sees in force. */
+describe('holds against an observed-remove set (#2936)', () => {
+  type Model = { holds: Map<string, number[]>; removed: Set<string> };
+  type Slot = { rows: OwnerDecision[]; model: Model };
+  const merged = (a: Model, b: Model): Model => ({ holds: new Map([...a.holds, ...b.holds]), removed: new Set([...a.removed, ...b.removed]) });
+  const inForce = ({ holds, removed }: Model, n: number): string[] => [...holds].filter(([uid, refs]) => refs.includes(n) && !removed.has(`${uid}:${n}`)).map(([uid]) => uid);
+  const union = (local: Slot, remote: Slot): Slot => ({
+    rows: (mergeDecisionFiles({}, { owner: { decisions: local.rows } }, { owner: { decisions: remote.rows } }).owner as { decisions: OwnerDecision[] }).decisions,
+    model: merged(local.model, remote.model),
   });
+  const NUMBERS = [7, 9];
+  const REFS = [[7], [9], [7, 9]];
 
-  test('a number one slot still holds stays held, one neither holds does not, and alternating pushes settle', () => {
-    for (const left of sides) {
-      for (const right of sides) {
-        const remote = rulings('r', right);
-        const first = merge(rulings('l', left), remote);
-        const other = merge(remote, first);
-        const settled = merge(first, other);
-        const holds = answeredHolds(settled);
-        const why = JSON.stringify({ left, right });
-        for (const ref of [7, 9]) {
-          const held = [left, right].some((side) => side.filter((row) => row?.[0].includes(ref)).at(-1)?.[1] === 'hold');
-          if (held !== (holds(ref) !== undefined)) throw new Error(`#${ref} with ${why}`);
+  test('random slots that record, push, retry, pull and fail to push agree with it', () => {
+    let seed = 2936;
+    const pick = (n: number): number => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 150; run++) {
+      const empty = (): Slot => ({ rows: [], model: { holds: new Map(), removed: new Set() } });
+      const slots = Array.from({ length: 2 + pick(3) }, empty);
+      let remote = empty();
+      let uid = 0;
+      const push = (i: number) => (remote = slots[i] = union(slots[i]!, remote));
+      for (let op = 0; op < 30; op++) {
+        const i = pick(slots.length);
+        const slot = slots[i]!;
+        const kind = pick(6);
+        if (kind < 2) {
+          const refs = REFS[pick(REFS.length)]!;
+          const answer = kind === 0 ? 'hold' : 'go';
+          const rows = ruled(slot.rows, refs, answer);
+          const model = merged(slot.model, { holds: new Map(), removed: new Set() });
+          // A ruling already in force is recorded once.
+          if (rows !== slot.rows && answer === 'hold') model.holds.set(`${uid++}`, refs);
+          if (answer === 'go') for (const n of refs) for (const h of inForce(slot.model, n)) model.removed.add(`${h}:${n}`);
+          slots[i] = { rows, model };
+        } else if (kind === 2) push(i);
+        else if (kind === 3) {
+          // Rejected: another slot moved the remote between the merge and the push.
+          slots[i] = union(slot, remote);
+          push((i + 1) % slots.length);
+          push(i);
+        } else slots[i] = union(slot, remote); // a pull, or a push that failed after its merge
+        for (const at of [...slots, remote]) {
+          const expected = NUMBERS.filter((n) => inForce(at.model, n).length > 0);
+          if (String(held(at.rows, ...NUMBERS)) !== String(expected)) {
+            throw new Error(`run ${run} op ${op}: held ${held(at.rows, ...NUMBERS)}, expected ${expected} from ${JSON.stringify(at.rows)}`);
+          }
         }
-        if (JSON.stringify(merge(other, settled)) !== JSON.stringify(settled)) throw new Error(`no convergence with ${why}`);
       }
     }
   });
