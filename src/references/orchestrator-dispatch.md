@@ -344,7 +344,8 @@ never read as a clean audit.
 
 Trigger: the coordinator resumes the orchestrator (`interrupt: false`) after clearing
 `status: blocked` / `notes: awaiting-design-approval` on a `track: design` issue — the
-resumption path T1 repairs (`coordinator.md` § Resolving Blockers).
+resumption path T1 repairs (`coordinator.md` § Resolving Blockers). The approval is recorded first
+(`decision-parking.md` § Design and concept approvals).
 
 A design already returned `ready` is not promoted again: go to § Design Autonomy Dispatch, **After the approval**.
 

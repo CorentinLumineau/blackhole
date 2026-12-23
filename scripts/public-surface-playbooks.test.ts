@@ -119,3 +119,12 @@ test('a ready brainstorm still needs the owner approval that dispatch requires',
   expect(row).toContain('recorded owner approval');
   expect(row).not.toContain('without a human gate, unlike');
 });
+
+test('an answered design gate is recorded before the orchestrator resumes', () => {
+  expect(between(read('src/agents/coordinator.md'), '2.  **Resolving Blockers**', '3.  **Status Requests**')).toContain('§ Design and concept approvals');
+  expect(between(read('src/references/orchestrator-dispatch.md'), '## Design-Approval Resume Dispatch', '\n## Kaizen')).toContain('§ Design and concept approvals');
+});
+
+test('config-template.md keeps a design approval owner-gated in mode full', () => {
+  expect(read('src/references/config-template.md')).toContain('`full`: the agent decides split sign-offs, plan waivers and BLOCK remedies without a human gate; a design or concept approval stays owner-gated (`decision-parking.md` § Design and concept approvals, ADR-069)');
+});

@@ -22,6 +22,15 @@ export const isAffirmativeAnswer = (answer: string): boolean =>
   !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
 
 /**
+ * An answer that approves a design or concept. The whole answer is the approval: a condition, a
+ * question or another choice after the approval word is none.
+ */
+export const isDesignApproval = (answer: string): boolean =>
+  /^(?:approve|approved|yes|ok|lgtm|oui|approuvé|d['’]accord|validé)(?: option [\p{L}\p{N}-]+)?(?: \(recommended\))?\s*[.!]*$/iu.test(
+    answer.normalize('NFC').replace(/[*_`]|[✅✔☑✓]\uFE0F?/gu, '').trim(),
+  );
+
+/**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
  * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.
  */
@@ -54,7 +63,7 @@ export function conceptApprovalsFor(campaignDir: string, issue: number): Concept
   if (!Array.isArray(list)) return [];
 
   const rows = list.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
-  const approves = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || isAffirmativeAnswer(row.answer);
+  const approves = (row: Record<string, unknown>): boolean => typeof row.answer !== 'string' || isDesignApproval(row.answer);
   const out: ConceptApproval[] = [];
   for (const d of rows) {
     if (typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE_RE.test(d.date)) continue;

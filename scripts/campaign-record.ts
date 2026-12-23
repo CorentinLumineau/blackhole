@@ -14,6 +14,7 @@ import {
 } from './lib/campaign-status/record.ts';
 import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
+import { conceptApprovalsFor, isDesignApproval } from './lib/concept-approval.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
   addPendingDecision,
@@ -218,6 +219,42 @@ function designTargets(campaignDir: string, decision: Pick<PendingDecision, 'gat
 }
 
 /**
+ * Parks the approval card of every blocked design that waits with no parked question, so that the
+ * answer is recorded: only `resolve` writes it. An issue with no `route.body_hash` keeps its blocked-return card.
+ */
+function parkWaitingDesigns(campaignDir: string, issues: Record<string, QueueIssue> | null, nowIso: string, publish: Publisher): void {
+  const parked = withDecisionsLock(campaignDir, () => {
+    let file = readPendingDecisions(campaignDir);
+    const ids: string[] = [];
+    for (const [key, issue] of Object.entries(issues ?? {})) {
+      const n = Number(key);
+      if (!Number.isInteger(n) || issue.status !== 'blocked' || !issue.notes?.trim().startsWith('awaiting-design-approval')) continue;
+      if (file.decisions.some((d) => d.blocks.includes(n))) continue;
+      const [target] = designTargets(campaignDir, { gate: 'design-approval', blocks: [n] });
+      if (!target?.bodyHash || conceptApprovalsFor(campaignDir, n).some((a) => a.body_hash === target.bodyHash)) continue;
+      const added = addPendingDecision(file, {
+        question: `#${n}${issue.title ? ` (${issue.title.replace(/\s+/g, ' ').slice(0, 120)})` : ''}: approve the design?`,
+        options: [
+          { label: 'Approve', consequence: `#${n} may be built from this design` },
+          { label: 'Revise', consequence: `#${n} stays blocked until the note is revised with your text` },
+          { label: 'Reject', consequence: `#${n} stays blocked` },
+        ],
+        recommended: 0,
+        blocks: [n],
+        gate: 'design-approval',
+        body_hashes: { [key]: target.bodyHash },
+        created_at: nowIso,
+      });
+      file = added.file;
+      ids.push(added.decision.id);
+    }
+    if (ids.length) writePendingDecisions(campaignDir, file);
+    return ids;
+  });
+  if (parked.length) publish(campaignDir, `chore(state): park ${parked.join(', ')}`);
+}
+
+/**
  * The `(issue, body_hash)` approvals resolving `decision` records, for `route-artifacts.ts` to verify against the
  * issue's current `route.body_hash`, and why any is missing. The hash is the one the question was parked on.
  */
@@ -225,26 +262,35 @@ function conceptApprovalsForResolve(
   campaignDir: string,
   decision: PendingDecision,
   answer: string,
-): { approvals: { issue: number; body_hash: string }[]; notes: string[] } {
-  if (!DESIGN_GATES.includes(decision.gate ?? '')) return { approvals: [], notes: [] };
+): { approvals: { issue: number; body_hash: string }[]; notes: string[]; held: number[] } {
+  if (!DESIGN_GATES.includes(decision.gate ?? '')) return { approvals: [], notes: [], held: [] };
   if (decision.gate === 'concept-approval' && decision.blocks.length === 0) {
     throw new Error(`Cannot resolve concept-approval ${decision.id}: no blocked issue in blocks.`);
   }
   const targets = designTargets(campaignDir, decision);
-  if (targets.length === 0) return { approvals: [], notes: [] };
-  if (!isAffirmativeAnswer(answer)) {
-    return { approvals: [], notes: [`No design approval recorded: "${answer}" does not start with an approval word ("Approve", "Approve option B").`] };
+  if (targets.length === 0) return { approvals: [], notes: [], held: [] };
+  if (!isDesignApproval(answer)) {
+    const held = targets.map((t) => t.issue);
+    const names = held.map((n) => `#${n}`).join(', ');
+    const next = /^(revise|rework|change)\b/i.test(answer.trim())
+      ? `Revise the design note of ${names} with the owner's text, then park the question again.`
+      : isConceptRejection(answer)
+        ? `Nothing to build: the owner rejected the design of ${names}.`
+        : `Ask again about ${names}: the answer neither approves, revises nor rejects.`;
+    return { approvals: [], notes: [`No design approval recorded: "${answer}" is not a bare approval ("Approve", "Approve option B").`, next], held };
   }
   const approvals: { issue: number; body_hash: string }[] = [];
   const notes: string[] = [];
+  const held: number[] = [];
   for (const { issue, bodyHash } of targets) {
     const asked = decision.body_hashes?.[String(issue)];
     const hash = asked ?? bodyHash;
     if (!hash) notes.push(`No design approval recorded for #${issue}: it has no route.body_hash. Record its route, then park the question again.`);
     else approvals.push({ issue, body_hash: hash });
+    if (!hash || (bodyHash && hash !== bodyHash)) held.push(issue);
     if (asked && bodyHash && asked !== bodyHash) notes.push(`#${issue} changed since the question was parked: this approval does not cover the new body.`);
   }
-  return { approvals, notes };
+  return { approvals, notes, held };
 }
 /** The status page's budget panel for this host, now. */
 const readBudget = (campaignDir: string, config: Record<string, unknown>, now: Date) =>
@@ -406,11 +452,12 @@ export function runRecord(
   if (sub === 'decide') {
     // The round is the answer channel, not a gate: its cards ask directly, so parking is left as it
     // was. It records its own baseline so the next round reports what ran since this one.
-    // Owner-gated PRs and blocked owner questions join the parked ones in the same sort; they are
-    // never parked, so their answers go to the orchestrator, not to `resolve`.
+    // Owner-gated PRs and blocked owner questions join the parked ones in the same sort; except a
+    // waiting design (`parkWaitingDesigns`) they are never parked, so their answers go to the orchestrator, not to `resolve`.
     const config = readConfig(flags.campaignDir);
-    const parked = readPendingDecisions(flags.campaignDir).decisions;
     const issues = readQueueIssues(flags.campaignDir);
+    parkWaitingDesigns(flags.campaignDir, issues, now.toISOString(), publish);
+    const parked = readPendingDecisions(flags.campaignDir).decisions;
     // An absent `decisions.owner_gate` block is inert: no forge read, and nothing said about it.
     const gateConfig = ownerGateConfig(config);
     const usableGate = gateConfig && !('invalid' in gateConfig) ? gateConfig : null;
@@ -474,7 +521,8 @@ export function runRecord(
       if (prior) {
         const question = prior.text.slice(0, -` → ${prior.answer}`.length);
         const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
-        if (isAffirmativeAnswer(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
+        const approves = prior.concept_approval ? isDesignApproval : isAffirmativeAnswer;
+        if (approves(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
         // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
         const late: OwnerDecision = {
           date: dateOf(input ? { ...flags, date: input.date } : flags, now),
@@ -487,7 +535,7 @@ export function runRecord(
         return { late, priorAnswer: prior.answer };
       }
       const { file, decision } = resolvePendingDecision(synced, id);
-      const { approvals, notes } = conceptApprovalsForResolve(flags.campaignDir, decision, answer);
+      const { approvals, notes, held: uncovered } = conceptApprovalsForResolve(flags.campaignDir, decision, answer);
       const record: OwnerDecision = {
         date: dateOf(input ? { ...flags, date: input.date } : flags, now),
         text: `${decision.question} → ${answer}`,
@@ -500,14 +548,14 @@ export function runRecord(
       const rows = [record, ...approvals.slice(1).map((approval) => ({ ...record, concept_approval: approval }))];
       writeDecisionsFile(flags.campaignDir, rows.reduce(addDecision, readDecisions(flags.campaignDir, true)));
       writePendingDecisions(flags.campaignDir, file, true);
-      return { decision, record, notes };
+      return { decision, record, notes, uncovered };
     });
     if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
       if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
       return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".`, false, sent);
     }
-    const { decision, record, notes } = written;
+    const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
     const recorded = readDecisions(flags.campaignDir).reverse().find((d) => d.text === record.text && d.answer === answer && d.date === record.date);
     const current = recorded?.id ?? decision.id;
@@ -518,7 +566,9 @@ export function runRecord(
       for (const note of notes) process.stderr.write(`${note}\n`);
       return published(JSON.stringify({ ...record, ...recorded }, null, 2), true, sent);
     }
-    const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
+    const names = (list: number[]) => list.map((b) => `#${b}`).join(', ');
+    const free = decision.blocks.filter((b) => !uncovered.includes(b));
+    const unblock = free.length ? `Unblock ${names(free)}` : uncovered.length ? `Still blocked: ${names(uncovered)}` : 'Nothing to unblock';
     const pending = readPendingDecisions(flags.campaignDir).decisions.length;
     return published(`Resolved ${current} → ${answer}. ${unblock} (${pending} still pending)${moved}${notes.map((n) => `\n${n}`).join('')}`, false, sent);
   }

@@ -62,7 +62,9 @@ twice. The same question with different options is refused — reword it or reus
 Dispatch needs an approval that only `resolve` writes (ADR-069), so a design or concept approval is owner-gated
 (`campaign-record.ts ask --owner-gated`), and in `ask` as in `park` mode it is recorded by `park` then `resolve`, never by
 `decision`. The card (`--gate design-approval` or `concept-approval`) offers `Approve`, `Revise` and `Reject`; a choice
-between options names each `Approve option <x>`. Only an answer that starts with an approval word records the approval.
+between options names each `Approve option <x>`. Only a bare approval records it (`isDesignApproval`). Otherwise the entry
+stays `blocked`, note `awaiting-design-approval`, and `resolve` prints what follows: a revision (spawn `planner`,
+`track: design`, with the owner's text and the existing note, then park again), a rejection, or asking again.
 A plan-time UI mockup card parks with `--gate mockup`, which approves no design.
 
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,
@@ -100,11 +102,12 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
 
 1. `bun scripts/campaign-record.ts decide` prints the round as JSON. Parking stays as it was, and
    the keep-awake hold is untouched (the owner may answer from a phone while the machine runs
-   on). The only write is this round's baseline, `.blackhole/decide-baseline.json`
+   on). It writes the card of a design that waits with no parked question (§ Design and concept approvals),
+   and this round's baseline, `.blackhole/decide-baseline.json`
    (`{at, done, weekly_pct}`: when, the issues done then, the weekly usage % then), which the next
    round's report measures against. Every `decide` advances it, so a second `decide` straight
    after the first reports nothing finished since. The round holds three sources, sorted together
-   (`scripts/lib/campaign-status/owner-gate.ts`), none of them written to `pending-decisions.json`:
+   (`scripts/lib/campaign-status/owner-gate.ts`), only the first written to `pending-decisions.json`:
    - parked decisions (`PD-<n>`);
    - owner-gated PRs (`PR-<n>`), only when `config.json` sets `decisions.owner_gate`
      (`config-template.md`): a read-only, fail-open forge read of the open PRs carrying its

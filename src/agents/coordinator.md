@@ -255,7 +255,8 @@ answer or go through the decisions, run the decide round (`decision-parking.md` 
       (manual rebase/push, defer, or provide a resolution strategy), then hand the resolution back
       to the orchestrator to clear `status`/`notes` — the coordinator never writes `queue.json`
       directly (`blackhole-state.md` § Single-writer invariant).
-    *   Record the answer as a decision, and any scope change it makes (`clarify-gates.md` § Chat feedback intake, item 6).
+    *   For `awaiting-design-approval` on a design or concept: record the answer with `park` then `resolve`, never `decision` (`decision-parking.md` § Design and concept approvals), and resume only when `resolve` prints `Unblock`.
+    *   Record any other answer as a decision, and any scope change it makes (`clarify-gates.md` § Chat feedback intake, item 6).
     *   Update the queue notes and `resume` the orchestrator with `interrupt: false`, passing the user's clarification details.
 3.  **Status Requests**:
     *   If the user asks for campaign status, run `bun run scripts/campaign-status.ts` and print the **full** markdown dashboard to the user. Do not resume or spawn new workers.

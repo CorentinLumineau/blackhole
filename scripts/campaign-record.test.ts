@@ -1,3 +1,4 @@
+import { conceptApprovalsFor } from './lib/concept-approval.ts';
 import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
@@ -169,6 +170,30 @@ describe('which answers approve a design', () => {
     });
   });
 
+  const loose = ['Go back to the design', 'Go with option B instead', 'OK but change X', 'Ok, pas maintenant', 'Approved? No', 'Yes, but rework section 3 first', 'Confirm: reject', 'Ship nothing yet', 'Approve-with-changes', 'y a-t-il une autre option ?'];
+  test.each(loose.flatMap((answer) => [['design-approval', answer], ['concept-approval', answer]]))('%s answered "%s" only starts like an approval: none is recorded', (gate, answer) => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design });
+      park(campaignDir, gate);
+      resolve(campaignDir, answer);
+      expect(approvals(campaignDir)).toEqual([]);
+    });
+  });
+
+  test.each([
+    ['Revise: split the schema step', 'Revise the design note of #7 with the owner\'s text'],
+    ['Reject', 'the owner rejected the design of #7'],
+    ['Not yet', 'Ask again about #7'],
+  ])('"%s" keeps the issue blocked and says what comes next', (answer, next) => {
+    withCampaign((campaignDir) => {
+      queueOf(campaignDir, { '7': design });
+      park(campaignDir, 'design-approval');
+      const out = resolve(campaignDir, answer);
+      expect(out).toContain(next);
+      expect(out).not.toContain('Unblock');
+    });
+  });
+
   test('a mockup card does not approve the design', () => {
     withCampaign((campaignDir) => {
       queueOf(campaignDir, { '7': { ...design, ui: true } });
@@ -204,6 +229,40 @@ describe('which answers approve a design', () => {
       queueOf(campaignDir, { '7': { ...design, body_hash: 'edited' } });
       expect(resolve(campaignDir, 'Approve')).toContain('#7 changed since the question was parked');
       expect(approvals(campaignDir)).toEqual([{ issue: 7, body_hash: 'abc' }]);
+    });
+  });
+});
+
+test('a late conditional answer on an approved design withdraws the approval', () => {
+  withCampaign((campaignDir) => {
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'blocked', route: { needs_design: true, body_hash: 'abc' } } } }));
+    runRecord(['park', '--question', 'Design of #7?', '--options', 'Approve|Revise|Reject', '--recommended', 'Approve', '--refs', '7', '--gate', 'design-approval', '--campaign-dir', campaignDir]);
+    runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', campaignDir]);
+    runRecord(['resolve', '--id', 'PD-1', '--answer', 'Yes, but rework section 3 first', '--campaign-dir', campaignDir]);
+    expect(conceptApprovalsFor(campaignDir, 7)).toEqual([]);
+  });
+});
+
+describe('decide over a design that waits with no parked question', () => {
+  const decide = (campaignDir: string, issue: object) => {
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'blocked', title: 'Motion', notes: 'awaiting-design-approval', ...issue } } }));
+    const round = JSON.parse(runRecord(['decide', '--campaign-dir', campaignDir])) as { cards: { id: string; gate?: string; blocks: number[]; options: { label: string }[] }[][] };
+    return round.cards.flat();
+  };
+  const route = { needs_design: true, body_hash: 'abc' };
+
+  test('parks one design card, once, and its Approve records the approval', () => {
+    withCampaign((campaignDir) => {
+      expect(decide(campaignDir, { route })).toMatchObject([{ id: 'PD-1', gate: 'design-approval', blocks: [7], options: [{ label: 'Approve' }, { label: 'Revise' }, { label: 'Reject' }] }]);
+      expect(decide(campaignDir, { route }).map((c) => c.id)).toEqual(['PD-1']);
+      runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', campaignDir]);
+      expect(fs.readFileSync(path.join(campaignDir, 'owner-decisions.json'), 'utf-8')).toContain('"body_hash": "abc"');
+    });
+  });
+
+  test('a plan-time UI gate keeps its blocked-return card', () => {
+    withCampaign((campaignDir) => {
+      expect(decide(campaignDir, { route: { ui: true } }).map((c) => c.id)).toEqual(['BR-7']);
     });
   });
 });
