@@ -837,13 +837,24 @@ describe('syncQueue — last_review', () => {
     const r = sync({ queue: queue({ last_review: lr('approved'), phase: 'implement', notes: 'ci-red' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
     expect('last_review' in r.queue.issues['42']).toBe(false);
   });
-  test('an approved verdict survives a moved head while the entry awaits the artifact promotion', () => {
-    const r = sync({ queue: queue({ last_review: lr('approved'), notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+  test('an approved verdict survives a promotion-only push while the entry awaits the artifact promotion', () => {
+    const r = sync({ queue: queue({ last_review: lr('approved'), notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
     expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
   });
-  test('an approved verdict survives a moved head on an adopted entry at the carry stage', () => {
+  test.each<[string, Record<string, string> | undefined]>([['no push was read as a promotion', undefined], ['the push read as a promotion started from another head', { '42': 'zzz' }]])(
+    'an approved verdict is cleared on an entry awaiting the promotion when %s',
+    (_name, promotedReviews) => {
+      const r = sync({ queue: queue({ last_review: lr('approved'), notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })], promotedReviews });
+      expect('last_review' in r.queue.issues['42']).toBe(false);
+    },
+  );
+  test('a changes_requested verdict is cleared even when the push is read as a promotion', () => {
+    const r = sync({ queue: queue({ notes: 'artifact-unpromoted' }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
+    expect('last_review' in r.queue.issues['42']).toBe(false);
+  });
+  test('an approved verdict survives a promotion-only push on an adopted entry at the carry stage', () => {
     const adopted = { pr: 5825, head_ref: 'blackhole/issue-42', at: '2026-11-17T11:00:00Z', stage: 'carry' };
-    const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] });
+    const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
     expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
   });
 });

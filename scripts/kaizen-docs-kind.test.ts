@@ -105,6 +105,15 @@ describe('src/references/hunt/docs.md — kind reference file', () => {
     }
   });
 
+  test('a replaced ADR marked superseded is not a finding, and a bare ADR id resolves to its file', () => {
+    const heuristic = read(filePath).match(/2\. \*\*Unresolved `supersedes:` chain\*\*[\s\S]*?\n3\. /)?.[0] ?? '';
+    expect(heuristic).toMatch(/`superseded` or `deprecated`[^.]*ADR/);
+    expect(heuristic).toContain('documentation/decisions/ADR-NNN-*.md');
+    expect(heuristic).toContain('`partial`');
+    const row = read(filePath).match(/^\| Unresolved `supersedes:` chain \| A doc's.*$/m)?.[0] ?? '';
+    expect(row).not.toContain('not marked `status: deprecated`');
+  });
+
   test('severity-term reconciliation note states this kind is not floor-bypassed like bug', () => {
     const content = read(filePath);
 
@@ -121,6 +130,7 @@ describe('src/references/blackhole-vcodes.md — V-DOC-04 row', () => {
     expect(rowMatch).not.toBeNull();
     expect(rowMatch![0]).toContain('BLOCK');
     expect(rowMatch![0]).toContain('hunt/docs.md');
+    expect(rowMatch![0]).toContain('`superseded` or `deprecated` for an ADR');
   });
 });
 

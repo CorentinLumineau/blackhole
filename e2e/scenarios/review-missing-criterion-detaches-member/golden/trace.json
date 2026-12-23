@@ -25,6 +25,17 @@
   },
   {
     "step": 3,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole"
+    ],
+    "exit": 0,
+    "stdout": "{\"grouped\":[{\"lead\":11,\"members\":[11,12]}],\"written\":true}\n"
+  },
+  {
+    "step": 4,
     "kind": "forge_event",
     "name": "open-pr",
     "args": [
@@ -35,7 +46,7 @@
     "stdout": ""
   },
   {
-    "step": 4,
+    "step": 5,
     "kind": "run",
     "name": "forge-sync",
     "args": [],
@@ -43,7 +54,20 @@
     "stdout": "Forge sync: 2 in queue, +0 new, 0 closed, 2 PR linked (#11, #12), 0 landed, 0 released, 0 rechecked\n"
   },
   {
-    "step": 5,
+    "step": 6,
+    "kind": "run",
+    "name": "validate-worker-json",
+    "args": [
+      "--role",
+      "reviewer",
+      "--file",
+      ".blackhole/reviewer-output.json"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 7,
     "kind": "forge_event",
     "name": "review",
     "args": [
@@ -54,7 +78,7 @@
     "stdout": ""
   },
   {
-    "step": 6,
+    "step": 8,
     "kind": "run",
     "name": "review-aggregate",
     "args": [
@@ -76,10 +100,10 @@
       "11,12"
     ],
     "exit": 0,
-    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"criteria_gaps\": [\n    {\n      \"issue\": 11,\n      \"reason\": \"missing-criterion\",\n      \"criterion\": \"AC1\"\n    },\n    {\n      \"issue\": 12,\n      \"reason\": \"no-verdicts\"\n    }\n  ],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
+    "stdout": "{\n  \"status\": \"changes_requested\",\n  \"findings\": [],\n  \"blockers_count\": 0,\n  \"lgtm\": false,\n  \"pareto_candidates\": [],\n  \"unresolved_recheck\": [],\n  \"criteria_gaps\": [\n    {\n      \"issue\": 12,\n      \"reason\": \"unmet\",\n      \"criterion\": \"AC1\"\n    }\n  ],\n  \"reviewer_agent\": \"reviewer\"\n}\n"
   },
   {
-    "step": 7,
+    "step": 9,
     "kind": "forge_event",
     "name": "edit-pr",
     "args": [
@@ -89,7 +113,20 @@
     "stdout": ""
   },
   {
-    "step": 8,
+    "step": 10,
+    "kind": "run",
+    "name": "record-group",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--split",
+      "12"
+    ],
+    "exit": 0,
+    "stdout": "{\"split\":{\"issue\":12,\"lead\":11,\"members\":[11]},\"claim\":\"SKIP\",\"written\":true}\n"
+  },
+  {
+    "step": 11,
     "kind": "run",
     "name": "forge-sync",
     "args": [],

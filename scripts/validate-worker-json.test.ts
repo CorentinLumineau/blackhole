@@ -719,6 +719,21 @@ describe('validateWorker hunter', () => {
   test('invalid complete missing territory', () =>
     expectInvalid('hunter', 'hunter-complete-missing-territory.json'));
 
+  describe('a wave that could not run', () => {
+    const degraded = (patch: object = {}) => ({
+      status: 'complete', kind: 'coverage', wave: 1, degraded: true, territory: { bands_scanned: [], exhausted: false }, findings: [], ...patch,
+    });
+    test('is a valid complete return with nothing scanned', () => expect(validateWorker('hunter', degraded())).toEqual([]));
+    test.each([
+      ['a flag that is not a boolean', { degraded: 'yes' }, 'degraded'],
+      ['a scanned band', { territory: { bands_scanned: ['src'], exhausted: false } }, 'territory.bands_scanned'],
+      ['an exhausted territory', { territory: { bands_scanned: [], exhausted: true } }, 'territory.exhausted'],
+      ['a finding', { findings: (readFixture('hunter-complete-with-finding.json') as { findings: unknown[] }).findings }, 'findings'],
+    ])('refuses %s', (_, patch, field) => {
+      expect(validateWorker('hunter', degraded(patch)).some((e) => e.startsWith(field))).toBe(true);
+    });
+  });
+
   // Issue #492 — stop --now leg B: status: partial (worker-schemas.md § Partial result)
   test('valid partial', () => expectValid('hunter', 'hunter-partial.json'));
 });

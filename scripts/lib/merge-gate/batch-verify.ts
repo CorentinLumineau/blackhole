@@ -62,18 +62,18 @@ export function buildBatchReceipt(input: { integration_base_sha: string; target_
 
 const tag = (prs: number[]): string => prs.map((p) => `#${p}`).join(', ');
 
-const voidForIntegrationBase = (members: BatchCandidate[], excluded: BatchSettlement['excluded'], integration_base_sha: string, target_branch_tip: string): BatchSettlement | null => {
+/** Why the batch verdict no longer holds on `target_branch` (`null` when it does, or when either tip is not a verifiable SHA). */
+const movedBase = (integration_base_sha: string | undefined, target_branch_tip: string | undefined): string | null => {
   if (!isHeadSha(integration_base_sha) || !isHeadSha(target_branch_tip)) return null;
   if (target_branch_tip === integration_base_sha) return null;
-  const all = members.map((m) => m.pr);
-  return { merge: [], failing: [], verify_singly: all, pending: [], excluded, reason: `batch void, target_branch moved past integration base ${integration_base_sha.slice(0, 7)} (now ${target_branch_tip.slice(0, 7)})` };
+  return `batch void, target_branch moved past integration base ${integration_base_sha.slice(0, 7)} (now ${target_branch_tip.slice(0, 7)})`;
 };
 
 /**
  * What the verdicts entitle. Members are re-filtered by the same `exclusion` as `planBatch` (an excluded
  * member never enters `merge`; fewer than two left means no batch, all to `excluded`). A green batch merges
- * its members only when every member's current head is a 40-hex SHA equal to the head the batch ran on, so a
- * verdict can never cover a head it did not run against. Any other outcome sends members to single
+ * its members only when `target_branch` is still at the integration base and every member's current head is a
+ * 40-hex SHA equal to the head the batch ran on, so a verdict never covers a base or a head it did not run against. Any other outcome sends members to single
  * verification; `singles` then settles them, and a member is merged only on its own green single whose `single_heads` entry is a 40-hex SHA equal to the member's current head (a green single on another head goes back to `verify_singly`). The caller
  * passes the head read from the forge right before each call and merges pinned to it. `merge` keeps input order.
  */
@@ -89,16 +89,13 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
     for (const m of members) excluded.push({ pr: m.pr, reason: 'fewer than 2 batchable PRs' });
     return { merge: [], failing: [], verify_singly: [], pending: [], excluded, reason: 'no batch: per-PR path' };
   }
-  if (integration_base_sha !== undefined && target_branch_tip !== undefined) {
-    const baseVoid = voidForIntegrationBase(members, excluded, integration_base_sha, target_branch_tip);
-    if (baseVoid !== null) return baseVoid;
-  }
+  const baseVoid = movedBase(integration_base_sha, target_branch_tip);
   const all = members.map((m) => m.pr);
   const headOf = new Map(members.map((m) => [m.pr, m.head_sha]));
   const moved = members.filter((m) => !isHeadSha(batch_heads[m.pr]) || batch_heads[m.pr] !== m.head_sha).map((m) => m.pr);
 
-  if (batch === 'pending') return { merge: [], failing: [], verify_singly: [], pending: all, excluded, reason: 'batch verification pending' };
-  if (batch === 'green' && moved.length === 0) return { merge: all, failing: [], verify_singly: [], pending: [], excluded, reason: 'batch green on every member head' };
+  if (baseVoid === null && batch === 'pending') return { merge: [], failing: [], verify_singly: [], pending: all, excluded, reason: 'batch verification pending' };
+  if (baseVoid === null && batch === 'green' && moved.length === 0) return { merge: all, failing: [], verify_singly: [], pending: [], excluded, reason: 'batch green on every member head' };
 
   const merge: number[] = [];
   const failing: number[] = [];
@@ -112,7 +109,7 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
     else if (v === 'pending') pending.push(pr);
     else verify_singly.push(pr);
   }
-  const cause = batch === 'red' ? 'batch red' : `batch void, head moved on ${tag(moved)}`;
+  const cause = baseVoid ?? (batch === 'red' ? 'batch red' : `batch void, head moved on ${tag(moved)}`);
   const named = failing.length > 0 ? `; failing ${tag(failing)}` : '';
   return { merge, failing, verify_singly, pending, excluded, reason: `${cause}: verifying singly${named}` };
 }

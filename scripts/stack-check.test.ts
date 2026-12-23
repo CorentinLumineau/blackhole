@@ -65,6 +65,13 @@ describe('evaluateStackGate', () => {
     expect(r.message).toContain('unstackable-parent:fork:#7');
   });
 
+  test('stacked on one of two unrelated overlapping PRs: exit 0, naming the parent and the other PR', () => {
+    const r = evaluateStackGate(9, snap(spr(5, ['a.ts']), spr(7, ['b.ts']), spr(9, ['a.ts', 'b.ts'], { baseRefName: 'feat-7' })), conflict);
+    expect(r.exit).toBe(0);
+    expect(r.message).toContain('#7');
+    expect(r.message).toContain('also-overlaps:#5');
+  });
+
   test('a stack deeper than the cap: exit 1', () => {
     const chain = [spr(1, ['a.ts']), spr(2, ['a.ts'], { baseRefName: 'feat-1' }), spr(3, ['a.ts'], { baseRefName: 'feat-2' }), spr(4, ['a.ts'], { baseRefName: 'feat-3' })];
     const r = evaluateStackGate(9, snap(...chain, spr(9, ['a.ts'])), conflict);
@@ -121,7 +128,7 @@ describe('stack-check CLI', () => {
     expect(r.code).toBe(1);
     expect(r.out).toContain('V-STACK-02');
     expect(r.out).toContain('stack-repair.ts restack');
-    expect(r.out).toContain('--parent-branch feat-7');
+    expect(r.out).toContain('--parent-branch feat-7 --parent-pr 7');
   });
 
   test('--open-prs with no overlap is exit 0', () => {

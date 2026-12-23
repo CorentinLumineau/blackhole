@@ -76,7 +76,7 @@
       "<repo>/.blackhole/config.json"
     ],
     "exit": 0,
-    "stdout": "{\"action\":\"none\",\"pr\":null,\"classes\":[],\"refreshed_at\":\"<ts>\"}\n"
+    "stdout": "{\"action\":\"merged\",\"pr\":45,\"classes\":[{\"pr\":41,\"class\":\"blocked\",\"reason\":\"not-mergeable\"},{\"pr\":42,\"class\":\"waiting\",\"reason\":\"draft\"},{\"pr\":43,\"class\":\"blocked\",\"reason\":\"needs-chef\"},{\"pr\":44,\"class\":\"blocked\",\"reason\":\"gate-failure\"},{\"pr\":45,\"class\":\"ready\",\"reason\":\"gate passed\"}],\"refreshed_at\":\"<ts>\"}\n"
   },
   {
     "step": 7,

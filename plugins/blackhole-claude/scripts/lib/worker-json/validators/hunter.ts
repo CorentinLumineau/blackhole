@@ -63,6 +63,18 @@ function validateHunterTerritory(territory: unknown, path: string): string[] {
   return errors;
 }
 
+/** A wave that could not run read nothing, so it may neither report findings nor close territory. */
+function validateDegraded(data: Record<string, unknown>): string[] {
+  if (!isBoolean(data.degraded)) return ['degraded: expected boolean'];
+  if (!data.degraded) return [];
+  const errors: string[] = [];
+  const territory = isObject(data.territory) ? data.territory : {};
+  if (Array.isArray(territory.bands_scanned) && territory.bands_scanned.length > 0) errors.push('territory.bands_scanned: expected [] when degraded is true');
+  if (territory.exhausted === true) errors.push('territory.exhausted: expected false when degraded is true');
+  if (Array.isArray(data.findings) && data.findings.length > 0) errors.push('findings: expected [] when degraded is true');
+  return errors;
+}
+
 export function validateHunter(data: unknown): string[] {
   const errors: string[] = [];
   if (!isObject(data)) {
@@ -95,6 +107,7 @@ export function validateHunter(data: unknown): string[] {
     } else {
       errors.push(...validateHunterFindingsArray(data.findings, 'findings'));
     }
+    if ('degraded' in data) errors.push(...validateDegraded(data));
   } else if (data.status === 'error') {
     requireField(errors, data, 'error', isString, 'string');
     if (!('findings' in data)) {

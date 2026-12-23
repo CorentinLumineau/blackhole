@@ -23,6 +23,7 @@ type PrRow = {
   merge_commit_sha?: string | null;
   body?: string | null;
   head?: { sha?: string | null; ref?: string | null } | null;
+  base?: { ref?: string | null } | null;
 };
 
 const FOLD_MARKER_RE = /^Folded-Into:[ \t]*#(\d+)[ \t]*\r?$/m;
@@ -121,6 +122,9 @@ export const readPrHeadSha = (
   return typeof sha === 'string' && /^[0-9a-f]{40}$/.test(sha) ? sha : null;
 };
 
+const validRef = (ref: string | null | undefined): string | null =>
+  typeof ref !== 'string' || ref === '' || ref.startsWith('-') || /\s/.test(ref) ? null : ref;
+
 /**
  * Head branch ref of `pr` as the forge reports it (e.g. `antigravity/issue-2065`).
  * Null when the read fails or the ref is missing, empty, whitespace-containing, or dash-leading.
@@ -130,8 +134,12 @@ export const readPrHeadRef = (
   repo: string,
   pr: number,
   fetchRow: PrRowFetcher = defaultFetch,
-): string | null => {
-  const ref = fetchPrRow(forge, repo, pr, fetchRow)?.head?.ref;
-  if (typeof ref !== 'string' || ref === '' || ref.startsWith('-') || /\s/.test(ref)) return null;
-  return ref;
-};
+): string | null => validRef(fetchPrRow(forge, repo, pr, fetchRow)?.head?.ref);
+
+/** Base branch ref of `pr` as the forge reports it, under the same rules as `readPrHeadRef`. */
+export const readPrBaseRef = (
+  forge: ForgeType,
+  repo: string,
+  pr: number,
+  fetchRow: PrRowFetcher = defaultFetch,
+): string | null => validRef(fetchPrRow(forge, repo, pr, fetchRow)?.base?.ref);

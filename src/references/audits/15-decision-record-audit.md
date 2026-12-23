@@ -8,8 +8,8 @@ vcodes: [V-FIX-01]
     `implementer.md` § Bugfix Gate's Root-Cause Verification gate, § Execution Mode's
     Refactoring Verification gate, § Reuse Check Gate, and § Scout Check emit into the PR body —
     cited, not restated, `V-DRY`).
-*   **Cross-check**: for each such heading found in the PR body, confirm the worker JSON's
-    `decision_records[]` array carries a row with the matching `kind` (`root-cause` \|
+*   **Cross-check**: for each such heading found in the PR body, confirm the
+    implementer return's (§ Implementer Return) `decision_records[]` carries a row with the matching `kind` (`root-cause` \|
     `refactor` \| `reuse` \| `improvement` respectively, per `implementer-schemas.md` §
     `decision_records[]`).
 *   **Root-cause escalation (`V-FIX-01`, `BLOCK`)**: when the plan frontmatter carries

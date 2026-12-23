@@ -115,6 +115,20 @@ export const probeMergeTreeMergeBase = (repoRoot: string, git: GitRunner = realG
     : { supported: false, reason: `git merge-tree --write-tree --merge-base is unavailable (git >= 2.40 required): ${probe.stderr.trim()}` };
 };
 
+/**
+ * Files in which `child` still holds work that a rewrite of its parent from `oldTip` to `newTip` dropped. A merge by hand
+ * keeps it, because the old commits are in the child's history; the replay would take it out without a conflict. A file the
+ * replay conflicts on is left out: there the child's version is the worker's resolution.
+ */
+export const staleParentFiles = (repoRoot: string, oldTip: string, newTip: string, child: string, git: GitRunner = realGit): string[] => {
+  const merged = git(repoRoot, ['merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', `--merge-base=${oldTip}`, child, newTip]);
+  if (!merged.ok && merged.code !== 1) throw new Error(`git merge-tree of ${newTip} into ${child} failed: ${merged.stderr.trim()}`);
+  const [tree = '', ...conflicts] = merged.stdout.split('\0').filter(Boolean);
+  const diff = git(repoRoot, ['diff', '--name-only', '--no-renames', '-z', child, tree]);
+  if (!diff.ok) throw new Error(`git diff ${child} ${tree} failed: ${diff.stderr.trim()}`);
+  return diff.stdout.split('\0').filter((file) => file !== '' && !conflicts.includes(file));
+};
+
 export type TreeMerge = { clean: true; tree: string } | { clean: false; conflicts: string[] } | { clean: null; error: string };
 
 const mergeTree = (repoRoot: string, git: GitRunner, sides: [string, string], mergeBase: string | null): TreeMerge => {
@@ -160,6 +174,7 @@ export type ReplayRefusalCode =
   | 'file-count'
   | 'patch-id'
   | 'unowned'
+  | 'retarget'
   | 'push-rejected';
 
 export type ReplayResult =
@@ -178,7 +193,12 @@ export type ReplayResult =
   | { status: 'unsupported'; reason: string }
   | { status: 'refused'; code: ReplayRefusalCode; reason: string };
 
-export type PushTarget = { remote: string; queue: QueueLike };
+export type PushTarget = {
+  remote: string;
+  queue: QueueLike;
+  /** Runs once every other guard has passed, right before the push; false publishes nothing. */
+  retarget?: () => boolean;
+};
 
 export type ReplayOptions = {
   repoRoot: string;
@@ -214,6 +234,7 @@ const publish = (
   } catch (error) {
     return { ok: false, code: 'unowned', reason: (error as Error).message };
   }
+  if (push.retarget?.() === false) return { ok: false, code: 'retarget', reason: 'the PR base was not changed — nothing pushed' };
   const result = git(repoRoot, ['push', push.remote, `${sha}:refs/heads/${branch}`]);
   return result.ok ? { ok: true } : { ok: false, code: 'push-rejected', reason: result.stderr.trim() };
 };

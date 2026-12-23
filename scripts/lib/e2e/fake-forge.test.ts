@@ -130,6 +130,15 @@ describe('handle', () => {
     expect(result.stderr).toContain('e2e fake forge: unscripted argv: api -X GET repos/acme/widgets/actions/runs');
   });
 
+  test('a commit read by branch name answers its tip from the origin, then the seeded branches; a read by sha is unscripted', () => {
+    const tip = 'a'.repeat(40);
+    const state = { ...seeded(1), branches: { main: tip } };
+    const read = (ref: string, ctx = {}) => handle(state, ['api', '-X', 'GET', `repos/acme/widgets/commits/${ref}`], '', ctx);
+    expect(JSON.parse(read('main').stdout)).toEqual({ sha: tip });
+    expect(JSON.parse(read('main', { headSha: () => 'b'.repeat(40) }).stdout)).toEqual({ sha: 'b'.repeat(40) });
+    expect(read(tip).status).toBe(UNSCRIPTED_STATUS);
+  });
+
   test('labels are added and removed on the issue', () => {
     const added = handle(seeded(1), ['api', '-X', 'POST', 'repos/acme/widgets/issues/1/labels', '--input', '-'], JSON.stringify({ labels: ['in-progress:claude'] }));
     expect(added.write).toEqual({ op: 'label-add', number: 1, labels: ['in-progress:claude'] });

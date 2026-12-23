@@ -2,12 +2,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { validateStateWrite } from './lib/state-write-guard.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { parseCampaignWorkerBranch } from './lib/campaign-branch.ts';
 import { changePrBase } from './lib/forge-adapter/github-rest.ts';
 import { listNativeStacks } from './lib/forge-adapter/github.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
 import { qualifiedRepo } from './lib/forge-adapter/gt-cli.ts';
-import { campaignSlug, prRowFetcher, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { campaignSlug, prRowFetcher, readPrBaseRef, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
 import { booleanFlag, parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
@@ -21,6 +22,7 @@ import {
   replayMerge,
   restackOnto,
   revParse,
+  staleParentFiles,
   type ForgeParentState,
   type LandingAction,
   type GitRunner,
@@ -29,7 +31,7 @@ import {
 import { describeTip, resolveParentTip } from './lib/parent-tip.ts';
 import { forgeParentState, parentLandedReport, parentMergeMethod } from './lib/stack-lifecycle.ts';
 import { readOriginUrl } from './lib/forge-detection.ts';
-import { effectiveParent } from './lib/stack-overlap.ts';
+import { effectiveParent, reachesNode } from './lib/stack-overlap.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
 import type { ForgeType, PrChangeBaseResult, RepoMergeSettings } from './lib/forge-adapter/types.ts';
 
@@ -212,7 +214,7 @@ export const planRepair = (child: StackedChild, base: string, repoSlug: string, 
   };
 };
 
-/** The commands a late restack runs: merge the parent head into the child, then retarget it. */
+/** The commands a late restack runs: merge the parent head into the child, retarget the PR, then push. */
 export const planRestack = (child: StackedChild, parentBranch: string, repoSlug: string, repoRoot: string, forge: ForgeType = 'github'): RepairPlan => {
   if (child.pr === null) {
     return { child, commands: [], refusal: `no PR recorded for #${child.issue} — nothing to retarget` };
@@ -221,22 +223,13 @@ export const planRestack = (child: StackedChild, parentBranch: string, repoSlug:
     child,
     commands: [
       `git -C ${repoRoot} fetch origin ${parentBranch}`,
-      ...retargetCommands(forge, repoSlug, child.pr, parentBranch),
       `git -C ${repoRoot} merge-tree --write-tree --name-only ${child.branch} origin/${parentBranch}`,
       `git -C ${repoRoot} commit-tree <tree> -p ${child.branch} -p origin/${parentBranch} -m "Merge ${parentBranch} into ${child.branch}"`,
+      ...retargetCommands(forge, repoSlug, child.pr, parentBranch),
       `git -C ${repoRoot} push origin <merge-commit>:refs/heads/${child.branch}`,
     ],
     refusal: null,
   };
-};
-
-/** Queue update after a restack or a force-pushed parent: the parent tip moves, the stack link stays. */
-export const recordParentTip = (queue: QueueJson, childIssue: number, tip: string, parentIssue?: number): boolean => {
-  const entry = queue.issues?.[String(childIssue)];
-  if (entry === undefined) return false;
-  entry.parent_tip_sha = tip;
-  if (parentIssue !== undefined) entry.stacked_on = parentIssue;
-  return true;
 };
 
 /** The queue issue whose PR is `pr`, or undefined when the parent PR belongs to no queue issue. */
@@ -246,12 +239,22 @@ export const issueOfPr = (issues: QueueIssues, pr: number | undefined): number |
   return hit ? Number(hit[0]) : undefined;
 };
 
-/** Stack edge of a child restacked onto an open PR; `stacked_on_pr` also covers a parent with no queue issue. */
-export const recordStackEdge = (queue: QueueJson, childIssue: number, parentPr: number, parentBranch: string): boolean => {
+/** The queue issue whose campaign branch is `branch`, or undefined. An outside PR can use a campaign-like name, so a known `pr` must be that issue's. */
+const issueOfBranch = (issues: QueueIssues, branch: string | null, pr: number | undefined): number | undefined => {
+  const issue = branch === null ? undefined : parseCampaignWorkerBranch(branch)?.issue;
+  if (issue === undefined || !Object.hasOwn(issues, String(issue))) return undefined;
+  return pr === undefined || issues[String(issue)]!.pr === pr ? issue : undefined;
+};
+
+/** What a queue entry says about its parent. The four fields describe one parent, so they are only ever written together. */
+export type StackEdge = { stacked_on: number | null; stacked_on_pr: number | null; parent_branch: string | null; parent_tip_sha: string | null };
+
+const NO_STACK_EDGE: StackEdge = { stacked_on: null, stacked_on_pr: null, parent_branch: null, parent_tip_sha: null };
+
+export const recordStackEdge = (queue: QueueJson, childIssue: number, edge: StackEdge): boolean => {
   const entry = queue.issues?.[String(childIssue)];
   if (entry === undefined) return false;
-  entry.stacked_on_pr = parentPr;
-  entry.parent_branch = parentBranch;
+  Object.assign(entry, edge);
   return true;
 };
 
@@ -389,8 +392,7 @@ const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.error(`issue #${childIssue} is not in ${queuePath}`);
     return 1;
   }
-  childEntry.stacked_on = parentIssue;
-  childEntry.parent_tip_sha = tip;
+  recordStackEdge(queue, childIssue, { stacked_on: parentIssue, stacked_on_pr: parentEntry?.pr ?? null, parent_branch: parentBranch, parent_tip_sha: tip });
   const failure = writeQueue(queuePath, queue);
   if (failure !== null) {
     console.error(`state-write-guard refused install: ${failure}`);
@@ -662,6 +664,15 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
   const acceptPatchIdChange = flags['accept-patch-id-change'] === true;
   for (const plan of plans) {
     if (!applyOneRepair(plan, { base, repoSlug, repoRoot, queue, parentState, acceptPatchIdChange, forge, git })) return 1;
+    // A folded parent has not landed: its children stay stacked.
+    if (parentState.foldedInto == null) recordStackEdge(queue, plan.child.issue, NO_STACK_EDGE);
+  }
+  if (parentState.foldedInto == null) {
+    const failure = writeQueue(queuePath, queue);
+    if (failure !== null) {
+      console.error(`state-write-guard refused install: ${failure}`);
+      return 1;
+    }
   }
   console.log(`Repaired ${plans.length} stacked child(ren) of #${parentIssue}.`);
   return 0;
@@ -675,19 +686,20 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
   const repoRoot = requireFlag(flags, 'repo-root');
   const repoSlug = requireFlag(flags, 'repo-slug');
   const childIssue = Number(requireFlag(flags, 'child-issue'));
-  const parentPr = typeof flags['parent-pr'] === 'string' ? Number(flags['parent-pr']) : undefined;
   const queue = readQueue(queuePath);
   const issues = queue.issues ?? {};
   const entry = issues[String(childIssue)];
+  const explicitParentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null;
+  const isRecordedParent = explicitParentBranch !== null && entry?.parent_branch === explicitParentBranch;
+  const parentPr = typeof flags['parent-pr'] === 'string' ? Number(flags['parent-pr']) : isRecordedParent ? (entry.stacked_on_pr ?? undefined) : undefined;
   const parentIssue =
     typeof flags['parent-issue'] === 'string'
       ? Number(flags['parent-issue'])
-      : issueOfPr(issues, parentPr);
+      : (issueOfPr(issues, parentPr) ?? issueOfBranch(issues, explicitParentBranch, parentPr));
   const parentEntry = parentIssue !== undefined ? issues[String(parentIssue)] : undefined;
   const forge = forgeOf(flags);
   const allowForge = flags.apply === true || fetchRow !== undefined;
   const rows = fetchRow ?? prRowFetcher(repoRoot);
-  const explicitParentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null;
   const effectiveParentPr = parentPr ?? parentEntry?.pr ?? null;
   const matchingEdge =
     (parentIssue !== undefined && entry?.stacked_on === parentIssue) ||
@@ -752,15 +764,57 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.error(`#${childIssue}: cannot resolve origin/${parentBranch}`);
     return 1;
   }
-  if (!retargetAndVerify(child, parentBranch, repoSlug, forge, repoRoot)) return 1;
+  const childHead = revParse(repoRoot, `origin/${child.branch}`, git) ?? revParse(repoRoot, child.branch, git);
+  // Git shows a parent built on the child only until the child gets its next commit; the recorded edges and the parent's
+  // base on the forge still show it after that.
+  const isBuiltOnChild = childHead !== null && childHead !== parentHead && isAncestor(repoRoot, childHead, parentHead, git);
+  const parentBase = effectiveParentPr === null ? null : readPrBaseRef(forge, repoSlug, effectiveParentPr, rows);
+  const chain = {
+    nodes: () => Object.keys(issues).map(Number),
+    has: (n: number) => issues[String(n)] !== undefined,
+    parentOf: (n: number) => (issues[String(n)] === undefined ? undefined : effectiveParent(issues, issues[String(n)]!)),
+  };
+  const isChildBelow = [parentIssue, issueOfBranch(issues, parentBase, undefined)].some((n) => n !== undefined && reachesNode(chain, n, childIssue));
+  if (isBuiltOnChild || parentBase === child.branch || isChildBelow) {
+    console.error(`#${childIssue}: restack refused (cycle): ${parentBranch} is built on ${child.branch}`);
+    return 1;
+  }
 
-  const forcePushed = child.parentTipSha !== null && !isAncestor(repoRoot, child.parentTipSha, parentHead, git);
-  const push = { remote: 'origin', queue };
-  const result = forcePushed
-    ? replayMerge({ repoRoot, child: child.branch, newBase: parentHead, mergeBase: child.parentTipSha as string, push, git })
-    : restackOnto({ repoRoot, child: child.branch, parentHead, push, git });
+  // The recorded tip is a merge base only for the parent it was recorded for: replayed onto another
+  // parent it would take the first one's work out of the child.
+  const sameParent = isValidBranchRef(entry.parent_branch) ? entry.parent_branch === parentBranch : matchingEdge;
+  const lastTip = sameParent ? child.parentTipSha : null;
+  // A child that took in the rewritten parent by hand needs no replay. A parent cut back to an older commit is in the
+  // child too, but the commits it dropped are still there to take out.
+  const isMergedByHand =
+    lastTip !== null &&
+    childHead !== null &&
+    revParse(repoRoot, lastTip, git) !== null &&
+    isAncestor(repoRoot, parentHead, childHead, git) &&
+    !isAncestor(repoRoot, lastTip, parentHead, git) &&
+    !isAncestor(repoRoot, parentHead, lastTip, git);
+  const stale = isMergedByHand ? staleParentFiles(repoRoot, lastTip, parentHead, childHead, git) : [];
+  if (stale.length > 0) {
+    console.error(
+      `#${childIssue}: restack refused (stale-parent-work): ${child.branch} contains ${parentBranch} but still holds work its rewrite dropped, in ` +
+        `${stale.join(', ')}; take that work out, commit, push, then run this command again`,
+    );
+    return 1;
+  }
+  const recordedTip = isMergedByHand ? null : lastTip;
+  const retarget = (): boolean => retargetAndVerify(child, parentBranch, repoSlug, forge, repoRoot);
+  const push = { remote: 'origin', queue, retarget };
+  const result =
+    recordedTip !== null && !isAncestor(repoRoot, recordedTip, parentHead, git)
+      ? replayMerge({ repoRoot, child: child.branch, newBase: parentHead, mergeBase: recordedTip, push, git })
+      : restackOnto({ repoRoot, child: child.branch, parentHead, push, git });
   if (result.status === 'conflict') {
-    console.error(`#${childIssue}: restack conflict in: ${result.conflicts.join(', ')} — nothing pushed`);
+    console.error(
+      `#${childIssue}: restack conflict in: ${result.conflicts.join(', ')} — nothing pushed; ` +
+        `merge origin/${parentBranch} into ${child.branch}, push, then run this command again to record the parent`,
+    );
+    // The base moves all the same, so the forge reports the PR as conflicting until that merge is pushed.
+    retarget();
     return 1;
   }
   if (result.status === 'unsupported') {
@@ -776,12 +830,17 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.log(`#${childIssue}: restacked onto ${parentBranch} with ${result.sha} as a fast-forward push`);
     printCiRetrigger(forge, child, parentBranch, 'restack', result.sha);
   } else {
+    if (!retarget()) return 1;
     console.log(`#${childIssue}: already contains ${parentBranch}`);
     printCiRetrigger(forge, child, parentBranch, 'restack', null);
   }
 
-  recordParentTip(queue, childIssue, parentHead, parentIssue);
-  if (parentPr !== undefined) recordStackEdge(queue, childIssue, parentPr, parentBranch);
+  recordStackEdge(queue, childIssue, {
+    stacked_on: parentIssue ?? null,
+    stacked_on_pr: effectiveParentPr,
+    parent_branch: parentBranch,
+    parent_tip_sha: parentHead,
+  });
   const failure = writeQueue(queuePath, queue);
   if (failure !== null) {
     console.error(`state-write-guard refused install: ${failure}`);

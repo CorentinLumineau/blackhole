@@ -12,7 +12,7 @@ drafts of issues that have no pull request yet. Folder and file names: `artifact
 | Plan | `documentation/plans/` | `.blackhole/plans/issue-N.md` |
 | Analysis | `documentation/audits/` | `.blackhole/plans/issue-N-analysis.md` |
 | Investigation, research, diagnosis | `documentation/investigations/` | `.blackhole/plans/issue-N-investigation.md`, `issue-N-research.md` |
-| Improvement-hunt report | `documentation/audits/hunt-<kind>-wave-<n>.md` | `.blackhole/plans/hunt-<kind>-wave-<n>.md` |
+| Improvement-hunt report | `documentation/audits/hunt-<kind>-wave-<n>.md`, with `-<issue>` before `.md` when an earlier campaign's report has that name | `.blackhole/plans/hunt-<kind>-wave-<n>.md` |
 | Architecture decision (ADR) | `documentation/decisions/` | `.blackhole/staged/<issue>/` |
 | Brainstorm | `documentation/brainstorms/` | `.blackhole/plans/issue-N-brainstorm.md` |
 | Review | `documentation/reviews/` | none: rendered from the findings ledger at merge readiness |

@@ -168,6 +168,38 @@ describe('pickParent', () => {
     expect(pickParent(12, snap, { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 11 });
   });
 
+  test('a PR with an open parent is not moved to another chain: the parent stays and the other PR is named', () => {
+    const snap = snapshot(spr(1, ['a.ts']), spr(2, ['b.ts']), spr(3, ['a.ts', 'b.ts'], { baseRefName: 'feat-2' }));
+    expect(pickParent(3, snap, { conflicts: always('conflict') })).toEqual({ kind: 'keep', parent: 2, parentBranch: 'feat-2', alsoOverlaps: [1] });
+  });
+
+  test('a sibling branch of the same root is another chain too', () => {
+    const snap = snapshot(
+      spr(1, ['x.ts']),
+      spr(2, ['a.ts'], { baseRefName: 'feat-1' }),
+      spr(3, ['b.ts'], { baseRefName: 'feat-1' }),
+      spr(4, ['a.ts', 'b.ts'], { baseRefName: 'feat-3' }),
+    );
+    expect(pickParent(4, snap, { conflicts: always('conflict') })).toMatchObject({ kind: 'keep', parent: 3, alsoOverlaps: [2] });
+  });
+
+  test('growth above the open parent is followed even when a lower-numbered chain overlaps too', () => {
+    const snap = snapshot(
+      spr(1, ['b.ts']),
+      spr(2, ['a.ts']),
+      spr(3, ['a.ts'], { baseRefName: 'feat-2' }),
+      spr(4, ['a.ts', 'b.ts'], { baseRefName: 'feat-2' }),
+    );
+    expect(pickParent(4, snap, { conflicts: always('conflict') })).toMatchObject({ kind: 'stack', parent: 3, alsoOverlaps: [1] });
+  });
+
+  test('an overlap that could not be read is unknown, never a kept parent', () => {
+    const files = snapshot(spr(1, ['b.ts']), spr(2, ['a.ts']), spr(3, null), spr(4, ['a.ts', 'b.ts'], { baseRefName: 'feat-2' }));
+    expect(pickParent(4, files, { conflicts: always('conflict') }).kind).toBe('unknown');
+    const verdict = snapshot(spr(1, ['b.ts']), spr(2, ['a.ts']), spr(3, ['b.ts']), spr(4, ['a.ts', 'b.ts'], { baseRefName: 'feat-2' }));
+    expect(pickParent(4, verdict, { conflicts: (_me, other) => (other.number === 3 ? 'unknown' : 'conflict') }).kind).toBe('unknown');
+  });
+
   test('a chain already at the depth cap defers the next PR', () => {
     const chain = [
       spr(1, ['a.ts']),

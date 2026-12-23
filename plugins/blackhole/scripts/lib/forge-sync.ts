@@ -61,6 +61,8 @@ export type SyncInput = {
    * set before the current head, or not dated, records no verdict. Absent: the label is taken as it stands.
    */
   verdictReads?: Record<number, VerdictRead>;
+  /** Issue number (queue key) → the reviewed head its approved review carries over from (`readPromotedReviews`). Absent: none carries. */
+  promotedReviews?: Record<string, string>;
   landings?: Record<number, PrLanding | null>;
   /** Dependency numbers outside the queue and both lists that the forge says are closed or merged (`readLandedDeps`). */
   landedDeps?: ReadonlySet<number>;
@@ -429,6 +431,22 @@ export function readVerdictDates(
   return out;
 }
 
+/** An entry waiting on `promote-artifact`: that step pushes docs to a PR already reviewed. */
+const awaitsPromotion = (e: SyncedEntry): boolean =>
+  /\bartifact-unpromoted\b/.test(e.notes ?? '') || (e.adopted?.pr === e.pr && e.adopted?.stage === 'carry');
+
+/** The `promotedReviews` of a sync: approved reviews on an entry awaiting the promotion whose PR head moved only by one (`headGap`, null). */
+export function readPromotedReviews(queue: SyncInput['queue'], prs: ForgePr[], headGap: (from: string, to: string) => string | null): Record<string, string> {
+  const heads = new Map(prs.map((p) => [p.number, p.headRefOid] as const));
+  const out: Record<string, string> = {};
+  for (const [key, e] of Object.entries((queue?.issues ?? {}) as Record<string, SyncedEntry>)) {
+    const from = e.last_review?.status === 'approved' && awaitsPromotion(e) ? e.last_review.head_sha : undefined;
+    const head = typeof e.pr === 'number' ? heads.get(e.pr) : undefined;
+    if (from && head && from !== head && headGap(from, head) === null) out[key] = from;
+  }
+  return out;
+}
+
 /** The PR numbers of live entries on an open issue that the `prs` window has no row for: the ones to read through `readPrLanding`. */
 export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[], prs: ForgePr[]): number[] {
   const open = new Set(issues.filter((i) => i.state === 'OPEN').map((i) => String(i.number)));
@@ -630,11 +648,12 @@ export function syncQueue(input: SyncInput): SyncResult {
       // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, and only across a push that is a promotion.
       const reviewed = next.last_review?.head_sha;
       const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
-      const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      const promoting = awaitsPromotion(next);
       if (promoting && entry.pr === next.pr && next.pr_facts?.verdict_read?.label === 'LGTM' && next.pr_facts.verdict_read.promoted_from) {
         next = { ...next, pr_facts: { ...next.pr_facts, verdict: 'LGTM' } };
       }
-      if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
+      const carried = promoting && next.last_review?.status === 'approved' && input.promotedReviews?.[key] === reviewed;
+      if (next.last_review && reviewed && head && reviewed !== head && !carried) {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;
       }

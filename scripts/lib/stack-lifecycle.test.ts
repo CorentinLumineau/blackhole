@@ -107,6 +107,34 @@ describe('recheckStack', () => {
     expect(recheckStack(9, snap, opts())).toMatchObject({ action: 'restack', parent: 5, alsoOverlaps: [7] });
   });
 
+  /** Applies each turn's decision to the snapshot, as the orchestrator does, and returns the base of #3 after every turn. */
+  const basesOver = (turns: number, base: string, linearize: boolean): { bases: string[]; last: ReturnType<typeof recheckStack> } => {
+    const prs = [spr(1, ['a.ts']), spr(2, ['b.ts']), spr(3, ['a.ts', 'b.ts'], { baseRefName: base })];
+    const bases: string[] = [];
+    let last: ReturnType<typeof recheckStack> = { action: 'none' };
+    for (let turn = 0; turn < turns; turn++) {
+      last = recheckStack(3, snapshot(...prs), opts());
+      if (last.action === 'restack') prs[2].baseRefName = last.parentBranch;
+      if (linearize && (last.action === 'restack' || last.action === 'keep')) {
+        for (const n of last.alsoOverlaps) prs[n - 1].baseRefName = last.parentBranch;
+      }
+      bases.push(prs[2].baseRefName);
+    }
+    return { bases, last };
+  };
+  const [one, two] = ['blackhole/issue-1', 'blackhole/issue-2'];
+
+  test('two unrelated older PRs: the PR takes one parent and keeps it on every later turn', () => {
+    const { bases, last } = basesOver(4, 'main', false);
+    expect(bases).toEqual([one, one, one, one]);
+    expect(last).toEqual({ action: 'keep', parent: 1, parentBranch: one, alsoOverlaps: [2] });
+    expect(basesOver(4, two, false).bases).toEqual([two, two, two, two]);
+  });
+
+  test('linearizing the other chain onto the kept parent ends in one line', () => {
+    expect(basesOver(4, one, true)).toEqual({ bases: [one, two, two, two], last: { action: 'none' } });
+  });
+
   test('an unknown snapshot is unknown, never none', () => {
     expect(recheckStack(9, { status: 'unknown', reason: 'list failed' }, opts())).toEqual({ action: 'unknown', reason: 'list failed' });
   });
