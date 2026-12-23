@@ -26,10 +26,12 @@ A draft that an answered owner decision holds takes no room under the cap on ope
 - `scripts/lib/owner-hold.test.ts`
 - `scripts/lib/pareto-order.ts`
 - `scripts/lib/pr-drain.ts`
+- `scripts/lib/forge-adapter/gitlab.ts`
+- `scripts/lib/forge-adapter/gitlab.test.ts`
 - `src/references/config-template.md`
 - `src/references/orchestrator-dispatch.md`
 - `src/references/queue-dag.md`
-- `.agents/build/**`, `.claude/skills/**`, `.cursor/**`, `plugins/**`, `skills/**` (generated)
+- `.agents/build/**`, `.claude/skills/**`, `.cursor/**`, `plugins/**`, `references/**`, `skills/**` (generated)
 
 ## Documentation Impact
 `config-template.md`, `orchestrator-dispatch.md` and `queue-dag.md` state the new rule.
@@ -40,7 +42,7 @@ A draft that an answered owner decision holds takes no room under the cap on ope
 
 ## Codebase Conventions
 - One definition of "this pull request is held": `answeredPrHolds`, which `pr-drain.ts`, `claim.ts` and `wave-plan.ts` call.
-- Decisions that cannot be read hold nothing in `claim.ts`, so every pull request counts: the strict side.
+- Decisions that cannot be read in full hold nothing in `claim.ts`, so every pull request counts: the strict side.
 - Generated copies come from `bun run build`, never from a hand edit.
 
 ## Database/API Schema Changes
@@ -59,8 +61,9 @@ None.
 ## Task Breakdown
 - [x] **Share the hold check** as `answeredPrHolds`, taken from `pr-drain.ts`. — **AC**: `pr-drain.test.ts` passes unchanged.
 - [x] **Leave held drafts out of the count** in `claim.ts`. — **AC**: rows 1 and 2 hold.
+- [x] **Read the draft state on GitLab too**, as on GitHub and Gitea. — **AC**: `gitlab.test.ts` reads it.
 - [x] **Leave held pull requests out of the wave plan's count**. — **AC**: row 1 holds.
 - [x] **State the rule** in the three references. — **AC**: each names the exception.
 
 ## Sprint Contract
-Done means the acceptance criteria of the four tasks above.
+Done means the acceptance criteria of the five tasks above.

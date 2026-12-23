@@ -110,11 +110,13 @@ describe('GitLabForgeAdapter', () => {
         source_branch: 'feature',
         state: 'opened',
         merged_at: null,
+        draft: true,
       },
     ]);
     const adapter = new GitLabForgeAdapter('group/project');
     const prs = await adapter.prList();
     expect(prs[0].number).toBe(4);
+    expect(prs[0].draft).toBe(true);
     expect(prs[0].headRefName).toBe('feature');
   });
 

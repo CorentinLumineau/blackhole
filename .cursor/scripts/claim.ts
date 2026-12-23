@@ -94,6 +94,17 @@ export async function probeIssue(
   return adapter.claim(issue, '', '', { leaseHours: opts.leaseHours, now: opts.now, guard: { probeOnly: true, ...guard } });
 }
 
+/** The pull requests the owner holds. Decisions that cannot be read in full hold none: a release among them could be the row that is lost. */
+function readHolds(campaignDir: string): (pr: number) => boolean {
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const issues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
+  try {
+    return answeredPrHolds(issues, readDecisions(campaignDir, true));
+  } catch {
+    return () => false;
+  }
+}
+
 /**
  * Runs one claim, release or check and returns the line to print. `adapter`, `git` and `store` replace the configured forge, the
  * git calls and the claim refs, for a test; with an `adapter` and no `store` there are no claim refs.
@@ -149,9 +160,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       p.state === 'OPEN' &&
       (ownPrs.has(p.number) || closedIssues(p.body ?? '').some((n) => issues.includes(n))),
   );
-  const queuePath = path.join(campaignDir, 'queue.json');
-  const queueIssues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
-  const isHeld = answeredPrHolds(queueIssues, readDecisions(campaignDir));
+  const isHeld = readHolds(campaignDir);
   const openAgentPrs = countOpenAgentPrs(openPrs, { lane, isHeld });
   if (cap !== null && (openAgentPrs >= cap || listTruncated) && !isFixingExistingPr) {
     const p0Issues =

@@ -424,8 +424,10 @@ describe('runClaim', () => {
       return runClaim(args('--claim', '88'), { adapter, git: noGit });
     };
     expect(await claim([hold])).toMatchObject({ verdict: 'CLAIMED' });
-    for (const refused of [claim([]), claim([hold], false), claim([hold, { ...hold, answer: 'merge it' }])]) {
-      expect(await refused).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 1 });
+    const release = { ...hold, answer: 'merge it' };
+    const refused: Array<[object[], boolean?]> = [[[]], [[hold], false], [[hold, release]], [[hold, { ...release, date: 'yesterday' }]]];
+    for (const [decisions, draft] of refused) {
+      expect(await claim(decisions, draft)).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 1 });
     }
   });
 
