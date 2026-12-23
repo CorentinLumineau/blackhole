@@ -41,6 +41,44 @@ describe('extractCitations', () => {
     ).toEqual([]);
   });
 
+  test('a command cites the script it runs, wherever the plugin root is spelled', () => {
+    expect(
+      paths(
+        [
+          '`bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/a.ts --x`',
+          '`bun run --cwd <repo_root> scripts/b.ts`',
+          '`bash ${CLAUDE_PLUGIN_ROOT}/scripts/c.sh` and `node "$CLAUDE_PLUGIN_ROOT"/scripts/d.mjs`',
+          '`bun test scripts/e.test.ts`',
+          '`cd x && bun scripts/f.ts | sh scripts/g.sh; bash scripts/h.sh`',
+        ].join('\n'),
+      ),
+    ).toEqual(['scripts/a.ts', 'scripts/b.ts', 'scripts/c.sh', 'scripts/d.mjs', 'scripts/e.test.ts', 'scripts/f.ts', 'scripts/g.sh', 'scripts/h.sh']);
+  });
+
+  test.each([
+    'bash ./scripts/setup.sh',
+    'bash ./scripts/setup.sh scripts/a.ts',
+    'npm run scripts/a.ts',
+    'git diff src/gone.md',
+    'bun run scripts/<name>.ts',
+    'bun run $DIR/scripts/a.ts',
+    'bun run lint',
+    'bun run lint src/gone.ts',
+    'bun run build --entry src/gone.ts',
+    'bun run tools/a.ts',
+    'bun run --cwd src/gone lint',
+  ])('a command that may be about a consumer repository cites nothing: %s', (command) => {
+    expect(paths(`\`${command}\``)).toEqual([]);
+  });
+
+  test('only the script of a command is cited, not its arguments', () => {
+    expect(paths('`bun run scripts/a.ts --file scripts/gone.ts src/gone.md`')).toEqual(['scripts/a.ts']);
+  });
+
+  test('text between two spans is no command', () => {
+    expect(paths('Run `x` bun scripts/a.ts `y`')).toEqual([]);
+  });
+
   test('a fenced block cites nothing, and the line number survives it', () => {
     expect(extractCitations('```\n`scripts/a.ts`\n```\n`scripts/b.ts` `run()`')).toEqual([{ line: 4, path: 'scripts/b.ts', symbol: 'run' }]);
   });
@@ -78,6 +116,21 @@ describe('findUnresolvedCitations', () => {
       'scripts/a.ts': 'const inner = 1;\nexport interface Outer {}\n// missing is only mentioned\nconst missingToo = 2;\n',
     });
     expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:2: scripts/a.ts does not declare missing']);
+  });
+
+  test('a name before its file in parentheses is judged like the direct form', () => {
+    const root = tree({
+      'src/a.md': '`inner()` (`scripts/a.ts:1`) `missing` (`scripts/a.ts`) `status` (`src/b.md`)\n`run` (`scripts/gone.ts`)\n',
+      'src/b.md': '',
+      'scripts/a.ts': 'const inner = 1;\n',
+    });
+    expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:1: scripts/a.ts does not declare missing', 'src/a.md:2: cited path does not exist -> scripts/gone.ts']);
+  });
+
+  test('a command that runs a missing script is a finding, unless the script is listed as foreign', () => {
+    const root = tree({ 'src/a.md': 'Run `bun run scripts/gone.ts --all`.\n' });
+    expect(findUnresolvedCitations(root, {})).toEqual(['src/a.md:1: cited path does not exist -> scripts/gone.ts']);
+    expect(findUnresolvedCitations(root, { 'scripts/gone.ts': 'consumer' })).toEqual([]);
   });
 
   test('an imported or mentioned name is not declared', () => {
