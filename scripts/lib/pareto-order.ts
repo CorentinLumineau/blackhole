@@ -32,6 +32,8 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef|needs-owner)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
+// The note `audit-route.md` step 5 writes: the audit ran and its draft PR waits for the owner.
+const AUDIT_DONE = /^awaiting-audit-pr\b/;
 const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
@@ -123,7 +125,7 @@ export function readyHold(
 ): 'owner' | 'foreign' | 'trunk-fix' | null {
   const notes = issue.notes ?? '';
   if (FOREIGN_HOLD.test(notes)) return 'foreign';
-  if (OWNER_GATE.test(notes)) return 'owner';
+  if (OWNER_GATE.test(notes) || (issue.kind === 'audit' && AUDIT_DONE.test(notes))) return 'owner';
   if (ownerGateLabel && (issue.labels ?? []).includes(ownerGateLabel)) return 'owner';
   if (TRUNK_GATE.test(notes)) return 'trunk-fix';
   return null;
@@ -339,7 +341,7 @@ export function planWave(input: WaveInput): WavePlan {
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
       else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
-        const chain = chainFor(issue.route);
+        const chain = chainFor(issue.route, issue.kind);
         const next = stepAfterPhase(chain.steps, issue.phase);
         const kind = issue.phase === undefined || issue.phase === 'handle' ? 'new' : 'continue';
         if (chain.park) hold(n, 'park', [chain.park]);

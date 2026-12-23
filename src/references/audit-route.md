@@ -48,7 +48,9 @@ is added to `route{}`: the predicate reads the audit label the ingest already ke
    returns `below-threshold`.
 5. **Stop**: the orchestrator ingests the auditor return (`validate-worker-json.ts`, role
    `auditor`), runs `bun run scripts/audit-route.ts ledger --issue-file <issue.json> --config-file <config.json> --return-file <return.json> --findings-file <findings.json>`
-   and appends the ledger rows it prints (one per finding filed as a new issue or returned `below-threshold`). The route never merges the draft PR
+   and appends the ledger rows it prints (one per finding filed as a new issue or returned `below-threshold`). It then sets the
+   audit issue's queue entry to `status: blocked`, `notes: awaiting-audit-pr #P` (`#P` the draft PR), so no later wave
+   audits it again (`blackhole-state.md` § Write protocol). The route never merges the draft PR
    and never marks it ready: the runner has no merge call site and the validator rejects
    `pr.draft: false`.
 
@@ -63,5 +65,5 @@ draft PR; the campaign dedups later audits of the same skill, mode and repo by t
   (open `[Kaizen]` issues and ledger rows) is unchanged and does not read the audit dedup marker.
 - `campaign-audit` (the F-code audit of campaign hygiene) is unchanged and unrelated: this route
   audits a repository's dimension, not the campaign's own state.
-- The route never reads or writes `queue.json` or `findings-ledger.json` itself: the orchestrator
+- The route's script never reads or writes `queue.json` or `findings-ledger.json`: the orchestrator
   stays their single writer.

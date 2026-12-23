@@ -4,7 +4,7 @@
 
 export type DrainWorkerStep = 'router' | 'plan' | 'review' | 'fix-round' | 'ci-fix' | 'rebase' | 'promote-artifact';
 export type DrainAction = 'merge-gate' | 'fix-metadata';
-export type ChainStep = 'brainstorm' | 'design' | 'investigate' | 'research' | 'plan' | 'implement' | 'implement-docs' | 'review';
+export type ChainStep = 'brainstorm' | 'design' | 'investigate' | 'research' | 'plan' | 'implement' | 'implement-docs' | 'review' | 'audit';
 
 /** Light steps are cheap to run beside others; heavy steps rewrite the branch or rerun CI. */
 export const STEP_WEIGHT: Record<DrainWorkerStep | DrainAction | ChainStep, 'light' | 'heavy'> = {
@@ -23,6 +23,7 @@ export const STEP_WEIGHT: Record<DrainWorkerStep | DrainAction | ChainStep, 'lig
   plan: 'light',
   implement: 'heavy',
   'implement-docs': 'light',
+  audit: 'light',
 };
 
 export const DEFAULT_CHAIN: ChainStep[] = ['plan', 'implement', 'review'];
@@ -34,18 +35,19 @@ export const ROUTE_CHAINS: Array<{ name: string; when: (route: Flags) => boolean
   { name: 'brainstorm', when: (r) => r.needs_brainstorm === true, steps: ['brainstorm', 'design', 'plan', 'implement', 'review'] },
   { name: 'design', when: (r) => r.needs_design === true, steps: ['design', 'plan', 'implement', 'review'] },
   { name: 'docs', when: (r) => r.task_type === 'docs', steps: ['plan', 'implement-docs', 'review'] },
-  { name: 'skip', when: (r) => r.plan_mode === 'skip', steps: ['implement', 'review'] },
+  { name: 'skip', when: (r) => r.plan_mode === 'skip', steps: ['plan', 'implement', 'review'] },
   { name: 'investigate', when: (r) => r.needs_investigation === true, steps: ['investigate', 'plan', 'implement', 'review'] },
   { name: 'research', when: (r) => r.needs_research === true, steps: ['research', 'plan', 'implement', 'review'] },
 ];
 
 const PARK_FLAGS = ['needs_split', 'needs_clarification'] as const;
 
-/** The step chain a route walks, or the park flag that stops it (`park` set, no steps). */
-export function chainFor(route: Flags | null | undefined): { park: string | null; steps: ChainStep[] } {
+/** The step chain a route walks, or the park flag that stops it (`park` set, no steps). An audit entry (`kind: audit`) walks only the audit route. */
+export function chainFor(route: Flags | null | undefined, kind?: string): { park: string | null; steps: ChainStep[] } {
   const flags = route ?? {};
   const parked = PARK_FLAGS.find((f) => flags[f] === true);
   if (parked) return { park: `${parked}: park`, steps: [] };
+  if (kind === 'audit') return { park: null, steps: ['audit'] };
   return { park: null, steps: ROUTE_CHAINS.find((row) => row.when(flags))?.steps ?? DEFAULT_CHAIN };
 }
 
@@ -59,6 +61,7 @@ const STEP_PHASE: Record<ChainStep, string> = {
   implement: 'implement',
   'implement-docs': 'implement',
   review: 'review',
+  audit: 'plan',
 };
 
 /** The first chain step at or after the entry's phase; an absent phase reads as `handle`. Null when the phase is past every step. */

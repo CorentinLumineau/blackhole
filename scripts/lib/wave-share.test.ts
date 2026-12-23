@@ -169,12 +169,11 @@ describe('several workers in one milestone', () => {
     expect(out.held.map((h) => [h.issue, h.reason])).toEqual([[4, 'milestone-mismatch'], [5, 'milestone-mismatch']]);
   });
 
-  test('a part that starts with a heavy step needs a test slot', () => {
+  test('a plan_mode skip part starts with its light plan step, so it needs no test slot', () => {
     const skip = { route: { plan_mode: 'skip' } } as QueueIssue;
     const issues = { '3': at('a', skip), '4': at('b', skip) };
-    const gate = (batch_size: number) => ({ pace: { verdict: 'ok', reasons: [] }, usage: { verdict: 'GO', workers: 4, wake_at: null, reasons: [] }, resource: { verdict: 'degrade', batch_size, reasons: [] } }) as never;
-    expect(shape(wave(issues, [3, 4], 4, gate(1)))).toEqual([[3, 4]]);
-    expect(shape(wave(issues, [3, 4], 4, gate(2)))).toEqual([[3], [4]]);
+    const gate = { pace: { verdict: 'ok', reasons: [] }, usage: { verdict: 'GO', workers: 4, wake_at: null, reasons: [] }, resource: { verdict: 'degrade', batch_size: 1, reasons: [] } } as never;
+    expect(shape(wave(issues, [3, 4], 4, gate))).toEqual([[3], [4]]);
   });
 
   test('a member on another route gets its own worker when it touches nothing of the rest', () => {

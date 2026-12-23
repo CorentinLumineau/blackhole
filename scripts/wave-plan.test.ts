@@ -1005,3 +1005,23 @@ describe('wave-plan with a scaling block', () => {
     expect(r.err).toContain('scaling.cap');
   });
 });
+
+describe('wave-plan routes with no plan or no implement step', () => {
+  const plan = (issue: object, config?: unknown) => JSON.parse(run('plan', '--campaign-dir', campaign({ issues: { '7': { status: 'ready', pareto: p(8, 5), ...issue } } }, config), ...GATES).out);
+
+  test('a plan_mode skip issue with no staged plan is offered its plan step, with docs governance on', () => {
+    const r = plan({ route: { plan_mode: 'skip' } }, { repo: 'o/a', parallel_max: 4 });
+    expect(r.held).toEqual([]);
+    expect(r.units).toMatchObject([{ id: 'o/a#7', step: 'plan', chain: ['plan', 'implement', 'review'] }]);
+  });
+
+  test('an audit entry is offered as an audit unit', () => {
+    expect(plan({ kind: 'audit' }).units).toMatchObject([{ id: 'o/a#7', step: 'audit', chain: ['audit'], weight: 'light' }]);
+  });
+
+  test('an audit entry that names its draft pull request is held for the owner, even when ready', () => {
+    const r = plan({ kind: 'audit', notes: 'awaiting-audit-pr #41' });
+    expect(r.units).toEqual([]);
+    expect(r.held).toMatchObject([{ id: 'o/a#7', reason: 'owner' }]);
+  });
+});
