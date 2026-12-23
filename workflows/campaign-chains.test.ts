@@ -196,6 +196,14 @@ describe('decide mode', () => {
     expect(prompts['implement #9']).not.toContain('Closes #');
   });
 
+  test('an approved design is planned from its design note, not designed again', async () => {
+    const stub = designAware(() => ({ status: 'complete' }));
+    const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_design: true }, design_approved: true }] }, { agent: stub });
+    expect(calls.map((c) => c.opts.label)).toEqual(['plan #5']);
+    expect(calls[0].prompt).toContain('/r/.blackhole/plans/issue-5-design.md');
+    expect(result.outcomes[0].outcome).toBe('implement');
+  });
+
   test('the brief of an initiative ends every planner, design critic, implementer and reviewer prompt, for its own issue only', async () => {
     const brief = '## Goals & Not-Goals\nNot-goals:\n- Touch the release scripts';
     const prompts = async (mode: string, route: object) => {

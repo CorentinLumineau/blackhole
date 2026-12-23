@@ -104,7 +104,7 @@ The full 6-step form follows:
    milestone title. Before accepting, preview the **chosen** filters, not the config (a first
    bootstrap has no `.blackhole/config.json`): write the answer to `<scratch-path>` as
    `{"scope_milestone": "<title>"}`, `{"scope_labels": ["<label>", …]}` or `{}` (all), run
-   `CAMPAIGN_CONFIG=<scratch-path> bun scripts/forge-scope.ts list gh issue list --state open`,
+   `CAMPAIGN_CONFIG=<scratch-path> bun scripts/forge-scope.ts list gh issue list --state open --limit 1000 --json number,title`,
    and print the count and first titles so the user sees what the campaign will pull in.
 
 2. Use `AskQuestion` to confirm **merge mode**:
@@ -241,11 +241,11 @@ answer or go through the decisions, run the decide round (`decision-parking.md` 
     *   If it is vague, use `AskQuestion` to clarify the requirements.
     *   Once defined, **apply the Pareto-gating rule**: estimate **Gain (1-10)** and **Effort (1-10)**, and compute $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
     *   If $\text{Priority} \ge 30$, file a GitHub issue natively (`bun scripts/forge-scope.ts create gh issue create --title "[Discovery] <Name>" --body "..."`). No AI attribution line in the body (`V-GITATTR-01`). Add the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label). On success, print `📋 Filed #N — <title> (milestone <M>)` then re-run `bun run scripts/campaign-status.ts` if the campaign is active.
-    *   If $\text{Priority} < 30$, log it as `status: open` in `findings-ledger.json` and inform the user of the low ROI triage (do not file an issue).
+    *   If $\text{Priority} < 30$, send the orchestrator the idea to record as a `status: open` ledger row (`blackhole-state.md` § Single-writer invariant) and inform the user of the low ROI triage (do not file an issue).
 2.  **Resolving Blockers**:
     *   If the orchestrator is blocked (`notes: awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `merge-conflict-semantic:<files>`, or `merge-order cycle with #N` — ADR-005, `merge-gate.md` § 2 — in `queue.json`), parse the user's response.
     *   If the response is ambiguous, use `AskQuestion` to resolve the doubt (`clarify-gates.md` § Gate Content Contract (R-003), clarify gate class).
-    *   For a `merge-order cycle` block: present both (or all) cycle-member issue numbers and their `merge_after`/`depends_on` edges, ask the user which edge to break (via `AskQuestion`, per `clarify-gates.md` § Gate Content Contract (R-003)'s merge escalation gate class), then clear the losing edge and the `blocked` status/note on both issues before resuming.
+    *   For a `merge-order cycle` block: present both (or all) cycle-member issue numbers and their `merge_after`/`depends_on` edges, ask the user which edge to break (via `AskQuestion`, per `clarify-gates.md` § Gate Content Contract (R-003)'s merge escalation gate class), then send the orchestrator the losing edge to clear, with the `blocked` status/note on both issues, when you resume it.
     *   For `awaiting-ruling-recheck` (issue #422): present one conflict list aggregating every held and judged issue (each row: issue `#N`, ruling `R-NNN`, one-line summary, suggested disposition), collect a per-item **close** / **amend** / **proceed** disposition via `AskQuestion` (`clarify-gates.md` § Gate Content Contract (R-003) applies — each conflict row is the Evidence), then hand the dispositions back to the orchestrator for the `queue.json` mutation — the coordinator never writes `queue.json` directly (`blackhole-state.md` § Single-writer invariant).
     *   For `merge-conflict-semantic:<files>` (issue #450): present each conflicting hunk from the
       orchestrator's `conflict_hunks[]` handoff — `file`, `lines`, and verbatim `excerpt` per hunk

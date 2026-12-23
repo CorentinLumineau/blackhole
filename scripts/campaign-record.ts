@@ -205,29 +205,31 @@ function readQueueIssues(campaignDir: string): Record<string, QueueIssue> | null
 }
 
 /**
- * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` decision so
+ * Derives `{ issue, body_hash }` when resolving a parked `concept-approval` or `design-approval` decision so
  * `route-artifacts.ts` can verify the approval against the issue's current `route.body_hash`.
+ * A `design-approval` on no design or brainstorm issue (a plan-time UI gate) approves no concept.
  */
 function conceptApprovalForResolve(
   campaignDir: string,
   decision: PendingDecision,
   answer: string,
 ): { issue: number; body_hash: string } | undefined {
-  if (decision.gate !== 'concept-approval' || isConceptRejection(answer)) return undefined;
-  if (decision.blocks.length === 0) {
-    throw new Error(`Cannot resolve concept-approval ${decision.id}: no blocked issue in blocks.`);
-  }
+  if ((decision.gate !== 'concept-approval' && decision.gate !== 'design-approval') || isConceptRejection(answer)) return undefined;
   const ledger = readOptionalJson(path.join(campaignDir, 'findings-ledger.json')) as Parameters<typeof latestRoute>[0];
   const queue = readOptionalJson(path.join(campaignDir, 'queue.json')) as Parameters<typeof latestRoute>[1];
-  const issue =
-    decision.blocks.find((b) => {
-      const r = latestRoute(ledger, queue, b);
-      return r?.needs_design === true || r?.needs_brainstorm === true;
-    }) ?? decision.blocks[0];
+  const flagged = decision.blocks.find((b) => {
+    const r = latestRoute(ledger, queue, b);
+    return r?.needs_design === true || r?.needs_brainstorm === true;
+  });
+  if (flagged === undefined && decision.gate === 'design-approval') return undefined;
+  if (decision.blocks.length === 0) {
+    throw new Error(`Cannot resolve ${decision.gate} ${decision.id}: no blocked issue in blocks.`);
+  }
+  const issue = flagged ?? decision.blocks[0];
   const route = latestRoute(ledger, queue, issue);
   const bodyHash = typeof route?.body_hash === 'string' ? route.body_hash.trim() : '';
   if (!bodyHash) {
-    throw new Error(`Cannot resolve concept-approval ${decision.id}: issue #${issue} has no route.body_hash.`);
+    throw new Error(`Cannot resolve ${decision.gate} ${decision.id}: issue #${issue} has no route.body_hash.`);
   }
   return { issue, body_hash: bodyHash };
 }

@@ -137,8 +137,8 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
-     When `gate` is `concept-approval` (and the answer is not a rejection), `resolve` also records
-     `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash`, covering
+     When `gate` is `concept-approval` or `design-approval` (and the answer is not a rejection), `resolve` also records
+     `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash` (a `design-approval` on no design or brainstorm issue records none), covering
      both `needs_design` and `needs_brainstorm` until `route.body_hash` changes.
    - `PR-<n>` **Approve**: the orchestrator reads the PR's head again. When it is still the one the card names, it adds
      the gate's `approved_label` (when the label is already there, removes it first, so that the forge records a new time)

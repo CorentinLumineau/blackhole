@@ -110,3 +110,30 @@ describe('concurrent campaign-record calls (#2957)', () => {
     }
   }, 30_000);
 });
+
+describe('resolving a parked design', () => {
+  const resolveDesign = (campaignDir: string, route: object, answer: string) => {
+    fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { route } } }));
+    runRecord(['park', '--question', 'Ship the design?', '--options', 'Approve|Reject', '--recommended', 'Approve', '--refs', '7', '--gate', 'design-approval', '--campaign-dir', campaignDir]);
+    runRecord(['resolve', '--id', 'PD-1', '--answer', answer, '--campaign-dir', campaignDir]);
+    return (JSON.parse(fs.readFileSync(path.join(campaignDir, 'owner-decisions.json'), 'utf-8')) as { decisions: { concept_approval?: unknown }[] }).decisions[0].concept_approval;
+  };
+
+  test('design-approval records the concept approval the dispatch gate reads', () => {
+    withCampaign((campaignDir) => {
+      expect(resolveDesign(campaignDir, { needs_design: true, body_hash: 'abc' }, 'Approve')).toEqual({ issue: 7, body_hash: 'abc' });
+    });
+  });
+
+  test('a rejection records none', () => {
+    withCampaign((campaignDir) => {
+      expect(resolveDesign(campaignDir, { needs_design: true, body_hash: 'abc' }, 'Reject')).toBeUndefined();
+    });
+  });
+
+  test('a design-approval on an issue with no design route (a plan-time UI gate) records none and resolves', () => {
+    withCampaign((campaignDir) => {
+      expect(resolveDesign(campaignDir, { ui: true }, 'Approve')).toBeUndefined();
+    });
+  });
+});
