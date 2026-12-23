@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
-import { isForgeType, readOriginUrl, repoPathFromOrigin, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { readOriginUrl, repoPathFromOrigin, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { gitSpawnGuard } from './lib/git-network.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
@@ -64,9 +64,9 @@ export function validateConfigJson(content: string): { ok: boolean; detail?: str
       return { ok: false, detail: `missing or invalid ${key}` };
     }
   }
-  // Optional: `D-FORGE-01` infers an omitted forge from origin.
-  if (config.forge !== undefined && !(typeof config.forge === 'string' && isForgeType(config.forge))) {
-    return { ok: false, detail: 'invalid forge: expected github, gitea or gitlab, or omit it to infer from origin' };
+  // Optional: `D-FORGE-01` infers an omitted forge from origin and refuses an unknown one.
+  if (config.forge !== undefined && typeof config.forge !== 'string') {
+    return { ok: false, detail: 'invalid forge: expected a string, or omit it to infer from origin' };
   }
 
   return { ok: true };

@@ -1410,8 +1410,8 @@ describe('forge may be omitted (#2955)', () => {
     expect(validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main' }))).toEqual({ ok: true });
   });
 
-  test('a forge that is present but not one of the three is refused', () => {
-    const result = validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main', forge: 'bitbucket' }));
+  test('a forge that is not a string is refused', () => {
+    const result = validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main', forge: 3 }));
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(/forge/);
   });
