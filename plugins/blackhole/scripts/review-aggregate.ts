@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { OUTCOME_STATUSES, severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, severityRank } from './lib/worker-json/constants.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
@@ -296,6 +296,10 @@ function rootCauseKey(finding: Finding): string {
 
 const CLOSED_PRIOR_STATUSES = new Set(['fixed-in-pr', 'resolved']);
 
+const isKnownSeverity = (severity: string): boolean => (SEVERITIES as readonly string[]).includes(severity);
+/** A legacy spelling reads as its tier, so the blocker count below sees it. */
+const withTier = (finding: Finding): Finding => ({ ...finding, severity: normalizeSeverity(finding.severity) });
+
 // Same root cause in one file is one finding (review-core.md § Review convergence rule 3):
 // distinct occurrences are folded into the first finding's `locations[]`.
 function mergeSameRootCause(findings: Finding[]): Finding[] {
@@ -476,9 +480,25 @@ export function aggregateReview(input: {
     };
   }
 
-  const stampedIssueRef = stampIssueRef(input.reviewer.findings, input.issueRef);
+  const reported = input.reviewer.findings.map(withTier);
+  const prior = (input.priorFindings ?? []).map(withTier);
+  // Only a live row must name a tier: a closed one may keep its own words.
+  const untiered = [...reported, ...prior.filter((f) => (f.status ?? 'open') === 'open')].filter((f) => !isKnownSeverity(f.severity));
+  if (untiered.length > 0) {
+    const where = untiered.map((f) => `${f.id ?? `${f.file}:${f.line}`} severity=${JSON.stringify(f.severity)}`).join(', ');
+    return {
+      status: 'error',
+      findings: [],
+      blockers_count: 0,
+      lgtm: false,
+      pareto_candidates: [],
+      unresolved_recheck: [],
+      error: `${untiered.length} finding(s) with a severity other than ${SEVERITIES.join('|')} (${where}) — re-spawn the reviewer, or correct the ledger row`,
+    };
+  }
+
+  const stampedIssueRef = stampIssueRef(reported, input.issueRef);
   const stamped = stampPrRef(stampedIssueRef, input.prRef ?? null);
-  const prior = input.priorFindings ?? [];
   const { kept: fresh, rechecked } = input.convergence
     ? dropRepeatsOfPrior(stamped, prior)
     : { kept: stamped, rechecked: [] };

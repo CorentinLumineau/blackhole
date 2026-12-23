@@ -365,6 +365,8 @@ The id matches in either shape (`1206`, `F-1206`, `F-01206`). Pass every ledger 
 ones too, with every field: an id that two findings answer to since a state merge is refused only when
 both rows and `renumbered_from` are there (`findings-ledger.md` § Status transitions). A row whose `status` is `fixed-in-pr` or `resolved` never counts as a blocker again.
 
+A legacy severity reads as its tier (`findings-ledger.md`). A reviewer finding or an open prior row whose severity is then none of `BLOCK`, `WARN`, `INFO` makes the aggregate return `status: error`.
+
 `--pr-ref`, when passed, is stamped as `pr_ref` (number) onto every finding lacking its own
 `pr_ref` (issue #754) — previously accepted by the CLI but silently dropped before reaching the
 script's output. Omitted, or a finding that already carries its own `pr_ref`, resolves to

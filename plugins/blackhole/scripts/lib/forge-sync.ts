@@ -13,9 +13,10 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, unmetDependencies } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
+import { PARK_REASON } from './campaign-status/pending-decisions.ts';
 import type { PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import { loopIssueTitle } from './improvement-loop/next.ts';
@@ -61,6 +62,8 @@ export type SyncInput = {
    */
   verdictReads?: Record<number, VerdictRead>;
   landings?: Record<number, PrLanding | null>;
+  /** Dependency numbers outside the queue and both lists that the forge says are closed or merged (`readLandedDeps`). */
+  landedDeps?: ReadonlySet<number>;
   /** Queue keys the forge says do not exist (`readIssues`): such an entry is closed. An entry absent from `issues` and from this set is unread and kept. */
   closeIfUnlisted?: ReadonlySet<string>;
   /** The improvement loops of the checkout: a loop's issue counts for the initiative of its loop. */
@@ -564,8 +567,14 @@ export function syncQueue(input: SyncInput): SyncResult {
       }
       if (facts.state === 'closed-unmerged') {
         const { pr_facts: _dropped, last_review: _review, dispatch: _stamp, ...rest } = entry;
-        current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
-        released.push({ issue: n, pr: entry.pr });
+        const gated = entry.status === 'blocked' && waitReason(entry, issues).owner;
+        // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
+        if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
+          current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? entry.notes : PARK_REASON };
+        } else {
+          current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
+          released.push({ issue: n, pr: entry.pr });
+        }
         closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
       }
     }
@@ -624,9 +633,19 @@ export function syncQueue(input: SyncInput): SyncResult {
     issues[key] = next;
   }
 
+  // One recorded before and on no list now is not read again, so the record stands.
+  const landedDep = (entry: SyncedEntry, d: number): boolean =>
+    forgeState.get(String(d)) === 'CLOSED' || prRows.get(d)?.state === 'MERGED' || (!forgeState.has(String(d)) && (input.landedDeps?.has(d) === true || entry.landed_deps?.includes(d) === true));
+  for (const [key, entry] of Object.entries(issues)) {
+    if (DONE_STATUSES.includes(entry.status ?? '')) continue;
+    const { landed_deps: _read, ...rest } = entry;
+    const met = (entry.depends_on ?? []).filter((d) => !issues[String(d)] && landedDep(entry, d));
+    issues[key] = met.length ? { ...rest, landed_deps: met } : rest;
+  }
+
   // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
   const rc = input.blockedRecheck;
-  const landedOnForge = (n: number): boolean => DONE_STATUSES.includes(issues[String(n)]?.status ?? '') || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
+  const landedOnForge = (entry: SyncedEntry, n: number): boolean => !unmetDependencies({ ...entry, depends_on: [n] }, issues).length || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
   for (const [key, entry] of Object.entries(issues)) {
     if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
     const n = Number(key);
@@ -646,7 +665,7 @@ export function syncQueue(input: SyncInput): SyncResult {
       if (issues[key].status === 'ready' || !onlyCycle) continue;
     }
     const blockers = blockersOf(key, entry);
-    if (blockers.length > 0 && blockers.every(landedOnForge)) {
+    if (blockers.length > 0 && blockers.every((b) => landedOnForge(entry, b))) {
       const ref = blockers.map((b) => `#${b}`).join(',');
       issues[key] = { ...entry, status: 'ready', notes: `${RECHECK_RELEASED} blocker-landed ${ref}` };
       rechecked.push({ issue: n, reason: 'blocker-landed', ref });

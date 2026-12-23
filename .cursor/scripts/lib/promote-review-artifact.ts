@@ -48,7 +48,7 @@ export type ReviewPromotionOutput = {
   findingsCount: number;
 };
 
-import { OUTCOME_STATUSES, severityRank } from './worker-json/constants.ts';
+import { OUTCOME_STATUSES, normalizeSeverity, severityRank } from './worker-json/constants.ts';
 import { deriveConcernSlug, reviewTargetPath } from './concern-slug.ts';
 
 const findingKey = (f: LedgerFinding): string => `${f.vcode}\0${f.file}\0${f.line}`;
@@ -126,8 +126,9 @@ export function renderReviewMarkdown(input: ReviewPromotionInput): ReviewPromoti
   // stay visible for disclosure but never count toward the verdict.
   const blocking = findings.filter((f) => f.status !== 'deferred');
   const deferred = findings.filter((f) => f.status === 'deferred');
-  const blockers = blocking.filter((f) => f.severity === 'BLOCK').length;
-  const warns = blocking.filter((f) => f.severity === 'WARN').length;
+  // Fail closed: an open row whose severity names no tier blocks.
+  const blockers = blocking.filter((f) => !['WARN', 'INFO'].includes(normalizeSeverity(f.severity))).length;
+  const warns = blocking.filter((f) => normalizeSeverity(f.severity) === 'WARN').length;
   const verdict: 'LGTM' | 'CHANGES REQUESTED' = blockers > 0 ? 'CHANGES REQUESTED' : 'LGTM';
   // One derivation feeds both the frontmatter `summary:` (the source `documentation/INDEX.md` is
   // regenerated from) and `indexRow`, so the two can never disagree.

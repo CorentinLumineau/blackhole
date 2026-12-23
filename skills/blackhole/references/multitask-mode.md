@@ -88,7 +88,7 @@ Orchestrator turn completes (notification)
   ↓
 Coordinator: bun run scripts/campaign-status.ts → print full dashboard to user
   ↓
-If queue work remains and not blocked on user: resume orchestrator
+If an issue can still progress without the owner: resume orchestrator
   ↓
 END TURN
 ```

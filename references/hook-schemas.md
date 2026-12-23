@@ -47,7 +47,7 @@ Fixture pairs for each role live under [`fixtures/worker-json/`](../fixtures/wor
 
 1. `.blackhole/queue.json` exists and parses as JSON.
 2. **Work remains:** at least one issue with `status: ready` or `status: in-flight`, or checkpoint `## Ready set` non-empty, or checkpoint `## In-flight workers` non-empty.
-3. **No user gate:** no issue `notes` matching `awaiting-user`, `awaiting-plan`, or `awaiting-design` while `status` is `blocked` or `in-flight`.
+3. **Owner waits:** a `ready` or `in-flight` issue whose `notes` wait on the owner (`waitReason(...).owner`, `scripts/lib/campaign-status/blocked-classes.ts`) does not count as work in gate 2; it holds no other issue back.
 4. **Orchestrator doorbell:** stdout `followup_message` emitted only when `subagent_type` resolves to `orchestrator` and file write succeeds.
 5. **Stale barrier (workers only):** checkpoint `## In-flight workers` has active entries **and** stopping worker JSON validates — writes file with `reason: stale_barrier`, no `followup_message`.
 
@@ -87,7 +87,7 @@ Hook **must not** mutate `queue.json`, `findings-ledger.json`, or plan files.
 
 ```json
 {
-  "followup_message": "Blackhole: pending resume-request.json. Run coordinator turn flow — bun run \"<plugin root>/scripts/campaign-status.ts\" (full dashboard), then resume orchestrator with interrupt:false if work remains and queue is not user-blocked. Ack resume-request.json after resume."
+  "followup_message": "Blackhole: pending resume-request.json. Run coordinator turn flow — bun run \"<plugin root>/scripts/campaign-status.ts\" (full dashboard), then resume orchestrator with interrupt:false if an issue can still progress without the owner. Ack resume-request.json after resume."
 }
 ```
 
@@ -102,7 +102,7 @@ Hook **must not** mutate `queue.json`, `findings-ledger.json`, or plan files.
 | 5 | resume hook | writes `resume-request.json`, emits coordinator `followup_message` | file present; coordinator wakes |
 | 6 | coordinator | `bun run scripts/campaign-status.ts` → full dashboard → resume orchestrator | next turn without user chat |
 | 7 | coordinator | delete/ack `resume-request.json` | file absent |
-| 8 | negative | set `notes: awaiting-plan-approval` on in-flight issue, repeat step 4 | hook exits 0, **no** file, **no** followup |
+| 8 | negative | leave only one in-flight issue, noted `awaiting-plan-approval`, repeat step 4 | hook exits 0, **no** file, **no** followup |
 
 ```bash
 bun test scripts/campaign-resume-signal.test.ts
