@@ -62,3 +62,20 @@ describe('parent-landed doc rule', () => {
     expect(prohibitions[0]).toMatch(/never/i);
   });
 });
+
+describe('per-PR merge after review-artifact promotion (#2903)', () => {
+  const body = section(ref('phase-loop.md'), '## Merge protocol');
+
+  test('waits on CI again and pins both merge transports to the green SHA', () => {
+    expect(body).toMatch(/repeat step 2's CI-wait/);
+    expect(body).toContain('--sha <green sha>');
+    expect(body).toContain('--match-head-commit <green sha>');
+    expect(body).not.toContain('head sha from step 0.8');
+  });
+
+  test('the independence check is given the reviewed head in both docs', () => {
+    for (const doc of [body, section(ref('merge-gate.md'), '## Review independence (unconditional)')]) {
+      expect(doc).toMatch(/check-review-independence\.ts[^`]*--reviewed-head <sha>[^`]*--repo-root/);
+    }
+  });
+});

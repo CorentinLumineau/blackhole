@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { runGit, withTempGitRepo } from './lib/test-fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const scriptPath = path.join(root, 'scripts/check-review-independence.ts');
@@ -82,4 +83,64 @@ describe('check-review-independence CLI', () => {
     const r = await run(args({ ledger: path.join(dir, 'missing.json') }));
     expect(r.exitCode).toBe(2);
   });
+});
+
+describe('check-review-independence after review-artifact promotion (#2903)', () => {
+  const commit = (repo: string, file: string): string => {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), `${file}\n`, { flag: 'a' });
+    runGit(repo, ['add', '-A']);
+    runGit(repo, ['commit', '--quiet', '-m', file]);
+    return Bun.spawnSync(['git', 'rev-parse', 'HEAD'], { cwd: repo }).stdout.toString().trim();
+  };
+
+  const check = (repo: string, reviewed: string, head: string) => {
+    const ledger = path.join(repo, '.git', 'findings-ledger.json');
+    const recheck = [{ verdict: 'fixed', reviewer_agent: 'blackhole:reviewer', head: reviewed }];
+    fs.writeFileSync(ledger, JSON.stringify({ findings: [finding({ recheck })] }));
+    return run(['--ledger', ledger, '--pr', '6910', '--head', head, '--reviewed-head', reviewed, '--repo-root', repo]);
+  };
+
+  const withReviewed = (fn: (repo: string, reviewed: string) => Promise<void>) =>
+    withTempGitRepo('review-independence-promotion', (repo) => fn(repo, commit(repo, 'src/a.ts')));
+
+  test('a promotion commit between recheck and merge exits 0', () =>
+    withReviewed(async (repo, reviewed) => {
+      commit(repo, 'documentation/reviews/review-x.md');
+      const r = await check(repo, reviewed, commit(repo, 'documentation/INDEX.md'));
+      expect(r.stderr).toBe('');
+      expect(r.exitCode).toBe(0);
+    }));
+
+  test('a code commit after the recheck exits 1 and names the path', () =>
+    withReviewed(async (repo, reviewed) => {
+      commit(repo, 'documentation/reviews/review-x.md');
+      const r = await check(repo, reviewed, commit(repo, 'src/a.ts'));
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('src/a.ts');
+    }));
+
+  test('code renamed under documentation/ exits 1', () =>
+    withReviewed(async (repo, reviewed) => {
+      fs.mkdirSync(path.join(repo, 'documentation'), { recursive: true });
+      runGit(repo, ['mv', 'src/a.ts', 'documentation/a.ts']);
+      const r = await check(repo, reviewed, commit(repo, 'documentation/INDEX.md'));
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('src/a.ts');
+    }));
+
+  test('a head that does not descend from the reviewed head exits 1', () =>
+    withReviewed(async (repo, reviewed) => {
+      runGit(repo, ['commit', '--quiet', '--amend', '-m', 'rewritten']);
+      const r = await check(repo, reviewed, commit(repo, 'documentation/INDEX.md'));
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain('not an ancestor');
+    }));
+
+  test('--reviewed-head without --repo-root, or an abbreviated SHA, exits 2', () =>
+    withReviewed(async (repo, reviewed) => {
+      const base = ['--ledger', path.join(repo, 'l.json'), '--pr', '6910', '--head', reviewed];
+      expect((await run([...base, '--reviewed-head', reviewed])).exitCode).toBe(2);
+      expect((await run([...base, '--reviewed-head', 'abc1234', '--repo-root', repo])).exitCode).toBe(2);
+    }));
 });
