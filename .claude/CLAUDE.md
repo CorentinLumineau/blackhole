@@ -5,8 +5,10 @@ Project memory for sessions in this checkout (`./.claude/CLAUDE.md`). Plugin-shi
 ## Run the campaign
 
 ```bash
-/goal run blackhole until empty
+/blackhole:blackhole run
 ```
+
+The skill is owner-invoked, so a prose prompt cannot load it. `/goal run blackhole until empty` is an optional loop, set after the skill is loaded.
 
 ## Install the plugin
 

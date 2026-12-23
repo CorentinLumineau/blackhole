@@ -16,9 +16,9 @@
 - [ ] Plan artifact exists: `{repo_root}/.blackhole/plans/issue-N.md`
 - [ ] Planner JSON `status: ready` — do NOT spawn implementer if `blocked`
 - [ ] Standard or group plan: run the plan critic and record its audits (`orchestrator-dispatch.md` § Plan Critic; in a `campaign-chains` run, only the `record` step is left)
-- [ ] Group plan (`group_members` has two or more entries): run `bun run scripts/group-check.ts --plan-file <abs plan> --queue <abs queue.json> --issue <lead> --config <abs config.json>`. On exit 1 with an `over-budget` or a `solo-path` finding, demote the group with `bun run scripts/record-group.ts --campaign-dir <abs .blackhole> --demote <lead>`, then set every former member `phase: plan`, `status: ready` so each one is planned and shipped alone (one issue, one PR)
+- [ ] Group plan (`group_members` has two or more entries): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/group-check.ts --plan-file <abs plan> --queue <abs queue.json> --issue <lead> --config <abs config.json>`. On exit 1 with an `over-budget` or a `solo-path` finding, demote the group with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-group.ts --campaign-dir <abs .blackhole> --demote <lead>`, then set every former member `phase: plan`, `status: ready` so each one is planned and shipped alone (one issue, one PR)
 - [ ] Reformulation posting (issue #456) — when planner JSON validates with `status: ready` and `track` is `quick` or `standard`, post it to the issue thread before implement spawn with the command of § Reformulation posting (skip when `status: blocked`, `track: skip|design|brainstorm`, or `reformulation` fails validation — treat as validation failure, do not advance). See `confidence-gates.md` § Async Two-Band Mapping.
-- [ ] queue.json: phase implement, status ready OR blocked (awaiting-plan-approval); in the same atomic write, set `touch_paths` to the output of `bun run scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <issue>` when it is not `null` (the plan's `## Touch-Paths` plus `## Scope Amendments`), so the Step 3 overlap deferral (`queue-dag.md`) stops reading the config default globs
+- [ ] queue.json: phase implement, status ready OR blocked (awaiting-plan-approval); in the same atomic write, set `touch_paths` to the output of `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-parent.ts --queue <abs queue.json> --plan-touch-paths <issue>` when it is not `null` (the plan's `## Touch-Paths` plus `## Scope Amendments`), so the Step 3 overlap deferral (`queue-dag.md`) stops reading the config default globs
 ```
 
 ## Planner return format
@@ -35,7 +35,7 @@ orchestrator posts the formatted understanding to the issue thread **before** sp
 `implementer`:
 
 ```bash
-bun run scripts/validate-worker-json.ts --role planner --file <planner return JSON> \
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/validate-worker-json.ts --role planner --file <planner return JSON> \
   --print reformulation-comment > <body.md> && gh issue comment <issue_number> --body-file <body.md>
 ```
 
@@ -63,7 +63,7 @@ Staging (ADR-021 D1) — not restated here. Whenever the orchestrator, not the p
 unharnessed always), it spawns the design track through `orchestrator-dispatch.md` § Caller-side Design Fan-out.
 
 Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_screen_passed` with
-`bun run --cwd <plugin root> scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
+`bun run --cwd <plugin root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/plan-gate.ts --issue <N> --campaign-dir <abs .blackhole> --ui <true|false> --security-review-required <true|false>` and parks the issue instead of returning `implement` when either is missing.
 
 ## Plan approval gate
 
@@ -109,18 +109,18 @@ Set `notes: awaiting-plan-approval` until user confirms.
 
 When the wave plan offers the issue as a member of a milestone unit (`wave-plan.ts plan`, `milestoneUnits`; the
 entry gains `initiative` and `milestone_id` only from the claim itself), the first issue of its milestone to
-enter this phase runs `bun run scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
+enter this phase runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole`
 before the planner spawns. Exit 1 (milestone not eligible, forge or `ls-remote` failure) parks nothing: retry next turn.
 An issue the output lists under `dropped` leaves the milestone; plan the `claimed` ones. Hand the planner each
 claimed issue's `reuse` entry (existing plan, design note, staged manifest) and have it extend those instead of
 starting over. When the output carries a `brief` (the initiative's goals and not-goals), end every planner,
 implementer and reviewer prompt of each claimed issue with it, unchanged: fix rounds, re-reviews and members planned
 alone included. For a round that no longer has the claim output, take the entry's `initiative` and run
-`bun run scripts/initiative-claim.ts --brief --initiative <id> --campaign-dir .blackhole`, which only reads the queue. Never
-re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run scripts/initiative-design.ts [--initiative <id>]`; pass
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-claim.ts --brief --initiative <id> --campaign-dir .blackhole`, which only reads the queue. Never
+re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
 ## Phase label
 
-On planner spawn, run `bun run scripts/phase-label.ts --set plan --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked at an owner gate.
+On planner spawn, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --set plan --issue <N> [--wave <W> --run-id <id> --lane <lane>]` (`forge-sync.md` § Phase labels); run `--clear` if blocked at an owner gate.
 <!-- GENERATED by scripts/build.ts from src/references/phase-plan.md — do not hand-edit -->

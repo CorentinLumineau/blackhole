@@ -71,7 +71,7 @@ a copy at `.blackhole/staged/<issue>/{concern-slug}.md` via the same Bash heredo
 pattern (full-destination-path `.tmp` naming — `blackhole-state.md` § Staging, issue #911)
 used for the note file itself (see § Tool policy above), at the absolute repo-root
 staging directory the orchestrator passes at spawn time (`blackhole-state.md` § Staging (ADR-021
-D1)). Append the entry via `bun run --cwd <abs repo-root> scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`).
+D1)). Append the entry via `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stage-manifest.ts append --manifest <abs repo-root>/.blackhole/staged/<issue>/manifest.json --issue <N> --entry-json '<entry json>'` (atomic `.tmp` + rename, never a shell redirect; exit 1 means refused, fix and re-run; an entry containing an apostrophe goes in a file in the worktree passed as `--entry-file <path>` instead of `--entry-json`).
 When `docs_governance.enabled` resolves to `false`,
 skip staging entirely — write nothing, append no manifest entry. This is staging, not a
 promotion commit — no branch exists at Phase 2 (ADR-021 D1); the implementer's carry-step
@@ -140,7 +140,7 @@ than an implementation decision:
   the touched surface — never fabricate a number.
 
 Promotion target: the analysis note is promoted to
-the path `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/analysis-path.ts --issue <N>
+the path `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/analysis-path.ts --issue <N>
 --repo-root <abs repo-root>` prints: `documentation/audits/analysis-{concern-slug}.md`, or the older
 `analysis-issue-N.md` when that file exists (update it in place). Staged at
 `.blackhole/staged/<issue>/<same filename>` — same staging mechanism (Bash heredoc + atomic

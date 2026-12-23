@@ -85,7 +85,7 @@ Binds all eight gate classes, each detailed in its owning file:
 
 ### Initiative sign-off gate (ADR-085)
 
-One owner sign-off gate runs per initiative proposal from `phase-handle.md` § Initiative design step (`bun run scripts/initiative-design.ts [--initiative <id>]`), routed through `askOrPark()` (§ C3 adapter):
+One owner sign-off gate runs per initiative proposal from `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`), routed through `askOrPark()` (§ C3 adapter):
 
 - **What**: approve, revise, or decline the proposed initiative (`id`, `topic`) and its ordered milestone list (issues, `depends_on`, and `touch_paths` per milestone) before persisting it as `active` in `queue.json`.
 - **Why**: `scripts/initiative-design.ts` grouped initiative-less `ready` issues into topic milestones requiring owner sign-off before execution — explicitly call out any `cycles` or `budget.findings` when the script exited `1`.
@@ -147,13 +147,13 @@ classification itself, or the ruling's scope, is ambiguous, `AskQuestion` before
 silently pick a branch.
 
 1. If ambiguous → AskQuestion
-2. If new work → file `bun scripts/forge-scope.ts create gh issue create …` (structured body) → auto-sync ingests
+2. If new work → file `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts create gh issue create …` (structured body) → auto-sync ingests
 3. If queue reorder → update `user_queue_order` after user confirms
 4. If correction to in-flight issue → resume implement worker with scope update
 5. If a durable owner statement (chat message, issue comment, or clarify-gate answer) reads as a
    ruling rather than a one-off task (per the classification fork above) → append it to
    `documentation/reference/product-principles.md` in the same turn:
-   `bun run scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source "<chat, issue #N comment or clarify-gate answer>" --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-ruling.ts --repo-root <abs> --slug <kebab> --source "<chat, issue #N comment or clarify-gate answer>" --verbatim "<exact words>" --interpretation "<durable constraint>" --surface "<glob>" --keywords "<term,term>" [--related "<refs>"]`.
    `--surface` (repeatable) names the files the ruling constrains, `--keywords` the terms in a diff
    that hint it applies. The script assigns the id, raises `rulings_revision` and takes the entry
    layout from the active mercure's template, else the bundled one; never write an entry by hand.
@@ -162,10 +162,10 @@ silently pick a branch.
 
 6. Every owner answer — to a gate (clarify, plan, design, ruling, merge escalation, blocker) or as
    a scope or priority instruction — is recorded the same turn as one dated line:
-   `bun scripts/campaign-record.ts decision --text "<what the owner decided, one line>" [--refs <issues>]`.
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts decision --text "<what the owner decided, one line>" [--refs <issues>]`.
    An answer that changes what the campaign covers ("add the dependency bumps", "park that, I do
    not own it") also updates the scope:
-   `bun scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text "<what>" [--refs <issues>] [--reason "<why>"]`.
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts scope --kind <in|parked|deferred|blocked-upstream|out> --text "<what>" [--refs <issues>] [--reason "<why>"]`.
    One writer per pattern, so an answer is recorded once: in Pattern B the coordinator records
    every answer it relays, and the orchestrator records only an answer given to it directly, never
    one the coordinator relayed; in Pattern C the main-chat orchestrator records every answer.

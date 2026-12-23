@@ -10,6 +10,7 @@ import {
   compileGeminiTargets,
   generateClaudePluginManifests,
 } from './lib/build/targets.ts';
+import { finalizeSkillsRootTrees, skillsRootInvocationErrors } from './lib/build/plugin-runtime.ts';
 import { copyBundledSkills } from './lib/build/trees.ts';
 import { root } from './lib/build/paths.ts';
 
@@ -18,6 +19,9 @@ const main = () => {
   cleanBuildDirectories(targets);
   compileSkillsTarget();
   compileCursorTarget();
+  finalizeSkillsRootTrees();
+  const bare = skillsRootInvocationErrors();
+  if (bare.length) throw new Error(bare.join('; '));
   copyBundledSkills(root);
   copyBundledSkills(path.join(root, '.cursor'));
   compileClaudeNativeTarget();

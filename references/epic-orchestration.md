@@ -24,7 +24,7 @@ an epic: a single concern ships as one PR whatever its size.
 Use `issue-splitting.md` split triggers to decompose the epic into child issues.
 
 ```
-bun scripts/forge-scope.ts create gh issue create --title "Child: <concern>" \
+bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts create gh issue create --title "Child: <concern>" \
   --body "Part of #<parent>
 ## Acceptance criteria
 - [ ] ...
@@ -123,7 +123,7 @@ different paths off an initiative milestone, each with its own plan and PR (`que
   per child. Each child carries a one-line `goal` from its `Part of` / scope line; children that
   share a goal form one milestone. Two milestones never come from one revert unit
   (`issue-splitting.md` § Revert-unit rule).
-- **Grouping**: `bun run scripts/epic-milestones.ts --input <epic.json> --config <config.json>`
+- **Grouping**: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/epic-milestones.ts --input <epic.json> --config <config.json>`
   (pure function of JSON, `scripts/lib/epic-milestones.ts`) prints each milestone's
   `milestone_plan_id` (`<epic>-m<k>`), `lead` (first child in topological order), `children` and
   `stack_on`. A cycle between milestones exits 1 naming the ids.
@@ -139,7 +139,7 @@ different paths off an initiative milestone, each with its own plan and PR (`que
 - **Cross-issue initiatives (ADR-085)**: `§ 7` groups children of a single epic under `milestone_plan_id`.
   To cluster initiative-less `ready` issues across the backlog into long-lived topic milestones
   (`initiatives` / `milestone_id` in `queue.json`), run the design step in
-  `phase-handle.md` § Initiative design step (`bun run scripts/initiative-design.ts [--initiative <id>]`),
+  `phase-handle.md` § Initiative design step (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-design.ts [--initiative <id>]`),
   obtain the one owner sign-off gate per initiative (`clarify-gates.md` § Initiative sign-off gate), and
   claim each milestone just in time at plan start (`phase-plan.md` § Initiative milestone claim).
 

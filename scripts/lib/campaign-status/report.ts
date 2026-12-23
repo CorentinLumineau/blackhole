@@ -62,7 +62,7 @@ export type StatusReportInput = {
   /** Forge host from the origin remote; only Gitea needs it. Absent ⇒ GitHub links. */
   forgeWeb?: { forge: string; host: string | null };
   /** Whether `.blackhole/status-artifact.json` exists with a valid url, whether this host publishes one, and any corrupt state files. Absent ⇒ no never-published alert. */
-  publish?: { artifactPublished: boolean; publishExpected: boolean; corruptFiles?: CorruptStateFile[] };
+  publish?: { artifactPublished: boolean; publishExpected: boolean; corruptFiles?: CorruptStateFile[]; notSynced?: boolean };
   /** The read-time decision journal (`buildDecisionJournal`); absent ⇒ none recorded. */
   decisionJournal?: DecisionJournal;
   /** Keep security-sensitive free text (pending questions, owner and blocked notes, finding summaries); off by default. */
@@ -454,6 +454,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       artifactPublished: input.publish?.artifactPublished ?? false,
       publishExpected: input.publish?.publishExpected ?? false,
       corruptFiles: input.publish?.corruptFiles,
+      notSynced: input.publish?.notSynced,
     }),
     checkpoint: {
       turn: checkpoint.orchestrator_turn_id ?? null,

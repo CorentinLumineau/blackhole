@@ -143,15 +143,15 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `touch_paths` | string[] | Glob patterns for conflict detection |
 | `epic_parent` | number \| null | Child issues link to parent epic |
 | `kind` | `"audit"` \| absent | Optional; set by the forge sync when the issue carries a label of `audit_scope_labels` (`config-template.md`), refreshed every turn, absent on every other entry. No route behaviour reads it yet |
-| `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`) for an entry with no own open PR; an own open PR with no `route` drains to worker step `router` first (`phase-review.md` § Own-lane PR with no recorded route); the orchestrator runs `bun run scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>` on each such router spawn, which counts `router_attempts` and, at the second spawn (`ROUTER_ATTEMPT_LIMIT`), writes the note `awaiting-user: router never recorded a route` so `drainStep` holds the entry for the owner; recording the route clears the counter and that park note (a different note stays). See `### \`route\` object` subsection |
+| `route` | object \| absent | Optional (ADR-004); absent == today's behavior (`plan_mode: full`) for an entry with no own open PR; an own open PR with no `route` drains to worker step `router` first (`phase-review.md` § Own-lane PR with no recorded route); the orchestrator runs `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-route.ts attempt --campaign-dir <abs .blackhole> --issue <N>` on each such router spawn, which counts `router_attempts` and, at the second spawn (`ROUTER_ATTEMPT_LIMIT`), writes the note `awaiting-user: router never recorded a route` so `drainStep` holds the entry for the owner; recording the route clears the counter and that park note (a different note stays). See `### \`route\` object` subsection |
 | `rulings_checked_at` | number \| absent | Optional (issue #422); absent ≡ `0`. The rulings ledger (`documentation/reference/product-principles.md`) frontmatter `rulings_revision` this issue was last validated against — monotonic, never decremented, written only by the orchestrator (single-writer, `blackhole-state.md`) in the same atomic write as the phase transition it accompanies. Set from a planner return whose `ruling_conflicts: []` (`worker-schemas.md` § Rulings ledger (read-input)). Staleness predicate `stale(I)`, the single definition every consumption site cites (`orchestrator.md` § Ruling Re-Check Gate, `orchestrator-runtime.md` § Triage): `stale(I) ≡ ledgerPresent AND docs_governance.enabled AND (I.rulings_checked_at ?? 0) < ledger.rulings_revision` — absent ledger or the config flag `false` means the predicate never fires, byte-identical to today's behavior |
-| `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written on every member by `bun run scripts/record-group.ts --campaign-dir <dir>` from an accepted wave receipt's unit `members` (the lead is the lowest number), after `wave-plan.ts check` accepts the proposal and before the group's lead is dispatched, through the guarded write protocol. When a unit's members differ from the group they carried, the script dissolves the old group, clears its fields on whoever left, and lists the unit in `changed`: a plan already written for the old group no longer fits, so set every issue in its `was` that is not done back to `phase: plan`, `status: ready`, and plan it in the next wave instead of dispatching it. It never dissolves a group with a pull request, a dispatch or a member `in-flight`: a unit that would exits 1 and records nothing, so propose the wave again with that unit's members in `skips`. `record-group.ts --demote <lead>` clears all three fields on every member and sets `group_demoted` (`phase-plan.md` § Checklist). The guard judges the written queue, changed or not, and refuses an incoherent group: a member that is absent, ungrouped, or carries another `group_id`, `group_lead` or `group_members` (`blackhole-state.md` § Write protocol). A non-lead member turns `in-flight` on its lead's receipt unit when that unit lists it in `members` and its own `group_members` equals that list. Absent is one-issue-one-PR |
+| `group_id` | string \| absent | Optional; names the group of issues that ship in one pull request (`wave_scheduling.pr_sizing`, `config-template.md`). Written on every member by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-group.ts --campaign-dir <dir>` from an accepted wave receipt's unit `members` (the lead is the lowest number), after `wave-plan.ts check` accepts the proposal and before the group's lead is dispatched, through the guarded write protocol. When a unit's members differ from the group they carried, the script dissolves the old group, clears its fields on whoever left, and lists the unit in `changed`: a plan already written for the old group no longer fits, so set every issue in its `was` that is not done back to `phase: plan`, `status: ready`, and plan it in the next wave instead of dispatching it. It never dissolves a group with a pull request, a dispatch or a member `in-flight`: a unit that would exits 1 and records nothing, so propose the wave again with that unit's members in `skips`. `record-group.ts --demote <lead>` clears all three fields on every member and sets `group_demoted` (`phase-plan.md` § Checklist). The guard judges the written queue, changed or not, and refuses an incoherent group: a member that is absent, ungrouped, or carries another `group_id`, `group_lead` or `group_members` (`blackhole-state.md` § Write protocol). A non-lead member turns `in-flight` on its lead's receipt unit when that unit lists it in `members` and its own `group_members` equals that list. Absent is one-issue-one-PR |
 | `group_lead` | number \| absent | Optional; the member issue whose branch and PR carry the group. Written with `group_id`, identical on every member |
 | `group_members` | number[] \| absent | Optional; every issue number of the group, the lead included. Written with `group_id`, identical on every member |
 | `initiative` | string \| absent | Optional; the `initiatives` key of the initiative that claimed this issue. Set together with `milestone_id`, never alone. Distinct from the forge `milestone` title and from `milestone_plan_id`. The guard refuses an id the `initiatives` section does not hold |
 | `milestone_id` | string \| absent | Optional; the `id` of the milestone of `initiative` that lists this issue in `issues`. Written with `initiative`. The guard refuses an unknown milestone or one that does not list the issue |
 | `last_review` | `{status, head_sha, at}` \| absent | Optional; the campaign's own review verdict for the entry's `pr`, written at review triage by `scripts/record-review.ts` (`phase-review.md`). `status` is `approved` \| `changes_requested` \| `rethink`; `head_sha` is the reviewed head. The forge sync never writes it: it keeps it on an open PR, and clears it when the PR closes unmerged, the entry switches to another own PR, or the verdict's `head_sha` no longer matches the PR head (a fix-round, `ci-fix` or `rebase` pushed code, so the new head is reviewed again). An `approved` verdict alone survives a moved head while `notes` carry `artifact-unpromoted` or the entry's `adopted.stage` is `carry`, so a `promote-artifact` docs commit does not loop back to review. `pr_facts.verdict` stays the `ai-review:*` label only |
-| `adopted` | object \| absent | Optional; marks an open PR of another lane or a bot that the campaign adopted: `{pr, head_ref, at, stage: plan \| carry \| done, plan_attempts?}`. Live only while `adopted.pr` equals the entry's `pr`, so a closed or replaced PR leaves it inert. Written only by `bun run scripts/record-adoption.ts <subcommand> --campaign-dir <abs .blackhole> --issue <N>` (`adopt` writes the marker and clears a lane or `open PR:` note; `advance` moves `stage` once the staged manifest and the PR's changed files prove the step; `attempt` counts non-ready adoption plans and parks the entry as `awaiting-plan-approval` on a block or a second failure); none of them writes `status`, `phase` or `dispatch`. `drainStep` maps `stage: plan` to the drain step `plan` (planner), `carry` to `promote-artifact`, and `done` to the normal verdict steps (an own PR with no `route` first drains to `router`, `phase-review.md` § Own-lane PR with no recorded route), ahead of the `another lane:` hold; a live `another session:` note, an owner gate and a trunk fix still hold the entry. #2142 (forge-sync keeps the marker) and #2143 (`assertOwnedBranch` accepts `head_ref`) read it, and neither may add a second marker. |
+| `adopted` | object \| absent | Optional; marks an open PR of another lane or a bot that the campaign adopted: `{pr, head_ref, at, stage: plan \| carry \| done, plan_attempts?}`. Live only while `adopted.pr` equals the entry's `pr`, so a closed or replaced PR leaves it inert. Written only by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-adoption.ts <subcommand> --campaign-dir <abs .blackhole> --issue <N>` (`adopt` writes the marker and clears a lane or `open PR:` note; `advance` moves `stage` once the staged manifest and the PR's changed files prove the step; `attempt` counts non-ready adoption plans and parks the entry as `awaiting-plan-approval` on a block or a second failure); none of them writes `status`, `phase` or `dispatch`. `drainStep` maps `stage: plan` to the drain step `plan` (planner), `carry` to `promote-artifact`, and `done` to the normal verdict steps (an own PR with no `route` first drains to `router`, `phase-review.md` § Own-lane PR with no recorded route), ahead of the `another lane:` hold; a live `another session:` note, an owner gate and a trunk fix still hold the entry. #2142 (forge-sync keeps the marker) and #2143 (`assertOwnedBranch` accepts `head_ref`) read it, and neither may add a second marker. |
 | `milestone_plan_id` | string \| absent | Optional; the id (`<epic>-m<k>`) of the plan whose milestone this issue's PR delivers. Written by the orchestrator from a planner milestone-plan return, only when the effective `pr_sizing.mode` is `milestone` (`epic-orchestration.md` § 7); absent under `issue` |
 
 **Group plan**: the lead issue's plan is the group plan (`group_members` has two or more entries). It carries `## Issues` (one `### #N` block per member, criteria `#N.k`, each mapped to a test) and `## Group Size`, checked by `scripts/group-check.ts --queue <queue.json> --issue <lead>`; `scripts/pr-lint.sh` fails a PR whose body `Closes` set differs from the issues its commits name. A one-issue plan has neither section.
@@ -163,8 +163,8 @@ A queue written before the enums above were enforced can still carry a legacy `s
 `scripts/queue-migrate.ts` rewrites them in one pass. Run from the repo that holds the campaign:
 
 ```bash
-bun run scripts/queue-migrate.ts            # dry run: prints each change, writes nothing
-bun run scripts/queue-migrate.ts --apply    # snapshots queue.json to archive/, installs through the guard
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/queue-migrate.ts            # dry run: prints each change, writes nothing
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/queue-migrate.ts --apply    # snapshots queue.json to archive/, installs through the guard
 ```
 
 The same pass cleans `user_queue_order`, which holds **only owner pins** (written by the owner's
@@ -250,12 +250,12 @@ plus the pre-corruption value of `#868`'s stored `body_hash`.
 the title or the body again: an added newline is another hash. On GitHub:
 
 ```bash
-gh issue view <N> --json title,body | bun run scripts/compute-body-hash.ts
+gh issue view <N> --json title,body | bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/compute-body-hash.ts
 ```
 
 The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
 issue answer has both. GitLab calls the body `description`, so rename it on the way:
-`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run scripts/compute-body-hash.ts`.
+`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/compute-body-hash.ts`.
 
 **Worked example**:
 
@@ -379,7 +379,7 @@ overlaps another open PR without being stacked on it.
 Deferral alone cannot protect an overlapping issue once the blocker has an open, unmerged PR:
 under `merge_mode: leave-open` an LGTM'd PR counts as delivered while `main` still lacks its
 changes, so the "cleared" blocker would hand the next wave a stale base. Before creating a
-worktree, run `bun run scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
+worktree, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-parent.ts --queue .blackhole/queue.json --issue <N>
 --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge>` (`pickStackParent`, `scripts/lib/stack-parent.ts`; it
 reads each open PR's files from the turn's open-PR snapshot, one fetch and no per-PR API call,
 unless `--parent-files '{"<parent>": [...]}'` is passed; the config `default_touch_paths` is read
@@ -428,7 +428,7 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    patch-id is unchanged and no conflict was resolved), the earlier LGTM carries and `phase-review.md`
    does not re-review; otherwise the child is reviewed again.
 7. **Native stack (after the child PR opens).** Run
-   `bun run scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-native.ts --repo-slug <owner/repo> --child-pr <child> --parent-pr <parent PR> --target-branch <config.target_branch>
    --repo-root <abs>` (`decideNativeStack` and `applyNativeStack`,
    `scripts/lib/native-stack.ts`, ADR-078). It creates a GitHub native stack of the parent and the
    child, or adds the child to the open stack whose top is the parent, and only for a linear chain of
@@ -437,7 +437,7 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    a fork, a parent mid-stack and any 403, 409 or 422 answer, leaves the base-branch stack from
    items 1-6 exactly as it is; the exit code is 0 either way. No config key selects between them.
    After a native stack exists, persist `merge_after` with
-   `bun run scripts/stack-merge-after.ts --queue <abs queue.json> --child-issue <N> --native-result created|extended|manual`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-merge-after.ts --queue <abs queue.json> --child-issue <N> --native-result created|extended|manual`
    (`mapStackMergeAfter`, `scripts/lib/native-stack.ts`) in the same atomic write that sets `stacked_on`
    and `in-flight`. A `manual` verdict uses the same `merge_after` union as `created`/`extended` — only
    GitHub topology and merge transport fall back to the base-branch stack (V-STACK-03).
@@ -463,7 +463,7 @@ Others with `migration_slot: true` stay `blocked` until slot frees.
 
 ### Steps 4-5 — Wave plan
 
-`bun run scripts/wave-plan.ts plan` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/wave-plan.ts plan` is the executable form: `planWave` (`scripts/lib/pareto-order.ts`)
 computes the gates, the fill and the holds, and prints the wave. Read the code for the rule, not this
 page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
 **drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the
@@ -475,7 +475,7 @@ Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainF
 effective `milestone` mode `planWave` proposes groups (`proposeGroups`, `scripts/lib/wave-group.ts`) and a group takes one slot as one unit
 of the `parallel_max` dispatch, keyed by its lead; its other members are held as `grouped`. Two issues of size `s` or `xs` that name the same file join without a shared epic. An issue stays a singleton when it has no parsed acceptance criteria, its route asks for a security review, its note waits on the owner, its size is `m` or larger, or its `touch_paths` are unknown or may reach a glob while `pr_sizing.solo_paths` is set (`staysAlone`); the size rule does not apply when `initiative-design.ts` packs one topic.
 An eligible initiative milestone (initiative `active`, milestone `pending` or `in-flight`, every `depends_on` milestone over: `merged`, `closed`, or, unless it is a drain milestone, each issue it lists done or moved away) is planned as one unit whatever the mode: its runnable issues of one route chain and step take one slot keyed by the lowest member, and a member with another chain or step is held `milestone-mismatch`. A member that needs a pull request of its own (`needsOwnPr`: security review, owner wait, protected or unknown path) is a unit of its own, or of the issues a recorded group already holds it with. While a parent is open, an unstarted issue of the milestone is held `milestone-dependency` with the parents in `detail`, unless it is `priority:P0`, the fix a `waiting-on-trunk-fix` note names, an issue that a milestone free to plan lists, or one that any of these depends on. `wave-plan.ts plan --record-milestones` appends each issue that left a milestone to its `dropped` array through the write guard without editing `issues`: permanent drops (`closed`, `moved`) close the milestone once every listed issue has left permanently, while `claimed-elsewhere` is transient and keeps the milestone pending (ADR-085).
-`wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run scripts/campaign-status.ts --json`.
+`wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --json`.
 
 **Sharing the slots** (`scripts/lib/wave-share.ts`):
 
@@ -509,7 +509,7 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 On first `sync` with empty queue:
 
 ```bash
-bun scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
+bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
 ```
 
 Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,
