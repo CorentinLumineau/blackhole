@@ -129,7 +129,7 @@ function readParallelInput(campaignDir: string, config: { catchup?: unknown }): 
   try {
     return { ...read, slots: slotsByAccount(), slotsError: null };
   } catch (error) {
-    return { ...read, slots: [], slotsError: error instanceof Error ? error.message : String(error) };
+    return { ...read, slots: [], slotsError: (error as NodeJS.ErrnoException).code ?? 'not a slot file' };
   }
 }
 
