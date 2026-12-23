@@ -19,7 +19,7 @@ export const LIVING_DOCS = {
 } as const;
 
 /** Cited paths that are not files of this repository, each with what it is instead. */
-export const FOREIGN_PATHS: Readonly<Record<string, string>> = {
+export const PATHS_OUTSIDE_THIS_REPO: Readonly<Record<string, string>> = {
   'documentation/README.md': 'a consumer repository may own it',
   'documentation/audits/some-audit.md': 'invented example of a hunt finding',
   'documentation/decisions/ADR-014-new-approach.md': 'invented example of a hunt finding',
@@ -76,7 +76,7 @@ const livingDocs = (repoRoot: string): string[] => {
 };
 
 /** One finding per citation in a living document that does not resolve, and per `foreign` entry that is not needed. */
-export const findUnresolvedCitations = (repoRoot: string, foreign: Readonly<Record<string, string>> = FOREIGN_PATHS): string[] => {
+export const findUnresolvedCitations = (repoRoot: string, foreign: Readonly<Record<string, string>> = PATHS_OUTSIDE_THIS_REPO): string[] => {
   const errors: string[] = [];
   const cited = new Set<string>();
   for (const doc of livingDocs(repoRoot)) {
@@ -91,8 +91,8 @@ export const findUnresolvedCitations = (repoRoot: string, foreign: Readonly<Reco
     }
   }
   for (const target of Object.keys(foreign)) {
-    if (!cited.has(target)) errors.push(`FOREIGN_PATHS: no living document cites ${target}, remove the entry`);
-    else if (fs.existsSync(path.join(repoRoot, target))) errors.push(`FOREIGN_PATHS: ${target} exists here, remove the entry`);
+    if (!cited.has(target)) errors.push(`PATHS_OUTSIDE_THIS_REPO: no living document cites ${target}, remove the entry`);
+    else if (fs.existsSync(path.join(repoRoot, target))) errors.push(`PATHS_OUTSIDE_THIS_REPO: ${target} exists here, remove the entry`);
   }
   return errors;
 };

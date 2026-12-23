@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { findLinkErrors } from '../checks/links.check.ts';
-import { FOREIGN_PATHS, extractCitations, findUnresolvedCitations } from './cited-paths.ts';
+import { PATHS_OUTSIDE_THIS_REPO, extractCitations, findUnresolvedCitations } from './cited-paths.ts';
 import { makeTempDir } from './fs.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -84,8 +84,8 @@ describe('findUnresolvedCitations', () => {
     const root = tree({ 'src/a.md': '`scripts/theirs.ts` `scripts/ours.ts`\n', 'scripts/ours.ts': '' });
     expect(findUnresolvedCitations(root, { 'scripts/theirs.ts': 'consumer' })).toEqual([]);
     expect(findUnresolvedCitations(root, { 'scripts/theirs.ts': 'consumer', 'scripts/ours.ts': 'x', 'scripts/uncited.ts': 'x' })).toEqual([
-      'FOREIGN_PATHS: scripts/ours.ts exists here, remove the entry',
-      'FOREIGN_PATHS: no living document cites scripts/uncited.ts, remove the entry',
+      'PATHS_OUTSIDE_THIS_REPO: scripts/ours.ts exists here, remove the entry',
+      'PATHS_OUTSIDE_THIS_REPO: no living document cites scripts/uncited.ts, remove the entry',
     ]);
   });
 
@@ -94,7 +94,7 @@ describe('findUnresolvedCitations', () => {
   });
 
   test('the link check reports it', () => {
-    const cites = Object.keys(FOREIGN_PATHS).map((p) => `\`${p}\``).join(' ');
+    const cites = Object.keys(PATHS_OUTSIDE_THIS_REPO).map((p) => `\`${p}\``).join(' ');
     const root = tree({ 'src/a.md': `${cites}\n\`scripts/gone.ts\`\n` });
     expect(findLinkErrors(root)).toEqual(['src/a.md:2: cited path does not exist -> scripts/gone.ts']);
   });

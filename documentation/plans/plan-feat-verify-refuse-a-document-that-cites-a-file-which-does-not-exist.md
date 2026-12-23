@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "feat(verify): refuse a document that cites a file which does not exist"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #2833"
 created: 2026-12-23
 last_updated: 2026-12-23
@@ -16,7 +15,9 @@ supersedes_adr: null
 ## Objective
 A living document that cites a repository file or symbol that does not exist fails `verify`.
 
-## Measurement at the base commit
+## Measurement
+Taken at `3528369db`, one commit behind the base; the judged total is the same at the base.
+
 Backticked paths under `src/`, `scripts/`, `documentation/`, `e2e/`, `templates/`, `fixtures/`, `schemas/`, `workflows/` and `.github/`, outside fenced blocks, globs and placeholders in braces or angle brackets:
 
 | document class | missing citations | judged |
@@ -35,7 +36,7 @@ The 21 are no real drift: 3 are rows of the append-only decision log, 2 are a `v
 - **Judged:** hand-written root `*.md`, `src/**/*.md`, `documentation/*.md` except `INDEX.md`, and `documentation/architecture/`, `documentation/reference/` except `decision-log.md`, `documentation/runbooks/`.
 - **Not judged:** plans, decision records, audits, reviews, milestones, investigations, brainstorms, anything archived (`isArchivedDocPath`), and generated files, the root `SKILL.md` included.
 - **The scope is written down** as one exported constant with a short comment in `scripts/lib/cited-paths.ts`, which the check reads.
-- **Paths that are not ours** are one map in the same module, path to reason, on the model of `EXTERNAL_ADR_REFS` in `scripts/checks/links.check.ts`. It classifies non-violations, so it is not a baseline of accepted debt: an entry that no judged document cites, or whose path now exists, fails.
+- **Paths that are not ours** are one map in the same module, `PATHS_OUTSIDE_THIS_REPO`, path to reason, on the model of `EXTERNAL_ADR_REFS` in `scripts/checks/links.check.ts`. It classifies non-violations, so it is not a baseline of accepted debt, and its name must not end in a baseline suffix, which #2832 refuses: an entry that no judged document cites, or whose path now exists, fails.
 - **A citation** is a backticked token that starts with one of the roots above. A trailing `:line`, `#anchor`, `::name` or punctuation is stripped. Globs and placeholders (`*`, `<`, `{`, `$`, `...`, `X.Y.Z`) are skipped.
 - **Symbols:** for `` `path.ts` `name` `` the cited file must declare `name`, exported or not. Requiring an export would refuse two true citations of functions in `workflows/campaign-chains.js`, a script that exports neither.
 - **No new V-code.** The findings join the existing link check result in `scripts/checks/links.check.ts`; the logic lives in `scripts/lib/`, because the check file has little room left.
@@ -47,7 +48,7 @@ Alternative considered: repair or annotate each citation in the documents instea
 - `scripts/lib/cited-paths.test.ts`
 - `scripts/checks/links.check.ts`
 
-Not touched: `scripts/checks/agent-dir-citations.check.ts` and `scripts/checks/doc-health.check.ts` (named in the issue's touch hints; the first judges compiled output only, the second has no room left).
+Not touched: `scripts/checks/agent-dir-citations.check.ts` and `scripts/checks/doc-health.check.ts` (named in the issue's touch hints; the first judges compiled output only, the second has little room left).
 
 Overlap: none found with #2829, #2832, #2834 or #2835.
 
