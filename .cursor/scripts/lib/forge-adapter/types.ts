@@ -97,6 +97,9 @@ export interface ForgeCheck {
     | 'CANCELLED'
     | 'SKIPPED'
     | 'ACTION_REQUIRED'
+    | 'TIMED_OUT'
+    | 'STARTUP_FAILURE'
+    | 'STALE'
     | null;
   /** ISO 8601 start time of the check run. */
   startedAt?: string;

@@ -1,5 +1,5 @@
 import type { ForgeAdapter, ForgeCheck } from '../forge-adapter/types.ts';
-import { withoutSupersededRuns } from '../merge-gate/ci-verdict.ts';
+import { PASSING, withoutSupersededRuns } from '../merge-gate/ci-verdict.ts';
 import type { PrSignal } from './types.ts';
 
 // Review verdict, CI and mergeability of the open PRs the board shows, read through the forge
@@ -12,19 +12,20 @@ import type { PrSignal } from './types.ts';
 export const PR_SIGNAL_CAP = 15;
 
 export const REVIEW_LABEL = 'ai-review:';
-const FAILED = new Set<ForgeCheck['conclusion']>(['FAILURE', 'CANCELLED', 'ACTION_REQUIRED']);
 
 /**
  * The CI verdict of a set of checks. No check at all is `none`, never `green`. A CANCELLED run a
  * newer run provably replaced is dropped first, by the merge gate's own selection rule, so the
- * board and the gate read the same head the same way.
+ * board and the gate read the same head the same way. A finished check outside `PASSING` fails,
+ * whatever its conclusion is named; one with no conclusion has not said how it ended and is still running.
  */
 export function ciOf(allChecks: ForgeCheck[]): Pick<PrSignal, 'ci' | 'failing'> {
   const checks = withoutSupersededRuns(allChecks);
-  const failing = [...new Set(checks.filter((c) => c.status === 'COMPLETED' && FAILED.has(c.conclusion)).map((c) => c.name))].sort();
+  const ended = (c: ForgeCheck): boolean => c.status === 'COMPLETED' && c.conclusion !== null;
+  const failing = [...new Set(checks.filter((c) => ended(c) && !PASSING.has(c.conclusion ?? '')).map((c) => c.name))].sort();
   if (failing.length) return { ci: 'failing', failing };
   if (checks.length === 0) return { ci: 'none', failing: [] };
-  return { ci: checks.some((c) => c.status !== 'COMPLETED') ? 'running' : 'green', failing: [] };
+  return { ci: checks.every(ended) ? 'green' : 'running', failing: [] };
 }
 
 /** The `ai-review:*` verdict a PR carries, without the prefix; null when it carries none. */
