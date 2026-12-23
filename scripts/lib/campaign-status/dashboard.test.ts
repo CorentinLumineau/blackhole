@@ -576,9 +576,10 @@ describe('formatDashboard — Blocked section omits forge-resolved owner items (
     ({ issue: pr, pr, merged_at: merged, source: 'github-actions-runs', heads: 1, agent_wait_ms, reason: agent_wait_ms === null ? 'no_ci_runs' : null }) as const;
   test.each([
     ['no record', null, 'no reading'],
-    ['no merged pull request', [], 'no reading (no merged pull request)'],
+    ['no merged pull request', [], 'no reading (no merged pull request recorded)'],
     ['only unread waits', [reading(1, null), reading(2, null), reading(3, null)], 'no reading; 3 merged pull requests without one'],
-    ['some unread waits', [reading(1, 14 * 60_000), reading(2, 14 * 60_000), reading(3, null)], 'median 14 min over 3 merged pull requests; 1 without a reading'],
+    ['some unread waits', [reading(1, 14 * 60_000), reading(2, 14 * 60_000), reading(3, null)], 'median 14 min over 2 of 3 merged pull requests'],
+    ['a wait just under a minute', [reading(1, 59_900)], 'median 59 s over 1 merged pull request'],
     ['one short wait', [reading(1, 42_000)], 'median 42 s over 1 merged pull request'],
     ['a measured zero', [reading(1, 0)], 'median 0 s over 1 merged pull request'],
   ])('the CI wait line with %s', (_, agentWait, text) => {

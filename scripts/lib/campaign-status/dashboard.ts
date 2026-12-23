@@ -350,16 +350,17 @@ export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'mo
 
 const DECISIONS_SHOWN = 3;
 
-const waitText = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+const waitText = (ms: number): string => (ms < 60_000 ? `${Math.floor(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
 
 /** A median that was not read is "no reading", never 0: a 0 is a measured wait. */
 function agentWaitText(wait: StatusReport['agent_wait'] | undefined): string {
   if (!wait) return 'no reading';
   const { median_ms, pull_requests, without_reading } = wait;
-  if (pull_requests === 0) return 'no reading (no merged pull request)';
+  if (pull_requests === 0) return 'no reading (no merged pull request recorded)';
   const merged = `${pull_requests} merged pull request${pull_requests === 1 ? '' : 's'}`;
   if (median_ms === null) return `no reading; ${merged} without one`;
-  return `median ${waitText(median_ms)} over ${merged}${without_reading ? `; ${without_reading} without a reading` : ''}`;
+  const read = pull_requests - without_reading;
+  return `median ${waitText(median_ms)} over ${without_reading ? `${read} of ` : ''}${merged}`;
 }
 
 // The page's header in text: headline, board counts, the owner's moves, the scope and the latest decisions.

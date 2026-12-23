@@ -1414,9 +1414,11 @@ describe('status --summary (the launch summary)', () => {
     const missing = run(tempCampaign({}), '--json');
     expect(JSON.parse(missing.out).agent_wait).toBeNull();
     expect(missing.err).not.toContain('CI wait not read');
-    const broken = tempCampaign({}, { 'agent-wait.json': { schema_version: 1 } });
-    expect(run(broken).out).toContain('**CI wait (7 days):** no reading\n');
-    expect(run(broken, '--json').err).toContain('status: CI wait not read');
+    for (const readings of [undefined, [null], [{ ...reading, agent_wait_ms: undefined }]]) {
+      const broken = run(tempCampaign({}, { 'agent-wait.json': { schema_version: 1, readings } }));
+      expect(broken.out).toContain('**CI wait (7 days):** no reading\n');
+      expect(broken.err).toContain('status: CI wait not read');
+    }
   });
 
   test('--data reads a recorded worker-context.json into the overview, and omits worker columns without one', () => {
