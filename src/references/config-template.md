@@ -372,6 +372,7 @@ cell leaves out.
 | `incident_mode` | `config` | Concurrency | | Other config |
 | `experiment` | `config` | Fresh session experiment | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
+| `agent_wait` | none | — | The limit of one loop command, which prints its own line; the page shows the wait itself | Other config |
 | `display_targets` | `config` | Verification | | Other config |
 | `decisions` | `run` | Decisions | | Decisions |
 | `merge_mode` | `config` | Merge mode | | Merge |
