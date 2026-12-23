@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, writeJsonAtomic } from '../fs.ts';
+import { scriptCommand } from '../script-command.ts';
 import { statusPageEnabled } from './staleness.ts';
 import type { ConfigSummaryInput } from './types.ts';
 
@@ -12,7 +13,7 @@ export const REFRESH_RECORD = 'status-refresh.json';
 
 /** The one refresh command the gate prints; the full procedure branches per harness in `status-page.md`. */
 export const REFRESH_COMMAND =
-  'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
+  `${scriptCommand('campaign-status.ts')} --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions`;
 
 /** `checkStale`'s verdict: whether the page is stale, whether it is disabled in config, the reason line it prints, and the state files newer than the record. */
 export type StaleCheck = { stale: boolean; disabled: boolean; reason: string; newer: string[] };

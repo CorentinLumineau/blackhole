@@ -47,6 +47,14 @@ export const findMissingCwdPin = (content: string, label: string): string[] => {
   return violations;
 };
 
+// Bun resolves the script path against `--cwd`, and the compiled script path starts with the plugin
+// root already: a placeholder filled with a relative root doubles it and the module is not found. The
+// variable form keeps the current directory when unset.
+const PLACEHOLDER_CWD_RE = /--cwd\s+["`']?<plugin[ -]root>/;
+
+export const findPlaceholderCwdPin = (content: string, label: string): string[] =>
+  content.split('\n').flatMap((line, idx) => (PLACEHOLDER_CWD_RE.test(line) ? [`${label}:${idx + 1}`] : []));
+
 // Sweep scope: `src/agents/*.md` + `src/references/*.md` (non-recursive) plus the root
 // `src/SKILL.md`, which documents its own bootstrap-time invocation and so carries the same
 // class of call site, and every declared build-input-only module directory (ADR-034), whose
@@ -70,7 +78,10 @@ export const sweepTargets = (): string[] => [
 ];
 
 const checkCwdPinGuard = (): CheckResult => {
-  const violations = sweepTargets().flatMap((target) => findMissingCwdPin(read(target), target));
+  const violations = sweepTargets().flatMap((target) => {
+    const content = read(target);
+    return [...findMissingCwdPin(content, target), ...findPlaceholderCwdPin(content, target)];
+  });
   if (violations.length) return { id: 'V-CWDPIN-01', ok: false, detail: violations.join('; ') };
   return { id: 'V-CWDPIN-01', ok: true };
 };

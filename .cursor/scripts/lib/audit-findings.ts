@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto';
 import * as path from 'path';
+// The import puts the contract in every bundle's runtime closure; `loadContract` reads it by path.
+import '../../schemas/mercure-audit-contract.json';
 import { readJsonFile } from './fs.ts';
 import { PARETO_FILING_FLOOR, formatParetoLine, paretoLabel, paretoPriority } from './pareto.ts';
 import { MERCURE_SEVERITY_TIERS } from './worker-json/constants.ts';
 
-// Adapter for the Mercure-owned audit contract vendored at documentation/audits/mercure-audit-contract.json.
+// Adapter for the Mercure-owned audit contract vendored at schemas/mercure-audit-contract.json.
 // Pure: no network and no ledger write; the orchestrator stays the single writer of the ledger.
 
 export type AuditContract = {
@@ -51,7 +53,7 @@ export type LedgerRowDraft = {
 
 export type IssueDraft = { title: string; labels: string[]; body: string };
 
-export const CONTRACT_PATH = path.join(import.meta.dirname, '..', '..', 'documentation', 'audits', 'mercure-audit-contract.json');
+export const CONTRACT_PATH = path.join(import.meta.dirname, '..', '..', 'schemas', 'mercure-audit-contract.json');
 
 const SUPPORTED_MAJOR = /^1\.\d+\.\d+$/;
 const MAJOR_OF = /^(\d+)\./;

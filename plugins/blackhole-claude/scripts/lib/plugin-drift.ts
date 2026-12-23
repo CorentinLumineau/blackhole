@@ -195,9 +195,11 @@ export const readPluginUpdateSnapshot = (campaignDir: string): PluginUpdateSnaps
   }
 };
 
-/** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`; null when neither reads. */
+/** The plugin's own version: its `.claude-plugin/plugin.json`, else its `package.json`, else the root
+ * `plugin.json` an Antigravity bundle carries; null when none reads. */
 export const readPluginVersion = (pluginRoot: string): string | null => {
-  for (const file of [path.join(pluginRoot, '.claude-plugin', 'plugin.json'), path.join(pluginRoot, 'package.json')]) {
+  for (const rel of [path.join('.claude-plugin', 'plugin.json'), 'package.json', 'plugin.json']) {
+    const file = path.join(pluginRoot, rel);
     try {
       const version = (readJsonFile(file, file) as { version?: unknown }).version;
       if (typeof version === 'string' && version) return version;

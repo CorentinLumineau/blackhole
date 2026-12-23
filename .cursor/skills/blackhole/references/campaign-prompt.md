@@ -96,7 +96,7 @@ effort policy of `model-routing.md` (see `orchestrator-delegation.md` § Worker 
   violating Pattern B role separation.
 - Orchestrator mis-spawn: workers skip planner gate, touch-path enforcement, and
   structured JSON return schemas (`worker-schemas.md`).
-- SubagentStop hook (`templates/hooks/subagent-stop-validate.json`) matches agent
+- SubagentStop hook (`.cursor/templates/hooks/subagent-stop-validate.json`) matches agent
   **names** from attached files (`planner`, etc.) — generic spawns bypass
   validation.
 - Symptom checklist: subagent ignores Touch-Paths, writes outside

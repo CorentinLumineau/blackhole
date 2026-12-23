@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary, confinedSettings } from './confinement.ts';
 import { withTempDirAsync } from '../test-fixtures.ts';
-import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
+import { buildEffects, sandboxIsolationEnv, withEvalSandbox, type SandboxSnapshot } from './sandbox.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
 
@@ -294,4 +294,17 @@ describe('sandbox seeds and forge seed', () => {
       'seed "no/such/file" does not exist',
     );
   }, 60_000);
+});
+
+describe('buildEffects scrubbing', () => {
+  it('scrubs an address at the start of a line in a forge write', () => {
+    const snap = (body: string[]): SandboxSnapshot => ({
+      head: '',
+      refs: { work: {}, remote: {} },
+      status: [],
+      forgeWrites: body.map((b) => ({ argv: ['pr', 'create', '--body', b] })) as SandboxSnapshot['forgeWrites'],
+    });
+    const effects = buildEffects('f', snap([]), snap(['Contact:\nqa@example.com']), '/scratch-dir');
+    expect(JSON.stringify(effects.summary.forgeWrites)).toContain(JSON.stringify('Contact:\n<redacted>'));
+  });
 });

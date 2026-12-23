@@ -1616,12 +1616,12 @@
       "tier": 0,
       "tests": [
         {
-          "path": "scripts/verify.vcode-citation.test.ts",
+          "path": "scripts/verify.adr-status.test.ts",
           "needle": "V-ADR-04",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/checks/adr-status.check.ts",
-          "why": "Script-enforced V-code exercised by scripts/verify.vcode-citation.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/verify.adr-status.test.ts."
         }
       ],
       "exemption": null,
@@ -2392,12 +2392,12 @@
       "tier": 0,
       "tests": [
         {
-          "path": "scripts/router-local-analyze.test.ts",
+          "path": "scripts/design-aggregate.test.ts",
           "needle": "V-AUTO-01",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/design-aggregate.ts",
-          "why": "Script-enforced V-code exercised by scripts/router-local-analyze.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/design-aggregate.test.ts."
         }
       ],
       "exemption": null,
@@ -2667,7 +2667,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 140,
-      "expected": "A documented bun run invocation of a script listed in TARGET_SCRIPTS (scripts/checks/cwd-pin-guard.check.ts) omits a --cwd pin matching its --repo-root value",
+      "expected": "A documented bun run invocation of a script listed in TARGET_SCRIPTS (scripts/checks/cwd-pin-guard.check.ts) omits a --cwd pin matching its --repo-root value, or any documented --cwd value is an angle-bracket plugin-root placeholder instead",
       "severity": "BLOCK",
       "site": "scripts/checks/cwd-pin-guard.check.ts",
       "tier": 0,
@@ -2817,7 +2817,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 146,
-      "expected": "Audit-contract conformance — a scanned source line depends on an auto mode (AUTO_MODE, --auto) without a non-dependency marker, the vendored documentation/audits/mercure-audit-contract.json carries a contract_version outside major 1, or a p",
+      "expected": "Audit-contract conformance — a scanned source line depends on an auto mode (AUTO_MODE, --auto) without a non-dependency marker, the vendored schemas/mercure-audit-contract.json carries a contract_version outside major 1, or a present PHILOS",
       "severity": "BLOCK",
       "site": "scripts/checks/audit-conformance.check.ts",
       "tier": 0,
@@ -3093,12 +3093,12 @@
       "tier": 0,
       "tests": [
         {
-          "path": "scripts/verify.agents.test.ts",
+          "path": "scripts/wave-plan.test.ts",
           "needle": "V-WAVE-01",
           "strength": "row",
           "kind": "behavioural",
           "executes": "scripts/wave-plan.ts",
-          "why": "Script-enforced V-code exercised by scripts/verify.agents.test.ts."
+          "why": "Script-enforced V-code exercised by scripts/wave-plan.test.ts."
         }
       ],
       "exemption": null,

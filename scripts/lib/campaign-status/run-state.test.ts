@@ -43,7 +43,7 @@ describe('run panel: route, sleep mode and coordination', () => {
     for (const runContext of [null, {}, { route: 'C' }]) {
       const panel = buildRunPanel({ config: {}, runContext, pending: [] });
       expect(panel.route).toBeNull();
-      expect(valueOf(runRows(panel), 'Run route')).toBe('not recorded (bun run scripts/run-context.ts writes it)');
+      expect(valueOf(runRows(panel), 'Run route')).toBe('not recorded (run-context.ts writes it)');
     }
   });
 

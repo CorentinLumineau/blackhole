@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { RULES_LIST } from './facts.ts';
-import { DISTRIBUTION_AGENT_DIR, root } from './paths.ts';
+import { AGENT_NAMES, RULES_LIST } from './facts.ts';
+import { DISTRIBUTION_AGENT_DIR, ROLE_PROMPTS_DIR, root } from './paths.ts';
 import {
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
@@ -32,6 +32,21 @@ export const ANTIGRAVITY_PLUGIN_ROOT_NOTE =
   'In consumer repos, set `BLACKHOLE_PLUGIN_ROOT` to that directory so every ' +
   '`bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/...` command resolves to the bundled scripts there ' +
   '(or `./scripts/...` when running inside the blackhole repo itself).\n';
+
+/** A worker handed only its role file never sees the SKILL.md note, so each role file says it itself. */
+export const ANTIGRAVITY_ROLE_ROOT_LINE =
+  '`${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, ' +
+  'else the directory four directories above the one holding this file, and export it before running commands.';
+
+const addRoleRootLine = (destRoot: string): void => {
+  for (const name of AGENT_NAMES) {
+    const file = path.join(destRoot, ROLE_PROMPTS_DIR, `${name}.md`);
+    if (!fs.existsSync(file)) continue;
+    const content = fs.readFileSync(file, 'utf-8');
+    const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(content)?.[0] ?? '';
+    fs.writeFileSync(file, `${frontmatter}\n${ANTIGRAVITY_ROLE_ROOT_LINE}\n${content.slice(frontmatter.length)}`, 'utf-8');
+  }
+};
 
 const DISABLE_MODEL_INVOCATION_LINE_RE = /^disable-model-invocation:\s*true\s*$/;
 
@@ -166,16 +181,21 @@ export const finalizeAntigravityPluginBundle = (destRoot: string, repoRoot: stri
     skillPath,
     skillNote: ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   });
+  addRoleRootLine(destRoot);
   finalizeAntigravityWorkspaceSkill(destRoot);
 };
 
-/** Shape errors for a finalized Antigravity bundle: missing runtime scripts, compiled files that
- * still cite the repo-relative bundle path, or unrewritten repo-relative script calls. */
-export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] =>
-  pluginRuntimeErrors({
+/** Shape errors for a finalized Antigravity bundle: missing runtime scripts or role prompts, compiled
+ * files that still cite the repo-relative bundle path, or unrewritten repo-relative script calls. */
+export const antigravityPluginRuntimeErrors = (destRoot: string, repoRoot: string = root): string[] => [
+  ...pluginRuntimeErrors({
     label: 'Antigravity bundle',
     destRoot,
     repoRoot,
     checkBundledTemplates: true,
     forbiddenCitationPrefix: `${DISTRIBUTION_AGENT_DIR}/`,
-  });
+  }),
+  ...AGENT_NAMES.map((name) => path.join(ROLE_PROMPTS_DIR, `${name}.md`))
+    .filter((rel) => !fs.existsSync(path.join(destRoot, rel)))
+    .map((rel) => `Antigravity bundle: missing role prompt ${rel.split(path.sep).join('/')}`),
+];

@@ -179,7 +179,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 function routeValue(p: RunPanel): string {
   const r = p.route;
-  if (!r) return 'not recorded (bun run scripts/run-context.ts writes it)';
+  if (!r) return 'not recorded (run-context.ts writes it)';
   const parts = [`pattern ${r.pattern}`, `host ${r.host ?? 'unknown'}`, `state ${r.state_store ?? 'unknown'}`, `questions ${r.question_channel ?? 'unknown'}`, `forge ${r.forge_channel ?? 'none'}`];
   if (r.worker_cap !== null) parts.push(`worker cap ${r.worker_cap} (git worktree add blocked)`);
   if (r.missing.length) parts.push(`missing ${r.missing.join(', ')}`);

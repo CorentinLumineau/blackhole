@@ -247,14 +247,14 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
 }
 
 /** What `scripts/build.ts` reads. */
-const BUILD_INPUTS = ['src', 'scripts', 'templates', 'vendor', 'schemas', 'workflows', 'package.json'];
+export const BUILD_INPUTS = ['src', 'scripts', 'templates', 'vendor', 'schemas', 'workflows', 'package.json'];
 
 /**
  * A session runs the built plugin, `recordedInputs` hashes `src/`: refuse when the two differ. The build cleans the
  * generated trees under its own root, so it runs on a copy, never in the checkout. A repo with no build script has
  * nothing to compare.
  */
-function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
+export function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
   if (!fs.existsSync(path.join(repoRoot, 'scripts', 'build.ts'))) return;
   const digest = (dir: string): string =>
     fs.existsSync(dir)
@@ -268,11 +268,12 @@ function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
     }
     const modules = path.join(repoRoot, 'node_modules');
     if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(copy, 'node_modules'), 'junction');
-    const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
-    if (build.status !== 0) throw new Error(`build failed, nothing recorded: ${build.stderr || build.stdout}`);
+    const build = spawnSync(process.execPath, ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
+    if (build.status !== 0) throw new Error(`build failed: ${build.stderr || build.stdout}`);
     const relative = path.relative(repoRoot, pluginDir);
-    if (digest(path.join(copy, relative)) !== digest(pluginDir)) {
-      throw new Error(`${relative} is out of sync with src/; nothing recorded. Run \`bun run build\`, then eval:record again.`);
+    const built = digest(path.join(copy, relative));
+    if (!built || built !== digest(pluginDir)) {
+      throw new Error(`${relative} is out of sync with src/. Run \`bun run build\`, then retry.`);
     }
   } finally {
     fs.rmSync(copy, { recursive: true, force: true });

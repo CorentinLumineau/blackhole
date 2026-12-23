@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import {
   checkEnforcementCoverage,
@@ -5,6 +6,9 @@ import {
 } from '../lib/eval/enforcement-coverage.ts';
 import { DEFAULT_EVALS_REL } from '../lib/eval/fixture-lock.ts';
 import { replayAll } from '../lib/eval/replay.ts';
+import { SCORE_BASELINE_PATH, collectScoreInputs, compareScoreToBaseline, scoreDimensions } from '../lib/eval/scorer.ts';
+import type { EvalScoreReport } from '../lib/eval/types.ts';
+import { readJsonFile } from '../lib/fs.ts';
 
 type CheckResult = { id: string; ok: boolean; detail?: string };
 const root = path.resolve(import.meta.dirname, '..', '..');
@@ -30,11 +34,27 @@ export const checkEnforcementInventoryCoverage = (repoRoot: string = root): Chec
   };
 };
 
+/** Never blocks: clearing these takes a paid recording. */
+function scoreAdvisories(repoRoot: string): string[] {
+  try {
+    const input = collectScoreInputs(repoRoot);
+    const notes: string[] = [];
+    if (input.notReRecorded?.size) notes.push(`advisory: not re-recorded: ${[...input.notReRecorded].sort().join(', ')}`);
+    const baselinePath = path.join(repoRoot, SCORE_BASELINE_PATH);
+    if (fs.existsSync(baselinePath)) {
+      const { regressions } = compareScoreToBaseline(scoreDimensions(input), readJsonFile(baselinePath, SCORE_BASELINE_PATH) as EvalScoreReport);
+      if (regressions.length) notes.push(`advisory: eval score below ${SCORE_BASELINE_PATH}: ${regressions.join(', ')}`);
+    }
+    return notes;
+  } catch (e) {
+    return [`advisory: eval score not compared (${(e as Error).message})`];
+  }
+}
+
 export const checkFixtureStalenessLocks = (repoRoot: string = root): CheckResult => {
   const res = checkEvalFixtureLocks(repoRoot);
-  return res.ok
-    ? { id: 'V-EVAL-02', ok: true }
-    : { id: 'V-EVAL-02', ok: false, detail: res.failures.join('; ') };
+  const detail = [...res.failures, ...scoreAdvisories(repoRoot)].join('; ');
+  return { id: 'V-EVAL-02', ok: res.ok, ...(detail ? { detail } : {}) };
 };
 
 export const checkOfflineBehaviourReplay = (repoRoot: string = root): CheckResult => {

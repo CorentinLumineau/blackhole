@@ -77,7 +77,7 @@ What stays open:
 
 ## Recorded fixtures
 
-A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`.
+A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`. `V-EVAL-02` in `bun run verify` names these fixtures and any `eval:score --compare` regression against the committed baseline as advisory text; neither fails the check.
 
 The comparison covers the lock's inputs only: the composed prompt, the fixture's own files and seeds, and the listed audit modules. A reference the agent reads on demand is not compared. Because the session runs the built plugin, `eval:record` builds a temporary copy of the sources and records nothing when `plugins/blackhole-claude/` differs from that build: run `bun run build` first. It writes nothing outside the fixtures, and skips the comparison when there is nothing to record.
 
@@ -88,5 +88,7 @@ A transcript keeps the tool calls with their input and, for each return, the cal
 The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands of a Bash call. It does not parse a command inside `bash -c` or a heredoc.
 
 ## Exemption-budget ratchet
+
+A unit-test citation in `fixtures/evals/coverage-map.json` counts only when its needle sits in a non-empty `it`/`test`, or titles a `describe` holding one, with no skipped ancestor. A `behavioural` citation's test must also import or spawn its `executes` file.
 
 `fixtures/evals/exemption-budget.json` holds `budget` (permanent exemptions), `pendingFixture` (rows still waiting for a fixture) and `minRows`. `V-EVAL-01` fails if a count rises or the row count drops below `minRows`; lower the numbers as fixtures land, never raise them. Exemption reasons come from the closed `reasons` list in the same file.
