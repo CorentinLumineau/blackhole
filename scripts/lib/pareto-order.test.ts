@@ -864,7 +864,7 @@ describe('milestone units', () => {
 
     test('does not hold what an issue of the open parent depends on, however far down', () => {
       const out = plan({ '2': item({ depends_on: [9] }), '9': item({ depends_on: [3] }), '3': item({ depends_on: [4] }), '4': item() }, waiting());
-      expect(out.held.sort((a, b) => a.issue - b.issue)).toEqual([2, 3, 9].map((issue) => ({ id: `r#${issue}`, issue, reason: 'unmet-dependency' })));
+      expect(out.held.sort((a, b) => a.issue - b.issue)).toEqual([[2, 9], [3, 4], [9, 3]].map(([issue, dep]) => ({ id: `r#${issue}`, issue, reason: 'unmet-dependency', detail: [`r#${dep}`] })));
       expect(out.units.map((u) => u.issue)).toEqual([4]);
     });
 
@@ -1039,4 +1039,10 @@ describe('planWave sizes the wave from the total', () => {
   test('a pause is named in the decision', () => {
     expect(wave({ usage: usage({ verdict: 'STOP-CAMPAIGN', workers: 0, reasons: ['weekly 80% >= 80%'] }) }).scale).toMatchObject({ slots: 0, limited_by: 'stop', reason: '4 to 2: limited by stop (usage STOP-CAMPAIGN: weekly 80% >= 80%)' });
   });
+});
+
+test('#2956 a dependency outside the queue is met once the sync recorded it in landed_deps', () => {
+  const entry = { status: 'ready', depends_on: [5] };
+  expect(waveOf({ '10': entry }).waves[10]).toBe(1);
+  expect(waveOf({ '10': { ...entry, landed_deps: [5] } }).waves[10]).toBe(0);
 });

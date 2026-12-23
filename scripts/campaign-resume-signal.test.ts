@@ -11,7 +11,6 @@ import {
   detectStaleBarrier,
   DOORBELL_MESSAGE,
   evaluateResumeHook,
-  hasUserGate,
   hasWorkRemaining,
   mergeResumeRequest,
   readResumeRequest,
@@ -56,9 +55,15 @@ describe('resolveCampaignAgent', () => {
 });
 
 describe('resume gates', () => {
-  test('detects user gate from awaiting-plan notes', () => {
-    const queue = readFixture('queue-user-blocked.json');
-    expect(hasUserGate(queue.issues)).toBe(true);
+  test('an owner-gated queue leaves no work', () => {
+    expect(hasWorkRemaining(readFixture('queue-user-blocked.json'))).toBe(false);
+  });
+
+  test('#2956 one issue waiting on the owner leaves the other startable issue as work', () => {
+    const gated = { status: 'blocked', notes: 'awaiting-user-clarification' };
+    expect(hasWorkRemaining({ issues: { '1': gated, '2': { status: 'ready' } } })).toBe(true);
+    expect(hasWorkRemaining({ issues: { '1': gated, '2': { status: 'in-flight', notes: 'awaiting-plan-approval' } } })).toBe(false);
+    expect(hasWorkRemaining({ issues: { '2': { status: 'ready', notes: 'awaiting-owner-on-return' } } })).toBe(false);
   });
 
   test('work remains from ready issues', () => {
@@ -154,6 +159,7 @@ describe('evaluateResumeHook integration', () => {
       path.join(tmpDir, 'queue.json'),
       JSON.stringify(readFixture('queue-user-blocked.json'), null, 2),
     );
+    fs.rmSync(path.join(tmpDir, 'campaign-checkpoint.md'), { force: true });
     const input = readFixture('hook-orchestrator-stop.json');
     const result = evaluateResumeHook(input, tmpDir);
     expect(result.action).toBe('none');
