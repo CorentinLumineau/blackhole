@@ -117,19 +117,20 @@ Round limits and the `rethink` escalation are defined only there.
 
 ### Splitting a member out of a group
 
-A group's pull request is red and one member causes it: take that member out instead of holding the others. Do it only when both hold:
+One member holds a group's pull request back: take that member out instead of holding the others. Do it only when both hold:
 
-- it **alone** breaks CI: every failing step points at files or tests that only its commits touch;
+- it is the **only** cause: every failing CI step points at files or tests that only its commits touch, or every gap and BLOCK of the review round is about it (`review-core.md`, `criteria_gaps`);
 - its commits **can be removed**: `git revert --no-edit <its commits, newest first>` in the group's worktree applies with no conflict.
 
-Otherwise the group goes through the fix loop as one unit. Never split the lead out: the branch, the plan and the pull request carry its
-number. When the lead is the cause, split the other members out.
+Otherwise the group goes through the fix loop as one unit. So does a group whose lead is the cause: the lead cannot be split out, since the
+branch, the plan and the pull request carry its number.
 
 1. Push the revert to the group's branch, and take the member's `Closes #N` and its proof out of the pull request body.
    This comes first: the next forge sync links an issue again to a pull request that still closes it.
 2. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-group.ts --campaign-dir <abs .blackhole> --split <N> [--lane <pinned>]`: the member goes back to `ready` in phase
-   `plan`, is never grouped again, and its claim and label are released. The others keep their group and their claims.
-3. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --clear --issue <N>`, and a comment on the issue that says which step failed.
+   `plan` (a `blocked` one stays blocked, with its note), is never grouped again, and its claim and label are released. The others keep their group and their claims.
+3. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/release-claims.ts --campaign-dir <abs .blackhole> --issues <N>` takes the configured `claim_labels` off, and
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --clear --issue <N>` the phase label. Comment on the issue which step or criterion failed.
 4. Take the member's block out of the group's plan, then review the new head: an approval of the old one does not cover it.
 
 ## Implementer spawn framing

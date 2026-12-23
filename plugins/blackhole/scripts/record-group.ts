@@ -69,8 +69,11 @@ const split = async (queue: Record<string, any>, member: number): Promise<void> 
   // A milestone claim labels under the default lane when the campaign has none.
   const lane = configured ?? (queue.issues[String(member)].initiative ? resolveInitiativeLane(null) : null);
   const claim = await runClaim(['--release', String(member), '--campaign-dir', dir, ...(lane ? ['--lane', lane] : [])]);
-  install(plan.queue);
-  console.log(JSON.stringify({ split: plan.split, claim: claim.verdict, written: true }));
+  // The release took a while on the forge: split the queue as it is now.
+  const current = planSplitMember({ queue: readJsonFile(queuePath, queuePath) as Record<string, any>, member, now: new Date().toISOString() });
+  if (!current.ok) return fail(current.reason);
+  if (current.written) install(current.queue);
+  console.log(JSON.stringify({ split: plan.split, claim: claim.verdict, written: current.written }));
 };
 
 try {

@@ -137,8 +137,6 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
 
   const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, opts.git ?? runGit)] as const));
   const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
-  // The members of a group share the branch of their lead.
-  const groupBranch = [...views.values()].find(({ guard }) => guard.ownBranch)?.guard.ownBranch ?? null;
   const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
   const listTruncated = openPrs.length >= COUNT_LIMIT;
   // Confirm an existing PR is actually open on the forge; a stale closed PR number in queue.json never bypasses the cap.
@@ -179,9 +177,10 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   }
 
   const got = store ? acquireClaims(store, issues, me, claimedAt) : null;
+  const wasOurs = (n: number): boolean => standingOf(got?.before.get(n) ?? null, me, claimedAt) === 'mine';
   // Refs won just now are given back when the work turns out not to be ours.
   const freeRefs = (): void => {
-    const won = got?.won.filter((n) => standingOf(got.before.get(n) ?? null, me, claimedAt) !== 'mine') ?? [];
+    const won = got?.won.filter((n) => !wasOurs(n)) ?? [];
     if (store && won.length) releaseClaims(store, won, me, claimedAt);
   };
   if (got?.lost.length) {
@@ -189,10 +188,20 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue: got.lost[0].issue, ...named, lane };
   }
   const warning = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect ${issues.map((n) => `#${n}`).join(', ')}` } : {};
-  const labelled: number[] = [];
+  /** The issues this call may have labelled and must give back; one that was ours before the call is never among them. */
+  const labelled = new Set<number>();
   const undo = async (): Promise<void> => {
     freeRefs();
-    for (const n of labelled) await adapter.release(n, lane as string);
+    const left: string[] = [];
+    for (const n of labelled) {
+      try {
+        await adapter.release(n, lane as string);
+        labelled.delete(n);
+      } catch (error) {
+        left.push(`#${n} may keep its label (${error instanceof Error ? error.message : String(error)})`);
+      }
+    }
+    if (left.length) throw new Error(left.join(', '));
   };
   let user: string | undefined;
   const verdicts: ClaimResult['verdict'][] = [];
@@ -200,13 +209,17 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     if (lane !== null) user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
     for (const n of issues) {
       const { guard } = views.get(n) as ReturnType<typeof guardFor>;
-      const known = guardAfterClaim({ ...guard, ownBranch: guard.ownBranch ?? groupBranch }, got?.before.get(n) ?? null, me);
+      const known = guardAfterClaim(guard, got?.before.get(n) ?? null, me);
+      // A label write can fail halfway. Only a ref shows the issue was not ours before, so without one nothing is taken back.
+      if (lane !== null && got?.won.includes(n) && !wasOurs(n)) labelled.add(n);
       const result = lane === null ? await probeIssue(adapter, n, known, { leaseHours, now }) : await adapter.claim(n, lane, user as string, { leaseHours, now, guard: known });
+      const isLabelled = result.verdict === 'CLAIMED' || result.verdict === 'RECLAIMED';
+      if (!isLabelled) labelled.delete(n);
+      else if (!wasOurs(n)) labelled.add(n);
       if (result.verdict === 'HELD' || result.verdict === 'CLOSED') {
         await undo();
         return { ...result, issue: n, ...named, lane, ...(lane === null ? {} : { user, ...warning }) };
       }
-      if (result.verdict === 'CLAIMED' || result.verdict === 'RECLAIMED') labelled.push(n);
       verdicts.push(result.verdict);
       if (issues.length === 1 && lane !== null) return { ...result, issue: n, lane, user, ...warning };
     }
