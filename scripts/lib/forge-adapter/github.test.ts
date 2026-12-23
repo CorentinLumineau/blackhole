@@ -401,6 +401,14 @@ describe('GitHubForgeAdapter (REST)', () => {
     await expect(adapter.labelRemove({ type: 'issue', number: 6 }, ['stale'])).rejects.toThrow('HTTP 403');
   });
 
+  test('an issue carries its author association, a bot none', async () => {
+    const row = (user: object) => JSON.stringify({ number: 3, title: 't', body: '', labels: [], milestone: null, state: 'open', author_association: 'NONE', user });
+    mockApi(() => ({ stdout: row({ type: 'User' }) }));
+    expect((await adapter.issueView(3))?.authorAssociation).toBe('NONE');
+    mockApi(() => ({ stdout: row({ type: 'Bot' }) }));
+    expect((await adapter.issueView(3))?.authorAssociation).toBeUndefined();
+  });
+
   test('prView maps base ref, fork flag, draft and creation time', async () => {
     mockApi(() => ({
       stdout: prRow(8, {

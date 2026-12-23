@@ -26,6 +26,18 @@ describe('doc-related CLI', () => {
     });
   });
 
+  test('without --title it reads the title from the campaign queue', () => {
+    withTempDir('doc-related-cli-', (root) => {
+      fs.mkdirSync(path.join(root, 'documentation/audits'), { recursive: true });
+      fs.writeFileSync(path.join(root, 'documentation/audits/widget-cache.md'), '---\ntype: audit\nstatus: current\n---\n# W\n');
+      fs.mkdirSync(path.join(root, '.blackhole'));
+      fs.writeFileSync(path.join(root, '.blackhole/queue.json'), JSON.stringify({ issues: { '7': { title: 'widget cache' } } }));
+      const r = run(['--issue', '7', '--repo-root', root]);
+      expect(r.status).toBe(0);
+      expect(JSON.parse(r.stdout).related[0].path).toBe('documentation/audits/widget-cache.md');
+    });
+  });
+
   test('empty corpus exits 0 with an empty result', () => {
     withTempDir('doc-related-cli-', (root) => {
       const r = run(['--title', 'anything', '--repo-root', root]);
@@ -34,7 +46,7 @@ describe('doc-related CLI', () => {
     });
   });
 
-  test('missing --title exits 2 with usage', () => {
+  test('no title and no queue exits 2 with usage', () => {
     const r = run([]);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('usage: doc-related.ts');

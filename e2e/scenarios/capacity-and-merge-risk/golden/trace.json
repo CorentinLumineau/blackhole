@@ -193,6 +193,8 @@
       "<repo>/.blackhole/ns-plain.txt",
       "--head-ref",
       "blackhole/issue-31",
+      "--head-is-fork",
+      "false",
       "--config",
       "<repo>/.blackhole/config.json"
     ],
@@ -208,6 +210,8 @@
       "<repo>/.blackhole/ns-workflow.txt",
       "--head-ref",
       "blackhole/issue-31",
+      "--head-is-fork",
+      "false",
       "--config",
       "<repo>/.blackhole/config.json"
     ],
@@ -224,6 +228,8 @@
       "<repo>/.blackhole/ns-plain.txt",
       "--head-ref",
       "stitch/retry",
+      "--head-is-fork",
+      "false",
       "--config",
       "<repo>/.blackhole/config.json"
     ],

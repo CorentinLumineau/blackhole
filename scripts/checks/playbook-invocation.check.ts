@@ -97,6 +97,20 @@ const SCOPE_ARGS_SUBSTITUTION_RE = /\$\([^)]*\bforge-scope\.ts\s+(?:list|create)
 export const findExpandedScopeArgs = (content: string, label: string): string[] =>
   content.split('\n').flatMap((line, idx) => (SCOPE_ARGS_SUBSTITUTION_RE.test(line) ? [`${label}:${idx + 1}`] : []));
 
+// A bundled-script call, over wrapped lines, up to the end of its backticked span or shell block line.
+const SCRIPT_SPAN_RE = /\bbun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|"[^"]*"|\S+))?)?\s+scripts\/[\w./-]+\.ts\b(?:[^`\n]|\n(?=[ \t]*\S)(?!\s*(?:bun|```)))*/g;
+// Text a person wrote on the forge, as a template placeholder.
+const FORGE_TEXT_PLACEHOLDER_RE = /<(?:(?:issue|pr|comment)[ _-])?(?:title|body|summary)>/i;
+
+/**
+ * `<label>:<line>` sites where a bundled-script call takes forge text as an argument. The shell reads
+ * backticks, `$` and quotes in it, so a script reads that text itself (from `queue.json` or a file).
+ */
+export const findForgeTextArguments = (content: string, label: string): string[] =>
+  [...content.matchAll(SCRIPT_SPAN_RE)].flatMap((match) =>
+    FORGE_TEXT_PLACEHOLDER_RE.test(match[0]) ? [`${label}:${content.slice(0, match.index).split('\n').length}`] : [],
+  );
+
 // Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
 // (V-EVAL-02's fixture-lock refresh), so the build must never ship them into a consumer bundle.
 const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
@@ -153,6 +167,7 @@ export const checkPlaybookInvocation = (
       ...findAliasInvocations(content, target, aliases),
       ...findUnguardedSubstitutions(content, target).map((site) => `${site} (unguarded $(bun scripts/…))`),
       ...findUnbundledBareCalls(content, target, bundled),
+      ...findForgeTextArguments(content, target).map((site) => `${site} (forge text as a shell argument)`),
       ...findExpandedScopeArgs(content, target).map((site) => `${site} (scope flags expanded by the shell)`),
     ];
   });

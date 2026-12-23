@@ -2,6 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
+import { issueTitle } from './lib/stage-document.ts';
 import { renderReviewMarkdown, type LedgerFile } from './lib/promote-review-artifact.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 
@@ -10,7 +11,7 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 // or: scripts/consumer-promote-review.sh (sets --cwd from vendor/blackhole or BLACKHOLE_PLUGIN_ROOT)
 function usage(): never {
   console.error(
-    'Usage: bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger <path> --issue <N> --title <title> --pr <P> --branch <name> --head <sha> [--out-dir <dir>] [--today <YYYY-MM-DD>]',
+    'Usage: bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger <path> --issue <N> --pr <P> --branch <name> --head <sha> [--title <title>] [--out-dir <dir>] [--today <YYYY-MM-DD>]\nWithout --title it is read from the queue.json beside the ledger.',
   );
   process.exit(2);
 }
@@ -26,7 +27,7 @@ function parseArgs(argv: string[]) {
   if (
     typeof args.ledger !== 'string' ||
     typeof args.issue !== 'string' ||
-    typeof args.title !== 'string' ||
+    (args.title !== undefined && typeof args.title !== 'string') ||
     typeof args.pr !== 'string' ||
     typeof args.branch !== 'string' ||
     typeof args.head !== 'string'
@@ -36,7 +37,7 @@ function parseArgs(argv: string[]) {
   return {
     ledgerPath: args.ledger as string,
     issueNumber: Number(args.issue),
-    issueTitle: args.title as string,
+    title: args.title as string | undefined,
     prNumber: Number(args.pr),
     branchName: args.branch as string,
     headSha: args.head as string,
@@ -50,7 +51,7 @@ function main(): void {
   const ledger = readJsonFile(parsed.ledgerPath) as LedgerFile;
   const rendered = renderReviewMarkdown({
     issueNumber: parsed.issueNumber,
-    issueTitle: parsed.issueTitle,
+    issueTitle: issueTitle(path.dirname(parsed.ledgerPath), parsed.issueNumber, parsed.title),
     prNumber: parsed.prNumber,
     branchName: parsed.branchName,
     headSha: parsed.headSha,
@@ -70,5 +71,10 @@ function main(): void {
 }
 
 if (import.meta.main) {
-  main();
+  try {
+    main();
+  } catch (error) {
+    console.error(`promote-review-artifact: ${(error as Error).message}`);
+    process.exit(2);
+  }
 }
