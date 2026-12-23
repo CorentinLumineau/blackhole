@@ -814,6 +814,7 @@
 | reviews/review-peer-campaigns-launch-gate-reports-solo-while-a-second-account-s-session-in-a-li.md | Review artifact for issue #2662 (LGTM) | review | current | on file change |
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
+| reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |
