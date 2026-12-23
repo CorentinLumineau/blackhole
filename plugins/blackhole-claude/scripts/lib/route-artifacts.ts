@@ -1,3 +1,4 @@
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -10,7 +11,7 @@ import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from 
 import { unquote } from './doc-status-vocabulary.ts';
 import { readJsonFile } from './fs.ts';
 import { checkCampaignPlanBase } from './plan-base.ts';
-import { NOTE_KINDS, stagedPlanIsStale } from './stage-document.ts';
+import { NOTE_KINDS, planBody, stagedPlanIsStale } from './stage-document.ts';
 import { bareSize } from './unit-size.ts';
 
 // V-AUTO-03 — pure checks that a route's promised documentation artifacts were
@@ -61,12 +62,29 @@ export const dispatchGaps = (promised: string[], manifest: Manifest | null): str
 export const looksLikeUnifiedDiff = (lines: string[]): boolean =>
   lines.some((l) => l.startsWith('diff --git ') || l.startsWith('+++ '));
 
-/** `pr` phase: staged `new_file` targets absent from the PR's changed-files list. */
-export const checkRouteArtifacts = (manifest: Manifest | null, diffFiles: string[]): string[] => {
+/**
+ * `pr` phase: staged `new_file` targets absent from the PR's changed-files list. `landed` says that the
+ * base already holds the document, as it does for a second pull request of the same issue.
+ */
+export const checkRouteArtifacts = (
+  manifest: Manifest | null,
+  diffFiles: string[],
+  landed: (entry: Manifest['entries'][number]) => boolean = () => false,
+): string[] => {
   const changed = new Set(diffFiles.map((f) => f.trim()).filter(Boolean));
   return validateEntries(manifest?.entries ?? []).valid
-    .filter((e) => e.target_kind === 'new_file' && !changed.has(e.target_path))
+    .filter((e) => e.target_kind === 'new_file' && !changed.has(e.target_path) && !landed(e))
     .map((e) => e.target_path);
+};
+
+/** Whether `ref` holds the text staged for `entry`. A missing or empty document on either side is a no. */
+export const landedOn = (campaignDir: string, ref: string) => (entry: { staged_path: string; target_path: string }): boolean => {
+  const repoRoot = path.dirname(campaignDir);
+  const file = path.resolve(repoRoot, entry.staged_path);
+  const staged = fs.existsSync(file) ? planBody(fs.readFileSync(file, 'utf-8')) : '';
+  if (!staged) return false;
+  const shown = spawnSync('git', ['-C', repoRoot, 'show', `${ref}:${entry.target_path}`], { encoding: 'utf-8' });
+  return shown.status === 0 && planBody(shown.stdout) === staged;
 };
 
 /** Counts of staged `new_file` docs and how many `isCarried` reports as present. */

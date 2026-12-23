@@ -2411,7 +2411,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 129,
-      "expected": "Thinking-route artifact staged but not carried into the PR — route declared an artifact and none reached the PR; a route that declared nothing is unaffected",
+      "expected": "Thinking-route artifact staged but not carried into the PR — route declared an artifact and it reached neither the PR nor its base; a route that declared nothing is unaffected",
       "severity": "BLOCK",
       "site": "reviewer.md § Staged Artifact Carry Audit",
       "tier": 1,

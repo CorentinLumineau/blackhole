@@ -5,6 +5,7 @@ import * as path from 'path';
 import { runRecord } from './campaign-record.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { validateStateWrite } from './lib/state-write-guard.ts';
+import { runGit } from './lib/test-fixtures.ts';
 
 // CLI exit-code contract for scripts/route-artifacts.ts against tmp campaign dirs.
 const root = path.resolve(import.meta.dirname);
@@ -226,6 +227,50 @@ describe('route-artifacts CLI — pr phase', () => {
   test('absent manifest exits 1', async () => {
     config(ON); route();
     expect((await pr('src/a.ts\n')).code).toBe(1);
+  });
+});
+
+describe('route-artifacts CLI — pr phase of an issue whose first pull request landed its document', () => {
+  const target = 'documentation/plans/p.md';
+  const staged = '---\ntype: plan\nstatus: current\n---\n\n# Plan\n\nTwo pull requests.\n';
+  const landed = '---\ntype: plan\nstatus: archived\nlast_updated: 2026-12-23\n---\n\n# Plan\n\nTwo pull requests.\n';
+
+  /** A checkout whose `ref` holds `onBase` at the target; the campaign stages `inStaging` for it. */
+  const check = async (onBase: string | null, inStaging: string | null, opts: { ref?: string; args?: string[] } = {}) => {
+    write('.blackhole/config.json', { target_branch: 'main' });
+    write('.blackhole/findings-ledger.json', { routing_decisions: [{ id: 'R-00001', issue_ref: 7, route: {} }] });
+    write('.blackhole/staged/7/manifest.json', { issue: 7, updated_at: 'x', entries: [{ route: 'plan', sub_mode: null, produced_by: 'planner', declared_at: 'x', staged_path: '.blackhole/staged/7/plan.md', target_path: target, target_kind: 'new_file' }] });
+    if (inStaging !== null) write('.blackhole/staged/7/plan.md', inStaging);
+    write('.blackhole/diff.txt', 'src/a.ts\n');
+    write('.gitignore', '.blackhole/\n');
+    if (onBase !== null) write(target, onBase);
+    runGit(dir, ['init', '--quiet', '-b', 'work']);
+    runGit(dir, ['add', '-A']);
+    runGit(dir, ['-c', 'user.name=T', '-c', 'user.email=t@example.com', 'commit', '--quiet', '-m', 'base']);
+    runGit(dir, ['update-ref', opts.ref ?? 'refs/remotes/origin/main', 'HEAD']);
+    return run(['--issue', '7', '--campaign-dir', path.join(dir, '.blackhole'), '--phase', 'pr', '--diff-file', path.join(dir, '.blackhole/diff.txt'), ...(opts.args ?? [])]);
+  };
+
+  test('passes when the base holds the staged text, whatever its frontmatter became', async () => {
+    expect(await check(landed, staged)).toMatchObject({ code: 0, stderr: '' });
+  });
+  test.each([
+    ['the base holds another text', landed.replace('Two', 'Three'), staged],
+    ['the base does not hold the target', null, staged],
+    ['the staged file is gone', landed, null],
+    ['both documents are empty', '---\ntype: plan\n---\n', '---\ntype: plan\n---\n'],
+  ] as const)('is refused when %s', async (_name, onBase, inStaging) => {
+    const r = await check(onBase, inStaging);
+    expect(r.code).toBe(1);
+    expect(r.stderr.trim()).toBe(`route-artifacts: issue #7 (V-AUTO-03): staged target ${target} is not in the PR diff, and origin/main does not hold the staged text`);
+  });
+  test('reads the branch a stacked pull request targets when --base-ref names it', async () => {
+    const parent = 'refs/remotes/origin/claude/issue-6';
+    expect((await check(landed, staged, { ref: parent })).code).toBe(1);
+    expect((await run(['--issue', '7', '--campaign-dir', path.join(dir, '.blackhole'), '--phase', 'pr', '--diff-file', path.join(dir, '.blackhole/diff.txt'), '--base-ref', 'origin/claude/issue-6'])).code).toBe(0);
+  });
+  test.each([[[]], [['-x']], [['a b']]])('--base-ref with %j exits 2', async (value) => {
+    expect((await check(landed, staged, { args: ['--base-ref', ...value] })).code).toBe(2);
   });
 });
 
