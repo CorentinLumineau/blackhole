@@ -246,6 +246,51 @@ describe('repair CLI (queue-driven, no forge access)', () => {
     expect(main(repairArgs(['--apply']))).toBe(2);
   });
 
+  test('--apply refuses when a child has no recorded parent tip', () => {
+    writeQueue({ '2403': { status: 'ready', pr: 2403, stacked_on: 2400 } });
+    expect(main(repairArgs(['--apply', '--child-issue', '2403']))).toBe(1);
+  });
+
+  test.each([
+    ['the landing of the parent cannot be told', null],
+    ['the parent is still open', { state: 'open' }],
+  ])('--apply stops before any git work when %s', (_name, row) => {
+    writeQueue({ '2400': { status: 'ready', pr: 40 }, '2403': { status: 'ready', pr: 2403, stacked_on: 2400, parent_tip_sha: 'aaa111' } });
+    const spawn = spyOn(childProcess, 'spawnSync');
+    try {
+      expect(main(repairArgs(['--apply', '--child-issue', '2403']), () => row)).toBe(1);
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
+  test.each([
+    ['the parent branch cannot be fetched', 'fetch', 'git fetch origin blackhole/issue-2400 failed'],
+    ['the fetched parent head cannot be resolved', 'rev-parse', 'cannot resolve origin/blackhole/issue-2400'],
+  ])('restack --apply stops before retargeting when %s', (_name, failing, message) => {
+    writeQueue({ '2403': { status: 'ready', pr: 2403, stacked_on: 2400, parent_tip_sha: 'aaa111' } });
+    const errors: string[] = [];
+    const error = spyOn(console, 'error').mockImplementation((line: string) => void errors.push(line));
+    const spawn = spyOn(childProcess, 'spawnSync');
+    try {
+      const code = main(
+        ['restack', '--queue', queuePath(), '--repo-root', dir, '--repo-slug', 'o/r', '--child-issue', '2403', '--parent-issue', '2400', '--apply'],
+        () => null,
+        (_root, args) => {
+          const ok = !args.includes(failing);
+          return { ok, code: ok ? 0 : 1, stdout: '', stderr: '' };
+        },
+      );
+      expect(code).toBe(1);
+      expect(errors.join('\n')).toContain(message);
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
   test('an unknown subcommand exits 2 rather than doing nothing quietly', () => {
     expect(main(['rebase'])).toBe(2);
   });

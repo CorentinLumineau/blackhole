@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, spyOn } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -313,5 +313,24 @@ describe('checkAdrSupersession / runChecks (V-ADR-06, live tree)', () => {
   test('blackhole-vcodes.md is scanned and produces no self-triggering citation', () => {
     const content = fs.readFileSync(path.join(root, 'src', 'references', 'blackhole-vcodes.md'), 'utf-8');
     expect(extractPhraseScanCitations(content)).toEqual([]);
+  });
+});
+
+describe('runChecks refusal', () => {
+  test('reports the file, line and ADR of a reversal that no amendment records', () => {
+    const real = fs.readFileSync.bind(fs);
+    const spy = spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      const content = (real as (...args: unknown[]) => unknown)(file, ...rest);
+      return String(file) === path.join(root, 'ARCHITECTURE.md')
+        ? `This supersedes ADR-9999 without a record.\n${String(content)}`
+        : content;
+    }) as typeof fs.readFileSync);
+    try {
+      expect(runChecks()).toEqual([
+        { id: 'V-ADR-06', ok: false, detail: 'undisclosed ADR reversal phrasing: ARCHITECTURE.md:1 (ADR-9999)' },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

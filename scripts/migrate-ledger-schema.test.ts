@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
-import { coerceRefValue, migrateFindings, runMigration } from './migrate-ledger-schema.ts';
+import { coerceRefValue, migrateFindings, resolveLedgerPaths, runMigration } from './migrate-ledger-schema.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 
 // Fixture-driven coverage for migrateFindings' three-way coercion rule and runMigration's file
 // protocol, isolated from the live .blackhole/findings-ledger.json via makeTempDir (never
@@ -562,5 +563,46 @@ describe('migrate-ledger-schema CLI (--ledger flag)', () => {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     }
+  });
+});
+
+describe('resolveLedgerPaths and config notes', () => {
+  test('resolves an absolute ledger file, else the checkout ledger', () => {
+    withTempDir('migrate-paths-', (dir) => {
+      const ledger = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(ledger, '{}');
+      expect(resolveLedgerPaths(['--ledger', ledger])).toEqual({ livePath: ledger, archiveDir: path.join(dir, 'archive') });
+      const checkout = path.resolve(import.meta.dirname, '..');
+      expect(resolveLedgerPaths([])).toEqual({
+        livePath: path.join(checkout, '.blackhole', 'findings-ledger.json'),
+        archiveDir: path.join(checkout, '.blackhole', 'archive'),
+      });
+      for (const [argv, message] of [
+        [['--nope'], 'unknown flag(s): --nope'],
+        [['extra'], 'unexpected positional argument'],
+        [['--ledger'], '--ledger requires an absolute path'],
+        [['--ledger', 'rel.json'], '--ledger must be an absolute path, got "rel.json"'],
+        [['--ledger', path.join(dir, 'absent.json')], 'ledger file not found'],
+        [['--ledger', dir], 'ledger path is not a file'],
+      ] as const) {
+        expect(() => resolveLedgerPaths([...argv])).toThrow(message);
+      }
+    });
+  });
+
+  test.each([
+    ['absent', null, 'sibling config.json not found'],
+    ['without a repo', '{"repo":"  "}', 'lacks a non-empty "repo"'],
+    ['unreadable', '{bad', 'could not be read'],
+  ])('notes a sibling config.json that is %s', (_name, content, message) => {
+    withTempDir('migrate-note-', (dir) => {
+      const ledger = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(ledger, JSON.stringify({ findings: [] }));
+      if (content !== null) fs.writeFileSync(path.join(dir, 'config.json'), content);
+      const notes: string[] = [];
+      expect(runMigration(ledger, path.join(dir, 'archive'), { onNote: (n) => notes.push(n) })).toEqual({ before: 0, changed: 0 });
+      expect(notes).toHaveLength(1);
+      expect(notes[0]).toContain(message);
+    });
   });
 });

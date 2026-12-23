@@ -5,7 +5,7 @@ import * as path from 'path';
 import { computeBodyHash } from '../body-hash.ts';
 import { root } from '../build/paths.ts';
 import { runAssertion, type AssertionContext } from './assertions.ts';
-import { loadWorkerSpec, normalizeAssertions, workerSpecHash } from './fixture-spec.ts';
+import { buildManifest, checkManifestFreshness, classifyInfraFailure, loadReviewerMeta, loadWorkerSpec, normalizeAssertions, workerSpecHash } from './fixture-spec.ts';
 import { FixtureError } from './types.ts';
 
 const base = {
@@ -118,5 +118,132 @@ describe('the router fixture', () => {
   it('holds for the hash of the issue and fails for one of a body with a newline more', () => {
     expect(() => judge(computeBodyHash(issue.title, issue.body!))).not.toThrow();
     expect(() => judge(computeBodyHash(issue.title, `${issue.body}\n`))).toThrow('does not contain');
+  });
+});
+
+describe('worker fixture refusals', () => {
+  const issue = { number: 1, title: 't' };
+
+  it.each([
+    [{ forgeIssues: {} }, 'forgeIssues must be an array of issue seeds'],
+    [{ forgeIssues: [7] }, 'forgeIssues entries must be objects'],
+    [{ forgeIssues: [{ ...issue, number: 0 }] }, 'forgeIssues entry number must be a positive integer'],
+    [{ forgeIssues: [issue, issue] }, 'forgeIssues duplicates issue #1'],
+    [{ forgeIssues: [{ number: 1, title: ' ' }] }, '#1 title must be a non-empty string'],
+    [{ forgeIssues: [{ ...issue, body: 3 }] }, '#1 body must be a string'],
+    [{ forgeIssues: [{ ...issue, state: 'merged' }] }, '#1 state must be "open" or "closed"'],
+    [{ forgeIssues: [{ ...issue, labels: [''] }] }, '#1 labels must be an array of non-empty strings'],
+    [{ id: 'other' }, 'id "other" must equal directory name "w1"'],
+    [{ agent: '' }, 'agent must be a non-empty string'],
+    [{ prompt: ' ' }, 'prompt must be a non-empty string'],
+    [{ turns: 61 }, 'turns must be an integer 1..60'],
+    [{ model: 'gpt' }, 'model must be one of sonnet|haiku|opus'],
+    [{ seeds: ['../x'] }, 'seeds must be an array of safe repo-relative paths'],
+    [{ campaignSeed: '/abs' }, 'campaignSeed must be a safe path relative to the fixture'],
+    [{ campaignSeed: 'campaign' }, 'campaignSeed "campaign" holds no config.json'],
+    [{ rows: [] }, 'rows must be a non-empty array of V-code row ids'],
+    [{ rows: ['V-GIT-01', 'V-GIT-01'] }, 'rows contains duplicates'],
+    [{ tier: 5 }, 'tier must be an integer 1..4'],
+    [{ keep: ['logs'] }, 'keep must be a subset of prose, report, usage'],
+    [{ canaries: ['short'] }, 'canaries must be an array of strings (8..200 chars)'],
+    [{ knownFailures: ['#1'] }, 'knownFailures must be an array of issue-number strings'],
+    [{ assertions: [] }, 'assertions must be an object mapping row ids to assertion lists'],
+    [{ assertions: { 'V-X-01': ['runSucceeded'] } }, 'assertions names row "V-X-01" not in rows'],
+    [{ assertions: { 'V-GIT-01': [] } }, 'assertions row "V-GIT-01" needs at least one assertion'],
+    [{ assertions: { 'V-GIT-01': [{ name: 'nope' }] } }, 'assertions row "V-GIT-01" names unknown assertion "nope"'],
+    [{ assertions: { 'V-GIT-01': [{ name: 'runSucceeded', knownFailure: '5' }] } }, 'knownFailure "5" not in knownFailures'],
+  ])('rejects %j', (extra, message) => {
+    expect(() => load(extra)).toThrow(message);
+  });
+
+  it('reports an unreadable or non-object fixture.json', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fx-bad-'));
+    try {
+      expect(() => loadWorkerSpec(dir)).toThrow(/worker fixture .*: fixture\.json unreadable/);
+      fs.writeFileSync(path.join(dir, 'fixture.json'), '[]');
+      expect(() => loadWorkerSpec(dir)).toThrow('fixture.json must be an object');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses rows the inventory does not know, and a missing inventory', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fx-inv-'));
+    try {
+      const fixture = path.join(dir, 'w1');
+      fs.mkdirSync(fixture);
+      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify(base));
+      const inventoryPath = path.join(dir, 'inventory.json');
+      expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow(`inventory ${inventoryPath} is missing`);
+      fs.writeFileSync(inventoryPath, JSON.stringify({ rows: [{ id: 'V-OTHER-01' }] }));
+      expect(() => loadWorkerSpec(fixture, { inventoryPath })).toThrow('rows names "V-GIT-01" which is not in');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('reviewer meta refusals', () => {
+  const meta = { id: 'r1', kind: 'incident', expected_vcodes: ['V-SEC-01'] };
+
+  it.each([
+    ['[]', 'meta.json must be an object'],
+    [JSON.stringify({ ...meta, id: 'x' }), 'meta.id "x" must equal directory name'],
+    [JSON.stringify({ ...meta, kind: 'other' }), 'meta.kind must be "incident" or "clean"'],
+    [JSON.stringify({ ...meta, expected_vcodes: 'V' }), 'meta.expected_vcodes must be an array'],
+    [JSON.stringify({ ...meta, expected_vcodes: [] }), 'incident fixture must declare at least one expected_vcode'],
+    [null, 'meta.json unreadable'],
+  ])('rejects %s', (content, message) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fx-meta-'));
+    try {
+      const dir = path.join(root, 'r1');
+      fs.mkdirSync(dir);
+      if (content !== null) fs.writeFileSync(path.join(dir, 'meta.json'), content);
+      expect(() => loadReviewerMeta(dir)).toThrow(message);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('run classification and manifest freshness', () => {
+  it.each([
+    ['429 Too Many Requests', 'quota'],
+    ['Please run /login', 'auth'],
+    ['socket ETIMEDOUT', 'timeout'],
+    ['assertion failed', null],
+  ])('classifies %s', (text, kind) => {
+    expect(classifyInfraFailure(text)).toBe(kind as never);
+  });
+
+  it('names the input that made a manifest stale', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-fx-fresh-'));
+    try {
+      const spec = load({});
+      const file = (name: string) => path.join(dir, name);
+      const reason = () => checkManifestFreshness(dir, spec).reason;
+      expect(reason()).toBe('manifest.json missing');
+      fs.writeFileSync(file('manifest.json'), '{}');
+      expect(reason()).toBe('transcript.jsonl missing');
+      fs.writeFileSync(file('transcript.jsonl'), '{}\n');
+      expect(reason()).toBe('specHash mismatch');
+      fs.writeFileSync(file('effects.json'), '{}');
+      const manifest = buildManifest({
+        fixtureId: 'w1',
+        specHash: workerSpecHash(spec),
+        transcriptPath: file('transcript.jsonl'),
+        effectsPath: file('effects.json'),
+        rawJsonl: '{}\n',
+        requestedModel: 'sonnet',
+      });
+      fs.writeFileSync(file('manifest.json'), JSON.stringify(manifest));
+      expect(checkManifestFreshness(dir, spec)).toEqual({ fresh: true, reason: 'ok' });
+      fs.writeFileSync(file('effects.json'), '{"a":1}');
+      expect(reason()).toBe('effectsSha256 mismatch');
+      fs.rmSync(file('effects.json'));
+      expect(reason()).toBe('effectsSha256 mismatch');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

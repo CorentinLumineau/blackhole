@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'fs';
 import { read } from './check-utils.ts';
 import { parseVcodeTableRows } from '../lib/check-common.ts';
 import { KNOWN_SEVERITY_EXEMPTIONS } from './vcode-severity-sync.check.ts';
@@ -45,5 +46,37 @@ describe('vcode-severity-sync exemption removal (#567)', () => {
 describe('runChecks integration', () => {
   test('all pareto-filing-gate checks pass on the live tree', () => {
     expect(runChecks().every((r) => r.ok)).toBe(true);
+  });
+});
+
+describe('runChecks failures', () => {
+  const withDocs = (edit: (file: string, content: string) => string) => {
+    const realRead = fs.readFileSync;
+    const spy = spyOn(fs, 'readFileSync').mockImplementation(((file: string, enc: BufferEncoding) => edit(String(file), realRead(file, enc) as string)) as never);
+    try {
+      return Object.fromEntries(runChecks().map((r) => [r.id, r]));
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  test('missing table rows and a missing phase-loop cite fail with their reason', () => {
+    const res = withDocs((file, content) => {
+      if (file.endsWith('blackhole-vcodes.md')) return content.replace(/^\| V-PARETO-0[23] .*$/gm, '');
+      return file.endsWith('phase-loop.md') ? 'nothing' : content;
+    });
+    expect(res['V-PARETOGATE-01']).toMatchObject({ ok: false, detail: 'V-PARETO-02 row missing from SSOT table' });
+    expect(res['V-PARETOGATE-02']).toMatchObject({ ok: false, detail: 'V-PARETO-03 row missing from SSOT table' });
+    expect(res['V-PARETOGATE-03']).toMatchObject({ ok: false, detail: 'phase-loop.md kaizen gate step must cite V-PARETO-03 for Priority >= 30' });
+  });
+
+  test('a wrong severity fails both table rules', () => {
+    const res = withDocs((file, content) =>
+      file.endsWith('blackhole-vcodes.md')
+        ? content.replace(/^(\| V-PARETO-02 .*)\bWARN\b/m, '$1BLOCK').replace(/^(\| V-PARETO-03 .*?)\bBLOCK\b/m, '$1WARN')
+        : content,
+    );
+    expect(res['V-PARETOGATE-01'].ok).toBe(false);
+    expect(res['V-PARETOGATE-02']).toMatchObject({ ok: false, detail: 'V-PARETO-03 must be BLOCK with Priority >= 30 filing-gate description' });
   });
 });

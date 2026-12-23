@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shared work-claim helpers for every agent lane.
 
-Keep in sync with CorentinLumineau/monorepo tools/antigravity-dispatch/agent_claim.py.
+Lane names, issue-link parsing and claim labels come from the generated agent_claim_core.py.
 
 Canonical rule: tools/bots/skills/work-state-machine/SKILL.md
 Machine-checked lane table: contributor-contract.json
@@ -17,58 +17,19 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 from typing import Any, Callable, Optional
 
-LANE_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("cursor/", "cursor"),
-    ("claude/", "claude"),
-    ("blackhole/", "claude"),
-    ("antigravity/", "antigravity"),
-    ("grokbot/", "grokbot"),
+from agent_claim_core import (
+    KNOWN_LANES,
+    branch_names_issue,
+    claim_label,
+    closes_issues,
+    foreign_claims,
+    is_exempt_branch,
+    lane_of_branch,
 )
-EXEMPT_PREFIXES = ("renovate/", "dependabot/")
-KNOWN_LANES = ("claude", "cursor", "antigravity", "grokbot")
-CLOSES_RE = re.compile(
-    r"(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s+(?:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#(\d+)"
-)
-IN_PROGRESS_RE = re.compile(r"^in-progress:(.+)$")
-
-
-def lane_of_branch(ref: str) -> Optional[str]:
-    for prefix, lane in LANE_PREFIXES:
-        if ref.startswith(prefix):
-            return lane
-    return None
-
-
-def is_exempt_branch(ref: str) -> bool:
-    return any(ref.startswith(p) for p in EXEMPT_PREFIXES)
-
-
-def closes_issues(body: str) -> list[int]:
-    seen: list[int] = []
-    for match in CLOSES_RE.finditer(body or ""):
-        n = int(match.group(1))
-        if n not in seen:
-            seen.append(n)
-    return seen
-
-
-def claim_label(lane: str) -> str:
-    return f"in-progress:{lane}"
-
-
-def foreign_claims(labels: list[str], lane: str) -> list[str]:
-    own = claim_label(lane)
-    out: list[str] = []
-    for name in labels:
-        m = IN_PROGRESS_RE.match(name)
-        if m and name != own:
-            out.append(name)
-    return out
 
 
 class GhError(RuntimeError):
@@ -151,11 +112,10 @@ def quote_label(name: str) -> str:
 
 def prs_linking_issue(prs: list[dict[str, Any]], issue: int) -> list[int]:
     linked: list[int] = []
-    token = re.compile(rf"(?:^|[^0-9]){issue}(?:[^0-9]|$)")
     for pr in prs:
         body = pr.get("body") or ""
         head = (pr.get("head") or {}).get("ref") or pr.get("headRefName") or ""
-        if issue in closes_issues(body) or token.search(head):
+        if issue in closes_issues(body) or branch_names_issue(head, issue):
             n = int(pr["number"])
             if n not in linked:
                 linked.append(n)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { liveOps, numberOfUrl, requireGithubForge, type Gh, type Sh } from './audit-route.ts';
@@ -86,5 +86,27 @@ describe('requireGithubForge', () => {
     expect(() => requireGithubForge('github', null)).not.toThrow();
     expect(() => requireGithubForge('gitea', null)).toThrow('GitHub-only');
     expect(() => requireGithubForge(undefined, 'https://gitlab.com/a/b.git')).toThrow('GitHub-only');
+  });
+});
+
+describe('audit-route CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'audit-route.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('target prints the audited repo; an unknown subcommand exits 2 and a missing file exits 1', () => {
+    withTempDir('audit-route-cli-', (dir) => {
+      const issue = path.join(dir, 'issue.json');
+      const config = path.join(dir, 'config.json');
+      fs.writeFileSync(issue, JSON.stringify({ number: 1, title: 'nope', body: '', labels: [] }));
+      fs.writeFileSync(config, JSON.stringify({ repo: 'acme/widgets', forge: 'github' }));
+      const files = ['--issue-file', issue, '--config-file', config];
+      const unknown = cli(['nope', ...files]);
+      expect(unknown.exitCode).toBe(2);
+      expect(unknown.stderr.toString()).toContain('usage: audit-route.ts route|target|run|ledger');
+      const bad = cli(['target', ...files]);
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr.toString()).toContain('not an audit issue title: "nope"');
+      expect(cli(['route', '--issue-file', path.join(dir, 'absent.json')]).exitCode).toBe(1);
+    });
   });
 });

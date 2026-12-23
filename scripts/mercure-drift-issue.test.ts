@@ -152,3 +152,14 @@ describe('pluginRepoSlug', () => {
     expect(pluginRepoSlug('https://github.com/owner/name.git')).toBe('owner/name');
   });
 });
+
+describe('mercure-drift-issue CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'mercure-drift-issue.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('an unknown flag exits 2 before any forge read', () => {
+    const run = cli(['--nope']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toContain('unknown flag(s): --nope');
+  });
+});

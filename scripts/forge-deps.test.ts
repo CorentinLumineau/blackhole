@@ -1,3 +1,4 @@
+import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import {
@@ -209,5 +210,23 @@ describe('crossRepoBlockers', () => {
     expect(crossRepoBlockerText({ issue: 6241, dep: { repo: 'acme/infra', number: 4 }, state: 'unreadable' })).toBe(
       'waits on acme/infra#4 (cross-repo, merged state unreadable, treated as unmet)',
     );
+  });
+});
+
+describe('forge-deps CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'forge-deps.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('merge-body writes the merged dependency lines for the body on stdin', () => {
+    const run = cli(['merge-body', '--deps', '11, x,12'], 'Body text');
+    expect(run.exitCode).toBe(0);
+    expect(run.stdout.toString()).toBe(`${mergeDependsIntoBody('Body text', [11, 12])}\n`.replace(/\n\n$/, '\n'));
+    expect(run.stdout.toString()).toContain('#12');
+  });
+
+  test('any other command prints usage and exits 1', () => {
+    const run = cli(['nope']);
+    expect(run.exitCode).toBe(1);
+    expect(run.stderr.toString()).toContain('Usage: bun scripts/forge-deps.ts merge-body');
   });
 });
