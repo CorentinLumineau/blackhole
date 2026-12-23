@@ -111,10 +111,10 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 0,
+      "covered": 1,
       "syntheticSeed": 5,
       "staleLock": 0,
-      "notReRecorded": 1
+      "notReRecorded": 0
     }
   }
 }
