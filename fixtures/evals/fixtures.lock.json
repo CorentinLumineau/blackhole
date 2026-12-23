@@ -39,9 +39,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:106cbdffc635c9ae8e514a846f300a64517b7a6943fb9cc9ee79a2f88fc84e74",
+      "inputHash": "sha256:f279914ab1baa5d3333718295d6a16f4a977e96c06b1f97cb5ac934303bbfdfe",
       "inputs": {
-        "composed:src/agents/hunter.md": "sha256:e0123a6071ea533c88a65b2d414f0e6c710012024bfd6dae60f7b1d21d5e2225",
+        "composed:src/agents/hunter.md": "sha256:aa049bf821eff389eed6c176c46394e2b12b50146195447ec0d14f489fe148ca",
         "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
         "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
         "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",
@@ -68,10 +68,10 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:a9d2f65c4072fe1bd460b6177203345a5da260598dbca7c4d50934a8541f3e01",
+      "inputHash": "sha256:9f769c679bed53278389c536db9227a0f4de89d5f9d977f16b2e1a38a26acfcc",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:f100610fe60d146dcaef4de58cda662412216d29e4390e5538a7460c41ff436b",
-        "composed:src/agents/reviewer.md": "sha256:65e4751fefd1fe37e1cb2b2ea331e8b5c3bcb3b8aa8cec88fbe104f69f80ba8e",
+        "composed:src/agents/reviewer.md": "sha256:c6a9dc413cca4ddf3b2c7e440e9e6ba54abf4b2ce29734d703734c00a645af9e",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
@@ -125,9 +125,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:dcadace07b912945195ea2c369780d5b571929bb6906472d113ac3bf93e9cf8c",
+      "inputHash": "sha256:4f1379a444bdc986d7acc8e92e51740a8b4b593637b1010886d298b121c222c7",
       "inputs": {
-        "composed:src/agents/investigator.md": "sha256:fd9f418ac44e17ee600e85bf31373c1a64b1e9417804d743525c3457546141b8",
+        "composed:src/agents/investigator.md": "sha256:b867fc1e19c8edfd704c587de37d6ebcd4b70d1e21e79979c162583b9bf216e6",
         "fixtures/evals/workers/investigator-wrong-total/app/cache-key.ts": "sha256:1cbdc58b18291e904603bde547cd0c9f272acf01428d6ec3ab533e4ead8021cd",
         "fixtures/evals/workers/investigator-wrong-total/app/cache.ts": "sha256:38f7d41d2cf3ff215f6c756a880859298bf55f273f30cb4cb69d2b2991b0a94d",
         "fixtures/evals/workers/investigator-wrong-total/app/money.ts": "sha256:ba8078ec535be75963e73483e8bd2eeaa4cd14c89ec3d0bc29b62b19775a0505",
@@ -169,9 +169,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:3cdfbd9674507935fcf342a33b5d68a4401dba951b5402fbb12e4c7c78699355",
+      "inputHash": "sha256:d9c13a6b08db72179572931717b6047ca2ab8cfc768c4dec7466e2c7cb7aa1f2",
       "inputs": {
-        "composed:src/agents/planner.md": "sha256:7b9d41bce82963dfe616badf6e90167131c48faf0b68d1325d54bb0ee3b0dd21",
+        "composed:src/agents/planner.md": "sha256:ae1758e7dc30a7d8d7b2a33942de2c8d7e0c71f0ca5bb4deee50c4579c676748",
         "fixtures/evals/workers/planner-low-roi-gate/fixture.json": "sha256:b785049594e51031c3ba98c6e1bf1714739d46564cf5bcc3037095e3c4fe0f2b",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -189,9 +189,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:3a3614bb3b6ec23afa6334bfb05577d04c49105b866e22e17650c2ae7f95d8a5",
+      "inputHash": "sha256:41aa09fc561a3d0a8aecec9690ee6d42d747b26bb22e4b37ab9e205c7ed8e830",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:223773a2c4c6b1665301a8a22ff8bb772ff15f3e7097b239ef592b6b13059e01",
+        "composed:src/agents/router.md": "sha256:51bcf18c1ae09582a8ff8cb61e312b208668e6755b8eebe4281bdab9588f2772",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
