@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
-import { CLI_TMP_DIRS, gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, type RunPermission } from './gate-permission.ts';
+import { CLI_TMP_DIRS, gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, permitsRun, type RunPermission } from './gate-permission.ts';
 import { FixtureError } from './types.ts';
 
 // The recorder and the shell it speaks to are POSIX only.
@@ -392,5 +392,15 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       expect(() => gateHookSettings({ sandbox: `${root}/a b`, pluginDir }, ['campaign-gates'])).toThrow(FixtureError);
       expect(() => gateHookSettings({ sandbox, pluginDir: `${root}/$(id)` }, ['campaign-gates'])).toThrow(FixtureError);
     });
+  });
+});
+
+describe('permitsRun', () => {
+  const scope = { sandbox: '/tmp/s', pluginDir: '/tmp/p', cwd: '/tmp/s' };
+
+  it('allows nothing for an empty or unknown permission, including an inherited property name', () => {
+    for (const permissions of [[], ['everything'], ['toString']]) {
+      expect(permitsRun('git status', scope, permissions)).toBe(false);
+    }
   });
 });
