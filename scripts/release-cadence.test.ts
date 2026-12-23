@@ -1182,6 +1182,8 @@ if (answer) console.log(answer);`,
       expect(deps.tagDateIso('v1.0.0')).toBe('2026-11-01T00:00:00Z');
       expect(deps.pendingCommits('v1.0.0')).toEqual([]);
       expect(deps.pendingCommits(null)).toEqual([]);
+      expect(calls().at(-1)).toStartWith('log --first-parent');
+      expect(calls().at(-1)).not.toContain('..HEAD');
       process.env.CI = 'false';
       deps.configureGitIdentity();
       expect(calls().some((c) => c.startsWith('config'))).toBe(false);

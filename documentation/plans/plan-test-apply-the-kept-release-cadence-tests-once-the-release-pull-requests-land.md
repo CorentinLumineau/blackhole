@@ -27,7 +27,7 @@ None. No behaviour changes.
 - `scripts/release-cadence.test.ts`
 
 ## Codebase Conventions
-- Stub programs come from `writeBunCliStub` and `prependPath` (`scripts/lib/test-fixtures.ts`), and a test that needs one is skipped on Windows.
+- Stub programs come from `writeBunCliStub` and `prependPath` (`scripts/lib/test-fixtures.ts`). The two blocks here whose stub must win over the real `git` or `gh` on PATH are skipped on Windows.
 
 ## Database/API Schema Changes
 None.
@@ -46,7 +46,7 @@ None.
 
 ## Task Breakdown
 - [x] **Apply and adapt the patch**. — **AC**: rows 1 and 2 hold.
-- [x] **Keep the stubs away from the real repository**. — **AC**: no test can start the real `git` or `gh` on Windows, and the tag used for refusals cannot exist.
+- [x] **Keep the stubs away from the real repository**. — **AC**: the tests of the default dependencies and of the command line do not run on Windows, where the real programs would answer, and the tag used for refusals cannot exist.
 
 ## Sprint Contract
 Done means the acceptance criteria of the two tasks above. Row 3 stays open and is named in the pull request.
