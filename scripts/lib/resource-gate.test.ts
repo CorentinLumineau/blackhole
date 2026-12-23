@@ -351,8 +351,8 @@ describe('collectHostSample', () => {
 
 describe('darwin readers and unreadable proc', () => {
   test('defaultExec returns stdout on success and null on failure or a missing binary', () => {
-    expect(defaultExec(['sh', '-c', 'printf ok'])).toBe('ok');
-    expect(defaultExec(['sh', '-c', 'exit 3'])).toBeNull();
+    expect(defaultExec([process.execPath, '-e', 'process.stdout.write("ok")'])).toBe('ok');
+    expect(defaultExec([process.execPath, '-e', 'process.exit(3)'])).toBeNull();
     expect(defaultExec(['bh-no-such-binary'])).toBeNull();
   });
 

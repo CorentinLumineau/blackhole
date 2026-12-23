@@ -488,7 +488,7 @@ describe('doc-curate refusals and reference rewrites', () => {
     expect(planArchive(makeRepo(), now)).toEqual({ archivable: [], skipped: [] });
   });
 
-  test('rewrites inline, scalar and listed related references and stamps a doc that had no last_updated', () => {
+  test('rewrites inline, scalar and listed related references', () => {
     const repo = makeRepo();
     write(repo, 'documentation/notes/old.md', '---\ntype: reference\nstatus: deprecated\nlast_updated: ' + stale + '\n---\n# Old\n');
     write(repo, 'documentation/reference/inline.md', '---\nrelated: [notes/old.md, other.md]\n---\n# A\n');
@@ -498,6 +498,14 @@ describe('doc-curate refusals and reference rewrites', () => {
     expect(readFile(repo, 'documentation/reference/inline.md')).toContain('related: [_archive/notes/old.md, other.md]');
     expect(readFile(repo, 'documentation/reference/scalar.md')).toContain('related: _archive/notes/old.md');
     expect(readFile(repo, 'documentation/reference/listed.md')).toContain('related:\n  - _archive/notes/old.md\ntitle: C');
+  });
+
+  test('stamps an archived doc that had no last_updated', () => {
+    const repo = makeRepo();
+    write(repo, 'documentation/notes/undated.md', '---\ntype: reference\nstatus: deprecated\n---\n# Undated\n');
+    const item = { path: 'notes/undated.md', from: 'documentation/notes/undated.md', to: 'documentation/_archive/notes/undated.md' };
+    applyArchive(repo, { archivable: [item], skipped: [] }, now);
+    expect(readFile(repo, item.to)).toContain('status: archived\nlast_updated: 2026-12-01\n---');
   });
 
   test('skips a stale plan entry that is excluded, missing or already at its destination', () => {

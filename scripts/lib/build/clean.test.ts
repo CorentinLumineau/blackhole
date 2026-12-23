@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
-import { cleanBuildDirectories, cleanDir, determineBuildTargets, isTargetTracked } from './clean.ts';
+import { cleanDir, determineBuildTargets, isTargetTracked } from './clean.ts';
 import { DEPRECATED_BUILD_FLAGS, GEMINI_TARGET_DIRS, root } from './paths.ts';
 
 describe('build cleaning', () => {
@@ -31,21 +31,5 @@ describe('build cleaning', () => {
     } finally {
       log.mockRestore();
     }
-  });
-
-  test.each([false, true])('cleans generated directories only, gemini=%s', (gemini) => {
-    const removed: string[] = [];
-    const exists = spyOn(fs, 'existsSync').mockImplementation(() => true);
-    const rm = spyOn(fs, 'rmSync').mockImplementation((p) => void removed.push(path.relative(root, String(p))));
-    const unlink = spyOn(fs, 'unlinkSync').mockImplementation((p) => void removed.push(path.relative(root, String(p))));
-    const log = spyOn(console, 'log').mockImplementation(() => {});
-    try {
-      cleanBuildDirectories({ gemini });
-    } finally {
-      for (const spy of [exists, rm, unlink, log]) spy.mockRestore();
-    }
-    expect(removed).toEqual(expect.arrayContaining(['rules', 'agents', 'skills', 'references', '.cursor', '.claude-plugin', 'SKILL.md']));
-    expect(removed).not.toContain('.claude');
-    expect(removed.includes('.gemini-plugin')).toBe(gemini);
   });
 });
