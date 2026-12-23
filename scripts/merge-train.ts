@@ -13,7 +13,7 @@ import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { listCheckRunsSnapshot, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshot, listWorkflowRunsForSha, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
@@ -244,7 +244,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     targetHealth: (repo, branch) =>
       evaluateTargetHealth(
         { repo, branch, required, ignored, ignoredPaths },
-        { viewBranchHeadSha, listCheckRunsSnapshot, viewCommitSummary },
+        { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary },
       ),
     targetHealthPolicy,
     readiness: (repo, pr) => prReadiness({ repo, pr, gate }, githubReadinessReader),

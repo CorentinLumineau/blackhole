@@ -298,6 +298,7 @@ describe('evaluateTargetHealth walkback', () => {
   test('walks back over memory/**-only commits to judge the last non-ignored commit', () => {
     const reader: TargetHealthReader = {
       viewBranchHeadSha: () => tip,
+      listWorkflowRunsForSha: () => [],
       listCheckRunsSnapshot: (_repo, sha) =>
         sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'success' }]) : snap([]),
       viewCommitSummary: (_repo, sha) =>
@@ -315,6 +316,7 @@ describe('evaluateTargetHealth walkback', () => {
   test('walks back over memory/**-only commits and returns red if the prior commit failed', () => {
     const reader: TargetHealthReader = {
       viewBranchHeadSha: () => tip,
+      listWorkflowRunsForSha: () => [],
       listCheckRunsSnapshot: (_repo, sha) =>
         sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'failure' }]) : snap([]),
       viewCommitSummary: () => ({ sha: tip, files: ['memory/AGENTS.md'], parentShas: [base], filesTruncated: false }),
@@ -329,6 +331,7 @@ describe('evaluateTargetHealth walkback', () => {
   test('stops walking and fails closed when a commit touches non-ignored paths or is truncated', () => {
     const mixed: TargetHealthReader = {
       viewBranchHeadSha: () => tip,
+      listWorkflowRunsForSha: () => [],
       listCheckRunsSnapshot: (_repo, sha) =>
         sha === base ? snap([{ name: 'verify main', status: 'completed', conclusion: 'success' }]) : snap([]),
       viewCommitSummary: () => ({ sha: tip, files: ['memory/AGENTS.md', 'apps/invest/page.tsx'], parentShas: [base], filesTruncated: false }),
@@ -350,6 +353,7 @@ describe('evaluateTargetHealth walkback', () => {
     let summaryCalls = 0;
     const reader: TargetHealthReader = {
       viewBranchHeadSha: () => tip,
+      listWorkflowRunsForSha: () => [],
       listCheckRunsSnapshot: () => snap([{ name: 'secret-scan', status: 'completed', conclusion: 'failure' }]),
       viewCommitSummary: () => {
         summaryCalls++;
@@ -360,5 +364,49 @@ describe('evaluateTargetHealth walkback', () => {
       evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] }, reader),
     ).toMatchObject({ verdict: 'red', failing: ['secret-scan'] });
     expect(summaryCalls).toBe(0);
+  });
+});
+
+describe('evaluateTargetHealth cancelled runs (#2937)', () => {
+  const row = (id: number, conclusion: string, suite: number) => ({ id, name: 'verify', status: 'completed', conclusion, check_suite: { id: suite } });
+  const run = (suite: number, conclusion: string, event = 'push') =>
+    ({ name: 'ci', status: 'completed', conclusion, check_suite_id: suite, workflow_id: 5, event, head_branch: 'main', pull_requests: [] });
+  const judge = (rows: ReturnType<typeof row>[], runs: ReturnType<typeof run>[]) => {
+    let runReads = 0;
+    const reader = {
+      viewBranchHeadSha: () => SHA,
+      listCheckRunsSnapshot: () => ({ check_runs: rows, check_runs_total_count: rows.length }),
+      listWorkflowRunsForSha: () => {
+        runReads++;
+        return runs;
+      },
+      viewCommitSummary: () => ({ sha: SHA, files: [], parentShas: [], filesTruncated: false }),
+    };
+    const health = evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify'], ignored: [] }, reader);
+    return { health, runReads };
+  };
+
+  test('#2937 a cancelled push run beside a successful run of its workflow does not hold the target', () => {
+    for (const [first, second] of [['cancelled', 'success'], ['success', 'cancelled']]) {
+      expect(judge([row(1, first, 11), row(2, second, 12)], [run(11, first), run(12, second)]).health).toMatchObject({ verdict: 'green', failing: [] });
+    }
+  });
+
+  test('#2937 a failure, a lone cancelled run and an unproved producer stay red', () => {
+    expect(judge([row(1, 'failure', 11), row(2, 'success', 12)], [run(11, 'failure'), run(12, 'success')]).health.verdict).toBe('red');
+    expect(judge([row(1, 'cancelled', 11)], [run(11, 'cancelled')]).health.verdict).toBe('red');
+    const dispatch = [run(11, 'cancelled', 'workflow_dispatch'), run(12, 'success', 'workflow_dispatch')];
+    expect(judge([row(1, 'cancelled', 11), row(2, 'success', 12)], dispatch).health.verdict).toBe('red');
+  });
+
+  test('#2937 the workflow runs are read only when a check did not pass', () => {
+    expect(judge([row(1, 'success', 11)], []).runReads).toBe(0);
+    expect(judge([row(1, 'cancelled', 11)], []).runReads).toBe(1);
+  });
+});
+
+describe('classifyPr draft (#2937)', () => {
+  test('#2937 a draft PR waits instead of being ready', () => {
+    expect(classifyPr(readiness({ blocking_reasons: ['draft'] }), none, ctx)).toEqual({ class: 'waiting', reason: 'draft', gate_absent_since: null });
   });
 });

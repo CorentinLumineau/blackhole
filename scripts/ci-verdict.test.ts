@@ -42,4 +42,35 @@ describe('ci-verdict CLI', () => {
       expect(JSON.parse(pending.stdout).verdict).toBe('pending');
     });
   });
+
+  const row = (id: number, conclusion: string, name = 'test') => ({ id, name, status: 'completed', conclusion, check_suite: { id } });
+  const run = (suite: number, conclusion: string, workflow = 5) =>
+    ({ check_suite_id: suite, workflow_id: workflow, event: 'pull_request', head_branch: 'feat', pull_requests: [{ number: 7, base: { ref: 'main' } }], conclusion });
+  const exitWithRuns = (checkRuns: unknown[], workflowRuns: unknown[], required: string[] = []) => {
+    let status: number | null = null;
+    withFiles((dir) => {
+      const checks = path.join(dir, 'checks.json');
+      const runs = path.join(dir, 'runs.json');
+      fs.writeFileSync(checks, JSON.stringify({ total_count: checkRuns.length, check_runs: checkRuns }));
+      fs.writeFileSync(runs, JSON.stringify({ workflow_runs: workflowRuns }));
+      const argv = ['run', script, '--checks', checks, '--runs', runs, '--config', path.join(dir, 'none.json'), ...required.flatMap((r) => ['--required', r])];
+      status = spawnSync('bun', argv, { encoding: 'utf-8' }).status;
+    });
+    return status;
+  };
+
+  test('#2937 a later cancelled duplicate of a successful run of the same workflow and PR is green', () => {
+    const rows = [row(1, 'success'), row(2, 'cancelled')];
+    expect(exitWithRuns(rows, [run(1, 'success'), run(2, 'cancelled')])).toBe(0);
+    expect(exitWithRuns(rows, [run(1, 'success'), run(2, 'cancelled')], ['test'])).toBe(0);
+  });
+
+  test('#2937 another workflow, a failure, a skip-only job and an unmet required check stay not green', () => {
+    expect(exitWithRuns([row(1, 'success'), row(2, 'cancelled')], [run(1, 'success'), run(2, 'cancelled', 6)])).toBe(1);
+    expect(exitWithRuns([row(1, 'success'), row(2, 'failure')], [run(1, 'success'), run(2, 'failure')])).toBe(1);
+    const skippedThenCancelled = [row(1, 'success'), row(2, 'skipped', 'e2e'), row(3, 'cancelled', 'e2e')];
+    const runs = [run(1, 'success'), run(2, 'success'), run(3, 'cancelled')];
+    expect(exitWithRuns(skippedThenCancelled, runs)).toBe(1);
+    expect(exitWithRuns([row(1, 'success'), row(2, 'cancelled', 'e2e')], [run(1, 'success'), run(2, 'cancelled')], ['e2e'])).toBe(1);
+  });
 });
