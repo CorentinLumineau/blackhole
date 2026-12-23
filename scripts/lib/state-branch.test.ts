@@ -6,6 +6,8 @@ import { spawnSync } from 'child_process';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
 import { installStateFile, validateStateWrite } from './state-write-guard.ts';
+import { runApplyOwnerApproval } from '../apply-owner-approval.ts';
+import { runRecord, type Publisher } from '../campaign-record.ts';
 import { receiptId } from './wave-plan.ts';
 import { git, listStateFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
@@ -1239,6 +1241,128 @@ describe('decision files written by two slots (#2936)', () => {
       writeState(b, 'pending-decisions.json', { next_id: 2, decisions: [parked('PD-1', 'same?', [9])] });
       pushState(b, 'b');
       expect(readState(fresh(), 'pending-decisions.json').decisions).toEqual([]);
+    });
+  });
+});
+
+describe('ids and answers after a renumbering merge (#2936)', () => {
+  const empty = { 'config.json': { repo: 'o/r' }, 'pending-decisions.json': { next_id: 1, decisions: [] }, 'owner-decisions.json': { decisions: [] } };
+  const online: Publisher = (dir, message) => {
+    pushState(path.dirname(dir), message);
+    return { status: 'pushed', target: STATE_BRANCH };
+  };
+  const offline: Publisher = () => ({ status: 'failed', target: null, reason: 'offline' });
+  const record = (repo: string, publish: Publisher, ...argv: string[]) =>
+    runRecord([...argv, '--campaign-dir', path.join(repo, '.blackhole')], new Date('2026-12-21T10:00:00.000Z'), undefined, undefined, undefined, publish);
+  const park = (repo: string, publish: Publisher, pr: number, refs = String(pr)) =>
+    record(repo, publish, 'park', '--question', `approve PR ${pr}?`, '--options', 'Approve|No', '--recommended', 'No', ...(refs ? ['--refs', refs] : []));
+  const resolve = (repo: string, publish: Publisher, id: string, answer: string) => record(repo, publish, 'resolve', '--id', id, '--answer', answer);
+  const apply = (repo: string, decision: string, pr: number) => () =>
+    runApplyOwnerApproval(['--pr', String(pr), '--expected-head', 'a'.repeat(40), '--decision', decision, '--campaign-dir', path.join(repo, '.blackhole')], {
+      env: { BLACKHOLE_OWNER_GH_TOKEN: 'owner' },
+      rest: () => ({ status: 500, body: null }),
+    });
+  /** `twoSlots` on the branch state store, the one whose publish merges. */
+  const slots = (fn: (a: string, b: string) => void) =>
+    twoSlots(empty, (a, b) => {
+      for (const repo of [a, b]) writeState(repo, 'run-context.json', { route: { state_store: 'branch' } });
+      fn(a, b);
+    });
+  const parkedNow = (repo: string) => readState(repo, 'pending-decisions.json').decisions.map((d: Json) => [d.id, d.question, d.blocks]);
+
+  test('park prints the id its own publish left the question under', () => {
+    slots((a, b) => {
+      park(a, online, 7);
+      const out = park(b, online, 9);
+      expect(out).toContain('Parked PD-2: approve PR 9?');
+      expect(out).toContain('not PD-1');
+      expect(resolve(b, online, 'PD-2', 'Approve')).toContain('Resolved PD-2');
+      expect(parkedNow(b)).toEqual([['PD-1', 'approve PR 7?', [7]]]);
+    });
+  });
+
+  test('resolve refuses an id that names another question once synced, and no approval lands on it', () => {
+    slots((a, b) => {
+      park(b, offline, 9);
+      park(a, online, 7, '');
+      resolve(a, online, 'PD-1', 'Approve');
+      expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('PD-2');
+      expect(parkedNow(b)).toEqual([['PD-2', 'approve PR 9?', [9]]]);
+      expect(apply(b, 'PD-1', 9)).toThrow('approve PR 9?');
+      expect(resolve(b, online, 'PD-2', 'No')).toContain('Resolved PD-2');
+    });
+  });
+
+  test('resolve refuses an id a turn-end push renumbered after it was printed', () => {
+    slots((a, b) => {
+      park(b, offline, 9);
+      park(a, online, 7);
+      pushState(b, 'turn end');
+      expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('PD-2');
+      expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+    });
+  });
+
+  test('resolve prints the id the answer is recorded under when only its own publish renumbers it', () => {
+    slots((a, b) => {
+      park(b, offline, 9);
+      park(a, online, 7);
+      let calls = 0;
+      const out = resolve(b, (dir, message) => (calls++ ? online(dir, message) : offline(dir, message)), 'PD-1', 'No');
+      expect(out).toContain('Resolved PD-2');
+      expect(out).toContain('not PD-1');
+    });
+  });
+
+  const rowFor = (answer: string) => ({ date: '2026-12-21', text: `approve? → ${answer}`, id: 'PD-1', answer, refs: [7] });
+  test.each([
+    ['the refusal is pushed first', 'No', 'Approve'],
+    ['the approval is pushed first', 'Approve', 'No'],
+  ])('two same-day answers to one question end on the refusal when %s', (_name, first, second) => {
+    slots((a, b) => {
+      writeState(a, 'owner-decisions.json', { decisions: [{ date: '2026-12-21', text: 'hold other', answer: 'hold', refs: [3] }, rowFor(first)] });
+      pushState(a, 'a');
+      writeState(b, 'owner-decisions.json', { decisions: [rowFor(second)] });
+      pushState(b, 'b');
+      pushState(a, 'a again');
+      for (const repo of [a, b]) expect(readState(repo, 'owner-decisions.json').decisions.filter((d: Json) => d.id === 'PD-1').at(-1).answer).toBe('No');
+      expect(apply(b, 'PD-1', 7)).toThrow('not an approval');
+    });
+  });
+
+  test('one slot keeps the order of its own same-day answers', () => {
+    slots((a, b) => {
+      writeState(a, 'owner-decisions.json', { decisions: [rowFor('No'), rowFor('Approve')] });
+      pushState(a, 'a');
+      writeState(b, 'owner-decisions.json', { decisions: [rowFor('No'), { date: '2026-12-21', text: 'from b' }] });
+      pushState(b, 'b');
+      expect(readState(b, 'owner-decisions.json').decisions.map((d: Json) => d.answer ?? d.text)).toEqual(['No', 'Approve', 'from b']);
+    });
+  });
+
+  test('one question parked under two ids is folded into the published one', () => {
+    slots((a, b) => {
+      park(a, online, 7);
+      park(b, offline, 8);
+      park(b, offline, 7, '5');
+      pushState(b, 'b');
+      expect(parkedNow(b)).toEqual([['PD-1', 'approve PR 7?', [7, 5]], ['PD-3', 'approve PR 8?', [8]]]);
+    });
+  });
+
+  test('blocks added while the question was answered elsewhere are asked again, without widening the answer', () => {
+    slots((a, b) => {
+      park(a, online, 7);
+      pullState(b, { force: true });
+      resolve(a, online, 'PD-1', 'Approve');
+      park(b, offline, 7, '5');
+      pushState(b, 'b');
+      pushState(a, 'a');
+      pushState(b, 'b again');
+      for (const repo of [a, b]) {
+        expect(parkedNow(repo)).toEqual([['PD-2', 'approve PR 7?', [5]]]);
+        expect(readState(repo, 'owner-decisions.json').decisions.map((d: Json) => d.refs)).toEqual([[7]]);
+      }
     });
   });
 });

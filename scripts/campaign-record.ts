@@ -19,6 +19,9 @@ import {
   askOrPark,
   readPendingDecisions,
   resolvePendingDecision,
+  noteShownIds,
+  readShownIds,
+  sameOptions,
   retiredSleepModeWarning,
   wakeBatch,
   writePendingDecisions,
@@ -261,6 +264,16 @@ export const systemPublisher: Publisher = (campaignDir, message) => {
   }
 };
 
+/** Whether this campaign's publish merges other slots' state, which is what can renumber a parked question. An
+ * unreadable run context is no: the publish fails there and says so. */
+function mergesOtherSlots(campaignDir: string): boolean {
+  try {
+    return resolveStateStore(campaignDir, process.env) === 'branch';
+  } catch {
+    return false;
+  }
+}
+
 /** `output` plus the publish line; a JSON output stays parseable, so its line goes to stderr. */
 function published(output: string, json: boolean, result: PublishResult): string {
   const line = publishLine(result);
@@ -340,9 +353,18 @@ export function runRecord(
     const { file, decision } = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
     writePendingDecisions(flags.campaignDir, file);
     const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
-    if (json) return published(JSON.stringify(decision, null, 2), true, sent);
-    const blocks = decision.blocks.length ? `blocks ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'blocks nothing';
-    return published(`Parked ${decision.id}: ${decision.question} (${blocks}; ${file.decisions.length} waiting)`, false, sent);
+    // The publish may have merged another slot's state: print the row as it stands now.
+    const after = readPendingDecisions(flags.campaignDir);
+    const current = after.decisions.find((d) => d.question === decision.question && sameOptions(d.options, decision.options));
+    if (!current) return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
+    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, [current]);
+    const moved = current.id === decision.id ? '' : ` — published as ${current.id}, not ${decision.id}: another slot's state was merged`;
+    if (json) {
+      if (moved) process.stderr.write(`Parked ${current.id}${moved}\n`);
+      return published(JSON.stringify(current, null, 2), true, sent);
+    }
+    const blocks = current.blocks.length ? `blocks ${current.blocks.map((b) => `#${b}`).join(', ')}` : 'blocks nothing';
+    return published(`Parked ${current.id}: ${current.question} (${blocks}; ${after.decisions.length} waiting)${moved}`, false, sent);
   }
 
   if (sub === 'ask') return askOrPark(readConfig(flags.campaignDir), { ownerGated: flags.ownerGated });
@@ -371,6 +393,7 @@ export function runRecord(
         ? { status: 'unavailable', reason: (gateConfig as { invalid: string }).invalid }
         : null;
     const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
+    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, parked);
     const asked = [...parked, ...gated];
     const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString(), ownerGateLabelOf(config))], issues);
     const budget = readBudget(flags.campaignDir, config, now);
@@ -404,7 +427,21 @@ export function runRecord(
     const json = jsonInObject(flags, readInput);
     const input = json ? parseResolveJson(json) : undefined;
     const answer = input ? input.answer : requireText(flags.answer, '--answer');
-    const { file, decision } = resolvePendingDecision(readPendingDecisions(flags.campaignDir), input ? input.id : requireText(flags.id, '--id'));
+    const id = input ? input.id : requireText(flags.id, '--id');
+    const meant = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
+    // Merge the other slots' state before writing, so an id that now names another question is refused.
+    if (mergesOtherSlots(flags.campaignDir)) publish(flags.campaignDir, `chore(state): sync before resolve ${id}`);
+    const synced = readPendingDecisions(flags.campaignDir);
+    const held = synced.decisions.find((d) => d.id === id);
+    const elsewhere = synced.decisions.find((d) => d.question === meant);
+    // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
+    if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
+      throw new Error(
+        `${id} no longer means "${meant}": ${elsewhere ? `that question is now ${elsewhere.id}` : 'that question is no longer parked'}` +
+          `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
+      );
+    }
+    const { file, decision } = resolvePendingDecision(synced, id);
     const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
     const record: OwnerDecision = {
       date: dateOf(input ? { ...flags, date: input.date } : flags, now),
@@ -418,9 +455,17 @@ export function runRecord(
     writeDecisionsFile(flags.campaignDir, decisions);
     writePendingDecisions(flags.campaignDir, file, true);
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
-    if (json) return published(JSON.stringify(record, null, 2), true, sent);
+    const recorded = readDecisions(flags.campaignDir).reverse().find((d) => d.text === record.text && d.answer === answer && d.date === record.date);
+    const current = recorded?.id ?? decision.id;
+    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, [{ id: current, question: decision.question }]);
+    const moved = current === decision.id ? '' : ` — recorded as ${current}, not ${decision.id}: another slot's state was merged`;
+    if (json) {
+      if (moved) process.stderr.write(`Resolved ${current}${moved}\n`);
+      return published(JSON.stringify({ ...record, ...recorded }, null, 2), true, sent);
+    }
     const unblock = decision.blocks.length ? `Unblock ${decision.blocks.map((b) => `#${b}`).join(', ')}` : 'Nothing to unblock';
-    return published(`Resolved ${decision.id} → ${answer}. ${unblock} (${file.decisions.length} still pending)`, false, sent);
+    const pending = readPendingDecisions(flags.campaignDir).decisions.length;
+    return published(`Resolved ${current} → ${answer}. ${unblock} (${pending} still pending)${moved}`, false, sent);
   }
 
   throw new Error(`Unknown subcommand "${sub ?? ''}". ${USAGE}`);

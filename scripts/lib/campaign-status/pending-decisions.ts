@@ -130,8 +130,26 @@ export function readPendingDecisions(campaignDir: string): PendingFile {
   return { next_id: Math.max(recorded, floor), decisions };
 }
 
-const sameOptions = (a: PendingOption[], b: PendingOption[]): boolean =>
+export const sameOptions = (a: PendingOption[], b: PendingOption[]): boolean =>
   a.length === b.length && a.every((o, i) => o.label === b[i].label && (o.consequence ?? '') === (b[i].consequence ?? ''));
+
+const SHOWN_IDS_FILE = path.join('.tmp', 'pd-shown.json');
+
+/**
+ * The question each `PD-<n>` named when this clone last printed it (`PD-<n>` → question). A push that merges
+ * another slot's state can renumber a parked question, so an id the owner was told is checked against this before
+ * an answer or an approval is applied to it. Machine-local: it never travels on the state branch.
+ */
+export function readShownIds(campaignDir: string): Record<string, string> {
+  const file = path.join(campaignDir, SHOWN_IDS_FILE);
+  return fs.existsSync(file) ? (readJsonFile(file, file) as Record<string, string>) : {};
+}
+
+export function noteShownIds(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {
+  const file = path.join(campaignDir, SHOWN_IDS_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) });
+}
 
 /**
  * Parks one decision. The same question parked again with the same options is not listed twice:
