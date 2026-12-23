@@ -3,25 +3,30 @@ import * as os from 'os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { DEFAULT_EVALS_REL, discoverFixtures } from './lib/eval/fixture-lock.ts';
+import { summarizeRun } from './lib/eval/fixture-spec.ts';
 import {
+  formatEffortReport,
   formatLiveReport,
   summariseTrials,
+  type EffortRun,
   type LiveTrialOutcome,
 } from './lib/eval/live-tier.ts';
 import { replayReviewerFixture, replayWorkerFixture } from './lib/eval/replay.ts';
 import { collectScoreInputs, formatScoreReport, scoreDimensions } from './lib/eval/scorer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
-import { recordFixtures, verifyOAuthAvailable, type ClaudeRunner } from './eval-record.ts';
+import { EFFORT_LEVELS, recordFixtures, verifyOAuthAvailable, type ClaudeRunner, type EffortLevel } from './eval-record.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
-  'Usage: bun run eval:live [--fixtures <id1,id2>] [--k <3..5>] [--ablate <rel-path>] [--repo-root <dir>]';
+  'Usage: bun run eval:live [--fixtures <id1,id2>] [--k <3..5>] [--effort <low,medium,high>] [--ablate <rel-path>] [--repo-root <dir>]';
 
 export interface LiveRunOptions {
   repoRoot: string;
   fixtureIds: string[];
   k: number;
   ablate?: string;
+  /** Runs every trial once per level and reports what each level costs. Empty: the agent file's own level. */
+  efforts?: EffortLevel[];
   runner?: ClaudeRunner;
   skipAuthCheck?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -45,8 +50,10 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
   }
 
   const trials: LiveTrialOutcome[] = [];
+  const runs: EffortRun[] = [];
+  const levels = options.efforts?.length ? options.efforts : [undefined];
 
-  for (let trial = 0; trial < options.k; trial += 1) {
+  for (const [trial, effort] of Array.from({ length: options.k }, (_, i) => levels.map((level) => [i, level] as const)).flat()) {
     const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), `blackhole-live-t${trial}-`));
     try {
       const tmpEvals = path.join(tmpRoot, DEFAULT_EVALS_REL);
@@ -57,6 +64,7 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
           evalsRoot: tmpEvals,
           only: fx.id,
           force: true,
+          effort,
           runner: options.runner,
           skipAuthCheck: true,
           env,
@@ -64,14 +72,14 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
 
         const relFromEvals = path.relative(srcEvals, fx.dir);
         const recordedDir = path.join(tmpEvals, relFromEvals);
-        if (fx.kind === 'worker') {
-          const r = replayWorkerFixture(recordedDir, { repoRoot: options.repoRoot });
-          for (const a of r.results) {
-            trials.push({ fixture: fx.id, assertion: a.name, pass: a.status === 'pass' });
-          }
-        } else {
-          const r = replayReviewerFixture(recordedDir, { repoRoot: options.repoRoot });
-          trials.push({ fixture: fx.id, assertion: 'reviewerFindings', pass: r.pass });
+        const fixture = effort ? `${fx.id}@${effort}` : fx.id;
+        const outcomes: LiveTrialOutcome[] = fx.kind === 'worker'
+          ? replayWorkerFixture(recordedDir, { repoRoot: options.repoRoot }).results.map((a) => ({ fixture, assertion: a.name, pass: a.status === 'pass' }))
+          : [{ fixture, assertion: 'reviewerFindings', pass: replayReviewerFixture(recordedDir, { repoRoot: options.repoRoot }).pass }];
+        trials.push(...outcomes);
+        if (effort) {
+          const { estimatedCostUsd, outputTokens } = summarizeRun(fs.readFileSync(path.join(recordedDir, 'transcript.jsonl'), 'utf-8'));
+          runs.push({ fixture: fx.id, effort, pass: outcomes.every((o) => o.pass), costUsd: estimatedCostUsd, outputTokens });
         }
       }
     } finally {
@@ -83,6 +91,7 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
   const offlineScore = scoreDimensions(collectScoreInputs(options.repoRoot));
   const report = [
     formatLiveReport(rows),
+    ...(runs.length ? [formatEffortReport(runs)] : []),
     '## Offline Dimension Score Snapshot',
     '',
     '```text',
@@ -102,7 +111,7 @@ export async function runCli(
   overrides: Partial<Pick<LiveRunOptions, 'runner' | 'skipAuthCheck' | 'env'>> = {},
 ): Promise<number> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['fixtures', 'k', 'ablate', 'repo-root']);
+  const unknown = unknownFlagKeys(flags, ['fixtures', 'k', 'effort', 'ablate', 'repo-root']);
   if (unknown.length > 0) {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
@@ -111,6 +120,11 @@ export async function runCli(
   const k = typeof flags.k === 'string' ? Number(flags.k) : 3;
   if (!Number.isInteger(k) || k < 1 || k > 10) {
     console.error(`--k must be an integer between 1 and 10\n${USAGE}`);
+    return 2;
+  }
+  const efforts = flags.effort === undefined ? [] : String(flags.effort).split(',');
+  if (new Set(efforts).size !== efforts.length || !efforts.every((e): e is EffortLevel => (EFFORT_LEVELS as readonly string[]).includes(e))) {
+    console.error(`--effort takes each level at most once, from ${EFFORT_LEVELS.join(', ')}\n${USAGE}`);
     return 2;
   }
   const fixtureIds =
@@ -126,6 +140,7 @@ export async function runCli(
       repoRoot,
       fixtureIds,
       k,
+      efforts,
       ablate: typeof flags.ablate === 'string' ? flags.ablate : undefined,
       ...overrides,
     });

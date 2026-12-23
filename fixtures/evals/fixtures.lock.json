@@ -73,14 +73,14 @@
       ],
       "assertionsHash": "sha256:12b6c66ff473c60810a615f4d60964bf489c072aa40cf9b107d09a83bc71733c",
       "recorded": {
-        "claudeVersion": "2.1.296 (Claude Code)",
-        "modelId": "claude-haiku-4-5",
-        "recordedOn": "2026-12-11"
+        "claudeVersion": "2.1.355 (Claude Code)",
+        "modelId": "claude-haiku-5-5",
+        "recordedOn": "2026-12-22"
       },
-      "inputHash": "sha256:33f3745556dc27c1b26e26cebcaff10664d2f35053233ef1abfe403f8e4f425f",
+      "inputHash": "sha256:47bf0c26265b3dd6b4b72246f5d800f57d5789d53ae0e0a63c67f3e70729e1a2",
       "inputs": {
         "composed:src/agents/router.md": "sha256:c189d55b3994498a0b38e8a5ba3f868799465078e975c679dea650f522a8b057",
-        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:9a22ecf514c3c9c69775f3454c4042456ab90045011f58d2a8df5692a321bded",
+        "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:ef77fc26d3bc13bbc7ec9fed26ad0727848cad01919dbe0faf31ff7656d2d920",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
     },
@@ -288,11 +288,11 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:e1512757116535a18781158de62d06f4cf4fbe5ed69f2e4c3274e3d1cec1ced6",
+      "inputHash": "sha256:5af133847e9bcc95cf5bbfb0976ad3a1576cd00662d9bdbc2c050b00798a9259",
       "inputs": {
         "composed:src/agents/reviewer.md": "sha256:926b21972da1831b90ea8bacedf8ffb3c03df1f5608cf6d76ccb5aea9ce0a991",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
-        "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:1830b9ece26d5f3e695a3fa15b9bde8689c5c6458edbf998339cdd023fe773df",
+        "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:f1840dc173f2ef7b63c92e494baae5341fab99e6b0f6dcce5e6fd0d91c9774e3",
         "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",

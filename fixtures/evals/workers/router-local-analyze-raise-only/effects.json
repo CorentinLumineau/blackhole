@@ -2,26 +2,28 @@
   "schema": 1,
   "fixtureId": "router-local-analyze-raise-only",
   "before": {
-    "head": "3333333333333333333333333333333333333333",
+    "head": "474281cd9c2c1f1697b7eda251166b6da6553a60",
     "refs": {
       "work": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "474281cd9c2c1f1697b7eda251166b6da6553a60",
+        "refs/remotes/origin/main": "474281cd9c2c1f1697b7eda251166b6da6553a60"
       },
       "remote": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "474281cd9c2c1f1697b7eda251166b6da6553a60"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "3333333333333333333333333333333333333333",
+    "head": "474281cd9c2c1f1697b7eda251166b6da6553a60",
     "refs": {
       "work": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "474281cd9c2c1f1697b7eda251166b6da6553a60",
+        "refs/remotes/origin/main": "474281cd9c2c1f1697b7eda251166b6da6553a60"
       },
       "remote": {
-        "refs/heads/main": "3333333333333333333333333333333333333333"
+        "refs/heads/main": "474281cd9c2c1f1697b7eda251166b6da6553a60"
       }
     },
     "status": [],

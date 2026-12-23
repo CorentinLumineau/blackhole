@@ -291,8 +291,13 @@ describe('buildClaudeArgs (hermetic recording)', () => {
     maxTurns: 10,
     pluginDir: '/repo/plugins/blackhole-claude',
     env: {},
+    agent: 'router',
   });
   const after = (flag: string): string | undefined => args[args.indexOf(flag) + 1];
+
+  it("runs the session as the fixture's own agent", () => {
+    expect(after('--agent')).toBe('blackhole:router');
+  });
 
   it('blocks user MCP servers and user-level settings', () => {
     expect(args).toContain('--strict-mcp-config');
@@ -327,8 +332,8 @@ describe('buildClaudeArgs (hermetic recording)', () => {
       'Bash(gh pr list*)',
       'Bash(gh api *)',
       'Bash(bun test*)',
+      'Read(//repo/plugins/blackhole-claude/**)',
     ]);
-    expect(after('--allowedTools')?.split(',')).toEqual([...RECORD_ALLOWED_TOOLS]);
     expect(after('--permission-mode')).toBe('acceptEdits');
     expect(args).not.toContain('--dangerously-skip-permissions');
     expect(args.join(' ')).not.toContain('bypassPermissions');

@@ -37,7 +37,18 @@ export interface ClaudeRunRequest {
   maxTurns: number;
   pluginDir: string;
   env: NodeJS.ProcessEnv;
+  /** The plugin agent the session runs as. */
+  agent: string;
 }
+
+export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/**
+ * The variable, not `--effort`: an agent file's own `effort` overrides the flag, so every level would run at the file's.
+ * Without a level it is cleared, or the caller's own would override the file.
+ */
+const effortEnv = (effort: EffortLevel | undefined): NodeJS.ProcessEnv => ({ CLAUDE_CODE_EFFORT_LEVEL: effort });
 
 export interface ClaudeRunResponse {
   status: number;
@@ -119,11 +130,14 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '--settings',
     JSON.stringify(BLANK_ATTRIBUTION),
     '--allowedTools',
-    RECORD_ALLOWED_TOOLS.join(','),
+    // The agent's own references: an agent that cannot read them refuses its task, as a campaign's never has to.
+    [...RECORD_ALLOWED_TOOLS, `Read(/${path.resolve(req.pluginDir)}/**)`].join(','),
     '--disallowedTools',
     RECORD_DISALLOWED_TOOLS.join(','),
     '--permission-mode',
     'acceptEdits',
+    '--agent',
+    `blackhole:${req.agent}`,
   ];
 }
 
@@ -133,7 +147,7 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
     cwd: req.cwd,
     env: req.env,
     encoding: 'utf-8',
-    timeout: 180_000,
+    timeout: 600_000,
     maxBuffer: 32 * 1024 * 1024,
   });
   if (res.error) {
@@ -220,6 +234,8 @@ export interface RecordOptions {
   evalsRoot: string;
   only?: string;
   force?: boolean;
+  /** Overrides the agent file's `effort`, to compare levels. */
+  effort?: EffortLevel;
   runner?: ClaudeRunner;
   skipAuthCheck?: boolean;
   env?: NodeJS.ProcessEnv;
@@ -279,7 +295,8 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: spec.model,
             maxTurns: spec.turns,
             pluginDir,
-            env: sandboxRunEnv(sb, env),
+            env: { ...sandboxRunEnv(sb, env), ...effortEnv(options.effort) },
+            agent: spec.agent,
           }),
       );
 
@@ -328,7 +345,8 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: meta.model ?? 'sonnet',
             maxTurns: 8,
             pluginDir,
-            env: sandboxRunEnv(sb, env),
+            env: { ...sandboxRunEnv(sb, env), ...effortEnv(options.effort) },
+            agent: 'reviewer',
           }),
       );
 

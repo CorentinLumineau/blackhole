@@ -3,6 +3,7 @@ import {
   PASS_RATE_FLOOR,
   ablationEffect,
   exactInterval,
+  formatEffortReport,
   formatLiveReport,
   summariseTrials,
   verdict,
@@ -28,6 +29,19 @@ describe('live-tier statistical helpers', () => {
     expect(verdict(5, 5)).toBe('PASS');
     expect(verdict(2, 10)).toBe('FAIL');
     expect(verdict(4, 5)).toBe('INCONCLUSIVE');
+  });
+
+  it('reports what each effort costs per run and per held run, and n/a where no cost or no pass is known', () => {
+    const run = { fixture: 'f1', effort: 'low', pass: true, costUsd: 0.1, outputTokens: 100 };
+    const report = formatEffortReport([
+      run,
+      { ...run, pass: false, costUsd: 0.3, outputTokens: 301 },
+      { ...run, effort: 'high', pass: false },
+      { ...run, fixture: 'f2', costUsd: null, outputTokens: null },
+    ]);
+    expect(report).toContain('| `f1` | low | 1/2 | 0.200 | 0.400 | 201 |');
+    expect(report).toContain('| `f1` | high | 0/1 | 0.100 | n/a | 100 |');
+    expect(report).toContain('| `f2` | low | 1/1 | n/a | n/a | n/a |');
   });
 
   it('computes ablationEffect and formats live markdown report', () => {

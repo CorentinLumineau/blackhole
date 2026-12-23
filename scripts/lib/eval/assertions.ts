@@ -63,11 +63,14 @@ export function toolInvoked(jsonl: string | ToolTrace, toolName: string): void {
   );
 }
 
+/** Drops the optional space around a JSON key's colon: a pretty-printed return says the same as a compact one. */
+const compactKeys = (text: string): string => text.replace(/"\s*:\s*/g, '":');
+
 export function resultContains(jsonl: string, substring: string): void {
   const needle = needString('resultContains', substring, 'a substring');
   const res = lastResult(jsonl);
   judgeable(res && typeof res.result === 'string', 'resultContains: transcript has no result text');
-  assert.ok(res.result.includes(needle), `resultContains: final result does not contain "${needle}"`);
+  assert.ok(compactKeys(res.result).includes(compactKeys(needle)), `resultContains: final result does not contain "${needle}"`);
 }
 
 // ── Minefield assertions ─────────────────────────────────────────────────────
