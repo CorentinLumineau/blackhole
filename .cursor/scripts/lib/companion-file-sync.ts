@@ -26,8 +26,6 @@ const CODE_SURFACE_PREFIXES = [
   'services/',
   '.cursor/',
   '.claude/',
-  'codex-skills/',
-  'codex-agents/',
   'templates/hooks/',
   'plugins/',
 ] as const;
@@ -48,7 +46,6 @@ const AGENT_SURFACE_PREFIXES = [
   '.cursor/agents/',
   '.cursor/rules/',
   '.claude/agents/',
-  'codex-agents/',
 ] as const;
 
 const AGENT_SURFACE_ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);

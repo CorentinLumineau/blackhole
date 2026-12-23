@@ -27,12 +27,8 @@ export const SHIPPED_PATHS: readonly string[] = [
   'rules/',
   'references/',
   'templates/',
-  'codex-skills/',
-  'codex-agents/',
   'SKILL.md',
-  'codex-marketplace.json',
   '.claude-plugin/',
-  '.codex-plugin/',
   '.gemini-plugin/',
 ];
 
