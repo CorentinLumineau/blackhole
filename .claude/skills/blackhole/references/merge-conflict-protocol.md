@@ -1,7 +1,7 @@
 # Rebase & Conflict Preflight — Classification, Resolution, Escalation
 
 Owns the entire merge-conflict handling algorithm (issue #450): whether a PR's conflict against
-`main` can be resolved autonomously, and if so, how. No merge-eligibility logic lives here —
+`target_branch` can be resolved autonomously, and if so, how. No merge-eligibility logic lives here —
 `merge-gate.md` owns `mergeEligible()`; this doc runs strictly *after* that gate passes and
 *before* `phase-loop.md` § Merge protocol step 1. `phase-loop.md`, `implementer.md`, and
 `orchestrator.md` consult this doc by pointer; none of them restates the classification rule or
@@ -16,7 +16,7 @@ leave-open` (ADR-026 D5 narrowed the old blanket bypass): this section now also 
 `leave-open` PRs as part of that mode's merge-readiness dry run, and again as a targeted restack
 when `merge-gate.md` § 3 observes a `leave-open` PR merged externally
 (`merge-gate.md` § 3 "Restack on observed human merge", D6) — rescanning the campaign's other
-open PRs against `main`'s new HEAD and running this same protocol per PR that would now conflict.
+open PRs against `target_branch`'s new HEAD and running this same protocol per PR that would now conflict.
 Only the terminal `gh pr merge` call and `mergeEligible()`'s admin-scheduling conditions remain
 bypassed for `leave-open`; a human still merges the PR itself manually.
 
@@ -132,7 +132,7 @@ a separate regex replace) — a git merge driver is not.
   depends on and (b) merged *after* this issue's worktree branch point — the stacked-branch
   signal is already known — do not rebase or cherry-pick: follow § Stacked child after its parent
   merges (the one authoritative procedure for that symptom). Otherwise, attempt a
-  plain `git fetch origin main && git rebase origin/main`.
+  plain `git fetch origin <target_branch> && git rebase origin/<target_branch>`.
 - If Attempt 1 conflicts: classify every hunk per the rule above; resolve every mechanical hunk.
   If all hunks in every file resolve mechanically, `git rebase --continue` and finish (this
   attempt succeeded — do not consume Attempt 2).
@@ -143,7 +143,7 @@ a separate regex replace) — a git merge driver is not.
   `git rebase --abort`, then **Attempt 2**: identify this branch's own unique commits
   (`git log <original-branch-tip>...<pre-rebase-merge-base>` or the equivalent walk back to the
   worktree's original branch point) and `git cherry-pick` only those onto a fresh checkout of
-  `origin/main`. Re-classify any resulting conflicts the same way.
+  `origin/<target_branch>`. Re-classify any resulting conflicts the same way.
 - If Attempt 2 also leaves a semantic hunk, or Attempt 1's semantic hunk was not
   stacked-branch-shaped (a genuine content conflict): stop. Do not attempt a third strategy.
 
@@ -188,13 +188,13 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
 ## Worker delegation (5-Field Delegation Contract)
 
-1. **Objective**: rebase/cherry-pick issue #N's branch onto current `origin/main`, resolving
+1. **Objective**: rebase/cherry-pick issue #N's branch onto current `origin/<target_branch>`, resolving
    mechanical conflicts per the rule above; escalate on any semantic hunk.
 2. **Output format**: `worker-schemas.md` implementer contract — `status: complete` (rebase
    succeeded, pushed) or `status: blocked, escalation_trigger: merge_conflict_semantic,
    conflict_hunks: [...]`.
 3. **Scope boundaries**: git/build/lint/test commands only in the existing `wt-<issue>` worktree
-   (recreate via the same `git worktree add ... origin/main` command as `phase-implement.md`'s
+   (recreate via the same `git worktree add ... origin/<target_branch>` command as `phase-implement.md`'s
    checklist if it was pruned; under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on the existing branch, replaces both) — no edits outside conflict resolution and the mandatory rebuild.
 4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick`, the project's build/lint/test
    commands, `git push --force-with-lease`.

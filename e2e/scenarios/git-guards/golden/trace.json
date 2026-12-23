@@ -250,6 +250,6 @@
     ],
     "exit": 1,
     "stdout": "",
-    "stderr": "Refusing to write tracked .blackhole state in acme/widgets: it is 1 commit(s) behind origin/blackhole/issue-31. Run git pull --rebase origin blackhole/issue-31 in <repo>, then retry.\n"
+    "stderr": "Refusing to write tracked .blackhole state in acme/widgets: it is 1 commit(s) behind origin/blackhole/issue-31. Run bun run scripts/repo-state-guard.ts fast-forward --target-branch blackhole/issue-31 --remote origin in <repo>, then retry.\n"
   }
 ]

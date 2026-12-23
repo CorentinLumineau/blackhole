@@ -551,7 +551,7 @@ instructions: |
   *   **Read**: `codex-skills/blackhole/references/gate-modules/04-bugfix-gate.md` (Root-Cause Verification Decision Record and the `failed_attempts` / `touch_paths_overrun` escalation triggers)
 
   ## Conflict Resolution Gate
-  *   **Load when**: your spawn Objective is a conflict-resolution dispatch (orchestrator Step 0.5, `merge-conflict-protocol.md` § Worker delegation: the PR is `CONFLICTING` against `main`).
+  *   **Load when**: your spawn Objective is a conflict-resolution dispatch (orchestrator Step 0.5, `merge-conflict-protocol.md` § Worker delegation: the PR is `CONFLICTING` against `target_branch`).
   *   **Read**: `codex-skills/blackhole/references/gate-modules/05-conflict-resolution-gate.md` (`merge_conflict_semantic` escalation and `conflict_hunks[]`)
 
   ## Promote Review Artifact (ADR-021 D3, issue #445)

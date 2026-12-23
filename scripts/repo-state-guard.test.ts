@@ -90,3 +90,286 @@ describe('repo-state-guard CLI', () => {
     });
   });
 });
+
+describe('repo-state-guard fast-forward (#2868)', () => {
+  const QUEUE = '.blackhole/queue.json';
+  const PLAN = '.blackhole/plans/issue-1.md';
+
+  const write = (repo: string, rel: string, body: string) => {
+    fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
+    fs.writeFileSync(path.join(repo, rel), body);
+  };
+  const read = (repo: string, rel: string) => fs.readFileSync(path.join(repo, rel), 'utf-8');
+
+  /** A main clone `a` and an upstream clone `b`, both on a shared `trunk` target branch. */
+  const fixture = (dir: string) => {
+    const remote = path.join(dir, 'remote.git');
+    runGit(dir, ['init', '--quiet', '--bare', '-b', 'trunk', remote]);
+    const clone = (name: string) => {
+      const repo = path.join(dir, name);
+      runGit(dir, ['clone', '--quiet', remote, repo]);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      return repo;
+    };
+    const a = clone('a');
+    write(a, QUEUE, 'v1\n');
+    write(a, '.blackhole/config.json', JSON.stringify({ repo: 'o/r', target_branch: 'trunk' }));
+    write(a, 'code.txt', 'c1\n');
+    runGit(a, ['checkout', '--quiet', '-B', 'trunk']);
+    commitAll(a, 'init');
+    runGit(a, ['push', '--quiet', 'origin', 'trunk']);
+    const b = clone('b');
+    const upstream = (files: Record<string, string>) => {
+      for (const [rel, body] of Object.entries(files)) write(b, rel, body);
+      commitAll(b, 'upstream');
+      runGit(b, ['push', '--quiet', 'origin', 'trunk']);
+    };
+    return { a, upstream };
+  };
+
+  const head = (repo: string) => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf-8' }).stdout.trim();
+
+  test('upstream left the locally modified state file alone: fast-forwards and keeps it', () => {
+    withTempDir('state-ff-untouched-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(read(a, 'code.txt')).toBe('c2\n');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+
+  test('upstream changed the locally modified state file: plain ff refuses, the command keeps local', () => {
+    withTempDir('state-ff-touched-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n', [PLAN]: 'upstream plan\n', 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+      write(a, PLAN, 'local plan\n');
+      runGit(a, ['fetch', '--quiet', 'origin', 'trunk']);
+      expect(spawnSync('git', ['merge', '--ff-only', 'origin/trunk'], { cwd: a }).status).not.toBe(0);
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(read(a, 'code.txt')).toBe('c2\n');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+      expect(read(a, PLAN)).toBe('local plan\n');
+      // Unparseable queue.json and a file with no semantic merger both stay local, and say so.
+      expect(result.stdout).toContain(`Kept local state over the incoming version: ${QUEUE} (`);
+      expect(result.stdout).toContain(`Kept local state over the incoming version: ${PLAN}`);
+      const backups = fs.readdirSync(path.join(a, '.blackhole/.tmp'));
+      expect(backups).toHaveLength(1);
+      expect(read(a, `.blackhole/.tmp/${backups[0]}/${QUEUE}`)).toBe('local newer\n');
+      // The upstream version stays readable as the new HEAD, so upstream-only entries can be carried over.
+      const committed = spawnSync('git', ['show', `HEAD:${QUEUE}`], { cwd: a, encoding: 'utf-8' });
+      expect(committed.stdout).toBe('checkpoint\n');
+    });
+  });
+
+  test('state both sides changed is merged: rows added upstream and rows edited locally both survive', () => {
+    withTempDir('state-ff-merge-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      const LOG = '.blackhole/decisions.jsonl';
+      const issue = (notes: string) => ({ status: 'ready', phase: 'plan', notes });
+      const row = (id: string, issueRef: number, summary: string) => ({ id, issue_ref: issueRef, vcode: 'V-KISS-01', file: 'x.ts', line: 1, summary, status: 'open' });
+      const queue = (issues: Record<string, unknown>) => `${JSON.stringify({ issues }, null, 2)}\n`;
+      const ledger = (next_id: number, findings: unknown[]) => `${JSON.stringify({ next_id, findings }, null, 2)}\n`;
+      const log = (...ts: string[]) => ts.map((t) => `{"ts":"${t}"}\n`).join('');
+
+      upstream({ [QUEUE]: queue({ '1': issue('base') }), [LEDGER]: ledger(2, [row('F-00001', 1, 'base')]), [LOG]: log('1') });
+      expect(run(['fast-forward'], a).status).toBe(0);
+
+      upstream({
+        [QUEUE]: queue({ '1': issue('base'), '2': issue('upstream B') }),
+        [LEDGER]: ledger(3, [row('F-00001', 1, 'base'), row('F-00002', 2, 'upstream row')]),
+        [LOG]: log('1', '2'),
+      });
+      write(a, QUEUE, queue({ '1': issue('local A') }));
+      write(a, LEDGER, ledger(3, [{ ...row('F-00001', 1, 'base'), status: 'resolved' }, row('F-00002', 1, 'local row')]));
+      write(a, LOG, log('1', '3'));
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': issue('local A'), '2': issue('upstream B') });
+      const findings = JSON.parse(read(a, LEDGER)).findings as Array<{ summary: string; status: string }>;
+      expect(findings.map((f) => `${f.summary}:${f.status}`).sort()).toEqual(['base:resolved', 'local row:open', 'upstream row:open']);
+      expect(read(a, LOG)).toBe(log('1', '2', '3'));
+      for (const file of [QUEUE, LEDGER, LOG]) expect(result.stdout).toContain(`Merged local and incoming state: ${file}`);
+      expect(result.stdout).not.toContain('Kept local state');
+    });
+  });
+
+  test('a dirty code file upstream also changed fails closed with HEAD and state untouched', () => {
+    withTempDir('state-ff-code-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n', 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+      write(a, 'code.txt', 'my edit\n');
+      const before = head(a);
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('code.txt');
+      expect(head(a)).toBe(before);
+      expect(read(a, QUEUE)).toBe('local newer\n');
+      expect(read(a, 'code.txt')).toBe('my edit\n');
+    });
+  });
+
+  const LEDGER = '.blackhole/findings-ledger.json';
+  const entry = (status: string, extra: Record<string, unknown> = {}) => ({ status, phase: 'plan', ...extra });
+  const queueAt = (refreshed_at: string | undefined, issues: Record<string, unknown>) =>
+    `${JSON.stringify({ refreshed_at, issues }, null, 2)}\n`;
+  const finding = (id: string, summary: string, status = 'open') => ({ id, issue_ref: 1, vcode: 'V-KISS-01', file: 'x.ts', line: 1, summary, status });
+  const ledgerAt = (refreshed_at: string, findings: unknown[]) => `${JSON.stringify({ refreshed_at, next_id: 9, findings }, null, 2)}\n`;
+  const T = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+
+  /** `a` has `base` committed; upstream then commits `checkpoint`, and `a` holds `local` uncommitted. */
+  const diverged = (dir: string, files: { base: Record<string, string>; checkpoint: Record<string, string>; local: Record<string, string> }) => {
+    const { a, upstream } = fixture(dir);
+    upstream(files.base);
+    expect(run(['fast-forward'], a).status).toBe(0);
+    upstream(files.checkpoint);
+    for (const [rel, body] of Object.entries(files.local)) write(a, rel, body);
+    return a;
+  };
+
+  test('a checkpoint older than the local copy undoes no local revert or removal', () => {
+    withTempDir('state-ff-revert-', (dir) => {
+      const a = diverged(dir, {
+        base: {
+          [QUEUE]: queueAt(T(1), { '1': entry('ready'), '2': entry('ready') }),
+          [LEDGER]: ledgerAt(T(1), [finding('F-00001', 'row')]),
+        },
+        checkpoint: {
+          [QUEUE]: queueAt(T(2), { '1': entry('blocked'), '2': entry('ready', { blocked_reason: 'waiting' }), '3': entry('ready') }),
+          [LEDGER]: ledgerAt(T(2), [finding('F-00001', 'row', 'resolved'), finding('F-00002', 'upstream only')]),
+        },
+        local: {
+          [QUEUE]: queueAt(T(3), { '1': entry('ready'), '2': entry('ready') }),
+          [LEDGER]: ledgerAt(T(3), [finding('F-00001', 'row')]),
+        },
+      });
+
+      expect(run(['fast-forward'], a).status).toBe(0);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': entry('ready'), '2': entry('ready'), '3': entry('ready') });
+      expect(JSON.parse(read(a, LEDGER)).findings).toEqual([finding('F-00001', 'row'), finding('F-00002', 'upstream only')]);
+    });
+  });
+
+  test.each([
+    ['newer', T(4)],
+    ['older', T(2)],
+    ['unstamped', undefined],
+  ])('a %s incoming copy never brings back an entry deleted against the base', (_name, stamp) => {
+    withTempDir('state-ff-base-', (dir) => {
+      const a = diverged(dir, {
+        base: { [QUEUE]: queueAt(T(1), { '1': entry('ready'), '2': entry('ready') }) },
+        checkpoint: { [QUEUE]: queueAt(stamp, { '1': entry('ready'), '2': entry('ready'), '3': entry('ready') }) },
+        local: { [QUEUE]: queueAt(T(3), { '1': entry('ready') }) },
+      });
+
+      expect(run(['fast-forward'], a).status).toBe(0);
+      expect(Object.keys(JSON.parse(read(a, QUEUE)).issues)).toEqual(['1', '3']);
+    });
+  });
+
+  test("an incoming copy newer than the local one (another clone's checkpoint) wins what only it changed", () => {
+    withTempDir('state-ff-newer-', (dir) => {
+      const a = diverged(dir, {
+        base: { [QUEUE]: queueAt(T(1), { '1': entry('ready'), '2': entry('ready') }) },
+        checkpoint: { [QUEUE]: queueAt(T(4), { '1': entry('blocked'), '2': entry('ready') }) },
+        local: { [QUEUE]: queueAt(T(3), { '1': entry('ready'), '2': entry('blocked') }) },
+      });
+
+      expect(run(['fast-forward'], a).status).toBe(0);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': entry('blocked'), '2': entry('blocked') });
+    });
+  });
+
+  test('a run killed mid fast-forward names its backup, and the next run refuses until it is restored', () => {
+    withTempDir('state-ff-killed-', (dir) => {
+      const a = diverged(dir, {
+        base: { [QUEUE]: 'base\n' },
+        checkpoint: { [QUEUE]: 'checkpoint\n' },
+        local: { [QUEUE]: 'local newer\n' },
+      });
+      const hook = path.join(a, '.git/hooks/post-merge');
+      fs.writeFileSync(hook, '#!/bin/sh\nkill -9 $(ps -o ppid= -p $PPID)\n', { mode: 0o755 });
+
+      const killed = run(['fast-forward'], a);
+      expect(killed.status).not.toBe(0);
+      expect(read(a, QUEUE)).toBe('checkpoint\n');
+      const backup = path.join(a, '.blackhole/.tmp', fs.readdirSync(path.join(a, '.blackhole/.tmp'))[0]);
+      expect(killed.stdout).toContain(backup);
+      fs.rmSync(hook);
+
+      const rerun = run(['fast-forward'], a);
+      expect(rerun.status).toBe(1);
+      expect(rerun.stderr).toContain(backup);
+      expect(fs.readFileSync(path.join(backup, QUEUE), 'utf-8')).toBe('local newer\n');
+
+      fs.copyFileSync(path.join(backup, QUEUE), path.join(a, QUEUE));
+      fs.rmSync(path.join(backup, 'PENDING'));
+      expect(run(['fast-forward'], a).status).toBe(0);
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+
+  test('a state file whose staged and unstaged versions differ is refused untouched', () => {
+    withTempDir('state-ff-staged-', (dir) => {
+      const a = diverged(dir, {
+        base: { [QUEUE]: 'base\n' },
+        checkpoint: { [QUEUE]: 'checkpoint\n' },
+        local: { [QUEUE]: 'staged\n' },
+      });
+      runGit(a, ['add', QUEUE]);
+      write(a, QUEUE, 'unstaged\n');
+      const before = head(a);
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(QUEUE);
+      expect(head(a)).toBe(before);
+      expect(read(a, QUEUE)).toBe('unstaged\n');
+      expect(spawnSync('git', ['show', `:${QUEUE}`], { cwd: a, encoding: 'utf-8' }).stdout).toBe('staged\n');
+    });
+  });
+
+  test('a diverged branch is refused before any file is touched', () => {
+    withTempDir('state-ff-diverged-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ [QUEUE]: 'checkpoint\n' });
+      write(a, 'own.txt', 'x\n');
+      commitAll(a, 'local commit');
+      write(a, QUEUE, 'local newer\n');
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('not a fast-forward');
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+
+  test('a gitignored (local kind) state directory is left alone', () => {
+    withTempDir('state-ff-local-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      runGit(a, ['rm', '-r', '--quiet', '.blackhole']);
+      write(a, '.gitignore', '.blackhole/\n');
+      commitAll(a, 'untrack state');
+      runGit(a, ['push', '--quiet', 'origin', 'trunk']);
+      runGit(path.join(dir, 'b'), ['pull', '--quiet', 'origin', 'trunk']);
+      upstream({ 'code.txt': 'c2\n' });
+      write(a, QUEUE, 'local newer\n');
+
+      expect(run(['fast-forward', '--repo', 'o/r', '--target-branch', 'trunk'], a).status).toBe(0);
+      expect(read(a, QUEUE)).toBe('local newer\n');
+    });
+  });
+});
