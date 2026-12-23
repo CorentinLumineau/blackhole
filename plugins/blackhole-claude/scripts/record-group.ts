@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { runClaim } from './claim.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { claimAdapter, loadClaimConfig } from './lib/claim-cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
@@ -16,7 +17,7 @@ import { RECEIPT_FILE, readReceiptFile } from './lib/wave-receipt.ts';
 // the only writer of queue.json; a worker never runs this.
 // `changed` lists each unit that carried another group before; a plan written for that group is written again.
 // `--demote <lead>` clears those fields on every member instead (`planDemoteGroup`) and reads no receipt.
-// `--split <member>` takes one member out (`planSplitMember`) and gives its claim and label back; the others keep theirs.
+// `--split <member>` takes one member out (`planSplitMember`) and gives its claim, its lane label and the config's `claim_labels` back; the others keep theirs.
 // Take its commits and its closing keyword off the pull request first, or the next forge sync links it again.
 // Exit 0 written or already written (nothing written), 1 refused (stderr, queue.json untouched), 2 bad usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root.
@@ -64,11 +65,13 @@ const split = async (queue: Record<string, any>, member: number): Promise<void> 
   const plan = planSplitMember({ queue, member, now: new Date().toISOString() });
   if (!plan.ok) return fail(plan.reason);
   if (!plan.written) return console.log(JSON.stringify({ split: plan.split, written: false }));
-  const configPath = path.join(dir, 'config.json');
-  const configured = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {}).lane;
+  const { config, configPath, labels } = loadClaimConfig(dir);
+  const configured = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   // A milestone claim labels under the default lane when the campaign has none.
   const lane = configured ?? (queue.issues[String(member)].initiative ? resolveInitiativeLane(null) : null);
   const claim = await runClaim(['--release', String(member), '--campaign-dir', dir, ...(lane ? ['--lane', lane] : [])]);
+  // Its contract claim labels too, and nobody else's: `release-claims.ts` would also take those of every issue without a pull request.
+  if (labels.length) await claimAdapter(dir, config, configPath, 'written').labelRemove({ type: 'issue', number: member }, labels);
   // The release took a while on the forge: split the queue as it is now.
   const current = planSplitMember({ queue: readJsonFile(queuePath, queuePath) as Record<string, any>, member, now: new Date().toISOString() });
   if (!current.ok) return fail(current.reason);

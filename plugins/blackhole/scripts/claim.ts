@@ -187,12 +187,17 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     freeRefs();
     return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue: got.lost[0].issue, ...named, lane };
   }
-  const warning = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect ${issues.map((n) => `#${n}`).join(', ')}` } : {};
+  const warning: { warning?: string } = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect ${issues.map((n) => `#${n}`).join(', ')}` } : {};
   /** The issues this call may have labelled and must give back; one that was ours before the call is never among them. */
   const labelled = new Set<number>();
-  const undo = async (): Promise<void> => {
-    freeRefs();
+  /** Gives back what the call won and says what could not be. */
+  const undo = async (): Promise<string> => {
     const left: string[] = [];
+    try {
+      freeRefs();
+    } catch (error) {
+      left.push(`the claim refs may still be held (${error instanceof Error ? error.message : String(error)})`);
+    }
     for (const n of labelled) {
       try {
         await adapter.release(n, lane as string);
@@ -201,7 +206,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
         left.push(`#${n} may keep its label (${error instanceof Error ? error.message : String(error)})`);
       }
     }
-    if (left.length) throw new Error(left.join(', '));
+    return left.join(', ');
   };
   let user: string | undefined;
   const verdicts: ClaimResult['verdict'][] = [];
@@ -217,16 +222,16 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       if (!isLabelled) labelled.delete(n);
       else if (!wasOurs(n)) labelled.add(n);
       if (result.verdict === 'HELD' || result.verdict === 'CLOSED') {
-        await undo();
-        return { ...result, issue: n, ...named, lane, ...(lane === null ? {} : { user, ...warning }) };
+        const left = await undo();
+        const note = [warning.warning, left && `the claim was not fully undone: ${left}`].filter(Boolean).join('; ');
+        return { ...result, issue: n, ...named, lane, ...(lane === null ? {} : { user }), ...(note ? { warning: note } : {}) };
       }
       verdicts.push(result.verdict);
       if (issues.length === 1 && lane !== null) return { ...result, issue: n, lane, user, ...warning };
     }
   } catch (error) {
-    await undo().catch((left) => {
-      throw new Error(`${error instanceof Error ? error.message : String(error)}; the claim was not fully undone: ${left instanceof Error ? left.message : String(left)}`);
-    });
+    const left = await undo();
+    if (left) throw new Error(`${error instanceof Error ? error.message : String(error)}; the claim was not fully undone: ${left}`);
     throw error;
   }
   if (lane === null) return { verdict: 'SKIP', reason: 'no lane configured', ...named, probed: true, ...warning };
