@@ -1,4 +1,4 @@
-import { DEFAULT_OWNER_GATE_LABEL } from './campaign-status/blocked-classes.ts';
+import { DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
@@ -32,7 +32,7 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef|needs-owner)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
-const ADOPTION_OWNER_GATE = /awaiting-owner-on-return/;
+const MERGE_ORDER_CYCLE = /merge-order cycle with #\d+/;
 const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;
@@ -67,6 +67,14 @@ export type DrainStep =
 const worker = (step: DrainWorkerStep, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight });
 const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight: null });
 
+/**
+ * The owner gates of an open PR. The `OWNER_GATE` tokens hold whatever the status. The other owner waits (`waitReason`,
+ * a merge-order cycle) hold only while `blocked`, since a note left behind by an unblock holds nothing. No label is read:
+ * the default owner label is also the park label, which outlives the park.
+ */
+const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
+  OWNER_GATE.test(notes) || (issue.status === 'blocked' && (MERGE_ORDER_CYCLE.test(notes) || waitReason(issue, {}, null).owner));
+
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);
 
@@ -83,14 +91,14 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   // run ahead of FOREIGN_HOLD. A live session, the owner and a trunk fix still hold it.
   if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') {
     if (SESSION_HOLD.test(notes)) return held('foreign');
-    if (OWNER_GATE.test(notes) || ADOPTION_OWNER_GATE.test(notes)) return held('owner');
+    if (isOwnerHeld(issue, notes)) return held('owner');
     if (TRUNK_GATE.test(notes)) return held('trunk-fix');
     if (DELIVERED.test(notes)) return held('owner-merge');
     if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
     return worker(issue.adopted.stage === 'plan' ? 'plan' : 'promote-artifact', 'light');
   }
   if (FOREIGN_HOLD.test(notes)) return held('foreign');
-  if (OWNER_GATE.test(notes)) return held('owner');
+  if (isOwnerHeld(issue, notes)) return held('owner');
   if (TRUNK_GATE.test(notes)) return held('trunk-fix');
   if (DELIVERED.test(notes)) return held('owner-merge');
   if (issue.pr_facts && issue.pr_facts.state !== 'open') return held('pr-state-unknown');
@@ -104,6 +112,8 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
   if (LABEL_MISSING.test(notes)) return { kind: 'action', action: 'fix-metadata', weight: 'light' };
+  // `merge_hold` gates the merge alone, so every earlier step still runs.
+  if (issue.merge_hold === true) return held('owner-merge');
   return { kind: 'action', action: 'merge-gate', weight: 'light' };
 }
 
