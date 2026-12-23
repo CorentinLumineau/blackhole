@@ -8,7 +8,7 @@ import { withDirMutex } from './file-lock.ts';
 import { readTextIfPresent } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
-import { LANE_NAME } from './lane.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, LANE_NAME } from './lane.ts';
 import type { GitRun, GitRunner } from './merged-branch-cleanup.ts';
 import { accountKey } from './worker-slots.ts';
 
@@ -114,12 +114,15 @@ export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: num
 }
 
 /**
- * Whether the claim was left behind: still held, past its lease and open to `me`. `mine` alone does not say so, because two
- * sessions of one campaign folder are the same holder. Nor does a free claim: a release takes the lane label off, so a label
- * beside one was put there later, by something that writes no claim ref.
+ * Whether the lane label of an issue is that of a claim left behind: still held, past its lease and open to `me`. `mine`
+ * alone does not say so, because two sessions of one campaign folder are the same holder. The label can also be a later
+ * one, by something that writes no claim ref: beside a free claim, whose release takes the label off (or fails and says
+ * so), and beside a claim older than the label lease, whose own label is swept by then.
  */
-export const isClaimAbandoned = (record: ClaimRecord, me: ClaimHolder, now: number): boolean =>
-  record.state === 'held' && idleOf(record, now) > CLAIM_LEASE_MS && standingOf(record, me, now) !== 'held';
+export const isClaimAbandoned = (record: ClaimRecord, me: ClaimHolder, now: number): boolean => {
+  const idle = idleOf(record, now);
+  return record.state === 'held' && idle > CLAIM_LEASE_MS && idle <= DEFAULT_CLAIM_LEASE_HOURS * 3_600_000 && standingOf(record, me, now) !== 'held';
+};
 
 const MAX_REPLACED = 20;
 
