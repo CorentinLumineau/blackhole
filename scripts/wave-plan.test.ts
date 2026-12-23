@@ -848,13 +848,15 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
   });
 
   test('check-batch counts a drain item that this session itself holds', () => {
-    const queue = { issues: { '1': { status: 'blocked', pr: 11, route: {}, notes: `another session: ${OWN}`, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } }, '2': { status: 'ready', pareto: p(8, 2) } } };
-    fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
-    expect(runAs('check-batch', '2', '--campaign-dir', dirOf()).code).toBe(0);
-    ensureHeartbeatForCampaign(dirOf(), deps(OWN, process.pid));
-    const r = runAs('check-batch', '2', '--campaign-dir', dirOf());
-    expect(r.code).toBe(1);
-    expect(r.err).toContain('#1');
+    const heldBy = (session: string) => {
+      const queue = { issues: { '1': { status: 'blocked', pr: 11, route: {}, notes: `another session: ${session}`, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true } }, '2': { status: 'ready', pareto: p(8, 2) } } };
+      fs.writeFileSync(path.join(dirOf(), 'queue.json'), JSON.stringify(queue));
+      return runAs('check-batch', '2', '--campaign-dir', dirOf());
+    };
+    expect(heldBy(PEER).code).toBe(0);
+    const own = heldBy(OWN);
+    expect(own.code).toBe(1);
+    expect(own.err).toContain('#1');
   });
 
   test('an accepted check claims each unit in this session record', () => {
