@@ -23,12 +23,15 @@ export type Slot = {
   since: string;
   /** ISO time after which any session may reclaim the slot. */
   lease_until: string;
-  /** Length of the lease that ends at `lease_until`; absent means `DEFAULT_SLOT_LEASE_MINUTES`. */
+  /** Length of the lease that ends at `lease_until`; absent in a slot an older release wrote. */
   lease_minutes?: number;
 };
 
 /** The on-disk shape of one account@host slot file. */
 export type SlotFile = { version: 1; slots: Slot[] };
+
+/** Longest lease assumed for a slot that does not record its own, so a long one is not reclaimed early. */
+const UNRECORDED_LEASE_CEILING_MINUTES = 24 * 60;
 
 /** How far ahead of this reading a writer's clock may have run and its lease still be trusted. */
 const CLOCK_SKEW_MS = 5 * 60_000;
@@ -88,7 +91,7 @@ const mutexPath = (s: SlotStore): string => path.join(s.dir, `${key(s)}.lock`);
 export const liveSlots = (slots: Slot[], nowMs: number): Slot[] =>
   slots.filter((s) => {
     const left = Date.parse(s.lease_until) - nowMs;
-    return left > 0 && left <= (s.lease_minutes ?? DEFAULT_SLOT_LEASE_MINUTES) * 60_000 + CLOCK_SKEW_MS;
+    return left > 0 && left <= (s.lease_minutes ?? UNRECORDED_LEASE_CEILING_MINUTES) * 60_000 + CLOCK_SKEW_MS;
   });
 
 const readSlots = (s: SlotStore): Slot[] => {

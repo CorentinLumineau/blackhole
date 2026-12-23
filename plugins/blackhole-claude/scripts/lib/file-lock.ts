@@ -29,6 +29,44 @@ const sleep = (ms: number): void => {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 };
 
+const isStaleDir = (dir: string): boolean => {
+  try {
+    return Date.now() - fs.statSync(dir).mtimeMs > MUTEX_STALE_MS;
+  } catch {
+    return false; // gone
+  }
+};
+
+const removeDir = (dir: string): void => {
+  try {
+    fs.rmdirSync(dir);
+  } catch {
+    // another session removed it first
+  }
+};
+
+/**
+ * Removes a stale mutex directory. Only the holder of a second exclusive claim removes it, after reading
+ * its age again, so a waiter that judged it stale earlier never removes a successor's fresh one. A claim
+ * left by a breaker that crashed is cleared once stale; that clearing is not itself exclusive, so it takes
+ * two crashed holders and racing waiters for two to enter.
+ */
+const breakStale = (lock: string): void => {
+  const claim = `${lock}.break`;
+  try {
+    fs.mkdirSync(claim);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (isStaleDir(claim)) removeDir(claim);
+    return;
+  }
+  try {
+    if (isStaleDir(lock)) removeDir(lock);
+  } finally {
+    removeDir(claim);
+  }
+};
+
 /** Runs `fn` under a mkdir mutex (atomic on every filesystem) that is itself broken when stale. */
 export const withDirMutex = <T>(lock: string, fn: () => T): T => {
   fs.mkdirSync(path.dirname(lock), { recursive: true });
@@ -39,20 +77,7 @@ export const withDirMutex = <T>(lock: string, fn: () => T): T => {
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-      let age = 0;
-      try {
-        age = Date.now() - fs.statSync(lock).mtimeMs;
-      } catch {
-        continue; // released between the mkdir and the stat
-      }
-      if (age > MUTEX_STALE_MS) {
-        try {
-          fs.rmdirSync(lock);
-        } catch {
-          // another session broke it first
-        }
-        continue;
-      }
+      if (isStaleDir(lock)) breakStale(lock);
       if (Date.now() > deadline) throw new Error(`mutex ${lock} held for over ${MUTEX_WAIT_MS} ms`);
       sleep(20);
     }
@@ -60,11 +85,7 @@ export const withDirMutex = <T>(lock: string, fn: () => T): T => {
   try {
     return fn();
   } finally {
-    try {
-      fs.rmdirSync(lock);
-    } catch {
-      // already broken as stale
-    }
+    removeDir(lock);
   }
 };
 
