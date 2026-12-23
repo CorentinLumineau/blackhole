@@ -3,7 +3,9 @@ import {
   collectParentFiles,
   formatStackMergeOrder,
   globsMatchFiles,
+  isFilePath,
   isOwnedQueueBranch,
+  mayTouch,
   pickStackParent,
   planPackageRoot,
   planTouchPaths,
@@ -13,6 +15,33 @@ import {
   touchPathsOverlap,
   withPlanTouchPaths,
 } from './stack-parent.ts';
+
+describe('mayTouch', () => {
+  test.each<[string, string, boolean]>([
+    ['src/secret/k.ts', 'src/secret/**', true],
+    ['./src/secret/k.ts', 'src/secret/**', true],
+    ['src/secret/k.ts', 'src/secret', true],
+    ['src/secretary.ts', 'src/secret', false],
+    ['src/a.ts', 'src/secret/**', false],
+    ['src/a.ts', 'src/*.sql', false],
+    ['a/migrations/1.sql', '**/migrations/**', true],
+    ['a/b.ts', '**/migrations/**', false],
+    ['src/**', 'src/secret/**', true],
+    ['scripts/*.ts', 'src/**', false],
+    ['db/migrations/**', 'db/migr*/**', true],
+    ['**', 'src/**', true],
+    ['src', 'src/secret/**', true],
+    ['src/lib', 'src/secret/**', false],
+    ['.github', '.github/workflows/**', true],
+    ['apps/web', 'apps/**/migrations/*', true],
+  ])('%s against %s: %p', (declared, glob, expected) => {
+    expect(mayTouch(declared, glob)).toBe(expected);
+  });
+
+  test('a pattern and a directory are no file path', () => {
+    expect(['src/a.ts', 'src/*.ts', 'src/lib', '.github'].map(isFilePath)).toEqual([true, false, false, false]);
+  });
+});
 
 describe('touchPathsOverlap', () => {
   test('nested literal prefixes overlap', () => {
