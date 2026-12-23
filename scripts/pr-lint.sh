@@ -3,11 +3,12 @@
 # V-GIT-01, V-STACK-01, V-STACK-02, V-MIGRATE-01). Needs: gh, jq, bun, a full-history checkout, GH_TOKEN, REPO, PR_NUMBER.
 # Optional: READY_LABEL (closing issues must carry it), READY_CLAIM_PREFIX (a label starting with it
 # also counts as ready, e.g. the campaign claim label 'in-progress:'), MIGRATION_PATHS (regex),
-# NEON_SECRETS_PRESENT ("true"/"false").
+# NEON_SECRETS_PRESENT ("true"/"false"), REVIEW_TRACE_FAIL_FROM (YYYY-MM-DD, UTC), REVIEW_TRACE_TODAY (test override).
 set -euo pipefail
 fail=0
 err() { echo "::error::$*"; fail=1; }
 warn() { echo "::warning::$*"; }
+REVIEW_PENDING_LABEL=review:pending
 
 pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
 body=$(jq -r '.body // ""' <<<"$pr")
@@ -76,7 +77,13 @@ fi
 rm -rf "$golden_tmp"
 
 # Review trace: a PR adds the review document of an issue it links, or its body says why not. Release and dependency PRs
-# are exempt by branch name, not by a bot author: coding agents open PRs as bots too. A warning, because the document is promoted only once CI is green: a failing check would hold back that promotion.
+# are exempt by branch name, not by a bot author: coding agents open PRs as bots too. The document is promoted only once the review is done and CI is green
+# (gate-modules/11-promote-review-artifact.md), so a PR that still waits for its review ('review:pending', which the lane claim puts on it)
+# only gets a warning: a failing check would hold back the push that adds the document. Any other PR fails from REVIEW_TRACE_FAIL_FROM
+# (YYYY-MM-DD, default 2026-12-30, UTC; REVIEW_TRACE_TODAY overrides the date, for tests) and is warned before it. The run for 'opened' only warns:
+# the lane claim adds the label with GITHUB_TOKEN right after, which fires no 'labeled' run (PR_EVENT_ACTION is the event's action).
+review_fail_from=${REVIEW_TRACE_FAIL_FROM:-}
+[[ $review_fail_from =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || review_fail_from=2026-12-30
 if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)release[-/]v?[0-9]'; then
   review_tmp=$(mktemp -d)
   # A deleted document is no trace.
@@ -91,7 +98,13 @@ if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)r
     fi
   done
   if ! untraced=$(bun run scripts/lib/review-trace.ts --files-file "$review_tmp/files" --body-file "$review_tmp/body" --issues-file "$review_tmp/issues" 2>&1); then
-    warn "Review trace: $untraced"
+    if jq -r '.labels[]?.name' <<<"$pr" | grep -qxF "$REVIEW_PENDING_LABEL"; then
+      warn "Review trace: $untraced. Waiting for the review ('$REVIEW_PENDING_LABEL'): this fails once the label is taken off, which is done after the document is pushed."
+    elif [ "${PR_EVENT_ACTION:-}" = opened ] || [[ "${REVIEW_TRACE_TODAY:-$(date -u +%F)}" < "$review_fail_from" ]]; then
+      warn "Review trace: $untraced. This fails from $review_fail_from, once the PR is past its review."
+    else
+      err "Review trace: $untraced"
+    fi
   fi
   rm -rf "$review_tmp"
 fi
