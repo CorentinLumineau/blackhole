@@ -21,7 +21,8 @@ import { liveMarker } from './lib/record-adoption.ts';
 // the lead, or the one that stopped the claim.
 // The claim ref decides who holds it (`lib/claim-ref.ts`), with or without a lane; `held_by` is then `<lane>@<holder>`.
 // The lane's label and assignee (ADR-054 C4) follow. `warning` says the forge took no ref and only the labels protect
-// the issue. `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
+// the issue, or which refs and labels a refused claim could not give back.
+// `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
 // or `UNAVAILABLE` (no repository with an `origin`): on `LOST` stop, the issue is another holder's. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
 // the branch leg reads the remote refs fetched at turn start. `CAP-REACHED` refuses new work when
@@ -183,10 +184,6 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     const won = got?.won.filter((n) => !wasOurs(n)) ?? [];
     if (store && won.length) releaseClaims(store, won, me, claimedAt);
   };
-  if (got?.lost.length) {
-    freeRefs();
-    return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue: got.lost[0].issue, ...named, lane };
-  }
   const warning: { warning?: string } = got?.refused ? { warning: `the forge took no claim ref (${got.refused}); only the labels protect ${issues.map((n) => `#${n}`).join(', ')}` } : {};
   /** The issues this call may have labelled and must give back; one that was ours before the call is never among them. */
   const labelled = new Set<number>();
@@ -206,8 +203,12 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
         left.push(`#${n} may keep its label (${error instanceof Error ? error.message : String(error)})`);
       }
     }
-    return left.join(', ');
+    return left.length ? `the claim was not fully undone: ${left.join(', ')}` : '';
   };
+  if (got?.lost.length) {
+    const left = await undo();
+    return { verdict: 'HELD', held_by: holderName(got.lost[0].by), issue: got.lost[0].issue, ...named, lane, ...(left ? { warning: left } : {}) };
+  }
   let user: string | undefined;
   const verdicts: ClaimResult['verdict'][] = [];
   try {
@@ -223,7 +224,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       else if (!wasOurs(n)) labelled.add(n);
       if (result.verdict === 'HELD' || result.verdict === 'CLOSED') {
         const left = await undo();
-        const note = [warning.warning, left && `the claim was not fully undone: ${left}`].filter(Boolean).join('; ');
+        const note = [warning.warning, left].filter(Boolean).join('; ');
         return { ...result, issue: n, ...named, lane, ...(lane === null ? {} : { user }), ...(note ? { warning: note } : {}) };
       }
       verdicts.push(result.verdict);
@@ -231,7 +232,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     }
   } catch (error) {
     const left = await undo();
-    if (left) throw new Error(`${error instanceof Error ? error.message : String(error)}; the claim was not fully undone: ${left}`);
+    if (left) throw new Error(`${error instanceof Error ? error.message : String(error)}; ${left}`);
     throw error;
   }
   if (lane === null) return { verdict: 'SKIP', reason: 'no lane configured', ...named, probed: true, ...warning };

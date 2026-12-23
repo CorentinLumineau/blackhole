@@ -432,8 +432,9 @@ and continue its branch. `held_by` is then `<lane>@<holder>`.
 **The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
 also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed
 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`); with no lane it only probes for such signs. `warning` says the forge took
-no claim ref and only the labels protect the issue: report it once per session. `HELD` also answers for an open PR linking the issue
-that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
+no claim ref and only the labels protect the issue: report that once per session. On a refused claim it names
+the refs and labels that could not be given back: report that every time. `HELD` also answers for an open PR linking
+the issue that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
 lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
 `git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
 
