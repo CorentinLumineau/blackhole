@@ -65,7 +65,8 @@ Dispatch needs an approval that only `resolve` writes (ADR-069), so a design or 
 between options names each `Approve option <x>`. Only a bare approval records it (`isDesignApproval`). Otherwise the entry
 stays `blocked`, note `awaiting-design-approval`, and `resolve` prints what follows: a revision (spawn `planner`,
 `track: design`, with the owner's text and the existing note, then park again), a rejection, or asking again.
-After a revision or a rejection, `decide` asks nothing until a card is parked or the body changes (`heldDesigns`).
+After a revision or a rejection, `decide` asks nothing until a card is parked or `route.body_hash` changes (`heldDesigns`).
+An owner who wants another design after a rejection says so: `resolve` the same id again with `Revise: <their text>`, then revise.
 A plan-time UI mockup card parks with `--gate mockup`, which approves no design.
 
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,
@@ -93,7 +94,7 @@ completion, and it arms no wake-up of its own.
 
 `.blackhole/pending-decisions.json` — `{"next_id": <n>, "decisions": [...]}`, written only by
 `campaign-record.ts park` and `resolve`, through the state write guard (`blackhole-state.md` §
-Write protocol, entity key `decisions`). `next_id` only grows, so an answered id is never reused.
+Write protocol, entity key `decisions`). `next_id` only grows and stays above every id this clone told the owner, so a clone never reuses an id.
 Each decision: `id` (`PD-<n>`), `question`, `options`
 (2 to 4, each `{label, consequence?}`, labels distinct), `recommended` (index into `options`), optional `evidence`,
 `blocks` (issue or PR numbers waiting on it — the cost of waiting), optional `gate`, `created_at`.

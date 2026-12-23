@@ -270,7 +270,7 @@ describe('decide over a design that waits with no parked question', () => {
 });
 
 describe('a design the owner did not approve is not asked again', () => {
-  const rejected = 'Owner: close the issue, or edit it to ask for another design';
+  const rejected = 'Owner: close the issue, or answer Revise with what to change';
   const revising = 'Campaign: revise the design, then park it again';
   const queue = (campaignDir: string, hash = 'abc') =>
     fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'blocked', title: 'Motion', notes: 'awaiting-design-approval', route: { needs_design: true, body_hash: hash } } } }));
@@ -291,6 +291,19 @@ describe('a design the owner did not approve is not asked again', () => {
         expect(round.report).toContain('#7');
         expect(round.report).toContain(next);
       }
+    });
+  });
+
+  test('"Revise" on the same card after a rejection hands the design back to the campaign', () => {
+    withCampaign((campaignDir) => {
+      queue(campaignDir);
+      decide(campaignDir);
+      answer(campaignDir, 'PD-1', 'Reject');
+      answer(campaignDir, 'PD-1', 'Revise: use one table');
+      const round = decide(campaignDir);
+      expect(round.ids).toEqual([]);
+      expect(round.report).toContain(revising);
+      expect(round.report).toContain('use one table');
     });
   });
 
@@ -326,6 +339,20 @@ describe('a design the owner did not approve is not asked again', () => {
       answer(campaignDir, id!, 'Approve');
       expect(conceptApprovalsFor(campaignDir, 7)).toEqual([{ issue: 7, body_hash: 'abc' }]);
     });
+  });
+
+  test('the status report still prints when the parked decisions are unreadable', async () => {
+    const campaignDir = fs.mkdtempSync(path.join(os.tmpdir(), 'design-held-'));
+    try {
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), '{}');
+      fs.writeFileSync(path.join(campaignDir, 'findings-ledger.json'), '{"findings":[]}');
+      queue(campaignDir);
+      fs.writeFileSync(path.join(campaignDir, 'pending-decisions.json'), '{ broken');
+      const { report } = await collectStatusReport(campaignDir, true);
+      expect(JSON.stringify(report.blocked)).toContain('awaiting-design-approval');
+    } finally {
+      fs.rmSync(campaignDir, { recursive: true, force: true });
+    }
   });
 
   test('the status report names the next step of a rejected design', async () => {

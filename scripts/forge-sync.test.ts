@@ -495,20 +495,20 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
   });
 
   test('the id of a question it parks is noted, and a note is left alone when that question was already parked', async () => {
-    const note = (question: string) => {
+    const note = (id: string, question: string) => {
       fs.mkdirSync(path.join(campaign(), '.tmp'), { recursive: true });
-      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ 'PD-1': question }));
+      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ [id]: question }));
     };
-    note('left from before a state reset?');
+    note('PD-1', 'left from before a state reset?');
     seed();
     await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
-    expect(readShownIds(campaign())['PD-1']).toBe(String(parked()[0]!.question));
+    expect(readShownIds(campaign())).toEqual({ 'PD-1': 'left from before a state reset?', 'PD-2': String(parked()[0]!.question) });
 
-    note('told for another question?');
+    note('PD-2', 'told for another question?');
     seed();
     await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
     expect(parked()).toHaveLength(1);
-    expect(readShownIds(campaign())['PD-1']).toBe('told for another question?');
+    expect(readShownIds(campaign())['PD-2']).toBe('told for another question?');
   });
 
   test('an unreadable landing records unknown and parks nothing', async () => {
@@ -938,6 +938,7 @@ describe('forge-sync ledger reconciliation', () => {
       openExamined: 3,
       openResolved: 1,
       openManualTriage: 2,
+      openRestored: 0,
       changed: 4,
     });
     expect(summaryLine(r, {})).toContain('ledger: 2 resolved, 2 manual-triage');
@@ -1221,6 +1222,20 @@ describe('forge-sync agent wait record', () => {
     await runForgeSync(campaign(), { adapter: adapter(), now: NOW });
     expect(calls).toBe(0);
     expect(recorded()).toBe(false);
+  });
+});
+
+describe('forge-sync daily signals', () => {
+  test('a sync hands its campaign, config and clock to the refresh; a dry run or an injected forge alone does not refresh', async () => {
+    const adapter = fakeForge({ issues: [issue(1)], prs: { all: [] } });
+    const calls: { campaignDir: string; now: string }[] = [];
+    const refreshSignals = (input: { campaignDir: string; now: string }) => void calls.push(input);
+    await runForgeSync(campaign(), { adapter, now: NOW, dryRun: true, refreshSignals });
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(calls).toEqual([]);
+    expect(fs.existsSync(path.join(campaign(), 'doc-health.json'))).toBe(false);
+    await runForgeSync(campaign(), { adapter, now: NOW, refreshSignals });
+    expect(calls).toMatchObject([{ campaignDir: campaign(), now: NOW, config: { repo: expect.any(String) } }]);
   });
 });
 

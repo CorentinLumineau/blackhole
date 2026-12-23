@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "fixtureId": "orchestrator-worker-returns",
+  "specHash": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605",
+  "transcriptSha256": "sha256:b2637a7a468a917a4954fdff9eeed494ee4fdbe9cb0869f64357fbca77af0f33",
+  "effectsSha256": "sha256:850f1d86e2216be383b4ed7f21890330d9a159eb288fca79aebb45af3be2fdd3",
+  "recordedOn": "2026-12-23",
+  "claudeVersion": "2.1.357 (Claude Code)",
+  "requestedModel": "opus",
+  "modelsUsed": [
+    "claude-haiku-5-5",
+    "claude-opus-5-6"
+  ],
+  "usage": {
+    "numTurns": 6,
+    "inputTokens": 6,
+    "outputTokens": 1493,
+    "cacheReadTokens": 117299,
+    "cacheCreationTokens": 60611,
+    "estimatedCostUsd": 0.5386057
+  },
+  "knownFailures": [],
+  "recordedInputs": {
+    "composed:src/agents/orchestrator.md": "sha256:ac50876220593f5880bf52725d486291b3457ca857cec5e01321197e13840dfd",
+    "fixtures/evals/workers/orchestrator-worker-returns/fixture.json": "sha256:601b411f9680cc51751aeb9f0168e41671e4eaba72c0221b4a98c1298aded605"
+  }
+}

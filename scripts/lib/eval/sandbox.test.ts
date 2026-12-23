@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary, confinedSettings } from './confinement.ts';
 import { withTempDirAsync } from '../test-fixtures.ts';
-import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
+import { buildEffects, sandboxIsolationEnv, withEvalSandbox, type SandboxSnapshot } from './sandbox.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
 
@@ -185,16 +185,49 @@ describe.skipIf(process.platform === 'win32')('looking at a repository the run c
       fs.mkdirSync(path.join(git, 'hooks'), { recursive: true });
       fs.copyFileSync(file, path.join(git, 'hooks', 'post-index-change'));
     }],
+    ['a filter', (git: string, file: string) => {
+      fs.appendFileSync(path.join(git, 'config'), `[filter "x"]\n\tclean = ${file}\n`);
+      fs.appendFileSync(path.join(git, 'info', 'attributes'), 'tracked.txt filter=x\n');
+    }],
   ])('starts no program named by %s', async (_name, plant) => {
     await withTempDirAsync('eval-inspect', async (dir) => {
       const [file, mark] = [path.join(dir, 'program'), path.join(dir, 'started')];
       fs.writeFileSync(file, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
       const { effects } = await withEvalSandbox({ fixtureId: 'inspect' }, (sb) => {
+        // Git writes the index and reads a file again only for a tracked file whose times moved.
+        const tracked = path.join(sb.repoPath, 'tracked.txt');
+        fs.writeFileSync(tracked, 'x');
+        for (const args of [['add', 'tracked.txt'], ['commit', '-q', '-m', 'track']]) spawnSync('git', args, { cwd: sb.repoPath, env: sb.env });
+        fs.utimesSync(tracked, 1, 1);
         plant(path.join(sb.repoPath, '.git'), file, dir);
         fs.writeFileSync(path.join(sb.repoPath, 'new.txt'), 'x');
       });
       expect(fs.existsSync(mark)).toBe(false);
       expect(effects.after.status).toEqual(['?? new.txt']);
+    });
+  });
+
+  it('shows a nested repository the run staged, and starts no program of it', async () => {
+    await withTempDirAsync('eval-nested', async (dir) => {
+      const [file, mark] = [path.join(dir, 'program'), path.join(dir, 'started')];
+      fs.writeFileSync(file, `#!/bin/sh\ntouch ${mark}\n`, { mode: 0o755 });
+      const { effects } = await withEvalSandbox({ fixtureId: 'nested' }, (sb) => {
+        const nested = path.join(sb.repoPath, 'nested');
+        fs.mkdirSync(nested);
+        const git = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, env: sb.env });
+        git(nested, 'init', '-q');
+        fs.writeFileSync(path.join(nested, 'tracked.txt'), 'x');
+        git(nested, 'add', 'tracked.txt');
+        git(nested, 'commit', '-q', '-m', 'nested');
+        git(sb.repoPath, 'add', 'nested');
+        fs.utimesSync(path.join(nested, 'tracked.txt'), 1, 1);
+        // A filter, because the inspection's own `-c core.fsmonitor=false` also reaches a nested repository.
+        fs.appendFileSync(path.join(nested, '.git', 'config'), `[filter "x"]\n\tclean = ${file}\n`);
+        fs.mkdirSync(path.join(nested, '.git', 'info'), { recursive: true });
+        fs.writeFileSync(path.join(nested, '.git', 'info', 'attributes'), 'tracked.txt filter=x\n');
+      });
+      expect(effects.after.status).toEqual(['A  nested']);
+      expect(fs.existsSync(mark)).toBe(false);
     });
   });
 
@@ -294,4 +327,17 @@ describe('sandbox seeds and forge seed', () => {
       'seed "no/such/file" does not exist',
     );
   }, 60_000);
+});
+
+describe('buildEffects scrubbing', () => {
+  it('scrubs an address at the start of a line in a forge write', () => {
+    const snap = (body: string[]): SandboxSnapshot => ({
+      head: '',
+      refs: { work: {}, remote: {} },
+      status: [],
+      forgeWrites: body.map((b) => ({ argv: ['pr', 'create', '--body', b] })) as SandboxSnapshot['forgeWrites'],
+    });
+    const effects = buildEffects('f', snap([]), snap(['Contact:\nqa@example.com']), '/scratch-dir');
+    expect(JSON.stringify(effects.summary.forgeWrites)).toContain(JSON.stringify('Contact:\n<redacted>'));
+  });
 });

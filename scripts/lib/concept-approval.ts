@@ -40,7 +40,7 @@ export const designAnswerKind = (answer: string): 'approve' | 'revise' | 'reject
 /** Who moves next on a design answered `revise` or `reject`: the card is not asked again for that body. */
 export const DESIGN_NEXT_STEP = {
   revise: 'Campaign: revise the design, then park it again',
-  reject: 'Owner: close the issue, or edit it to ask for another design',
+  reject: 'Owner: close the issue, or answer Revise with what to change',
 } as const;
 
 /**

@@ -1,5 +1,7 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
+import { scriptCommand } from './script-command.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
@@ -27,6 +29,8 @@ export type PrDepsIssue = {
   pr?: number | null;
   depends_on?: number[];
   forge_deps?: ForgeDepsState;
+  /** What the forge sync read of `pr`. */
+  pr_facts?: { state: string };
   epic_parent?: number | null;
   forge_parent?: ForgeParentState;
 };
@@ -186,15 +190,27 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
         else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
       }
     }
-    const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
-    const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
-    const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
-    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
-
     // The queue side and the last sync, without satisfied dependencies: those stay as they are.
     const deps = me.depends_on ?? [];
     const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
     const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
+
+    const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
+    const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
+    const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
+    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
+    // A parent's PR closed unmerged, or missed by the listing, removes no edge while the base still names the parent's
+    // branch; a merged parent does, even with its issue left open. Without a PR on that branch it is not stacked on it.
+    const named = !basePr && read.baseRefName !== undefined ? parseCampaignWorkerBranch(read.baseRefName)?.issue : undefined;
+    const kept = named !== undefined && named !== n && last?.has(issueKey(named)) && issues[String(named)]?.pr_facts?.state !== 'merged' ? named : null;
+    const listedHead = (d: number): OpenPrHead | undefined => {
+      const pr = issues[String(d)]?.pr;
+      return pr != null ? nonForkPrByNumber.get(pr) : undefined;
+    };
+    // With no listed PR to restack onto, the base alone carries the edge: a native one would still hold the child after
+    // the base moved.
+    const baseOnly = kept != null && !forgeSame.has(issueKey(kept)) && !listedHead(kept) ? kept : null;
+    if (kept != null) forgeSame.add(issueKey(kept));
     const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
 
     // Stack first: the live base carries its edge. One open-PR dependency not yet stacked becomes
@@ -205,11 +221,10 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
     const viaStack = stackedOn != null && merged.includes(stackedOn) ? stackedOn : null;
     if (viaStack == null && openDeps.length === 1) {
       const parent = openDeps[0]!;
-      const parentPr = issues[String(parent)]!.pr;
-      const head = parentPr != null ? nonForkPrByNumber.get(parentPr) : undefined;
+      const head = listedHead(parent);
       if (head) restack = { parent, parentPr: head.number, parentBranch: head.headRefName };
     }
-    const same = merged.filter((d) => d !== viaStack).map(toRef);
+    const same = merged.filter((d) => d !== viaStack && d !== baseOnly).map(toRef);
 
     // Cross-repo: the body's lines, plus forge-only edges the body never pushed.
     const body = (input.crossRepoBody[key] ?? []).map((d) => ({ key: crossKey(d), ref: { repo: d.repo, number: d.number, kind: 'pr' as const } }));
@@ -419,7 +434,7 @@ export async function syncPrDependencies(
       native: native[String(plan.issue)] ?? false,
       restack: plan.restack && {
         ...plan.restack,
-        command: `bun run scripts/stack-repair.ts restack --queue ${opts.queuePath} --repo-slug ${opts.repo} --repo-root <abs> --forge ${adapter.forge} --child-issue ${plan.issue} --parent-issue ${plan.restack.parent} --parent-pr ${plan.restack.parentPr} --apply`,
+        command: `${scriptCommand('stack-repair.ts')} restack --queue ${opts.queuePath} --repo-slug ${opts.repo} --repo-root <abs> --forge ${adapter.forge} --child-issue ${plan.issue} --parent-issue ${plan.restack.parent} --parent-pr ${plan.restack.parentPr} --apply`,
       },
       unresolved: plan.unresolved.map((r) => refKey(r, adapter.forge)),
     });

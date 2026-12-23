@@ -82,6 +82,8 @@ export type QueueIssue = {
   epic_parent?: number | null;
   /** `audit` when the issue carries a label of `audit_scope_labels`; written by the forge sync, absent on every other entry. */
   kind?: 'audit';
+  /** Set in memory by `withApprovedDesigns`, never stored: the chain skips the design steps. */
+  design_approved?: boolean;
   route?: Route;
   /** Grouped dispatch (`wave_scheduling.pr_sizing`); absent until the grouping engine writes them. */
   group_id?: string;
@@ -167,6 +169,7 @@ export type LedgerFinding = {
   occurrences?: number;
   last_seen_at?: string;
   created_at?: string;
+  reconciliation_rule?: string | null;
 };
 
 export type LedgerJson = {
@@ -235,6 +238,8 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a design card's answer: the `route.body_hash` each issue was asked about. */
+  body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
   /** On a release: the holds it saw in force (`holdInForce`). */
@@ -523,6 +528,8 @@ export type StatusReport = {
     summary: string;
     issue_ref: number | null;
   }>;
+  /** How many of `ledger_open` are parked as `manual-triage`: no rule could settle them, so each needs a look. Additive. */
+  ledger_manual_triage: number;
   host: {
     /** The `bun run status` pace line, or null when `pace-log.jsonl` has no record. */
     pace: string | null;
@@ -744,18 +751,23 @@ export type DocCarry = {
   unpromoted_merged?: number;
 };
 
+/** The figures of `.blackhole/doc-health.json`; `stale` says why they are missing or not current. */
+export type DocHealthSummary = {
+  doc_debt?: 'yes' | 'no';
+  lifecycle_debt?: number;
+  decision_log_silent_prs?: number;
+  stale?: string;
+};
+
 /**
  * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`), the
  * open `docs-lifecycle: archive` issue number when one is filed, and synced `.blackhole/doc-health.json`
  * metrics when present.
  */
-export type DocLifecycle = {
+export type DocLifecycle = DocHealthSummary & {
   archivable: number;
   skipped: number;
   task: number | null;
-  doc_debt?: 'yes' | 'no';
-  lifecycle_debt?: number;
-  decision_log_silent_prs?: number;
 };
 
 /** One parked owner decision as the "Decisions waiting for you" panel lists it, most-blocking first. */

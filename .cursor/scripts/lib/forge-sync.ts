@@ -623,8 +623,13 @@ export function syncQueue(input: SyncInput): SyncResult {
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
-    const laneHold = claimedBy ? `${ANOTHER_LANE} ${claimedBy}` : (keptClaim ?? (label ? `${ANOTHER_LANE} ${label}` : null));
-    if (state && claimedBy && (current.status === 'in-flight' || current.dispatch)) {
+    const shared = input.claims?.shared === true;
+    const laneHold = claimedBy && !shared ? `${ANOTHER_LANE} ${claimedBy}` : (keptClaim ?? (label ? `${ANOTHER_LANE} ${label}` : null));
+    // A private queue holds only this holder's work. In a shared one a worker is this holder's only if it lost the claim,
+    // and only when the stamp is not from after the new holder got it.
+    const since = input.claims?.takenOver[key];
+    const ownWork = !shared || (since !== undefined && !(Date.parse(current.dispatch?.at ?? '') >= Date.parse(since)));
+    if (state && claimedBy && ownWork && (current.status === 'in-flight' || current.dispatch)) {
       const { dispatch: _stamp, ...rest } = current;
       current = { ...rest, status: rest.status === 'in-flight' ? 'ready' : rest.status };
       lost.push(n);
@@ -632,7 +637,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     let next = state ? applyLane(current, laneHold ?? peerHold ?? prHold) : entry;
     const ownPr = adopting ? undefined : open.own.get(n);
     // A peer's PR is never adopted as this session's own, whatever the entry's status or note.
-    if (ownPr && !isLaneNote(next.notes) && !peer) {
+    if (ownPr && !isLaneNote(next.notes) && !peer && !claimedBy) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
       // A verdict belongs to the PR it was given for.

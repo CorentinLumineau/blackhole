@@ -2,20 +2,20 @@
 import path from 'node:path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
-import { merge_stacks, readRecordedStackApi, type MergeStackMethod, type NativeStackRef } from './lib/native-stack.ts';
+import { merge_stacks, readRecordedStackApi, type MergeStackMethod, type MergeStacksResult, type NativeStackRef } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 
 // Bottom-only native stack merge-async transport for phase-loop.md merge step 4 (issue #1773).
-// Exit 0 merged or sync advised (caller uses gh pr merge / PUT .../merge); 1 refused; 2 usage; 3 pending.
+// Exit 0 merged or sync advised (caller uses gh pr merge / PUT .../merge); 1 refused or failed; 2 usage; 3 pending.
 
 const METHODS = new Set<MergeStackMethod>(['squash', 'merge', 'rebase']);
-const KNOWN_KEYS = ['repo-slug', 'pr', 'sha', 'merge-method', 'repo-root', 'fold'];
+const KNOWN_KEYS = ['repo-slug', 'pr', 'sha', 'merge-method', 'repo-root', 'fold', 'interval-ms'];
 
 const usage = (reason?: string): never => {
   if (reason) console.error(`merge-stacks: ${reason}`);
   console.error(
-    'Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold]\n' +
-      'Prints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused, 2 usage, 3 pending (never mark merged).',
+    'Usage: bun run scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <40-hex> --merge-method squash|merge|rebase [--repo-root <abs>] [--fold] [--interval-ms <N>]\n' +
+      'Prints merge_stacks result as JSON. Exit 0 merged or sync advised, 1 refused or failed, 2 usage, 3 pending (never mark merged on 1 or 3).',
   );
   return process.exit(2);
 };
@@ -25,11 +25,7 @@ const hex40 = (value: string): string => {
   return value;
 };
 
-const exitFor = (status: string): 0 | 1 | 3 => {
-  if (status === 'refused') return 1;
-  if (status === 'pending') return 3;
-  return 0;
-};
+const EXIT_FOR: Record<MergeStacksResult['status'], 0 | 1 | 3> = { merged: 0, advised: 0, refused: 1, failed: 1, pending: 3 };
 
 const main = async (argv: string[]): Promise<number> => {
   if (argv[0] !== 'merge') usage();
@@ -48,6 +44,8 @@ const main = async (argv: string[]): Promise<number> => {
     return usage((error as Error).message);
   }
   if (!Number.isInteger(pr) || pr < 1 || !METHODS.has(mergeMethod)) return usage();
+  const pollIntervalMs = flags['interval-ms'] === undefined ? undefined : Number(flags['interval-ms']);
+  if (pollIntervalMs !== undefined && (typeof flags['interval-ms'] !== 'string' || !Number.isInteger(pollIntervalMs) || pollIntervalMs < 1)) return usage();
 
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const campaignDir = path.join(repoRoot, '.blackhole');
@@ -71,9 +69,9 @@ const main = async (argv: string[]): Promise<number> => {
     nativeStack = member.nativeStack ?? null;
   }
 
-  const result = merge_stacks({ repo, pr, sha, mergeMethod, nativeStack, fold: flags.fold === true });
+  const result = merge_stacks({ repo, pr, sha, mergeMethod, nativeStack, fold: flags.fold === true, pollIntervalMs });
   console.log(JSON.stringify(result));
-  return exitFor(result.status);
+  return EXIT_FOR[result.status];
 };
 
 if (import.meta.main) {

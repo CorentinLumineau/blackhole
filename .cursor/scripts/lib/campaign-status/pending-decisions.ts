@@ -33,6 +33,8 @@ export type PendingDecision = {
   blocks: number[];
   /** Which gate parked it (clarify, plan-approval, design-approval, mockup, ruling, …). */
   gate?: string;
+  /** A design gate's `route.body_hash` per issue when parked: the body the owner is asked about. */
+  body_hashes?: Record<string, string>;
   created_at: string;
 };
 
@@ -108,7 +110,8 @@ export function pendingDecisionError(d: unknown): string | null {
 /**
  * The file's content: the parked decisions in recorded order, and the number the next one takes.
  * `next_id` only grows, even once every decision is answered, so an id is never reused and a late
- * answer can never resolve a different question.
+ * answer can never resolve a different question. It also stays above every id this clone told the owner
+ * (`readShownIds`): a forced pull can bring back a file from before those were minted.
  */
 export type PendingFile = { next_id: number; decisions: PendingDecision[] };
 
@@ -117,7 +120,8 @@ const idNumber = (d: PendingDecision): number => Number(d.id.slice(3));
 /** Absent ⇒ nothing parked yet. A malformed file throws: never guess. */
 export function readPendingDecisions(campaignDir: string): PendingFile {
   const file = path.join(campaignDir, PENDING_DECISIONS_FILE);
-  if (!fs.existsSync(file)) return { next_id: 1, decisions: [] };
+  const told = Object.keys(readShownIds(campaignDir)).reduce((max, id) => Math.max(max, Number(/^PD-(\d+)$/.exec(id)?.[1] ?? 0)), 0);
+  if (!fs.existsSync(file)) return { next_id: told + 1, decisions: [] };
   const raw = readJsonFile(file, file) as { decisions?: unknown; next_id?: unknown };
   const list = raw?.decisions;
   if (!Array.isArray(list)) throw new Error(`${file} has no "decisions" array; fix it before parking or resolving.`);
@@ -126,7 +130,7 @@ export function readPendingDecisions(campaignDir: string): PendingFile {
     if (why) throw new Error(`${file}: a decision ${why}.`);
   }
   const decisions = list as PendingDecision[];
-  const floor = decisions.reduce((max, d) => Math.max(max, idNumber(d)), 0) + 1;
+  const floor = decisions.reduce((max, d) => Math.max(max, idNumber(d)), told) + 1;
   const recorded = Number.isInteger(raw.next_id) ? (raw.next_id as number) : 0;
   return { next_id: Math.max(recorded, floor), decisions };
 }
@@ -190,7 +194,8 @@ export function addPendingDecision(
           'park it again with the same options, or reword the question.',
       );
     }
-    const merged = { ...twin, blocks: [...new Set([...twin.blocks, ...next.blocks])] };
+    const hashes = { ...twin.body_hashes, ...next.body_hashes };
+    const merged = { ...twin, blocks: [...new Set([...twin.blocks, ...next.blocks])], ...(Object.keys(hashes).length ? { body_hashes: hashes } : {}) };
     return { file: { ...file, decisions: file.decisions.map((d) => (d === twin ? merged : d)) }, decision: merged };
   }
   const decision: PendingDecision = { id: `PD-${file.next_id}`, ...next };

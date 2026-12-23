@@ -49,8 +49,8 @@ The published JSON Schema is `schemas/findings-ledger.json` at the plugin root. 
 | `deferred_to_issue` | number \| null | **Required** when `status: deferred` |
 | `pattern` | kebab-case slug \| absent | Names the lesson a finding teaches; findings that teach the same one share it. Written by `scripts/triage-deferred-findings.ts --tag-pattern` |
 | `promotion_issue` | number \| null \| absent | The `[Kaizen] promote: <pattern>` issue, stamped on every row of the pattern by `scripts/triage-deferred-findings.ts --promote` once two distinct findings share a `vcode` and a `pattern` |
-| `reconciled_at` | ISO timestamp \| absent | Set the turn the reconciliation check/triage script transitions a `deferred` row off its terminal state (issue #809) — **recorded, not inferred at read time**. Absent means never reconciled |
-| `reconciliation_rule` | `closed-pr-title-match` \| `closed-pr-body-match` \| `merged-deferral-target` \| `manual-triage` \| absent | Which reproducible rule (issue #809, `scripts/triage-deferred-findings.ts`) classified the transition; `merged-deferral-target` resolves a deferred row whose tracked `deferred_to_issue` has queue status `merged` with no title match (issue titles name the module without its extension); `manual-triage` covers rows where the automated title/body match was ambiguous and a human confirmed the outcome |
+| `reconciled_at` | ISO timestamp \| absent | Set the turn the reconciliation check/triage script transitions a `deferred` row off its terminal state (issue #809) — **recorded, not inferred at read time**. Absent means never reconciled; beside `manual-triage` it is the time the row was parked |
+| `reconciliation_rule` | `closed-pr-title-match` \| `closed-pr-body-match` \| `merged-deferral-target` \| `manual-triage` \| absent | Which reproducible rule (issue #809, `scripts/triage-deferred-findings.ts`) classified the transition; `merged-deferral-target` resolves a deferred row whose tracked `deferred_to_issue` has queue status `merged` with no title match (issue titles name the module without its extension); `manual-triage` parks an `open` row the rule could not decide. It is not final: every pass examines it again, and `phase-loop.md` § Ledger cleanup on merge settles the rest |
 | `occurrences` | number \| absent | ADR-042 (issue #893) — legacy hook-derived rows only (`V-HOOK-01`/`V-HOOK-02`/`V-HOOK-03` from earlier campaigns, still valid; nothing writes them now). Counts how many events collapsed into this class-identity row (`vcode`, `pattern_id`, `worktree`); absent on every non-hook row |
 | `last_seen_at` | ISO timestamp \| absent | ADR-042 (issue #893) — paired with `occurrences`: bumped every time a recurrence of the same class is ingested; absent on every non-hook row |
 
@@ -100,7 +100,7 @@ deferred → open        (deferred_to_issue closed WITHOUT the work shipping —
                          closed issue; set reconciled_at + reconciliation_rule, issue #809)
 ```
 
-`wrong`, `intentional` and `not-worth` are terminal: the one outgoing transition is `record-review.ts` reopening the row (`→ open`, `reason` removed) on a `recheck[]` `verdict: not_fixed` (which reopens a `fixed-in-pr` or `resolved` row too), and they count as closed (never `open`) in dashboards. The transitions above are documentation only; no code enforces them. The only mechanical check is `V-LEDGER-01`'s single-line `reason` requirement. Existing ledgers need no migration — `reason` is only required on these three statuses.
+`wrong`, `intentional` and `not-worth` are terminal: the one outgoing transition is `record-review.ts` reopening the row (`→ open`; `reason`, `reconciled_at` and `reconciliation_rule` removed) on a `recheck[]` `verdict: not_fixed` (which reopens a `fixed-in-pr` or `resolved` row too), and they count as closed (never `open`) in dashboards. The transitions above are documentation only; no code enforces them. The only mechanical check is `V-LEDGER-01`'s single-line `reason` requirement. Existing ledgers need no migration — `reason` is only required on these three statuses.
 
 **Reconciliation (issue #809)**: nothing previously reconciled a `deferred` finding once its
 `deferred_to_issue` target closed — the ledger's never-drop invariant was enforced at filing time
@@ -111,7 +111,12 @@ an "untracked" category) with no `reconciled_at` set, at the same per-turn caden
 (`forge-sync.md` § Native auto-sync). `scripts/triage-deferred-findings.ts` is the one-time
 migration that classifies the existing backlog via a reproducible rule (closed via a merged PR
 whose title/body references the finding's `vcode`/`file` → `resolved`; every other closed-target
-row → reopened to `open`, flagged `manual-triage` for human confirmation).
+row → reopened to `open`, flagged `manual-triage`). A flagged row is examined again on every pass:
+one that still names `deferred_to_issue` is judged by that issue alone (merged → `resolved`, live
+again → back to `deferred`), any other by the title of its closed `issue_ref`. No rule settles an
+`open` row whose last `recheck[]` is `not_fixed`: a reviewer saw the defect in the code. It is flagged
+`manual-triage` once its `issue_ref` is closed, or at once when `queue.json` holds no such issue. Deferred again, it is
+reconciled like any deferral.
 
 ### Known limitation: prose-only sub-deferrals are not mechanically detected
 
@@ -353,7 +358,7 @@ then read-modify-write via `.tmp` + `mv`, bumping `refreshed_at` (`blackhole-sta
 
 **Consumer sweep**: no code under `scripts/` or `src/` currently switches/matches on the
 findings-ledger row's `phase` field (distinct from the unrelated queue-issue `IssuePhase` enum
-in `scripts/recovery-drift.ts`/`scripts/campaign-status.ts`, which is unaffected by this
+in `scripts/campaign-status.ts`, which is unaffected by this
 change). Only `fixtures/findings-ledger.example.json` and doc prose reference finding `phase`
 values today — adding `hunt` to the enum is a clean additive extension with zero consumer risk.
 

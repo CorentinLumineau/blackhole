@@ -6,7 +6,7 @@ import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
 import { buildParallelWork, parallelRows, type ParallelInput } from './parallel-rows.ts';
 import type { QueueJson } from './types.ts';
-import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
+import type { DocCarry, DocHealthSummary, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
 // The status page's Run panel (route, decisions, coordination) and its "Decisions waiting for
 // you" list. Pure: `collect.ts` reads `run-context.json` and `pending-decisions.json`.
@@ -91,24 +91,14 @@ export function buildDocLifecycle(input: {
   archivable: number;
   skipped: number;
   task: number | null;
-  docHealth?: {
-    doc_debt: 'yes' | 'no';
-    lifecycle_debt: number;
-    decision_log_silent_prs: number;
-  } | null;
+  docHealth?: DocHealthSummary | null;
 }): DocLifecycle | null {
   if (!input.enabled) return null;
   return {
     archivable: input.archivable,
     skipped: input.skipped,
     task: input.task,
-    ...(input.docHealth
-      ? {
-          doc_debt: input.docHealth.doc_debt,
-          lifecycle_debt: input.docHealth.lifecycle_debt,
-          decision_log_silent_prs: input.docHealth.decision_log_silent_prs,
-        }
-      : {}),
+    ...(input.docHealth ?? {}),
   };
 }
 
@@ -179,7 +169,7 @@ const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' 
 
 function routeValue(p: RunPanel): string {
   const r = p.route;
-  if (!r) return 'not recorded (bun run scripts/run-context.ts writes it)';
+  if (!r) return 'not recorded (run-context.ts writes it)';
   const parts = [`pattern ${r.pattern}`, `host ${r.host ?? 'unknown'}`, `state ${r.state_store ?? 'unknown'}`, `questions ${r.question_channel ?? 'unknown'}`, `forge ${r.forge_channel ?? 'none'}`];
   if (r.worker_cap !== null) parts.push(`worker cap ${r.worker_cap} (git worktree add blocked)`);
   if (r.missing.length) parts.push(`missing ${r.missing.join(', ')}`);
@@ -223,6 +213,7 @@ function docLifecycleValue(p: RunPanel): string {
   if (d.doc_debt !== undefined) parts.push(`doc_debt ${d.doc_debt}`);
   if (d.lifecycle_debt !== undefined) parts.push(`lifecycle_debt ${d.lifecycle_debt}`);
   if (d.decision_log_silent_prs !== undefined) parts.push(`decision_log_silent_prs ${d.decision_log_silent_prs}`);
+  if (d.stale !== undefined) parts.push(`doc-health.json ${d.stale}`);
   return parts.join(' · ');
 }
 

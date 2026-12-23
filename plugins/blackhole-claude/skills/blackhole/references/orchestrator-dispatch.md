@@ -1,7 +1,7 @@
 ## Dispatch route-artifact gate (V-AUTO-03, ADR-069)
 
 Before spawning an implementer for issue N, run these four steps in order (from a consumer repo, pin
-`--cwd <plugin root>` on each script):
+`--cwd "$BLACKHOLE_PLUGIN_ROOT"` on each script):
 
 1. **Record** the route a router workflow returned:
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-route.ts --campaign-dir <abs repo-root>/.blackhole --issue <N> --route-file <path>`.
@@ -163,8 +163,8 @@ Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do no
    Blocked-Iteration Counter (`checkpoint-protocol.md`) backstops to HITL after 3 consecutive
    `blocked` turns.
 
-**`claim_lost` branch**: another campaign holds the issue now. Run the forge sync, which blocks the entry with
-that campaign's name; spawn nothing for it until the note is gone.
+**`claim_lost` branch**: another campaign holds the issue now. Run the forge sync (`forge-sync.md`: it blocks a private
+entry with that campaign's name, and in a shared queue only drops this holder's stamp); spawn nothing for it while the claim is theirs.
 
 For `failed_attempts` or `touch_paths_overrun` only — do **not** re-spawn `implementer` and do
 not treat this as a generic worker error — route to root-cause investigation instead:
@@ -266,9 +266,15 @@ precedence chain above it.
 
 When the returned `planner` worker JSON carries `track: "design"` and `status: "ready"` — only
 possible when `planner-tracks/04-design-track.md` §4.8's gate produced it via `scripts/design-aggregate.ts`'s verdict
-— the orchestrator treats this exactly like any other `status: "ready"` plan and proceeds
-toward implement/PR dispatch without an `AskQuestion` gate (`phase-plan.md` § Plan approval
-gate, autonomy-gate row).
+— the design is decided and promoted without a design question, but dispatch still needs one
+recorded owner approval (ADR-069): park it (`decision-parking.md` § Design and concept approvals, `--gate design-approval`,
+`notes: awaiting-design-approval`).
+
+**After the approval** — once the design is `ready` (promoted here, or by the resume below) and its approval is recorded:
+spawn `planner` with no `track` directive and the design note `plans/issue-N-design.md` as input, then apply the
+Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. `wave-plan.ts` derives this state and drops
+the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on a `needs_design`
+issue whose receipt chain starts at `plan`.
 
 The orchestrator applies only the worker JSON's `status` field as returned — it never
 re-derives or second-guesses the verdict itself: this dispatch branch has no code path that
@@ -276,8 +282,8 @@ inspects design-note *content*, only the JSON `status` field, so there is no way
 alone (independent of the script) could route an issue past the human gate.
 
 When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — dispatch is unchanged from today: the design artifact routes to the
-unconditional `AskQuestion` gate (through `askOrPark()`, `clarify-gates.md` § C3 adapter).
+returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+`decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct
 contract — see § Design-Approval Resume Dispatch below.
@@ -304,7 +310,7 @@ an `Agent`/`Task` spawn; unharnessed, each is one `bun run "$BLACKHOLE_PLUGIN_RO
    `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/design-aggregate.ts --input-file <file> --repo-root <root>` and saves stdout
    as the verdict file. No model judgment decides the verdict (ADR-003).
 4. A `ready` verdict with `autonomy.design_autonomy` not `false`: spawn `planner` with `design_stage: promote` and the
-   verdict path. Any other verdict: park per § Design Autonomy Dispatch and spawn no promote.
+   verdict path, then park for the owner approval (§ Design Autonomy Dispatch). Any other verdict: park there and spawn no promote.
 
 A missing or malformed critic return, or a `malformed-input` aggregate reason, parks the issue and is never treated as
 `ready`. A `track: design` planner spawned on a harness without a spawn tool and without a `design_stage` directive is a
@@ -338,7 +344,10 @@ never read as a clean audit.
 
 Trigger: the coordinator resumes the orchestrator (`interrupt: false`) after clearing
 `status: blocked` / `notes: awaiting-design-approval` on a `track: design` issue — the
-resumption path T1 repairs (`coordinator.md` § Resolving Blockers).
+resumption path T1 repairs (`coordinator.md` § Resolving Blockers). The approval is recorded first
+(`decision-parking.md` § Design and concept approvals).
+
+A design already returned `ready` is not promoted again: go to § Design Autonomy Dispatch, **After the approval**.
 
 Action: re-spawn `planner` with an explicit `resume_context: design_approved` directive —
 never a generic re-spawn, which would re-run the whole Design Track (including two fresh
@@ -446,7 +455,7 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | Verdict | Action |
 |---------|--------|
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
-| `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
+| `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes). With `state_store: branch` write nothing: the queue is shared, so leave the entry and skip it this wave (`wave-plan` holds a claimed issue from its ref) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6, without the drafts an answered owner decision holds) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |

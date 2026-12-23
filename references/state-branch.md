@@ -27,9 +27,9 @@ branch, and it adds no commit when nothing changed.
 Each worktree records the `blackhole/state` tip it last pulled or pushed in
 `.blackhole/.tmp/state-branch-base` (local only, never pushed). When the remote tip differs from
 that base, when no base is recorded (a worktree that never ran `pull`), or when the push is
-rejected as non-fast-forward, the push fetches the latest tip and merges `queue.json` (by issue
+refused and the remote tip has moved meanwhile, the push fetches the latest tip and merges `queue.json` (by issue
 key), `findings-ledger.json` (by finding `id`), `pending-decisions.json` (by `PD-` id) and
-`owner-decisions.json` (row by row) against the recorded base before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
+`owner-decisions.json` (row by row) against the recorded base before committing, then retries, at most 3 times; a push that meets another push's ref lock waits and retries within the same bound. Entities that only the remote holds are kept,
 a field changed on one side wins, and an entity (an issue removed with `--allow-shrink`,
 findings rotated to `archive/`) or a field deleted on one side stays deleted unless the other side
 edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` with `group_lead` and
@@ -54,8 +54,10 @@ and in its recorded answer, with `renumbered_from`. A `PD-` id already quoted ou
 a commit message) still names the published question.
 `park` and `resolve` print the id as it stands after their publish. Each clone notes in `.tmp/pd-shown.json` which
 question an id stood for when it was printed, when the forge sync minted it, and when a merge renumbered it (the
-former and the new id): `resolve` syncs first and, like `apply-owner-approval.ts`, refuses an id
-that now names another question, recording nothing.
+former and the new id, also when both copies parked one question under two ids): `resolve` syncs first and, like
+`apply-owner-approval.ts`, refuses an id that now names another question, recording nothing. A note for
+another question is replaced only by `decide`, and `park` mints no id noted here: where a merge leaves a question under an id
+last told for another one, `resolve` refuses that id until `decide` has listed it (`park` and a fast-forward also say so).
 An unreadable `pd-shown.json` counts as empty, and it is ignored for an approval whose `refs` name the PR unless the noted question concerns that PR too.
 `decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
 keeps the local copy, and one deleted here leaves the branch unless the remote changed it. A file that is gone from the branch is

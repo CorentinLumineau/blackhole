@@ -90,7 +90,9 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 
 ## Refresh procedure
 
-0. Where Claude Code subagent transcripts are on disk, record the runtime worker cost first:
+0. The forge sync records the runtime worker cost once a day, whatever `status_page.enabled` says, from the
+   transcripts of this checkout and of the agent worktrees inside it. To record it now, or for sessions started
+   elsewhere (the record names their folder, the one of the last such run, and the daily refresh reads it again together with its own):
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/worker-context-report.ts --transcripts <the project's host transcripts directory> --record`
    (median first-turn context, spawns per merged PR, fix-round respawns; the report writes
    `worker-context.json`, which the status view reads). Skip it when no transcript directory is known: the view then shows no worker figures.
@@ -129,7 +131,7 @@ Later refreshes rewrite the same file silently.
 
 ## Page layout
 
-Top to bottom, the sections of the Data dashboard (`templates/status-dashboard/index.html`) and
+Top to bottom, the sections of the Data dashboard (`${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/status-dashboard/index.html`) and
 of `--html` (`scripts/lib/campaign-status/html.ts`), both from one `StatusReport`, so the owner
 sees at a glance where the run stands and what to do:
 

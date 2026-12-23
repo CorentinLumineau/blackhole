@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { noteShownIdsLocked, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -29,7 +29,10 @@ const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
 /** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
 const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, ...DECISION_STATE_FILES, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
-const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
+/** Another push is writing the ref: the tip may not have moved yet. */
+const REF_LOCK_RE = /cannot lock ref[^\n]*File exists/;
+/** The first wait for that lock, doubled on each retry. */
+const REF_LOCK_WAIT_MS = 1000;
 
 /** Scratch and machine-local material that must not travel: rotation snapshots, hook-event
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
@@ -454,8 +457,8 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   return out;
 };
 
-/** A local question the merge moved: `to` is the id it has in the result. */
-type Renumbered = { from: string; to: string; question: string };
+/** A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the incoming copy. */
+type Renumbered = { from: string; to: string; question: string; taken: boolean };
 
 /**
  * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
@@ -527,11 +530,11 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }
   const open = decisionRows(out.pending, 'pending-decisions.json');
   const kept = new Set([...open, ...decisionRows(out.owner, 'owner-decisions.json')].map((row) => row.id));
-  for (const [id, to] of renamed) {
-    const question = localQuestions.get(id);
+  for (const [id, question] of localQuestions) {
+    const to = renamed.get(id) ?? id;
     // A question the incoming copy parks too was folded into that row, under its id.
     const twin = kept.has(to) ? undefined : open.find((d) => d.question === question);
-    moved({ from: String(id), to: twin ? String(twin.id) : to, question: String(question) });
+    if (twin || renamed.has(id)) moved({ from: String(id), to: String(twin ? twin.id : to), question: String(question), taken: renamed.has(id) });
   }
   return out;
 };
@@ -563,14 +566,21 @@ export const mergeDecisionsOnDisk = (
     remote,
     (row) => moves.push(row),
   );
+  const told = moves.length ? readShownIds(path.join(repoRoot, STATE_DIR)) : {};
+  // A new id told here for another question keeps that note: an answer to that one can still come.
+  const isToldForOther = ({ to, question }: Renumbered): boolean => told[to] !== undefined && told[to] !== question;
   if (moves.length) {
     // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
     noteShownIdsLocked(
       path.join(repoRoot, STATE_DIR),
-      [...moves.map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
+      [...moves.filter((m) => !isToldForOther(m)).map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
     );
   }
-  for (const { from, to, question } of moves) report(`Renumbered ${from} "${question}": it is now ${to}, as the incoming copy holds another question under ${from}`);
+  for (const move of moves) {
+    const { from, to, question, taken } = move;
+    const why = taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge';
+    report(`Renumbered ${from} "${question}": it is now ${to}, ${why}${isToldForOther(move) ? ` (${to} was last told for "${told[to]}": \`resolve\` refuses it until \`decide\` has listed the current ids)` : ''}`);
+  }
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
     merged[side] !== undefined &&
     (!alreadyRemote.has(rel) || (side === 'pending' && remote.pending !== undefined && !isDeepStrictEqual(merged.pending, remote.pending)));
@@ -857,8 +867,8 @@ export const listStateFiles = (repoRoot: string): string[] => {
   return out.sort();
 };
 
-// git translates its messages under the user's locale (LANGUAGE, LC_ALL, LANG), and the fetch and push
-// below decide absent-branch and non-fast-forward by matching git's English stderr: run them in the C locale.
+// git translates its messages under the user's locale (LANGUAGE, LC_ALL, LANG), and the fetch
+// below reports an absent branch in words that are matched, and its refusals are shown as they are: run it in the C locale.
 const cLocaleEnv = (): NodeJS.ProcessEnv => ({ ...process.env, LC_ALL: 'C' });
 
 /** The state branch tip on the remote, fetched into the local tracking ref, or null when absent. */
@@ -882,7 +892,7 @@ export const fetchStateTip = (repoRoot: string, remote = 'origin'): string | nul
 export type PushResult = { status: 'pushed' | 'unchanged' | 'empty'; commit: string | null; files: number };
 
 export type PushOptions = {
-  /** Maximum retry attempts after a non-fast-forward push rejection (default: 3). */
+  /** Maximum retry attempts after a lost push race (default: 3). */
   maxRetries?: number;
   /** Test hook invoked right before each `git push` attempt (0-indexed). */
   onBeforePush?: (attempt: number) => void;
@@ -968,8 +978,8 @@ const refuseDamagedState = (repoRoot: string, parent: string | null): void => {
 
 /**
  * Commits the current state files on top of the remote tip and pushes them (fast-forward only).
- * When the remote tip has moved since the last pull/push or `git push` is rejected as
- * non-fast-forward, fetches the latest remote tip, runs a deterministic entity-level JSON merge
+ * When the remote tip has moved since the last pull/push or while a `git push` was
+ * being refused, fetches the latest remote tip, runs a deterministic entity-level JSON merge
  * for `.blackhole/queue.json`, `.blackhole/findings-ledger.json` and the two decision files, validates the queue and ledger
  * with `state-write-guard.ts`, takes the other files changed only on the remote, and retries up to `maxRetries` (default 3) times.
  */
@@ -1028,10 +1038,14 @@ export const pushState = (
     }
 
     const stderr = push.stderr.trim();
-    if (!NON_FAST_FORWARD_RE.test(stderr)) {
+    // A refusal is a lost race only when the branch moved since it was read, or another push holds its lock; the server
+    // words the former in several ways.
+    const isLocked = REF_LOCK_RE.test(stderr);
+    if (!isLocked && fetchStateTip(repoRoot, remote) === parent) {
       throw new Error(`git push --quiet ${remote} ${commit}:refs/heads/${STATE_BRANCH}: ${stderr}`);
     }
     lastError = new Error(`git push ${STATE_BRANCH} rejected after ${attempt + 1} attempt(s): ${stderr}`);
+    if (isLocked && attempt < maxRetries) Bun.sleepSync(REF_LOCK_WAIT_MS * 2 ** attempt);
   }
 
   throw lastError ?? new Error(`git push ${STATE_BRANCH} failed after ${maxRetries} retries`);

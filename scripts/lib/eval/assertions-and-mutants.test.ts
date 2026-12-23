@@ -71,7 +71,7 @@ function goodContextFor(name: string): AssertionContext {
       stop_reason: 'end_turn',
       num_turns: 2,
       is_error: false,
-      result: JSON.stringify({ status: 'ok', summary: 'clean run' }),
+      result: JSON.stringify({ status: 'ok', summary: 'clean run', calls: [{ id: 'a', action: 'file' }] }),
     }),
   ].join('\n');
 

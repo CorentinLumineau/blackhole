@@ -184,8 +184,27 @@ describe('merge-stacks CLI', () => {
       pr: 9,
       sha: SHA_BOTTOM,
       forge: stackedForge({ mergeAsync: { '9': { uuid: 'u-pending', pollsUntilMerged: 99 } } }),
+      extra: ['--interval-ms', '1'],
     });
     expect(r.status).toBe(3);
     expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'pending', uuid: 'u-pending' });
+  });
+
+  test('a refused enqueue exits 1 with status failed, never the code of a merge', () => {
+    const r = run('available', { pr: 9, sha: SHA_BOTTOM, forge: stackedForge({ mergeAsync: { '9': { uuid: 'u', status: 'refused' } } }) });
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'failed' });
+    expect(r.status).toBe(1);
+  });
+
+  test('a job that ends failed exits 1 with status failed', () => {
+    const forge = stackedForge({ mergeAsync: { '9': { uuid: 'u-failed', status: 'failed', message: 'required check failed' } } });
+    const r = run('available', { pr: 9, sha: SHA_BOTTOM, forge, extra: ['--interval-ms', '1'] });
+    expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'failed', reason: 'required check failed' });
+    expect(r.status).toBe(1);
+  });
+
+  test('an unusable --interval-ms is a usage error', () => {
+    expect(run('available', { extra: ['--interval-ms', '-1'] }).status).toBe(2);
+    expect(run('available', { extra: ['--interval-ms', 'soon'] }).status).toBe(2);
   });
 });

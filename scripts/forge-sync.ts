@@ -37,6 +37,7 @@ import { addPendingDecision, noteShownIdsLocked, readPendingDecisions, withDecis
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
 import { detectForCampaign, ownerGoneForCampaign, sameCampaignDir, sessionIdentity } from './peer-campaigns.ts';
+import { refreshDailySignals } from './lib/daily-signals.ts';
 import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummary } from './triage-deferred-findings.ts';
 
 // Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
@@ -150,6 +151,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   if (resolved > 0) parts.push(`${resolved} resolved`);
   if (ledger.deferredReopened > 0) parts.push(`${ledger.deferredReopened} reopened`);
   if (ledger.openManualTriage > 0) parts.push(`${ledger.openManualTriage} manual-triage`);
+  if (ledger.openRestored > 0) parts.push(`${ledger.openRestored} deferral restored`);
   return `${synced}, ledger: ${parts.join(', ')}`;
 }
 
@@ -372,6 +374,7 @@ export async function runForgeSync(
     readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
     signs?: Pick<RepairView, 'activityAt' | 'ownerGone'>;
     readRuns?: ReadRuns;
+    refreshSignals?: typeof refreshDailySignals;
     labelGap?: (pr: ForgePr, label: string) => ApprovalGap | null;
     headGap?: (from: string, to: string) => string | null;
     wait?: (ms: number) => Promise<void>;
@@ -476,6 +479,8 @@ export async function runForgeSync(
   }
   const readRuns = opts.readRuns ?? (opts.adapter ? null : githubRunReader(config.repo as string));
   if (readRuns) await recordAgentWait({ campaignDir, forge: adapter.forge, prs, queue: result.queue, config, now, readRuns });
+  const refreshSignals = opts.refreshSignals ?? (opts.adapter ? null : refreshDailySignals);
+  refreshSignals?.({ campaignDir, config, now });
   return result;
 }
 

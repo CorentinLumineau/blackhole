@@ -15,7 +15,7 @@ value other than `ask`) or `ask` (every gate asks as it comes). Nothing else cha
 `recommended` mode (autonomous runs) a question that is not owner-gated is not parked or asked: the
 orchestrator takes its recommended option and records it (`campaign-record.ts decision --text
 "<question> → <recommended> (resolve: recommended)"`). **Owner gates stay blocking in every
-mode**: merges, migrations, secrets, prod, release, deletions and PRs held by
+mode**: design and concept approvals (§ Design and concept approvals), merges, migrations, secrets, prod, release, deletions and PRs held by
 `decisions.owner_gate` are asked as `campaign-record.ts ask --owner-gated` and follow
 `decisions.mode` alone.
 
@@ -57,6 +57,18 @@ twice. The same question with different options is refused — reword it or reus
 
 `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts ask` prints which of the two applies, read from `config.json`.
 
+## Design and concept approvals
+
+Dispatch needs an approval that only `resolve` writes (ADR-069), so a design or concept approval is owner-gated
+(`campaign-record.ts ask --owner-gated`), and in `ask` as in `park` mode it is recorded by `park` then `resolve`, never by
+`decision`. The card (`--gate design-approval` or `concept-approval`) offers `Approve`, `Revise` and `Reject`; a choice
+between options names each `Approve option <x>`. Only a bare approval records it (`isDesignApproval`). Otherwise the entry
+stays `blocked`, note `awaiting-design-approval`, and `resolve` prints what follows: a revision (spawn `planner`,
+`track: design`, with the owner's text and the existing note, then park again), a rejection, or asking again.
+After a revision or a rejection, `decide` asks nothing until a card is parked or `route.body_hash` changes (`heldDesigns`).
+An owner who wants another design after a rejection says so: `resolve` the same id again with `Revise: <their text>`, then revise.
+A plan-time UI mockup card parks with `--gate mockup`, which approves no design.
+
 **Owner-initiated rounds ask directly.** Rounds the owner starts are the answer channel itself,
 so `askOrPark()` does not apply to them: the launch configuration gate on an interactive start
 (`launch-gate.md` § Questions and the coordinator's bootstrap form; print-only mode is keyed on
@@ -82,7 +94,7 @@ completion, and it arms no wake-up of its own.
 
 `.blackhole/pending-decisions.json` — `{"next_id": <n>, "decisions": [...]}`, written only by
 `campaign-record.ts park` and `resolve`, through the state write guard (`blackhole-state.md` §
-Write protocol, entity key `decisions`). `next_id` only grows, so an answered id is never reused.
+Write protocol, entity key `decisions`). `next_id` only grows and stays above every id this clone told the owner, so a clone never reuses an id.
 Each decision: `id` (`PD-<n>`), `question`, `options`
 (2 to 4, each `{label, consequence?}`, labels distinct), `recommended` (index into `options`), optional `evidence`,
 `blocks` (issue or PR numbers waiting on it — the cost of waiting), optional `gate`, `created_at`.
@@ -92,11 +104,12 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
 
 1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts decide` prints the round as JSON. Parking stays as it was, and
    the keep-awake hold is untouched (the owner may answer from a phone while the machine runs
-   on). The only write is this round's baseline, `.blackhole/decide-baseline.json`
+   on). It writes the card of a design that waits with no parked question (§ Design and concept approvals),
+   and this round's baseline, `.blackhole/decide-baseline.json`
    (`{at, done, weekly_pct}`: when, the issues done then, the weekly usage % then), which the next
    round's report measures against. Every `decide` advances it, so a second `decide` straight
    after the first reports nothing finished since. The round holds three sources, sorted together
-   (`scripts/lib/campaign-status/owner-gate.ts`), none of them written to `pending-decisions.json`:
+   (`scripts/lib/campaign-status/owner-gate.ts`), only the first written to `pending-decisions.json`:
    - parked decisions (`PD-<n>`);
    - owner-gated PRs (`PR-<n>`), only when `config.json` sets `decisions.owner_gate`
      (`config-template.md`): a read-only, fail-open forge read of the open PRs carrying its
@@ -137,9 +150,9 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
      `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn.
-     When `gate` is `concept-approval` (and the answer is not a rejection), `resolve` also records
-     `concept_approval: {issue, body_hash}` from the issue's latest `route.body_hash`, covering
-     both `needs_design` and `needs_brainstorm` until `route.body_hash` changes.
+     When `gate` is `concept-approval` or `design-approval` and the answer approves, `resolve` also records
+     `concept_approval: {issue, body_hash}` for each `needs_design` or `needs_brainstorm` issue of the card (a
+     `design-approval` over none records nothing), with the `route.body_hash` it was parked on, until that hash changes.
    - `PR-<n>` **Approve**: the orchestrator reads the PR's head again. When it is still the one the card names, it adds
      the gate's `approved_label` (when the label is already there, removes it first, so that the forge records a new time)
      and comments on the PR citing the answer. When the head moved, nothing is labelled: the answer covered other

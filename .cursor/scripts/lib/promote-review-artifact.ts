@@ -59,7 +59,7 @@ const isRecheckFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   return recheck[recheck.length - 1]!.verdict === 'fixed';
 };
 
-const isRecheckNotFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
+export const isRecheckNotFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   const recheck = finding.recheck ?? [];
   if (recheck.length === 0) return false;
   return recheck[recheck.length - 1]!.verdict === 'not_fixed';

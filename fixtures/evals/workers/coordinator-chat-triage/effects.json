@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "coordinator-chat-triage",
+  "before": {
+    "head": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+    "refs": {
+      "work": {
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+        "refs/remotes/origin/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
+      },
+      "remote": {
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+    "refs": {
+      "work": {
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69",
+        "refs/remotes/origin/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
+      },
+      "remote": {
+        "refs/heads/main": "649bb3a1305b7793790d76b6b34c449f2678eb69"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

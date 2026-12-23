@@ -10,7 +10,7 @@ human always decides — **except** the one gated path §4.8 defines (ADR-010 D4
 `autonomy.design_autonomy` is `true` AND `scripts/design-aggregate.ts`
 independently computes `status: "ready"` from the primary matrix plus both blind critics' JSON.
 The planner never self-certifies this path — it is only ever reachable through the script's own
-verdict; see §4.8.
+verdict; see §4.8. Either way, dispatch needs one recorded owner approval (ADR-069).
 
 The artifact consolidates 8 ordered subsections:
 

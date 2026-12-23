@@ -87,7 +87,8 @@ async function printUsageCaps(argv: string[]): Promise<void> {
     const target = flags['target-at-reset'] === 'none' ? null : flags['target-at-reset'] === undefined ? undefined : num('target-at-reset');
     const campaignDir = typeof flags['campaign-dir'] === 'string' ? path.resolve(flags['campaign-dir']) : path.join(process.cwd(), '.blackhole');
     const configPath = path.join(campaignDir, 'config.json');
-    const config = readJsonFile(configPath, configPath) as { usage_budget?: Record<string, unknown> };
+    // A first bootstrap asks for the caps before it writes config.json.
+    const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { usage_budget?: Record<string, unknown> };
     console.log(JSON.stringify(usageCapsPatch({ enabled: flags.enabled === 'true', stopWorkersAt: num('stop-workers-at'), targetAtReset: target }, config.usage_budget ?? {}), null, 2));
   } catch (error) {
     console.error(`status usage-caps: ${error instanceof Error ? error.message : String(error)}`);

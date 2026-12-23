@@ -158,9 +158,11 @@ export const runAudit = async (input: RunAuditInput, ops: AuditOps, contract: Au
 
   remediations.push(...below.map((f): AuditRemediation => ({ finding_id: f.id, issue: null, dedup: 'below-threshold' })));
 
+  // Merging the draft ends the audit issue. `closedIssues` reads only the bare form for the campaign's own repo.
+  const audited = target.repo.toLowerCase() === input.configRepo.toLowerCase() ? '' : input.configRepo;
   const pr = await ops.openDraftPr(target.repo, {
     title: `docs(audit): ${target.dimension} run-${input.run} (${target.skill} ${target.mode})`,
-    body: `Audit report and findings for ${target.repo}, dimension ${target.dimension}, run ${input.run}.\n\nRefs #${input.issue.number}. Draft: never merged by the campaign.`,
+    body: `Audit report and findings for ${target.repo}, dimension ${target.dimension}, run ${input.run}.\n\nCloses ${audited}#${input.issue.number}. Draft: never merged by the campaign.`,
     head: `audit/${target.dimension}-run-${input.run}`,
     base: input.base,
   });

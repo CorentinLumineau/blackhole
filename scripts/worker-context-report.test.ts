@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { readWorkerContext } from './lib/worker-context-report.ts';
 import { formatWorkerContextReport, runWorkerContextReport } from './worker-context-report.ts';
 
 const dirs: string[] = [];
@@ -42,6 +43,9 @@ describe('runWorkerContextReport', () => {
     const recorded = JSON.parse(fs.readFileSync(path.join(f.campaignDir, 'worker-context.json'), 'utf8'));
     expect(recorded).toMatchObject({ workers: 3, spawns_per_merged_pr: 2, respawns: { total: 1 } });
     expect(typeof recorded.recorded_at).toBe('string');
+    expect(recorded.transcripts).toEqual([f.transcripts]);
+    expect(readWorkerContext(f.campaignDir)).toMatchObject({ workers: 3 });
+    expect(readWorkerContext(f.campaignDir)).not.toHaveProperty('transcripts');
   });
 
   test('without --record nothing is written, and --since drops older transcripts', () => {

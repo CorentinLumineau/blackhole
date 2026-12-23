@@ -3,8 +3,10 @@ import type { WorkerContextRecord } from '../worker-context-report.ts';
 import { readScope } from '../../forge-scope.ts';
 import { issueWebUrl, prWebUrl, repoWebUrl } from '../forge-detection.ts';
 import { readLaneConfig } from '../lane.ts';
+import { isManualTriage } from '../worker-json/constants.ts';
 import { escapeRegExp } from '../check-common.ts';
 import { issuesPerPr, type IssuesPerPr } from './issues-per-pr.ts';
+import { DESIGN_NEXT_STEP } from '../concept-approval.ts';
 import { classifyBlocked, CLASS_PREVIEW, DEFAULT_OWNER_GATE_LABEL, groupBlockedRows, ownerGateLabelOf, waitReason, type WaitReason } from './blocked-classes.ts';
 import type { DecisionJournal } from '../decision-journal.ts';
 import { capDecisionRows, decisionCountsByIssue, toDecisionRows } from './decision-rows.ts';
@@ -103,6 +105,7 @@ const OWNER_GATE_STEPS: Record<string, string> = {
   'awaiting-plan-approval': 'Owner: approve the plan',
   'awaiting-design-approval': 'Owner: approve the design',
   'awaiting-ruling-recheck': 'Owner: re-confirm the product ruling',
+  'awaiting-audit-pr': 'Owner: merge the audit draft PR, or close the audit issue to refuse it',
   'merge-order-cycle': 'Owner: pick the merge-order edge to break',
   'awaiting-owner-on-return': 'Owner: answer the parked decision — run /blackhole decide',
 };
@@ -148,6 +151,8 @@ function classifyBlockedRows(blocked: IssueRow[], issues: Record<string, QueueIs
 
 function blockedStep(issue: QueueIssue, reason: WaitReason): string {
   if (reason.waitsOn === 'blocked-escalated') return 'Owner: decide on the escalated blocker';
+  const answered = Object.values(DESIGN_NEXT_STEP).find((step) => reason.waitsOn === 'awaiting-design-approval' && issue.notes?.endsWith(step));
+  if (answered) return answered;
   if (reason.owner) return OWNER_GATE_STEPS[reason.waitsOn] ?? `Owner: clear ${reason.waitsOn}`;
   if (reason.waitsOn === 'dependency') return `Wait for #${(issue.depends_on ?? []).join(', #')}`;
   if (reason.waitsOn === 'merge-conflict') return 'Resolve the merge conflict';
@@ -487,6 +492,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       summary: redactFindingSummary(f, withhold),
       issue_ref: f.issue_ref ?? null,
     })),
+    ledger_manual_triage: findings.filter(isManualTriage).length,
     host: { pace: input.paceLine, notes: input.hostNotes },
     scope_record: { recorded: scopeEntries.length > 0, entries: scopeEntries },
     decisions: decisionRows,

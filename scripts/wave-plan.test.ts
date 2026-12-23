@@ -256,7 +256,7 @@ describe('wave-plan check', () => {
   const newUnit = { id: 'o/a#2', step: 'plan', chain: ['plan', 'implement', 'review'] };
   const fixRound = { id: 'o/a#1', step: 'fix-round', chain: ['fix-round'] };
 
-  test('a refusal exits 1, names the drain item and prints the expected plan, writing no receipt', () => {
+  test('a refusal exits 1, names the drain item and prints the expected plan, writing no receipt (V-WAVE-01)', () => {
     const dir = campaign(drain);
     const r = run('check', '--campaign-dir', dir, ...GATES, ...proposal([newUnit]));
     expect(r.code).toBe(1);

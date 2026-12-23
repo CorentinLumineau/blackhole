@@ -77,7 +77,7 @@ When `status: blocked`, `failing_checks` lists failed items:
   analytical substance (Options + trade-off matrix, adversarial evaluation via multiplicity,
   component decomposition, design principles validation, refactoring impact analysis, assumption
   audit) per `planner.md`'s Design Track template — content only, no JSON field change.
-  **ADR-010 D4 amendment**: when `autonomy.design_autonomy` is `true`, this
+  **ADR-010 D4 amendment** (dispatch still needs a recorded owner approval, ADR-069): when `autonomy.design_autonomy` is `true`, this
   check is replaced by `scripts/design-aggregate.ts`'s deterministic verdict — see
   `planner-tracks/04-design-track.md` §4.8 and the `design-aggregate` schema below. `design_pending_approval` remains
   the unconditional outcome whenever that sub-flag is off.

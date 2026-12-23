@@ -156,12 +156,14 @@ const isRecord = (v: unknown): v is WorkerContextRecord => {
   return typeof r === 'object' && r !== null && typeof r.recorded_at === 'string' && typeof r.workers === 'number' && typeof r.respawns?.total === 'number';
 };
 
-/** The recorded report, or null when the file is absent, unreadable or not a report. */
+/** The recorded report without the local folders it was read from, or null when the file is absent, unreadable or not a report. */
 export const readWorkerContext = (campaignDir: string): WorkerContextRecord | null => {
   try {
     const file = path.join(campaignDir, WORKER_CONTEXT_FILE);
     const parsed = readJsonFile(file, file);
-    return isRecord(parsed) ? parsed : null;
+    if (!isRecord(parsed)) return null;
+    const { transcripts: _local, ...report } = parsed as WorkerContextRecord & { transcripts?: unknown };
+    return report;
   } catch {
     return null;
   }

@@ -27,7 +27,7 @@ User: "finish the backlog" / attaches blackhole skill / /blackhole run
   ↓
 Coordinator: Phase 0 bootstrap (auto-sync) — run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-status.ts` → print **full** dashboard (`coordinator-dashboard.md`)
   ↓
-Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md
+Coordinator: spawn `orchestrator` agent in background, prompt: campaign-prompt.md, instructions: `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/agents/orchestrator.md`, stating `BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>`
   ↓
 Coordinator: END TURN (do not busy-wait)
   ↓
@@ -36,7 +36,7 @@ Orchestrator: five-phase loop, spawns workers, ends turns
 User message → Coordinator resumes orchestrator (interrupt: false) with user text
 ```
 
-Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
+Every worker the orchestrator spawns comes from a `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file> [--lane <pinned>]` receipt (`orchestrator-runtime.md` § Spawn, V-WAVE-01).
 Spawn prompt text, model/effort policy, and mis-spawn hazard detail: `campaign-prompt.md` § Coordinator usage; `model-routing.md`.
 
 ## Coordinator MUST NOT

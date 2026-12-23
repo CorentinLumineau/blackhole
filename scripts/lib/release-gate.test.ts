@@ -229,6 +229,8 @@ describe('isGatedChange', () => {
     ['templates/hooks/hooks.json', true],
     ['scripts/lib/release-gate.ts', true],
     ['fixtures/queue.json', true],
+    ['workflows/campaign-chains.js', true],
+    ['schemas/queue.json', true],
     ['scripts/lib/release-gate.test.ts', false],
     ['.claude-plugin/plugin.json', false],
     ['documentation/runbooks/e2e-suite.md', false],

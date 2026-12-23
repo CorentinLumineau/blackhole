@@ -24,6 +24,9 @@ If the agent lacks a native long-running goal loop, use Multitask Mode (Pattern 
 2. Coordinator runs Phase 0 → spawns **`orchestrator`** in background
 3. User feedback → coordinator **resumes** orchestrator (`interrupt: false`)
 
+
+Antigravity: the plugin registers no agents. Act as the coordinator yourself by reading `${BLACKHOLE_PLUGIN_ROOT}/skills/blackhole/references/agents/coordinator.md`, and pass each spawn its `references/agents/<role>.md` as instructions, with `BLACKHOLE_PLUGIN_ROOT=<absolute plugin root>` (the resolved path) in its prompt.
+
 Full flow: [multitask-mode.md](references/multitask-mode.md)
 Orchestrator spawn text: [campaign-prompt.md](references/campaign-prompt.md)
 

@@ -77,7 +77,7 @@ campaign raises goes through `askOrPark()` and is parked until the owner runs `/
    `phase-stop.md` § Usage stop. The one exemption is a wave run by the shipped `campaign-chains`
    workflow (§ Claude Code below): the script slices nothing (the Workflow runtime still queues `agent()` calls) and honours only the `defer` verdict of
    `resource-gate.ts`; the usage stop stays with the orchestrator.
-   Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` on the batch itself
+   Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file> [--lane <pinned>]` on the batch itself
    (V-WAVE-01): no fan-out without its receipt, refused on exit 1 per `orchestrator-runtime.md` § Spawn.
 
 ## Per-issue chain granularity
@@ -136,6 +136,8 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - When the claim prints a `brief`, pass it unchanged as `brief` on every entry of that milestone, in both modes.
      A wave that claims nothing still passes it for each issue whose entry has an `initiative` (`phase-plan.md`
      § Initiative milestone claim has the read-only command).
+   - Pass `design_approved: true` for a `needs_design` issue whose receipt chain starts at `plan`
+     (`orchestrator-dispatch.md` § Design Autonomy Dispatch): `decide` plans it from the design note.
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
 1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked

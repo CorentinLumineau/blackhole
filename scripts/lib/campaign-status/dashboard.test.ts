@@ -96,6 +96,13 @@ describe('renderLedgerOpenSection — occurrences, last_seen_at, sort', () => {
     }
   });
 
+  test('names how many of the open findings are parked for manual triage, and says nothing when none is', () => {
+    const row = (id: string, over: Partial<LedgerFinding> = {}): LedgerFinding => ({ id, vcode: 'V-X-01', severity: 'WARN', status: 'open', summary: 's', ...over });
+    const parked = { reconciliation_rule: 'manual-triage' };
+    expect(renderLedgerOpenSection([row('F-1', parked), row('F-2'), row('F-3', { ...parked, status: 'resolved' })])).toContain('- 1 of 2 parked for manual triage');
+    expect(renderLedgerOpenSection([row('F-1')]).join('\n')).not.toContain('manual triage');
+  });
+
   test('no open findings renders nothing', () => {
     expect(renderLedgerOpenSection([{ id: 'F-1', vcode: 'V-X', severity: 'BLOCK', status: 'deferred' }])).toEqual([]);
   });

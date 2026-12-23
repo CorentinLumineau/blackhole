@@ -1,6 +1,9 @@
 {
   ".blackhole/worker-context.json": {
     "recorded_at": "<ts>",
+    "transcripts": [
+      "<repo>/.blackhole/transcripts"
+    ],
     "workers": 5,
     "unattributed": 1,
     "median_first_turn_tokens": 8000,

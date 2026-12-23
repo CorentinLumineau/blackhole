@@ -13,7 +13,7 @@ import { hashDocContract, resolveDocContract, type ResolveDocContractOptions } f
 // signal. `doc-health.check.ts` (PR #494 / issue #462) delivered detection; nothing read it
 // anywhere (verified: `grep -rln "doc-health\|doc_debt\|DOC_HEALTH" src/references/*.md
 // src/agents/*.md` on ac80755 returns only doc-governance.md itself). This script closes that
-// gap by writing `.blackhole/doc-health.json` every orchestrator turn (see blackhole-state.md
+// gap by writing `.blackhole/doc-health.json`, daily through the forge sync (see blackhole-state.md
 // § Doc-Health Signal), reusing `evaluateDocTreeHealth` (V-INT-02) rather than re-deriving the
 // four-threshold aggregation.
 
@@ -88,7 +88,7 @@ export const computeDocHealthSignal = (
 
 // Same lightweight tmp+rename idiom as campaign-resume-signal.ts:writeResumeRequestAtomic —
 // deliberately not the heavier state-write-guard.ts, since this file is fully recomputed from
-// source every turn and never read as authoritative campaign state (blackhole-state.md §
+// source every time and never read as authoritative campaign state (blackhole-state.md §
 // Write protocol scopes that guard to queue.json/findings-ledger.json only).
 export const writeDocHealthSignalAtomic = (campaignDir: string, signal: DocHealthSignal): void => {
   writeJsonAtomic(path.join(campaignDir, 'doc-health.json'), signal, { ensureDir: true });

@@ -10,7 +10,7 @@ import { ratioLine } from './issues-per-pr.ts';
 import { DECIDE_HINT, runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import { severityRank } from '../worker-json/constants.ts';
+import { isManualTriage, severityRank } from '../worker-json/constants.ts';
 import { conceptHeadText, conceptRowText } from './concept-rows.ts';
 import {
   computeStatusCounts,
@@ -190,6 +190,8 @@ export function renderLedgerOpenSection(findings: LedgerFinding[], withhold: Sec
   if (openFindings.length === 0) return [];
   const shown = openFindings.slice(0, SECTION_CAP);
   const lines: string[] = ['### Ledger open'];
+  const parked = findings.filter(isManualTriage).length;
+  if (parked > 0) lines.push(`- ${parked} of ${openFindings.length} parked for manual triage`);
   for (const f of shown) {
     const occSuffix = f.occurrences != null ? ` ×${f.occurrences}` : '';
     const issueSuffix = f.issue_ref != null ? ` (#${f.issue_ref})` : '';
