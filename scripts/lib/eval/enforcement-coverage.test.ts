@@ -81,6 +81,9 @@ describe('row citation to a unit test file', () => {
     ['todo title', "test.todo('V-AAA-01');\n"],
     ['x-prefixed title', "xit('V-AAA-01', () => { x(); });\n"],
     ['empty body', "it('V-AAA-01', () => {})\n"],
+    ['empty body that ends the statement', "it('V-AAA-01', () => {});\n"],
+    ['empty body with a timeout', "it('V-AAA-01', async () => { }, 5_000);\n"],
+    ['empty body before a comment', "it('V-AAA-01', () => {}); // later\n"],
     ['body line of a skipped block', "describe.skip('s', () => {\n  const id = 'V-AAA-01';\n});\n"],
   ])('refuses a needle that only appears in a %s', (_name, source) => {
     write('a.test.ts', source);

@@ -324,6 +324,18 @@ describe('findAdrNumberingCollisions', () => {
       .filter((n): n is number => n !== null);
     expect(findAdrNumberingCollisions(numbers).duplicates).toEqual([]);
   });
+
+  test('live tree: every index row holds the summary of its ADR', () => {
+    const decisionsDir = path.join(import.meta.dirname, '..', 'documentation', 'decisions');
+    const index = fs.readFileSync(path.join(decisionsDir, 'INDEX.md'), 'utf-8');
+    const summaries = fs
+      .readdirSync(decisionsDir)
+      .filter((f) => /^ADR-\d+-.*\.md$/.test(f))
+      .map((f) => ({ f, summary: /^summary: (".*")$/m.exec(fs.readFileSync(path.join(decisionsDir, f), 'utf-8'))?.[1] }));
+    expect(summaries.filter(({ summary }) => summary === undefined)).toEqual([]);
+    const row = ({ f, summary }: (typeof summaries)[number]) => `| ${f} | ${(JSON.parse(summary!) as string).replaceAll('|', '\\|')} | `;
+    expect(summaries.filter((s) => !index.includes(row(s))).map(({ f }) => f)).toEqual([]);
+  });
 });
 
 describe('runChecks verdicts over a decision log', () => {
