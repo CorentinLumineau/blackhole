@@ -35,7 +35,9 @@ export const filledLists = (repoRoot: string): string[] =>
 export const findExceptionErrors = (repoRoot: string, today: string, lists: readonly LiveList[] = LIVE_LISTS): string[] =>
   registerFindings(readRegister(repoRoot), { lists, filled: filledLists(repoRoot), today });
 
-export const runChecks = (): CheckResult[] => {
+const checkExceptions = (): CheckResult => {
   const errors = findExceptionErrors(root, utcDay());
-  return [errors.length ? { id: 'V-EXCEPT-01', ok: false, detail: errors.join('; ') } : { id: 'V-EXCEPT-01', ok: true }];
+  return errors.length ? { id: 'V-EXCEPT-01', ok: false, detail: errors.join('; ') } : { id: 'V-EXCEPT-01', ok: true };
 };
+
+export const runChecks = (): CheckResult[] => [checkExceptions()];

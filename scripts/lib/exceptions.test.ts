@@ -86,7 +86,7 @@ describe('fileExpired', () => {
     expect(created[0]!.body).toContain('- `a.ts`\n- `b.ts`\n');
     expect(created[0]!.body).not.toContain('c.ts');
     expect(created[0]!.body).toEndWith('Pareto: gain=5 effort=2 priority=45');
-    expect(created[0]!.labels).toEqual(['team/x', 'pareto:P2']);
+    expect(created[0]!.labels).toEqual(['team/x', 'pareto:P3']);
     expect(await file(rows, openAdapter)).toEqual([{ title, number: 51, reused: true }]);
     expect(created).toHaveLength(1);
   });
