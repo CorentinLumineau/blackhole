@@ -303,6 +303,33 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(rows('success')).blocking_reasons).toEqual([]);
   });
 
+  const GATE_JOB = 'pr-fast-gate / gate';
+  const dupGate = (conclusions: [string, string]) => ({
+    listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, conclusions[0], GATE_JOB), checkRun(2, 11, conclusions[1], GATE_JOB)], check_runs_total_count: 2 }),
+    listWorkflowRunsForSha: () => [suiteRun(101, 10, conclusions[0], 'pr-fast-gate'), suiteRun(102, 11, conclusions[1], 'pr-fast-gate')],
+  });
+  const viaRuns = (conclusions: [string, string]) => ({ ...dupGate(conclusions), listCheckRunsSnapshot: forbidden });
+
+  test('#2893 a cancelled gate run does not hide a success of its producer, from checks or from runs, in either order', () => {
+    for (const read of [dupGate, viaRuns]) {
+      for (const conclusions of [['success', 'cancelled'], ['cancelled', 'success']] as [string, string][]) {
+        const out = check(read(conclusions));
+        expect([out.gate_run, out.blocking_reasons]).toEqual([{ status: 'completed', conclusion: 'success' }, []]);
+      }
+    }
+  });
+
+  test('#2893 a cancelled gate without a success, a failed one beside a success and one of another producer still block', () => {
+    for (const read of [dupGate, viaRuns]) {
+      expect(check(read(['cancelled', 'cancelled'])).blocking_reasons).toEqual(['gate-failed:cancelled']);
+      expect(check(read(['success', 'failure'])).blocking_reasons).toEqual(['gate-failed:failure']);
+    }
+    const otherProducer = { ...dupGate(['success', 'cancelled']), listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success', 'pr-fast-gate', 6), suiteRun(102, 11, 'cancelled', 'pr-fast-gate')] };
+    expect(check(otherProducer).blocking_reasons).toEqual(['gate-failed:cancelled']);
+    const unreadable = { ...dupGate(['success', 'cancelled']), listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } };
+    expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:cancelled']);
+  });
+
   const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
     prReadiness(
       { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^full-gate$'] } },
