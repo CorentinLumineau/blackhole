@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, NEEDS_CHEF_LABEL, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, unmetDependencies } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -126,9 +126,6 @@ export const OWNER_DECISION_COMMENT = /\bOwner decision (PD-\d+)\b/i;
 export const OWNER_ASSOCIATIONS: ReadonlySet<string> = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 /** Notes the recheck never releases: each one carries its own decision (a close-or-reroute, a needs-chef hold, a conflict, a trunk fix, a drain refusal, a permanent escalation) or cites an issue as context rather than as a blocker (a tracker, a sequence, a duplicate). */
 const NEVER_RELEASE = /^linked-pr-landed\b|^needs-chef\b|merge-conflict-semantic|waiting-on-trunk-fix|\bci-red\b|\brestack\b|\bartifact-unpromoted\b|\blabel-missing\b|^blocked-escalated:Permanent|\btracking issue\b|\bin sequence\b|\bduplicate of\b/i;
-
-/** Active hold notes that a forge `needs-chef` PR label must not clobber (foreign/peer holds, owner/trunk gates, or an existing delivery/needs-chef hold). */
-const ACTIVE_HOLD_NOTE = /^(?:another lane|open PR|another session):|^(?:delivered-at-LGTM|needs-chef|needs-owner)\b|\bawaiting-[\w-]+|\blinked-pr-landed\b|\bwaiting-on-trunk-fix\b|^blocked-escalated:/i;
 
 export const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
 /** A lane note that names a claim-ref holder (`lane@holder`), not a label. */
@@ -643,7 +640,7 @@ export function syncQueue(input: SyncInput): SyncResult {
       const openRow = typeof next.pr === 'number' ? prRows.get(next.pr) : undefined;
       if (openRow && openRow.state === 'OPEN' && !isLaneNote(next.notes) && !isPeerHold(next.notes) && !peer) {
         if (hasNeedsChefLabel(openRow.labels)) {
-          if (!ACTIVE_HOLD_NOTE.test((next.notes ?? '').trim())) {
+          if (!isActiveHoldNote(next.notes)) {
             next = { ...next, notes: NEEDS_CHEF_LABEL };
           }
         } else if (Array.isArray(openRow.labels) && next.notes === NEEDS_CHEF_LABEL) {

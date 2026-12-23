@@ -408,7 +408,8 @@ reference, those fields are taken whole from one copy, or dropped when neither f
 each such choice is printed. `owner-decisions.json` and `pending-decisions.json` are merged as a pair,
 under the decisions lock, by the rules of `state-branch.md` § Merge and retry with the old HEAD as the
 base: every ruling of both sides is kept, a question answered on either side leaves the parked list,
-and a `PD-` id minted here for another question is renumbered in both files. Any other file, or one
+a `PD-` id minted here for another question is renumbered in both files, and each renumbering is printed. A decision file
+with no local change keeps the incoming copy, apart from a parked question answered here. Any other file, or one
 whose merger refuses it, keeps the local copy (`Kept local state`). The pre-run local copies stay
 under `.blackhole/.tmp/ff-backup-*`, printed before any file moves; a run that finds the `PENDING`
 marker of a killed one refuses and names its directory. It exits 1 with nothing changed on a diverged

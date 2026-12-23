@@ -281,7 +281,9 @@ const moveKeepingState = (repoPath: string, { base, upstream, files, scratch, on
   if (decisions.length) {
     let refused: { reason?: string } | undefined;
     try {
-      mergeDecisionsOnDisk(repoPath, base, upstream, new Set(files.filter((file) => !dirty.includes(file))));
+      const clean = new Set(files.filter((file) => !dirty.includes(file)));
+      const written = mergeDecisionsOnDisk(repoPath, base, upstream, clean, (line) => notes.push(line));
+      merged.push(...written.filter((file) => clean.has(file)));
     } catch (err) {
       refused = { reason: messageOf(err) };
     }

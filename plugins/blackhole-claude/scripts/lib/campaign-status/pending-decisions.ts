@@ -144,8 +144,8 @@ export const withDecisionsLock = <T>(campaignDir: string, fn: () => T): T =>
 const SHOWN_IDS_FILE = path.join('.tmp', 'pd-shown.json');
 
 /**
- * The question each `PD-<n>` named when this clone last printed it (`PD-<n>` → question). A push that merges
- * another slot's state can renumber a parked question, so an id the owner was told is checked against this before
+ * The question each `PD-<n>` named when this clone last printed it (`PD-<n>` → question). A push or a fast-forward that
+ * merges another slot's state can renumber a parked question, so an id the owner was told is checked against this before
  * an answer or an approval is applied to it. Machine-local: it never travels on the state branch.
  */
 export function readShownIds(campaignDir: string): Record<string, string> {

@@ -45,7 +45,8 @@ export async function fetchForgeCounts(scope: CampaignScope, adapter: ForgeAdapt
 
 /**
  * The merged PRs among the newest `MERGED_PR_LIMIT`, or among the newest `WINDOW_PR_LIMIT` when the first read was cut inside
- * the window of `issuesPerPr`. Null when the read failed: "not read" is never an empty list.
+ * the window of `issuesPerPr`; the first read stands, cut, when the longer one fails. Null when the first read failed: "not
+ * read" is never an empty list.
  */
 export async function fetchMergedPrs(adapter: ForgeAdapter, now: number): Promise<MergedRead | null> {
   const read = async (limit: number): Promise<MergedRead> => {
@@ -59,7 +60,11 @@ export async function fetchMergedPrs(adapter: ForgeAdapter, now: number): Promis
   };
   try {
     const newest = await read(MERGED_PR_LIMIT);
-    return isCutInsideWindow(newest, now) ? await read(WINDOW_PR_LIMIT) : newest;
+    if (!isCutInsideWindow(newest, now)) return newest;
+    return await read(WINDOW_PR_LIMIT).catch((error) => {
+      console.error(`status: only the newest ${MERGED_PR_LIMIT} PRs read: ${errorLine(errorText(error))}`);
+      return newest;
+    });
   } catch (error) {
     console.error(`status: merged PRs not read, the report leaves them out: ${errorLine(errorText(error))}`);
     return null;

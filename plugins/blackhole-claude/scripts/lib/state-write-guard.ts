@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'util';
 import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
-import { INITIATIVE_STATUSES, MILESTONE_STATUSES, NEEDS_CHEF_LABEL, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
+import { INITIATIVE_STATUSES, isActiveHoldNote, MILESTONE_STATUSES, NEEDS_CHEF_LABEL, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
 import { logQueueDecisions, logRefusals } from './decision-events.ts';
 import { drainError } from './drain-shape.ts';
 import { briefError } from './initiative-brief.ts';
@@ -355,7 +355,7 @@ const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 const isForgeSyncAdvance = (cur: Record<string, unknown>, prev: Record<string, unknown>): boolean => {
   const gainsPr = (prev.pr === undefined || prev.pr === null) && typeof cur.pr === 'number';
   if (!gainsPr || prev.phase !== 'implement' || cur.phase !== 'review') return false;
-  const syncNote = cur.notes === NEEDS_CHEF_LABEL || (prev.notes === NEEDS_CHEF_LABEL && cur.notes === null);
+  const syncNote = (cur.notes === NEEDS_CHEF_LABEL && !isActiveHoldNote(prev.notes)) || (prev.notes === NEEDS_CHEF_LABEL && cur.notes === null);
   const rest = (e: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(e).filter(([k]) => !FORGE_SYNC_EXEMPT_KEYS.includes(k) && !(syncNote && k === 'notes')));
   return isDeepStrictEqual(rest(cur), rest(prev));

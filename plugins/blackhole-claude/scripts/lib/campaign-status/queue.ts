@@ -26,6 +26,11 @@ export const DONE_STATUSES: string[] = [...terminalOf('issue')];
 /** The label that holds a pull request for a person, and the bare note the forge sync mirrors it with. */
 export const NEEDS_CHEF_LABEL = 'needs-chef';
 
+const ACTIVE_HOLD_NOTE = /^(?:another lane|open PR|another session):|^(?:delivered-at-LGTM|needs-chef|needs-owner)\b|\bawaiting-[\w-]+|\blinked-pr-landed\b|\bwaiting-on-trunk-fix\b|^blocked-escalated:/i;
+
+/** Active hold notes that a forge `needs-chef` PR label must not clobber (foreign/peer holds, owner/trunk gates, or an existing delivery/needs-chef hold). */
+export const isActiveHoldNote = (notes: unknown): boolean => typeof notes === 'string' && ACTIVE_HOLD_NOTE.test(notes.trim());
+
 const isDone = (issue: QueueIssue) => DONE_STATUSES.includes(issue.status ?? '');
 
 /**

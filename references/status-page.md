@@ -20,7 +20,7 @@ everything below; the text dashboard is unaffected.
 A refresh is cheap and idempotent: regenerate, then update the existing view. Online it reads the
 forge counts, then two adapter reads per open PR the board shows (`prView` for the review label and
 mergeability, `prChecks` for CI; at most `PR_SIGNAL_CAP` = 15 PRs,
-`scripts/lib/campaign-status/pr-signals.ts`), then the merged PRs (`prList`, newest 300). All of it
+`scripts/lib/campaign-status/pr-signals.ts`), then the merged PRs (`prList`, newest 300, or 1,500: see the limits below). All of it
 goes through the forge adapter of the configured forge (`github`, `gitea` or `gitlab`), so a Gitea
 campaign gets the same page as a GitHub one. CI comes from each forge's own source: check runs and
 commit statuses on GitHub, the pipeline jobs on GitLab, and on Gitea the combined commit status of
@@ -42,7 +42,7 @@ sync, not the page, writes a merged or closed linked PR into `queue.json` (`forg
 
 - Only the newest 300 PRs are read, or the newest 1,500 when 300 do not reach back the 7 days of the
   issues-per-pull-request line, so a campaign with more merged PRs than that since it started shows
-  the newest.
+  the newest. When the longer read fails, the newest 300 stand and the line says "not read".
 - Without `campaign_started_at` no unnamed PR is counted, because nothing bounds it.
 - When `config.json` sets `scope_labels`, an unnamed merged PR counts only if it carries every one
   of them (the same matcher the sync uses, `issueMatchesScope`); a PR whose forge channel reports

@@ -37,8 +37,8 @@ export const liveEntriesOf = (pr: ForgePr, issues: Issues): QueueIssue[] => {
   return Object.entries(issues).flatMap(([n, e]) => (!DONE_STATUSES.includes(e.status ?? '') && (e.pr === pr.number || named.has(n)) ? [e] : []));
 };
 
-/** A link that leaves its issue open: a pull request with only this one delivers a part, or what comes after, not the issue again. */
-const NON_CLOSING_LINK = /\b(?:part\s+of|follows)\s*:?\s+#\d+/i;
+/** A link that leaves its issue open: a pull request with only this one on its own issue delivers a part, or what comes after, not the issue again. */
+const NON_CLOSING_LINK = /\b(?:part\s+of|follows)\s*:?\s+#(\d+)/gi;
 
 /**
  * The merged pull request that finished every issue an open agent pull request works on; null while one of them is still to do.
@@ -48,8 +48,8 @@ const NON_CLOSING_LINK = /\b(?:part\s+of|follows)\s*:?\s+#\d+/i;
 export function supersededBy(pr: ForgePr, issues: Issues, lane?: string | null): number | null {
   if (pr.state !== 'OPEN' || !isAgentPr(pr, { lane })) return null;
   const body = pr.body ?? '';
-  if (!closedIssues(body).length && NON_CLOSING_LINK.test(body)) return null;
   const named = issuesOfPr(pr);
+  if (!closedIssues(body).length && [...body.matchAll(NON_CLOSING_LINK)].some(([, n]) => named.includes(Number(n)))) return null;
   const by = named.map((n) => issues[String(n)]).map((e) => (e?.status === 'merged' && typeof e.pr === 'number' && e.pr > pr.number ? e.pr : null));
   return named.length && by.every((n) => n !== null) ? by[0] : null;
 }
