@@ -23,6 +23,9 @@ export const MILESTONE_STATUSES: readonly string[] = statesOf('milestone');
 // sections and the wave computation in agreement (prevents a silent active/done split).
 export const DONE_STATUSES: string[] = [...terminalOf('issue')];
 
+/** The label that holds a pull request for a person, and the bare note the forge sync mirrors it with. */
+export const NEEDS_CHEF_LABEL = 'needs-chef';
+
 const isDone = (issue: QueueIssue) => DONE_STATUSES.includes(issue.status ?? '');
 
 /**

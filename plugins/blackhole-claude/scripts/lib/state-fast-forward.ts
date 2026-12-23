@@ -1,12 +1,15 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { withDecisionsLock } from './campaign-status/pending-decisions.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
 import { readJsonFile } from './fs.ts';
 import {
+  DECISION_STATE_FILES,
   git,
   keepFinished,
   LEDGER_ARRAYS,
   mergeAppendOnlyLog,
+  mergeDecisionsOnDisk,
   mergeFindingsLedgerJson,
   mergeQueueJson,
   settleCoupled,
@@ -131,8 +134,10 @@ const interruptedBackup = (scratch: string): string | undefined =>
     .map((name) => path.join(scratch, name))
     .find((dir) => fs.existsSync(path.join(dir, PENDING_MARKER)));
 
+const fail = (message: string): FastForwardResult => ({ ok: false, message });
+
 /** Fast-forwards HEAD to `<remote>/<targetBranch>` while keeping uncommitted `.blackhole/` files the
- * incoming commits also change. A file with a semantic merger ends up holding both sides (`merged`);
+ * incoming commits also change. A file with a semantic merger, or a decision file, ends up holding both sides (`merged`);
  * any other, or one the merger rejects, keeps the local copy (`kept`). The local copies stay under
  * `backupDir`, reported through `onBackup` before any file moves, and a run that finds an
  * interrupted one refuses. Uncommitted files outside `.blackhole/` are never moved: git refuses
@@ -143,7 +148,6 @@ export const fastForwardKeepingState = (
   remote = 'origin',
   onBackup: (backupDir: string) => void = () => {},
 ): FastForwardResult => {
-  const fail = (message: string): FastForwardResult => ({ ok: false, message });
   if (targetBranch.startsWith('-') || remote.startsWith('-')) {
     return fail(`invalid remote or branch name (${remote}, ${targetBranch})`);
   }
@@ -172,7 +176,21 @@ export const fastForwardKeepingState = (
   } catch (err) {
     return fail(messageOf(err));
   }
+  const to = { base, upstream, scratch, onBackup };
+  if (!incoming.some((file) => DECISION_STATE_FILES.includes(file))) return moveKeepingState(repoPath, { ...to, files: incoming });
+  // The two decision files are merged as a pair, so both are backed up when either is incoming.
+  const files = [...new Set([...incoming, ...DECISION_STATE_FILES])];
+  try {
+    return withDecisionsLock(path.join(repoPath, STATE_DIR), () => moveKeepingState(repoPath, { ...to, files }));
+  } catch (err) {
+    return fail(messageOf(err));
+  }
+};
 
+type Move = { base: string; upstream: string; files: string[]; scratch: string; onBackup: (backupDir: string) => void };
+
+/** The part of `fastForwardKeepingState` that reads and writes the working tree, from the first look at the local copies to the last merge. */
+const moveKeepingState = (repoPath: string, { base, upstream, files, scratch, onBackup }: Move): FastForwardResult => {
   const blobAt = (rev: string, file: string): string | null => {
     try {
       return git(repoPath, ['rev-parse', '--quiet', '--verify', `${rev}:${file}`]);
@@ -182,8 +200,8 @@ export const fastForwardKeepingState = (
   };
   const blobOnDisk = (file: string): string | null =>
     fs.existsSync(path.join(repoPath, file)) ? git(repoPath, ['hash-object', '--', file]) : null;
-  const dirty = incoming.filter((file) => blobOnDisk(file) !== blobAt(base, file));
-  const halfStaged = incoming.filter((file) => {
+  const dirty = files.filter((file) => blobOnDisk(file) !== blobAt(base, file));
+  const halfStaged = files.filter((file) => {
     const staged = blobAt('', file);
     return staged !== blobAt(base, file) && staged !== blobOnDisk(file);
   });
@@ -243,8 +261,8 @@ export const fastForwardKeepingState = (
   const merged: string[] = [];
   const notes: string[] = [];
   const kept: Array<{ file: string; reason?: string }> = [];
-  for (const { file, backup } of edits) {
-    if (blobOnDisk(file) === blobAt(upstream, file)) continue;
+  const changed = edits.filter(({ file }) => blobOnDisk(file) !== blobAt(upstream, file));
+  for (const { file, backup } of changed.filter((edit) => !DECISION_STATE_FILES.includes(edit.file))) {
     const merger = MERGERS[file];
     if (!merger || !backup) {
       kept.push({ file });
@@ -257,6 +275,19 @@ export const fastForwardKeepingState = (
       notes.push(...said);
     } catch (err) {
       kept.push({ file, reason: messageOf(err) });
+    }
+  }
+  const decisions = changed.filter(({ file }) => DECISION_STATE_FILES.includes(file));
+  if (decisions.length) {
+    let refused: { reason?: string } | undefined;
+    try {
+      mergeDecisionsOnDisk(repoPath, base, upstream, new Set(files.filter((file) => !dirty.includes(file))));
+    } catch (err) {
+      refused = { reason: messageOf(err) };
+    }
+    for (const { file, backup, inHead } of decisions) {
+      if (refused || !backup || (inHead && blobAt(upstream, file) === null)) kept.push({ file, ...refused });
+      else merged.push(file);
     }
   }
   if (marker) fs.rmSync(marker);

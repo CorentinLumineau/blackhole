@@ -40,8 +40,9 @@ or, with no `pr`, by a merged PR that closes its issue (`Closes #N` in its body)
 the entry and not counted a second time. The page renders each entry from its queue status: the forge
 sync, not the page, writes a merged or closed linked PR into `queue.json` (`forge-sync.md` § 5). Known limits:
 
-- Only the newest 300 PRs are read, so a campaign with more merged PRs than that since it started
-  shows the newest.
+- Only the newest 300 PRs are read, or the newest 1,500 when 300 do not reach back the 7 days of the
+  issues-per-pull-request line, so a campaign with more merged PRs than that since it started shows
+  the newest.
 - Without `campaign_started_at` no unnamed PR is counted, because nothing bounds it.
 - When `config.json` sets `scope_labels`, an unnamed merged PR counts only if it carries every one
   of them (the same matcher the sync uses, `issueMatchesScope`); a PR whose forge channel reports

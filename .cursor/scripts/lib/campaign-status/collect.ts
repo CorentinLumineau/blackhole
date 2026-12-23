@@ -113,7 +113,7 @@ export async function collectStatusReport(
     ? await fetchForgeCounts(scope, source, openIssues)
     : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : 'no repo in config.json' };
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
-  const merged = source && forge.ok ? await fetchMergedPrs(source) : null;
+  const merged = source && forge.ok ? await fetchMergedPrs(source, Date.parse(generatedAt)) : null;
   const crossRepoBlockers = !summaryOnly && openIssues
     ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n), forgeDeclaredCrossRepo(queue.issues ?? {}))
     : undefined;

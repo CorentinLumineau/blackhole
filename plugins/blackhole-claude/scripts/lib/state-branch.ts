@@ -24,9 +24,10 @@ const QUEUE_STATE_FILE = `${STATE_DIR}/queue.json`;
 const LEDGER_STATE_FILE = `${STATE_DIR}/findings-ledger.json`;
 const OWNER_DECISIONS_STATE_FILE = `${STATE_DIR}/owner-decisions.json`;
 const PENDING_DECISIONS_STATE_FILE = `${STATE_DIR}/pending-decisions.json`;
+export const DECISION_STATE_FILES: readonly string[] = [OWNER_DECISIONS_STATE_FILE, PENDING_DECISIONS_STATE_FILE];
 const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
 /** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
-const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, OWNER_DECISIONS_STATE_FILE, PENDING_DECISIONS_STATE_FILE, `${STATE_DIR}/${DECISIONS_LOG}`];
+const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, ...DECISION_STATE_FILES, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
 const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
 
@@ -523,7 +524,12 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   return out;
 };
 
-const mergeDecisionsOnDisk = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
+/**
+ * Writes `mergeDecisionFiles` of the disk against `remoteTip`, under the caller's `withDecisionsLock`. A file in
+ * `alreadyRemote` has no local change and its disk copy is the remote one: its local side is the base, since read
+ * as local the remote rows would be renumbered as this copy's own.
+ */
+export const mergeDecisionsOnDisk = (repoRoot: string, baseTip: string | null, remoteTip: string, alreadyRemote: ReadonlySet<string> = new Set()): void => {
   const files = [
     ['pending', PENDING_DECISIONS_STATE_FILE],
     ['owner', OWNER_DECISIONS_STATE_FILE],
@@ -531,7 +537,7 @@ const mergeDecisionsOnDisk = (repoRoot: string, baseTip: string | null, remoteTi
   const read = (at: (rel: string) => unknown): DecisionFiles => Object.fromEntries(files.map(([side, rel]) => [side, at(rel)]));
   const merged = mergeDecisionFiles(
     read((rel) => baseJson(repoRoot, baseTip, rel)),
-    read((rel) => (fs.existsSync(path.join(repoRoot, rel)) ? readJsonFile(path.join(repoRoot, rel), rel) : undefined)),
+    read((rel) => (alreadyRemote.has(rel) ? baseJson(repoRoot, baseTip, rel) : fs.existsSync(path.join(repoRoot, rel)) ? readJsonFile(path.join(repoRoot, rel), rel) : undefined)),
     read((rel) => lastGoodJson(repoRoot, remoteTip, rel)),
   );
   for (const [side, rel] of files) {
