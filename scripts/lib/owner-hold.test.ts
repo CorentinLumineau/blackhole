@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { answeredHolds, applyAnsweredHolds, holdPaused, withAnsweredHolds } from './owner-hold.ts';
+import { answeredHolds, answeredPrHolds, applyAnsweredHolds, holdPaused, withAnsweredHolds } from './owner-hold.ts';
 import { addDecision } from './campaign-status/record.ts';
 import { launchPeerIssues } from './campaign-status/launch-peers.ts';
 import { roadmapRow } from './campaign-status/roadmap-row.ts';
@@ -15,6 +15,17 @@ const hold = (refs: number[], extra: Partial<OwnerDecision> = {}): OwnerDecision
   ...extra,
 });
 const ready = (extra: Partial<QueueIssue> = {}): QueueIssue => ({ status: 'ready', notes: 'auto-sync ingest', ...extra });
+
+describe('answeredPrHolds', () => {
+  test('a pull request is held through its own number or its issue, and an unlinked one through its own', () => {
+    const isHeld = answeredPrHolds({ '7': ready({ pr: 50 }), '8': ready({ pr: 51 }) }, [hold([7, 60])]);
+    expect([50, 51, 60].map(isHeld)).toEqual([true, false, true]);
+  });
+
+  test('a later answer naming the issue releases a hold that named the pull request', () => {
+    expect(answeredPrHolds({ '7': ready({ pr: 50 }) }, [hold([50]), hold([7], { id: 'PD-60', answer: 'Proceed' })])(50)).toBe(false);
+  });
+});
 
 describe('applyAnsweredHolds', () => {
   test('a hold ref matching an entry key appends the hold note', () => {

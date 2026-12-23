@@ -4,7 +4,7 @@ import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
-import { withAnsweredHolds } from './lib/owner-hold.ts';
+import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -180,14 +180,18 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const peer = peerView(dir, queue.issues ?? {}, config);
     // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
     const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
+    const issues = held.issues ?? {};
+    // The strict read of the decisions already passed in `heldQueue`.
+    const isHeld = answeredPrHolds(issues, readDecisions(dir));
     return {
       repo,
-      issues: held.issues ?? {},
+      issues,
       ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),
       openPrCap: openPrCapOf(config),
+      heldPrs: Object.values(issues).flatMap(({ pr }) => (typeof pr === 'number' && isHeld(pr) ? [pr] : [])),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),

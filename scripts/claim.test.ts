@@ -409,6 +409,26 @@ describe('runClaim', () => {
     expect(await runClaim(args('--release', '10'), { adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED', issue: 10 });
   });
 
+  test('a draft an owner decision holds does not count toward the cap, until it is ready or a later answer releases it', async () => {
+    writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
+    writeQueue({ '10': { pr: 200 } });
+    const hold = { date: '2026-12-17', text: 'When may it merge?', refs: [10], answer: 'hold until the suite is complete' };
+    const claim = (decisions: object[], draft = true) => {
+      fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions }));
+      const adapter = {
+        prList: async () => [{ number: 200, title: 'Held', body: 'Closes #10', headRefName: 'antigravity/issue-10', state: 'OPEN', mergedAt: null, draft }],
+        issueList: async () => [],
+        claim: async () => ({ verdict: 'CLAIMED' }),
+        viewerLogin: async () => 'me',
+      } as unknown as ForgeAdapter;
+      return runClaim(args('--claim', '88'), { adapter, git: noGit });
+    };
+    expect(await claim([hold])).toMatchObject({ verdict: 'CLAIMED' });
+    for (const refused of [claim([]), claim([hold], false), claim([hold, { ...hold, answer: 'merge it' }])]) {
+      expect(await refused).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 1 });
+    }
+  });
+
   test('stale closed queue PR and unfiltered issueList without priority:P0 label do not bypass the cap', async () => {
     writeConfig({ catchup: { lane: 'antigravity' }, wave_scheduling: { max_open_agent_prs: 1 } });
     // Issue 55 references closed PR #999 (not in openPrs)

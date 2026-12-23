@@ -4,6 +4,8 @@ import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -12,6 +14,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { countOpenAgentPrs, evaluateOpenPrCap, OPEN_PR_CAP_EXEMPT_LABEL, readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
+import { answeredPrHolds } from './lib/owner-hold.ts';
 import { liveMarker } from './lib/record-adoption.ts';
 
 // Usage: bun run scripts/claim.ts (--claim <N>[,<N>...] | --release <N> | --check <N>) [--campaign-dir <dir>] [--lane <name>]
@@ -26,8 +29,8 @@ import { liveMarker } from './lib/record-adoption.ts';
 // or `UNAVAILABLE` (no repository with an `origin`): on `LOST` stop, the issue is another holder's. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
 // the branch leg reads the remote refs fetched at turn start. `CAP-REACHED` refuses new work when
-// open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; fixing an existing open PR
-// and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
+// open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; a draft an owner
+// decision holds does not count, and fixing an existing open PR and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
 // probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
 // or `probed: false` when the config has no `repo` to read. Exit 0 on every verdict, 2 on bad
 // usage, 1 on a forge failure (message on stderr): the orchestrator never dispatches an issue it
@@ -146,7 +149,10 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       p.state === 'OPEN' &&
       (ownPrs.has(p.number) || closedIssues(p.body ?? '').some((n) => issues.includes(n))),
   );
-  const openAgentPrs = countOpenAgentPrs(openPrs, { lane });
+  const queuePath = path.join(campaignDir, 'queue.json');
+  const queueIssues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
+  const isHeld = answeredPrHolds(queueIssues, readDecisions(campaignDir));
+  const openAgentPrs = countOpenAgentPrs(openPrs, { lane, isHeld });
   if (cap !== null && (openAgentPrs >= cap || listTruncated) && !isFixingExistingPr) {
     const p0Issues =
       typeof adapter.issueList === 'function'
@@ -162,6 +168,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
       isFixingExistingPr,
       isPriorityP0,
       lane,
+      isHeld,
       listTruncated,
     });
     if (!decision.allowed) {

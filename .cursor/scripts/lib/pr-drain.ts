@@ -8,7 +8,7 @@ import type { Loop } from './improvement-loop/read-loops.ts';
 import { isClaimStale } from './lane.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { isAgentPr, readOwnerApprovedLabels } from './open-pr-cap.ts';
-import { answeredHolds, withAnsweredHolds } from './owner-hold.ts';
+import { answeredPrHolds, withAnsweredHolds } from './owner-hold.ts';
 import { drainStep, reviewVerdict } from './pareto-order.ts';
 import { isMilestoneOpen, openParents } from './wave-group.ts';
 
@@ -81,12 +81,10 @@ export function prHolds(
   const held = new Set(live.filter(waitsOnOwner).map(({ pr }) => pr));
   const pending = ownerGateLabelOf(config);
   const approved = readOwnerApprovedLabels(config);
-  const holdOf = answeredHolds(decisions);
+  const isAnsweredHold = answeredPrHolds(issues, decisions);
   for (const p of open) {
     const gated = p.labels?.includes(pending) && !p.labels.some((l) => approved.has(l));
-    const links = live.filter(({ pr }) => pr === p.number);
-    const isAnsweredHold = links.length ? links.some(({ n }) => holdOf(n, p.number)) : holdOf(p.number) !== undefined;
-    if (gated || hasNeedsChefLabel(p.labels) || isAnsweredHold) held.add(p.number);
+    if (gated || hasNeedsChefLabel(p.labels) || isAnsweredHold(p.number)) held.add(p.number);
   }
 
   const openNumbers = new Set(open.map((p) => p.number));
