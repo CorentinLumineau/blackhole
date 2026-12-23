@@ -233,13 +233,12 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
 4.5. **Main-clone freshness refresh (issue #792, mandatory)**: immediately after step 4
    succeeds, run `bun run scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main
    clone (`blackhole-state.md` § State kind per repo). `tracked` state: uncommitted `.blackhole/`
-   files survive, merged with the incoming version where a merger exists; for each `Kept local
-   state` line, read `git diff HEAD -- <file>` and carry upstream-only entries over before the next
-   state write. `local` state is gitignored
-   and never involved. A non-zero exit (diverged branch, or a conflicting dirty file outside
-   `.blackhole/`) changes no file: treat it as a blocker, resolve it via the turn-start dirty-check
-   (`orchestrator.md` § Git & Worktree Hygiene) before continuing this issue's post-merge work
-   or dispatching further this turn. This closes the exact gap that caused issue #792's
+   files survive, merged with the incoming version where possible; for each `Kept local state` line,
+   read `git diff HEAD -- <file>` and carry upstream-only entries over before the next state write.
+   `local` state is gitignored and never involved. A non-zero exit (diverged branch, or a
+   conflicting dirty file outside `.blackhole/`) changes no file: treat it as a blocker, resolve it
+   via the turn-start dirty-check (`orchestrator.md` § Git & Worktree Hygiene) before this issue's
+   post-merge work or any further dispatch this turn. This closes the exact gap that caused issue #792's
    incident — a stale main clone silently disagreeing with a reviewer's independent check
    right after a merge — for every facts-read that follows: this turn's remaining
    `plan-quality-gate.ts` reads and the next issue's build-in-main-clone (step 3).
