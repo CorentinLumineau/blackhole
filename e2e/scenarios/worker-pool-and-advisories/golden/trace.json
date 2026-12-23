@@ -41,7 +41,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n"
   },
   {
     "step": 3,
@@ -67,7 +67,7 @@
       "1767225660"
     ],
     "exit": 1,
-    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":false,\"slot\":null,\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n",
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":false,\"slot\":null,\"cap\":1,\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n",
     "stderr": ""
   },
   {
@@ -86,7 +86,7 @@
       "1767225660"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct-1@antigravity\",\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"expired\":[]}\n"
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"live\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"expired\":[]}\n"
   },
   {
     "step": 5,
@@ -110,7 +110,7 @@
       "1767225700"
     ],
     "exit": 0,
-    "stdout": "{\"released\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}]}\n"
+    "stdout": "{\"released\":[{\"session\":\"sess-a\",\"repo\":\"acme/widgets\",\"issue\":31,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}]}\n"
   },
   {
     "step": 6,
@@ -136,7 +136,7 @@
       "1767225720"
     ],
     "exit": 0,
-    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"},\"cap\":1,\"live\":[{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\"}],\"reclaimed\":[]}\n"
+    "stdout": "{\"key\":\"acct-1@antigravity\",\"acquired\":true,\"slot\":{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40},\"cap\":1,\"live\":[{\"session\":\"sess-b\",\"repo\":\"acme/widgets\",\"issue\":32,\"since\":\"<ts>\",\"lease_until\":\"<ts>\",\"lease_minutes\":40}],\"reclaimed\":[]}\n"
   },
   {
     "step": 7,
