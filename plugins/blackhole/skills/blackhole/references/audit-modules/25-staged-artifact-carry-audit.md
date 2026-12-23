@@ -25,9 +25,10 @@
     Consolidation's 50–80 band — `WARN` with a caveat citing the manifest path and entry index,
     never a full `BLOCK` on unverifiable evidence and never a silent skip.
 *   **Per-entry carriage check, branched on `target_kind`** — for every well-formed entry:
-    *   `new_file`: the diff (or current repo state, for a search-before-write update per
-        `implementer.md` § Carry Staged Artifacts) contains `target_path` with content
-        substantively matching `staged_path`. Not found — `V-AUTO-02`, severity `BLOCK`, cite
+    *   `new_file`: the diff, or the base branch when an earlier PR of the issue landed the
+        document (or current repo state, for a search-before-write update per `implementer.md`
+        § Carry Staged Artifacts), contains `target_path` with content substantively matching
+        `staged_path`. Not found — `V-AUTO-02`, severity `BLOCK`, cite
         `staged_path` and `target_path`.
     *   `append_row`, pipe-table target (`documentation/decisions/INDEX.md`,
         `documentation/INDEX.md`): the target contains a row whose `path` column matches the staged
