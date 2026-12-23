@@ -63,7 +63,7 @@ export const transcriptDirs = (checkout: string, env: NodeJS.ProcessEnv = proces
 
 /** The folders the last record was read from, so one made by hand from another place keeps its workers, and this checkout's own. */
 const workerSources = (record: Record<string, unknown> | null, own: string[]): string[] => {
-  const recorded = Array.isArray(record?.transcripts) ? record.transcripts.filter((d): d is string => typeof d === 'string' && fs.existsSync(d)) : [];
+  const recorded = Array.isArray(record?.transcripts) ? record.transcripts.filter((d): d is string => typeof d === 'string' && fs.statSync(d, { throwIfNoEntry: false })?.isDirectory() === true) : [];
   const all = [...new Set([...recorded, ...own])];
   // A folder inside another one would count its workers twice.
   return all.filter((dir) => !all.some((other) => dir.startsWith(other + path.sep)));
