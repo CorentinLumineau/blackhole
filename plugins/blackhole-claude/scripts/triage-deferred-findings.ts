@@ -479,7 +479,7 @@ export async function runPatternMode(
 
     if ('manual-batch' in flags) {
       if ('promote' in flags || 'tag-pattern' in flags || 'ids' in flags || dryRun) throw new Error('--manual-batch takes only --ledger');
-      const count = Number(flags['manual-batch']);
+      const count = typeof flags['manual-batch'] === 'string' ? Number(flags['manual-batch']) : NaN;
       if (!Number.isInteger(count) || count < 1) throw new Error('--manual-batch needs a count of 1 or more');
       const all = (readJsonFile(ledgerPath, ledgerPath) as { findings?: LedgerFinding[] }).findings ?? [];
       const rows = manualTriageBatch(all, count).map(({ id, severity, vcode, file, line, summary, issue_ref, pr_ref, deferred_to_issue }) => ({
