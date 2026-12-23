@@ -37,7 +37,7 @@ const sameKey = (a: State, b: State, issue: number): boolean =>
   (FILE_SCOPED.includes(a.vcode) || (a.line === b.line && (a.issue_ref ?? issue) === (b.issue_ref ?? issue)));
 // The aggregate hands prior rows back with their ledger id and status; a reviewer's own id is a temporary one and carries no status.
 const echoes = (finding: State, row: State): boolean =>
-  finding.status !== undefined && ledgerIdKey(finding.id) !== undefined && ledgerIdKey(finding.id) === ledgerIdKey(row.id) && finding.vcode === row.vcode && finding.file === row.file;
+  finding.status !== undefined && finding.id !== undefined && finding.id === row.id && finding.vcode === row.vcode && finding.file === row.file;
 
 export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr, head, reviewerAgent, now }: RecordReviewInput): RecordReviewPlan => {
   const agg = aggregate as State | null;
@@ -53,19 +53,28 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   const rows: State[] = (base.findings ?? []).map((r: State) => ({ ...r }));
 
   // A `fixed` recheck resolves its prior row first, so the dedup below never absorbs a distinct new finding.
+  // A `not_fixed` one reopens an author-closed row, so the fix round has work.
   let resolved = 0;
+  const reopened = new Set<State>();
   const rechecks: State[] = Array.isArray((reviewer as State | null)?.recheck) ? (reviewer as State).recheck : [];
   for (const check of rechecks) {
-    if (check?.verdict !== 'fixed') continue;
+    const verdict: unknown = check?.verdict;
+    if (verdict !== 'fixed' && verdict !== 'not_fixed') continue;
     const key = ledgerIdKey(check.finding_id);
     const named = citedRows(rows.filter((r) => r.issue_ref === issue || r.pr_ref === pr), check.finding_id, rechecks.map((c) => c?.finding_id));
+    if (verdict === 'not_fixed' && !(named.length ? named : rows.filter((r) => ledgerIdKey(r.id) === key)).some((r) => AUTHOR_CLOSED.includes(r.status))) continue;
     // Recording the rest would make a corrected repeat on this head a no-op.
     if (named.length > 1) return { ok: false, reason: `recheck ${check.finding_id}: ${ambiguousIdReason(named)}, then aggregate and record again` };
     const row = named[0] ?? rows.find((r) => key !== undefined && ledgerIdKey(r.id) === key);
     if (!row || !(LIVE.includes(row.status) || AUTHOR_CLOSED.includes(row.status))) continue;
-    row.recheck = [...(row.recheck ?? []), { verdict: 'fixed', evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
+    row.recheck = [...(row.recheck ?? []), { verdict, evidence: check.evidence, at: now, reviewer_agent: reviewerAgent, head }];
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
-    if (LIVE.includes(row.status)) {
+    if (verdict === 'not_fixed') {
+      delete row.reason;
+      row.status = 'open';
+      // Like a closed row, it absorbs no other defect at its key.
+      reopened.add(row);
+    } else if (LIVE.includes(row.status)) {
       row.status = 'resolved';
       resolved += 1;
     }
@@ -74,7 +83,7 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   let next = Math.max(Number(base.next_id) || 1, ...rows.map((r) => idNumber(r.id) + 1));
   let appended = 0;
   for (const finding of agg.findings as State[]) {
-    if (rows.some((r) => echoes(finding, r) || (LIVE.includes(r.status) && sameKey(r, finding, issue)))) continue;
+    if (rows.some((r) => echoes(finding, r) || (LIVE.includes(r.status) && !reopened.has(r) && sameKey(r, finding, issue)))) continue;
     const { id: _temp, status: _prior, ...rest } = finding;
     rows.push({ ...rest, id: `F-${String(next).padStart(5, '0')}`, issue_ref: finding.issue_ref ?? issue, pr_ref: finding.pr_ref ?? pr, phase: 'review', created_at: now, status: 'open' });
     next += 1;

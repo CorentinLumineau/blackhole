@@ -23,6 +23,7 @@ import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { promotionGap } from './lib/merge-gate/review-independence.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
 import { withoutStaleNotices } from './lib/open-pr-cap.ts';
@@ -279,7 +280,8 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
  * read-only), `readRuns` the CI runs behind the agent wait record (with an `adapter` alone none is kept), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
  * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window,
- * `labelGap` the dating of a PR's review label against its head (GitHub only; with an `adapter` alone, none), and
+ * `labelGap` the dating of a PR's review label against its head (GitHub only; with an `adapter` alone, none),
+ * `headGap` what makes a head move more than an artifact promotion, and
  * `signs` what this host shows of a worker (its worktrees and the session registry), for a test. Outside a git repo there is no registry or local branch set.
  */
 export async function runForgeSync(
@@ -296,6 +298,7 @@ export async function runForgeSync(
     signs?: Pick<RepairView, 'activityAt' | 'ownerGone'>;
     readRuns?: ReadRuns;
     labelGap?: (pr: ForgePr, label: string) => ApprovalGap | null;
+    headGap?: (from: string, to: string) => string | null;
   } = {},
 ): Promise<ForgeSyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
@@ -350,7 +353,8 @@ export async function runForgeSync(
   const labelGap = opts.labelGap ?? (!opts.adapter && adapter.forge === 'github' && repo ? (pr: ForgePr, label: string) => approvalGap(repo, pr, label) : null);
   // Only the labels of pull requests the queue ends up holding are dated, so a first pass finds them.
   const linkedPrs = labelGap ? Object.values(sync(first.queue).queue.issues).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
-  const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`)) : undefined;
+  const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
+  const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {
     const dryResult: ForgeSyncResult = sync(first.queue, verdictReads);
     if (fs.existsSync(ledgerPath)) {

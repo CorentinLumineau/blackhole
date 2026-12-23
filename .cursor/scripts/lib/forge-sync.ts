@@ -363,8 +363,11 @@ function prFactsOf(n: number, rows: Map<number, ForgePr>, input: SyncInput): PrF
     const state = landingState(row, rows);
     const label = reviewOf(row.labels);
     const read = label ? verdictReads?.[n] : undefined;
-    const current = !verdictReads || (read?.label === label && read?.head === row.headRefOid && read?.current);
-    return { state, verdict: current ? label : null, mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now, ...(read ? { verdict_read: read } : {}) };
+    const matches = read?.label === label && read?.head === row.headRefOid;
+    const current = !verdictReads || (matches && read?.current);
+    // An undatable label only holds a merge: the two refusals need no date, `LGTM` does.
+    const held = label !== 'LGTM' && matches && read?.undated;
+    return { state, verdict: current || held ? label : null, mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now, ...(read ? { verdict_read: read } : {}) };
   }
   const landing = landings?.[n];
   return { state: landing?.state ?? 'unknown', verdict: null, mergeable: null, read_at: now };
@@ -373,13 +376,15 @@ function prFactsOf(n: number, rows: Map<number, ForgePr>, input: SyncInput): PrF
 /**
  * The `verdictReads` of a sync: each of `prs` that is open and labelled, dated by `gapOf` (`approvalGap`). The read kept on
  * a queue entry is reused while the label and head are the same and, for one that was not current, the PR is unchanged
- * since: a re-added label changes it.
+ * since: a re-added label changes it. `promoted_from` is the head the label was current on, while `headGap`
+ * (`promotionGap`) finds that only promoted artifacts were pushed since.
  */
 export function readVerdictDates(
   queue: SyncInput['queue'],
   linked: number[],
   prs: ForgePr[],
   gapOf: (pr: ForgePr, verdict: string) => 'stale' | 'undated' | null,
+  headGap: (from: string, to: string) => string | null,
 ): Record<number, VerdictRead> {
   const kept = new Map(Object.values(queue?.issues ?? {}).map((e) => [e.pr, (e as SyncedEntry).pr_facts?.verdict_read] as const));
   const out: Record<number, VerdictRead> = {};
@@ -393,7 +398,9 @@ export function readVerdictDates(
       continue;
     }
     const gap = gapOf(row, label);
-    out[row.number] = { label, head, current: gap === null, updated_at: gap === 'undated' ? null : (row.updatedAt ?? null) };
+    const origin = last?.label !== label || gap === null ? undefined : last.current ? last.head : last.promoted_from;
+    const promoted = origin && origin !== head && headGap(origin, head) === null;
+    out[row.number] = { label, head, current: gap === null, updated_at: gap === 'undated' ? null : (row.updatedAt ?? null), ...(gap === 'undated' ? { undated: true } : {}), ...(promoted ? { promoted_from: origin } : {}) };
   }
   return out;
 }
@@ -590,11 +597,11 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
       next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input) } : bare;
-      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
+      // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, and only across a push that is a promotion.
       const reviewed = next.last_review?.head_sha;
       const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
       const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
-      if (promoting && entry.pr === next.pr && entry.pr_facts?.verdict === 'LGTM' && next.pr_facts?.verdict_read?.label === 'LGTM') {
+      if (promoting && entry.pr === next.pr && next.pr_facts?.verdict_read?.label === 'LGTM' && next.pr_facts.verdict_read.promoted_from) {
         next = { ...next, pr_facts: { ...next.pr_facts, verdict: 'LGTM' } };
       }
       if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
