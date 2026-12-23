@@ -266,7 +266,7 @@ export const systemPublisher: Publisher = (campaignDir, message) => {
   }
 };
 
-/** Whether this campaign's publish merges other slots' state, which is what can renumber a parked question. An
+/** Whether this campaign's publish merges other slots' state, and with it can renumber a parked question. An
  * unreadable run context is no: the publish fails there and says so. */
 function mergesOtherSlots(campaignDir: string): boolean {
   try {
@@ -367,7 +367,7 @@ export function runRecord(
       if (json) return published(JSON.stringify({ parked: false, question: decision.question }, null, 2), true, sent);
       return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
     }
-    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, [current]);
+    noteShownIds(flags.campaignDir, [current]);
     const moved = current.id === decision.id ? '' : ` — published as ${current.id}, not ${decision.id}: another slot's state was merged`;
     if (json) {
       if (moved) process.stderr.write(`Parked ${current.id}${moved}\n`);
@@ -403,7 +403,7 @@ export function runRecord(
         ? { status: 'unavailable', reason: (gateConfig as { invalid: string }).invalid }
         : null;
     const gated = usableGate && gate?.status === 'ok' ? ownerGateDecisions(gate.prs, usableGate, issues, now.toISOString()) : [];
-    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, parked);
+    noteShownIds(flags.campaignDir, parked);
     const asked = [...parked, ...gated];
     const batch = wakeBatch([...asked, ...blockedReturnDecisions(issues, asked, now.toISOString(), ownerGateLabelOf(config))], issues);
     const budget = readBudget(flags.campaignDir, config, now);
@@ -493,7 +493,7 @@ export function runRecord(
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
     const recorded = readDecisions(flags.campaignDir).reverse().find((d) => d.text === record.text && d.answer === answer && d.date === record.date);
     const current = recorded?.id ?? decision.id;
-    if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, [{ id: current, question: decision.question }]);
+    noteShownIds(flags.campaignDir, [{ id: current, question: decision.question }]);
     const moved = current === decision.id ? '' : ` — recorded as ${current}, not ${decision.id}: another slot's state was merged`;
     if (json) {
       if (moved) process.stderr.write(`Resolved ${current}${moved}\n`);

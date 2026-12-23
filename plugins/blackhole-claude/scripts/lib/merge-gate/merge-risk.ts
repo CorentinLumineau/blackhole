@@ -3,6 +3,7 @@
 // label, comment, and `gh pr merge` call stay in phase-loop.md.
 
 import { isBlackholeBranchName, parseCampaignWorkerBranch } from '../campaign-branch.ts';
+import { NEEDS_CHEF_LABEL } from '../campaign-status/queue.ts';
 import { DEFAULT_VERSION_BUMP, normalizeHoldPath, type VersionBumpModel } from '../version-bump-model.ts';
 
 export const RISK_CATEGORIES = [
@@ -17,7 +18,6 @@ export const RISK_CATEGORIES = [
 
 export type RiskCategory = (typeof RISK_CATEGORIES)[number];
 
-export const NEEDS_CHEF_LABEL = 'needs-chef';
 export const NEEDS_CHEF_COMMENT_PREFIX = 'needs-chef:';
 
 export const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined): boolean =>

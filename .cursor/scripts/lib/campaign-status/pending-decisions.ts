@@ -144,9 +144,9 @@ export const withDecisionsLock = <T>(campaignDir: string, fn: () => T): T =>
 const SHOWN_IDS_FILE = path.join('.tmp', 'pd-shown.json');
 
 /**
- * The question each `PD-<n>` named when this clone last printed it (`PD-<n>` → question). A push that merges
- * another slot's state can renumber a parked question, so an id the owner was told is checked against this before
- * an answer or an approval is applied to it. Machine-local: it never travels on the state branch.
+ * The question each `PD-<n>` named when this clone last printed, minted or renumbered it (`PD-<n>` → question). A push
+ * or a fast-forward that merges another slot's state can renumber a parked question, so an id the owner was told is
+ * checked against this before an answer or an approval is applied to it. Machine-local: it never travels on the state branch.
  */
 export function readShownIds(campaignDir: string): Record<string, string> {
   const file = path.join(campaignDir, SHOWN_IDS_FILE);
@@ -159,10 +159,17 @@ export function readShownIds(campaignDir: string): Record<string, string> {
   }
 }
 
-export function noteShownIds(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {
+/** For a caller outside `withDecisionsLock`; one that holds it calls `noteShownIdsLocked`. */
+export const noteShownIds = (campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void =>
+  withDecisionsLock(campaignDir, () => noteShownIdsLocked(campaignDir, shown));
+
+export function noteShownIdsLocked(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {
   const file = path.join(campaignDir, SHOWN_IDS_FILE);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  withDecisionsLock(campaignDir, () => writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) }));
+  // This note stays, unlike the lock beside it, and a repository that tracks `.blackhole/` may not ignore `.tmp/`.
+  const ignore = path.join(path.dirname(file), '.gitignore');
+  if (!fs.existsSync(ignore)) fs.writeFileSync(ignore, '*\n');
+  writeJsonAtomic(file, { ...readShownIds(campaignDir), ...Object.fromEntries(shown.map((d) => [d.id, d.question])) });
 }
 
 /**

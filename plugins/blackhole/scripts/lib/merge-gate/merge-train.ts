@@ -1,7 +1,8 @@
 import type { CommitSummary } from '../forge-adapter/github-rest.ts';
 import { ciVerdict, readHeadChecks, type CiVerdict, type HeadChecksReader, type TargetHealthPolicy } from './ci-verdict.ts';
 import { assertPreMergeBase } from './merge-base.ts';
-import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-risk.ts';
+import { NEEDS_CHEF_LABEL } from '../campaign-status/queue.ts';
+import { hasNeedsChefLabel } from './merge-risk.ts';
 import type { PrReadiness } from './pr-readiness.ts';
 
 // The pure half of the file-backed merge train (`scripts/merge-train.ts` wires it): the queue-file
