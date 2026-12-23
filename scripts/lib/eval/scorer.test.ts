@@ -406,12 +406,12 @@ describe('eval scorer', () => {
     expect(text).toContain('syntheticSeed');
     expect(score.reviewer.assertionHealth.failing).toBe(0);
     expect(score.reviewer.liveCoverage.staleLock).toBe(0);
-    // All committed seed fixtures carry provenance: synthetic-seed and must not inflate covered/behavioural counts
-    expect(score.dimensions.security.liveCoverage.covered).toBe(0);
+    // Only a re-recorded fixture counts as covered or behavioural: a synthetic seed must inflate neither.
+    expect(score.dimensions.security.liveCoverage.covered).toBe(1);
     expect(score.dimensions.security.liveCoverage.syntheticSeed).toBeGreaterThan(0);
-    expect(score.dimensions.security.proof.behavioural).toBe(0);
+    expect(score.dimensions.security.proof.behavioural).toBe(1);
     expect(score.dimensions.security.proof.syntheticSeed).toBeGreaterThan(0);
-    expect(score.reviewer.liveCoverage.covered).toBe(0);
-    expect(score.reviewer.liveCoverage.syntheticSeed).toBe(score.reviewer.fixtures);
+    expect(score.reviewer.liveCoverage.covered).toBe(1);
+    expect(score.reviewer.liveCoverage.syntheticSeed).toBe(score.reviewer.fixtures - 1);
   });
 });
