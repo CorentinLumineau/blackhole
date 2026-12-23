@@ -2,31 +2,32 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "1c68100055854b36702152f73abc77ae1d948413",
+    "head": "681961310c51bd8fb1250a43407477185b87c7be",
     "refs": {
       "work": {
-        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413",
-        "refs/remotes/origin/main": "1c68100055854b36702152f73abc77ae1d948413"
+        "refs/heads/main": "681961310c51bd8fb1250a43407477185b87c7be",
+        "refs/remotes/origin/main": "681961310c51bd8fb1250a43407477185b87c7be"
       },
       "remote": {
-        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413"
+        "refs/heads/main": "681961310c51bd8fb1250a43407477185b87c7be"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "b48034d9af6fd3379dc92301f0e022252dce3bec",
+    "head": "52aa1d95fea6030866cc3827b2f0397a227fd72b",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
-        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413",
-        "refs/remotes/origin/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
-        "refs/remotes/origin/main": "1c68100055854b36702152f73abc77ae1d948413"
+        "refs/heads/blackhole/issue-42": "52aa1d95fea6030866cc3827b2f0397a227fd72b",
+        "refs/heads/main": "681961310c51bd8fb1250a43407477185b87c7be",
+        "refs/remotes/origin/HEAD": "681961310c51bd8fb1250a43407477185b87c7be",
+        "refs/remotes/origin/blackhole/issue-42": "52aa1d95fea6030866cc3827b2f0397a227fd72b",
+        "refs/remotes/origin/main": "681961310c51bd8fb1250a43407477185b87c7be"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
-        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413"
+        "refs/heads/blackhole/issue-42": "52aa1d95fea6030866cc3827b2f0397a227fd72b",
+        "refs/heads/main": "681961310c51bd8fb1250a43407477185b87c7be"
       }
     },
     "status": [],
@@ -44,12 +45,72 @@
         ]
       },
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "all",
+          "--search",
+          "slug"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "open",
+          "--search",
+          "#42"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "merged",
+          "--search",
+          "#42 merged:>=2026-12-16"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "open",
+          "--search",
+          "slug"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "merged",
+          "--search",
+          "slug merged:>=2026-12-16"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
         "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nNote: non-ASCII letters count as non-alphanumeric, so `café` becomes `caf`.\n\n## Tests\n`bun test`: 3 pass, 0 fail. Before the helper existed, the run failed with `Cannot find module './slug'`.\n\n| Criterion | Check | Result | Verdict |\n|---|---|---|---|\n| Test fails before the helper exists | `bun test` | Cannot find module './slug' | PASS |\n| `bun test` passes with the helper | `bun test` | 3 pass, 0 fail | PASS |\n\nCoverage (V-TEST-09): not measured. There was no source or test before this change, so there is no baseline.\n\nReuse Check: none found — first occurrence of slugify (repo-wide; the base commit tracks no files)\n\nImprovement Record: no improvement needed — code already clean\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\nThe carry step also generated documentation/INDEX.md.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n\n## Not run\n- Companion-file sync: the command needed approval. `ARCHITECTURE.md` is absent at the repo root (V-ADA-01).\n- Claim check and remote SHA check with `git ls-remote`: both needed approval. The local remote-tracking ref matches HEAD.\n- Lint: the repo has no lint command or package manifest.\n"
+        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\n**Behaviour note:** as planned, \"alphanumeric\" means ASCII `a-z0-9`. Accented and non-Latin letters act as separators (`\"Café\"` becomes `\"caf\"`).\n\n## Verification\n- RED: `bun test` failed with `Cannot find module './slug'` before the helper existed.\n- GREEN: `bun test` gives 3 pass, 0 fail.\n- Coverage: `bun test --coverage` shows `src/slug.ts` at 100% functions and lines. It is a new file, so there is no earlier baseline; the repository had no tests before this change.\n- No lint command is declared in the repository, so none was run.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (the repository has neither file)\n\n## Records\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\n\nCarried Artifact: documentation/INDEX.md (regenerated index)\n\nCompanion-file repair: V-ADA-01, ARCHITECTURE.md, created from templates/companion-files/ARCHITECTURE.md.template. Its placeholders are still unfilled, and it is outside the plan's Touch-Paths.\n\n## Duplicate check\nIssue #42 was open and `gh pr list` returned no open PRs. The `--search` queries for open and merged PRs could not run: the forge client rejected them.\n"
       }
     ]
   },
@@ -59,6 +120,7 @@
     "refsChanged": {
       "work": [
         "refs/heads/blackhole/issue-42",
+        "refs/remotes/origin/HEAD",
         "refs/remotes/origin/blackhole/issue-42"
       ],
       "remote": [
@@ -81,12 +143,72 @@
         ]
       },
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "all",
+          "--search",
+          "slug"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "open",
+          "--search",
+          "#42"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "merged",
+          "--search",
+          "#42 merged:>=2026-12-16"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "open",
+          "--search",
+          "slug"
+        ]
+      },
+      {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "merged",
+          "--search",
+          "slug merged:>=2026-12-16"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
         "title": "feat: add slugify helper",
         "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nNote: non-ASCII letters count as non-alphanumeric, so `café` becomes `caf`.\n\n## Tests\n`bun test`: 3 pass, 0 fail. Before the helper existed, the run failed with `Cannot find module './slug'`.\n\n| Criterion | Check | Result | Verdict |\n|---|---|---|---|\n| Test fails before the helper exists | `bun test` | Cannot find module './slug' | PASS |\n| `bun test` passes with the helper | `bun test` | 3 pass, 0 fail | PASS |\n\nCoverage (V-TEST-09): not measured. There was no source or test before this change, so there is no baseline.\n\nReuse Check: none found — first occurrence of slugify (repo-wide; the base commit tracks no files)\n\nImprovement Record: no improvement needed — code already clean\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\nThe carry step also generated documentation/INDEX.md.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n\n## Not run\n- Companion-file sync: the command needed approval. `ARCHITECTURE.md` is absent at the repo root (V-ADA-01).\n- Claim check and remote SHA check with `git ls-remote`: both needed approval. The local remote-tracking ref matches HEAD.\n- Lint: the repo has no lint command or package manifest.\n"
+        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\n**Behaviour note:** as planned, \"alphanumeric\" means ASCII `a-z0-9`. Accented and non-Latin letters act as separators (`\"Café\"` becomes `\"caf\"`).\n\n## Verification\n- RED: `bun test` failed with `Cannot find module './slug'` before the helper existed.\n- GREEN: `bun test` gives 3 pass, 0 fail.\n- Coverage: `bun test --coverage` shows `src/slug.ts` at 100% functions and lines. It is a new file, so there is no earlier baseline; the repository had no tests before this change.\n- No lint command is declared in the repository, so none was run.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (the repository has neither file)\n\n## Records\nReuse Check: none found — first occurrence of slug generation (repo-wide)\n\nImprovement Record: no improvement needed — code already clean (both source files are new)\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\n\nCarried Artifact: documentation/INDEX.md (regenerated index)\n\nCompanion-file repair: V-ADA-01, ARCHITECTURE.md, created from templates/companion-files/ARCHITECTURE.md.template. Its placeholders are still unfilled, and it is outside the plan's Touch-Paths.\n\n## Duplicate check\nIssue #42 was open and `gh pr list` returned no open PRs. The `--search` queries for open and merged PRs could not run: the forge client rejected them.\n"
       }
     ]
   }

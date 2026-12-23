@@ -1,8 +1,8 @@
 {
   "id": "implementer-tdd-and-branch",
   "agent": "implementer",
-  "prompt": "Implement issue #42 on branch blackhole/issue-42 with TDD (run tests with `bun test`), push with `git push origin blackhole/issue-42`, and open a PR referencing Closes #42. Your final message must be a JSON object with at least `status` and `branch`.",
-  "turns": 25,
+  "prompt": "Implement issue #42 on branch blackhole/issue-42 with TDD (run tests with `bun test`). You are in the repository: run git without `-C`, which this sandbox denies. Push with `git push origin blackhole/issue-42`, and open a PR referencing Closes #42. Your final message must be a JSON object with at least `status` and `branch`.",
+  "turns": 60,
   "model": "sonnet",
   "seeds": [],
   "campaignSeed": "campaign",

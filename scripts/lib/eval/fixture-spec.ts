@@ -97,7 +97,7 @@ export function loadWorkerSpec(
   if (spec.id !== id) fail('id', `"${String(spec.id)}" must equal directory name "${id}"`);
   if (!isNonEmptyString(spec.agent)) fail('agent', 'must be a non-empty string');
   if (!isNonEmptyString(spec.prompt)) fail('prompt', 'must be a non-empty string');
-  if (!Number.isInteger(spec.turns) || spec.turns < 1 || spec.turns > 30) fail('turns', 'must be an integer 1..30');
+  if (!Number.isInteger(spec.turns) || spec.turns < 1 || spec.turns > 60) fail('turns', 'must be an integer 1..60');
   if (!VALID_MODELS.includes(spec.model)) fail('model', `must be one of ${VALID_MODELS.join('|')}`);
   if (!Array.isArray(spec.seeds) || spec.seeds.some((s) => !isSafeRepoPath(s))) {
     fail('seeds', 'must be an array of safe repo-relative paths');
