@@ -29,7 +29,8 @@ const run = async (readings: AgentWaitReading[], { existing = [], config = {} }:
     openAdapter: () => {
       opened++;
       return {
-        issueList: async ({ state }: IssueListFilter) => existing.filter((i) => state === 'all' || i.state.toLowerCase() === state),
+        // As the forge does: the newest first, cut at the limit, 200 when none is given.
+        issueList: async ({ state, limit = 200 }: IssueListFilter) => existing.filter((i) => state === 'all' || i.state.toLowerCase() === state).slice(0, limit),
         issueCreate: async (params: IssueCreateParams) => {
           created.push(params);
           return { ...issue(0, 'OPEN'), number: 42, title: params.title };
@@ -53,6 +54,11 @@ describe('compareWait', () => {
     expect(compareWait(days, NOW, readRule({ agent_wait: { window_days: 2 } })).verdict).toBe('regressed');
   });
 
+  test('two issues of one pull request count once', () => {
+    const [first, ...rest] = week(13, 3);
+    expect(compareWait([...week(10, 10), first, { ...first, issue: 1 }, ...rest], NOW, DEFAULT_RULE).recent.numbers).toBe(5);
+  });
+
   test('a pull request older than both windows is in neither', () => {
     expect(compareWait([...waits(10, 13), ...week(60, 15, 20)], NOW, DEFAULT_RULE).before).toEqual({ median_ms: 10 * MINUTE, numbers: 5 });
   });
@@ -72,6 +78,7 @@ describe('readRule', () => {
     [{ regression_pct: 0 }, 'agent_wait.regression_pct'],
     [{ window_days: '7' }, 'agent_wait.window_days'],
     [{ window: 7 }, 'agent_wait.window: unknown key'],
+    [{ toString: 3 }, 'agent_wait.toString: unknown key'],
     [[], 'expected an object'],
   ])('refuses %j', (agent_wait, message) => {
     expect(() => readRule({ agent_wait })).toThrow(message);
@@ -95,10 +102,22 @@ describe('fileRegression', () => {
     ['open, however old', issue(90, 'OPEN'), 0],
     ['closed within two windows', issue(13, 'CLOSED'), 0],
     ['closed before that', issue(15, 'CLOSED'), 1],
+    ['open, with the cause added to its title', { ...issue(1, 'OPEN'), title: `${regressionTitle(daysAgo(1))} (runner queue)` }, 0],
     ['another title', { ...issue(1, 'OPEN'), title: '[Kaizen] agent wait' }, 1],
   ])('an issue already filed, %s', async (_name, existing, filed) => {
     const { created } = await run(waits(10, 13), { existing: [existing] });
     expect(created).toHaveLength(filed);
+  });
+
+  test('an open issue behind hundreds of newer ones is still found', async () => {
+    const newer = Array.from({ length: 300 }, (_, i) => ({ ...issue(0, 'CLOSED'), number: 1000 - i, title: 'other' }));
+    expect((await run(waits(10, 13), { existing: [...newer, issue(20, 'OPEN')] })).created).toEqual([]);
+  });
+
+  test('a campaign scoped to a milestone is told to set it, on a new issue and on a known one', async () => {
+    const config = { scope_milestone: 'v2' };
+    expect((await run(waits(10, 13), { config })).line).toEndWith('Set milestone v2 on #42.');
+    expect((await run(waits(10, 13), { config, existing: [issue(1, 'OPEN')] })).line).toEndWith('Set milestone v2 on #7.');
   });
 
   test('a median that held or fell asks the forge nothing', async () => {

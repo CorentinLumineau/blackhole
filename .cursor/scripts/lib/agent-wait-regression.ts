@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { readScope } from '../forge-scope.ts';
 import { AGENT_WAIT_SOURCE, readAgentWait, summarizeAgentWait, type AgentWaitReading } from './agent-wait.ts';
 import { parseFlags, unknownFlagKeys } from './argv-flags.ts';
 import { TITLE_SEARCH_LIMIT, issueLabels, type PromotionAdapter, type PromotionConfig } from './finding-promotion.ts';
@@ -17,7 +18,8 @@ export const MIN_PULL_REQUESTS = 5;
 const SCORE = { gain: 8, effort: 2 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SLOWEST = 5;
-const TITLE = /^\[Kaizen\] agent wait regressed, seen (\d{4}-\d{2}-\d{2})$/;
+/** Open at the end: a person may add the cause to the title. */
+const TITLE = /^\[Kaizen\] agent wait regressed, seen (\d{4}-\d{2}-\d{2})/;
 
 export const regressionTitle = (now: string): string => `[Kaizen] agent wait regressed, seen ${now.slice(0, 10)}`;
 
@@ -27,7 +29,7 @@ export function readRule(config: Record<string, unknown>): RegressionRule {
   if (typeof block !== 'object' || Array.isArray(block)) throw new Error('agent_wait: expected an object');
   const rule = { ...DEFAULT_RULE };
   for (const [key, value] of Object.entries(block)) {
-    if (!(key in DEFAULT_RULE)) throw new Error(`agent_wait.${key}: unknown key`);
+    if (!Object.hasOwn(DEFAULT_RULE, key)) throw new Error(`agent_wait.${key}: unknown key`);
     if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) throw new Error(`agent_wait.${key}: expected a positive number, got ${JSON.stringify(value)}`);
     rule[key as keyof RegressionRule] = value;
   }
@@ -106,12 +108,15 @@ export async function fileRegression(
     return `Agent wait not compared: ${recent.numbers} pull requests with a number in the last ${rule.window_days} days and ${before.numbers} in the ${rule.window_days} days before, ${MIN_PULL_REQUESTS} needed in each.`;
   }
   const facts = sentence(comparison, rule);
+  const { milestone } = readScope(config);
+  // The adapter cannot set a milestone, and outside it the campaign never queues the issue.
+  const reminder = (issue: number): string => (milestone ? ` Set milestone ${milestone} on #${issue}.` : '');
   if (verdict === 'steady') return `No agent wait regression: ${facts}.`;
   const adapter = openAdapter();
   const known = alreadyFiled(await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT }), now, rule);
-  if (known !== null) return `Agent wait regression already filed as #${known}: ${facts}.`;
+  if (known !== null) return `Agent wait regression already filed as #${known}: ${facts}.${reminder(known)}`;
   const { number } = await adapter.issueCreate({ title: regressionTitle(now), body: issueBody(comparison, rule, readings, now), labels: issueLabels(config, SCORE) });
-  return `Agent wait regression filed as #${number}: ${facts}.`;
+  return `Agent wait regression filed as #${number}: ${facts}.${reminder(number)}`;
 }
 
 const USAGE = 'Usage: bun run scripts/lib/agent-wait-regression.ts --campaign-dir <abs repo-root>/.blackhole';
