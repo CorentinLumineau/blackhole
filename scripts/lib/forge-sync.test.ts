@@ -39,6 +39,10 @@ describe('syncQueue — ingest', () => {
     expect(first.queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
     expect(waitReason(first.queue.issues['1']!, first.queue.issues)).toEqual({ waitsOn: 'awaiting-owner', owner: true });
     expect(sync({ queue: first.queue, issues: [outside(1)] }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    // A scope set later counts only for the issues it selects.
+    const narrowed = (labels: { name: string }[]) => sync({ queue: first.queue, issues: [outside(1, { labels })], scope: { labels: ['go'] } }).queue.issues['1'];
+    expect(narrowed([])).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    expect(narrowed([{ name: 'go' }])).toMatchObject({ status: 'ready' });
     const accepted = outside(1, { labels: [{ name: 'ready' }] });
     expect(sync({ queue: first.queue, issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready', notes: null });
     expect(sync({ issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready' });

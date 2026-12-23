@@ -14,7 +14,7 @@ describe('analysis-path CLI', () => {
     withTempDir('analysis-path-cli-', (root) => {
       fs.mkdirSync(path.join(root, '.blackhole'));
       fs.writeFileSync(path.join(root, '.blackhole/queue.json'), JSON.stringify({ issues: { '7': { title: 'Cache `order` of $HOME' } } }));
-      expect(run('--issue', '7', '--repo-root', root)).toMatchObject({ code: 0, out: 'documentation/audits/analysis-cache-order-home.md\n' });
+      expect(run('--issue', '7', '--repo-root', root)).toMatchObject({ code: 0, out: 'documentation/audits/analysis-cache-order-of-home.md\n' });
       expect(run('--issue', '7', '--repo-root', '/nonexistent', '--campaign-dir', path.join(root, '.blackhole'))).toMatchObject({ code: 0 });
       expect(run('--issue', '8', '--repo-root', root)).toMatchObject({ code: 2 });
     });

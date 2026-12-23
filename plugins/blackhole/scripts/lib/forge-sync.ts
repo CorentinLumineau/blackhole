@@ -297,7 +297,8 @@ export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, labe
  */
 function needsAcceptance(i: ForgeIssue, scope: CampaignScope): boolean {
   if (!i.authorAssociation || OWNER_ASSOCIATIONS.has(i.authorAssociation.toUpperCase())) return false;
-  const chosen = Boolean(scope.milestone) || (scope.labels ?? []).length > 0 || isAuditIssue(i, scope);
+  const scoped = Boolean(scope.milestone) || (scope.labels ?? []).length > 0;
+  const chosen = (scoped && issueMatchesScope(i, scope)) || isAuditIssue(i, scope);
   return !chosen && !i.labels.some((l) => l.name === ACCEPT_LABEL);
 }
 
