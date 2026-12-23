@@ -33,7 +33,6 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
   'issues-per-pr': { tier: 'T1', reason: 'reads merges by the clock, so any golden changes with the day' },
   'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
-  'recovery-drift': { tier: 'T1', reason: 'a library module with no CLI to run' },
   release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },
   'release-policy': { tier: 'T1', reason: "reads this checkout's git history" },
   'sync-shadcn-skill': { tier: 'T1', reason: 'fetches from the network' },

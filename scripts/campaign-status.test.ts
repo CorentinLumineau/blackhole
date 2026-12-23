@@ -1985,7 +1985,7 @@ describe('doc_lifecycle in campaign-status', () => {
     try {
       fs.writeFileSync(
         path.join(campaignDir, 'doc-health.json'),
-        JSON.stringify({ version: 1, doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
+        JSON.stringify({ version: 1, refreshed_at: '2026-11-14T12:00:00.000Z', doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
       );
       const stagedDir = path.join(campaignDir, 'staged', '50');
       fs.mkdirSync(stagedDir, { recursive: true });
@@ -2016,6 +2016,7 @@ describe('doc_lifecycle in campaign-status', () => {
         doc_debt: 'yes',
         lifecycle_debt: 12,
         decision_log_silent_prs: 44,
+        stale: '3 days old',
       });
       expect(report.run.doc_carry?.unpromoted_merged).toBe(1);
       const dashboard = formatDashboard({
@@ -2026,7 +2027,7 @@ describe('doc_lifecycle in campaign-status', () => {
         view: report,
       });
       expect(dashboard).toContain('unpromoted_merged 1');
-      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44');
+      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44 · doc-health.json 3 days old');
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }

@@ -1219,6 +1219,20 @@ describe('forge-sync agent wait record', () => {
   });
 });
 
+describe('forge-sync daily signals', () => {
+  test('a sync hands its campaign, config and clock to the refresh; a dry run or an injected forge alone does not refresh', async () => {
+    const adapter = fakeForge({ issues: [issue(1)] });
+    const calls: { campaignDir: string; now: string }[] = [];
+    const refreshSignals = (input: { campaignDir: string; now: string }) => void calls.push(input);
+    await runForgeSync(campaign(), { adapter, now: NOW, dryRun: true, refreshSignals });
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(calls).toEqual([]);
+    expect(fs.existsSync(path.join(campaign(), 'doc-health.json'))).toBe(false);
+    await runForgeSync(campaign(), { adapter, now: NOW, refreshSignals });
+    expect(calls).toMatchObject([{ campaignDir: campaign(), now: NOW, config: { repo: expect.any(String) } }]);
+  });
+});
+
 describe('forge-sync dates an ai-review label against the head (#2939)', () => {
   const row = (head: string, updatedAt = '2026-11-17T11:00:00Z') => prRow(10, { headRefName: 'blackhole/issue-1', headRefOid: head, body: 'Closes #1', labels: ['ai-review:NEEDS_CHANGES'], updatedAt });
   const forge = (pr: ReturnType<typeof row>) => fakeForge({ issues: [issue(1)], prs: { all: [pr] } });
