@@ -53,12 +53,10 @@ const jsonFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
-const GATE_VERDICTS = { pace: isPaceVerdict, usage: isUsageRecordVerdict, resource: isResourceVerdict, 'gh-budget': isGhBudgetVerdict };
-
 /** A gate flag's verdict, or null when not given; a value that is not that gate's own verdict exits 2. */
-const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: keyof typeof GATE_VERDICTS): T | null => {
+const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: string, isVerdict: (value: unknown) => boolean): T | null => {
   const value = jsonFlag(flags[name], name);
-  if (value !== null && !GATE_VERDICTS[name](value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
+  if (value !== null && !isVerdict(value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
   return value as T | null;
 };
 
@@ -137,7 +135,7 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
 async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number, proposed: string[] = []) {
   // `check-batch` starts without these three.
   const { incidentArmed, parallelMaxOf } = await import('./lib/campaign-status/budget.ts');
-  const { isGhBudgetVerdict, readLastServed, readPreviousScale } = await import('./lib/pace-log.ts');
+  const { isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict, readLastServed, readPreviousScale } = await import('./lib/pace-log.ts');
   const { capWorkersByRoute, readRecordedWorkerCap } = await import('./lib/run-context.ts');
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
@@ -199,7 +197,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
   });
-  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage');
+  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage', isUsageRecordVerdict);
   const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
   const requested =
     parallelFlag !== null
@@ -235,10 +233,10 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     scaling,
     ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,
     previousScale: readPreviousScale(path.join(dirs[0], 'pace-log.jsonl'), Date.now()),
-    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace'),
+    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace', isPaceVerdict),
     usage,
-    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource'),
-    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget'),
+    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict),
+    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict),
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
