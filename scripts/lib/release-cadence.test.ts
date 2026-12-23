@@ -12,19 +12,12 @@ import {
   shouldSkipCadenceForParisSunday,
   orphanReleaseTag,
   releasePrepareSubject,
-  selectBatch,
   type MergedPr,
 } from './release-cadence.ts';
 import { CADENCE_THRESHOLD as POLICY_THRESHOLD } from './release-policy.ts';
 
 function pr(number: number, title: string, body = '', mergedAt = '2026-11-01T00:00:00Z'): MergedPr {
   return { number, title, body, mergedAt };
-}
-
-function batchOf(count: number, title = 'chore: n'): MergedPr[] {
-  return Array.from({ length: count }, (_, i) =>
-    pr(i + 1, `${title} ${i + 1}`, '', `2026-11-01T00:${String(i).padStart(2, '0')}:00Z`),
-  );
 }
 
 describe('CADENCE_THRESHOLD', () => {
@@ -94,15 +87,6 @@ describe('headHasSkipRelease', () => {
   test('detects the marker in a conventional release subject', () => {
     expect(headHasSkipRelease('chore(release): prepare v1.2.3 [skip release]')).toBe(true);
     expect(headHasSkipRelease('feat: something else')).toBe(false);
-  });
-});
-
-describe('selectBatch', () => {
-  test('selectBatch caps at CADENCE_THRESHOLD even when N > CADENCE_THRESHOLD', () => {
-    const selected = selectBatch(batchOf(45), CADENCE_THRESHOLD);
-    expect(selected).toHaveLength(CADENCE_THRESHOLD);
-    expect(selected[0]?.number).toBe(1);
-    expect(selected[CADENCE_THRESHOLD - 1]?.number).toBe(CADENCE_THRESHOLD);
   });
 });
 

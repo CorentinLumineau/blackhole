@@ -57,10 +57,6 @@ export function headHasSkipRelease(subject: string): boolean {
   return subject.includes('[skip release]');
 }
 
-export function selectBatch(prs: MergedPr[], limit = CADENCE_THRESHOLD): MergedPr[] {
-  return prs.slice(0, limit);
-}
-
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
 
 /** The package version when it is strictly above the tag version, else null. Never throws. */

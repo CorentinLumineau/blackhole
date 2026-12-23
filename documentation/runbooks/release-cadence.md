@@ -4,7 +4,7 @@ summary: "Day-2 operations for the every-10-merged-PR release cadence: owner kil
 status: current
 review_trigger: "on release workflow, release-cadence, or release script change"
 created: 2026-11-18
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 ---
 
 # Release cadence
@@ -79,8 +79,9 @@ script still evaluates Verify freshness itself:
 2. Skip unless the newest completed, non-cancelled, non-skipped Verify run on `main` is green and an
    ancestor of the tip (ADR-063 M2). A listing failure skips: it never cuts on a guess.
 3. Read pending PR commits from first-parent `git log` since the latest `v*` tag and run
-   `decideCut` (live gate: `CADENCE_THRESHOLD` or `force` only). One batch of 10 even
-   if `N>10` (oldest first). Semver from conventional titles: `feat` = minor, else patch,
+   `decideCut` (live gate: `CADENCE_THRESHOLD` or `force` only). The notes cover every
+   pending PR that touches a shipped path, however many, because the tag on HEAD takes them all
+   out of the next pending set (ADR-063 `DRAIN` is off here). Semver from conventional titles: `feat` = minor, else patch,
    `BREAKING CHANGE:` / `type!:` = major.
 4. Write `.github/releases/vX.Y.Z.md`, bump `package.json`, `bun run build` so all 7
    `VERSIONED_MANIFESTS` match, commit with `[skip release]`, annotated tag, push `main` + tag.
