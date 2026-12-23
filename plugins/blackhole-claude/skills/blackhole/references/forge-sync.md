@@ -89,10 +89,8 @@ Read optional scope from `.blackhole/config.json` (or `CAMPAIGN_CONFIG` env over
 bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list-args   # prints the --milestone / --label flags, one argument per line
 ```
 
-`forge-scope.ts list <gh|gt|glab> …` (and `create`) runs that forge command with the flags
-appended to its argv, so a title or label holding spaces needs no quoting. Never expand the
-printed flags into a command line. `list-args` / `create-args` are for reading them when the call
-goes over another [forge channel](forge-channels.md).
+`forge-scope.ts list|create <gh|gt|glab> …` runs that command with the flags appended to argv, so never
+expand the printed flags into a command line. `list-args` / `create-args` serve another [forge channel](forge-channels.md).
 
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
@@ -105,8 +103,7 @@ user-visible error — do not silently ingest zero issues.
 ### 2. Fetch open issues
 
 ```bash
-bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open \
-  --json number,title,labels,body,milestone --limit 200
+bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,body,milestone --limit 200
 ```
 
 When scope is active, `gh` applies milestone and label filters (labels use AND semantics).

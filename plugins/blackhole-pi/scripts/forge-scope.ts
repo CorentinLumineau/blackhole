@@ -136,9 +136,11 @@ export function loadConfig(): CampaignConfig {
   return readJsonFile(configPath, configPath) as CampaignConfig;
 }
 
+/** A `-` file argument (`-`, `--body-file=-`, `-F-`): the CLI reads stdin, which a captured spawn only gets when it is passed on. */
+const readsStdin = (arg: string): boolean => /^(?:-|-F=?-|--[\w-]+=-)$/.test(arg);
+
 const FORGE_CLIS = {
-  // `--body-file -` reads the caller's stdin, which a captured spawn only gets when it is passed on.
-  gh: (args: string[]) => runGh(args, args.includes('-') ? { input: fs.readFileSync(0, 'utf-8') } : {}),
+  gh: (args: string[]) => runGh(args, args.some(readsStdin) ? { input: fs.readFileSync(0, 'utf-8') } : {}),
   glab: (args: string[]) => runGlab(args),
   gt: (args: string[]) => runGt(args),
 };
@@ -151,6 +153,10 @@ const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <arg
  */
 function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
   const run = FORGE_CLIS[cli as keyof typeof FORGE_CLIS];
+  if (cli !== 'gh' && args.some(readsStdin)) {
+    console.error(`forge-scope: stdin is not passed to ${cli}; give the body as an argument`);
+    return 1;
+  }
   const result = run([...args, ...scopeArgs]);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr || (result.error ? `${result.error.message}\n` : ''));
