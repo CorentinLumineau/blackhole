@@ -47,7 +47,7 @@ const main = (): number => {
     console.error(`State: ${rel} on ${STATE_BRANCH} is malformed and was not installed.`);
     console.error(
       goodTip
-        ? `It last parsed at ${goodTip}: keep a good local copy, or restore it with git show ${goodTip}:${rel} > ${rel}, then push.`
+        ? `It last parsed at ${goodTip}, which may hold entries newer than the local copy: the next push merges both. With no local copy, restore it with git show ${goodTip}:${rel} > ${rel}, then push.`
         : 'No commit of the branch holds a copy that parses: keep or repair the local copy, then push.',
     );
   }

@@ -530,9 +530,9 @@ const mergeDecisionsOnDisk = (repoRoot: string, baseTip: string | null, remoteTi
   ] as const;
   const read = (at: (rel: string) => unknown): DecisionFiles => Object.fromEntries(files.map(([side, rel]) => [side, at(rel)]));
   const merged = mergeDecisionFiles(
-    read((rel) => (baseTip ? tryBlobJson(repoRoot, baseTip, rel) : undefined)),
+    read((rel) => baseJson(repoRoot, baseTip, rel)),
     read((rel) => (fs.existsSync(path.join(repoRoot, rel)) ? readJsonFile(path.join(repoRoot, rel), rel) : undefined)),
-    read((rel) => tryBlobJson(repoRoot, remoteTip, rel)),
+    read((rel) => lastGoodJson(repoRoot, remoteTip, rel)),
   );
   for (const [side, rel] of files) {
     if (merged[side] !== undefined) writeAtomic(path.join(repoRoot, rel), `${JSON.stringify(merged[side], null, 2)}\n`);
@@ -595,6 +595,29 @@ export const tryBlobJson = (repoRoot: string, commit: string, rel: string): unkn
   }
 };
 
+/** The copy of `rel` the remote stands for: the one on `tip`, or, where that one is damaged, the last that parses. */
+const lastGoodJson = (repoRoot: string, tip: string, rel: string): unknown | undefined => {
+  try {
+    return tryBlobJson(repoRoot, tip, rel);
+  } catch {
+    const good = lastParsingTip(repoRoot, tip, rel);
+    return good ? tryBlobJson(repoRoot, good, rel) : undefined;
+  }
+};
+
+/**
+ * The copy both sides started from. A damaged one is no base at all: this disk never received it, so an older copy
+ * in its place would make entries it has not seen yet read as deleted here.
+ */
+const baseJson = (repoRoot: string, baseTip: string | null, rel: string): unknown | undefined => {
+  if (!baseTip) return undefined;
+  try {
+    return tryBlobJson(repoRoot, baseTip, rel);
+  } catch {
+    return undefined;
+  }
+};
+
 const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): number => {
   if (!isPlainObject(obj)) return 0;
   const val = obj[entityKey];
@@ -646,13 +669,7 @@ const mergeLocalWithRemote = (
   for (const { rel, entityKey, merge } of targets) {
     const abs = path.join(repoRoot, rel);
     if (!fs.existsSync(abs)) continue;
-    let remoteObj: unknown;
-    try {
-      remoteObj = tryBlobJson(repoRoot, remoteTip, rel);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      throw new Error(`cannot merge malformed remote ${rel}: ${message}`);
-    }
+    const remoteObj = lastGoodJson(repoRoot, remoteTip, rel);
     if (remoteObj === undefined) continue;
     let localObj: unknown;
     try {
@@ -661,16 +678,7 @@ const mergeLocalWithRemote = (
       const message = err instanceof Error ? err.message : String(err);
       throw new Error(`cannot merge malformed local ${rel}: ${message}`);
     }
-    let baseObj: unknown;
-    if (baseTip) {
-      try {
-        baseObj = tryBlobJson(repoRoot, baseTip, rel);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        throw new Error(`cannot merge malformed base ${rel}: ${message}`);
-      }
-    }
-    const merged = merge(baseObj, localObj, remoteObj);
+    const merged = merge(baseJson(repoRoot, baseTip, rel), localObj, remoteObj);
     const validated = validateMergedJson(
       rel,
       entityKey,
@@ -749,17 +757,18 @@ const refuseSymlinkedState = (repoRoot: string, tip: string): void => {
  */
 const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
   const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
-  const remoteEntries = treeEntries(repoRoot, remoteTip);
+  // Read before the lock: see pullState.
+  const changed = treeEntries(repoRoot, remoteTip)
+    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel))
+    .map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${remoteTip}:${rel}`) }));
   // The local hashes are read under the lock, so a decision written meanwhile counts as a local change.
   withDecisionsLock(path.join(repoRoot, STATE_DIR), () => {
     const files = listStateFiles(repoRoot);
     const hashes = hashFiles(repoRoot, files);
     const localHashes = new Map(files.map((rel, i) => [rel, hashes[i]]));
-    for (const { rel, hash } of remoteEntries) {
-      const base = baseHashes.get(rel);
+    for (const { rel, content } of changed) {
       const local = localHashes.get(rel);
-      if (!isStatePath(rel) || hash === base || (local !== undefined && local !== base)) continue;
-      const content = blobContent(repoRoot, `${remoteTip}:${rel}`);
+      if (local !== undefined && local !== baseHashes.get(rel)) continue;
       if (!isDamagedCopy(rel, content)) writeAtomic(path.join(repoRoot, rel), content);
     }
   });
@@ -846,6 +855,9 @@ const buildStateTree = (repoRoot: string, files: string[]): string => {
   }
 };
 
+const hasDamagedFile = (repoRoot: string, tip: string): boolean =>
+  treeEntries(repoRoot, tip).some(({ rel }) => MERGED_JSON_FILES.includes(rel) && isMalformedJson(blobContent(repoRoot, `${tip}:${rel}`)));
+
 const lastParsingTip = (repoRoot: string, tip: string, rel: string): string | null =>
   git(repoRoot, ['rev-list', tip, '--', rel])
     .split('\n')
@@ -855,7 +867,7 @@ const lastParsingTip = (repoRoot: string, tip: string, rel: string): string | nu
 /**
  * Refuses a state file that would publish damage over the branch: one that does not parse, or a queue
  * or ledger emptied while `parent` still holds entries. A malformed copy on `parent` is no bar to a local
- * one, but with none here the push would drop the file, so it is refused too.
+ * one, which `mergeLocalWithRemote` joined with the last good copy, but with none here the push would drop the file, so it is refused too.
  */
 const refuseDamagedState = (repoRoot: string, parent: string | null): void => {
   const entityKeys: Record<string, 'issues' | 'findings'> = { [QUEUE_STATE_FILE]: 'issues', [LEDGER_STATE_FILE]: 'findings' };
@@ -908,7 +920,9 @@ export const pushState = (
     const parent = fetchStateTip(repoRoot, remote);
     // With no recorded base (a worktree that never ran pullState) the remote is assumed to hold
     // state this one has not seen, so merge rather than overwrite it.
-    const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip);
+    // A damaged tip is merged too, even when it is the recorded base: a pull skips its damaged file, so this disk
+    // may not hold what the last good copy does.
+    const diverged = parent !== null && (attempt > 0 || baseTip === null || parent !== baseTip || hasDamagedFile(repoRoot, parent));
     if (parent) {
       refuseSymlinkedState(repoRoot, parent);
       restoreMergedFiles(repoRoot, parent);
@@ -968,13 +982,15 @@ export type PullResult =
  * Restores state files from the remote tip. A local file that differs from the branch is never
  * overwritten unless `force` is set: the disk may hold newer state than the last push. A malformed
  * JSON state file on the tip is never installed, forced or not; it is returned in `malformed`, and the
- * next push publishes the local copy over it.
+ * next push merges the local copy with the last good one and publishes the result.
  */
 export const pullState = (repoRoot: string, options: { force?: boolean; remote?: string } = {}): PullResult => {
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
   if (!tip) return { status: 'absent' };
 
-  const paths = treeEntries(repoRoot, tip).map(({ rel }) => rel);
+  // One git process per file: a large state would hold the lock past the time other writers wait for it.
+  // The tip is immutable, so its files are read before the lock.
+  const remote = treeEntries(repoRoot, tip).map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${tip}:${rel}`) }));
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
   const kept = (rel: string, content: Buffer): Buffer => {
@@ -983,7 +999,7 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   };
   // The disk is compared and written as one step against the writers of the decision files.
   return withDecisionsLock(path.join(repoRoot, STATE_DIR), (): PullResult => {
-    const read = paths.map((rel) => ({ rel, content: kept(rel, blobContent(repoRoot, `${tip}:${rel}`)) }));
+    const read = remote.map(({ rel, content }) => ({ rel, content: kept(rel, content) }));
     const unusable = new Set(read.filter(({ rel, content }) => isDamagedCopy(rel, content)).map(({ rel }) => rel));
     const blobs = read.filter(({ rel }) => !unusable.has(rel));
     const differing = blobs
