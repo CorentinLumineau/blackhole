@@ -1,5 +1,6 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
+import { parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
 import type { DependencyRef, ForgeAdapter, ForgeType } from './forge-adapter/types.ts';
@@ -27,6 +28,8 @@ export type PrDepsIssue = {
   pr?: number | null;
   depends_on?: number[];
   forge_deps?: ForgeDepsState;
+  /** What the forge sync read of `pr`. */
+  pr_facts?: { state: string };
   epic_parent?: number | null;
   forge_parent?: ForgeParentState;
 };
@@ -67,7 +70,7 @@ export type PrDepsPlan = {
   write: boolean;
   /** Retarget the PR onto this parent's branch (`stack-repair.ts restack`); null when the stack is right or cannot express the dependency. */
   restack: Restack | null;
-  /** The queue issue whose branch the PR is based on now, if any. */
+  /** The queue issue whose branch the PR is based on now, if any; without a listed PR on that branch, only one already synced and not merged. */
   stackedOn: number | null;
   /** Forge blockers that name no queue issue and cannot be read as one; kept on the forge, never a DAG edge. */
   unresolved: DependencyRef[];
@@ -186,15 +189,19 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
         else if (dep !== n && !satisfied(dep)) forgeSame.add(issueKey(dep));
       }
     }
-    const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
-    const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : null;
-    const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
-    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
-
     // The queue side and the last sync, without satisfied dependencies: those stay as they are.
     const deps = me.depends_on ?? [];
     const queueSame = new Set(deps.filter((d) => !satisfied(d)).map(issueKey));
     const last = me.forge_deps ? new Set(me.forge_deps.synced.filter((k) => isIssueKey(k) && !satisfied(keyIssue(k)))) : null;
+
+    const basePr = read.baseRefName !== undefined ? nonForkPrsByHead.get(read.baseRefName)?.find((p) => p.number !== me.pr) : undefined;
+    // A parent's PR closed unmerged, or missed by the listing, removes no edge while the base still names the parent's
+    // branch; a merged parent does, even with its issue left open.
+    const named = read.baseRefName !== undefined ? parseCampaignWorkerBranch(read.baseRefName)?.issue : undefined;
+    const unlisted = named !== undefined && last?.has(issueKey(named)) && issues[String(named)]?.pr_facts?.state !== 'merged' ? named : null;
+    const baseIssue = basePr ? (byPr.get(basePr.number) ?? null) : unlisted;
+    const stackedOn = baseIssue != null && baseIssue !== n ? baseIssue : null;
+    if (stackedOn != null) forgeSame.add(issueKey(stackedOn));
     const merged = [...merge3(queueSame, forgeSame, last)].map(keyIssue).sort((a, b) => a - b);
 
     // Stack first: the live base carries its edge. One open-PR dependency not yet stacked becomes
