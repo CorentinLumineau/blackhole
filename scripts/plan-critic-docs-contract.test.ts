@@ -33,3 +33,11 @@ test('issue 2869: the planner prompt does not deny research a documentation targ
   const planner = readFileSync(join(import.meta.dir, '..', 'src', 'agents', 'planner.md'), 'utf8');
   expect(planner).not.toMatch(/`research`\s+has\s+no/);
 });
+
+test('issue 2869: the decide round and the blocked escalation know the low-ROI question', () => {
+  const parking = ref('decision-parking.md');
+  expect(parking).toMatch(/PR and BR cards offer \*\*Approve\*\* \/ \*\*Hold\*\*, except a low-ROI/);
+  expect(parking).toMatch(/Low-ROI question[\s\S]*?`notes: null`[\s\S]*?close the issue[\s\S]*?never promote/);
+  const orchestrator = readFileSync(join(import.meta.dir, '..', 'src', 'agents', 'orchestrator.md'), 'utf8');
+  expect(orchestrator.match(/^\*\s+\*\*Blocked-Iteration Escalation\*\*.*$/m)![0]).toContain('`low_roi_asked`');
+});
