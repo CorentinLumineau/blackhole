@@ -446,7 +446,7 @@ Re-scoring an existing issue edits in place and leaves exactly one line and one 
 pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain G --effort E) || exit 1
 gh label create "$pareto_label" --color fbca04 2>/dev/null || true   # idempotent: a missing bucket label fails the edit
 edit_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts edit-args --gain G --effort E --labels "<current labels, csv>") || exit 1
-if [ -n "$edit_args" ]; then gh issue edit N $edit_args; fi   # empty when the label is already right
+if [ -n "$edit_args" ]; then echo "$edit_args" | xargs gh issue edit N; fi   # empty when the label is already right
 bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts body --gain G --effort E --body-file <current-body-file> > body.new || exit 1
 if ! cmp -s <current-body-file> body.new; then gh issue edit N --body-file body.new; fi   # skip when unchanged; exits 0 either way
 ```

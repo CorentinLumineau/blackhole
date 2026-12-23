@@ -174,9 +174,6 @@ behavior, unchanged):
 | `refactor-strict` | Pre-existing test suite must pass unmodified — no new/deleted test files; Refactoring Verification gate + per-step commit/rollback |
 | `docs-only` | Failing-test-first suppressed; Touch-Paths restricted to documentation paths |
 
-**Non-goal for this issue**: no orchestrator dispatch logic reads `route.task_type` or
-selects `execution_mode` yet — that lands with #93.
-
 ### `task_type` / Bugfix Gate (optional — ADR-004)
 
 Parallel to `execution_mode` above, matching `worker-schemas.md`'s implementer contract:
@@ -185,9 +182,7 @@ Parallel to `execution_mode` above, matching `worker-schemas.md`'s implementer c
 |------|------|
 | `bugfix` (Quick track only) | Bugfix Gate: unconditional Root-Cause Verification gate (Decision Record before the first edit), 2 escalation triggers (`failed_attempts`, `touch_paths_overrun`). Scout Check (in-scope improvement recorded as an Improvement Record) is unconditional for every `task_type`/`execution_mode` — see `implementer.md` § Scout Check, not specific to this row |
 
-**Non-goal for this issue**: no orchestrator dispatch logic computes or passes `route.task_type`
-to implementer at spawn time yet — same non-wiring status as `execution_mode` above
-(`implementer.md` § Bugfix Gate has the full gate spec).
+Full gate spec: `implementer.md` § Bugfix Gate.
 
 ## Worker return format
 
