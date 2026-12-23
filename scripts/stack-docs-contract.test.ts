@@ -51,7 +51,8 @@ describe('stack commands on a forge other than GitHub', () => {
 
   test('every command that names the repo names its forge, since the scripts default to github', () => {
     expect(commands.length).toBeGreaterThan(5);
-    expect(commands.filter((c) => !/(?<!\[)--forge <config\.forge>/.test(c))).toEqual([]);
+    // An optional `[...]` part does not count: whoever leaves it out gets the default.
+    expect(commands.filter((c) => !c.replace(/\[[^\]]*\]/g, '').includes('--forge <config.forge>'))).toEqual([]);
   });
 
   test('parent-landed names the checkout, whose origin picks the instance', () => {
