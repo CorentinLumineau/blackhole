@@ -34,10 +34,6 @@
     {
       "run": "pace-gate",
       "args": [
-        "--current",
-        "1",
-        "--max",
-        "2",
         "--usage-file",
         ".blackhole/e2e-rl.json",
         "--cache",
@@ -56,7 +52,7 @@
         "--planned",
         "2",
         "--pace",
-        "{\"verdict\":\"SCALE-UP\",\"concurrency\":2,\"reasons\":[\"seven_day pace 0.53 < 0.7\"],\"wake_at\":null}",
+        "{\"verdict\":\"ok\",\"reasons\":[],\"wake_at\":null}",
         "--usage",
         "{\"hours_to_reset\":2,\"weekly_fit\":null,\"verdict\":\"GO\",\"workers\":2,\"wake_at\":null,\"reasons\":[\"4 workers fit the five_hour headroom, clamped to 2\"],\"five_hour_pct\":20,\"weekly_pct\":30}",
         "--log",

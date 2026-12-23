@@ -407,11 +407,11 @@ describe('drain-first', () => {
   });
 });
 
-const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, concurrency: 4, reasons: [], wake_at: null });
+const pace = (verdict: PaceGateVerdict['verdict']): PaceGateVerdict => ({ verdict, reasons: [], wake_at: null });
 const usage = (verdict: UsageVerdictName, workers = 4): UsageVerdict => ({ verdict, workers, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null });
 const resource = (verdict: ResourceGateVerdict['verdict'], batch_size = 4): ResourceGateVerdict => ({ verdict, batch_size, reasons: [] });
 const ghBudget = (verdict: string) => ({ verdict, reset: null }) as unknown as NonNullable<WaveInput['ghBudget']>;
-const gates = { pace: pace('HOLD'), usage: usage('GO'), resource: resource('go') };
+const gates = { pace: pace('ok'), usage: usage('GO'), resource: resource('go') };
 const wave = (issues: Record<string, QueueIssue>, over: Partial<WaveInput> = {}) =>
   planWave({ campaigns: [{ repo: 'r', issues }], parallelMax: 4, ...over });
 const nums = (xs: Array<{ issue: number }>) => xs.map((x) => x.issue);
@@ -508,7 +508,7 @@ describe('planWave gates', () => {
     const issues = { '1': fresh(9), '2': fresh(8), '3': fresh(7) };
     expect(wave(issues, { ...gates, pace: pace('THROTTLE') }).slots).toBe(1);
     expect(wave(issues, { ...gates, usage: usage('GO', 2) }).slots).toBe(2);
-    expect(wave(issues, { ...gates, pace: pace('SCALE-UP') }).slots).toBe(4);
+    expect(wave(issues, { ...gates, pace: pace('ok') }).slots).toBe(4);
   });
 
   test('live dispatch stamps are subtracted from the slot pool', () => {
@@ -551,7 +551,7 @@ describe('planWave gates', () => {
 
   test('missing gates are named only when a heavy candidate exists', () => {
     expect(wave({ '1': fresh(9, { phase: 'implement' }) }).missingGates).toEqual(['pace', 'usage', 'resource']);
-    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, { pace: pace('HOLD') }).missingGates).toEqual(['usage', 'resource']);
+    expect(wave({ '1': fresh(9, { phase: 'implement' }) }, { pace: pace('ok') }).missingGates).toEqual(['usage', 'resource']);
     expect(wave({ '1': fresh(9) }).missingGates).toEqual([]);
   });
 });

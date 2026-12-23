@@ -16,7 +16,7 @@ const openPr = (n: number, verdict: string | null, extra: QueueIssue = {}): Queu
   ...extra,
 });
 const gates = {
-  pace: { verdict: 'HOLD', concurrency: 4, reasons: [], wake_at: null },
+  pace: { verdict: 'ok', reasons: [], wake_at: null },
   usage: { verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
   resource: { verdict: 'go', batch_size: 4, reasons: [] },
 } as unknown as Pick<WaveInput, 'pace' | 'usage' | 'resource'>;

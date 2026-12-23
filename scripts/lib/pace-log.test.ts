@@ -15,39 +15,30 @@ const logPath = () => {
   return path.join(dir, 'pace-log.jsonl');
 };
 const NOW = 1_800_000_000;
-const pace = { verdict: 'THROTTLE' as const, concurrency: 1, reasons: ['five_hour 85% >= 80%'] };
+const pace = { verdict: 'THROTTLE' as const, reasons: ['five_hour 85% >= 80%'], wake_at: null };
+const wave = (...ids: string[]) => ({ receipt_id: ids.join(), units: ids.map((id) => ({ id })), held: [], slots: { light_only: false } });
 const resource = { verdict: 'degrade' as const, batch_size: 1, reasons: ['load high'] };
 
 describe('buildPaceRecord', () => {
-  test('effective concurrency is the smaller of the two gates', () => {
-    const r = buildPaceRecord(NOW, 3, pace, { ...resource, batch_size: 0, verdict: 'defer' });
-    expect(r.effective).toBe(0);
-    expect(r.planned).toBe(3);
+  test('effective is the accepted wave, not a count a gate derived from the workers already running (#2960)', () => {
+    const r = buildPaceRecord(NOW, 2, { verdict: 'ok', reasons: [], wake_at: null }, { ...resource, batch_size: 0, verdict: 'defer' }, null, wave('r#1', 'r#2'));
+    expect(r).toMatchObject({ planned: 2, effective: 2 });
     expect(r.at).toBe(new Date(NOW * 1000).toISOString());
   });
 
-  test('a missing resource verdict leaves the pace concurrency and says so', () => {
-    const r = buildPaceRecord(NOW, 3, pace, null);
-    expect(r.resource).toBeNull();
-    expect(r.effective).toBe(1);
+  test('without a receipt effective is the scale decision, and 0 without either: no wave was accepted', () => {
+    const scale = decideScale({ live: 0, ready: 9, parallel_max: 4 });
+    expect(buildPaceRecord(NOW, 4, pace, null, null, null, null, scale).effective).toBe(4);
+    expect(buildPaceRecord(NOW, 4, pace, null).effective).toBe(0);
   });
 
   test('reasons merge both gates in order', () => {
     expect(buildPaceRecord(NOW, 3, pace, resource).reasons).toEqual(['five_hour 85% >= 80%', 'load high']);
   });
 
-  test('STOP-NEW is flagged as a rate-limit stop with zero effective workers', () => {
-    const r = buildPaceRecord(NOW, 3, { verdict: 'STOP-NEW', concurrency: 0, reasons: ['seven_day 96% >= 95%'] }, resource);
-    expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
+  test('STOP-NEW is flagged as a rate-limit stop', () => {
+    expect(buildPaceRecord(NOW, 3, { verdict: 'STOP-NEW', reasons: ['seven_day 96% >= 95%'], wake_at: NOW }, resource).rate_limit_stop).toBe(true);
     expect(buildPaceRecord(NOW, 3, pace, resource).rate_limit_stop).toBe(false);
-  });
-
-  test('unavailable resource with batch_size 0 fails open and is not a rate-limit stop', () => {
-    const hold = { verdict: 'HOLD' as const, concurrency: 3, reasons: ['on pace'] };
-    const r = buildPaceRecord(NOW, 3, hold, { verdict: 'unavailable', batch_size: 0, reasons: ['host metrics unavailable'] });
-    expect(r).toMatchObject({ effective: 3, rate_limit_stop: false });
-    const alreadyOpen = buildPaceRecord(NOW, 3, hold, { verdict: 'unavailable', batch_size: 3, reasons: ['host metrics unavailable'] });
-    expect(alreadyOpen).toMatchObject({ effective: 3, rate_limit_stop: false });
   });
 });
 
@@ -64,34 +55,26 @@ const usage = (verdict: string, workers: number, wake_at: number | null = null) 
 
 describe('buildPaceRecord with a usage-budget verdict', () => {
   test('persists the verdict, 5-hour %, weekly %, workers and wake time', () => {
-    const r = buildPaceRecord(NOW, 3, { ...pace, verdict: 'HOLD', concurrency: 3 }, null, usage('PACE-WAIT', 0, NOW + 900) as never);
+    const r = buildPaceRecord(NOW, 3, ok, null, usage('PACE-WAIT', 0, NOW + 900) as never);
     expect(r.usage).toEqual({ verdict: 'PACE-WAIT', workers: 0, five_hour_pct: 42, weekly_pct: 61, wake_at: NOW + 900 });
     expect(r.reasons).toContain('usage PACE-WAIT');
   });
 
-  test('GO caps effective at its worker count: the smallest of the three gates wins', () => {
-    const r = buildPaceRecord(NOW, 4, { ...pace, verdict: 'HOLD', concurrency: 4 }, { ...resource, verdict: 'go', batch_size: 3 }, usage('GO', 2) as never);
-    expect(r.effective).toBe(2);
-    expect(r.rate_limit_stop).toBe(false);
-  });
-
   for (const verdict of ['NO-SPAWN', 'STOP-WORKERS', 'PACE-WAIT', 'STOP-CAMPAIGN']) {
-    test(`${verdict} is a rate-limit stop with zero effective workers, never a failure`, () => {
-      const r = buildPaceRecord(NOW, 3, { ...pace, verdict: 'HOLD', concurrency: 3 }, null, usage(verdict, 0) as never);
-      expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
+    test(`${verdict} is a rate-limit stop, never a failure`, () => {
+      const r = buildPaceRecord(NOW, 3, ok, null, usage(verdict, 0) as never);
+      expect(r.rate_limit_stop).toBe(true);
     });
   }
 
   test('SKIP (catchup fail-closed) is accepted and is a rate-limit stop', () => {
-    const r = buildPaceRecord(NOW, 3, { ...pace, verdict: 'HOLD', concurrency: 3 }, null, usage('SKIP', 0) as never);
-    expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
+    expect(buildPaceRecord(NOW, 3, ok, null, usage('SKIP', 0) as never).rate_limit_stop).toBe(true);
     expect(isUsageRecordVerdict(usage('SKIP', 0))).toBe(true);
   });
 
-  test('unavailable and NO-NEW-STARTS do not cut the count', () => {
+  test('unavailable and NO-NEW-STARTS are not stops', () => {
     for (const verdict of ['unavailable', 'NO-NEW-STARTS']) {
-      const r = buildPaceRecord(NOW, 3, { ...pace, verdict: 'HOLD', concurrency: 3 }, null, usage(verdict, verdict === 'unavailable' ? 3 : 0) as never);
-      expect(r).toMatchObject({ effective: 3, rate_limit_stop: false });
+      expect(buildPaceRecord(NOW, 3, ok, null, usage(verdict, verdict === 'unavailable' ? 3 : 0) as never).rate_limit_stop).toBe(false);
     }
   });
 
@@ -107,6 +90,7 @@ describe('buildPaceRecord with a usage-budget verdict', () => {
   });
 });
 
+const ok = { verdict: 'ok' as const, reasons: ['on pace'], wake_at: null };
 const ghBudget = (verdict: string, reason?: string) => ({
   verdict,
   remaining: 400,
@@ -116,40 +100,22 @@ const ghBudget = (verdict: string, reason?: string) => ({
   source: 'gh',
   ...(reason ? { reason } : {}),
 });
-const hold3 = { verdict: 'HOLD' as const, concurrency: 3, reasons: ['on pace'] };
 
 describe('buildPaceRecord with a gh-budget verdict', () => {
-  test('back-off cuts effective to one and is not a rate-limit stop', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
-    expect(r).toMatchObject({ effective: 1, rate_limit_stop: false });
-  });
-
-  test('stop makes effective 0 and flags a rate-limit stop, never a failure', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop') as never);
-    expect(r).toMatchObject({ effective: 0, rate_limit_stop: true });
-  });
-
-  test('ok and unavailable change neither effective nor rate_limit_stop', () => {
-    const base = buildPaceRecord(NOW, 3, hold3, null, null);
-    for (const verdict of ['ok', 'unavailable']) {
-      const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget(verdict) as never);
-      expect(r).toMatchObject({ effective: base.effective, rate_limit_stop: base.rate_limit_stop });
+  test('only stop flags a rate-limit stop, never a failure', () => {
+    for (const verdict of ['ok', 'unavailable', 'back-off', 'stop']) {
+      expect(buildPaceRecord(NOW, 3, ok, null, null, null, ghBudget(verdict) as never).rate_limit_stop).toBe(verdict === 'stop');
     }
   });
 
   test('stores verdict and reset, and carries the reason', () => {
-    const r = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('stop', 'core 8% remaining') as never);
+    const r = buildPaceRecord(NOW, 3, ok, null, null, null, ghBudget('stop', 'core 8% remaining') as never);
     expect(r.gh_budget).toEqual({ verdict: 'stop', reset: NOW + 1800 });
     expect(r.reasons).toContain('core 8% remaining');
   });
 
   test('without a gh-budget verdict the record carries gh_budget: null', () => {
     expect(buildPaceRecord(NOW, 3, pace, null).gh_budget).toBeNull();
-  });
-
-  test('joins the smallest-of-gates cut with the other legs', () => {
-    const r = buildPaceRecord(NOW, 4, { ...hold3, concurrency: 4 }, { ...resource, verdict: 'go', batch_size: 3 }, usage('GO', 2) as never, null, ghBudget('back-off') as never);
-    expect(r.effective).toBe(1);
   });
 
   test('isGhBudgetVerdict accepts the gh-budget CLI output and rejects others', () => {
@@ -162,10 +128,10 @@ describe('buildPaceRecord with a gh-budget verdict', () => {
   });
 
   test('formatPaceLine shows the gh-budget verdict only when present', () => {
-    const withBudget = buildPaceRecord(NOW, 3, hold3, null, null, null, ghBudget('back-off') as never);
+    const withBudget = buildPaceRecord(NOW, 3, ok, null, null, null, ghBudget('back-off') as never);
     expect(formatPaceLine(withBudget)).toContain(', gh-budget back-off,');
-    const without = buildPaceRecord(NOW, 3, hold3, null);
-    expect(formatPaceLine(without)).toBe(`Pace: HOLD, planned 3, effective 3 (on pace) @ ${new Date(NOW * 1000).toISOString()}`);
+    const without = buildPaceRecord(NOW, 3, ok, null);
+    expect(formatPaceLine(without)).toBe(`Pace: ok, planned 3, effective 0 (on pace) @ ${new Date(NOW * 1000).toISOString()}`);
   });
 });
 
@@ -193,6 +159,12 @@ describe('appendPaceLog', () => {
 });
 
 describe('readLatestPaceRecord / formatPaceLine', () => {
+  test('a row written with a HOLD verdict and a gate concurrency is still read', () => {
+    const p = logPath();
+    fs.writeFileSync(p, `${JSON.stringify({ at: new Date(NOW * 1000).toISOString(), planned: 2, pace: { verdict: 'HOLD', concurrency: 0, reasons: [], wake_at: null }, resource: null, effective: 0, rate_limit_stop: false, reasons: [] })}\n`);
+    expect(formatPaceLine(readLatestPaceRecord(p)!)).toContain('Pace: HOLD, planned 2, effective 0');
+  });
+
   test('lines that are valid JSON but not records are skipped', () => {
     const p = logPath();
     appendPaceLog(p, buildPaceRecord(NOW, 3, pace, null));
@@ -223,7 +195,7 @@ describe('readLatestPaceRecord / formatPaceLine', () => {
     const line = formatPaceLine(latest!);
     expect(line).toContain('THROTTLE');
     expect(line).toContain('planned 3');
-    expect(line).toContain('effective 1');
+    expect(line).toContain('effective 0');
   });
 });
 
@@ -235,13 +207,13 @@ describe('pace-log CLI', () => {
     const p = logPath();
     const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify(pace), '--resource', JSON.stringify(resource)]);
     expect(res.exitCode).toBe(0);
-    expect(JSON.parse(res.stdout.toString()).effective).toBe(1);
+    expect(JSON.parse(res.stdout.toString()).effective).toBe(0);
     expect(readLatestPaceRecord(p)?.rate_limit_stop).toBe(false);
   });
 
   test('--usage persists the usage-budget verdict on the record', () => {
     const p = logPath();
-    const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify({ ...pace, verdict: 'HOLD', concurrency: 3 }), '--usage', JSON.stringify(usage('STOP-WORKERS', 0, NOW + 3600))]);
+    const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify(ok), '--usage', JSON.stringify(usage('STOP-WORKERS', 0, NOW + 3600))]);
     expect(res.exitCode).toBe(0);
     const latest = readLatestPaceRecord(p);
     expect(latest?.usage).toEqual({ verdict: 'STOP-WORKERS', workers: 0, five_hour_pct: 42, weekly_pct: 61, wake_at: NOW + 3600 });
@@ -257,7 +229,7 @@ describe('pace-log CLI', () => {
 
   test('--gh-budget persists the verdict and a stop is a rate-limit stop', () => {
     const p = logPath();
-    const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify(hold3), '--gh-budget', JSON.stringify(ghBudget('stop', 'core 8% remaining'))]);
+    const res = run(['--log', p, '--planned', '3', '--now', String(NOW), '--pace', JSON.stringify(ok), '--gh-budget', JSON.stringify(ghBudget('stop', 'core 8% remaining'))]);
     expect(res.exitCode).toBe(0);
     const latest = readLatestPaceRecord(p);
     expect(latest?.gh_budget).toEqual({ verdict: 'stop', reset: NOW + 1800 });
@@ -317,10 +289,10 @@ describe('buildPaceRecord receipt', () => {
 
   test('readLastServed gives each repo its newest wave over several logs, less the wave named', () => {
     const [a, b] = [logPath(), logPath()];
-    const wave = (at: number, ...ids: string[]) => buildPaceRecord(at, 1, pace, null, null, { receipt_id: ids.join(), units: ids.map((id) => ({ id })), held: [], slots: { light_only: false } });
-    appendPaceLog(a, wave(NOW, 'o/a#1', 'o/b#2'));
+    const served = (at: number, ...ids: string[]) => buildPaceRecord(at, 1, pace, null, null, wave(...ids));
+    appendPaceLog(a, served(NOW, 'o/a#1', 'o/b#2'));
     appendPaceLog(a, buildPaceRecord(NOW + 5, 1, pace, null));
-    appendPaceLog(b, wave(NOW + 60, 'o/b#3'));
+    appendPaceLog(b, served(NOW + 60, 'o/b#3'));
     expect(readLastServed([a, b])).toEqual(new Map([['o/a', NOW * 1000], ['o/b', (NOW + 60) * 1000]]));
     expect(readLastServed([a, b], ['o/b#3'])).toEqual(new Map([['o/a', NOW * 1000], ['o/b', NOW * 1000]]));
     expect(readLastServed([path.join(path.dirname(a), 'none.jsonl')])).toEqual(new Map());
