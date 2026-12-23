@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
 import {
   KNOWN_SEVERITY_EXEMPTIONS,
   classifySentence,
@@ -171,5 +173,26 @@ describe('runChecks (live-tree assertion)', () => {
 
   test('no named severity exemptions remain after the V-PARETO-02 split (#586)', () => {
     expect(KNOWN_SEVERITY_EXEMPTIONS).toEqual([]);
+  });
+});
+
+describe('runChecks over a skill doc that misstates a severity', () => {
+  test('reports the file, line and both severities, and a cross-referenced one', () => {
+    const realRead = fs.readFileSync;
+    let injected = '';
+    const spy = spyOn(fs, 'readFileSync').mockImplementation(((file: string, enc: BufferEncoding) => {
+      const content = realRead(file, enc);
+      if (!injected && String(file).includes(`${path.sep}src${path.sep}`) && String(file).endsWith('.md') && !String(file).endsWith('blackhole-vcodes.md')) {
+        injected = String(file);
+      }
+      return String(file) === injected ? '*   **Gate (`V-PARETO-03`)**: severity `WARN`.\n*   same severity as `V-PARETO-02` — `WARN`.\n' : content;
+    }) as never);
+    try {
+      const res = runChecks();
+      expect(res.find((r) => r.id === 'V-SEVSYNC-01')).toMatchObject({ ok: false, detail: expect.stringContaining(':1 V-PARETO-03 stated WARN, SSOT says BLOCK') });
+      expect(res.find((r) => r.id === 'V-SEVSYNC-02')).toMatchObject({ ok: false, detail: expect.stringContaining('V-PARETO-02 severity stated by cross-reference, not SSOT') });
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

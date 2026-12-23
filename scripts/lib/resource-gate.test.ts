@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -6,6 +7,9 @@ import {
   collectHostSample,
   countDState,
   countUninterruptibleFromPs,
+  defaultExec,
+  readDarwinAvailableMemMb,
+  readDarwinUninterruptibleCount,
   evaluateResourceGate,
   hostReading,
   parseLoad1,
@@ -342,5 +346,45 @@ describe('collectHostSample', () => {
   test('readNodeOsSample rejects a non-positive core count', () => {
     expect(readNodeOsSample(0, 1, 1000)).toBeNull();
     expect(readDarwinHostSample(0, healthyDarwin)).toBeNull();
+  });
+});
+
+describe('darwin readers and unreadable proc', () => {
+  test('defaultExec returns stdout on success and null on failure or a missing binary', () => {
+    expect(defaultExec(['sh', '-c', 'printf ok'])).toBe('ok');
+    expect(defaultExec(['sh', '-c', 'exit 3'])).toBeNull();
+    expect(defaultExec(['bh-no-such-binary'])).toBeNull();
+  });
+
+  test('available memory comes from vm_stat, else from the OS free figure', () => {
+    const vmStat = 'page size of 4096 bytes\nPages free: 256.\nPages inactive: 256.\n';
+    expect(readDarwinAvailableMemMb(() => vmStat)).toBe(2);
+    const free = spyOn(os, 'freemem').mockImplementation(() => 3 * 1024 * 1024);
+    try {
+      expect(readDarwinAvailableMemMb(() => null)).toBe(3);
+    } finally {
+      free.mockRestore();
+    }
+  });
+
+  test('uninterruptible count reads ps states and is zero when ps fails', () => {
+    const calls: string[][] = [];
+    expect(readDarwinUninterruptibleCount((argv) => (calls.push(argv), 'U\n S\nD+\n'))).toBe(2);
+    expect(calls).toEqual([['ps', '-axo', 'state=']]);
+    expect(readDarwinUninterruptibleCount(() => null)).toBe(0);
+  });
+
+  test('a proc root whose entries cannot be listed gives no sample', () => {
+    const list = spyOn(fs, 'readdirSync').mockImplementation(() => {
+      throw new Error('EACCES');
+    });
+    const read = spyOn(fs, 'readFileSync').mockImplementation(((file: string) =>
+      String(file).endsWith('meminfo') ? 'MemAvailable: 1024 kB\n' : '0.5 0 0 1/1 1\n') as never);
+    try {
+      expect(readHostSample('/proc', 4)).toBeNull();
+    } finally {
+      list.mockRestore();
+      read.mockRestore();
+    }
   });
 });
