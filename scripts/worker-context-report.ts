@@ -14,11 +14,12 @@ import { buildWorkerContextReport, collectWorkerRows, WORKER_CONTEXT_FILE, type 
 // (merged = `queue.json` status), and fix-round respawns split warm/cold at the cache TTL. The
 // static counterpart is worker-context-size.ts. `--transcripts` is required: the report never
 // walks the home directory on its own. `--since` defaults to the queue's `campaign_started_at`.
-// `--record` writes `<campaign-dir>/worker-context.json`, which campaign-status.ts reads.
+// `--record` writes `<campaign-dir>/worker-context.json`, which campaign-status.ts reads; the forge sync records it daily
+// (`lib/daily-signals.ts`).
 
 const USAGE = 'usage: worker-context-report.ts --transcripts <dir> [--campaign-dir <dir>] [--since <ISO>] [--record] [--json]';
 
-export type ReportOptions = { transcripts: string; campaignDir: string; since?: string | null; record?: boolean };
+export type ReportOptions = { transcripts: string | string[]; campaignDir: string; since?: string | null; record?: boolean };
 
 export const runWorkerContextReport = (opts: ReportOptions): WorkerContextReport => {
   const queuePath = path.join(opts.campaignDir, 'queue.json');
@@ -29,10 +30,11 @@ export const runWorkerContextReport = (opts: ReportOptions): WorkerContextReport
   const merged = Object.entries(queue?.issues ?? {})
     .filter(([key, issue]) => isSameRepoKey(key) && issue.status === 'merged')
     .map(([key]) => Number(key));
-  const report = buildWorkerContextReport(collectWorkerRows(opts.transcripts, sinceMs), merged);
+  const transcripts = [opts.transcripts].flat();
+  const report = buildWorkerContextReport(transcripts.flatMap((dir) => collectWorkerRows(dir, sinceMs)), merged);
   if (opts.record) {
     const target = path.join(opts.campaignDir, WORKER_CONTEXT_FILE);
-    writeJsonAtomic(target, { recorded_at: new Date().toISOString(), ...report });
+    writeJsonAtomic(target, { recorded_at: new Date().toISOString(), transcripts, ...report });
   }
   return report;
 };

@@ -199,7 +199,7 @@ For each completed worker (case A, or case B after a successful recovery):
    (`worker-schemas.md` § Partial result) skips this per-role branch entirely — see §
    Partial-result ingest below.
 4. Remove the worker from `## In-flight workers`.
-5. **Idempotency:** if the artifact already satisfies the gate before spawn (e.g. `route{}` present, plan file on disk, PR open), skip re-spawn and advance phase. When checkpoint lists workers as active but artifacts already landed, run `recovery-protocol.md` §9 drift heal at turn start (`detectArtifactDrift`) — do not re-spawn completed workers when artifacts match the current revision.
+5. **Idempotency:** if the artifact already satisfies the gate before spawn (e.g. `route{}` present, plan file on disk, PR open), skip re-spawn and advance phase. When checkpoint lists workers as active but artifacts already landed, run `recovery-protocol.md` §9 drift heal at turn start — do not re-spawn completed workers when artifacts match the current revision.
 
 ### Partial-result ingest (`status: partial`, `stop --now` leg B, issue #492)
 
@@ -268,7 +268,7 @@ after reading checkpoint and forge sync:
    before any merge has happened yet).
 2. Run `recovery-protocol.md` **§9** artifact-vs-queue drift heal for all
    `status: in-flight` issues — **before** Wave scheduling and **before** any `Task` spawn.
-   Use `scripts/recovery-drift.ts` (`detectArtifactDrift`) to detect drift; apply heal
+   Apply its heal
    mutations (clear stale notes/checkpoint rows, advance phase) before spawning workers.
 3. Cross-link **§8** (staleness) and **§9** (drift): staleness forces re-route when
    `route.body_hash` no longer matches; drift advances without re-run when artifacts match

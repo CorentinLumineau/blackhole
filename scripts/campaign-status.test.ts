@@ -1840,7 +1840,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report, state } = await collectStatusReport(campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null, stale: 'never recorded' });
       expect(report.run.doc_lifecycle_error).toBeNull();
       const dashboard = formatDashboard({
         checkpoint: state.checkpoint,
@@ -1849,7 +1849,7 @@ describe('doc_lifecycle in campaign-status', () => {
         forge: report.forge,
         view: report,
       });
-      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (not filed)');
+      expect(dashboard).toContain('- **Docs lifecycle:** 1 archivable (not filed) · doc-health.json never recorded');
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
@@ -1866,7 +1866,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report, state } = await collectStatusReport(fromQueue.campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 77 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 77, stale: 'never recorded' });
       const dashboard = formatDashboard({
         checkpoint: state.checkpoint,
         queue: state.queue,
@@ -1889,7 +1889,7 @@ describe('doc_lifecycle in campaign-status', () => {
     });
     try {
       const { report } = await collectStatusReport(fromLedger.campaignDir, true, '2026-11-17T12:00:00.000Z');
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 88 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 88, stale: 'never recorded' });
     } finally {
       fs.rmSync(fromLedger.rootDir, { recursive: true, force: true });
     }
@@ -1914,7 +1914,7 @@ describe('doc_lifecycle in campaign-status', () => {
         prs: { open: [], all: [] },
       });
       const { report } = await collectStatusReport(fromForge.campaignDir, false, '2026-11-17T12:00:00.000Z', forge);
-      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 99 });
+      expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: 99, stale: 'never recorded' });
     } finally {
       fs.rmSync(fromForge.rootDir, { recursive: true, force: true });
     }
@@ -1941,7 +1941,7 @@ describe('doc_lifecycle in campaign-status', () => {
       });
       try {
         const { report } = await collectStatusReport(repo.campaignDir, true, '2026-11-17T12:00:00.000Z');
-        expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null });
+        expect(report.run.doc_lifecycle).toEqual({ archivable: 1, skipped: 0, task: null, stale: 'never recorded' });
       } finally {
         fs.rmSync(repo.rootDir, { recursive: true, force: true });
       }
@@ -1985,7 +1985,7 @@ describe('doc_lifecycle in campaign-status', () => {
     try {
       fs.writeFileSync(
         path.join(campaignDir, 'doc-health.json'),
-        JSON.stringify({ version: 1, doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
+        JSON.stringify({ version: 1, refreshed_at: '2026-11-14T12:00:00.000Z', doc_debt: 'yes', lifecycle_debt: 12, decision_log_silent_prs: 44 }),
       );
       const stagedDir = path.join(campaignDir, 'staged', '50');
       fs.mkdirSync(stagedDir, { recursive: true });
@@ -2016,6 +2016,7 @@ describe('doc_lifecycle in campaign-status', () => {
         doc_debt: 'yes',
         lifecycle_debt: 12,
         decision_log_silent_prs: 44,
+        stale: '3 days old',
       });
       expect(report.run.doc_carry?.unpromoted_merged).toBe(1);
       const dashboard = formatDashboard({
@@ -2026,7 +2027,7 @@ describe('doc_lifecycle in campaign-status', () => {
         view: report,
       });
       expect(dashboard).toContain('unpromoted_merged 1');
-      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44');
+      expect(dashboard).toContain('doc_debt yes · lifecycle_debt 12 · decision_log_silent_prs 44 · doc-health.json 3 days old');
     } finally {
       fs.rmSync(rootDir, { recursive: true, force: true });
     }
