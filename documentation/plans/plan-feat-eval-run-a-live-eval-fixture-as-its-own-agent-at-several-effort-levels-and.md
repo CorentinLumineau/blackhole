@@ -14,7 +14,7 @@ supersedes_adr: null
 # Plan - Issue #2819
 
 ## Objective
-This plan is retroactive: it was written on 2026-12-23, after the implementation (commit `8ba5fe2f7` on branch `blackhole/issue-2819`, no pull request yet), and it describes that commit rather than a plan that preceded it.
+This plan is retroactive: it was written on 2026-12-23, after the implementation on branch `blackhole/issue-2819`, and it describes that work rather than a plan that preceded it.
 
 `bun run eval:live` started a plain `claude -p` session: it did not select the plugin agent and set no effort, so it could not compare effort levels. The commit runs each selected fixture as its own plugin agent, adds `--effort <levels>` with a per-level report, records the measurement of the router and reviewer fixtures, and changes no effort value. Part of #2682.
 
@@ -40,6 +40,11 @@ The implementer fixture could not be measured (#2827): its sandbox denies the di
 - `fixtures/evals/workers/router-local-analyze-raise-only/fixture.json`
 - `fixtures/evals/workers/router-local-analyze-raise-only/manifest.json`
 - `fixtures/evals/workers/router-local-analyze-raise-only/transcript.jsonl`
+
+## Scope Amendments
+- 2026-12-23 — widen — `fixtures/evals/score-baseline.json` — one fixture is now a real recording, and the baseline must hold that gain
+- 2026-12-23 — widen — `scripts/lib/eval/scorer.test.ts` — it asserted that no fixture is a real recording
+- 2026-12-23 — widen — `documentation/reference/enforcement-inventory.json` — generated from the coverage map, which this change edits
 
 ## Documentation Impact
 `documentation/reference/behavioural-eval-harness.md` (the `--effort` command, how a session is run and the measurement), in the commit.
@@ -88,7 +93,7 @@ Live eval sessions run on the host with the caller's credentials. Severities are
 ## Issue acceptance criteria
 - `eval:live --effort <levels>` runs each selected fixture as its own agent, once per level per trial, and refuses an unknown or repeated level: the `eval-live --effort` tests in `scripts/eval-live.test.ts`.
 - The report gives held trials, cost per run, cost per held run and output tokens per fixture and level: the `formatEffortReport` test in `scripts/lib/eval/live-tier.test.ts`.
-- The three covered roles are measured and recorded: partly met. Router and reviewer are recorded in the harness document, which the `AGENT_FRONTMATTER_POLICY` comment points to; the trial count is in the document, not in the comment. The implementer is not measured (#2827).
+- The three covered roles are measured and recorded: partly met. Router and reviewer are recorded in the harness document, which the `AGENT_FRONTMATTER_POLICY` comment points to; both state the trial count. The implementer is not measured (#2827).
 - An effort value changes only when the measurement supports it: no value changes. No test.
 
 ## Task Breakdown
@@ -104,7 +109,7 @@ The measurement figures are the ones recorded in the harness document by the com
 ## Quality Gate Results
 Checked on 2026-12-23, after implementation.
 
-- touch_paths_declared: PASS (path comparison: all 19 paths of the commit match an entry above)
+- touch_paths_declared: PASS (path comparison: every path of the change matches an entry above or a scope amendment)
 - schema_baseline: PASS (judged by hand: the interface changes are listed above; no database schema)
 - ac_mapping: PASS (`plan-quality-gate.ts`)
 - critical_files_exist: PASS (`plan-quality-gate.ts`)
