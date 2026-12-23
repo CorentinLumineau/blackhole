@@ -482,6 +482,25 @@ describe('repo-state-guard fast-forward (#2868)', () => {
       });
     });
 
+    test('a fold into an id told here for another question keeps that note, so an answer to it is not recorded on the folded one', () => {
+      withTempDir('state-ff-fold-told-', (dir) => {
+        const a = diverged(dir, {
+          base: files(1, [], []),
+          checkpoint: files(2, [parked('PD-1', 'merge PR 9?', [9])], []),
+          local: { [PENDING]: files(4, [parked('PD-3', 'merge PR 9?', [9])], [])[PENDING]! },
+        });
+        write(a, '.blackhole/.tmp/pd-shown.json', JSON.stringify({ 'PD-1': 'resume initiative X?' }));
+
+        expect(run(['fast-forward'], a).stdout).toContain('it is now PD-1, the id that question is parked under after the merge (PD-1 was last told for "resume initiative X?"');
+        expect(rowsOf(a, PENDING)).toMatchObject([{ id: 'PD-1', question: 'merge PR 9?' }]);
+        expect(() => recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve')).toThrow('PD-1 names "merge PR 9?"');
+        expect(rowsOf(a, OWNER)).toEqual([]);
+        recordIn(a, 'decide');
+        recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve');
+        expect(rowsOf(a, OWNER)).toMatchObject([{ text: 'merge PR 9? → Approve', refs: [9] }]);
+      });
+    });
+
     test('an id that is the former one of a question and the new one of another is refused until `decide` lists the ids', () => {
       withTempDir('state-ff-chain-', (dir) => {
         const a = diverged(dir, {
