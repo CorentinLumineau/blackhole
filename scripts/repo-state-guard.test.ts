@@ -430,6 +430,40 @@ describe('repo-state-guard fast-forward (#2868)', () => {
       });
     });
 
+    test('an id a fast-forward gave a question is refused once the next one gave it to another, also for a question nothing had printed', () => {
+      withTempDir('state-ff-twice-', (dir) => {
+        const { a, upstream } = fixture(dir);
+        const resolve = (id: string) => runRecord(['resolve', '--id', id, '--answer', 'Approve', '--campaign-dir', path.join(a, '.blackhole')], undefined, undefined, undefined, undefined, () => ({ status: 'skipped' }) as never);
+        upstream(files(1, [], []));
+        expect(run(['fast-forward'], a).status).toBe(0);
+        write(a, PENDING, files(2, [parked('PD-1', 'merge PR 9?', [9])], [])[PENDING]!);
+
+        upstream(files(2, [parked('PD-1', 'merge PR 7?', [7])], []));
+        expect(run(['fast-forward'], a).stdout).toContain('it is now PD-2');
+        expect(() => resolve('PD-1')).toThrow('that question is now PD-2');
+
+        upstream(files(3, [parked('PD-1', 'merge PR 7?', [7]), parked('PD-2', 'merge PR 11?', [11])], []));
+        expect(run(['fast-forward'], a).stdout).toContain('it is now PD-3');
+        for (const id of ['PD-1', 'PD-2']) expect(() => resolve(id)).toThrow('that question is now PD-3');
+        expect(rowsOf(a, OWNER)).toEqual([]);
+        resolve('PD-3');
+        expect(rowsOf(a, OWNER)).toMatchObject([{ text: 'merge PR 9? → Approve', refs: [9] }]);
+      });
+    });
+
+    test('a renumbered question the incoming copy parks too is reported under the id it is left with', () => {
+      withTempDir('state-ff-fold-', (dir) => {
+        const a = diverged(dir, {
+          base: files(1, [], []),
+          checkpoint: files(3, [parked('PD-1', 'merge PR 7?', [7]), parked('PD-2', 'merge PR 9?', [9])], []),
+          local: { [PENDING]: files(2, [parked('PD-1', 'merge PR 9?', [9])], [])[PENDING]! },
+        });
+
+        expect(run(['fast-forward'], a).stdout).toContain('Renumbered PD-1 "merge PR 9?": it is now PD-2');
+        expect(rowsOf(a, PENDING)).toMatchObject([{ id: 'PD-1' }, { id: 'PD-2', question: 'merge PR 9?' }]);
+      });
+    });
+
     test.each([
       ['a corrected ruling', [answered('PD-1', 'merge PR 7?', 'Approve', [7])]],
       ['a removed ruling', []],

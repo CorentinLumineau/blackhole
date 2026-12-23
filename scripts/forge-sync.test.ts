@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { collectStatusReport } from './lib/campaign-status/collect.ts';
+import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
@@ -473,6 +474,23 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
     const again = await runForgeSync(campaign(), { adapter: forge(), now: '2026-11-17T13:00:00.000Z', readLanding: () => MERGED });
     expect(again.landed).toEqual([]);
     expect(parked()).toHaveLength(1);
+  });
+
+  test('the id of a question it parks is noted, and a note is left alone when that question was already parked', async () => {
+    const note = (question: string) => {
+      fs.mkdirSync(path.join(campaign(), '.tmp'), { recursive: true });
+      fs.writeFileSync(path.join(campaign(), '.tmp', 'pd-shown.json'), JSON.stringify({ 'PD-1': question }));
+    };
+    note('left from before a state reset?');
+    seed();
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
+    expect(readShownIds(campaign())['PD-1']).toBe(String(parked()[0]!.question));
+
+    note('told for another question?');
+    seed();
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW, readLanding: () => MERGED });
+    expect(parked()).toHaveLength(1);
+    expect(readShownIds(campaign())['PD-1']).toBe('told for another question?');
   });
 
   test('an unreadable landing records unknown and parks nothing', async () => {
