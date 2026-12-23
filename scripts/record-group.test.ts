@@ -96,25 +96,29 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
-  const claimedGroup = (lane: string) => {
+  const claimedGroup = (lane: string, inMilestone = false) => {
     git('init', '-q', '--bare', 'origin.git');
     git('init', '-q', '.');
     git('remote', 'add', 'origin', path.join(dir, 'origin.git'));
     const campaign = path.join(dir, '.blackhole');
     fs.mkdirSync(campaign);
-    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
-    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13], ...(inMilestone ? { initiative: 'ini', milestone_id: 'M1' } : {}) };
+    const initiatives = { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [11, 12, 13], status: 'in-flight' }] } };
+    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member }, ...(inMilestone ? { initiatives } : {}) }));
     const store = gitClaimStore(dir) as ClaimStore;
     const me = claimHolder(campaign, lane);
     acquireClaims(store, [11, 12, 13], me, Date.now());
     return { campaign, store, me };
   };
 
-  test.skipIf(GH_CMD_STUB_UNRESOLVED).each<[string, object, string[]]>([
-    ['the configured lane', { catchup: { lane: 'acct-a' } }, []],
-    ['the lane it is given', {}, ['--lane', 'acct-a']],
-  ])('--split takes the label of %s off the member alone', async (_name, config, extra) => {
-    const { campaign, store, me } = claimedGroup('acct-a');
+  test.skipIf(GH_CMD_STUB_UNRESOLVED).each<[string, string, object, string[], string[]]>([
+    ['the configured lane', 'acct-a', { catchup: { lane: 'acct-a' } }, [], ['in-progress:acct-a']],
+    ['the lane it is given', 'acct-a', {}, ['--lane', 'acct-a'], ['in-progress:acct-a']],
+    ['the default lane of a milestone', 'claude', {}, [], ['in-progress:claude']],
+    ['the lane, and the claim labels of the config,', 'acct-a', { catchup: { lane: 'acct-a' }, claim_labels: ['agent:bot'] }, [], ['in-progress:acct-a', 'agent:bot']],
+  ])('--split takes the label of %s off the member alone, and keeps what else changed meanwhile', async (_name, lane, config, extra, labels) => {
+    const { campaign, store, me } = claimedGroup(lane, lane === 'claude');
+    const queueFile = path.join(campaign, 'queue.json');
     fs.writeFileSync(path.join(campaign, 'config.json'), JSON.stringify({ repo: 'o/r', forge: 'github', ...config }));
     const log = path.join(dir, 'gh.log');
     const bin = path.join(dir, 'bin');
@@ -123,15 +127,21 @@ describe('record-group CLI', () => {
       'gh',
       `const args = process.argv.slice(2).join(' ');
 require('fs').appendFileSync(${JSON.stringify(log)}, args + '\\n');
-const issue = { number: 12, title: 'x', body: '', state: 'open', labels: [{ name: 'in-progress:acct-a' }], assignees: [], updated_at: '2026-12-01T00:00:00Z' };
+if (args.includes('DELETE')) {
+  const file = ${JSON.stringify(queueFile)};
+  const queue = JSON.parse(require('fs').readFileSync(file, 'utf-8'));
+  queue.issues['11'].title = 'changed meanwhile';
+  require('fs').writeFileSync(file, JSON.stringify(queue));
+}
+const issue = { number: 12, title: 'x', body: '', state: 'open', labels: [{ name: 'in-progress:${lane}' }], assignees: [], updated_at: '2026-12-01T00:00:00Z' };
 console.log(JSON.stringify(/(^| )user( |$)/.test(args) ? { login: 'me' } : args.includes('labels') ? [] : issue));`,
     );
     const r = await run(['--campaign-dir', campaign, '--split', '12', ...extra], { PATH: prependPath(bin) });
     expect(r.stderr).toBe('');
     expect(JSON.parse(r.stdout)).toMatchObject({ claim: 'RELEASED', written: true });
     const removed = fs.readFileSync(log, 'utf-8').split('\n').filter((line) => line.includes('DELETE'));
-    expect(removed).toHaveLength(1);
-    expect(decodeURIComponent(removed[0])).toContain('issues/12/labels/in-progress:acct-a');
+    expect(removed.map((line) => decodeURIComponent(line).match(/issues\/\S+/)?.[0])).toEqual(labels.map((label) => `issues/12/labels/${label}`));
+    expect(JSON.parse(fs.readFileSync(queueFile, 'utf-8')).issues).toMatchObject({ '11': { title: 'changed meanwhile', group_members: [11, 13] }, '12': { status: 'ready' } });
     expect([11, 12, 13].map((n) => checkClaim(store, n, me, Date.now()).verdict)).toEqual(['OWN', 'NONE', 'OWN']);
   });
 

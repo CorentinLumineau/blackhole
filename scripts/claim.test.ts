@@ -226,6 +226,12 @@ describe('runClaim', () => {
       expect(held).toEqual([]);
     });
 
+    test('a refusal keeps its answer when a label cannot be taken back, and says so', async () => {
+      const { out, calls } = await claimGroup({ 12: 'HELD' }, undefined, 'acct-a', [11]);
+      expect(out).toMatchObject({ verdict: 'HELD', issue: 12, warning: 'the claim was not fully undone: #11 may keep its label (no answer)' });
+      expect(calls).toEqual(['claim 11', 'claim 12', 'release 11']);
+    });
+
     test('a claim this campaign had before the call survives a failed one', async () => {
       const ours = (refs: ReturnType<typeof memoryStore>['refs']) => refs.set(11, { oid: 'x', record: claimRecord(claimHolder(dir, 'acct-a'), T0) });
       for (const answer of ['ALREADY-OWN', 'CLAIMED']) {
