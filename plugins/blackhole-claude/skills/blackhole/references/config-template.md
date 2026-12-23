@@ -186,7 +186,7 @@ bootstrap-blocking, never a silent fallback. This is the one field that delibera
 `merge_mode` has **no default** (ruling R-002, `documentation/reference/product-principles.md`).
 An absent or invalid value is a bootstrap-blocking condition: `coordinator.md` § Bootstrap
 preflight's trigger-condition list treats it as a fourth condition forcing the full campaign
-launch configuration gate, and `renderConfigSummary` (`scripts/lib/campaign-status/dashboard.ts`)
+launch configuration gate, and `renderConfigSummary` (`scripts/lib/campaign-status/config-summary.ts`)
 renders an explicit `unset (bootstrap-blocking)` sentinel rather than silently reporting
 `"immediate"`. Once set, `immediate`/`gated-batch`/`leave-open` semantics are exactly as
 described in the field table row above — this note governs only what happens when the field is
