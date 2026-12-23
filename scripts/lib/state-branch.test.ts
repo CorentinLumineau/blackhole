@@ -1704,4 +1704,29 @@ describe('decision files are written under decisions.lock', () => {
       expect(fs.readFileSync(path.join(a, OWNER), 'utf-8')).toBe('{"decisions":[]}');
     });
   });
+
+  // Other writers wait 10 s for the lock, and a large state takes longer than that to read.
+  const readsUnderLock = (repo: string, fn: () => void): boolean[] => {
+    const held: boolean[] = [];
+    const real = childProcess.spawnSync;
+    const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: object) => {
+      if (args[0] === 'cat-file' && args[1] === 'blob') held.push(fs.existsSync(path.join(repo, '.blackhole/.tmp/decisions.lock')));
+      return real(cmd, args, opts);
+    }) as typeof childProcess.spawnSync);
+    try {
+      fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return held;
+  };
+
+  test('and pull reads the remote files before taking it', () => {
+    seeded((_a, clone) => {
+      const b = clone('b');
+      const held = readsUnderLock(b, () => pullState(b));
+      expect(held.length).toBeGreaterThan(0);
+      expect(held).not.toContain(true);
+    });
+  });
 });
