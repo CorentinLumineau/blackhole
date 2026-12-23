@@ -74,8 +74,8 @@ describe('e2e-inventory --prove-falsifiable', () => {
   test('exits 0 when every tagged fixture assertion is falsifiable', async () => {
     await withTempDirAsync('e2e-inv-falsifiable-ok', async (root) => {
       writeScenario(root, 'falsifiable-fixture', [
-        { golden: 'queue.json', covers: ['behaviour:dispatch.one'] },
-        { expect: { exit: 0, step: 'alpha' }, covers: ['script:alpha'] },
+        { golden: 'trace.json', covers: ['behaviour:dispatch.one'] },
+        { golden: 'trace.json', covers: ['script:alpha'] },
       ]);
       const { code, out, err } = await captureOutput(() =>
         runCli(['--prove-falsifiable'], root, { runScenario: async () => sampleOutput }),
@@ -89,17 +89,15 @@ describe('e2e-inventory --prove-falsifiable', () => {
   test('exits 1 naming scenario id and tag when a fixture assertion cannot fail', async () => {
     await withTempDirAsync('e2e-inv-falsifiable-fail', async (root) => {
       writeScenario(root, 'unfalsifiable-fixture', [
-        { golden: 'queue.json', covers: ['behaviour:dispatch.good'] },
-        { golden: 'outputs.json', covers: ['behaviour:dispatch.uncompared'] },
-        { expect: {}, covers: ['behaviour:dispatch.vacuous'] },
+        { golden: 'trace.json', covers: ['behaviour:dispatch.good'] },
+        { golden: 'forge-writes.jsonl', covers: ['behaviour:dispatch.empty'] },
       ]);
       const { code, err } = await captureOutput(() =>
         runCli(['--prove-falsifiable'], root, { runScenario: async () => sampleOutput }),
       );
       expect(code).toBe(1);
       expect(err).toEqual([
-        'unfalsifiable-fixture assertion 2 (behaviour:dispatch.uncompared): perturbed golden "outputs.json" still passed',
-        'unfalsifiable-fixture assertion 3 (behaviour:dispatch.vacuous): inverted expectation still passed',
+        'unfalsifiable-fixture assertion 2 (behaviour:dispatch.empty): golden "forge-writes.jsonl" is empty',
       ]);
     });
   });

@@ -4,7 +4,7 @@
 // the unit catalog: e2e/behaviours.md. I/O lives in coverage-inputs.ts.
 //
 // A V-code whose primary enforcement site is the reviewer agent is judged by a model, not a script,
-// so its unit sits in tier T5 (the live eval tier) and is tagged by an eval case under e2e/evals/.
+// so its unit sits in tier T5 (the live eval tier) and only a tag from an eval case under e2e/evals/ covers it.
 //
 // A script that no T2 scenario can run meaningfully (the harness itself, live, network, host or
 // credentials, a scanner of this checkout, a library with no CLI) is routed by name to the tier that
@@ -179,7 +179,7 @@ export const collectTags = (scenarios: ScenarioCoverage[]): { tags: Tag[]; spawn
 const isCovered = (unit: Unit, tags: Tag[], spawned: Set<string>): boolean => {
   if (unit.kind === 'script' && spawned.has(unit.id)) return true;
   if (unit.kind === 'script' && unit.tier === SCRIPT_TEST_TIER && unit.unitTested) return true;
-  const mine = tags.filter((t) => t.kind === unit.kind && t.id === unit.id);
+  const mine = tags.filter((t) => t.kind === unit.kind && t.id === unit.id && (unit.tier !== REVIEWER_TIER || t.tier === REVIEWER_TIER));
   const required = REQUIRED_CASES[unit.kind];
   return required ? required.every((c) => mine.some((t) => t.case === c)) : mine.length > 0;
 };
@@ -209,10 +209,14 @@ export const baselineFromRows = (rows: Row[]): Baseline => ({
 // live-tier eval case lands one half of a pair at a time, so only scenario tags are pair-checked;
 // the unit stays uncovered, and in the baseline, until its other half is tagged.
 const tagFailures = (inventory: Unit[], tags: Tag[]): string[] => {
-  const known = new Set(inventory.map(unitKey));
+  const known = new Map(inventory.map((u) => [unitKey(u), u]));
   const failures: string[] = [];
   for (const tag of tags) {
-    if (!known.has(`${tag.kind}:${tag.id}`)) failures.push(`${tag.where}: dangling tag "${tag.raw}" names no ${tag.kind} unit`);
+    const unit = known.get(`${tag.kind}:${tag.id}`);
+    if (!unit) failures.push(`${tag.where}: dangling tag "${tag.raw}" names no ${tag.kind} unit`);
+    else if (unit.tier === REVIEWER_TIER && tag.tier !== REVIEWER_TIER) {
+      failures.push(`${tag.where}: "${tag.raw}" names a ${REVIEWER_TIER} unit, which only an eval case can cover`);
+    }
   }
   for (const [kind, [primary, partner]] of Object.entries(REQUIRED_CASES) as [UnitKind, string[]][]) {
     const scenarioTags = tags.filter((t) => t.tier === undefined);

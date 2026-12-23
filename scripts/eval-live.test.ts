@@ -70,3 +70,15 @@ describe('eval-live --effort', () => {
     expect(String(error.mock.calls[0]?.[0])).toContain('--effort takes each level at most once');
   });
 });
+
+describe('#2904 eval-live has no ablation arm', () => {
+  it('refuses --ablate as an unknown flag', async () => {
+    const err = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await runCli(['--ablate', 'src/x.md', '--fixtures', 'none'], { skipAuthCheck: true })).toBe(2);
+      expect(String(err.mock.calls[0]?.[0])).toContain('Unknown flag(s): ablate');
+    } finally {
+      err.mockRestore();
+    }
+  });
+});

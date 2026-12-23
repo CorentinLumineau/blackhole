@@ -12,7 +12,7 @@
       ".blackhole/doc-bare.md"
     ],
     "exit": 1,
-    "stdout": ".blackhole/doc-bare.md:1 scripts/pace-gate.ts: missing required flag --current, --max\n",
+    "stdout": "V-SCRIPTCALL-01 .blackhole/doc-bare.md:1 scripts/pace-gate.ts: missing required flag --current, --max\n",
     "stderr": ""
   },
   {

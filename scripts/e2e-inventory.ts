@@ -9,8 +9,8 @@ import { formatFailure, proveFalsifiable, type FalsifiabilityOptions } from './l
 // and never an overall percentage (ADR-053). `--write-baseline` rewrites e2e/coverage-baseline.json
 // from the current uncovered units; `--baseline-growth <file>` exits 1 naming each entry the
 // committed baseline added over the base branch's (used by scripts/pr-lint.sh); `--prove-falsifiable`
-// perturbs each tagged assertion's golden (or inverts its expectation) and exits 1 naming every
-// assertion that still passes. Catalog and tag grammar: e2e/behaviours.md.
+// exits 1 naming every scenario tag its golden does not show. Catalog, tag grammar and proof rules:
+// e2e/behaviours.md.
 
 const USAGE =
   'Usage: bun run scripts/e2e-inventory.ts [--write-baseline | --baseline-growth <base-baseline.json> | --prove-falsifiable]';
