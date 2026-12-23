@@ -450,6 +450,10 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 
 `peer-campaigns.ts detect --issue <N>` reads the same probe for the peer verdict (`reach: "clone+forge"`); it is advisory, and the row above stays the dispatch decision.
 
+**A group is claimed as one.** Pass every member: `--claim <lead>,<member>,...`. It wins every issue or none: when a rival holds one, or the
+forge refuses one, the refs and labels won for the others are given back, and `issue` names the one that stopped it. Act on the
+row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
+
 **Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
 renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.

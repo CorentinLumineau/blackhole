@@ -82,6 +82,24 @@ export type DemoteGroupInput = { queue: State; lead: number; now: string };
 
 const isIssueList = (value: unknown): value is number[] => Array.isArray(value) && value.every((n) => Number.isInteger(n) && n > 0);
 
+type ReadGroup = { ok: false; reason: string } | { ok: true; members: number[] };
+
+/** The members of the group `lead` leads, lowest first; refused when the entries do not agree on it. */
+const readGroup = (issues: State, lead: number): ReadGroup => {
+  const entry = issues[String(lead)];
+  const missing = GROUP_FIELDS.filter((key) => !(key in entry));
+  if (missing.length > 0) return { ok: false, reason: `issue #${lead} carries a partial group (no ${missing.join(', ')})` };
+  if (!isIssueList(entry.group_members)) return { ok: false, reason: `issue #${lead} has a group_members that is not a list of issue numbers` };
+  if (entry.group_lead !== lead) return { ok: false, reason: `issue #${lead} is a member of the group led by #${entry.group_lead}, not its lead` };
+  const members = ascending([lead, ...entry.group_members]);
+  for (const member of members) {
+    const memberEntry = issues[String(member)];
+    if (!memberEntry) return { ok: false, reason: `group #${lead} names member #${member}, which is not in queue.json` };
+    if (memberEntry.group_lead !== lead) return { ok: false, reason: `group #${lead} names member #${member}, which carries group_lead ${JSON.stringify(memberEntry.group_lead ?? null)}` };
+  }
+  return { ok: true, members };
+};
+
 // Demotes the group led by `lead` to singletons: every member loses its group fields and gains
 // `group_demoted: true`, which keeps `proposeGroups` from proposing it again and `planRecordGroup` from
 // regrouping it off a stale receipt. An issue that carries no group fields is already a singleton.
@@ -90,19 +108,46 @@ export const planDemoteGroup = ({ queue, lead, now }: DemoteGroupInput): DemoteG
   const entry = issues[String(lead)];
   if (!entry) return { ok: false, reason: `issue #${lead} is not in queue.json` };
   if (!GROUP_FIELDS.some((key) => key in entry)) return { ok: true, written: false, demoted: { lead, members: [] }, queue };
-  const missing = GROUP_FIELDS.filter((key) => !(key in entry));
-  if (missing.length > 0) return { ok: false, reason: `issue #${lead} carries a partial group (no ${missing.join(', ')})` };
-  if (!isIssueList(entry.group_members)) return { ok: false, reason: `issue #${lead} has a group_members that is not a list of issue numbers` };
-  if (entry.group_lead !== lead) return { ok: false, reason: `issue #${lead} is a member of the group led by #${entry.group_lead}, not its lead` };
-  const members = [...new Set([lead, ...entry.group_members])].sort((a, b) => a - b);
+  const group = readGroup(issues, lead);
+  if (!group.ok) return group;
+  const { members } = group;
   const next: State = { ...queue, issues: { ...issues } };
-  for (const member of members) {
-    const memberEntry = issues[String(member)];
-    if (!memberEntry) return { ok: false, reason: `group #${lead} names member #${member}, which is not in queue.json` };
-    if (member !== lead && memberEntry.group_lead !== lead) {
-      return { ok: false, reason: `group #${lead} names member #${member}, which carries group_lead ${JSON.stringify(memberEntry.group_lead ?? null)}` };
-    }
-    next.issues[String(member)] = { ...withoutGroup(memberEntry), group_demoted: true };
-  }
+  for (const member of members) next.issues[String(member)] = { ...withoutGroup(issues[String(member)]), group_demoted: true };
   return { ok: true, written: true, demoted: { lead, members }, queue: { ...next, refreshed_at: now } };
+};
+
+/** What an entry says about the shared pull request, its branch and its review: none of it is the member's once it left. */
+const SHARED_WORK_FIELDS = ['pr_facts', 'last_review', 'review_iteration', 'rounds_to_lgtm', 'reviewed_head_shas', 'stacked_on', 'stacked_on_pr', 'parent_branch', 'parent_tip_sha', 'merge_hold'] as const;
+
+export type SplitMemberPlan =
+  | { ok: false; reason: string }
+  | { ok: true; written: boolean; split: { issue: number; lead: number | null; members: number[] }; queue: State };
+
+/**
+ * Takes `member` out of its group: it goes back to `ready` in phase `plan` with no pull request, marked `group_demoted`, and the
+ * others keep their group, or are a singleton when one is left. The lead cannot leave: the branch, the plan and the pull request
+ * carry its number, so the others leave instead. An issue that carries no group writes nothing.
+ */
+export const planSplitMember = ({ queue, member, now }: { queue: State; member: number; now: string }): SplitMemberPlan => {
+  const issues: State = queue.issues ?? {};
+  const entry = issues[String(member)];
+  if (!entry) return { ok: false, reason: `issue #${member} is not in queue.json` };
+  if (!GROUP_FIELDS.some((key) => key in entry)) return { ok: true, written: false, split: { issue: member, lead: null, members: [] }, queue };
+  const lead = entry.group_lead;
+  if (lead === member) return { ok: false, reason: `issue #${member} leads its group: split the other members out instead` };
+  if (!issues[String(lead)]) return { ok: false, reason: `issue #${member} names the lead #${lead}, which is not in queue.json` };
+  const group = readGroup(issues, lead);
+  if (!group.ok) return group;
+  if (!group.members.includes(member)) return { ok: false, reason: `group #${lead} does not name member #${member}` };
+  if (DONE_STATUSES.includes(entry.status)) return { ok: false, reason: `issue #${member} is already ${entry.status}` };
+  const busy = group.members.find((n) => issues[String(n)].dispatch);
+  if (busy !== undefined) return { ok: false, reason: `a worker is running on #${busy} of the group: wait for its return` };
+
+  const members = group.members.filter((n) => n !== member);
+  const next: State = { ...queue, issues: { ...issues }, refreshed_at: now };
+  for (const n of members) next.issues[String(n)] = members.length > 1 ? { ...issues[String(n)], group_members: members } : withoutGroup(issues[String(n)]);
+  const own = withoutGroup(entry);
+  for (const key of SHARED_WORK_FIELDS) delete own[key];
+  next.issues[String(member)] = { ...own, status: 'ready', phase: 'plan', pr: null, worktree: null, notes: null, group_demoted: true };
+  return { ok: true, written: true, split: { issue: member, lead, members }, queue: next };
 };
