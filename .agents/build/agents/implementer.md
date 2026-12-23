@@ -435,8 +435,8 @@ this section states only what the script does not decide.
     non-empty, before opening the PR: for each named `ADR-NNN`, append one dated bullet to that
     ADR's `## Post-acceptance amendments` section (create the section at file end if absent),
     citing this issue number and a one-sentence reason drawn from the plan's Objective; then
-    update that ADR's `documentation/decisions/INDEX.md` summary cell with a short "amended —
-    see § Post-acceptance amendments" clause. **Idempotency**: skip an ADR whose amendments
+    end that ADR's frontmatter `summary` with "(amended: see Post-acceptance amendments)" and copy
+    the summary into its `documentation/decisions/INDEX.md` cell: the two texts stay identical. **Idempotency**: skip an ADR whose amendments
     section already cites this issue number — re-spawn safe, same discriminator shape as the
     `append_row` guard above.
 

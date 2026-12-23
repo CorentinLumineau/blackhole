@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "A PreToolUse caller with agent_type orchestrator or coordinator, or no agent_type and a cwd at the harness project dir outside any nested linked worktree, may write single files in the .blackhole/ of its own clone and of the main clones named in permissions.additionalDirectories from a linked-worktree cwd, through the existing state-dir allow-list; every worker agent_type, config.json, hook-events/ and settings files stay denied, and config.json edits and git restore of tracked state are out of scope"
+summary: "A PreToolUse caller with agent_type orchestrator or coordinator, or no agent_type and a cwd at the harness project dir outside any nested linked worktree, may write single files in the .blackhole/ of its own clone and of the main clones named in permissions.additionalDirectories from a linked-worktree cwd, through the existing state-dir allow-list; every worker agent_type, config.json, hook-events/ and settings files stay denied, and config.json edits and git restore of tracked state are out of scope (amended: see Post-acceptance amendments)"
 status: superseded
 superseded_by: ADR-065
 review_trigger: "on a change to the campaign-state trust allow-list, trustedWriteRoots, the caller predicate in campaign-scope.js, or how Claude Code reports agent_type in a PreToolUse payload"

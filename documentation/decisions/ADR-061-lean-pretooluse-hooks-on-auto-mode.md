@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "PreToolUse guards are kept only where Claude Code auto mode cannot cover them (harnesses without auto mode, campaign state); the worktree-removal guard is removed, the shared shell scanner survives as shell-invocation-scan.js, and #1495 stays a separate fix"
+summary: "PreToolUse guards are kept only where Claude Code auto mode cannot cover them (harnesses without auto mode, campaign state); the worktree-removal guard is removed, the shared shell scanner survives as shell-invocation-scan.js, and #1495 stays a separate fix (amended: see Post-acceptance amendments)"
 status: superseded
 superseded_by: ADR-065
 review_trigger: "on adding a PreToolUse guard, on a harness gaining or losing a native auto mode, or on a fix round for the Bash write-target guard or the main-clone git guard"

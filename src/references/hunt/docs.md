@@ -56,7 +56,7 @@ resolved against current repo file-tree state — a plausible-sounding but unrea
    trigger phrases `V-ADR-06` leg 2 uses near an `ADR-NNN` reference — e.g. a plan stating it
    "intentionally supersedes ADR-NNN" or "do not amend ADR-NNN" (illustrative, invented) — then
    checks whether `documentation/decisions/INDEX.md` shows a matching status/summary change for
-   that ADR (the "amended — see § Post-acceptance amendments" clause shape). No matching INDEX
+   that ADR (the "(amended: see Post-acceptance amendments)" clause at the end of the summary). No matching INDEX
    change is a finding. **Complements, does not duplicate,** `V-ADR-06`
    (`scripts/checks/adr-supersession.check.ts`): the mechanical check's leg 1 only fires once a
    plan *declares* `supersedes_adr`; this heuristic is the coverage for a plan that never
