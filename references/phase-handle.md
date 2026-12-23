@@ -151,7 +151,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/initiative-
 - **`no-issues`**: `detail` is the milestone's document, when it names one. File its issues from it (`issue-splitting.md`), then pass them as `--issues <M>=<n,n>`.
 - **`not-in-queue`**: the queue does not know these issues. Sync the forge first. Pass the ones the forge shows closed as `--closed <n,n>`; an open one outside the campaign scope keeps its milestone out.
 - **`added-after-start`**: the plan gained an issue after the milestone started. The milestone stays `started` until that issue is done or the owner moves it to a later milestone: ask.
-- **`unrecorded`**: the queue finished these milestones but the plan shows them open. Name them in the Objective of the initiative's next implementer, or of a docs-only pull request when no work is left (`gate-modules/18-initiative-outcome.md`).
+- **`unrecorded`**: the queue finished these milestones but the plan shows them open. Name them, and the file `initiative-outcome.md` to follow, in the Objective of the initiative's next implementer, or of a docs-only pull request when no work is left.
 - **Sign-off**: the gate of the design step applies. Pass `--apply` only after approval; it writes `initiatives.<name>` with its `plan_file`. `--brief` and `--stop-rules` still go through `initiative-design.ts`, which refuses to re-design a linked initiative.
 - **Run it again** when the forge sync's summary line says that a linked initiative needs a new design, or when the owner changed the plan.
 

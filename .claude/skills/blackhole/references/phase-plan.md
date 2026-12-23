@@ -120,8 +120,9 @@ alone included. For a round that no longer has the claim output, take the entry'
 re-run a claim for it: a claimed issue with a pushed branch would be dropped. Design proposals come from `bun run scripts/initiative-design.ts [--initiative <id>]`; pass
 `--initiative` on a re-run so a started milestone keeps its issues and ids.
 
-When the entry's initiative has a `plan_file`, say so in the implementer's Objective, with the initiative and milestone id: the
-pull request then carries the milestone's result (`gate-modules/18-initiative-outcome.md`). A claim refused because the plan file
+When the entry's initiative has a `plan_file`, say so in the implementer's Objective, with the initiative and milestone id, and
+tell it to follow `.claude/skills/blackhole/references/initiative-outcome.md`: the pull request then carries the
+milestone's result. The implementer prompt does not name that file, so without this line the result is lost. A claim refused because the plan file
 shows the milestone started or taken elsewhere is not retried: re-run `phase-handle.md` § Initiatives from a plan file.
 
 ## Phase label

@@ -351,7 +351,7 @@ queue.json: no in-flight entries
 
 When `docs_governance.enabled` resolves `true` and `documentation/` exists, also check `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`: do not report campaign complete while `doc-curate.ts --check` exits 1 and no open `docs-lifecycle: archive` issue exists (file it via Continuous Discovery above and continue the loop).
 
-When an initiative in `queue.json` has a `plan_file`, also run `scripts/initiative-plan.ts` for it without `--apply` (`phase-handle.md` § Initiatives from a plan file): do not report campaign complete while it lists a milestone under `unrecorded`. A docs-only pull request records it (`gate-modules/18-initiative-outcome.md`).
+When an initiative in `queue.json` has a `plan_file`, also run `scripts/initiative-plan.ts` for it without `--apply` (`phase-handle.md` § Initiatives from a plan file): do not report campaign complete while it lists a milestone under `unrecorded`. A docs-only pull request records it (`initiative-outcome.md`).
 
 When the block above is all-empty (the pre-existing `leave-open`-aware check, unchanged and
 extended, not replaced), do **not** immediately declare campaign complete — first evaluate the
