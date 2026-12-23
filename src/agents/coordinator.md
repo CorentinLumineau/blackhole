@@ -194,7 +194,8 @@ The full 6-step form follows:
    then write the confirmed `scope_labels`/`scope_milestone`/
    `merge_mode`/`parallel_max`/`kaizen` values, the `usage_budget` block step 4
    printed (and any adjusted `merge_after` arrays from step 3) into it atomically (`blackhole-state.md` § Write
-   protocol). Then run `bun run scripts/forge-sync.ts`, so the queue exists
+   protocol). A scope answer of All open issues leaves both `scope_milestone`
+   and `scope_labels` out. Then run `bun run scripts/forge-sync.ts`, so the queue exists
    before the dashboard, and ask step 3's ordering question when it applies. Record the confirmed scope in words, then each answer of the form
    as a decision (`status-page.md` § What the orchestrator records):
    `bun scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,

@@ -14,13 +14,21 @@ Committed template: `.blackhole/config.json`
     "campaign": "blackhole/backlog",
     "apps": {}
   },
-  "scope_milestone": "v0.4.0",
-  "scope_labels": ["blackhole/backlog", "size:m"],
   "docs_governance": { "enabled": true },
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
   "experiment": { "fresh_session_every_turns": null },
-  "autonomy": { "design_autonomy": true },
+  "autonomy": { "design_autonomy": true }
+}
+```
+
+Optional blocks, added only when the owner wants them (an issue scope, grouped pull requests); not
+part of the file a first bootstrap copies:
+
+```json
+{
+  "scope_milestone": "v0.4.0",
+  "scope_labels": ["blackhole/backlog", "size:m"],
   "wave_scheduling": {
     "pr_sizing": {
       "mode": "milestone", "consumer_gate_ready": false, "batch_verify": false, "batch_gate_allows": false,
