@@ -8,7 +8,7 @@ import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './li
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
 import { readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
-import { parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
   changedFileCount,
   childBranchFor,
@@ -823,6 +823,7 @@ export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = r
   const [subcommand, ...rest] = argv;
   const flags = parseFlags(rest);
   try {
+    booleanFlag(flags, 'apply');
     if (subcommand === 'capture') return capture(flags, fetchRow, git);
     if (subcommand === 'repair') return repair(flags, fetchRow, git);
     if (subcommand === 'restack') return restack(flags, fetchRow, git);

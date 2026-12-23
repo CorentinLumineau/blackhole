@@ -123,7 +123,11 @@
             "state": { "enum": ["open", "merged", "closed-unmerged", "folded-into", "unknown"] },
             "verdict": { "type": ["string", "null"] },
             "mergeable": { "type": ["boolean", "null"], "description": "null means not computed or not read, never clean." },
-            "read_at": { "type": "string" }
+            "read_at": { "type": "string" },
+            "verdict_read": {
+              "type": "object",
+              "properties": { "label": { "type": "string" }, "head": { "type": "string" }, "current": { "type": "boolean" }, "updated_at": { "type": ["string", "null"] }, "undated": { "type": "boolean" }, "promoted_from": { "type": "string" } }
+            }
           }
         },
         "recheck_at": { "type": "string" },

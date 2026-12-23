@@ -63,6 +63,32 @@ describe('touchPathsOverlap', () => {
   test('a root-only wildcard overlaps nothing', () => {
     expect(touchPathsOverlap(['**'], ['docs/x.md'])).toBe(false);
   });
+  test.each<[string, string, boolean]>([
+    ['scripts/lib/pace-*.ts', 'scripts/lib/pace-gate.ts', true],
+    ['scripts/lib/pace-gate.{ts,test.ts}', 'scripts/lib/pace-gate.ts', true],
+    ['src/components/Button*', 'src/components/ButtonGroup.tsx', true],
+    ['src/components/Button*', 'src/components/ButtonGroup/index.tsx', true],
+    ['{src,docs}/x.ts', 'docs/x.ts', true],
+    ['src*/x.ts', 'src/x.ts', true],
+    ['scripts/lib/pace-*.ts', 'scripts/lib', true],
+    ['scripts/lib/pace-*', 'scripts/lib/pace-gate*', true],
+    ['app/[id]/page.tsx', 'app/[id]/page.tsx', true],
+    ['[id]/page.tsx', '[id]/page.tsx', true],
+    ['*.md', '*.md', true],
+    ['*.md', 'README.md', true],
+    ['README*', 'README.md', true],
+    ['package*.json', 'package.json', true],
+    ['*.md', 'docs/x.md', false],
+    ['src/' + '{a,b}'.repeat(10), 'lib/x', true],
+    ['scripts/lib/pace-*.ts', 'scripts/lib/wave-plan.ts', false],
+    ['scripts/lib/pace-*.ts', 'scripts/lib/wave-*.ts', false],
+    ['scripts/lib/*.ts', 'scripts/lib/*.md', false],
+    ['scripts/lib/pace-gate.{ts,test.ts}', 'scripts/lib/wave-plan.{ts,test.ts}', false],
+    ['src/a', 'src/ab', false],
+  ])('#2938 %s vs %s: %p, in either order', (a, b, expected) => {
+    expect(touchPathsOverlap([a], [b])).toBe(expected);
+    expect(touchPathsOverlap([b], [a])).toBe(expected);
+  });
 });
 
 describe('globsMatchFiles', () => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { Initiative, InitiativeMilestone, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -89,8 +89,8 @@ if (import.meta.main) {
   const flags = parseFlags(process.argv.slice(2));
   const unknown = unknownFlagKeys(flags, ['campaign-dir', 'initiative', 'apply', 'activate', 'topic', 'brief', 'stop-rules', 'drain', 'resume', 'perpetual']);
   if (unknown.length) fail(`unknown flag --${unknown[0]}. ${USAGE}`);
+  const apply = booleanFlag(flags, 'apply', (message) => fail(`${message}. ${USAGE}`));
   try {
-    const apply = flags.apply === true;
     const resume = flags.resume === true;
     const given = (...names: string[]): boolean => names.some((n) => flags[n] !== undefined);
     if (apply !== (flags.activate === true) || (!apply && given('apply', 'activate', 'topic', 'drain', 'perpetual')) || (!apply && !resume && given('brief', 'stop-rules', 'resume')) || (apply && given('resume'))) {
