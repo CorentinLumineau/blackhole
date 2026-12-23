@@ -4,7 +4,7 @@ import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
 import { isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
-import { holdInForce, isHold, stampRuling } from '../hold-rulings.ts';
+import { holdInForce, isHold, isInForce, stampRuling } from '../hold-rulings.ts';
 
 // The two owner-written records the status page shows: the campaign scope (`config.json` →
 // `campaign_scope.entries`) and the owner's decisions (`owner-decisions.json`). Both are written only
@@ -137,7 +137,7 @@ export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): Ow
   const twins = decisions.filter((d) => d.date === next.date && d.text === next.text && d.id === next.id && sameApproval(d, next));
   const inForce = (ref: number) => holdInForce(decisions, [ref]);
   const stands = isHold(next)
-    ? twins.some((twin) => (next.refs ?? []).every((ref) => holdInForce(decisions.filter((d) => !isHold(d) || d === twin), [ref]) === twin))
+    ? twins.some((twin) => (next.refs ?? []).every((ref) => isInForce(decisions, twin, ref)))
     : twins.length > 0 && !(next.refs ?? []).some(inForce);
   return stands ? decisions : [...decisions, stampRuling(decisions, next)];
 }

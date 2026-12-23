@@ -155,6 +155,15 @@ describe('what a release row saw', () => {
     expect(held([hold!, { ...release[0]!, date: '2026-12-17' }])).toBe(true);
   });
 
+  test('#2936 a same-day release by issue number releases a hold recorded on its PR number, and the reverse', () => {
+    const issues = { '7': ready({ pr: 50 }) };
+    for (const [heldRef, ref] of [[50, 7], [7, 50]] as const) {
+      const rows = addDecision(addDecision([], ruling('hold', { refs: [heldRef] })), ruling('go', { refs: [ref] }));
+      expect(applyAnsweredHolds(issues, rows)['7']).toBe(issues['7']);
+      expect(answeredHolds(rows)(heldRef)).toBeDefined();
+    }
+  });
+
   test('a release still names its hold after the state merge renumbers that hold', () => {
     const rows = addDecision(addDecision([], ruling('hold', { id: 'PD-1' })), ruling('go'));
     expect(held([{ ...rows[0]!, id: 'PD-4', renumbered_from: ['PD-1'] } as OwnerDecision, rows[1]!])).toBe(false);

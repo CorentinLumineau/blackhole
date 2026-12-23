@@ -38,21 +38,18 @@ export function holdInForce(decisions: OwnerDecision[], refs: number[]): OwnerDe
   )?.d;
 }
 
+/** Whether `hold` itself is in force for `ref`, whatever other holds are. */
+export const isInForce = (decisions: OwnerDecision[], hold: OwnerDecision, ref: number): boolean =>
+  holdInForce(decisions.filter((d) => !isHold(d) || d === hold), [ref]) === hold;
+
 /**
  * `next` as it is recorded after `decisions`. A hold gets a nonce, so that two holds of the same words stay two rows. A
- * release names the holds in force for its numbers on this copy, and no others: one recorded elsewhere stays held.
+ * release names every hold in force on this copy, not only those on its own `refs`: a hold may name the PR and its
+ * release the issue, and the reader applies the stamp only where the two meet. One recorded elsewhere stays held.
  */
 export function stampRuling(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision {
   if (isHold(next)) return { ...next, nonce: randomBytes(6).toString('hex') };
   if (!next.refs?.length) return next;
-  const inForce = new Set<string>();
-  for (const ref of next.refs) {
-    // Every hold in force for the number, not only the one a reader reports.
-    let rows = decisions;
-    for (let hold = holdInForce(rows, [ref]); hold; hold = holdInForce(rows, [ref])) {
-      inForce.add(holdKey(hold));
-      rows = rows.filter((d) => d !== hold);
-    }
-  }
-  return { ...next, releases: [...inForce].sort() };
+  const seen = decisions.filter((d) => isHold(d) && d.refs?.some((ref) => isInForce(decisions, d, ref)));
+  return { ...next, releases: [...new Set(seen.map(holdKey))].sort() };
 }

@@ -40,7 +40,7 @@ and the local one takes the next free id and adds its old one to `renumbered_fro
 `owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date, a row both hold
 once. The merge decides nothing about holds: the reader does (`holdInForce`, `scripts/lib/hold-rulings.ts`), from what
 each release row saw. A hold carries a `nonce`, and a release recorded by `campaign-record.ts` lists in `releases` the
-holds its own copy had in force for its `refs`. A number is held while a hold on it is released by no row: a release
+holds its own copy had in force; it acts on its own `refs` only. A number is held while a hold on it is released by no row: a release
 releases it when dated later, or on the same day when `releases` names it, so a hold recorded elsewhere that day stays
 held until a slot that has pulled it releases it. A same-day release without `releases` (hand-written, or recorded
 before the field existed), and an undated one, release the holds listed before them. A merge keeps the order one slot
