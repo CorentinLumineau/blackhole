@@ -198,21 +198,21 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
    `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
-2.7. **CI on the head to merge** (2.5/2.6 can push): repeat step 2's CI-wait until `headRefOid` reads the
-   same before and after a green run. That value is `<green sha>`, the only head step 4 may merge.
+2.7. **CI on the head to merge**: skip the second wait if `headRefOid` still is the SHA step 2 saw green, else repeat it until stable across a green run.
+   That `<green sha>` is the only head step 4 may merge; rerun `check-review-independence.ts` with `--head <green sha>` before it.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
    files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
-   Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7), the PR is blackhole's own
+   Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own
    (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha>
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` refuses mid-stack; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
-   --match-head-commit <green sha>` where
+   --match-head-commit <green sha>` (if `--match-head-commit` refuses, **STOP** this PR for the turn) where
    `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
    <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
    the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
