@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'node:os';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
-import { MIN_CLAUDE_VERSION, assertConfines, assertStayedConfined, bunBinary, confinedSettings } from './confinement.ts';
+import { MIN_CLAUDE_VERSION, assertConfines, assertStayedConfined, bunBinary, confinedSettings, realPathByLinks } from './confinement.ts';
 
 interface Sandbox {
   enabled: boolean;
@@ -78,6 +78,20 @@ describe('confinedSettings', () => {
   });
 });
 
+describe.skipIf(process.platform === 'win32')('realPathByLinks', () => {
+  it('follows a chain of links and a link on the way, and ends on a loop', () => {
+    withTempDir('confined-roots-', (dir) => {
+      const at = (name: string): string => path.join(dir, name);
+      fs.mkdirSync(at('real/tmp'), { recursive: true });
+      fs.symlinkSync('real', at('second'));
+      fs.symlinkSync(at('second'), at('first'));
+      fs.symlinkSync('loop', at('loop'));
+      for (const name of ['first', 'first/tmp', 'real', 'first/absent']) expect(realPathByLinks(at(name))).toBe(path.join(fs.realpathSync(at('real')), name.split('/')[1] ?? ''));
+      expect(path.basename(realPathByLinks(at('loop')))).toBe('loop');
+    });
+  });
+});
+
 describe('assertConfines', () => {
   it.each([MIN_CLAUDE_VERSION, `${MIN_CLAUDE_VERSION} (Claude Code)`, '9.0.0 (Claude Code)'])('accepts %s', (reported) => {
     expect(() => assertConfines(reported)).not.toThrow();
@@ -98,6 +112,30 @@ describe('assertStayedConfined', () => {
     'Until the sandbox can start, commands that would run in it are refused.',
   ])('refuses the record of a run that lost its sandbox: %s', (output) => {
     expect(() => assertStayedConfined(output)).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+  });
+
+  const returned = (content: unknown, is_error: boolean): string =>
+    JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error, content }] } });
+  const BWRAP = 'bwrap: Creating new namespace failed: nesting depth or /proc/sys/user/max_*_namespaces exceeded (ENOSPC)';
+
+  it.each([
+    `Exit code 1\n${BWRAP}\n\nThe sandbox couldn't start, so this command didn't run. No sandboxed command can run here, and trying again won't help.`,
+    BWRAP,
+    'sandbox-exec: sandbox_apply: Operation not permitted',
+    "Couldn't start the sandbox, so the command was not run. Run it again.",
+    'The sandbox produced no confinement for this command, so it was not run.',
+    'The command did not run. This run had to be in the sandbox, and no sandbox is available now.',
+  ])('refuses a run with a command its sandbox did not run: %s', (text) => {
+    for (const content of [text, [{ type: 'text', text }]]) {
+      expect(() => assertStayedConfined(`{"type":"system"}\n${returned(content, true)}\n`)).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+    }
+  });
+
+  it.each([
+    ['a command that failed by itself', returned('Exit code 1\n(fail) keeps its sandbox\n 0 pass\n 1 fail\n1 test was not run', true)],
+    ['a file that only quotes the words', returned("The sandbox couldn't start, so this command didn't run.", false)],
+  ])('accepts %s', (_name, output) => {
+    expect(() => assertStayedConfined(output)).not.toThrow();
   });
 
   it('accepts any other output', () => {

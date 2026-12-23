@@ -591,6 +591,14 @@ describe('defaultClaudeRunner', () => {
     });
   });
 
+  it('raises an infrastructure error when the sandbox cannot start a command', () => {
+    const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: 'Exit code 1\nbwrap: Creating new namespace failed' }] } });
+    withClaudeStub(`if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\ncat "$(dirname "$0")/out.jsonl"`, (dir) => {
+      fs.writeFileSync(path.join(dir, 'out.jsonl'), `${line}\n`);
+      expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+    });
+  });
+
   it('raises an infrastructure error when the CLI cannot be spawned', () => {
     withClaudeStub('echo "9.9.9 (stub)"', () => {
       expect(() => defaultClaudeRunner(request('/nonexistent-eval-cwd', { ...process.env }))).toThrow(

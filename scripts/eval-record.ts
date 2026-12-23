@@ -182,15 +182,16 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
 
 /**
  * Throws unless the session came to its own end. A CLI that refuses to start, or gives up, exits non-zero and still prints a
- * `result` record; the one such exit that is a result of the model is the turn limit.
+ * `result` record. Only the turn limit is kept; a refusal of the model or its output limit ends that way too, and is no session to replay.
  */
 function assertRecordable(run: ClaudeRunResponse, fixtureId: string): void {
   const infraKind = classifyRunFailure(run.stderr, run.stdout);
   if (infraKind) throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fixtureId}`);
   if (run.status === 0) return;
-  const ended = lastResult(run.stdout)?.subtype;
-  if (ended === 'error_max_turns') return;
-  throw new EvalInfraError('cli', `claude CLI exited ${run.status} (${ended ?? 'no result'}) while recording ${fixtureId}: ${run.stderr.trim()}`);
+  const last = lastResult(run.stdout);
+  if (last?.subtype === 'error_max_turns') return;
+  const reason = [last?.result, run.stderr].filter((text) => typeof text === 'string' && text.trim()).join('; ').slice(0, 500);
+  throw new EvalInfraError('cli', `claude CLI exited ${run.status} (${last?.subtype ?? 'no result'}) while recording ${fixtureId}: ${reason || 'no reason given'}`);
 }
 
 export function verifyOAuthAvailable(

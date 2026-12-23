@@ -42,14 +42,14 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 | see the variables of the run | see one whose name looks like a secret (`TOKEN`, `*_KEY`, `*_PAT`, `PASSWORD`, `AUTH`, …), the CLI's own login included |
 | | reach any host |
 
-The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know. When the sandbox fails later, the CLI goes on and refuses each command; the recorder then keeps nothing (`assertStayedConfined`). A session that ends with an error keeps nothing either, unless it reached its turn limit.
+The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know. A sandbox that is found but cannot run a command, or that fails later, does not stop the CLI: it refuses each command and ends as a success. The recorder then keeps nothing (`assertStayedConfined`). A session that ends with an error keeps nothing either, unless it reached its turn limit.
 
 After the run the recorder looks at the repository outside the sandbox. It first puts back the config of both repositories, starts no hook or file monitor, and refuses a forge log or a `.git` that has become a link.
 
 What stays open:
 
 - A session in an Anthropic-hosted environment starts anyway and does not enforce these settings, so record on a computer of your own.
-- A sandbox that failed is recognised by the CLI's own words, and a secret by the name of its variable. A newer CLI can word the failure differently, and a secret in a variable such as `DATABASE_URL` or `DB_PASS` reaches the run.
+- A sandbox that failed is recognised by the error of the sandbox program or the CLI's own words in a failed command, and a secret by the name of its variable. A newer CLI can word the failure differently, and a secret in a variable such as `DATABASE_URL` or `DB_PASS` reaches the run.
 - The hidden places are a fixed list. User files kept elsewhere, such as `/data`, stay readable.
 - A test can write the state directory, so it can change the fake forge or the remote behind the back of `effects.json`.
 - The sandbox protects `.git/config`: `git push -u` pushes, then prints that it could not record the upstream, and still exits 0.
