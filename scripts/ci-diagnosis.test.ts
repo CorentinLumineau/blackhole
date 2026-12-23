@@ -299,6 +299,40 @@ describe('createGhRunner', () => {
   });
 });
 
+describe('createGhRunner repo routing', () => {
+  test('each read goes to the named repo, else to the runner default', async () => {
+    const spawn = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      const endpoint = String((args as string[]).find((a) => a.startsWith('repos/')));
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new EventEmitter(),
+        stderr: new EventEmitter(),
+        stdin: Object.assign(new EventEmitter(), { write: () => true, end: () => {} }),
+        kill: () => true,
+      });
+      queueMicrotask(() => {
+        const body = endpoint.includes('actions/runs?') ? { workflow_runs: [{ id: 5 }] } : endpoint.endsWith('per_page=100') ? { jobs: [{ id: 2 }] } : 'job log';
+        child.stdout.emit('data', Buffer.from(typeof body === 'string' ? body : JSON.stringify(body)));
+        child.emit('close', 0, null);
+      });
+      return child as never;
+    });
+    try {
+      const runner = createGhRunner('acme/default');
+      expect(await runner.listWorkflowRuns('abc')).toEqual([{ id: 5 }] as never);
+      expect(await runner.listJobs(5, 'acme/other')).toEqual([{ id: 2 }] as never);
+      expect(await runner.getJobLog(2)).toBe('job log');
+      const endpoints = spawn.mock.calls.map((call) => (call[1] as string[]).find((a) => a.startsWith('repos/')));
+      expect(endpoints).toEqual([
+        'repos/acme/default/actions/runs?head_sha=abc&per_page=20',
+        'repos/acme/other/actions/runs/5/jobs?per_page=100',
+        'repos/acme/default/actions/jobs/2/logs',
+      ]);
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+});
+
 describe('ci-diagnosis CLI', () => {
   test('prints usage on missing --pr', async () => {
     const proc = Bun.spawn({

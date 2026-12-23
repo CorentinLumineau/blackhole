@@ -141,3 +141,24 @@ describe('declared outputs golden', () => {
     });
   });
 });
+
+describe('golden command line (called by pr-lint.sh)', () => {
+  const run = (args: string[]) => {
+    const r = Bun.spawnSync([process.execPath, path.join(import.meta.dirname, 'golden.ts'), ...args], { timeout: 60_000 });
+    return { code: r.exitCode, err: r.stderr.toString() };
+  };
+
+  test('exits 1 naming each unexplained golden, 0 once explained, 2 without both files', () => {
+    withTempDir('golden-cli', (dir) => {
+      const files = path.join(dir, 'files');
+      const body = path.join(dir, 'body');
+      fs.writeFileSync(files, 'e2e/scenarios/a/golden/queue.json\n\n');
+      fs.writeFileSync(body, 'Closes #1\n');
+      const args = ['--files-file', files, '--body-file', body];
+      expect(run(args)).toEqual({ code: 1, err: "golden for scenario 'a' changed with no 'Golden: a — <reason>' line in the PR body\n" });
+      fs.writeFileSync(body, 'Golden: a — new order\n');
+      expect(run(args)).toEqual({ code: 0, err: '' });
+      expect(run(['--files-file', files]).code).toBe(2);
+    });
+  });
+});

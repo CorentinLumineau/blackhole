@@ -375,3 +375,38 @@ describe('applyAdrFrontmatterBackfill', () => {
     });
   });
 });
+
+describe('backfill refusals', () => {
+  test('an ADR with no status is reported and not planned; an unquoted summary is kept verbatim', () => {
+    withFixtureDir((dir) => {
+      write(dir, 'ADR-001-a.md', '---\ntype: adr\n---\n\n# a\n');
+      write(dir, 'ADR-002-b.md', '---\nstatus: accepted\nsummary: plain words\nreview_trigger: later\n---\n\n# b\n');
+      const plan = computeAdrFrontmatterBackfillPlan(dir, INDEX_HEADER, () => ({ created: '2026-01-01', lastUpdated: '2026-01-02' }));
+      expect(plan.exceptions).toEqual([{ path: 'ADR-001-a.md', reason: 'no status: field found (should already be present on every ADR)' }]);
+      expect(plan.entries).toHaveLength(1);
+      expect(plan.entries[0]).toMatchObject({ path: 'ADR-002-b.md', fields: { summary: 'plain words', reviewTrigger: 'later' } });
+    });
+  });
+
+  test('inserts a status line in key order when asked to', () => {
+    const fields = { type: 'adr', summary: 's', status: 'accepted', reviewTrigger: 'r', created: '2026-01-01', lastUpdated: '2026-01-01' };
+    expect(insertMissingFrontmatterKeys(['type: adr', 'created: 2026-01-01'], fields, ['status'])).toContain('status: accepted');
+  });
+
+  test('a file whose existing keys disagree with the plan is left untouched', () => {
+    withFixtureDir((dir) => {
+      const original = '---\ntype: note\nstatus: accepted\n---\n\n# c\n';
+      write(dir, 'ADR-003-c.md', original);
+      const result = applyAdrFrontmatterBackfill(dir, [
+        {
+          path: 'ADR-003-c.md',
+          skipped: false,
+          addedKeys: ['summary', 'review_trigger', 'created', 'last_updated'],
+          fields: { type: 'adr', summary: 's', status: 'accepted', reviewTrigger: 'r', created: '2026-01-01', lastUpdated: '2026-01-01' },
+        },
+      ]);
+      expect(result).toEqual({ migrated: [], exceptions: [{ path: 'ADR-003-c.md', reason: 'post-insertion round-trip mismatch' }] });
+      expect(read(dir, 'ADR-003-c.md')).toBe(original);
+    });
+  });
+});

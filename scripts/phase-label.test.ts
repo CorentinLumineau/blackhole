@@ -1,3 +1,4 @@
+import * as path from 'path';
 import { describe, expect, test } from 'bun:test';
 import { runPhaseLabel, UsageError } from './phase-label.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
@@ -69,5 +70,16 @@ describe('phase-label CLI', () => {
     expect(report.ok).toBe(false);
     expect(report.warnings.length).toBeGreaterThanOrEqual(2);
     expect(report.warnings[0]).toContain('API rate limited');
+  });
+});
+
+describe('phase-label CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'phase-label.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('a call without arguments is a usage fault', () => {
+    const run = cli([]);
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toStartWith('phase-label: ');
   });
 });

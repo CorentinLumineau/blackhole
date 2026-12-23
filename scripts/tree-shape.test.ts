@@ -14,7 +14,7 @@ import { compileGeminiTree } from './lib/build/trees.ts';
 import { listStandaloneSkillNames } from './lib/build/paths.ts';
 import { CLAUDE_RULES_LIST, RULES_LIST, AGENT_NAMES } from './lib/build/facts.ts';
 import { makeTempDir, cleanupDirEntries } from './lib/fs.ts';
-import { populateClaudeFixtureTree, populateGeminiDistributionTree } from './lib/test-fixtures.ts';
+import { populateClaudeFixtureTree, populateGeminiDistributionTree, withTempDir } from './lib/test-fixtures.ts';
 
 describe('validatePluginTreeShape', () => {
   test('returns [] on a fully-populated fixture tree', () => {
@@ -554,6 +554,39 @@ describe('standalone skill call sites report an injected skill missing from the 
       const errors = cursorTreeErrors(dir, [], 0, [], ['fixture-skill']);
       expect(errors).toContain('Cursor: missing skills/fixture-skill/SKILL.md');
       expect(errors).toContain('Cursor: missing .cursor/skills/fixture-skill/SKILL.md');
+    });
+  });
+});
+
+describe('unparseable manifests', () => {
+  const write = (file: string, body: string): void => {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body, 'utf-8');
+  };
+
+  test('are reported per tree kind rather than thrown', () => {
+    withTempDir('tree-shape-badjson', (dir) => {
+      write(path.join(dir, 'plugin.json'), '{nope');
+      write(path.join(dir, '.claude-plugin', 'plugin.json'), '{nope');
+      write(path.join(dir, '.claude-plugin', 'marketplace.json'), '{nope');
+
+      expect(validatePluginTreeShape(dir, path.join(dir, 'plugin.json'), { treePrefix: '', manifest: 'plugin.json' }, RULES_LIST)).toContain(
+        'plugin.json invalid JSON',
+      );
+      expect(claudeDistributionTreeErrors(dir, [], AGENT_NAMES.length, CLAUDE_RULES_LIST)).toContain('.claude-plugin/plugin.json invalid JSON');
+      const rootErrors = claudeRootManifestErrors(dir, './plugins/x');
+      expect(rootErrors).toContain('.claude-plugin/plugin.json invalid JSON');
+      expect(rootErrors).toContain('.claude-plugin/marketplace.json invalid JSON');
+    });
+  });
+
+  test('a marketplace with no plugins[0] and a non-object cursor config are refused', () => {
+    withTempDir('tree-shape-shape', (dir) => {
+      write(path.join(dir, '.claude-plugin', 'marketplace.json'), '{"plugins":[]}');
+      write(path.join(dir, '.cursor', 'environment.json'), '[]');
+
+      expect(claudeRootManifestErrors(dir, './plugins/x')).toContain('.claude-plugin/marketplace.json missing plugins[0] entry');
+      expect(cursorTreeErrors(dir, [], AGENT_NAMES.length, RULES_LIST)).toContain('Cursor: .cursor/environment.json must be a JSON object');
     });
   });
 });
