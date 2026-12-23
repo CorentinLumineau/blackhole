@@ -8,6 +8,7 @@ import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { LANE_NAME } from './lane.ts';
 import type { GitRun, GitRunner } from './merged-branch-cleanup.ts';
+import { accountKey } from './worker-slots.ts';
 
 // The claim on an issue (ADR-139 § 5): one git ref per issue on the forge. Its tip is an empty commit whose message is the
 // claim record. A write is a push of a child of the tip its writer read, so of two concurrent writers the server accepts
@@ -24,7 +25,8 @@ export const CLAIM_GRACE_MS = 4 * 60 * 60_000;
 export const CLAIM_RENEW_MS = 30 * 60_000;
 
 /**
- * One campaign on one machine. `host`: a hash that two campaign folders of one user on one machine have in common.
+ * One campaign on one machine. `host`: a hash that the campaign folders of one account on one machine have in common, for
+ * one repository. The repository is part of it, so that the public refs of two repositories cannot be linked.
  * `shared`: its state travels on the state branch, so another machine can continue its work.
  */
 export type ClaimHolder = { lane: string; holder: string; host?: string; shared?: true };
@@ -53,18 +55,25 @@ const isStateShared = (campaignDir: string, env: Record<string, string | undefin
 
 const hashOf = (...parts: string[]): string => createHash('sha256').update(parts.join('\n')).digest('hex').slice(0, 12);
 
+/** The URL of `origin`, or nothing. Clones with another spelling of it do not count as one host: the longer wait is the safe side. */
+const originOf = (dir: string): string => {
+  const url = claimGit(dir, ['remote', 'get-url', 'origin']);
+  return url.ok ? url.stdout.trim() : '';
+};
+
 /** The identity a campaign claims under. Host name and paths are hashed: claim refs of a public repo are public. */
 export function claimHolder(campaignDir: string, lane: string, env: Record<string, string | undefined> = process.env): ClaimHolder {
   const dir = path.resolve(campaignDir);
   const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
-  return { lane, holder: hashOf(os.hostname(), real), host: hashOf(os.hostname(), os.homedir()), ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
+  return { lane, holder: hashOf(os.hostname(), real), host: hashOf(os.hostname(), os.homedir(), accountKey(env), originOf(dir)), ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
 }
 
 export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
 
 /**
- * Whether `me` continues the line of work of `record`, and so takes its expired claim over without the grace. The grace
- * protects a campaign that waits for its usage window; a session of the same lane uses the same account and waits with it.
+ * Whether `me` continues the line of work of `record`, and so takes its expired claim over without the grace. A session on
+ * the same host may only be silent, not stopped: waiting for its usage window, it can lose its claims to a sibling. It
+ * learns that from `checkClaim` before its next push or merge.
  */
 const isSuccessor = (record: ClaimRecord, me: ClaimHolder): boolean =>
   record.lane === me.lane && ((record.shared === true && me.shared === true) || (record.host !== undefined && record.host === me.host));

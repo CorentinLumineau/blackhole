@@ -427,7 +427,9 @@ Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.
 `refs/blackhole/claims/issue-<N>` on `origin` names one campaign on one machine, so two hosts, two lanes or
 two clones of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
 milestone in flight. Not renewed for 2 hours it is expired, and 4 hours later another campaign may take it over
-and continue its branch; a session of the same lane on the same machine need not wait those 4 hours. `held_by` is then `<lane>@<holder>`.
+and continue its branch; a session of the same lane,
+account and machine need not wait those 4 hours. So two sessions of one lane on one machine can take a claim from each
+other once one was silent for 2 hours: give parallel sessions their own lanes. `held_by` is then `<lane>@<holder>`.
 
 **The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
 also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed

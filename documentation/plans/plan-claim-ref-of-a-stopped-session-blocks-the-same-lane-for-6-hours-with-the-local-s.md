@@ -29,6 +29,9 @@ With the local state store, the claim of a stopped session no longer blocks the 
 ## Critical Files
 - `scripts/lib/claim-ref.ts`
 
+## Dependency Blast-Radius
+The claim record is read by `scripts/claim.ts`, `scripts/initiative-claim.ts`, `scripts/record-group.ts`, `scripts/forge-sync.ts` and `scripts/lib/claim-sync.ts`. All pass the holder through and compare lane and holder only; `standingOf` alone reads the new field.
+
 ## Codebase Conventions
 - `standingOf` is the only place that judges a claim.
 - Claim refs of a public repository are public: host names and paths are stored as hashes only.
@@ -49,7 +52,7 @@ The claim record gains the optional field `host`. A record without it, from an o
 | 3 | A holder on another host waits the full 6 hours | `claim-ref.test.ts`, "another host, in the grace" and "past the grace" |
 
 ## Task Breakdown
-- [ ] **Host in the record**: a hash of host name and home directory. — **AC**: two campaign folders of one user on one machine have the same value.
+- [ ] **Host in the record**: a hash of host name, home directory, account and repository. — **AC**: two campaign folders have the same value only when all four are the same.
 - [ ] **Takeover**: `standingOf` leaves out the grace for the same lane and host. — **AC**: rows 1 to 3 hold.
 
 ## Sprint Contract

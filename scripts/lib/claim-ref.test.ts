@@ -155,11 +155,23 @@ describe('claimHolder', () => {
     const me = claimHolder(dir, 'claude');
     expect(me.holder).toMatch(/^[0-9a-f]{12}$/);
     expect(claimHolder(dir, 'claude')).toEqual(me);
-    const other = claimHolder(path.join(dir, 'other'), 'claude');
-    expect(other.holder).not.toBe(me.holder);
-    expect(other.host).toBe(me.host as string);
-    expect(me.host).toMatch(/^[0-9a-f]{12}$/);
+    expect(claimHolder(path.join(dir, 'other'), 'claude').holder).not.toBe(me.holder);
     expect(me.shared).toBeUndefined();
+  });
+
+  test('gives two campaign folders the same host only for one account and one repository', () => {
+    const folder = (name: string, origin: string): string => {
+      const at = path.join(dir, name);
+      claimGit(dir, ['init', '-q', name]);
+      claimGit(at, ['remote', 'add', 'origin', origin]);
+      return at;
+    };
+    const host = (at: string, account: string) => claimHolder(at, 'claude', { BLACKHOLE_ACCOUNT: account }).host;
+    const one = host(folder('one', 'https://forge.invalid/x.git'), 'a');
+    expect(one).toMatch(/^[0-9a-f]{12}$/);
+    expect(host(folder('two', 'https://forge.invalid/x.git'), 'a')).toBe(one);
+    expect(host(path.join(dir, 'two'), 'b')).not.toBe(one);
+    expect(host(folder('elsewhere', 'https://forge.invalid/y.git'), 'a')).not.toBe(one);
   });
 
   test('is marked shared when the campaign keeps its state on the state branch', () => {
@@ -202,7 +214,8 @@ describe('gitClaimStore on a real remote', () => {
   });
 
   test('a new worktree on the same host takes over the claim of a stopped session after the lease', () => {
-    const [old, next] = ['a', 'b'].map((name) => ({ store: clone(name), me: claimHolder(path.join(dir, name), 'claude') }));
+    const [old, next] = ['a', 'b'].map((name) => ({ store: clone(name), me: claimHolder(path.join(dir, name), 'claude', {}) }));
+    expect([old.me.shared, next.me.shared]).toEqual([undefined, undefined]);
     acquireClaims(old.store, [7], old.me, T0);
     expect(acquireClaims(next.store, [7], next.me, T0 + CLAIM_LEASE_MS).won).toEqual([]);
     expect(acquireClaims(next.store, [7], next.me, T0 + CLAIM_LEASE_MS + 1).won).toEqual([7]);
