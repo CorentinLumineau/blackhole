@@ -316,7 +316,8 @@ every `gh` argv the fake forge did not script and the permission denials, and ex
 bun run scripts/e2e-live.ts mini --max-budget-usd 5 --model <pinned-model-id> [--dir <dir>]
 ```
 
-`run` first refuses, spending nothing, when the plugin tree or a build input has uncommitted changes, when the plugin
+`run` first refuses, spending nothing, when the plugin tree, a build input, `e2e/bin`, `e2e/evals` or `e2e/live` has
+uncommitted changes, when the plugin
 tree differs from a build of the checkout (`bun run build`), or when `--plugin-dir` is outside the checkout and `--out`
 is `e2e/attestation.json`.
 

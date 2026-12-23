@@ -344,6 +344,6 @@ Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exis
   API key, so a release needs no T5 run: an absent `e2e/attestation.json` is normal, and its checks apply only
   when the file exists. `bun run verify`, `bun test` and V-E2E-01 block pull requests as before.
 - **2026-12-23 — The attestation covers the plugin that ran (#3018).** `e2e-live.ts run` refuses an uncommitted
-  change to the plugin tree or a build input, a plugin tree that differs from a build of the checkout, and a
+  change to the plugin tree, a build input or what the run reads under `e2e/`, a plugin tree that differs from a build of the checkout, and a
   `--plugin-dir` outside the checkout when `--out` is `e2e/attestation.json`. `workflows/` and `schemas/`, which the
   build copies into the plugin, join the trees whose change makes an attestation stale.

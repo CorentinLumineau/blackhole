@@ -139,6 +139,22 @@ describe('assertRunsHead', () => {
     });
   });
 
+  test.each(['e2e/evals/case/prompt.md', 'e2e/bin/gh', 'e2e/live/sandbox/forge.json'])('refuses an uncommitted %s, which the run reads', (rel) => {
+    checkout((dir) => {
+      fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(dir, rel), 'x');
+      expect(check(dir)).toThrow('uncommitted changes');
+    });
+  });
+
+  test('accepts the attestation an earlier run left uncommitted', () => {
+    checkout((dir) => {
+      fs.mkdirSync(path.join(dir, 'e2e'));
+      fs.writeFileSync(attestation(dir), '{}');
+      expect(check(dir)).not.toThrow();
+    });
+  });
+
   test('refuses a committed plugin tree that was not rebuilt', () => {
     checkout((dir) => {
       fs.writeFileSync(path.join(dir, 'src', 'a'), 'two');

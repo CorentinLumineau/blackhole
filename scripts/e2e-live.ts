@@ -68,6 +68,9 @@ function checkCaptures(baseline: string | undefined, plugin: string | undefined,
   return evaluateSpike({ baseline: side(baseline), plugin: side(plugin), declaredEvents: declaredHookEvents(pluginDir) });
 }
 
+/** What a live run reads besides the plugin. Not all of `e2e/`: the run writes its attestation there. */
+const RUN_INPUTS = ['e2e/bin', 'e2e/evals', 'e2e/live'];
+
 /**
  * An attestation names HEAD, so the plugin that runs has to be HEAD's: built from this checkout's sources, with neither
  * edited since the commit. A plugin tree elsewhere cannot be checked and may only be attested to another file.
@@ -78,9 +81,9 @@ export function assertRunsHead(repoRoot: string, pluginDir: string, outPath: str
     if (path.resolve(outPath) !== path.join(repoRoot, ATTESTATION_REL)) return;
     throw new Error(`--plugin-dir ${pluginDir} is outside the checkout; pass --out to attest it elsewhere than ${ATTESTATION_REL}`);
   }
-  const status = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', relative, ...BUILD_INPUTS], { encoding: 'utf8' });
+  const status = spawnSync('git', ['-C', repoRoot, 'status', '--porcelain', '--', relative, ...BUILD_INPUTS, ...RUN_INPUTS], { encoding: 'utf8' });
   if (status.status !== 0) throw new Error(`git status failed: ${status.stderr}`);
-  if (status.stdout.trim()) throw new Error(`uncommitted changes in the plugin tree or a build input; commit them first:\n${status.stdout.trimEnd()}`);
+  if (status.stdout.trim()) throw new Error(`uncommitted changes in the plugin tree, a build input or a run input; commit them first:\n${status.stdout.trimEnd()}`);
   assertPluginBuilt(repoRoot, path.resolve(pluginDir));
 }
 
