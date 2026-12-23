@@ -396,21 +396,12 @@ describe('release-cadence.yml', () => {
     expect(releaseYaml).toContain('tag_name: ${{ inputs.tag || github.ref_name }}');
   });
 
-  test('does not set repo variables or secrets; token is env-only on the cut step', () => {
+  test('sets no repo variable or secret, and hands the cut no model token or CLI', () => {
     expect(yaml).not.toMatch(/^\s+gh variable set/m);
     expect(yaml).not.toMatch(/^\s+gh secret set/m);
-    expect(yaml).toContain('CLAUDE_CODE_');
-    expect(yaml).toContain('OAUTH_TOKEN: ${{ secrets.');
-    expect(yaml).toContain('@anthropic-ai/claude-code@');
-    expect(yaml).toContain('Claude Code install failed');
-    expect(yaml).toContain('deterministic notes');
-    expect(yaml).toContain('optional Sonnet');
-    expect(yaml).toContain('title=Sonnet notes skipped');
-    expect(yaml.toLowerCase().includes('h' + 'aiku')).toBe(false);
-    const cutStep = yaml.split('name: Cut release')[1] ?? '';
-    expect(cutStep).toContain('OAUTH_TOKEN');
-    const noticeStep = yaml.split('name: Surface disabled bootstrap gate')[1]?.split('cut:')[0] ?? '';
-    expect(noticeStep.includes('OAUTH_TOKEN')).toBe(false);
+    expect(yaml).not.toContain('secrets.');
+    expect(yaml).not.toContain('claude-code');
+    expect(yaml).not.toContain('npm i ');
   });
 
   test('skips a stale SHA and checks Verify via the cut script, not a second publisher', () => {
