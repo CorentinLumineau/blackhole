@@ -308,7 +308,11 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, conclusions[0], GATE_JOB), checkRun(2, 11, conclusions[1], GATE_JOB)], check_runs_total_count: 2 }),
     listWorkflowRunsForSha: () => [suiteRun(101, 10, conclusions[0], 'pr-fast-gate'), suiteRun(102, 11, conclusions[1], 'pr-fast-gate')],
   });
-  const viaRuns = (conclusions: [string, string]) => ({ ...dupGate(conclusions), listCheckRunsSnapshot: forbidden });
+  const viaRuns = (conclusions: [string, string]) => ({
+    ...dupGate(conclusions),
+    listCheckRunsSnapshot: forbidden,
+    listRunJobs: (_repo: string, id: number) => [run('gate', 'completed', conclusions[id - 101])],
+  });
 
   test('#2893 a cancelled gate run does not hide a success of its producer, from checks or from runs, in either order', () => {
     for (const read of [dupGate, viaRuns]) {
@@ -328,6 +332,28 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(otherProducer).blocking_reasons).toEqual(['gate-failed:cancelled']);
     const unreadable = { ...dupGate(['success', 'cancelled']), listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } };
     expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:cancelled']);
+  });
+
+  test('#2893 a cancelled gate run that held a job the successful one did not run still blocks', () => {
+    const rows = (first: ReturnType<typeof checkRun>[]) => ({
+      ...dupGate(['success', 'cancelled']),
+      listCheckRunsSnapshot: () => ({ check_runs: [...first, checkRun(3, 11, 'cancelled', 'pr-fast-gate / e2e')], check_runs_total_count: first.length + 1 }),
+    });
+    expect(check(rows([checkRun(1, 10, 'success', GATE_JOB)])).blocking_reasons).toEqual(['gate-failed:cancelled']);
+    expect(check(rows([checkRun(1, 10, 'success', GATE_JOB), checkRun(2, 10, 'success', 'pr-fast-gate / e2e')])).blocking_reasons).toEqual([]);
+
+    const withJobs = (success: string[][], cancelled: string[]) =>
+      check({ ...viaRuns(['success', 'cancelled']), listRunJobs: (_repo, id) => (id === 101 ? success.map(([name, conclusion]) => run(name, 'completed', conclusion)) : cancelled.map((name) => run(name, 'completed', 'cancelled'))) }).blocking_reasons;
+    expect(withJobs([['labels', 'success'], ['gate', 'skipped']], [])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([['gate', 'success']], ['gate', 'e2e'])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([], [])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([['gate', 'success'], ['e2e', 'neutral']], ['e2e'])).toEqual([]);
+    const unread = check({ ...viaRuns(['success', 'cancelled']), listRunJobs: () => { throw new Error('HTTP 403'); } });
+    expect(unread.blocking_reasons).toEqual(['gate-failed:cancelled']);
+  });
+
+  test('#2893 in the fallback a workflow whose name only starts like the gate is not the gate', () => {
+    expect(check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => [run('pr-fast-gate / docs')] }).blocking_reasons).toEqual(['gate-absent']);
   });
 
   const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
