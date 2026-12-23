@@ -1042,6 +1042,20 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
       expect(entry(1).dispatch).toBeUndefined();
     });
 
+    test('a new container on the state branch waits for the lease of the one before it, then continues the work where it stood', async () => {
+      fs.writeFileSync(path.join(campaign(), 'run-context.json'), JSON.stringify({ route: { state_store: 'branch' } }));
+      seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(1) } });
+      const { store: claimRefs, refs } = memoryStore();
+      const sync = (hoursAgo: number) => {
+        refs.set(1, { oid: `s${hoursAgo}`, record: claimRecord({ lane: 'claude', holder: 'bbbbbbbbbbbb', shared: true }, at(hoursAgo)) });
+        return runForgeSync(campaign(), { adapter: forge([issue(1)], [prRow(10, { headRefName: 'claude/issue-1', body: 'Closes #1' })]), now: NOW, signs, claimRefs });
+      };
+      await sync(1);
+      expect(entry(1)).toMatchObject({ status: 'blocked', phase: 'review', pr: 10, notes: 'another lane: in-progress:claude@bbbbbbbb' });
+      await sync(3);
+      expect(entry(1)).toMatchObject({ status: 'ready', phase: 'review', pr: 10, notes: null });
+    });
+
     test('a sync renews the claims behind running work and frees those of finished issues; a dry run writes none', async () => {
       const { store: claimRefs, refs } = memoryStore();
       const queue = () => seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(0) }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } });

@@ -424,10 +424,11 @@ Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/
 `{verdict, issue, lane, user, held_by, warning}`.
 
 **The claim ref decides** (`scripts/lib/claim-ref.ts`, ADR-139 § 5), with or without a lane: the git ref
-`refs/blackhole/claims/issue-<N>` on `origin` names one campaign on one machine, so two hosts, two lanes or
-two clones of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
+`refs/blackhole/claims/issue-<N>` on `origin` names one campaign in one clone, so two hosts, two lanes, two clones or
+two cloud containers of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
 milestone in flight. Not renewed for 2 hours it is expired, and 4 hours later another campaign may take it over
-and continue its branch. `held_by` is then `<lane>@<holder>`.
+and continue its branch; one of the same lane on the same state branch, such as a restarted container, needs only the
+2 hours. `held_by` is then `<lane>@<holder>`.
 
 **The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
 also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed

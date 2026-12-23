@@ -4,7 +4,7 @@ summary: "Every entity the campaign drives (initiative, milestone, issue, pull r
 status: accepted
 review_trigger: "on a new state or edge in scripts/lib/lifecycle.ts, a change to the claim lease or grace, or a forge that refuses refs/blackhole/*"
 created: 2026-12-22
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-053-behaviour-e2e-suite.md
@@ -198,11 +198,11 @@ I3 is a repair, not a refusal. A worker dies between two writes, so refusing the
 
 A claim is one ref, `refs/blackhole/claims/issue-<N>`. Acquiring it is a push that must create the ref; the server accepts one of two concurrent creates. Renewing, taking over and releasing are pushes of a child commit, which the server refuses when the ref moved. No force push is used anywhere.
 
-The commit message holds the lane, a hash of host and campaign directory, and the time. The hash keeps host names out of a public repository. The `in-progress:<lane>` label stays as the signal people read.
+The commit message holds the lane, the holder and the time. The holder is a hash of the host name, the campaign directory and a random id kept in the clone's git directory. The hash keeps host names out of a public repository. The id is needed because cloud containers can share both a host name and a path; without it two of them would read one claim as their own. The `in-progress:<lane>` label stays as the signal people read.
 
 The lease is 2 hours after the last renewal, and another holder may take over after 4 more hours. The sum is above five hours on purpose: a campaign waiting for a five-hour usage window does not lose its work. A holder checks its claim before a push and before a merge, and stops when it lost it.
 
-Two campaigns that share one state branch are one line of work: a new cloud container continues what the last one left. Such a successor takes an expired claim over at once, without the grace.
+Two campaigns of one lane that share one state branch are one line of work: a new cloud container continues what the last one left. It is another holder, since nothing tells a dead container from one still running, so it waits for the lease. Then it takes the claim over at once, without the grace.
 
 An issue that had a claim before keeps its history: whoever holds it next continues the branch of the last holder. An issue branch with no claim behind it still blocks, since it may belong to a tool that knows no claim ref.
 

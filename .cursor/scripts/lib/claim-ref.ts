@@ -1,9 +1,11 @@
 import { spawnSync } from 'child_process';
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { resolveStateStore } from './campaign-status/keep-awake.ts';
+import { withDirMutex } from './file-lock.ts';
+import { readTextIfPresent } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
 import { LANE_NAME } from './lane.ts';
@@ -23,7 +25,7 @@ export const CLAIM_GRACE_MS = 4 * 60 * 60_000;
 /** An own claim older than this is renewed by the forge sync, well inside the lease. */
 export const CLAIM_RENEW_MS = 30 * 60_000;
 
-/** One campaign on one machine. `shared`: its state travels on the state branch, so another machine can continue its work. */
+/** One campaign in one clone. `shared`: its state travels on the state branch, so another machine can continue its work. */
 export type ClaimHolder = { lane: string; holder: string; shared?: true };
 export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string };
 export type ClaimTip = { oid: string; record: ClaimRecord };
@@ -48,11 +50,29 @@ const isStateShared = (campaignDir: string, env: Record<string, string | undefin
   }
 };
 
+/**
+ * A random id of the clone `repoDir` sits in, made on first use. It lives in the git common dir, which no clone, push or state
+ * branch carries over: cloud containers share a host name and a path, so only this tells two of them apart. Empty outside a
+ * repository, where there is no claim ref to hold.
+ */
+function cloneId(repoDir: string): string {
+  const common = claimGit(repoDir, ['rev-parse', '--git-common-dir']);
+  if (!common.ok) return '';
+  const file = path.join(path.resolve(repoDir, common.stdout.trim()), 'blackhole', 'clone-id');
+  const make = (): string => {
+    const id = randomUUID();
+    fs.writeFileSync(`${file}.tmp`, id);
+    fs.renameSync(`${file}.tmp`, file);
+    return id;
+  };
+  return readTextIfPresent(file) || withDirMutex(`${file}.lock`, () => readTextIfPresent(file) || make());
+}
+
 /** The identity a campaign claims under. The host name and the path are hashed: claim refs of a public repo are public. */
 export function claimHolder(campaignDir: string, lane: string, env: Record<string, string | undefined> = process.env): ClaimHolder {
   const dir = path.resolve(campaignDir);
   const real = fs.existsSync(dir) ? fs.realpathSync(dir) : dir;
-  const holder = createHash('sha256').update(`${os.hostname()}\n${real}`).digest('hex').slice(0, 12);
+  const holder = createHash('sha256').update(`${os.hostname()}\n${real}\n${cloneId(path.dirname(dir))}`).digest('hex').slice(0, 12);
   return { lane, holder, ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
 }
 

@@ -187,6 +187,51 @@ describe('gitClaimStore on a real remote', () => {
     expect([...a.read()].map(([n, t]) => [n, t.record.holder])).toEqual([[7, B.holder], [8, A.holder]]);
   });
 
+  describe('two containers with one host name and one path', () => {
+    const lane = 'claude';
+    /** A session of a new container: a clone at the path the one before it had, on the same host name. */
+    const session = (store: 'branch' | 'local' = 'branch'): { me: ClaimHolder; claims: ClaimStore } => {
+      const at = path.join(dir, 'repo');
+      if (fs.existsSync(at)) fs.renameSync(at, fs.mkdtempSync(path.join(dir, 'gone-')));
+      const claims = clone('repo');
+      const campaign = path.join(at, '.blackhole');
+      fs.mkdirSync(campaign);
+      fs.writeFileSync(path.join(campaign, 'run-context.json'), JSON.stringify({ route: { state_store: store } }));
+      const me = claimHolder(campaign, lane);
+      expect(claimHolder(campaign, lane)).toEqual(me);
+      return { me, claims };
+    };
+
+    test('exactly one wins an issue; the other can neither pass its check nor free it', () => {
+      const first = session();
+      expect(acquireClaims(first.claims, [7], first.me, T0).won).toEqual([7]);
+      const second = session();
+      expect(acquireClaims(second.claims, [7], second.me, T0 + 1)).toMatchObject({ won: [], lost: [{ issue: 7, by: { holder: first.me.holder } }] });
+      expect(checkClaim(second.claims, 7, second.me, T0 + 1)).toMatchObject({ verdict: 'LOST' });
+      expect(releaseClaims(second.claims, [7], second.me, T0 + 1)).toEqual([]);
+      expect(checkClaim(second.claims, 7, first.me, T0 + 1)).toEqual({ verdict: 'OWN' });
+    });
+
+    test('the later one continues the work after the lease when they share the state branch, else after the grace too', () => {
+      for (const [issue, store, wait] of [[7, 'branch', CLAIM_LEASE_MS], [8, 'local', CLAIM_LEASE_MS + CLAIM_GRACE_MS]] as const) {
+        const first = session(store);
+        acquireClaims(first.claims, [issue], first.me, T0);
+        const next = session(store);
+        expect(acquireClaims(next.claims, [issue], next.me, T0 + wait).won).toEqual([]);
+        expect(acquireClaims(next.claims, [issue], next.me, T0 + wait + 1).won).toEqual([issue]);
+      }
+    });
+  });
+
+  test('a copy of a clone is another holder than its original', () => {
+    clone('a');
+    const holderOf = (name: string): string => claimHolder(path.join(dir, name, '.blackhole'), 'claude').holder;
+    const original = holderOf('a');
+    fs.cpSync(path.join(dir, 'a'), path.join(dir, 'b'), { recursive: true });
+    expect(holderOf('b')).not.toBe(original);
+    expect(holderOf('a')).toBe(original);
+  });
+
   test('an atomic write lands on every ref or on none', () => {
     const a = clone('a');
     const b = clone('b');
