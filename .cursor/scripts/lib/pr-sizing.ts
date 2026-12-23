@@ -36,6 +36,8 @@ export type PrSizing = {
   size_loc: PrSizingSizeLoc;
   ac_tag_pattern: string | null;
   gate_tiers: string[] | null;
+  /** Repo-relative globs: an issue that may touch one is never grouped. */
+  solo_paths: readonly string[];
   initiatives: Record<string, PrSizingBudgetOverride>;
 };
 
@@ -66,12 +68,13 @@ export const PR_SIZING_CONFIG_DEFAULTS = {
   batch_gate_allows: false,
   ac_tag_pattern: null,
   gate_tiers: null,
+  solo_paths: [],
   initiatives: {},
 } as const satisfies Omit<PrSizing, keyof typeof PR_SIZING_BUDGETS>;
 
 export const PR_SIZING_DEFAULTS: PrSizing = { ...PR_SIZING_CONFIG_DEFAULTS, ...PR_SIZING_BUDGETS, weights: { ...PR_SIZING_BUDGETS.weights }, size_loc: { ...PR_SIZING_BUDGETS.size_loc } };
 
-const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc }, initiatives: {} });
+const fresh = (): PrSizing => ({ ...PR_SIZING_DEFAULTS, weights: { ...PR_SIZING_DEFAULTS.weights }, size_loc: { ...PR_SIZING_DEFAULTS.size_loc }, solo_paths: [], initiatives: {} });
 
 /** The grouping engine (`proposeGroups`, `planWave`, R6) is in; the effective mode still waits on `consumer_gate_ready` and `ac_tag_pattern`, so no config changes behaviour by this switch alone. */
 export const PR_SIZING_ENGINE_ACTIVE = true;
@@ -148,6 +151,12 @@ export function readPrSizing(config: Record<string, unknown>): PrSizing {
       throw new Error(`${ROOT}.gate_tiers: expected an array of strings or null, got ${describe(raw.gate_tiers)}`);
     }
     sizing.gate_tiers = raw.gate_tiers as string[];
+  }
+  if (raw.solo_paths !== undefined) {
+    if (!Array.isArray(raw.solo_paths) || !raw.solo_paths.every((g) => typeof g === 'string' && g !== '' && !/^(?:\.{0,2}\/|!)|^\s|\s$|\\/.test(g))) {
+      throw new Error(`${ROOT}.solo_paths: expected an array of globs relative to the repository root, got ${describe(raw.solo_paths)}`);
+    }
+    sizing.solo_paths = raw.solo_paths as string[];
   }
   if (raw.initiatives !== undefined) sizing.initiatives = parseInitiatives(raw.initiatives);
   return sizing;

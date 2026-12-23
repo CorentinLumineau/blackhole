@@ -79,6 +79,17 @@ describe('selectReviewFindings', () => {
     expect(selected.map((f) => f.id)).toEqual(['F-4', 'F-2']);
   });
 
+  test.each(['resolved', 'fixed-in-pr'])('#2941 a %s BLOCK whose latest recheck is not_fixed is selected and blocks the verdict', (status) => {
+    const ledger = {
+      findings: [
+        { id: 'F-9', vcode: 'V-DRY-01', severity: 'BLOCK', phase: 'review', issue_ref: 50, pr_ref: 12, file: 'scripts/a.ts', line: 1, summary: 'x', status, recheck: [{ verdict: 'fixed' }, { verdict: 'not_fixed' }] },
+      ],
+    } as never;
+    expect(selectReviewFindings(ledger, 50, 12).map((f) => f.id)).toEqual(['F-9']);
+    const out = renderReviewMarkdown({ issueNumber: 50, issueTitle: 't', prNumber: 12, branchName: 'b', headSha: 'deadbeef', ledger, today: '2026-08-12' });
+    expect(out.markdown).toContain('**Verdict: CHANGES REQUESTED**');
+  });
+
   test.each(['wrong', 'intentional', 'not-worth'])('a BLOCK finding closed as %s is not promoted', (status) => {
     const selected = selectReviewFindings(
       {

@@ -76,25 +76,10 @@ jobs:
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
-      # Must run before "Run build" below: scripts/verify.hooks.test.ts reads the git-tracked
-      # bundle trees straight off disk, with no build self-invocation, to assert the committed
-      # mirrors match their sources. A build earlier in this same job would silently regenerate
-      # a stale mirror before that assertion runs, turning it into a tautology that passes
-      # whether or not the committed output is actually in sync.
-      #
-      # scripts/lib/test-ci.ts runs the read-only/tmpdir suite in parallel FIRST (`--parallel=4` on
-      # ubuntu-latest, `--parallel=3` bounded by MBA_JOB_WORKERS on macmini) with repo-mutating
-      # test files (`scripts/build.test.ts`, `scripts/verify.runner.test.ts`) excluded via
-      # `--path-ignore-patterns`, then runs those repo-mutating files serially AFTER so neither
-      # concurrent checkout mutation nor premature mirror regeneration can occur (#2550).
-      # It carries --timeout 60000 via CLI flag (bun 1.4.2 ignores bunfig.toml's [test] timeout),
-      # and CI_SKIP_E2E_FALSIFIABLE=1 skips the duplicate --prove-falsifiable pass already covered
-      # by .github/workflows/e2e-falsifiable.yml on e2e-touching PRs.
-      - name: Run test suite
+      # The test files that rebuild the checkout in place. Every other file runs in test-ubuntu.
+      - name: Run repo-mutating tests
         if: ${{ steps.green.outputs.hit != 'true' && runner.os != 'Windows' }}
-        run: bun run scripts/lib/test-ci.ts --workers 4
-        env:
-          CI_SKIP_E2E_FALSIFIABLE: "1"
+        run: bun run scripts/lib/test-ci.ts --pass serial
 
       # Windows runs a portable subset: the specs PlatformAdapter (#1755) made OS-independent. Widen it as more specs are ported.
       - name: Run test suite (Windows portable subset)
@@ -128,6 +113,67 @@ jobs:
         with:
           mode: record
           job: verify
+
+
+  # The read-only/tmpdir test files, split over jobs because the suite is CPU-bound on a 4-vCPU runner.
+  # The shard list and the total in `--shard` change together (scripts/lib/test-ci.test.ts holds them equal).
+  test-ubuntu:
+    name: Test Suite (ubuntu-latest, shard ${{ matrix.shard }})
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    # Bounds a hang: a shard takes about a minute, and test-ci.ts kills a stalled pass after 10.
+    timeout-minutes: 15
+    # Hosted runners have no git identity, and test fixtures commit in throwaway repos.
+    env:
+      GIT_AUTHOR_NAME: blackhole-ci
+      GIT_AUTHOR_EMAIL: ci@blackhole.local
+      GIT_COMMITTER_NAME: blackhole-ci
+      GIT_COMMITTER_EMAIL: ci@blackhole.local
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check green-tree marker
+        id: green
+        uses: ./.github/actions/green-tree
+        with:
+          mode: check
+          job: tests-${{ matrix.shard }}
+          check_name: Test Suite (ubuntu-latest, shard ${{ matrix.shard }})
+
+      - name: Setup Bun
+        if: ${{ steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        if: ${{ steps.green.outputs.hit != 'true' }}
+        run: bun install --frozen-lockfile --ignore-scripts
+
+      # No step of this job may build: scripts/verify.hooks.test.ts compares the committed bundle
+      # mirrors with their sources, and a build would refresh a stale mirror before it looks.
+      # --timeout 60000 comes from test-ci.ts (bun ignores bunfig.toml's [test] timeout), and
+      # CI_SKIP_E2E_FALSIFIABLE=1 skips the --prove-falsifiable pass that e2e-falsifiable.yml runs.
+      - name: Run test suite
+        if: ${{ steps.green.outputs.hit != 'true' }}
+        run: bun run scripts/lib/test-ci.ts --pass parallel --shard ${{ matrix.shard }}/2 --workers 4
+        env:
+          CI_SKIP_E2E_FALSIFIABLE: "1"
+
+      - name: Record green tree
+        if: ${{ success() && steps.green.outputs.hit != 'true' }}
+        uses: ./.github/actions/green-tree
+        with:
+          mode: record
+          job: tests-${{ matrix.shard }}
 
 
   # Classifies the change as docs-only so verify-macos (the scarce Mac mini pool) can be skipped.
@@ -222,6 +268,7 @@ jobs:
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # Stays before "Run build", for the reason given in test-ubuntu.
       - name: Run test suite
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun run scripts/lib/test-ci.ts --workers 3 --cap-env MBA_JOB_WORKERS
@@ -309,10 +356,10 @@ jobs:
 
 
   # Preserves the exact 'Protocol Conformance' required check name; hosted ubuntu + windows matrix
-  # legs plus claude-plugin-validate. verify-macos is intentionally omitted from needs (#1976).
+  # legs plus the ubuntu test shards and claude-plugin-validate. verify-macos is intentionally omitted from needs (#1976).
   protocol-conformance:
     name: Protocol Conformance
-    needs: [verify, claude-plugin-validate]
+    needs: [verify, test-ubuntu, claude-plugin-validate]
     # Compares needs.*.result only and checks nothing out on ubuntu-latest.
     if: ${{ !startsWith(github.ref, 'refs/tags/') && always() }}
     runs-on: ubuntu-latest
@@ -320,8 +367,8 @@ jobs:
     steps:
       - name: Require all verify jobs to succeed
         run: |
-          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.claude-plugin-validate.result }}" != "success" ]; then
-            echo "verify=${{ needs.verify.result }} claude-plugin-validate=${{ needs.claude-plugin-validate.result }}"
+          if [ "${{ needs.verify.result }}" != "success" ] || [ "${{ needs.test-ubuntu.result }}" != "success" ] || [ "${{ needs.claude-plugin-validate.result }}" != "success" ]; then
+            echo "verify=${{ needs.verify.result }} test-ubuntu=${{ needs.test-ubuntu.result }} claude-plugin-validate=${{ needs.claude-plugin-validate.result }}"
             exit 1
           fi
 

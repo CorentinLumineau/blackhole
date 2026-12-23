@@ -53,6 +53,63 @@ describe('wave-plan plan', () => {
     expect(r.code).toBe(0);
   });
 
+  test('#2938 two ready issues whose globs cover one file are not planned in the same wave', () => {
+    const queue = { issues: { '1': { status: 'ready', pareto: p(10, 1), touch_paths: ['scripts/lib/pace-*.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['scripts/lib/pace-gate.ts'] } } };
+    const r = run('plan', '--campaign-dir', campaign(queue));
+    expect(JSON.parse(r.out).held).toMatchObject([{ id: 'o/a#2', reason: 'overlap' }]);
+  });
+
+  test.each<[string, number, unknown]>([
+    ['a degrade verdict without batch_size', 5, { verdict: 'degrade' }],
+    ['an unknown verdict name', 5, { verdict: 'DEFER', batch_size: 0, reasons: [] }],
+    ['an empty object', 5, {}],
+    ['a pace verdict', 5, JSON.parse(GATES[1])],
+    ['a usage verdict passed as --pace', 1, JSON.parse(GATES[3])],
+    ['a pace verdict passed as --usage', 3, JSON.parse(GATES[1])],
+    ['an empty --usage', 3, {}],
+    ['an empty --pace', 1, {}],
+  ])('#2938 %s exits 2 naming the flag', (_name, at, value) => {
+    const gates = [...GATES];
+    gates[at] = JSON.stringify(value);
+    const r = run('plan', '--campaign-dir', campaign(heavy), ...gates);
+    expect(r.code).toBe(2);
+    expect(r.out).toBe('');
+    expect(r.err).toContain(`${gates[at - 1]} needs the`);
+  });
+
+  test('#2938 every verdict value of each gate is accepted', () => {
+    const dir = campaign(heavy);
+    const planned = (at: number, value: unknown) => {
+      const gates = [...GATES];
+      gates[at] = JSON.stringify(value);
+      return run('plan', '--campaign-dir', dir, ...gates).code;
+    };
+    for (const verdict of ['STOP-NEW', 'THROTTLE', 'HOLD', 'SCALE-UP', 'unavailable']) expect(planned(1, { verdict, concurrency: 1, reasons: ['r'], wake_at: null })).toBe(0);
+    for (const verdict of ['GO', 'NO-SPAWN', 'STOP-WORKERS', 'NO-NEW-STARTS', 'STOP-CAMPAIGN', 'PACE-WAIT', 'SKIP', 'unavailable']) {
+      expect(planned(3, { schema_version: 1, verdict, workers: 0, reasons: ['r'], wake_at: 1800000000, hours_to_reset: null, weekly_fit: null, five_hour_pct: 12.5, weekly_pct: null })).toBe(0);
+    }
+    for (const verdict of ['go', 'degrade', 'defer', 'unavailable']) expect(planned(5, { verdict, batch_size: 1, reasons: ['r'] })).toBe(0);
+  });
+
+  test('#2938 the stdout of each gate CLI is accepted unchanged', () => {
+    const dir = campaign(heavy);
+    const gate = (script: string, ...args: string[]) => {
+      const r = Bun.spawnSync(['bun', path.join(import.meta.dir, script), ...args], { stderr: 'pipe', stdout: 'pipe', cwd: dir });
+      expect(r.exitCode).toBe(0);
+      return r.stdout.toString().trim();
+    };
+    const config = path.join(dir, 'config.json');
+    const windows = JSON.stringify({ five_hour: { used_percentage: 10, resets_at: 1800003600 }, seven_day: { used_percentage: 20, resets_at: 1800600000 } });
+    const pace = gate('pace-gate.ts', '--current', '1', '--max', '4', '--config', config, '--cache', path.join(dir, 'no-cache.json'), '--host', 'claude');
+    const resource = gate('resource-gate.ts', '--requested', '4');
+    const usages = [
+      gate('usage-budget.ts', '--parallel-max', '4', '--config', config, '--host', 'generic'),
+      gate('usage-budget.ts', '--floor', '50', '--config', config, '--usage', windows, '--now', '1800000000'),
+      gate('usage-budget.ts', '--floor', '50', '--config', config, '--host', 'generic'),
+    ];
+    for (const usage of usages) expect(run('plan', '--campaign-dir', dir, '--pace', pace, '--usage', usage, '--resource', resource).err).not.toContain('needs the');
+  });
+
   test('light-only candidates need no gates, and open slots with nothing to spawn print idle', () => {
     const r = run('plan', '--campaign-dir', campaign(light));
     expect(r.code).toBe(0);
@@ -349,6 +406,17 @@ describe('wave-plan check multi-repo receipt', () => {
     const units = (extra: object) => JSON.parse(run('plan', '--campaign-dir', campaign(milestone, { repo: 'o/a', scaling: { floor: 1, cap: 4 }, ...extra })).out).units.map((u: { id: string }) => u.id);
     expect(units({})).toEqual(['o/a#1', 'o/a#2']);
     expect(units({ default_touch_paths: ['src/b/y.ts'] })).toEqual(['o/a#1']);
+  });
+
+  test('each campaign keeps its own protected zones', () => {
+    const queue = {
+      issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['db/u.ts'] } },
+      initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },
+    };
+    const open = campaign(queue, { repo: 'o/a' });
+    const zoned = campaign(queue, { repo: 'o/b', wave_scheduling: { pr_sizing: { solo_paths: ['db/**'] } } });
+    const units = JSON.parse(run('plan', '--campaign-dir', open, '--campaign-dir', zoned, '--parallel-max', '8').out).units;
+    expect(units.map((u: { id: string; members?: number[] }) => [u.id, u.members]).sort()).toEqual([['o/a#1', [1, 2]], ['o/b#1', undefined], ['o/b#2', undefined]]);
   });
 
   test('a single --campaign-dir writes exactly one receipt', () => {

@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import {
@@ -44,11 +44,9 @@ export async function runMergedBranchCleanup(
   const unknown = unknownFlagKeys(flags, KNOWN_KEYS);
   if (unknown.length) throw new UsageError(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
 
-  // A stray token after --dry-run (`--dry-run true`) parses as a string value; reject it rather than
-  // silently reading it as "not a dry run" and running the destructive sweep live.
-  if (flags['dry-run'] !== undefined && flags['dry-run'] !== true) {
-    throw new UsageError('--dry-run takes no value');
-  }
+  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
+    throw new UsageError(message);
+  });
 
   for (const key of ['campaign-dir', 'repo-root', 'lane', 'branch', 'remote'] as const) {
     if (flags[key] === true) throw new UsageError(`--${key} needs a value`);
@@ -64,7 +62,6 @@ export async function runMergedBranchCleanup(
   const lane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const branch = typeof flags.branch === 'string' ? flags.branch : undefined;
   const remote = typeof flags.remote === 'string' ? flags.remote : 'origin';
-  const dryRun = flags['dry-run'] === true;
 
   const adapter = claimAdapter(campaignDir, config, configPath, 'read', opts.adapter);
   const extra = config as { target_branch?: unknown };

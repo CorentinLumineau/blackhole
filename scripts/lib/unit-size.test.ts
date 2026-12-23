@@ -1,11 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
-import { checkUnitSize, checkUnitsSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
+import { bareSize, checkUnitSize, checkUnitsSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
 
 const sizing = PR_SIZING_DEFAULTS;
 const members = (n: number, size: string, ac_count?: number): SizedMember[] => Array.from({ length: n }, (_, i) => ({ issue: i + 1, size, ac_count }));
 const unit = (over: Partial<SizedUnit> = {}): SizedUnit => ({ key: 'r#1', step: 'implement', members: members(3, 'size:l'), ...over });
 const budgets = (u: SizedUnit) => checkUnitSize(u, sizing).map((r) => r.budget);
+
+test.each<[string | null | undefined, string]>([['size:M', 'm'], ['XL', 'xl'], ['Size:s', 's'], [null, ''], [undefined, '']])('bareSize(%p) is %p', (label, bare) => {
+  expect(bareSize(label)).toBe(bare);
+});
 
 describe('checkUnitSize pre-plan proxies', () => {
   test('three size:l members sum past max_loc at implement', () => {

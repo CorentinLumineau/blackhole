@@ -1121,3 +1121,60 @@ describe('forge-sync agent wait record', () => {
     expect(recorded()).toBe(false);
   });
 });
+
+describe('forge-sync dates an ai-review label against the head (#2939)', () => {
+  const row = (head: string, updatedAt = '2026-11-17T11:00:00Z') => prRow(10, { headRefName: 'blackhole/issue-1', headRefOid: head, body: 'Closes #1', labels: ['ai-review:NEEDS_CHANGES'], updatedAt });
+  const forge = (pr: ReturnType<typeof row>) => fakeForge({ issues: [issue(1)], prs: { all: [pr] } });
+  const sync = async (pr: ReturnType<typeof row>, gap: 'stale' | 'undated' | null) => {
+    const asked: string[] = [];
+    const r = await runForgeSync(campaign(), { adapter: forge(pr), now: NOW, labelGap: (_pr, label) => (asked.push(label), gap) });
+    return { asked, facts: (r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts };
+  };
+
+  test('a label older than the head records no verdict, and is read again only once the PR changed', async () => {
+    const first = await sync(row('aaa'), 'stale');
+    expect(first.asked).toEqual(['ai-review:NEEDS_CHANGES']);
+    expect(first.facts?.verdict).toBeNull();
+    expect((await sync(row('aaa'), 'stale')).asked).toEqual([]);
+    const relabelled = await sync(row('aaa', '2026-11-17T11:30:00Z'), null);
+    expect(relabelled.asked).toEqual(['ai-review:NEEDS_CHANGES']);
+    expect(relabelled.facts?.verdict).toBe('NEEDS_CHANGES');
+  });
+
+  test('a current label is read once per head, and a push dates it again', async () => {
+    expect((await sync(row('aaa'), null)).facts?.verdict).toBe('NEEDS_CHANGES');
+    expect((await sync(row('aaa', '2026-11-17T11:30:00Z'), null)).asked).toEqual([]);
+    const pushed = await sync(row('bbb'), 'stale');
+    expect(pushed.asked).toEqual(['ai-review:NEEDS_CHANGES']);
+    expect(pushed.facts?.verdict).toBeNull();
+  });
+
+  test.each<[string, string | null]>([['LGTM', null], ['NEEDS_CHANGES', 'NEEDS_CHANGES'], ['CRITICAL_ISSUES', 'CRITICAL_ISSUES']])('#2939 an undatable %s label records %p and is read again', async (label, verdict) => {
+    const undatable = { ...row('aaa'), labels: [`ai-review:${label}`] };
+    expect((await sync(undatable, 'undated')).facts?.verdict).toBe(verdict);
+    expect((await sync(undatable, 'undated')).asked).toEqual([`ai-review:${label}`]);
+  });
+
+  test.each<[string, string | null, string | null]>([['only a promotion', null, 'LGTM'], ['a code change', 'changed since aaa: src/a.ts', null]])('#2939 an LGTM awaiting artifact promotion, head moved by %s', async (_name, delta, verdict) => {
+    const lgtm = (head: string) => ({ ...row(head), labels: ['ai-review:LGTM'] });
+    await sync(lgtm('aaa'), null);
+    const file = path.join(campaign(), 'queue.json');
+    const queue = read('queue.json') as { issues: Record<string, Record<string, unknown>> };
+    queue.issues['1'].notes = 'artifact-unpromoted';
+    fs.writeFileSync(file, JSON.stringify(queue));
+    const asked: string[][] = [];
+    const moved = async (head: string) => {
+      const r = await runForgeSync(campaign(), { adapter: forge(lgtm(head)), now: NOW, labelGap: () => 'stale', headGap: (from, to) => (asked.push([from, to]), delta) });
+      return (r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts?.verdict;
+    };
+    expect(await moved('bbb')).toBe(verdict);
+    expect(await moved('bbb')).toBe(verdict);
+    expect(await moved('ccc')).toBe(verdict);
+    expect(asked[0]).toEqual(['aaa', 'bbb']);
+  });
+
+  test('a forge that cannot date a label keeps it as it stands', async () => {
+    const r = await runForgeSync(campaign(), { adapter: forge(row('aaa')), now: NOW });
+    expect((r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts?.verdict).toBe('NEEDS_CHANGES');
+  });
+});

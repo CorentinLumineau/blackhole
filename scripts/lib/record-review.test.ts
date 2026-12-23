@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { aggregateReview } from '../review-aggregate.ts';
 import { drainStep } from './pareto-order.ts';
 import { findAuthorClosedWithoutRecheck } from './merge-gate/review-independence.ts';
 import { planRecordReview } from './record-review.ts';
@@ -178,5 +179,57 @@ describe('planRecordReview ledger', () => {
     const p = recorded({ ledger: null, aggregate: aggregate({ findings: [finding()] }) });
     expect(p.ledger.findings[0].id).toBe('F-00001');
     expect(p.ledger.next_id).toBe(2);
+  });
+
+  const closed = (status: string, severity: string) => ({ id: 'F-00001', ...finding({ severity }), status, reason: 'because' });
+  const aggregated = (prior: Record<string, unknown>, fresh: Record<string, unknown>[] = []) =>
+    aggregateReview({ reviewer: { status: 'complete', findings: fresh as any }, issueRef: 7, prRef: 12, priorFindings: [prior as any] });
+
+  test.each(['wrong', 'intentional', 'not-worth'].flatMap((s) => [[s, 'WARN'], [s, 'BLOCK']]))('#2939 the echo of a %s %s row is not appended again', (status, severity) => {
+    const row = closed(status, severity);
+    const p = recorded({ aggregate: aggregated(row), ledger: ledger([row]) });
+    expect(p.appended).toBe(0);
+    expect(p.ledger.findings).toEqual([row]);
+  });
+
+  test('#2939 a new finding is appended although its reviewer id and file match a closed row', () => {
+    const row = closed('intentional', 'WARN');
+    const fresh = finding({ id: 'F-00001', line: 40, summary: 'another' });
+    const p = recorded({ aggregate: aggregated(row, [fresh]), ledger: ledger([row]) });
+    expect(p.appended).toBe(1);
+    expect(p.ledger.findings[1]).toMatchObject({ id: 'F-00005', line: 40, status: 'open' });
+  });
+
+  test.each(['wrong', 'intentional', 'not-worth'].flatMap((s) => [[s, 'WARN'], [s, 'BLOCK']]))('#2939 another defect at the key of a %s %s row is kept and appended', (status, severity) => {
+    const row = closed(status, severity);
+    const agg = aggregated(row, [finding({ severity, summary: 'a different new defect' })]);
+    expect(agg.findings.map((f) => f.summary).sort()).toEqual(['a different new defect', 'dup']);
+    const p = recorded({ aggregate: agg, ledger: ledger([row]) });
+    expect(p.appended).toBe(1);
+    expect(p.ledger.findings[1]).toMatchObject({ summary: 'a different new defect', status: 'open', severity });
+  });
+
+  test('#2939 a repeat of a closed row at its key stays one echo', () => {
+    const row = closed('intentional', 'BLOCK');
+    const agg = aggregated(row, [finding({ severity: 'BLOCK' })]);
+    expect(agg.findings).toHaveLength(1);
+    expect(recorded({ aggregate: agg, ledger: ledger([row]) }).appended).toBe(0);
+  });
+
+  test.each(['wrong', 'intentional', 'not-worth'])('#2939 a not_fixed recheck reopens a %s row, so the fix round has work', (status) => {
+    const row = closed(status, 'BLOCK');
+    const reviewer = { status: 'complete', findings: [], recheck: [{ finding_id: 'F-00001', verdict: 'not_fixed', evidence: 'still there' }] };
+    const agg = aggregateReview({ reviewer: reviewer as any, issueRef: 7, prRef: 12, priorFindings: [row as any] });
+    const p = recorded({ aggregate: agg, reviewer, ledger: ledger([row]) });
+    expect(p.appended).toBe(0);
+    expect(p.ledger.findings).toHaveLength(1);
+    expect(p.ledger.findings[0]).toMatchObject({ id: 'F-00001', status: 'open', recheck: [{ verdict: 'not_fixed', evidence: 'still there', head: HEAD }] });
+    expect(p.ledger.findings[0]).not.toHaveProperty('reason');
+  });
+
+  test('#2939 a reviewer temporary id that reads like a ledger id is no echo of that row', () => {
+    const row = closed('intentional', 'WARN');
+    const agg = aggregated(row, [finding({ id: 'F-001', status: 'open', summary: 'a different new defect' })]);
+    expect(recorded({ aggregate: agg, ledger: ledger([row]) }).appended).toBe(1);
   });
 });

@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, writeJsonAtomic } from '../fs.ts';
 import { budgetRows } from './budget.ts';
+import { ratioLine } from './issues-per-pr.ts';
 import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { campaignName } from './report.ts';
@@ -97,7 +98,7 @@ export function buildStatusData(r: StatusReport): StatusDatasets {
       id: d.id, kind: d.kind, at: d.at, actor: d.actor, issues: d.issues.join(','), prs: d.prs.join(','), text: d.text, reason: d.reason, outcome: d.outcome,
     })),
     links: r.links.map((l) => ({ ...l })),
-    budget: budgetRows(r.budget),
+    budget: [...budgetRows(r.budget), { key: 'Issues per merged PR (7 days)', value: ratioLine(r.issues_per_pr) }],
     run: runRows(r.run),
     pending: r.pending_decisions.map((d) => ({ ...d })),
   };

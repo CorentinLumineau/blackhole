@@ -127,7 +127,11 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    PR. The card keeps its own options (picking one supersedes what landed) and adds **Drop** (the
    landed outcome stands), recommended unless what landed contradicts the recommended option.
 4. For each answer, by id:
-   - `PD-<n>`: `bun scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
+   - `PD-<n>`: `bun scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`. It refuses an id that
+     a merge of another slot's state has given to another question (`state-branch.md` § Merge and retry): run `decide`
+     again and ask with the current ids. Quote the id that `park` and `resolve` print, never an earlier one. On an id
+     already answered, `resolve` records a refusal and rejects a second approval. A refusal and an approval of one id
+     on one day leave it unapproved: park the question again to get a new id.
      A **Drop** answer resolves with `--answer "dropped: <each landed #n and its status>"`; the
      blocked items that have not landed are promoted as for any other answer.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
@@ -186,6 +190,6 @@ newer than the head's arrival, comments on the PR citing the decision, and print
 - Credential: `BLACKHOLE_OWNER_GH_TOKEN`, else the keyring entry of `BLACKHOLE_OWNER_LOGIN`. The
   ambient `gh` login is never used, and the token is never printed or passed in argv.
 - Refusals (exit 1, nothing changed): the head is not `--expected-head`; the decision is not
-  recorded as resolved to an approving answer (`resolve` records its `PD-` id and answer; rows
+  recorded as resolved to an approving answer, on every row of its latest date (`resolve` records its `PD-` id and answer; rows
   from before that carry neither); the credential is missing, equals `GH_TOKEN`/`GITHUB_TOKEN`, or
   is a bot; the new label event is not newer than the head's arrival or not by the owner.

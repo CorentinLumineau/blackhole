@@ -160,7 +160,7 @@ describe('CI runner trust gate, evaluated per job', () => {
     const rest = yaml.slice(start + 1);
     const next = rest.slice(1).search(/\n {2}[a-z][\w-]*:\n/);
     const block = next === -1 ? rest : rest.slice(0, next + 1);
-    expect(block).toContain('needs: [verify, claude-plugin-validate]');
+    expect(block).toContain('needs: [verify, test-ubuntu, claude-plugin-validate]');
     expect(block).not.toContain('verify-macos');
     expect(block).toContain('always()');
     expect(block).not.toContain('self-hosted');
@@ -259,16 +259,16 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     expect(classify('documentation/a.md\n', 'push', { BEFORE_SHA: '0000000000000000000000000000000000000000' })).toBe('docs_only=false');
   });
 
-  test('the aggregate needs only verify and claude-plugin-validate and is not job-skipped by detect', () => {
+  test('the aggregate needs only verify, test-ubuntu and claude-plugin-validate and is not job-skipped by detect', () => {
     const block = jobBlock('protocol-conformance');
-    expect(block).toMatch(/^ {4}needs: \[verify, claude-plugin-validate\]$/m);
+    expect(block).toMatch(/^ {4}needs: \[verify, test-ubuntu, claude-plugin-validate\]$/m);
     expect(block).not.toContain('detect');
-    for (const job of ['verify', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('docs_only');
+    for (const job of ['verify', 'test-ubuntu', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('docs_only');
   });
 
   const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');
 
-  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s skips heavy steps on a green tree at step level', (job) => {
+  test.each(['verify', 'test-ubuntu', 'verify-macos', 'claude-plugin-validate'])('%s skips heavy steps on a green tree at step level', (job) => {
     const block = jobBlock(job);
     expect(block).toMatch(/uses: \.\/\.github\/actions\/green-tree\n {8}with:\n {10}mode: check\n/);
     expect(block).toContain("steps.green.outputs.hit != 'true'");
@@ -276,7 +276,7 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     expect(block).not.toContain('actions/cache');
   });
 
-  test.each(['verify', 'verify-macos', 'claude-plugin-validate'])('%s records the green marker only after success', (job) => {
+  test.each(['verify', 'test-ubuntu', 'verify-macos', 'claude-plugin-validate'])('%s records the green marker only after success', (job) => {
     const block = jobBlock(job);
     const idx = block.indexOf('mode: record');
     expect(idx, job).toBeGreaterThan(-1);

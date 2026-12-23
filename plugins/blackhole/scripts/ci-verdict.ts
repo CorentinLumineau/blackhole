@@ -1,15 +1,16 @@
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
-import { checksFromSnapshot, ciVerdict, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
+import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
+import { ciVerdict, headChecks, ignoredChecksFromConfig, requiredChecksFromConfig, unconfiguredPendingMessage } from './lib/merge-gate/ci-verdict.ts';
 
 // Merge-gate CI verdict from a checks snapshot file (ADR-050). Exit 0 green, 1 red, 3 pending,
 // 2 usage; the verdict JSON is printed either way.
 
 const USAGE = 'Usage: bun run scripts/ci-verdict.ts --checks <file> [--runs <file>] [--required <check name>]... [--config <path>]\n' +
   '  --required: exact check name that must have run and succeeded (repeatable; overrides merge_ready.required_checks)\n' +
-  '  --config: campaign config to read merge_ready.required_checks and merge_ready.ignored_checks from (default .blackhole/config.json)\n' +
-  '  --runs: the head\'s `GET repos/{repo}/actions/runs?head_sha=<sha>&per_page=100` JSON; it lets a newer pull_request or pull_request_target run of the same workflow and PR replace an older failing or cancelled run, unless that newer run ended NEUTRAL, SKIPPED or CANCELLED; without it every run is judged\n' +
+  '  --config: campaign config to read merge_ready.required_checks and merge_ready.ignored_checks and decisions.owner_gate from (default .blackhole/config.json)\n' +
+  '  --runs: the head\'s `GET repos/{repo}/actions/runs?head_sha=<sha>&per_page=100` JSON; it lets a newer pull_request or pull_request_target run of the same workflow and PR replace an older failing or cancelled run, unless that newer run ended NEUTRAL, SKIPPED or CANCELLED, and drops a cancelled duplicate of a workflow that also succeeded on this head; without it every run is judged\n' +
   '  <file>: REST or GitHub MCP check-runs JSON, a combined-status JSON, both merged (carrying check_runs_total_count; a bare total_count there is pending), or a ForgeCheck[] array; a total_count above the rows listed (an unread page) is pending';
 
 // parseFlags keeps one value per key, so the repeatable --required is collected here. A --required
@@ -46,7 +47,10 @@ const main = (): number => {
     const requiredChecks = flagRequired.length > 0 ? flagRequired : requiredChecksFromConfig(config);
     const ignoredChecks = ignoredChecksFromConfig(config);
     const runs = typeof flags.runs === 'string' ? readJsonFile(flags.runs, flags.runs) : undefined;
-    const checks = checksFromSnapshot(readJsonFile(flags.checks, flags.checks), runs);
+    const owner = ownerGateConfig(config);
+    if (owner && 'invalid' in owner) throw new Error(owner.invalid);
+    const gateWorkflows = [...(owner?.gate_workflow ? [owner.gate_workflow] : []), ...(owner?.gate_workflows ?? [])];
+    const checks = headChecks(readJsonFile(flags.checks, flags.checks), runs, { requiredChecks, gateWorkflows });
     const message = unconfiguredPendingMessage(checks, { requiredChecks, ignoredChecks });
     if (message) console.error(message);
     result = ciVerdict(checks, { requiredChecks, ignoredChecks });

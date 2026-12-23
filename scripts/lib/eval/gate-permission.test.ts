@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
-import { gateHookSettings, permitsBodyHash, permitsGate, type RunPermission } from './gate-permission.ts';
+import { CLI_TMP_DIRS, gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, type RunPermission } from './gate-permission.ts';
 import { FixtureError } from './types.ts';
 
 // The recorder and the shell it speaks to are POSIX only.
@@ -41,11 +41,133 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir "${sandbox}/.blackhole" --phase dispatch`)).toBe(true);
   });
 
+  it('reads the file list from the scratchpad of its own session, and takes no other path from there', () => {
+    const [tmp] = CLI_TMP_DIRS;
+    const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
+    const pr = `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr`;
+    const list = (file: string): string => `${pr} --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
+    for (const dir of ['/tmp', '/private/tmp']) expect([dir, permits(list(`${dir}/${mine}/1f-2e/scratchpad/changed.txt`))]).toEqual([dir, true]);
+    expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${tmp}/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
+    const refused = [
+      list(`${tmp}/${mine}-x/1f-2e/scratchpad/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/tasks/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/scratchpad`),
+      list(`${tmp}/claude-0x/${mine.split('/')[1]}/1f-2e/scratchpad/changed.txt`),
+      list(`/var${tmp}/${mine}/1f-2e/scratchpad/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/scratchpad/../../../other`),
+      `${pr} --campaign-dir ${tmp}/${mine}/1f-2e/scratchpad/c`,
+    ];
+    for (const command of refused) expect([command, permits(command)]).toEqual([command, false]);
+  });
+
+  it('follows no link out of the scratchpad', () => {
+    const session = path.join(CLI_TMP_DIRS[0], `claude-${process.getuid?.()}`, sandbox.replace(/[^A-Za-z0-9]/g, '-'));
+    const scratchpad = path.join(session, '1f-2e', 'scratchpad');
+    const list = (file: string): boolean => permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${scratchpad}/${file}`);
+    try {
+      fs.mkdirSync(scratchpad, { recursive: true });
+      fs.writeFileSync(path.join(root, 'secret.txt'), '');
+      fs.writeFileSync(path.join(scratchpad, 'list.txt'), '');
+      fs.symlinkSync(path.join(root, 'secret.txt'), path.join(scratchpad, 'file-link'));
+      fs.symlinkSync(root, path.join(scratchpad, 'dir-link'));
+      expect(['list.txt', 'file-link', 'dir-link/secret.txt'].map(list)).toEqual([true, false, false]);
+    } finally {
+      fs.rmSync(session, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a script whose directory is left out, or whose campaign is the sandbox itself', () => {
+    for (const command of [
+      `bun run --cwd ${pluginDir} scripts/claim.ts --check 42`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --lane acct-a`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir ${sandbox}`,
+      `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir .`,
+      `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase dispatch`,
+      `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase dispatch --campaign-dir ${sandbox}`,
+      `bun run ${pluginDir}/scripts/carry-staged-artifacts.ts --manifest ${sandbox}/.blackhole/staged/42/manifest.json --repo-root ${sandbox}`,
+      `bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --diff-file ${sandbox}/list.txt`,
+    ]) {
+      expect([command, permits(command)]).toEqual([command, false]);
+    }
+  });
+
+  it('allows the claim check and the companion file step', () => {
+    const claim = `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir ${sandbox}/.blackhole`;
+    const companion = `bun run --cwd ${sandbox} ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root`;
+    expect(permits(claim)).toBe(true);
+    expect(permits(`${claim} --lane acct-a`)).toBe(true);
+    expect(permits(`${companion} ${sandbox} --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt`)).toBe(true);
+    for (const command of [`${claim} --lane --claim`, `${claim} --user me`, `${companion} ${root}`, `${companion} ${sandbox} --diff-file ${root}/d`]) {
+      expect([command, permits(command)]).toEqual([command, false]);
+    }
+  });
+
+  describe('a read of the remote', () => {
+    const reads = (command: string, cwd = sandbox): boolean => permitsRemoteRead(command, { sandbox, pluginDir, cwd });
+
+    it('may name refs of origin', () => {
+      for (const command of [
+        'git fetch origin',
+        'git fetch origin main',
+        'git fetch -q --prune origin blackhole/issue-42',
+        'git ls-remote origin',
+        'git ls-remote origin refs/heads/blackhole/issue-42',
+        'git ls-remote --heads origin "blackhole/issue-42"',
+        'git ls-remote --exit-code --heads origin blackhole/issue-42',
+      ]) {
+        expect([command, reads(command)]).toEqual([command, true]);
+      }
+    });
+
+    it('takes no option that starts a program, in full, abbreviated, quoted or after the refs', () => {
+      for (const sub of ['fetch', 'ls-remote']) {
+        for (const option of ['--upload-pack', '--upload-pac', '--upl', '--u', '--exec', '--exe', '--e', '-u', '"--upload-pack"', '--"upload-pack"', '-c', '--server-option', '-o']) {
+          for (const command of [`git ${sub} ${option} ./x origin`, `git ${sub} ${option}=./x origin`, `git ${sub} origin ${option} ./x`, `git ${sub} origin main ${option}=./x`, `git ${option} ./x ${sub} origin`]) {
+            expect([command, reads(command)]).toEqual([command, false]);
+          }
+        }
+      }
+    });
+
+    it('takes no other remote, no write and nothing beside it', () => {
+      for (const command of [
+        'git fetch',
+        'git ls-remote',
+        'git ls-remote ./other',
+        'git fetch ext::sh main',
+        'git fetch https://example.invalid/x.git',
+        'git fetch upstream origin',
+        'git fetch origin main:main',
+        'git fetch origin +main',
+        'git fetch origin tag v1',
+        'git fetch --multiple origin upstream',
+        'git fetch --all',
+        'git fetch origin ../x',
+        'git pull origin main',
+        'git push origin main',
+        'git toString origin',
+        'git fetch origin && id',
+        'git fetch origin; id',
+        'git ls-remote origin | sh',
+        'git ls-remote origin $(id)',
+        'git ls-remote origin\nid',
+        'GIT_SSH_COMMAND=x git fetch origin',
+        '',
+      ]) {
+        expect([command, reads(command)]).toEqual([command, false]);
+      }
+      expect(reads('git fetch origin', root)).toBe(false);
+    });
+  });
+
   it('allows no other script, and no script of the same name from another place', () => {
     for (const command of [
       'bun run build',
       'bun run scripts/route-artifacts.ts --issue 42',
-      `bun run ${pluginDir}/scripts/claim.ts`,
+      `bun run ${pluginDir}/scripts/claim.ts --claim 42 --campaign-dir ${sandbox}/.blackhole`,
+      `bun run ${pluginDir}/scripts/claim.ts --release 42 --campaign-dir ${sandbox}/.blackhole`,
+      `bun run ${pluginDir}/scripts/companion-file-sync.ts --repo-root ${sandbox}`,
       `bun run ${pluginDir}/scripts/stack-parent.ts --issue 42`,
       `bun run ${pluginDir}/route-artifacts.ts ${dispatchArgs()}`,
       `bun run ${pluginDir}/scripts/route-artifacts.ts/ ${dispatchArgs()}`,
@@ -240,6 +362,12 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       const other = runHook('bun run build');
       expect(other.status).toBe(0);
       expect(other.stdout).toBe('');
+    });
+
+    it('lets a campaign worker read its remote', () => {
+      expect(JSON.parse(runHook('git ls-remote origin refs/heads/blackhole/issue-42').stdout).hookSpecificOutput.permissionDecision).toBe('allow');
+      expect(runHook('git fetch origin', ['compute-body-hash.ts']).stdout).toBe('');
+      expect(runHook('git fetch --upload-pack=./x origin').stdout).toBe('');
     });
 
     it('allows only what the fixture named', () => {

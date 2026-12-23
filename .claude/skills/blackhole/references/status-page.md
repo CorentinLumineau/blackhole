@@ -109,7 +109,7 @@ plugin version, and the Roadmap row — the same top ranks and held lines as the
 
 One Data dashboard per campaign, laid out by `templates/status-dashboard/index.html` (resolve it
 from the plugin root (`$BLACKHOLE_PLUGIN_ROOT`; the repo root when self-hosting)). Its datasets are `overview`, `moves`, `blockers`, `board`,
-`streams`, `scope`, `config`, `decisions`, `links`, `budget` (the usage-budget rows, `budgetRows()`), `run` (`runRows()`: run route, decisions mode with its waiting count, coordination role) and `pending` (the parked owner decisions; `STATUS_DATASET_IDS`; the ids and fields:
+`streams`, `scope`, `config`, `decisions`, `links`, `budget` (the usage-budget rows, `budgetRows()`, then the issues per merged pull request of the last 7 days), `run` (`runRows()`: run route, decisions mode with its waiting count, coordination role) and `pending` (the parked owner decisions; `STATUS_DATASET_IDS`; the ids and fields:
 `scripts/lib/campaign-status/data.ts`). The page works STALE out in the reader's browser from
 `overview.last_activity_at` and `overview.stale_after_hours` (the one `STALE_AFTER_HOURS`), so a
 dashboard nobody refreshes stops saying running by itself; "x min ago" is computed when it is
@@ -292,9 +292,9 @@ is shorter: it prints the headline, the board counts, your move, the scope, the 
 decisions and a **Usage budget** section (the same rows) above its queue sections, with no card list and no workstreams, and reads the same filtered `waiting_on_owner` list under `### Blocked`.
 Among its queue sections, **Merge next** numbers every open PR in the order to merge it
 (`mergeNextOrder`, `scripts/lib/merge-next.ts`): CI-fix PRs first, then parents, then children,
-ordered over stack edges (`effectiveParent`), `depends_on` and trunk-red parking. A forge-declared dependency (a "blocked by" edge or a stacked base set on the forge) is a `depends_on` edge after the sync (`forge-sync.md` § 6.8), so it shows exactly like a campaign-declared one. The CI-fix tier is
+ordered over stack edges (`effectiveParent`), `depends_on`, `merge_after` and trunk-red parking. A forge-declared dependency (a "blocked by" edge or a stacked base set on the forge) is a `depends_on` edge after the sync (`forge-sync.md` § 6.8), so it shows exactly like a campaign-declared one. The CI-fix tier is
 the trunk-red base fixes the `waiting-on-trunk-fix #N` notes name (`trunkFixIssues`). Each line names
-its blocker — `waits on #N (stacked on)`, `waits on #N (depends on)`, `waits on #N (trunk fix)`,
+its blocker — `waits on #N (stacked on)`, `waits on #N (depends on)`, `waits on #N (merges after)`, `waits on #N (trunk fix)`, `merge_hold`,
 `waits on owner/repo#N (cross-repo, …)` (an unmet body line, `forge-sync.md` § 6.7, or a cross-repo edge declared on the PR, § 6.8),
 `blocked: <notes>`, `after CI fix #N`, or `none` — and a loop of edges is printed as a `Cycle, not ordered` line instead of being walked.
 It sits above "Stacked PR merge order", which it does not replace.

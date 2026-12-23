@@ -28,8 +28,8 @@ Each worktree records the `blackhole/state` tip it last pulled or pushed in
 `.blackhole/.tmp/state-branch-base` (local only, never pushed). When the remote tip differs from
 that base, when no base is recorded (a worktree that never ran `pull`), or when the push is
 rejected as non-fast-forward, the push fetches the latest tip and merges `queue.json` (by issue
-key) and `findings-ledger.json` (by finding `id`) entity by entity against the recorded base
-before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
+key), `findings-ledger.json` (by finding `id`), `pending-decisions.json` (by `PD-` id) and
+`owner-decisions.json` (row by row) against the recorded base before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
 a field changed on one side wins, and an entity (an issue removed with `--allow-shrink`,
 findings rotated to `archive/`) or a field deleted on one side stays deleted unless the other side
 edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` with `group_lead` and
@@ -37,14 +37,34 @@ edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` wi
 deletions, so what only one side holds is kept.
 Two machines can give one id to two different findings (or routing decisions). Both rows are kept: the remote one keeps the id,
 and the local one takes the next free id and adds its old one to `renumbered_from`.
+`owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date, a row both hold
+once. The merge decides nothing about holds: the reader does (`holdInForce`, `scripts/lib/hold-rulings.ts`), from what
+each release row saw. A hold carries a `nonce`, and a release recorded by `campaign-record.ts` lists in `releases` the
+holds its own copy had in force; it acts on its own `refs` only. A number is held while a hold on it is released by no row: a release
+releases it when dated later, or on the same day when `releases` names it, so a hold recorded elsewhere that day stays
+held until a slot that has pulled it releases it. A same-day release without `releases` (hand-written, or recorded
+before the field existed), and an undated one, release the holds listed before them. A merge keeps the order one slot
+wrote, but such a row can end up listed after another slot's same-day hold and release it; record the hold again to
+hold the number. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
+union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
+row. Items another slot added to a question that was answered without them are parked again under a new id: the
+recorded answer and its `refs` are never widened.
+Two different questions minted under one `PD-` id are both kept: the local one is renumbered, in the parked list
+and in its recorded answer, with `renumbered_from`. A `PD-` id already quoted outside the state files (a comment,
+a commit message) still names the published question.
+`park` and `resolve` print the id as it stands after their publish. Each clone notes in `.tmp/pd-shown.json` which
+question every id it printed stood for: `resolve` syncs first and, like `apply-owner-approval.ts`, refuses an id
+that now names another question, recording nothing.
+An unreadable `pd-shown.json` counts as empty, and it is ignored for an approval whose `refs` name the PR unless the noted question concerns that PR too.
 `decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
 keeps the local copy, and one deleted here leaves the branch unless the remote changed it. A file that is gone from the branch is
 kept here and returns with the next push, because an older build or a recreated branch drops files nobody deleted: to
 delete one for good, delete it on every machine. What the push takes from the remote is also written to the local
 `.blackhole/`, and the tip it merged is recorded, so a push that fails can be repeated. With no base, only files missing
-here are taken. `queue.json`, `findings-ledger.json` and `decisions.jsonl` missing here are restored from the branch, never
-deleted from it. A push is refused while a file the branch holds is behind a symlink here.
-The merged result must pass `state-write-guard.ts`; a refusal stops the push with its reason.
+here are taken. `queue.json`, `findings-ledger.json`, `owner-decisions.json`, `pending-decisions.json` and `decisions.jsonl`
+missing here are restored from the branch, never deleted from it. A push is refused while a file the branch holds is behind a symlink here.
+The merged queue and ledger must pass `state-write-guard.ts`; a refusal stops the push with its reason. That check
+judges neither queue transitions nor the wave receipt, which bound the local writes the merge combines.
 Stop and report it after the retries are spent.
 
 ## Pull before reading state

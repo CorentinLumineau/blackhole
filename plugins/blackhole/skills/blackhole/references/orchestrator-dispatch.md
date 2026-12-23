@@ -432,8 +432,9 @@ and continue its branch. `held_by` is then `<lane>@<holder>`.
 **The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
 also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed
 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`); with no lane it only probes for such signs. `warning` says the forge took
-no claim ref and only the labels protect the issue: report it once per session. `HELD` also answers for an open PR linking the issue
-that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
+no claim ref and only the labels protect the issue: report that once per session. On a refused claim it names
+the refs and labels that could not be given back: report that every time. `HELD` also answers for an open PR linking
+the issue that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
 lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
 `git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
 
@@ -449,6 +450,10 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
 `peer-campaigns.ts detect --issue <N>` reads the same probe for the peer verdict (`reach: "clone+forge"`); it is advisory, and the row above stays the dispatch decision.
+
+**A group is claimed as one.** Pass every member: `--claim <lead>,<member>,...`. It wins every issue or none: when a rival holds one, or the
+forge refuses one, the refs and labels won for the others are given back, and `issue` names the one that stopped it. Act on the
+row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
 
 **Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
 renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the

@@ -12,7 +12,7 @@ Consumes `queue.json`'s `merge_hold` / `merge_after` fields (see `queue-dag.md` 
 
 Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Merge protocol step 2, unchanged.
 
-- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
+- **Applies to `ci_wait: poll` only.** With `ci_wait: pr-events` (run context) the wait is event-driven (`project-thread-mode.md` § CI wait). Either way the verdict comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-verdict.ts --checks <file> --runs <runs file>` (the head's `actions/runs`; a newer same-workflow run replaces an older failing or cancelled one, and a cancelled duplicate is dropped only when its own job's success is proved, gate and required names needing that very name), reading `merge_ready.required_checks` (`--required <name>` overrides). Nothing executed, or a required check missing/skipped, is `pending`; with no list any skipped gating check is `pending`, naming `merge_ready.required_checks`.
 - **Interval**: poll `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pr-readiness.ts --json <n>` (only with `decisions.owner_gate.gate_workflow` set, else `gh pr checks <n>`; see `phase-loop.md` step 2) every 120s while the background CI-wait is outstanding (cadence floor: **Cadence** below); a `gate_run` of `"absent"` (the `gate-absent` reason) is not pending: the gate workflow never ran on that head.
 - **Cadence (canonical)**: Never run `gh run watch` without `--interval >= 120`; prefer one status read per turn or a background poll of at least 120 s; analyses over many runs or jobs go through a workflow or a cached export, never N REST calls.
 - **Cap**: 20 minutes total CI-wait per PR before `phase-loop.md` step 2's 2-retry/reclassify path takes over: above the `V-PARETO-01` foreground 10 min threshold (background wait), well under the 40-45 min waits flagged as excessive.
@@ -231,19 +231,19 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
   noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
   replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
-  failed, except when another run of the same workflow, event, branch and PR succeeded on that head
-  without skipping that job. When only workflow runs are readable (check runs refused), a job the
+  failed, except when a successful run of the same workflow, event, branch and PR passed that job name, or
+  what an unexpanded name stands for. When only workflow runs are readable (check runs refused), a job the
   successful run skipped is not seen, and a failed run does not block if every failed
   job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
   `stuck` rather than waiting forever.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
-  `target_branch`'s tip (`ignored_checks` applies as for PR readiness; `required_checks` applies only for the
+  `target_branch`'s tip (the `ci-verdict.ts` selection, with the tip's workflow runs when a check did not pass; a cancelled `workflow_dispatch` run cannot be proved replaced and stays red; `ignored_checks` applies as for PR readiness; `required_checks` applies only for the
   names that ran on the tip, since a pull_request-only check such as `pr-lint` never runs there, and
   a tip where none of them ran is pending with `missing_config`, failing closed whatever else is green, unless a gating check there is red). When `merge_ready.ignored_paths` is set and no required check ran on the tip (and no check there is red), `evaluateTargetHealth` walks back through up to 10 consecutive commits touching only `ignored_paths` to judge the last non-ignored commit (failing closed on red checks, truncated file lists, non-ignored files, or unreadable reads). Under `merge_ready.target_health_policy: "strict"` (default) only green lets the merge proceed; under `"red_only"`, `pending` is allowed while `red`, `unreadable` and a `pending` with `missing_config` (a required check that never ran on the tip) still hold every
   ready PR `queued` and return `action: none` with `target: {branch, state, reason}`, where `state`
   is `red`, `pending` or `unreadable`. A later call merges once the target clears.
-- **Gates `step` enforces**: an open, mergeable PR; every gate workflow passing; no failed or pending
+- **Gates `step` enforces**: an open, mergeable PR that is not a draft (a draft waits); every gate workflow passing; no failed or pending
   non-ignored check run; no `needs-chef` label; § 8's pre-merge base assertion against `target_branch`
   (or the entry's `stacked_into`); a fresh owner approval on a PR carrying the pending label; and the
   target health above.
@@ -326,19 +326,18 @@ function pipelineVerdict(pr, queue):
     if not queue.pipeline_detection.actionman_workclaude:
         return "not_detected"
 
-    labels = getPrLabels(pr)                    # current PR labels, live read
-    head_sha = pr.headRefOid                     # current HEAD, re-checked after every push
+    facts = queue.issues[pr.issue].pr_facts     # written by scripts/forge-sync.ts; re-run it after every push
+    if facts.verdict_read and facts.verdict_read.head != pr.headRefOid:   # absent where a label has no date
+        return "not_detected"                    # facts are of an older head
 
-    if any(label matches "ai-review:LGTM" AND label.applied_at_sha == head_sha for label in labels):
+    if facts.verdict == "LGTM":
         return "lgtm"
-    if any(label matches "ai-review:(NEEDS_CHANGES|CRITICAL_ISSUES)" for label in labels):
+    if facts.verdict in ("NEEDS_CHANGES", "CRITICAL_ISSUES"):
         return "needs_changes"
     return "not_detected"   # pipeline installed but hasn't verdicted this HEAD yet
 ```
 
-Checked against the PR's **current HEAD SHA** — a stale `LGTM` label from a prior SHA does not
-count; the verdict is re-checked after every push. `not_detected` is also the result when the
-pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
+The verdict is `pr_facts.verdict` from the forge sync (dating rule and its one exception: `forge-sync.md` § Review label dating), never the labels read by hand. `not_detected` is also the result when the pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
 posted any verdict on the current HEAD — the merge protocol treats this the same as "no pipeline"
 for this turn (proceeds to Step 1) and re-checks next turn; it does not block indefinitely on a
 bot that has not run yet.

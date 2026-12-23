@@ -1,4 +1,5 @@
 import type { AgentWaitSummary } from '../agent-wait.ts';
+import type { IssuesPerPr } from './issues-per-pr.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
 import type { ScaleDecision } from '../scale.ts';
@@ -56,7 +57,7 @@ export type QueueIssue = {
   touch_paths?: string[];
   /** Owns the schema migration; at most one such issue runs at a time. */
   migration_slot?: boolean;
-  /** Demoted from an over-budget group (`planDemoteGroup`); never grouped again. */
+  /** Demoted from an over-budget group (`planDemoteGroup`) or split out of one (`planSplitMember`); never grouped again. */
   group_demoted?: boolean;
   /** What the last PR-dependency sync saw on the forge (forge-sync.md § 6.8). */
   forge_deps?: { synced: string[]; body_cross: string[]; read_at?: string };
@@ -231,6 +232,10 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
+  nonce?: string;
+  /** On a release: the holds it saw in force (`holdInForce`). */
+  releases?: string[];
 };
 
 /** One decision-journal record as the status page lists it; store locators and Pareto scores stay off the page. */
@@ -288,7 +293,12 @@ export type PrFacts = {
   verdict: string | null;
   mergeable: boolean | null;
   read_at: string;
+  /** How the label was dated against the head, on a forge that can date one; absent elsewhere. */
+  verdict_read?: VerdictRead;
 };
+
+/** `current`: the label was set after `head` reached its branch. `updated_at` is the PR's at that read; null when the dating failed. */
+export type VerdictRead = { label: string; head: string; current: boolean; updated_at: string | null; undated?: boolean; promoted_from?: string };
 
 export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary' | 'stale-check' | 'record-refresh';
 
@@ -550,6 +560,8 @@ export type StatusReport = {
   worker_context: WorkerContextRecord | null;
   /** CI wait of the pull requests merged in the last 7 days; null when there is no readable record. Additive. */
   agent_wait: AgentWaitSummary | null;
+  /** Issues closed per merged pull request, by day and over the last 7 days (`issues-per-pr.ts`). Additive. */
+  issues_per_pr: IssuesPerPr;
   /** Post-merge BLOCK findings on grouped vs singleton merged PRs since campaign start (`pr-sizing-escape.ts`). Additive. */
   pr_sizing_escape: PrSizingEscapeRate;
 };

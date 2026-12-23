@@ -615,6 +615,7 @@ describe('green-tree push fallback wiring in action.yml and verify.yml', () => {
 
   test.each([
     ['verify', 'Protocol Conformance (${{ matrix.os }})'],
+    ['test-ubuntu', 'Test Suite (ubuntu-latest, shard ${{ matrix.shard }})'],
     ['verify-macos', 'Protocol Conformance (macos-latest)'],
     ['claude-plugin-validate', 'Claude Plugin Validate (ubuntu-latest)'],
   ])('%s passes its exact job name as check_name and declares read-only permissions', (job, expectedCheckName) => {
