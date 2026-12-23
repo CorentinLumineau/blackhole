@@ -3,33 +3,33 @@
     "quality": {
       "rows": 48,
       "proof": {
-        "behavioural": 7,
-        "syntheticSeed": 4,
+        "behavioural": 9,
+        "syntheticSeed": 2,
         "notReRecorded": 0,
         "registration": 0,
         "none": 37
       },
       "assertionHealth": {
-        "healthy": 4,
+        "healthy": 5,
         "known": 0,
         "failing": 0,
-        "applicable": 4
+        "applicable": 5
       },
       "liveCoverage": {
-        "covered": 0,
-        "syntheticSeed": 4,
+        "covered": 3,
+        "syntheticSeed": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
         "notReRecorded": 0,
-        "none": 44
+        "none": 43
       }
     },
     "security": {
       "rows": 14,
       "proof": {
-        "behavioural": 1,
-        "syntheticSeed": 2,
+        "behavioural": 2,
+        "syntheticSeed": 1,
         "notReRecorded": 0,
         "registration": 0,
         "none": 11
@@ -41,8 +41,8 @@
         "applicable": 3
       },
       "liveCoverage": {
-        "covered": 1,
-        "syntheticSeed": 2,
+        "covered": 2,
+        "syntheticSeed": 1,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -53,8 +53,8 @@
     "UX": {
       "rows": 16,
       "proof": {
-        "behavioural": 1,
-        "syntheticSeed": 2,
+        "behavioural": 3,
+        "syntheticSeed": 0,
         "notReRecorded": 0,
         "registration": 0,
         "none": 13
@@ -66,8 +66,8 @@
         "applicable": 2
       },
       "liveCoverage": {
-        "covered": 0,
-        "syntheticSeed": 2,
+        "covered": 2,
+        "syntheticSeed": 0,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -76,28 +76,28 @@
       }
     },
     "workflow": {
-      "rows": 72,
+      "rows": 71,
       "proof": {
-        "behavioural": 48,
+        "behavioural": 49,
         "syntheticSeed": 0,
         "notReRecorded": 0,
         "registration": 0,
-        "none": 24
+        "none": 22
       },
       "assertionHealth": {
-        "healthy": 4,
+        "healthy": 7,
         "known": 0,
         "failing": 0,
-        "applicable": 4
+        "applicable": 7
       },
       "liveCoverage": {
-        "covered": 4,
+        "covered": 7,
         "syntheticSeed": 0,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
         "notReRecorded": 0,
-        "none": 68
+        "none": 64
       }
     }
   },
@@ -111,8 +111,8 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 1,
-      "syntheticSeed": 5,
+      "covered": 4,
+      "syntheticSeed": 2,
       "staleLock": 0,
       "notReRecorded": 0
     }

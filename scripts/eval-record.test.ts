@@ -195,6 +195,33 @@ describe('eval-record CLI', () => {
     }
   });
 
+  it.each([
+    ['worker', 'synthetic-seed', undefined],
+    ['worker', 'field-report', 'field-report'],
+    ['reviewer', 'synthetic-seed', undefined],
+    ['reviewer', 'field-report', 'field-report'],
+  ])('recording a %s fixture labelled %s leaves the label %p and changes no other field', async (kind, provenance, left) => {
+    const dir = kind === 'worker' ? makeRecordableRepo() : makeRecordableReviewerRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const [id, rel] = kind === 'worker' ? ['demo-worker', 'workers/demo-worker/fixture.json'] : ['demo-reviewer', 'incidents/demo-reviewer/meta.json'];
+      const file = path.join(evalsRoot, rel);
+      const read = () => JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const seed = kind === 'worker' ? { campaignSeed: 'campaign' } : {};
+      writeFile(path.dirname(file), 'campaign/config.json', '{}\n');
+      const before = { ...read(), ...seed };
+      fs.writeFileSync(file, JSON.stringify({ ...before, provenance }));
+      const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+      const runner: ClaudeRunner = () => ({ status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' });
+      expect(await runCli(['--repo-root', dir], { runner, skipAuthCheck: true })).toBe(0);
+      const { recordedInputs: _inputs, ...after } = read();
+      expect(after).toEqual({ ...before, ...(left ? { provenance: left } : {}) });
+      expect(checkLock(dir, evalsRoot, readLock(evalsRoot)).fixtures[id]).toMatchObject({ ok: true, notReRecorded: false });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('refuses a stale built plugin without writing in the checkout, and checks nothing when all is fresh (#2874)', async () => {
     const dir = makeRecordableRepo();
     try {

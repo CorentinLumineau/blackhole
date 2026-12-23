@@ -253,3 +253,7 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 3022 | root-cause | scripts/lib/route-artifacts.ts, scripts/route-artifacts.ts | The check returns the reason why a staged document has not landed, instead of yes or no. | The caller printed one fixed reason for a no, so the ADR exception was reported as a missing text. |
 | 3022 | reuse | scripts/lib/route-artifacts.ts | Reuse unquote and parseFrontmatterFields; the comment is cut in adrStatus only. | parseFrontmatterFields serves many fields where a # is part of the value. |
 | 3022 | improvement | scripts/lib/route-artifacts.ts | checkRouteArtifacts loses its optional callback and becomes the target list of uncarriedEntries. | Only the CLI passed the callback. |
+| 3023 | root-cause | scripts/eval-record.ts | One function drops the seed label for both kinds of fixture. | The label was dropped where a reviewer fixture is written, and a worker fixture keeps it in another file that the recorder never wrote. |
+| 3023 | approach | fixtures/evals/score-baseline.json | Write the baseline after the fixtures were recorded again, not before. | A baseline of stale recordings would accept the lost coverage as the new normal. |
+| 3023 | reuse | scripts/eval-record.ts | Reuse readJsonFile and the reviewer fixture's label rule. | The loaded worker spec holds derived fields that must not be written back, so the file is read again. |
+| 3023 | improvement | scripts/eval-record.ts | Code already clean. | The two writers share the one function that was needed. |

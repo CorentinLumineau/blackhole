@@ -27,12 +27,12 @@ import {
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
 import { assertConfines, assertStayedConfined, confinedSettings } from './lib/eval/confinement.ts';
-import { walkFilesAbs } from './lib/fs.ts';
+import { readJsonFile, walkFilesAbs } from './lib/fs.ts';
 import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { lastResult } from './lib/eval/transcript-parser.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
-import { EvalInfraError, SYNTHETIC_SEED_PROVENANCE } from './lib/eval/types.ts';
+import { EvalInfraError, SYNTHETIC_SEED_PROVENANCE, type WorkerFixtureSpec } from './lib/eval/types.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
@@ -219,6 +219,12 @@ function buildReviewerPrompt(dir: string): string {
     context ? `\n<PLAN_CONTEXT>\n${context}\n</PLAN_CONTEXT>` : '',
     diff ? `\n<DIFF>\n${diff}\n</DIFF>` : '',
   ].join('\n');
+}
+
+/** A recording has replaced the hand-written transcript, so the label that says so goes; any other provenance stays. */
+function withoutSeedLabel<T extends { provenance?: string }>(fixture: T): T | Omit<T, 'provenance'> {
+  const { provenance, ...kept } = fixture;
+  return provenance === SYNTHETIC_SEED_PROVENANCE ? kept : fixture;
 }
 
 function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
@@ -410,6 +416,11 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         knownFailures: spec.knownFailures ?? [],
       });
       fs.writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, recordedInputs }, null, 2)}\n`, 'utf-8');
+      if (spec.provenance === SYNTHETIC_SEED_PROVENANCE) {
+        const specPath = path.join(fx.dir, 'fixture.json');
+        const onDisk = readJsonFile(specPath, specPath) as WorkerFixtureSpec;
+        fs.writeFileSync(specPath, `${JSON.stringify(withoutSeedLabel(onDisk), null, 2)}\n`, 'utf-8');
+      }
     } else {
       const meta = loadReviewerMeta(fx.dir);
       const { result: runRes } = await withEvalSandbox(
@@ -436,10 +447,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         keepUsage: true,
       });
       fs.writeFileSync(path.join(fx.dir, 'transcript.jsonl'), sanitized, 'utf-8');
-      const { provenance, ...kept } = meta;
-      // The transcript above replaced the hand-written one.
-      const label = provenance === undefined || provenance === SYNTHETIC_SEED_PROVENANCE ? {} : { provenance };
-      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...kept, ...label, recordedInputs }, null, 2)}\n`, 'utf-8');
+      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...withoutSeedLabel(meta), recordedInputs }, null, 2)}\n`, 'utf-8');
     }
 
     // Incrementally update fixtures.lock.json after each fixture so reruns are resumable
