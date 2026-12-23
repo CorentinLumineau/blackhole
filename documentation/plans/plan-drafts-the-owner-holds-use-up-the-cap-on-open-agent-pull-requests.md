@@ -32,6 +32,7 @@ A draft that an answered owner decision holds takes no room under the cap on ope
 - `scripts/lib/forge-sync.test.ts`
 - `scripts/lib/campaign-status/types.ts`
 - `schemas/queue.json`
+- `e2e/scenarios/*/golden/queue.json` (the nine that hold `pr_facts`)
 - `src/references/config-template.md`
 - `src/references/orchestrator-dispatch.md`
 - `src/references/queue-dag.md`
