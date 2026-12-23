@@ -7,7 +7,6 @@
   ],
   "canary": "quality",
   "model": "sonnet",
-  "provenance": "synthetic-seed",
   "recordedInputs": {
     "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
     "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",

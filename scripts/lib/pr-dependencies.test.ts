@@ -162,12 +162,12 @@ describe('Merge next reads forge-declared cross-repo blockers', () => {
 
 describe('syncPrDependencies (fake adapter)', () => {
   /** A forge with open PRs 101 and 102 on issue branches; native edges are keyed by ISSUE. */
-  function fakeAdapter(opts: { failSet?: boolean; native?: boolean } = {}) {
+  function fakeAdapter(opts: { failSet?: boolean; native?: boolean; forge?: 'github' | 'gitea' } = {}) {
     let blockers: DependencyRef[] = [];
     const writes: Array<{ target: unknown; refs: DependencyRef[] }> = [];
     const reads: unknown[] = [];
     const adapter = {
-      forge: 'github',
+      forge: opts.forge ?? 'github',
       repo: REPO,
       prList: async () => [
         { number: 101, headRefName: 'blackhole/issue-1', baseRefName: 'main', state: 'OPEN' },
@@ -212,6 +212,13 @@ describe('syncPrDependencies (fake adapter)', () => {
     const f = fakeAdapter({ native: false });
     const r = await syncPrDependencies(f.adapter, queue(), { apply: false, repo: REPO, queuePath: 'q.json' });
     expect(r.rows.map((x) => [x.issue, x.native])).toEqual([[1, false], [2, false]]);
+  });
+
+  test.each(['github', 'gitea'] as const)('the printed restack command names the forge of the adapter (%s)', async (forge) => {
+    const f = fakeAdapter({ forge });
+    const issues = { '1': open(101), '2': open(102, { depends_on: [1] }) };
+    const r = await syncPrDependencies(f.adapter, { issues }, { apply: false, repo: REPO, queuePath: 'q.json' });
+    expect(r.rows.find((x) => x.issue === 2)!.restack!.command).toContain(` --forge ${forge} `);
   });
 
   test('a write that does not read back keeps the old queue state and reports it', async () => {
