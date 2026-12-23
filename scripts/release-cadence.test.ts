@@ -335,6 +335,25 @@ describe('cutRelease gates', () => {
 
 });
 
+describe('release notes cover the whole pending range (#2902)', () => {
+  test('every shipped PR is listed when more than the threshold are pending, newest first', async () => {
+    const fixes = Array.from({ length: CADENCE_THRESHOLD + 2 }, (_, i) => `newer repair ${String.fromCharCode(97 + i)}`);
+    const features = ['oldest feature', 'second oldest feature'];
+    const commits = logCommits(
+      { subject: 'fix: unshipped repair (#200)', paths: ['documentation/x.md'] },
+      ...fixes.map((t, i) => ({ subject: `fix: ${t} (#${100 - i})`, paths: ['skills/blackhole/SKILL.md'] })),
+      ...features.map((t, i) => ({ subject: `feat: ${t} (#${2 - i})`, paths: ['skills/blackhole/SKILL.md'] })),
+    );
+    const deps = mockDeps({ commits });
+    await cutRelease(cutArgs, deps);
+
+    expect(deps.bits.tagged).toEqual(['v0.31.0']);
+    const bullets = (deps.bits.notes.get('v0.31.0') ?? '').split('\n').filter((l) => l.startsWith('- '));
+    const expected = [...features, ...fixes].map((t) => `- ${t.charAt(0).toUpperCase()}${t.slice(1)}`);
+    expect(bullets.sort()).toEqual(expected.sort());
+  });
+});
+
 describe('prepareCadenceRelease', () => {
   test('writes deterministic notes and bumps when policy cuts', async () => {
     const deps = mockDeps({ prs: nPrs(CADENCE_THRESHOLD), tagDate: '2020-01-01T00:00:00Z' });

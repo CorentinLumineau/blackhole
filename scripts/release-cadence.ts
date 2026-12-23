@@ -26,7 +26,6 @@ import {
   headHasSkipRelease,
   orphanReleaseTag,
   releasePrepareSubject,
-  selectBatch,
   shouldSkipCadenceForParisSunday,
   TRACKING_ISSUE_TITLE,
   type MergedPr,
@@ -143,7 +142,7 @@ function usage(): never {
   console.log(`Usage:
   bun run release-cadence                          Dry-run status (default)
   bun run release-cadence --json                   Machine-readable dry-run
-  bun run release-cadence --prepare                Write next-batch notes + bump + build
+  bun run release-cadence --prepare                Write pending notes + bump + build
   bun run release-cadence --cut                    CI: gate → notes → commit → tag → push
   bun run release-cadence --cut --force            Cut when pending < ${CADENCE_THRESHOLD} (maintainer emergency)
 
@@ -407,16 +406,15 @@ export async function dryRunStatus(args: CliArgs, deps: ReleaseCadenceDeps): Pro
   return status;
 }
 
-function notesForBatch(tag: string, batch: MergedPr[], deps: ReleaseCadenceDeps): string {
-  const notes = buildDeterministicNotes(tag, batch);
+function notesForBatch(tag: string, prs: MergedPr[], deps: ReleaseCadenceDeps): string {
+  const notes = buildDeterministicNotes(tag, prs);
   deps.log(`Deterministic release notes for ${tag}`);
   return notes;
 }
 
 function resolveTargetRelease(anchor: CadenceAnchor, commits: PendingCommit[], pkgVersion: string) {
-  const batch = selectBatch(anchor.prs, CADENCE_THRESHOLD);
   const { bump, version } = nextCutVersion(anchor.baseVersion, pkgVersion, commits);
-  return { batch, bump, version, tag: `v${version}` };
+  return { bump, version, tag: `v${version}` };
 }
 
 /** True when a prior cadence run already committed notes and bumped package.json on main without pushing the tag. */
@@ -456,7 +454,7 @@ export async function prepareCadenceRelease(
 
   const commits = deps.pendingCommits(evald.anchor.latestTag);
   const pkgVersion = deps.readPkgVersion();
-  const { batch, bump, version, tag } = resolveTargetRelease(evald.anchor, commits, pkgVersion);
+  const { bump, version, tag } = resolveTargetRelease(evald.anchor, commits, pkgVersion);
 
   if (deps.tagExists(tag) || deps.remoteTagExists(tag)) {
     deps.error(`Tag ${tag} already exists. Refusing to retag.`);
@@ -468,13 +466,11 @@ export async function prepareCadenceRelease(
     process.exit(1);
   }
 
-  const notes = notesForBatch(tag, batch, deps);
+  const notes = notesForBatch(tag, evald.anchor.prs, deps);
   deps.writeNotes(tag, notes);
   deps.bumpVersionAndBuild(version);
   deps.log(`Prepared release ${tag} (${bump})`);
-  if (batch.length > 0) {
-    deps.log(`  PR range: #${batch[0]!.number}–#${batch[batch.length - 1]!.number} (${batch.length} of ${evald.anchor.count})`);
-  }
+  deps.log(`  Pending PRs covered by the notes: ${evald.anchor.count}`);
   return tag;
 }
 
