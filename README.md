@@ -12,7 +12,7 @@ architectural decision no longer pay the same cost.
 
 **100% agent-agnostic**: state lives in a project-local `.blackhole/` ledger and markdown
 instruction manuals — any agentic system can run the loop. Native, pre-compiled targets ship for
-Claude Code, Cursor, Antigravity, Codex CLI, and the `skills.sh` registry.
+Claude Code, Cursor, Antigravity, and the `skills.sh` registry.
 
 ---
 
@@ -33,7 +33,7 @@ Claude Code, Cursor, Antigravity, Codex CLI, and the `skills.sh` registry.
 ## Quickstart
 
 ```bash
-# Claude Code / Codex CLI
+# Claude Code
 /goal run blackhole until empty
 
 # Cursor / Antigravity (Multitask Mode)
@@ -125,7 +125,6 @@ Full detail: [Adaptive Routing § Human-in-the-loop](documentation/architecture/
 | **Claude Code** | `/goal run blackhole until empty` |
 | **Cursor** | `@coordinator run the campaign` or `/blackhole run` |
 | **Antigravity** | `@coordinator run the campaign` or `antigravity run /blackhole run` |
-| **Codex CLI** | `/goal run blackhole until empty` or `@blackhole status` |
 | **Unharnessed** | `/skill:blackhole run` (add `until empty` for a goal loop) or `/skill:blackhole status` |
 | **skills.sh** | `npx skills add CorentinLumineau/blackhole --skill blackhole -y`, then attach `blackhole` |
 
@@ -209,41 +208,10 @@ the host and routes Pattern C with fan-out through `scripts/unharnessed-worker.t
 `bun run install:verify` reports the install on its **Unharnessed** row. Update with `git -C
 ~/src/blackhole pull`.
 
-### agent-plugins.org (skills-only shell)
-Target F ships a portable **skill surface only** at `plugins/blackhole-agent-plugins/` — root
-`plugin.json` (agent-plugins.org v1.0.0 schema) plus `skills/blackhole/{SKILL.md,references/}`
-and the bundled `skills/shadcn/`.
-The nine campaign agents and protocol rules are **not** portable under the current spec; install
-Cursor, Claude Code, Codex, or Antigravity paths above for the full campaign harness (ADR-021).
-```bash
-bun run build   # emits the bundle when plugins/blackhole-agent-plugins/ is git-tracked
-```
-
-### Minimal harness (instructions and scripts only)
-`plugins/blackhole-minimal/` is a flat tree for a single-tool runner with no plugin system:
-`SKILL.md`, `references/`, `agents/`, `scripts/`, `schemas/` and `templates/`. It ships no hooks, no plugin
-or IDE manifests and no `rules/`. Point `BLACKHOLE_PLUGIN_ROOT` at the directory and run each
-script by hand (`hook-schemas.md` § Without hooks or subagent events lists the equivalents).
-`bun run build` regenerates it on every run; `V-MINIMAL-01` validates its shape.
-
-### Pi (skills package)
-`plugins/blackhole-pi/` is a Pi package: a root `package.json` (`pi-package` keyword, `pi.skills` →
-`./skills`) over `skills/blackhole/{SKILL.md,references/}` and the bundled `skills/shadcn/`, with
-the runtime `scripts/` and `templates/` beside them. Pi has no subagent tool, so run-context routes
-a Pi session to pattern B unless `--host pi` is passed with a fan-out tool; pass `--usage-file <path>`
-for a usage reading. `bun run build` regenerates it on every run; `V-PI-01` validates its shape.
-
-### Codex CLI
-Codex outputs are committed in-repo — no local build needed to install:
-```bash
-codex plugin marketplace add https://github.com/CorentinLumineau/blackhole
-codex plugin add blackhole@blackhole-codex
-```
-`codex-marketplace.json` is the catalog; its plugin `source` is the repository itself, so the
-install delivers `.codex-plugin/` (manifest, whose `skills` key resolves `codex-skills/`),
-`codex-skills/` and `codex-agents/` together — see ADR-038 for `codex-agents/`'s disposition.
-Maintainers: after editing `src/`, run `bun run build` (Codex included by default; `--no-codex`
-to skip while iterating on other targets) and commit the changed outputs.
+### Ended install paths
+The Codex CLI plugin, Pi package, agent-plugins.org bundle and minimal harness ship no further
+updates. v1.18.0 is the last release that has them
+([ADR-144](documentation/decisions/ADR-144-remove-pi-minimal-agent-plugins-and-codex-targets.md)).
 
 ---
 
@@ -262,19 +230,18 @@ maintainer-only, auto-discovered content that never reaches consumers.
 
 ```bash
 bun run build            # regenerates every git-tracked target: Cursor, Claude, skills.sh,
-                          # Codex, Antigravity/Gemini — tracked ⇒ built by default; --gemini/
-                          # --all/--no-codex are deprecated no-op aliases kept for one release
+                          # Antigravity/Gemini — tracked ⇒ built by default; --gemini/--all
+                          # are deprecated no-op aliases kept for one release
 bun test
 bun run verify           # structural + V-code checks across all built targets
 bun run doctor            # campaign bootstrap preflight
-bun run install:verify   # read-only workstation install audit (Cursor/Claude/Gemini/Codex/skills.sh/Unharnessed)
+bun run install:verify   # read-only workstation install audit (Cursor/Claude/Gemini/skills.sh/Unharnessed)
 ```
 
 | Layer | Path(s) | Role |
 |-------|---------|------|
 | Source | `src/` | Edit here — the only edit surface |
-| Build outputs | `.cursor/`, `.claude/`, `skills/`, `codex-*`, `.agents/build/`, `plugins/` | Generated — `bun run build`, never hand-edit |
-| agent-plugins.org bundle | `plugins/blackhole-agent-plugins/` | Portable skills-only shell (ADR-021) — `plugin.json` + skill subtree only; git-tracked opt-in |
+| Build outputs | `.cursor/`, `.claude/`, `skills/`, `.agents/build/`, `plugins/` | Generated — `bun run build`, never hand-edit |
 | Claude marketplace bundle | `plugins/blackhole-claude/` | Isolated, redistributable Claude Code plugin — ships `agents/` unlike the Gemini bundle (ADR-009); `marketplace.json` `source` points here |
 | Maintainer-only Claude content | `.claude/` (repo root) | Auto-discovered locally, never redistributed — freed up by the bundle split (ADR-009, issue #262) |
 | Campaign runtime | `.blackhole/` (`queue.json`, `findings-ledger.json`, `config.json`, `plans/`) | Live state, gitignored, sole protocol SSOT |

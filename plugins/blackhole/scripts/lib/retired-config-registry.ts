@@ -60,12 +60,11 @@ export function parseRegistryExtras(raw: object, label: string): Extras | { erro
   return out as Extras;
 }
 
-/** Registry locations relative to the plugin root, one per build layout: source tree, claude / cursor / agent-plugins skill tree, flat install, codex skills tree (`scripts/lib/build/targets.ts`). */
+/** Registry locations relative to the plugin root, one per build layout: source tree, claude / cursor skill tree, flat install (`scripts/lib/build/targets.ts`). */
 const REGISTRY_CANDIDATES = [
   ['src', 'references'],
   ['skills', 'blackhole', 'references'],
   ['references'],
-  ['blackhole', 'references'],
 ].map((dir) => [...dir, 'retired-config-keys.json']);
 
 /**

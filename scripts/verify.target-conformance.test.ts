@@ -76,10 +76,10 @@ describe('targetConformanceErrors', () => {
 
   test('fails on a citation of a sibling harness tree but allows the own root', () =>
     fixture((repo) => {
-      write(repo, 'plugins/blackhole-demo/agents/implementer.md', 'see plugins/blackhole-demo/x and plugins/blackhole-pi/y\n');
+      write(repo, 'plugins/blackhole-demo/agents/implementer.md', 'see plugins/blackhole-demo/x and plugins/blackhole-claude/y\n');
       const errs = targetConformanceErrors(repo, tree, spec);
       expect(errs).toHaveLength(1);
-      expect(errs[0]).toContain('cites another harness tree (plugins/blackhole-pi/)');
+      expect(errs[0]).toContain('cites another harness tree (plugins/blackhole-claude/)');
     }));
 });
 

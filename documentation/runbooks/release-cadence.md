@@ -98,8 +98,7 @@ below-threshold cut, including `force`. A second run after the tag lands does no
 version.
 
 Catalog availability: there is no registry step. The versioned commit on `main` is what the
-Claude `marketplace.json` and Codex `codex-marketplace.json` catalogs resolve, and the tag only
-names it (ADR-060).
+Claude `marketplace.json` catalog resolves, and the tag only names it (ADR-060).
 
 ## Hotfix and forced cuts
 

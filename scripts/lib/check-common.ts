@@ -54,13 +54,13 @@ export const readPlannerWithTracks = (): string =>
 // a violation-reporting sweep needs.
 export const buildInputModuleDirs = (): string[] => BUILD_INPUT_ONLY_DIRS.map((dir) => `src/${dir}`);
 
-// Platform-conditional-leak scan (V-GEMINI-01/V-CODEX-04): compiled output for `activeTarget`
+// Platform-conditional-leak scan (V-GEMINI-01): compiled output for `activeTarget`
 // must contain no unresolved {{#<platform>}} marker for any *other* platform — a leaked marker
 // means applyPlatformConditionals failed to strip it. Iterates PLATFORM_TARGETS (build.ts's
 // § facts SSOT, issue #327) instead of a hardcoded cursor/claude pair, so a leak from any of the
-// 5 platforms is caught — previously only 2 of 5 were checked, silently missing e.g. a leaked
-// {{#skills}} block in Gemini output or a leaked {{#gemini}} block in Codex output. Exported for
-// direct unit coverage, same rationale as isAgentCountError in codex-build.check.ts — both call
+// platforms is caught — previously only 2 were checked, silently missing e.g. a leaked
+// {{#skills}} block in Gemini output or a leaked {{#gemini}} block in Cursor output. Exported for
+// direct unit coverage: call
 // sites close over the repo-root filesystem and can't be exercised in isolation otherwise.
 export const leakedPlatformConditionalMarkers = (
   content: string,
@@ -173,11 +173,11 @@ export const scanCompiledReferenceTree = (
   return violations;
 };
 
-// checkGeminiBuild, checkGeminiDistributionBundle, checkClaudeDistributionBundle, checkBuild,
-// and checkCodexBuild all need `bun run build` to have run before asserting file shape /
+// checkGeminiBuild, checkGeminiDistributionBundle, checkClaudeDistributionBundle and checkBuild
+// all need `bun run build` to have run before asserting file shape /
 // diffing porcelain — memoize so a full `bun run verify` pass only builds once.
 // ADR-007 T2: plain `bun run build` regenerates every git-tracked target; deprecated
-// --gemini/--all/--no-codex flags are no-ops per DEPRECATED_BUILD_FLAGS in build.ts.
+// --gemini/--all flags are no-ops per DEPRECATED_BUILD_FLAGS in build.ts.
 let fullBuildResult: { ok: boolean; output: string } | null = null;
 
 export const runFullBuildOnce = (): { ok: boolean; output: string } => {

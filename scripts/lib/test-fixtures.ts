@@ -3,16 +3,10 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import {
   buildClaudePluginManifest,
-  buildCodexMarketplace,
-  buildCodexPluginManifest,
   buildGeminiPluginManifest,
-  buildAgentPluginsManifest,
 } from './build/manifests.ts';
-import { compileCodexTree, compileGeminiTree, writeGeminiManifest } from './build/trees.ts';
-import { compileAgentPluginsSkillTree } from './build/targets.ts';
+import { compileGeminiTree, writeGeminiManifest } from './build/trees.ts';
 import {
-  AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-  AGENT_PLUGINS_DISTRIBUTION_VCODES,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_VCODES,
   DISTRIBUTION_CITED_AGENT_DIR,
@@ -21,7 +15,6 @@ import {
 } from './build/paths.ts';
 import { finalizeAntigravityPluginBundle } from './build/antigravity-plugin-runtime.ts';
 import { finalizeClaudePluginBundle } from './build/claude-plugin-runtime.ts';
-import { finalizeAgentPluginsBundle, finalizeCodexBundle } from './build/plugin-runtime.ts';
 import { makeTempDir } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 
@@ -69,40 +62,6 @@ export const populateGeminiDistributionTree = (
   writeGeminiManifest(path.join(destRoot, 'plugin.json'), buildGeminiPluginManifest('1.0.0'));
 };
 
-
-export const populateAgentPluginsTree = (destRoot: string): void => {
-  compileAgentPluginsSkillTree(
-    destRoot,
-    AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-    AGENT_PLUGINS_DISTRIBUTION_VCODES,
-  );
-  finalizeAgentPluginsBundle(destRoot);
-  writeGeminiManifest(
-    path.join(destRoot, 'plugin.json'),
-    buildAgentPluginsManifest('1.0.0'),
-  );
-};
-
-export const populateCodexFixtureTree = (destRoot: string): void => {
-  compileCodexTree(
-    destRoot,
-    'codex-skills',
-    'codex-skills/blackhole/references/blackhole-vcodes.md',
-  );
-  finalizeCodexBundle(destRoot);
-  const pluginDir = path.join(destRoot, '.codex-plugin');
-  fs.mkdirSync(pluginDir, { recursive: true });
-  fs.writeFileSync(
-    path.join(pluginDir, 'plugin.json'),
-    JSON.stringify(buildCodexPluginManifest('1.0.0'), null, 2),
-    'utf-8',
-  );
-  fs.writeFileSync(
-    path.join(destRoot, 'codex-marketplace.json'),
-    JSON.stringify(buildCodexMarketplace(), null, 2),
-    'utf-8',
-  );
-};
 
 /** Minimum wall time of `runs` calls after one warm-up call: the minimum damps scheduler noise, so a
  * timing budget measures the code, not a busy CI runner. Shared by every hook timing test. */

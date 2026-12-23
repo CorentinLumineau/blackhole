@@ -103,12 +103,11 @@ describe('extractHuntKinds', () => {
 
 describe('extractPlatformTargets', () => {
   test('extracts every quoted token from an array literal anchored by cursor', () => {
-    expect(extractPlatformTargets(`['cursor', 'claude', 'skills', 'gemini', 'codex']`)).toEqual([
+    expect(extractPlatformTargets(`['cursor', 'claude', 'skills', 'gemini']`)).toEqual([
       'cursor',
       'claude',
       'skills',
       'gemini',
-      'codex',
     ]);
   });
 

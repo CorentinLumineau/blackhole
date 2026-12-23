@@ -126,15 +126,15 @@ describe('findManifestVersionMismatches', () => {
     expect(findManifestVersionMismatches('0.8.0', manifests)).toEqual([]);
   });
 
-  test('regression shape: one stale manifest (.codex-plugin/plugin.json) is detected while the others match', () => {
+  test('regression shape: one stale manifest (.gemini-plugin/plugin.json) is detected while the others match', () => {
     const manifests: Record<string, unknown> = {};
     for (const { path } of MANIFEST_PATHS) {
       manifests[path] = { version: '0.4.2' };
     }
     manifests['.claude-plugin/marketplace.json'] = { plugins: [{ version: '0.4.2' }] };
-    manifests['.codex-plugin/plugin.json'] = { version: '0.4.1' };
+    manifests['.gemini-plugin/plugin.json'] = { version: '0.4.1' };
 
-    expect(findManifestVersionMismatches('0.4.2', manifests)).toEqual(['.codex-plugin/plugin.json']);
+    expect(findManifestVersionMismatches('0.4.2', manifests)).toEqual(['.gemini-plugin/plugin.json']);
   });
 
   test('reads marketplace.json version from the nested plugins[0].version field, not a top-level version', () => {
@@ -153,15 +153,12 @@ describe('MANIFEST_PATHS registry coverage', () => {
   const readJson = (rel: string): unknown => JSON.parse(fs.readFileSync(path.join(repoRoot, rel), 'utf8'));
   const pkgVersion = (readJson('package.json') as { version: string }).version;
 
-  test('lists exactly the 8 version-carrying manifests', () => {
+  test('lists exactly the 5 version-carrying manifests', () => {
     expect(MANIFEST_PATHS.map((m) => m.path).sort()).toEqual([
       '.claude-plugin/marketplace.json',
       '.claude-plugin/plugin.json',
-      '.codex-plugin/plugin.json',
       '.gemini-plugin/plugin.json',
-      'plugins/blackhole-agent-plugins/plugin.json',
       'plugins/blackhole-claude/.claude-plugin/plugin.json',
-      'plugins/blackhole-pi/package.json',
       'plugins/blackhole/plugin.json',
     ]);
   });
@@ -198,7 +195,7 @@ describe('MANIFEST_PATHS registry coverage', () => {
 
   test.each([
     'plugins/blackhole-claude/.claude-plugin/plugin.json',
-    'plugins/blackhole-agent-plugins/plugin.json',
+    'plugins/blackhole/plugin.json',
   ])('flags a stale %s', (stale) => {
     const manifests: Record<string, unknown> = {};
     for (const { path: p } of MANIFEST_PATHS) manifests[p] = { version: '2.0.0' };

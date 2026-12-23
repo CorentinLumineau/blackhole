@@ -163,7 +163,7 @@ track's whole section; every `§ <Track>` citation resolves to the stub heading 
     mirrors (`scripts/**`, e.g. `scripts/lib/*.ts`), declare the source path(s)
     plus the single phrase "plus all generated dist trees per `scripts/lib/build/targets.ts`" —
     do not hand-enumerate the compiled output trees (`.cursor/`, `.claude/`, `skills/`,
-    `codex-*`, `.agents/build/`, `plugins/`). `scripts/lib/build/targets.ts` is the SSOT for
+    `.agents/build/`, `plugins/`). `scripts/lib/build/targets.ts` is the SSOT for
     which trees a given source compiles to, so a hand enumeration drifts the moment a target is
     added, renamed, or split (`V-INT-02`/`V-DRY-01`: one enumeration, one place). When the
     Touch-Paths are relative to a monorepo sub-package, set the plan's `package_root` frontmatter

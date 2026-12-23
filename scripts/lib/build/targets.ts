@@ -3,31 +3,26 @@ import * as path from 'path';
 import { projectIdentity } from '../../project-identity.ts';
 import {
   geminiWorkspaceTreeErrors, distributionTreeErrors, claudeDistributionTreeErrors,
-  codexTreeErrors, agentPluginsTreeErrors,
 } from '../../tree-shape.ts';
-import { AGENT_NAMES, AGENT_MD_FILES, AGENT_YAML_FILES, CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
+import { AGENT_NAMES, AGENT_MD_FILES, CLAUDE_RULES_LIST, RULES_LIST } from './facts.ts';
 import {
   root, srcDir, AGENTS_BUILD_ROOT, AGENTS_BUILD_AGENT_DIR, AGENTS_BUILD_VCODES,
   DISTRIBUTION_ROOT, DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES,
   CLAUDE_DISTRIBUTION_ROOT, CLAUDE_DISTRIBUTION_CITED_AGENT_DIR, CLAUDE_DISTRIBUTION_CITED_VCODES,
-  CLAUDE_NATIVE_ROOT, CLAUDE_NATIVE_VCODES, AGENT_PLUGINS_DISTRIBUTION_ROOT, AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-  AGENT_PLUGINS_DISTRIBUTION_VCODES,
+  CLAUDE_NATIVE_ROOT, CLAUDE_NATIVE_VCODES,
 } from './paths.ts';
 import { processFile, compileFolder } from './content.ts';
 
 import {
   buildGeminiPluginManifest,
-  buildCodexPluginManifest,
-  buildCodexMarketplace,
   buildClaudePluginManifest,
   buildClaudeMarketplace,
-  buildAgentPluginsManifest,
 } from './manifests.ts';
-import { compileGeminiTree, compileCodexTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyBundledSkills, copyWorkflows } from './trees.ts';
+import { compileGeminiTree, copySensitiveFilePatterns, copyTemplatesDir, copyCursorCloudConfig, writeGeminiManifest, copyWorkflows } from './trees.ts';
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
-import { finalizeAgentPluginsBundle, finalizeCodexBundle, finalizeCursorBundle } from './plugin-runtime.ts';
+import { finalizeCursorBundle } from './plugin-runtime.ts';
 
 const version = projectIdentity.version;
 
@@ -211,71 +206,3 @@ export const generateClaudePluginManifests = (claudeDistRoot: string) => {
   fs.writeFileSync(path.join(pluginDir, 'marketplace.json'), JSON.stringify(marketplaceJson, null, 2), 'utf-8');
 };
 
-// 9. Compile Target E: Codex CLI Native Support (default build — #31)
-export const compileCodexTarget = (buildCodex: boolean) => {
-  if (!buildCodex) return;
-  console.log('Compiling Target E (Codex CLI Support)...');
-  const codexAgentDir = 'codex-skills';
-  const codexVcodesPath = 'codex-skills/blackhole/references/blackhole-vcodes.md';
-  compileCodexTree(root, codexAgentDir, codexVcodesPath);
-  finalizeCodexBundle(root);
-  const codexAgentsDir = path.join(root, 'codex-agents');
-  const codexAgentFiles = fs.existsSync(codexAgentsDir)
-    ? fs.readdirSync(codexAgentsDir).filter((f) => AGENT_YAML_FILES.has(f))
-    : [];
-  const codexErrors = codexTreeErrors(root, codexAgentFiles, AGENT_NAMES.length);
-  if (codexErrors.length) throw new Error(codexErrors.join('; '));
-
-  console.log('Generating Codex Plugin manifest...');
-  const codexPluginMeta = buildCodexPluginManifest(version);
-  const codexPluginDir = path.join(root, '.codex-plugin');
-  if (!fs.existsSync(codexPluginDir)) fs.mkdirSync(codexPluginDir, { recursive: true });
-  fs.writeFileSync(path.join(codexPluginDir, 'plugin.json'), JSON.stringify(codexPluginMeta, null, 2), 'utf-8');
-
-  const codexMarketplaceJson = buildCodexMarketplace();
-  fs.writeFileSync(path.join(root, 'codex-marketplace.json'), JSON.stringify(codexMarketplaceJson, null, 2), 'utf-8');
-};
-
-/** Skill + references + bundled templates for agent-plugins.org — no rules/, agents/, or mcp.json. */
-export const compileAgentPluginsSkillTree = (
-  destRoot: string,
-  agentDir: string,
-  rulesPath: string,
-  skillsSrc?: string
-) => {
-  processFile(
-    path.join(srcDir, 'SKILL.md'),
-    path.join(destRoot, 'skills', 'blackhole', 'SKILL.md'),
-    agentDir,
-    rulesPath,
-    'skills',
-    false,
-    false,
-    false,
-    destRoot
-  );
-  compileFolder(
-    'references',
-    path.join(destRoot, 'skills', 'blackhole', 'references'),
-    agentDir,
-    rulesPath,
-    'skills',
-    false,
-    destRoot
-  );
-  copyTemplatesDir(destRoot);
-  copyBundledSkills(destRoot, 'skills', skillsSrc);
-};
-
-// 10. Compile Target F: agent-plugins.org distribution bundle (issue #484) — opt-in via git tracking
-export const compileAgentPluginsTarget = (buildAgentPlugins: boolean) => {
-  if (!buildAgentPlugins) return;
-  console.log('Compiling Target F (agent-plugins.org distribution bundle — plugins/blackhole-agent-plugins/)...');
-  const destRoot = path.join(root, AGENT_PLUGINS_DISTRIBUTION_ROOT);
-  compileAgentPluginsSkillTree(destRoot, AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR, AGENT_PLUGINS_DISTRIBUTION_VCODES);
-  finalizeAgentPluginsBundle(destRoot);
-  const manifest = buildAgentPluginsManifest(version);
-  writeGeminiManifest(path.join(destRoot, 'plugin.json'), manifest);
-  const errors = agentPluginsTreeErrors(destRoot, path.join(destRoot, 'plugin.json'));
-  if (errors.length) throw new Error(errors.join('; '));
-};
