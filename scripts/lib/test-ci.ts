@@ -154,7 +154,19 @@ const parsePs = (table: string): PsRow[] =>
     .filter((cols) => cols.length >= 3 && cols.slice(0, 3).every(Number.isInteger))
     .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
 
-const psRows = (): PsRow[] => parsePs(capture('ps', ['-eo', 'pid,ppid,pgid']));
+/**
+ * The rows of a `pid,ppid,pgid,stat` table without its zombies: a zombie has ended and only waits for its parent to read
+ * its exit. A `Z` with an `l` stays: its main thread ended, but others still run.
+ */
+export const runningRows = (table: string): PsRow[] =>
+  parsePs(
+    table
+      .split('\n')
+      .filter((row) => !/^\s*(?:\d+\s+){3}Z(?!\S*l)/.test(row))
+      .join('\n'),
+  );
+
+export const psRows = (): PsRow[] => runningRows(capture('ps', ['-eo', 'pid,ppid,pgid,stat']));
 
 const readProc = (rel: string): string => {
   try {
