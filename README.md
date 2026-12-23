@@ -140,6 +140,11 @@ Installing Blackhole also ships the official [shadcn/ui skill](https://ui.shadcn
 project has `components.json`; `DESIGN.md` stays authoritative — see
 [the shadcn skill runbook](documentation/runbooks/shadcn-skill.md).
 
+### Requirements
+
+- [Bun](https://bun.sh): every campaign script runs on it (CI runs 1.4.5; older versions are not tested).
+- git, and the forge CLI of your repository signed in ([Multi-forge campaigns](#multi-forge-campaigns-github-gitea-gitlab)).
+
 ### Cursor (git submodule)
 ```bash
 git submodule add https://github.com/CorentinLumineau/blackhole .cursor

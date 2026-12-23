@@ -62,3 +62,36 @@ describe.skipIf(IS_WINDOWS)('SESSION_START_EXPORT_COMMAND bun PATH', () => {
     });
   });
 });
+
+describe.skipIf(IS_WINDOWS)('SESSION_START_EXPORT_COMMAND without bun (#2955)', () => {
+  const run = (dir: string, hookPath: string, extra: Record<string, string> = {}) =>
+    spawnSync('sh', ['-c', SESSION_START_EXPORT_COMMAND], {
+      env: { PATH: hookPath, HOME: path.join(dir, 'home'), ...extra },
+      encoding: 'utf-8',
+    });
+
+  test('names the missing runtime and where to get it, without blocking the session', () => {
+    withTempDir('hook-nobun-hint', (dir) => {
+      for (const extra of [{}, { BLACKHOLE_PLUGIN_ROOT: '/pinned' }]) {
+        const result = run(dir, SYSTEM_PATH, extra);
+        expect(result.status).toBe(0);
+        expect(result.stdout + result.stderr).toContain('https://bun.sh');
+      }
+    });
+  });
+
+  test('says nothing about bun when it is installed', () => {
+    withTempDir('hook-bun-nohint', (dir) => {
+      installBun(path.join(dir, 'home', '.bun', 'bin'));
+      const result = run(dir, SYSTEM_PATH, { BLACKHOLE_PLUGIN_ROOT: '/pinned' });
+      expect(result.stdout + result.stderr).toBe('');
+    });
+  });
+});
+
+test('README lists Bun under Requirements before the install paths (#2955)', () => {
+  const readme = fs.readFileSync(path.resolve(import.meta.dir, '../../../README.md'), 'utf-8');
+  const requirements = readme.slice(readme.indexOf('### Requirements'), readme.indexOf('### Cursor'));
+  expect(readme.indexOf('### Requirements')).toBeGreaterThan(0);
+  expect(requirements).toContain('https://bun.sh');
+});
