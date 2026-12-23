@@ -8,6 +8,9 @@ import { handle, UNSCRIPTED_STATUS, type ForgeState, type HandleResult } from '.
 /** What `gt --version` prints; the adapter refuses a `gt` whose version text lacks `gitea.com/gitea/cli`. */
 const VERSION_TEXT = 'gt version 0.0.0-e2e (gitea.com/gitea/cli)\n';
 
+/** The one login the fake `gt` holds: the host of the Gitea scenarios' origin. */
+const LOGINS = [{ host: 'https://gitea.e2e.invalid', user: 'e2e', active: true, credential_available: true, verified: true }];
+
 const unscripted = (state: ForgeState, argv: string[]): HandleResult => ({
   state,
   status: UNSCRIPTED_STATUS,
@@ -59,6 +62,7 @@ const giteaStatuses = (stdout: string): string => {
 /** Answers one `gt` argv against `state`; `stderr` carries the response headers, as `gt api -i` prints them. */
 export function handleGitea(state: ForgeState, argv: string[], stdin = ''): HandleResult {
   if (argv.length === 1 && argv[0] === '--version') return { state, status: 0, stdout: VERSION_TEXT, stderr: '' };
+  if (argv[0] === 'auth' && argv[1] === 'status' && argv[2] === '--json') return { state, status: 0, stdout: `${JSON.stringify(LOGINS)}\n`, stderr: '' };
   const req = parseGtApi(argv);
   if (!req) return unscripted(state, argv);
   const ghArgv = (endpoint: string): string[] => ['api', '-X', req.method, endpoint, ...(req.input ? ['--input', '-'] : [])];
