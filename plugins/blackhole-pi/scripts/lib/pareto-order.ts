@@ -349,11 +349,12 @@ export function planWave(input: WaveInput): WavePlan {
       held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
     }
   };
-  // One unit out of the milestone members `mine`, lowest first; a member at another step or on another route waits.
+  const shapeOf = (x: Cand): string => `${x.unit.kind}:${x.unit.step}:${x.unit.chain.join()}`;
+  // One unit out of the milestone members `mine`, led by the first; a member at another step or on another route waits.
   const team = (c: WaveInput['campaigns'][number], mine: Cand[]) => {
     if (mine.length < 2) return;
     const lead = mine[0];
-    const same = (x: Cand) => x.unit.kind === lead.unit.kind && x.unit.step === lead.unit.step && x.unit.chain.join() === lead.unit.chain.join();
+    const same = (x: Cand) => shapeOf(x) === shapeOf(lead);
     const members = mine.filter(same);
     if (members.length >= 2) absorb(c, lead, members.map((x) => x.unit.issue));
     for (const x of mine.filter((y) => !same(y))) mismatch(x, lead);
@@ -484,19 +485,21 @@ export function planWave(input: WaveInput): WavePlan {
   const splitMilestones = (wave: ReturnType<typeof fill>, slots: number, testSlots: number): boolean => {
     let free = slots - wave.units.length;
     let freeHeavy = lightOnly ? 0 : testSlots - wave.heavy;
+    const prRoom = new Map(campaigns.map((c) => [c.repo, wave.prRoom(c.repo)]));
     let split = false;
     for (const { c, fresh, begun } of unstarted) {
-      let prs = wave.prRoom(c.repo);
       const numbers = fresh.map((x) => x.unit.issue);
       // Milestone mode may have grouped one of them with an issue from outside: that unit is not this milestone's to cut.
       const grouped = cands.some((x) => x.unit.repo === c.repo && x.unit.members?.some((n) => numbers.includes(n)) && !x.unit.members.every((n) => numbers.includes(n)));
       if (grouped) continue;
       const parts = disjointParts(c.issues, [...begun, ...numbers], { begun, defaultTouchPaths: c.defaultTouchPaths, hotFiles: c.hotFiles }).slice(1);
-      const cut = parts.map((p) => fresh.filter((x) => p.includes(x.unit.issue))).filter((p) => {
+      // Members the milestone's unit already had lead their part, so none of them now waits for one on another route.
+      const had = (x: Cand): boolean => !begun.length && shapeOf(x) === shapeOf(fresh[0]);
+      const cut = parts.map((p) => fresh.filter((x) => p.includes(x.unit.issue))).map((p) => [...p.filter(had), ...p.filter((x) => !had(x))]).filter((p) => {
         const isHeavy = p[0].unit.weight === 'heavy';
-        if (free < 1 || prs < 1 || (isHeavy && freeHeavy < 1)) return false;
+        if (free < 1 || prRoom.get(c.repo)! < 1 || (isHeavy && freeHeavy < 1)) return false;
         free--;
-        prs--;
+        prRoom.set(c.repo, prRoom.get(c.repo)! - 1);
         if (isHeavy) freeHeavy--;
         return true;
       });
@@ -505,12 +508,17 @@ export function planWave(input: WaveInput): WavePlan {
       const gone = cut.flat();
       const stay = fresh.filter((x) => !gone.includes(x));
       const back = begun.length ? gone : fresh;
+      // A part ranks right behind its milestone, so a lower issue the whole milestone held back does not pass it.
+      let next = cands.length;
       for (const x of back) {
         const row = held.findIndex((h) => h.id === x.unit.id && (h.reason === 'grouped' || h.reason === 'milestone-mismatch'));
         if (row !== -1) held.splice(row, 1);
         const at = cands.findIndex((y) => y.unit.id === x.unit.id);
-        if (at === -1) cands.push(x);
-        else cands[at] = x;
+        if (at === -1) cands.splice(next++, 0, x);
+        else {
+          cands[at] = x;
+          next = at + 1;
+        }
       }
       if (!begun.length) team(c, stay);
       for (const part of cut) team(c, part);

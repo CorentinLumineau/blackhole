@@ -23,7 +23,8 @@ export function nextRepo(shares: RepoShare[]): string | null {
  * `members` cut into parts that can run at the same time, each ascending. Two issues stay together when their paths
  * overlap, both match a hot file, or both need the migration slot. The first part is the one that stays the milestone's
  * unit: whatever holds a `begun` issue, else the part of the lowest issue, plus every issue whose paths are not
- * known (`narrowPaths`), since those could touch anything. The others follow by lowest issue.
+ * known (`narrowPaths`), since those could touch anything. The others follow by lowest issue. A `begun` issue whose
+ * paths are not known keeps everything together.
  */
 export function disjointParts(issues: Record<string, QueueIssue>, members: number[], opts: { begun?: number[]; defaultTouchPaths?: string[]; hotFiles?: string[] } = {}): number[][] {
   const paths = (n: number): string[] => issues[String(n)]?.touch_paths ?? [];
@@ -31,14 +32,15 @@ export function disjointParts(issues: Record<string, QueueIssue>, members: numbe
   const hot = (n: number): boolean => globsMatchFiles(paths(n), opts.hotFiles ?? []);
   const together = (a: number, b: number): boolean =>
     touchPathsOverlap(paths(a), paths(b)) || (hot(a) && hot(b)) || Boolean(issues[String(a)]?.migration_slot && issues[String(b)]?.migration_slot);
-  let parts: number[][] = [];
+  const begun = opts.begun ?? [];
   const sorted = [...members].sort((a, b) => a - b);
+  if (!begun.every(known)) return [sorted];
+  let parts: number[][] = [];
   for (const n of sorted.filter(known)) {
     const joined = parts.filter((p) => p.some((m) => together(m, n)));
     parts = [...parts.filter((p) => !joined.includes(p)), [...joined.flat(), n].sort((a, b) => a - b)];
   }
   parts.sort((a, b) => a[0] - b[0]);
-  const begun = opts.begun ?? [];
   const staying = begun.length ? parts.filter((p) => p.some((n) => begun.includes(n))) : parts.slice(0, 1);
   const stay = [...staying.flat(), ...sorted.filter((n) => !known(n))].sort((a, b) => a - b);
   return [stay, ...parts.filter((p) => !staying.includes(p))];
