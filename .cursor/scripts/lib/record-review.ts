@@ -76,6 +76,9 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
     // An author-closed row keeps its terminal status: the recheck entry is the independent review's confirmation.
     if (verdict === 'not_fixed') {
       delete row.reason;
+      // What a rule once concluded is refuted; a row that kept it would count as reconciled and never be looked at again.
+      delete row.reconciled_at;
+      delete row.reconciliation_rule;
       row.status = 'open';
       // Like a closed row, it absorbs no other defect at its key.
       if (closed) reopened.add(row);

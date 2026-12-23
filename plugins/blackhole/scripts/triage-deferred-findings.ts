@@ -208,8 +208,8 @@ const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): 
  * or `file` basename resolves (`status: 'resolved'`, `reconciliation_rule: 'closed-pr-title-match'`);
  * any unmatched row — including an unmatched `BLOCK` row, which is never auto-closed — stays
  * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`, and so does one whose
- * last recheck is `not_fixed`, whatever the title says. A row parked
- * that way earlier goes through `settleParked`; it is counted only when its outcome changes.
+ * last recheck is `not_fixed`, whatever the title says and whatever rule it still carries. Such a row is parked also when
+ * the queue holds no issue for it: nothing else would show it again. A row parked that way earlier goes through `settleParked`; it is counted only when its outcome changes.
  */
 export const reconcileOpenFindings = (
   findings: LedgerFinding[],
@@ -230,20 +230,17 @@ export const reconcileOpenFindings = (
       out.push(settled ?? f);
       continue;
     }
-    if (f.status !== 'open' || f.reconciled_at || !isIssueNumber(f.issue_ref)) {
-      out.push(f);
-      continue;
-    }
-
-    const entry = queueIssues[String(f.issue_ref)];
-    if (!entry || !isClosedQueueStatus(entry.status)) {
+    const isRefuted = isRecheckNotFixed(f);
+    const entry = isIssueNumber(f.issue_ref) ? queueIssues[String(f.issue_ref)] : undefined;
+    const isDue = entry ? isClosedQueueStatus(entry.status) : isRefuted;
+    if (f.status !== 'open' || (f.reconciled_at && !isRefuted) || !isDue) {
       out.push(f);
       continue;
     }
 
     summary.examined++;
-    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry.title });
-    if (classification.outcome === 'resolved' && !isRecheckNotFixed(f)) {
+    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry?.title });
+    if (classification.outcome === 'resolved' && !isRefuted) {
       summary.resolved++;
       out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule });
     } else {
@@ -365,14 +362,18 @@ export function installTriagedLedger(
   });
 }
 
+/** Tokens that are neither a flag nor the value of one: `-dry-run`, `manual-batch 5`. */
+const strayArguments = (argv: string[]): string[] => argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+
 function parseCliArgs(argv: string[]): { dryRun: boolean; offline: boolean; ledgerPath: string; queuePath: string } {
   const flags = parseFlags(argv);
+  const refuse = (message: string): never => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  };
   return {
-    dryRun: booleanFlag(flags, 'dry-run', (message) => {
-      console.error(`${message}\n${USAGE}`);
-      return process.exit(2);
-    }),
-    offline: flags.offline === true,
+    dryRun: booleanFlag(flags, 'dry-run', refuse),
+    offline: booleanFlag(flags, 'offline', refuse),
     ledgerPath: typeof flags.ledger === 'string' ? flags.ledger : path.join(root, '.blackhole', 'findings-ledger.json'),
     queuePath: typeof flags.queue === 'string' ? flags.queue : path.join(root, '.blackhole', 'queue.json'),
   };
@@ -382,8 +383,9 @@ function main(): number {
   const argv = process.argv.slice(2);
   // This mode writes, so a misspelt read-only flag must not land in it.
   const unknown = unknownFlagKeys(parseFlags(argv), ['dry-run', 'offline', 'ledger', 'queue']);
-  if (unknown.length) {
-    console.error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}\n${USAGE}`);
+  const refused = [...unknown.map((k) => `--${k}`), ...strayArguments(argv)];
+  if (refused.length) {
+    console.error(`unknown argument(s): ${refused.join(', ')}\n${USAGE}`);
     return 2;
   }
   const { dryRun, offline, ledgerPath, queuePath } = parseCliArgs(argv);
@@ -482,7 +484,7 @@ export async function runPatternMode(
   try {
     const unknown = unknownFlagKeys(flags, [...PATTERN_FLAGS, 'ledger', 'dry-run']);
     if (unknown.length) throw new Error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
-    const stray = argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+    const stray = strayArguments(argv);
     if ('promote' in flags && flags.promote !== true) stray.push(flags.promote);
     if (stray.length) throw new Error(`unexpected argument(s): ${stray.join(', ')}`);
     const ledgerPath = flags.ledger;
