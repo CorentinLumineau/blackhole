@@ -4,6 +4,8 @@ import * as path from 'path';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 import { MINIMAL_ALLOWED_TOP_LEVEL, root } from './lib/build/paths.ts';
 import { copySchemasDir } from './lib/build/trees.ts';
+import { LIFECYCLE_SCHEMA_VERSION } from './lib/lifecycle-doc.ts';
+import { MACHINES } from './lib/lifecycle.ts';
 import { PEER_LEASE_MINUTES, PEER_ROLES, parseRecord } from './lib/peer-campaigns.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import {
@@ -142,11 +144,18 @@ describe('published state schemas', () => {
   });
 });
 
+test('the lifecycle contract is the declaration the guard enforces, with the same status enums as the queue schema', () => {
+  const lifecycle = readJson('schemas/lifecycle.json');
+  expect(lifecycle.schema_version).toBe(LIFECYCLE_SCHEMA_VERSION);
+  expect(lifecycle.machines).toEqual(MACHINES);
+  expect(lifecycle.machines.issue.states.map((s: { id: string }) => s.id)).toEqual(queue.$defs.issue.properties.status.enum);
+});
+
 describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'queue.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json']);
     });
   });
 

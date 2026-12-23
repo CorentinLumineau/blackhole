@@ -66,6 +66,9 @@ export type QueueIssue = {
   parent_tip_sha?: string | null;
   stacked_on_pr?: number | null;
   parent_branch?: string | null;
+  /** Merge order, read by `mergeEligible` (`merge-gate.md` § 1): never while `merge_hold`, nor before each `merge_after` issue is done. */
+  merge_hold?: boolean | null;
+  merge_after?: number[] | null;
   /** Forge milestone title, synced every turn; a workstream source (`status_page.streams.from: milestone`). */
   milestone?: string | null;
   /** Parent epic issue; a workstream source (`status_page.streams.from: epic`). */
@@ -93,6 +96,9 @@ export type QueueIssue = {
   pareto?: { gain: number; effort: number; priority: number; scored_at?: string; rationale?: string; basis?: ScoreBasis };
 };
 
+/** The exit condition of a drain milestone (`pr-drain.ts`); at least one field. */
+export type PrDrain = { prs?: number[]; stale_hours?: number };
+
 export type InitiativeMilestone = {
   id: string;
   issues: number[];
@@ -103,6 +109,8 @@ export type InitiativeMilestone = {
   status: string;
   /** Listed issues that left the milestone (closed, claimed elsewhere, moved); `issues` is never edited. */
   dropped?: Array<{ issue: number; reason: string; at: string }>;
+  /** Makes it a drain milestone: it is over once this holds, whatever its issues do. */
+  drain?: PrDrain;
 };
 
 /** The scope every worker of the initiative is given (`initiative-brief.ts`); each field optional. */
@@ -114,6 +122,8 @@ export type StopRules = { max_consecutive_failures?: number; min_kpi_delta?: num
 export type Initiative = {
   topic: string;
   status: string;
+  /** It never becomes `done`: with every milestone over it is designed again. */
+  perpetual?: true;
   brief?: InitiativeBrief;
   stop_rules?: StopRules;
   /** Set exactly while `status` is `paused`: the rule that was broken and what was observed. */

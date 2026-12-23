@@ -1384,6 +1384,12 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: 'old' });
   });
 
+  test('a split parent stays blocked in phase done when its children land: it has no work of its own', () => {
+    const r = sync({ queue: queueOf({ '8': { phase: 'done', depends_on: [7], notes: 'split' } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', phase: 'done' });
+    expect(r.rechecked).toEqual([]);
+  });
+
   test('a blocked entry whose depends_on blocker closed becomes ready; an open blocker keeps it blocked', () => {
     const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' } });
     const done = sync({ queue: q, issues: [issue(8), issue(7, { state: 'CLOSED' })] });

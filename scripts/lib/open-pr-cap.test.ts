@@ -12,6 +12,7 @@ import {
   readMaxOpenAgentPrs,
   readOwnerApprovedLabels,
   staleAgentPrWarnBody,
+  withoutStaleNotices,
 } from './open-pr-cap.ts';
 
 const DAY_MS = 86_400_000;
@@ -221,6 +222,45 @@ describe('planStaleAgentPrAction', () => {
         approvedLabels: new Set(['owner-approved', 'custom-approved']),
       }),
     ).toBe(false);
+  });
+});
+
+describe('withoutStaleNotices', () => {
+  const notice = (at: string): IssueComment => ({ id: 1, body: staleAgentPrWarnBody(), createdAt: at, authorAssociation: 'OWNER' });
+  const old = (number: number, extra: Partial<ForgePr> = {}): ForgePr => makePr(number, { createdAt: daysAgo(30), ...extra });
+  const read = async (prs: ForgePr[], comments: Record<number, IssueComment[] | Error>, lane?: string) => {
+    const reads: number[] = [];
+    const prComments = async (n: number) => {
+      reads.push(n);
+      const answer = comments[n] ?? [];
+      if (answer instanceof Error) throw answer;
+      return answer;
+    };
+    const adapter = { forge: 'github', prComments } as unknown as ForgeAdapter;
+    return { out: await withoutStaleNotices(adapter, prs, { now: NOW, staleHours: 72, lane }), reads };
+  };
+
+  test('an unanswered notice is no activity: the PR reads as idle since it was opened', async () => {
+    const pr = old(1, { updatedAt: daysAgo(1) });
+    expect((await read([pr], { 1: [notice(daysAgo(1))] })).out).toEqual([{ ...pr, updatedAt: daysAgo(30) }]);
+  });
+
+  test('a failed read counts against that PR alone', async () => {
+    const [a, b] = [old(1), old(2)];
+    expect((await read([a, b], { 1: new Error('HTTP 502') })).out).toEqual([{ ...a, updatedAt: daysAgo(30) }, b]);
+  });
+
+  test('a reply or a push after the notice is activity', async () => {
+    const replied = old(1, { updatedAt: daysAgo(1) });
+    const pushed = old(2, { updatedAt: daysAgo(0.5) });
+    const comments = { 1: [notice(daysAgo(2)), { id: 2, body: 'on it', createdAt: daysAgo(1), authorAssociation: 'OWNER' }], 2: [notice(daysAgo(1))] };
+    expect((await read([replied, pushed], comments)).out).toEqual([replied, pushed]);
+  });
+
+  test('reads the comments only of agent PRs old enough to have a notice and updated inside the limit', async () => {
+    const prs = [old(1), old(2, { createdAt: daysAgo(6) }), old(3, { headRefName: 'feat/human' }), old(4, { headRefName: 'nightly/issue-4' }), old(5, { updatedAt: daysAgo(4) })];
+    expect(await read(prs, {})).toEqual({ out: prs, reads: [1] });
+    expect((await read(prs, {}, 'nightly')).reads).toEqual([1, 4]);
   });
 });
 

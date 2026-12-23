@@ -26,9 +26,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
-      "ac_count": 2,
-      "initiative": "alpha",
-      "milestone_id": "M1"
+      "ac_count": 2
     },
     "32": {
       "title": "Add cache invalidation",
@@ -50,9 +48,7 @@
       ],
       "milestone": null,
       "epic_parent": null,
-      "ac_count": 2,
-      "initiative": "alpha",
-      "milestone_id": "M1"
+      "ac_count": 2
     },
     "33": {
       "title": "Add metrics exporter",
@@ -87,7 +83,7 @@
         {
           "id": "M1",
           "title": "Core cache",
-          "status": "in-flight",
+          "status": "pending",
           "issues": [
             31,
             32

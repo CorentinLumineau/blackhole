@@ -200,7 +200,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/native-stack.
    `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
 3. Run the project's build command in main clone (if applicable)
-4. **Low-risk automerge gate** (`merge-risk.md`), then merge. Snapshot the PR's
+4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
    files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets

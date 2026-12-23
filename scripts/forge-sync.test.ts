@@ -6,11 +6,14 @@ import * as path from 'path';
 import { collectStatusReport } from './campaign-status.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import { runForgeSync, summaryLine } from './forge-sync.ts';
+import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
+import { claimHolder, type ClaimStore } from './lib/claim-ref.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
 import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
 import { run as peerCampaigns } from './peer-campaigns.ts';
 
@@ -423,6 +426,130 @@ describe('forge-sync of a linked PR that landed outside the prList window', () =
   });
 });
 
+describe('forge-sync of an initiative with a drain milestone', () => {
+  const drainPr = (n: number, extra: Parameters<typeof prRow>[1] = {}) => prRow(n, { headRefName: `claude/issue-${n}`, createdAt: '2026-11-12T00:00:00Z', updatedAt: '2026-11-12T00:00:00Z', ...extra });
+  const seed = (status = 'active', over: { initiative?: object; issues?: object } = {}) =>
+    fs.writeFileSync(
+      path.join(campaign(), 'queue.json'),
+      JSON.stringify({
+        issues: { '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 77, notes: null }, ...over.issues },
+        initiatives: { a: { topic: 'T', status, milestones: [{ id: 'D1', issues: [42], status: 'pending', drain: { prs: [77], stale_hours: 24 } }, { id: 'M1', issues: [43], status: 'pending', depends_on: ['D1'] }], ...over.initiative } },
+      }),
+    );
+  const forge = (open = [drainPr(77)], comments = {}) => fakeForge({ issues: [issue(42), issue(43)], prs: { all: [drainPr(77)], open }, comments });
+  const waitsFor = async (adapter: ReturnType<typeof forge>, over: object = {}) => (await runForgeSync(campaign(), { adapter, now: NOW, ...over })).drains?.[0]?.open;
+  const statuses = () => (read('queue.json').initiatives as Record<string, { milestones: Array<{ status: string }> }>).a!.milestones.map((m) => m.status);
+
+  test('names what the drain waits for and leaves it open', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge([drainPr(77), drainPr(78)]), now: NOW });
+    expect(r.drains).toEqual([{ initiative: 'a', milestone: 'D1', open: [77, 78] }]);
+    expect(summaryLine(r, {})).toContain('drain a/D1 waits for (#77, #78)');
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('closes the drain once no pull request blocks it', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge([]), now: NOW });
+    expect(summaryLine(r, {})).toContain('drain a/D1 closed');
+    expect(statuses()).toEqual(['closed', 'pending']);
+  });
+
+  test('a pull request an answered decision holds does not keep it open', async () => {
+    seed();
+    fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), JSON.stringify({ decisions: [{ id: 'PD-1', date: '2026-11-10', text: 'hold', answer: 'hold until the suite is complete', refs: [77] }] }));
+    await runForgeSync(campaign(), { adapter: forge(), now: NOW });
+    expect(statuses()).toEqual(['closed', 'pending']);
+  });
+
+  test('decisions it cannot read stop the sync', async () => {
+    seed();
+    fs.writeFileSync(path.join(campaign(), 'owner-decisions.json'), '{');
+    await expect(runForgeSync(campaign(), { adapter: forge(), now: NOW })).rejects.toThrow('is not valid JSON');
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('a stale pull request of the configured lane counts', async () => {
+    seed();
+    const open = [drainPr(78, { headRefName: 'nightly/issue-43' })];
+    expect(await waitsFor(forge(open), { dryRun: true })).toEqual([]);
+    expect(await waitsFor(forge(open), { dryRun: true, lane: 'nightly' })).toEqual([78]);
+  });
+
+  test('one with the configured owner gate label does not', async () => {
+    seed();
+    const open = [drainPr(78, { labels: ['ask-me'] })];
+    expect(await waitsFor(forge(open), { dryRun: true })).toEqual([78]);
+    fs.writeFileSync(path.join(campaign(), 'config.json'), JSON.stringify({ ...read('config.json'), decisions: { owner_gate: { pending_label: 'ask-me' } } }));
+    expect(await waitsFor(forge(open), { dryRun: true })).toEqual([]);
+  });
+
+  test('one a worker runs on does not', async () => {
+    const entry = { title: 'Issue 43', status: 'in-flight', phase: 'review', pr: 78, notes: null };
+    seed('active', { issues: { '43': entry } });
+    expect(await waitsFor(forge([drainPr(78)]), { dryRun: true })).toEqual([78]);
+    seed('active', { issues: { '43': { ...entry, dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: NOW } } } });
+    expect(await waitsFor(forge([drainPr(78)]), { dryRun: true })).toEqual([]);
+  });
+
+  test('the stale notice the campaign posted is not taken for activity', async () => {
+    seed();
+    const at = '2026-11-17T11:00:00.000Z';
+    const open = [drainPr(78, { createdAt: '2026-11-01T00:00:00Z', updatedAt: at })];
+    const comments = (body: string) => ({ 78: [{ id: 1, body, createdAt: at, authorAssociation: 'OWNER' }] });
+    expect(await waitsFor(forge(open, comments('still on it')), { dryRun: true })).toEqual([]);
+    expect(await waitsFor(forge(open, comments(staleAgentPrWarnBody())), { dryRun: true })).toEqual([78]);
+  });
+
+  test('an initiative the same sync pauses is written as paused and its drain is not judged', async () => {
+    seed('active', { initiative: { stop_rules: { max_consecutive_failures: 1 } }, issues: { '42': { title: 'Issue 42', status: 'ready', phase: 'review', pr: 77, notes: null, initiative: 'a', milestone_id: 'D1' } } });
+    const adapter = fakeForge({ issues: [issue(42), issue(43)], prs: { all: [], open: [] } });
+    const r = await runForgeSync(campaign(), { adapter, now: NOW, readLanding: () => ({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null }) });
+    expect(r.drains).toBeUndefined();
+    expect((read('queue.json').initiatives as Record<string, unknown>).a).toMatchObject({ status: 'paused' });
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('a pull request of another paused initiative does not keep it open', async () => {
+    const b = (status: string) => ({ topic: 'B', status, ...(status === 'paused' ? { pause_reason: 'x' } : {}), milestones: [{ id: 'M1', issues: [43], status: 'in-flight' }] });
+    for (const [status, open] of [['active', [78]], ['paused', []]] as const) {
+      seed('active', { issues: { '43': { title: 'Issue 43', status: 'ready', phase: 'review', pr: 78, notes: null, initiative: 'b', milestone_id: 'M1' } } });
+      const queue = read('queue.json') as { initiatives: object };
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ ...queue, initiatives: { ...queue.initiatives, b: b(status) } }));
+      expect(await waitsFor(forge([drainPr(78)]), { dryRun: true })).toEqual([...open]);
+    }
+  });
+
+  test('comments it cannot read keep the drain open and do not stop the sync', async () => {
+    seed();
+    const open = [drainPr(78, { createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-17T11:00:00.000Z' })];
+    const r = await runForgeSync(campaign(), { adapter: forge(open), now: NOW });
+    expect(r.added).toEqual([43]);
+    expect(r.drains?.[0]?.open).toEqual([78]);
+  });
+
+  test('a drain with no stale_hours reads no comments', async () => {
+    seed('active', { initiative: { milestones: [{ id: 'D1', issues: [42], status: 'pending', drain: { prs: [77] } }] } });
+    const adapter = forge([drainPr(77, { createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-17T11:00:00.000Z' })]);
+    expect(await waitsFor(adapter)).toEqual([77]);
+    expect(adapter.calls.filter((c) => c.startsWith('issueComments'))).toEqual([]);
+  });
+
+  test('a list cut at its limit judges nothing', async () => {
+    seed();
+    const r = await runForgeSync(campaign(), { adapter: forge(Array.from({ length: 1000 }, (_, i) => drainPr(1000 + i))), now: NOW });
+    expect(r.drains).toBeUndefined();
+    expect(statuses()).toEqual(['pending', 'pending']);
+  });
+
+  test('the open list is read only while an active initiative has an open drain', async () => {
+    seed('proposed');
+    const adapter = forge([]);
+    await runForgeSync(campaign(), { adapter, now: NOW });
+    expect(adapter.calls.filter((c) => c.startsWith('prList:open'))).toEqual([]);
+  });
+});
+
 describe('forge-sync of an initiative with stop rules', () => {
   const initiative = (over: object = {}) => ({ topic: 'cash', status: 'active', stop_rules: { max_consecutive_failures: 1 }, milestones: [{ id: 'M1', issues: [42, 43, 44], dropped: [{ issue: 44, reason: 'moved', at: NOW }], status: 'in-flight' }], ...over });
   const member = (n: number, over: object = {}) => ({ title: `Issue ${n}`, status: 'ready', phase: 'review', pr: null, notes: null, initiative: 'a', milestone_id: 'M1', ...over });
@@ -831,5 +958,97 @@ describe('forge-sync on tracked state behind origin', () => {
     } finally {
       for (const d of [origin, other]) fs.rmSync(d, { recursive: true, force: true });
     }
+  });
+});
+
+describe('forge-sync repairs what its worker or its issues left behind', () => {
+  const stamp = (hoursAgo: number) => ({ receipt_id: 'r', role: 'implementer', step: 'implement', at: new Date(Date.parse(NOW) - hoursAgo * 3_600_000).toISOString() });
+  const signs = { activityAt: () => null };
+  const seed = (issues: object, initiatives?: object) => fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ issues, ...(initiatives ? { initiatives } : {}) }));
+  const entry = (n: number) => (read('queue.json').issues as Record<string, Record<string, unknown>>)[String(n)];
+  const forge = (issues = [issue(1), issue(2)], all: ReturnType<typeof prRow>[] = []) => fakeForge({ issues, prs: { all, open: all.filter((p) => p.state === 'OPEN') } });
+
+  test('a crashed worker is freed once, and a second sync changes nothing', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(3) }, '2': { title: 'Issue 2', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(1) } });
+    const r = await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs });
+    expect(summaryLine(r, {})).toContain('1 lost worker (#1)');
+    expect(entry(1)).toMatchObject({ status: 'ready', phase: 'implement' });
+    expect(entry(2)).toMatchObject({ status: 'in-flight', dispatch: stamp(1) });
+    expect((await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs })).orphans).toBeUndefined();
+  });
+
+  describe('with claim refs', () => {
+    const at = (hoursAgo: number) => Date.parse(NOW) - hoursAgo * 3_600_000;
+    const other = { lane: 'antigravity', holder: 'bbbbbbbbbbbb' };
+    const own = () => claimHolder(campaign(), 'claude');
+    const labelled = () => forge([issue(1, { labels: [{ name: 'in-progress:antigravity' }], updatedAt: NOW }), issue(2)]);
+
+    test('an issue another holder claimed is held by name, and free again once that claim ends, whatever label it left', async () => {
+      seed({ '1': { title: 'Issue 1', status: 'ready', phase: 'handle' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } });
+      const { store: claimRefs, refs } = memoryStore();
+      refs.set(1, { oid: 'x', record: claimRecord(other, at(1)) });
+      await runForgeSync(campaign(), { adapter: labelled(), now: NOW, signs, claimRefs });
+      expect(entry(1)).toMatchObject({ status: 'blocked', notes: 'another lane: in-progress:antigravity@bbbbbbbb' });
+      expect(entry(2)).toMatchObject({ status: 'ready' });
+
+      const down: ClaimStore = { ...claimRefs, read: () => { throw new Error('no network'); } };
+      await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs, claimRefs: down });
+      expect(entry(1)).toMatchObject({ status: 'blocked' });
+
+      refs.set(1, { oid: 'y', record: claimRecord(other, at(0), 'free') });
+      await runForgeSync(campaign(), { adapter: labelled(), now: NOW, signs, claimRefs });
+      expect(entry(1)).toMatchObject({ status: 'ready', notes: null });
+    });
+
+    test('work in flight whose claim another holder took over stops being ours', async () => {
+      seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(0) } });
+      const { store: claimRefs, refs } = memoryStore();
+      refs.set(1, { oid: 'x', record: claimRecord(other, at(0)) });
+      const r = await runForgeSync(campaign(), { adapter: forge([issue(1)]), now: NOW, signs, claimRefs });
+      expect(summaryLine(r, {})).toContain('claim lost to another holder (#1)');
+      expect(entry(1)).toMatchObject({ status: 'blocked', phase: 'implement' });
+      expect(entry(1).dispatch).toBeUndefined();
+    });
+
+    test('a sync renews the claims behind running work and frees those of finished issues; a dry run writes none', async () => {
+      const { store: claimRefs, refs } = memoryStore();
+      const queue = () => seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, dispatch: stamp(0) }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } });
+      for (const n of [1, 2]) refs.set(n, { oid: `s${n}`, record: claimRecord(own(), at(1)) });
+      const adapter = () => forge([issue(1), issue(2, { state: 'CLOSED' })]);
+      queue();
+      await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs, claimRefs, dryRun: true });
+      expect(refs.get(1)?.oid).toBe('s1');
+      await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs, claimRefs });
+      expect(refs.get(1)?.record).toMatchObject({ state: 'held', at: NOW });
+      expect(refs.get(2)?.record.state).toBe('free');
+    });
+  });
+
+  test('a pull request a person closed, or merged with its issue left open, takes the worker stamp with it', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, dispatch: stamp(1) }, '2': { title: 'Issue 2', status: 'in-flight', phase: 'review', pr: 11, dispatch: stamp(1) } });
+    const adapter = forge(undefined, [prRow(10, { state: 'CLOSED', body: 'Closes #1' }), prRow(11, { state: 'MERGED', body: 'Part of #2', mergedAt: NOW })]);
+    await runForgeSync(campaign(), { adapter, now: NOW, signs });
+    expect(entry(1)).toMatchObject({ status: 'ready', phase: 'handle', pr: null });
+    expect(entry(2)).toMatchObject({ status: 'blocked', pr: 11 });
+    for (const n of [1, 2]) expect(entry(n).dispatch).toBeUndefined();
+  });
+
+  test('an issue a person opens again is reported and stays finished', async () => {
+    seed({ '1': { title: 'Issue 1', status: 'closed', phase: 'done' }, '2': { title: 'Issue 2', status: 'merged', phase: 'done', pr: 11 } });
+    const merged = (mergedAt: string) => forge(undefined, [prRow(11, { state: 'MERGED', body: 'Closes #2', mergedAt })]);
+    expect((await runForgeSync(campaign(), { adapter: merged('2026-11-17T11:50:00.000Z'), now: NOW, signs })).reopened).toEqual([1]);
+    const r = await runForgeSync(campaign(), { adapter: merged('2026-11-16T12:00:00.000Z'), now: NOW, signs });
+    expect(summaryLine(r, {})).toContain('reopened on the forge, still finished here (#1, #2)');
+    expect([entry(1).status, entry(2).status]).toEqual(['closed', 'merged']);
+  });
+
+  test('the last merge closes the milestone and finishes the initiative; a perpetual one asks for its next design', async () => {
+    const queue = (over = {}) => [{ '1': { title: 'Issue 1', status: 'in-flight', phase: 'review', pr: 10, initiative: 'a', milestone_id: 'M1' }, '2': { title: 'Issue 2', status: 'ready', phase: 'handle' } }, { a: { topic: 'T', status: 'active', milestones: [{ id: 'M1', issues: [1], status: 'in-flight' }], ...over } }] as const;
+    const adapter = () => forge([issue(1, { state: 'CLOSED' }), issue(2)], [prRow(10, { state: 'MERGED', body: 'Closes #1', mergedAt: NOW })]);
+    seed(...queue());
+    expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a done');
+    seed(...queue({ perpetual: true }));
+    expect(summaryLine(await runForgeSync(campaign(), { adapter: adapter(), now: NOW, signs }), {})).toContain('milestone a/M1 merged, initiative a needs a new design');
+    expect((read('queue.json').initiatives as Record<string, { status: string }>).a).toMatchObject({ status: 'active', perpetual: true });
   });
 });

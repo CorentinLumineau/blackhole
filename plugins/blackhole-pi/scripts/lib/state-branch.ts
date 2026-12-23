@@ -5,6 +5,7 @@ import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
+import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
 import { validateStateWrite } from './state-write-guard.ts';
@@ -103,6 +104,52 @@ const compareIssueKeys = (a: string, b: string): number => {
   return a < b ? -1 : a > b ? 1 : 0;
 };
 
+/** `merged` with the status and phase of the copy that finished the issue: work one side saw end never starts again. */
+const keepFinished = (merged: unknown, local: unknown, remote: unknown): unknown => {
+  const finished = terminalOf('issue')
+    .map((status) => [local, remote].find((side) => isPlainObject(side) && side.status === status))
+    .find((side) => side !== undefined) as Record<string, unknown> | undefined;
+  if (!finished || !isPlainObject(merged)) return merged;
+  const { dispatch: _dispatch, ...rest } = merged;
+  return { ...rest, status: finished.status, ...(finished.phase === undefined ? {} : { phase: finished.phase }) };
+};
+
+/** The milestones of `winner`, each one the other copy saw end ended too; a milestone that lists other issues there is another plan. */
+const keepEndedMilestones = (winner: unknown, other: unknown): unknown => {
+  if (!Array.isArray(winner) || !Array.isArray(other)) return winner;
+  return winner.map((m) => {
+    const twin = isPlainObject(m) && !terminalOf('milestone').includes(String(m.status)) ? other.find((x) => isPlainObject(x) && x.id === m.id && isDeepStrictEqual(x.issues, m.issues)) : undefined;
+    return twin && terminalOf('milestone').includes(String(twin.status)) ? { ...m, status: twin.status } : m;
+  });
+};
+
+/**
+ * One initiative of both copies. The copy that changed since `base` wins, local when both did, since a plan mixed from two
+ * designs is no plan. What ended in either copy stays ended, and a pause only one copy knows holds until its owner resumes it.
+ */
+const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
+  if (!isPlainObject(l) || !isPlainObject(r)) return l ?? r;
+  const [winner, other] = isDeepStrictEqual(l, b) ? [r, l] : [l, r];
+  const milestones = keepEndedMilestones(winner.milestones, other.milestones);
+  const baseStatus = isPlainObject(b) ? b.status : undefined;
+  const isNews = other.status !== baseStatus && other.status !== winner.status;
+  const statusOf = [winner, other].find((side) => terminalOf('initiative').includes(String(side.status))) ?? (isNews && (other.status === 'paused' || winner.status === baseStatus) ? other : winner);
+  const { pause_reason: _reason, ...rest } = winner;
+  return { ...rest, milestones, status: statusOf.status, ...(statusOf.pause_reason === undefined ? {} : { pause_reason: statusOf.pause_reason }), ...(statusOf.resumed_at === undefined ? {} : { resumed_at: statusOf.resumed_at }) };
+};
+
+const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
+  if (!isPlainObject(l) || !isPlainObject(r)) return undefined;
+  const base = isPlainObject(b) ? b : {};
+  const out: Record<string, unknown> = {};
+  for (const id of new Set([...Object.keys(r), ...Object.keys(l)])) {
+    const kept = l[id] ?? r[id];
+    if ((l[id] === undefined || r[id] === undefined) && id in base && isDeepStrictEqual(kept, base[id])) continue;
+    out[id] = mergeInitiative(base[id], l[id], r[id]);
+  }
+  return out;
+};
+
 /** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/queue.json`. */
 export const mergeQueueJson = (
   base: unknown,
@@ -123,6 +170,8 @@ export const mergeQueueJson = (
   const mergedTop = mergeRecord3Way(baseObj, local, remote);
   const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
   if (refreshed !== undefined) mergedTop.refreshed_at = refreshed;
+  const initiatives = mergeInitiatives(baseObj?.initiatives, local.initiatives, remote.initiatives);
+  if (initiatives !== undefined) mergedTop.initiatives = initiatives;
 
   const allKeys = Array.from(new Set([...Object.keys(remoteIssues), ...Object.keys(localIssues)])).sort(compareIssueKeys);
   const mergedIssues: Record<string, unknown> = {};
@@ -152,6 +201,7 @@ export const mergeQueueJson = (
     } else {
       mergedIssues[key] = l;
     }
+    if (mergedIssues[key] !== undefined) mergedIssues[key] = keepFinished(mergedIssues[key], l, r);
   }
 
   mergedTop.issues = mergedIssues;
@@ -356,7 +406,7 @@ const validateMergedJson = (
     // The merge removes an entity only for a deletion it detected against the base, so a shrink below
     // the remote is deliberate; a collapse to zero stays refused by the guard.
     const allowShrink = countObjEntities(mergedObj, entityKey) < countObjEntities(remoteObj, entityKey);
-    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
+    const guard = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink, allowJumps: true });
     if (!guard.ok) {
       throw new Error(`state-write-guard refused merged ${rel}: ${guard.reason}`);
     }

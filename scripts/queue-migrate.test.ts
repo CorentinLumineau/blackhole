@@ -4,6 +4,7 @@ import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
 import { validateStateWrite } from './lib/state-write-guard.ts';
 import { waitReason } from './lib/campaign-status/blocked-classes.ts';
+import { queueRefusals } from './lib/lifecycle.ts';
 import { EXCLUDED_NOTE, LEGACY_PHASE_MAP, LEGACY_STATUS_MAP, migrateQueueEntries, migrateUserQueueOrder, parseCliArgs, runQueueMigration } from './queue-migrate.ts';
 
 // Fixture-driven coverage for the legacy queue status/phase mapping and the one-shot file
@@ -38,6 +39,13 @@ describe('migrateQueueEntries', () => {
     for (const n of ['999', '1000']) {
       expect(waitReason(issues[n] as never, {})).toEqual({ waitsOn: 'awaiting-user-clarification', owner: true });
     }
+  });
+
+  test('legacy phase "loop" on open work goes back to the step it waits for, which the write guard accepts', () => {
+    const live = { '7': { status: 'in-flight', phase: 'loop', pr: 9 }, '8': { status: 'ready', phase: 'loop' }, '9': { status: 'blocked', phase: 'loop' } };
+    const { issues } = migrateQueueEntries(live);
+    expect(Object.values(issues).map((e) => (e as { phase: string }).phase)).toEqual(['review', 'handle', 'done']);
+    expect(queueRefusals({ issues: live }, { issues })).toEqual([]);
   });
 
   test('legacy phase "loop" becomes done on a non-legacy status', () => {

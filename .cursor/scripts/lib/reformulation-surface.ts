@@ -5,12 +5,6 @@ export const REFORMULATION_FIELD_UNDERSTOOD = 'understood' as const;
 export const REFORMULATION_FIELD_ASSUMED = 'assumed' as const;
 export const REFORMULATION_FIELD_IF_WRONG = 'if_wrong' as const;
 
-export const REFORMULATION_FIELDS = [
-  REFORMULATION_FIELD_UNDERSTOOD,
-  REFORMULATION_FIELD_ASSUMED,
-  REFORMULATION_FIELD_IF_WRONG,
-] as const;
-
 /** Markdown `###` headings for the async veto-surface issue comment. */
 export const REFORMULATION_HEADING_UNDERSTOOD = 'What we understood' as const;
 export const REFORMULATION_HEADING_ASSUMED = 'What we assumed' as const;
@@ -22,7 +16,11 @@ export type Reformulation = {
   [REFORMULATION_FIELD_IF_WRONG]: string;
 };
 
-const TRACKS_REQUIRING_REFORMULATION = new Set(['quick', 'standard']);
+const TRACKS_REQUIRING_REFORMULATION = new Set<unknown>(['quick', 'standard']);
+
+/** Whether a planner return is one whose reformulation is validated and posted; any other return may carry an unchecked one. */
+export const postsReformulation = (data: Record<string, unknown>): boolean =>
+  data.status === 'ready' && TRACKS_REQUIRING_REFORMULATION.has(data.track);
 
 export function validateReformulation(
   data: Record<string, unknown>,

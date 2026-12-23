@@ -151,7 +151,7 @@ git -C <scratchpad>/wt-11 log @{u}..HEAD
 git worktree remove <scratchpad>/wt-11
 ```
 
-Prune branch; set queue `#11` `phase: done`.
+Prune branch; the forge sync sets queue `#11` to `merged`, `phase: done`.
 
 ### (d) Research/investigation artifact missing
 
@@ -323,3 +323,17 @@ classify **Permanent** (`orchestrator-runtime.md` § Error Classification), appe
 existing Failed-Approaches Log (`checkpoint-protocol.md` § Failed-Approaches Log) naming the
 worker and both failed recovery attempts, tag `notes: lost-respawned`, and re-spawn the worker
 fresh — never leave the issue silently stuck `in-flight` past this point.
+
+## §11 Repairs of the forge sync
+
+Every forge sync repairs what a lost session left behind (`scripts/lib/lifecycle-repair.ts`), after
+the reconcile rows of `forge-sync.md` § 5. The summary line names each repair.
+
+| State found | Action |
+|-------------|--------|
+| `dispatch` stamp with no sign of life for 2 h (the stamp, a change in the issue's worktree, a change on its PR), or for 10 min once the process of the session that wrote it is gone | Clear the stamp; with no PR also `status: ready`. `phase`, branch, worktree and PR stay, so the next worker continues |
+| `in-flight` with no stamp, no PR and no worktree | Unchanged. When no worker of this session holds it, move it with `scripts/lifecycle.ts move` |
+| Finished entry whose issue is open again | Unchanged, `merged` and `closed` are final. Read what the person wrote, then file the rest as a new issue |
+| Every issue of a milestone finished, dropped or moved away | Milestone `merged` when one of them merged, else `closed` |
+| `in-flight` milestone with no issue worked on, no open PR and no claim label of this campaign left | Milestone `pending`, free to claim again |
+| Every milestone of an active initiative over | Initiative `done`; a `perpetual` one stays `active` and the summary line asks for a new design once an issue is free (`phase-handle.md`); one with an improvement loop stays `active` |

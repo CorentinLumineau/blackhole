@@ -1,0 +1,41 @@
+{
+  "refreshed_at": "<ts>",
+  "issues": {
+    "41": {
+      "title": "Cache the widget list",
+      "phase": "implement",
+      "status": "ready",
+      "pr": 51,
+      "worktree": "wt-41",
+      "initiative": "alpha",
+      "milestone_id": "M1"
+    },
+    "42": {
+      "title": "Drop the old cache",
+      "phase": "done",
+      "status": "merged",
+      "pr": 50
+    },
+    "43": {
+      "title": "Pick a cache size",
+      "phase": "handle",
+      "status": "blocked",
+      "notes": "awaiting-user-clarification"
+    }
+  },
+  "initiatives": {
+    "alpha": {
+      "topic": "cache",
+      "status": "active",
+      "milestones": [
+        {
+          "id": "M1",
+          "issues": [
+            41
+          ],
+          "status": "pending"
+        }
+      ]
+    }
+  }
+}

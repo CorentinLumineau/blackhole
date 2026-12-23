@@ -8,11 +8,12 @@ import { reviewOf } from './campaign-status/pr-signals.ts';
 import { foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
-import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneOfLabel } from './lane.ts';
+import type { ClaimView } from './claim-sync.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
-import { NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
+import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
@@ -42,6 +43,8 @@ export type SyncInput = {
   lane?: string | null;
   /** Hours without issue or PR activity before another lane's `in-progress:*` claim is stale (with or without a lane). */
   claimLeaseHours?: number;
+  /** What the claim refs say (`claimView`); null when they could not be read, so a hold they gave is kept. Absent: no claim refs. */
+  claims?: ClaimView | null;
   /** Issue number (queue key) → the live peer session claiming it (ADR-057, `peerClaims`). Absent: no peer. */
   peerClaims?: Record<string, string>;
   /** Peer records exist that could not be read: an `another session:` hold is kept, since its peer may be one of them. */
@@ -79,6 +82,10 @@ export type SyncResult = {
   released: Array<{ issue: number; pr: number }>;
   /** Blocked entries released to `ready` because their owner decision was answered or their blockers landed. */
   rechecked: Array<{ issue: number; reason: 'owner-decision' | 'blocker-landed'; ref: string }>;
+  /** Finished entries whose issue is open again on the forge. They stay finished: what is left to do is in a person's words. */
+  reopened: number[];
+  /** Entries in flight here whose claim another holder took over: they are held now, and their worker must stop. */
+  lost: number[];
 };
 
 /** The notes this sync writes on a ready entry held elsewhere (with `ANOTHER_SESSION` for a peer campaign); only these exact notes are cleared again. */
@@ -112,10 +119,9 @@ const NEVER_RELEASE = /^linked-pr-landed\b|^needs-chef\b|merge-conflict-semantic
 /** Active hold notes that a forge `needs-chef` PR label must not clobber (foreign/peer holds, owner/trunk gates, or an existing delivery/needs-chef hold). */
 const ACTIVE_HOLD_NOTE = /^(?:another lane|open PR|another session):|^(?:delivered-at-LGTM|needs-chef|needs-owner)\b|\bawaiting-[\w-]+|\blinked-pr-landed\b|\bwaiting-on-trunk-fix\b|^blocked-escalated:/i;
 
-const hasNeedsChefLabel = (labels: Array<{ name: string } | string> | undefined): boolean =>
-  (labels ?? []).some((l) => (typeof l === 'string' ? l : l.name).toLowerCase() === NEEDS_CHEF_LABEL);
-
-const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
+export const isLaneNote = (notes: string | null | undefined): boolean => LANE_NOTE.test(notes ?? '');
+/** A lane note that names a claim-ref holder (`lane@holder`), not a label. */
+const isClaimNote = (notes: string | null | undefined): boolean => (notes ?? '').startsWith(ANOTHER_LANE) && (notes ?? '').includes('@');
 
 /** The acceptance-criteria count of an issue body: the number of `acceptanceItems`. */
 export const parseAcCount = (body: string): number => acceptanceItems(body).length;
@@ -362,7 +368,8 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
 }
 
 /** A `blocked` entry the recheck may look at: no lane or peer hold and none of the notes that carry their own decision. */
-const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
+/** A `blocked` entry in phase `done` is a split parent: it only tracks its children, so there is nothing to release. */
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
 const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
@@ -394,6 +401,13 @@ function blockersOf(key: string, e: SyncedEntry): number[] {
   return [...new Set([...(e.depends_on ?? []), ...named])].filter((n) => !own.has(n)).sort((a, b) => a - b);
 }
 
+/** How long a forge may take to close the issues of a merged pull request. */
+const CLOSE_LAG_MS = 60 * 60_000;
+
+/** Whether a finished entry's open issue was opened again, and is not one the forge has yet to close or that its pull request left open on purpose. */
+const isReopened = (entry: SyncedEntry, issue: number, closing: ForgePr | undefined, now: number): boolean =>
+  entry.status === 'closed' || (closing !== undefined && closedIssues(closing.body ?? '').includes(issue) && now - Date.parse(closing.mergedAt ?? '') > CLOSE_LAG_MS);
+
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
   const byLabel = readTouchPathsByLabel(input.config);
@@ -406,6 +420,8 @@ export function syncQueue(input: SyncInput): SyncResult {
   const released: Array<{ issue: number; pr: number }> = [];
   const closures: Array<{ issue: number; pr: number; at: string }> = [];
   const rechecked: SyncResult['rechecked'] = [];
+  const reopened: number[] = [];
+  const lost: number[] = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
 
@@ -443,7 +459,8 @@ export function syncQueue(input: SyncInput): SyncResult {
   }
   // A stale lease frees the issue from `in-progress:*` claims only; `agent:*` never leases.
   const liveLabels = (key: string): string[] => {
-    const labels = issues[key]?.labels ?? [];
+    const lapsed = input.claims?.lapsed[key];
+    const labels = (issues[key]?.labels ?? []).filter((l) => lapsed === undefined || l !== laneLabel(lapsed));
     return stale.has(key) ? labels.filter((l) => !l.startsWith(LANE_LABEL_PREFIX)) : labels;
   };
   const prRows = new Map(input.prs.map((p) => [p.number, p] as const));
@@ -453,9 +470,12 @@ export function syncQueue(input: SyncInput): SyncResult {
     : undefined;
   const open = openPrIndex(input.prs, lane, (n) => liveLabels(String(n)), isOwnedPr);
   for (const [key, entry] of Object.entries(issues)) {
-    if (DONE_STATUSES.includes(entry.status ?? '')) continue;
     const n = Number(key);
     const state = forgeState.get(key);
+    if (DONE_STATUSES.includes(entry.status ?? '')) {
+      if (state === 'OPEN' && isReopened(entry, n, merged.get(n), nowMs)) reopened.push(n);
+      continue;
+    }
     const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
     if (mergedPr || state === 'CLOSED' || unlisted) {
@@ -473,11 +493,12 @@ export function syncQueue(input: SyncInput): SyncResult {
       if (facts.state === 'merged' && !closesIt) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
         if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
-        issues[key] = { ...entry, status: 'blocked', notes: note, pr_facts: facts };
+        const { dispatch: _stamp, ...rest } = entry;
+        issues[key] = { ...rest, status: 'blocked', notes: note, pr_facts: facts };
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, last_review: _review, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, dispatch: _stamp, ...rest } = entry;
         current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
         released.push({ issue: n, pr: entry.pr });
         closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
@@ -485,12 +506,20 @@ export function syncQueue(input: SyncInput): SyncResult {
     }
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
     const adopting = liveMarker(current) !== null;
+    const claimedBy = input.claims?.held[key];
+    const keptClaim = input.claims === null && isClaimNote(entry.notes) ? entry.notes : null;
     const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
     const prHold = adopting ? null : (open.foreign.get(n) ?? null);
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
-    let next = state ? applyLane(current, label ? `${ANOTHER_LANE} ${label}` : (peerHold ?? prHold)) : entry;
+    const laneHold = claimedBy ? `${ANOTHER_LANE} ${claimedBy}` : (keptClaim ?? (label ? `${ANOTHER_LANE} ${label}` : null));
+    if (state && claimedBy && (current.status === 'in-flight' || current.dispatch)) {
+      const { dispatch: _stamp, ...rest } = current;
+      current = { ...rest, status: rest.status === 'in-flight' ? 'ready' : rest.status };
+      lost.push(n);
+    }
+    let next = state ? applyLane(current, laneHold ?? peerHold ?? prHold) : entry;
     const ownPr = adopting ? undefined : open.own.get(n);
     // A peer's PR is never adopted as this session's own, whatever the entry's status or note.
     if (ownPr && !isLaneNote(next.notes) && !peer) {
@@ -572,5 +601,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     landed,
     released,
     rechecked,
+    reopened,
+    lost,
   };
 }

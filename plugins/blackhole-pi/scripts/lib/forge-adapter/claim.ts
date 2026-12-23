@@ -74,7 +74,7 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   let stale: string[] = [];
   if (foreign.length > 0) {
     const activityAt = foreign.some((l) => l.startsWith(LANE_LABEL_PREFIX)) ? await ops.prActivity(issue) : null;
-    stale = foreign.filter((l) => l.startsWith(LANE_LABEL_PREFIX) && isClaimStale({ updatedAt: snap.updatedAt, activityAt, now, leaseHours }));
+    stale = foreign.filter((l) => l.startsWith(LANE_LABEL_PREFIX) && (guard?.lapsedLanes?.includes(laneOfLabel(l) as string) || isClaimStale({ updatedAt: snap.updatedAt, activityAt, now, leaseHours })));
     const live = foreign.filter((l) => !stale.includes(l));
     if (live.length > 0) return { verdict: 'HELD', held_by: laneOfLabel(live[0]) as string };
   }

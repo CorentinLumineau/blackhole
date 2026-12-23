@@ -6,14 +6,16 @@ import { readJsonFile } from './fs.ts';
 import { parseFlags } from './argv-flags.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './campaign-status/queue.ts';
-import { logQueueDecisions } from './decision-events.ts';
+import { logQueueDecisions, logRefusals } from './decision-events.ts';
 import { briefError } from './initiative-brief.ts';
+import { drainError } from './pr-drain.ts';
 import { stopRulesError } from './stop-rules.ts';
 import { isOutcomeReasonMissing, LEDGER_STATUSES, VERIFICATION_MODES } from './worker-json/constants.ts';
 import { RECEIPT_FILE, readReceiptFile, receiptHolds, unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { ledgerIdKey, ledgerIdNum } from './ledger-id.ts';
+import { queueRefusals, type Refusal } from './lifecycle.ts';
 import { checkStateWrite, detectStateKind } from './repo-state-kind.ts';
 
 // Issue #489 — the write-protocol guard `blackhole-state.md` § Write protocol prescribes before
@@ -24,7 +26,7 @@ import { checkStateWrite, detectStateKind } from './repo-state-kind.ts';
 // campaign's entire `queue.json` (98 issue entries) was silently overwritten. This is the SSOT
 // both the protocol doc and any script call site reference (V-INT-02, one definition).
 
-export type StateWriteGuardResult = { ok: true } | { ok: false; reason: string };
+export type StateWriteGuardResult = { ok: true } | { ok: false; reason: string; /** Set when the lifecycle does not declare a move the write makes. */ refusals?: Refusal[] };
 
 export type StateWriteGuardParams = {
   /** The `.tmp` file about to be installed over `livePath`. */
@@ -37,6 +39,8 @@ export type StateWriteGuardParams = {
    *  archive/). Widens the non-regression check to allow a smaller-but-non-zero count; it never
    *  waives the zero-entity refusal below — a declared shrink is not a declared wipe. */
   allowShrink?: boolean;
+  /** Set for a merge of two copies of the state, which can cross several declared edges at once. */
+  allowJumps?: boolean;
 };
 
 type ContainerKind = 'array' | 'object';
@@ -163,6 +167,8 @@ const milestoneShapeError = (name: string, raw: unknown, index: number, seen: Se
   if (m.touch_paths !== undefined && !(Array.isArray(m.touch_paths) && m.touch_paths.every((p) => typeof p === 'string'))) return `${at} touch_paths is not an array of strings`;
   if (m.pr !== undefined && m.pr !== null && !isPositiveInt(m.pr)) return `${at} pr is not a positive integer or null`;
   if (m.depends_on !== undefined && !(Array.isArray(m.depends_on) && m.depends_on.every(isNonEmptyString))) return `${at} depends_on is not an array of milestone ids`;
+  const badDrain = m.drain === undefined ? null : drainError(m.drain);
+  if (badDrain) return `${at} ${badDrain}`;
   return null;
 };
 
@@ -207,6 +213,7 @@ const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
       if (typeof ini.status !== 'string' || !INITIATIVE_STATUSES.includes(ini.status)) return `initiative ${JSON.stringify(name)} status ${JSON.stringify(ini.status)} — valid values: ${INITIATIVE_STATUSES.join(', ')}`;
       const badBrief = ini.brief === undefined ? null : briefError(ini.brief);
       if (badBrief) return `initiative ${JSON.stringify(name)} ${badBrief}`;
+      if (ini.perpetual !== undefined && ini.perpetual !== true) return `initiative ${JSON.stringify(name)} perpetual is not true; leave it out instead`;
       const badPause = pauseError(ini);
       if (badPause) return `initiative ${JSON.stringify(name)} ${badPause}`;
       if (!Array.isArray(ini.milestones) || ini.milestones.length === 0) return `initiative ${JSON.stringify(name)} milestones is not a non-empty array`;
@@ -551,6 +558,7 @@ export const installStateFile = ({
   const validation = validateStateWrite({ tmpPath, livePath, entityKey, allowShrink });
   if (!validation.ok) {
     fs.rmSync(tmpPath);
+    if (validation.refusals) logRefusals(path.dirname(livePath), validation.refusals, at);
     return validation;
   }
 
@@ -565,6 +573,7 @@ export const validateStateWrite = ({
   livePath,
   entityKey,
   allowShrink = false,
+  allowJumps = false,
 }: StateWriteGuardParams): StateWriteGuardResult => {
   // Non-trivial size — the guard `jq empty` cannot express. A 0-byte file is refused outright,
   // before it is even handed to a JSON parser.
@@ -611,6 +620,11 @@ export const validateStateWrite = ({
     if (groupProblem) return { ok: false, reason: groupProblem };
     const initiativeProblem = initiativeError(parsed as Record<string, unknown>);
     if (initiativeProblem) return { ok: false, reason: initiativeProblem };
+  }
+
+  if (entityKey === QUEUE_ENTITY_KEY && liveExists && !allowJumps) {
+    const refusals = queueRefusals(liveParsed, parsed);
+    if (refusals.length) return { ok: false, reason: refusals.map((r) => r.reason).join('; '), refusals };
   }
 
   // A first write has no live state to advance and no live file whose directory holds a receipt.
@@ -706,6 +720,7 @@ function main(): number {
   });
 
   if (!result.ok) {
+    if (result.refusals && live) logRefusals(path.dirname(live), result.refusals);
     console.error(result.reason);
     return 1;
   }

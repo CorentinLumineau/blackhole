@@ -220,6 +220,8 @@ export interface ClaimGuard {
   ownBranch?: string | null;
   /** Lanes whose `in-progress:*` / `agent:*` labels count as this caller's own: added to the claiming lane (e.g. the host lane during an initiative claim), or the whole own set in a probe. */
   ownLanes?: readonly string[];
+  /** Lanes whose claim ref on this issue ended: their `in-progress:*` label is a leftover, whatever its age. */
+  lapsedLanes?: readonly string[];
 }
 
 export interface ForgeAdapterConfig {

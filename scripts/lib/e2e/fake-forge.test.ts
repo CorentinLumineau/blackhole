@@ -441,6 +441,11 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(handle(created, ['pr', 'merge', '3', '--rebase'])).toMatchObject({ status: 0, write: { merge_method: 'rebase' } });
   });
 
+  test.each([['Closes: #1', true], ['Drops the issue-close #1 note', false]])('a merged body %p closes issue 1: %p', (body, closes) => {
+    const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', body, '--head', 'feat']).state;
+    expect(handle(created, ['pr', 'merge', '3', '--squash']).state.issues.find((i) => i.number === 1)?.state === 'closed').toBe(closes);
+  });
+
   test('pr merge refuses as gh does: no method when not interactive, an already merged PR, and two methods', () => {
     const created = handle(seeded(1), ['pr', 'create', '--title', 'T', '--body', 'Closes #1', '--head', 'feat']).state;
     const bare = handle(created, ['pr', 'merge', '3']);

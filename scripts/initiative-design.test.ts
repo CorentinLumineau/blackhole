@@ -154,6 +154,25 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--perpetual marks a new initiative, and is absent without the flag', () => {
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', '--perpetual']).code).toBe(0);
+      expect(readQueue(file).initiatives.a.perpetual).toBe(true);
+    });
+    withQueue(epic(), (dir, file) => {
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      expect('perpetual' in readQueue(file).initiatives.a).toBe(false);
+    });
+  });
+
+  test('--perpetual without --apply exits 2 and writes nothing', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = fs.readFileSync(file);
+      expect(run(['--campaign-dir', dir, '--initiative', 'a', '--perpetual']).code).toBe(2);
+      expect(fs.readFileSync(file).equals(before)).toBe(true);
+    });
+  });
+
   test('--apply --activate leaves the queue unchanged and exits non-zero when the guard refuses', () => {
     withQueue({ ...epic(), '9': ready({ initiative: 'ghost', milestone_id: 'M1', status: 'blocked' }) }, (dir, file) => {
       const before = fs.readFileSync(file);
@@ -309,6 +328,117 @@ describe('initiative-design CLI --apply --activate', () => {
       const saved = snapshots(dir);
       expect(JSON.parse(apply({ not_goals: ['m'] }).out).applied).toBe(false);
       expect(snapshots(dir)).toEqual(saved);
+    });
+  });
+
+  describe('--drain', () => {
+    const drainOf = (id: string, issue: number) => ({ id, issues: [issue], drain: { prs: [issue * 10], stale_hours: 24 } });
+    const apply = (dir: string, drains?: unknown, ...more: string[]) => {
+      const drainFile = path.join(dir, 'drain.json');
+      if (drains) fs.writeFileSync(drainFile, JSON.stringify(drains));
+      return run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a', ...(drains ? ['--drain', drainFile] : []), ...more]);
+    };
+    const shape = (file: string) => readQueue(file).initiatives.a.milestones.map((m: { id: string; depends_on: string[] }) => [m.id, m.depends_on]);
+    const issues = () => ({ '1': ready(), '2': ready({ depends_on: [1] }), '7': ready({ pr: 70 }), '8': ready({ pr: 80 }) });
+
+    test('puts the drain milestones first and every designed milestone behind them, also on a later run', () => {
+      withQueue(issues(), (dir, file) => {
+        expect(JSON.parse(apply(dir, [drainOf('D1', 7), drainOf('D2', 8)]).out)).toEqual({ applied: true, initiative: 'a', milestones: ['D1', 'D2', 'M1', 'M2'] });
+        expect(shape(file)).toEqual([['D1', []], ['D2', []], ['M1', ['D1', 'D2']], ['M2', ['D1', 'D2', 'M1']]]);
+        expect(readQueue(file).initiatives.a.milestones[0]).toMatchObject({ status: 'pending', pr: null, drain: { prs: [70], stale_hours: 24 } });
+        expect(JSON.parse(apply(dir).out).applied).toBe(false);
+
+        const q = readQueue(file);
+        q.initiatives.a.milestones[0].status = 'closed';
+        fs.writeFileSync(file, JSON.stringify({ ...q, issues: { ...q.issues, '3': ready() } }));
+        expect(apply(dir).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['D2', []], ['M1', ['D2']], ['M2', ['D2', 'M1']], ['M3', ['D2']]]);
+      });
+    });
+
+    test('adds one to an existing initiative with no ready issue, and refuses an id that is taken', () => {
+      withQueue({ '7': ready({ pr: 70 }), '8': ready({ pr: 80 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const before = fs.readFileSync(file);
+        const again = apply(dir, [drainOf('D1', 8)]);
+        expect(again.code).toBe(2);
+        expect(again.err).toContain('already has a milestone D1');
+        expect(fs.readFileSync(file).equals(before)).toBe(true);
+        expect(apply(dir, [drainOf('D2', 8)]).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['D2', []]]);
+      });
+    });
+
+    test('goes with --brief and --stop-rules in one write', () => {
+      withQueue(issues(), (dir, file) => {
+        const brief = path.join(dir, 'brief.json');
+        fs.writeFileSync(brief, JSON.stringify({ goals: ['g'] }));
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        expect(apply(dir, [drainOf('D2', 8)], '--brief', brief).code).toBe(0);
+        expect(readQueue(file).initiatives.a.brief).toEqual({ goals: ['g'] });
+        expect(shape(file)[2]).toEqual(['M1', ['D1', 'D2']]);
+      });
+    });
+
+    test('without --apply, or with a malformed file, exits 2 and writes nothing', () => {
+      withQueue(issues(), (dir, file) => {
+        const bad = apply(dir, [{ ...drainOf('M1', 7) }]);
+        expect(bad.code).toBe(2);
+        expect(bad.err).toContain('is not D<number>');
+        expect(readQueue(file).initiatives).toBeUndefined();
+
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const before = fs.readFileSync(file);
+        fs.writeFileSync(path.join(dir, 'drain.json'), JSON.stringify([drainOf('D2', 8)]));
+        const alone = run(['--campaign-dir', dir, '--initiative', 'a', '--drain', path.join(dir, 'drain.json')]);
+        expect(alone.code).toBe(2);
+        expect(alone.err).toContain('--topic and --drain need them');
+        expect(fs.readFileSync(file).equals(before)).toBe(true);
+      });
+    });
+
+    test('with no issue free to cluster, the pending milestones stay and wait on the new drain', () => {
+      const dispatch = { receipt_id: 'r', role: 'router', step: 'router', at: '2026-12-22T00:00:00Z' };
+      withQueue(issues(), (dir, file) => {
+        expect(apply(dir).code).toBe(0);
+        const q = readQueue(file);
+        const busy = { '1': ready({ dispatch }), '2': ready({ dispatch }) };
+        fs.writeFileSync(file, JSON.stringify({ ...q, issues: { ...q.issues, ...busy } }));
+        expect(JSON.parse(apply(dir, [drainOf('D1', 7)]).out).milestones).toEqual(['D1', 'M1', 'M2']);
+        expect(shape(file)).toEqual([['D1', []], ['M1', ['D1']], ['M2', ['D1', 'M1']]]);
+        expect(readQueue(file).initiatives.a.milestones[1].issues).toEqual([1]);
+      });
+    });
+
+    test('an issue a finished drain leaves unfinished joins a later milestone, of this initiative or another', () => {
+      withQueue({ '7': ready({ pr: 70 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const q = readQueue(file);
+        const proposed = (initiative: string) => JSON.parse(run(['--campaign-dir', dir, '--initiative', initiative]).out);
+        const other = { topic: 'B', status: 'active', milestones: [{ id: 'M1', issues: [99], status: 'merged' }] };
+        const write = (status: string) => fs.writeFileSync(file, JSON.stringify({ ...q, issues: { '7': ready({ pr: null }) }, initiatives: { a: { ...q.initiatives.a, milestones: [{ ...q.initiatives.a.milestones[0], status }] }, b: other } }));
+        write('pending');
+        expect(proposed('a').excluded).toEqual([{ issue: 7, reason: 'started-milestone' }]);
+        expect(proposed('b').excluded).toEqual([{ issue: 7, reason: 'has-initiative' }]);
+        write('closed');
+        expect(proposed('a').candidates).toEqual([7]);
+        expect(proposed('b').candidates).toEqual([7]);
+      });
+    });
+
+    test('the claim of a finished drain is cleared when a later milestone takes the issue, one of an open drain is not', () => {
+      withQueue({ '7': ready({ pr: 70 }) }, (dir, file) => {
+        expect(apply(dir, [drainOf('D1', 7)]).code).toBe(0);
+        const q = readQueue(file);
+        const write = (status: string) => fs.writeFileSync(file, JSON.stringify({ ...q, issues: { '7': ready({ pr: null, initiative: 'a', milestone_id: 'D1' }) }, initiatives: { a: { ...q.initiatives.a, milestones: [{ ...q.initiatives.a.milestones[0], status }] } } }));
+        write('in-flight');
+        expect(apply(dir).code).toBe(1);
+        write('closed');
+        expect(apply(dir).code).toBe(0);
+        expect(shape(file)).toEqual([['D1', []], ['M1', []]]);
+        expect(readQueue(file).issues['7']).not.toHaveProperty('initiative');
+        expect(readQueue(file).issues['7']).not.toHaveProperty('milestone_id');
+      });
     });
   });
 
