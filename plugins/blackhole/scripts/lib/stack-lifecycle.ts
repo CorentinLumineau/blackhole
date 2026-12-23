@@ -1,11 +1,10 @@
 // Stack lifecycle decisions that sit above the git mechanics in `stack-merge.ts`: which merge
-// method a parent gets, what recovery each merge mode runs for each way a parent can land, and
-// whether an open PR must be restacked because it newly overlaps an older one. Pure functions;
-// the prose half is `merge-gate.md` § 4, § 7, `merge-risk.md` and `phase-loop.md` Step 0.4.
+// method a parent gets, and whether an open PR must be restacked because it newly overlaps an
+// older one. Pure functions; the prose half is `merge-gate.md` § 4, § 7, `merge-risk.md` and
+// `phase-loop.md` Step 0.4.
 
 import type { PrLanding } from './forge-adapter/pr-landing.ts';
 import type { RepoMergeSettings } from './forge-adapter/types.ts';
-import { MERGE_MODES, type StackMergeMode } from './merge-modes.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 import type { ForgeParentState } from './stack-merge.ts';
 import { pickParent, type ConflictVerdict, type PickParentResult } from './stack-overlap.ts';
@@ -47,74 +46,6 @@ export const parentMergeMethod = (input: { hasOpenChildren: boolean; settings: R
   if (rebase === true) return choice('rebase', 'the repo allows only rebase merges');
   return choice('squash', 'the repo reports no allowed merge method; squash is the default');
 };
-
-// ---- recovery per merge mode x landing ----
-
-export { MERGE_MODES, type StackMergeMode };
-
-export const LANDINGS = ['merge', 'squash', 'rebase', 'closed-unmerged', 'folded-into'] as const;
-export type Landing = (typeof LANDINGS)[number];
-
-export type RecoveryRoute = {
-  /** Where the recovery is triggered for this merge mode. */
-  trigger: string;
-  /** The `stack-repair.ts` invocation, per child. */
-  command: string;
-  /** What the command does for this landing. */
-  outcome: string;
-  /** The route when the command exits non-zero. */
-  hitl: string;
-  /** What must be true before the child's own review or merge continues. */
-  ordering: string;
-};
-
-const TRIGGERS: Record<StackMergeMode, { trigger: string; ordering: string }> = {
-  immediate: {
-    trigger: 'phase-loop.md step 4.6, right after step 4.5',
-    ordering: "same turn, before the child's review or CI wait",
-  },
-  'gated-batch': {
-    trigger: "merge-gate.md § 4 per-issue loop, after each parent's merge",
-    ordering: 'the recovered child re-reaches CI green before its own turn in the batch',
-  },
-  'leave-open': {
-    trigger: 'merge-gate.md § 3 externally-observed merge, at turn start',
-    ordering: "same turn; the child's delivered-at-LGTM note is revoked until recovery and CI finish",
-  },
-};
-
-const COMMANDS: Record<Landing, { command: string; outcome: string; hitl: string }> = {
-  merge: {
-    command: 'repair --apply --child-issue <N>',
-    outcome: 'retarget only, no commit, no push',
-    hitl: 'a failed retarget read-back: AskQuestion, retry or hold the child',
-  },
-  squash: {
-    command: 'repair --apply --child-issue <N>',
-    outcome: 'replay merge with the recorded parent tip, fast-forward push',
-    hitl: 'a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold',
-  },
-  rebase: {
-    command: 'repair --apply --child-issue <N>',
-    outcome: 'replay merge with the recorded parent tip, fast-forward push',
-    hitl: 'a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold',
-  },
-  'closed-unmerged': {
-    command: 'repair --apply --child-issue <N> --parent-state closed-unmerged',
-    outcome: "replay against the parent's own base, removing the parent's lines",
-    hitl: 'a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child',
-  },
-  'folded-into': {
-    command: 'repair --apply --child-issue <N>',
-    outcome: 'skip replay — parent commits are carried by the top folded PR; no commit, no push',
-    hitl: 'none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold',
-  },
-};
-
-export const recoveryRoute = (mode: StackMergeMode, landing: Landing): RecoveryRoute => ({
-  ...TRIGGERS[mode],
-  ...COMMANDS[landing],
-});
 
 // ---- re-check at PR open, after a push, at turn start and before merge ----
 

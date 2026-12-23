@@ -406,20 +406,21 @@ bun run --cwd <abs child worktree> scripts/stack-repair.ts repair --queue <abs q
 On Gitea each recovery prints a `ci-retrigger:` line (push-only; `forge-channels.md` § Operation table).
 
 **Recovery route per merge mode and landing.** The command is the same for each child
-(`bun run --cwd <abs child worktree> scripts/stack-repair.ts <command> ...` with the flags above);
-the landing (merge commit, squash, rebase or closed unmerged) is classified by the script from git
-ancestry and the forge state, so the orchestrator never guesses it. The mode decides the trigger
-and what the child waits for. Every cell names a command and its HITL route (an `AskQuestion`
-with an R-003 executive summary, `clarify-gates.md` § Gate Content Contract) for a non-zero exit.
+(`scripts/stack-repair.ts`, flags above); the script classifies the landing from git ancestry and
+forge state, never the orchestrator. The mode decides the trigger and what the child waits for. A
+non-zero exit goes to HITL (`AskQuestion` with an R-003 executive summary, `clarify-gates.md`
+§ Gate Content Contract).
 
-| Mode and trigger | Parent merged with a merge commit | Parent squash-merged | Parent rebase-merged | Parent closed unmerged | Parent folded into top PR |
-|---|---|---|---|---|---|
-| `immediate`: phase-loop.md step 4.6, right after step 4.5. same turn, before the child's review or CI wait | `repair --apply --child-issue <N>`: retarget only, no commit, no push. HITL: a failed retarget read-back: AskQuestion, retry or hold the child | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N> --parent-state closed-unmerged`: replay against the parent's own base, removing the parent's lines. HITL: a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child | `repair --apply --child-issue <N>`: skip replay — parent commits are carried by the top folded PR; no commit, no push. HITL: none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold |
-| `gated-batch`: merge-gate.md § 4 per-issue loop, after each parent's merge. the recovered child re-reaches CI green before its own turn in the batch | `repair --apply --child-issue <N>`: retarget only, no commit, no push. HITL: a failed retarget read-back: AskQuestion, retry or hold the child | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N> --parent-state closed-unmerged`: replay against the parent's own base, removing the parent's lines. HITL: a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child | `repair --apply --child-issue <N>`: skip replay — parent commits are carried by the top folded PR; no commit, no push. HITL: none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold |
-| `leave-open`: merge-gate.md § 3 externally-observed merge, at turn start. same turn; the child's delivered-at-LGTM note is revoked until recovery and CI finish | `repair --apply --child-issue <N>`: retarget only, no commit, no push. HITL: a failed retarget read-back: AskQuestion, retry or hold the child | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N>`: replay merge with the recorded parent tip, fast-forward push. HITL: a replay conflict: AskQuestion, resolve through merge-conflict-protocol.md § Worker delegation or hold | `repair --apply --child-issue <N> --parent-state closed-unmerged`: replay against the parent's own base, removing the parent's lines. HITL: a conflict, noted stack-parent-abandoned:#<P>: AskQuestion, keep the parent work, unstack or close the child | `repair --apply --child-issue <N>`: skip replay — parent commits are carried by the top folded PR; no commit, no push. HITL: none needed unless the top folded PR is closed or missing: AskQuestion, verify fold target or hold |
+- `immediate`: `phase-loop.md` step 4.6, after 4.5; same turn, before the child's review or CI wait.
+- `gated-batch`: § 4 per-issue loop, after each parent's merge; the child re-reaches CI green before its batch turn.
+- `leave-open`: § 3 externally-observed merge, at turn start; the child's `delivered-at-LGTM` note is revoked until recovery and CI finish.
 
-`scripts/lib/stack-lifecycle.ts` `recoveryRoute` is the source of these cells, and its test fails
-when this table drifts from it.
+Each landing runs `repair --apply --child-issue <N>`:
+
+- Merge commit: retarget only, no commit or push. HITL (failed retarget read-back): retry or hold the child.
+- Squash or rebase (two landings): replay merge with the recorded parent tip, fast-forward push. HITL (replay conflict): resolve via `merge-conflict-protocol.md` § Worker delegation or hold.
+- Closed unmerged: add `--parent-state closed-unmerged`; replays against the parent's own base, removing its lines. HITL (conflict, noted `stack-parent-abandoned:#<P>`): keep the parent work, unstack or close the child.
+- Folded into the top PR: no replay, commit or push (that PR carries the parent commits). HITL only if it is closed or missing: verify the fold target or hold.
 
 **Review after recovery.** The repair prints `review_carry: true|false`. `true` means the child's
 own patch-id is unchanged across a conflict-free replay, so the earlier review still applies and
@@ -470,7 +471,7 @@ from a merge onto the campaign base, and `queue.json` then recorded a landing th
 `target_branch`. Stacking stays legitimate; the silence around it does not. § 7 owns the stacked
 *children* of a merging parent; this section owns the base the merging PR itself lands on.
 
-**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run scripts/native-stack.ts guard --action merge --pr <N> --repo-slug <owner/repo> --repo-root <abs>`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run scripts/merge-stacks.ts merge` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). The top PR of a native stack can leave it for a fold with `bun run scripts/merge-stacks.ts merge --fold` (checked by `guardNativeMember('fold', pr)`): it sends `DELETE repos/<repo>/stacks/<n>`, an endpoint with no observed contract (ADR-078 amendment, 2026-12-11), and reports the stack dissolved only when a membership re-probe shows the PR left it, then advises sync merge transport. The caller retargets the top PR to `target_branch`. A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack (`nativeChildSkipsManualRepair`, `scripts/lib/native-stack.ts`).
+**Native stack guard**: a PR that is a member of an open GitHub native stack merges only as the bottom of its stack and is never retargeted (`bun run scripts/native-stack.ts guard --action merge --pr <N> --repo-slug <owner/repo> --repo-root <abs>`, ADR-078; ADR-051 D4 is unchanged for Blackhole's own actions). The bottom uses `bun run scripts/merge-stacks.ts merge` (`merge-async` polled to `merged` or `pending`, never marking `pending` as merged). The top PR of a native stack can leave it for a fold with `bun run scripts/merge-stacks.ts merge --fold` (checked by `guardNativeMember('fold', pr)`): it sends `DELETE repos/<repo>/stacks/<n>`, an endpoint with no observed contract (ADR-078 amendment, 2026-12-11), and reports the stack dissolved only when a membership re-probe shows the PR left it, then advises sync merge transport. The caller retargets the top PR to `target_branch`. A native member is not repaired by replay: after the bottom merges GitHub retargets and rebases the next member itself (ADR-078 D5), so § 7's replay is skipped for children that remained in the same native stack.
 
 **Pre-merge assertion** (`phase-loop.md` § Merge protocol **Step 0.8**). Read the PR's `baseRefName`
 and require it to equal `config.json`'s `target_branch`. A different base proceeds only when
@@ -509,8 +510,8 @@ subject match, and the loop.
 
 **Recording where it landed.** `merged_into` (`queue-dag.md` Field rules) is written by step 4.7
 once the landing is *verified*, not by step 4, which knows only that the merge was attempted.
-`mergedIntoVerdict()` reports `base` / `other` / `unknown`; an absent value is `unknown`, never
-inferred as the base ref, so neither a failed verification nor a row predating the field is
+It counts as a base-ref landing only when it equals `target_branch`; another value is a landing
+elsewhere, and an absent value is unknown, never inferred as the base ref, so neither a failed verification nor a row predating the field is
 mistaken for a verified base-ref landing.
 
 ## 9. Batched verification — opt-in, one consumer run per merge batch
@@ -587,7 +588,7 @@ and names the failing PR directly.
 | A member's head moved after the batch ran (a push, a rebase) | `settle` voids the green batch for all members (`verify_singly`); each verifies on its own current head |
 | `target_branch` advanced after verify once (`target_branch_tip` ≠ receipt `integration_base_sha`) | `settle` voids the batch (`verify_singly`) — the integration base is stale |
 | A batch-settled member refused at per-PR gates (steps 0-0.8) mid-merge | `dropout` sends every not-yet-merged member to `reverify`; none merge as an unverified subset of the green batch |
-| `merged_into` absent on an older `merged` row | `mergedIntoVerdict()` reports `unknown`, not `base` — an unverified landing stays visibly unverified rather than being backfilled by assumption |
+| `merged_into` absent on an older `merged` row | Read as unknown, not as a base-ref landing: an unverified landing stays visibly unverified rather than being backfilled by assumption |
 
 ## Consulted by
 

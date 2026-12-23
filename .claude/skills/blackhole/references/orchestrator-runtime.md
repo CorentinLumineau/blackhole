@@ -48,7 +48,7 @@ cannot check (queue or gate unread) and is never read as clear. A batch never re
 call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
 `wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.
 
-1. Every spawn round, run `bun run scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
+1. Every spawn round, run `bun run scripts/pace-gate.ts`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
    stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
    `bun run scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
@@ -72,9 +72,8 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
-   `THROTTLE` targets one, `HOLD` keeps the planned batch, `SCALE-UP` targets one more (only when
-   another ready issue exists, never above `parallel_max`), and `unavailable` or a non-zero exit
-   keeps the planned batch and logs the reason. Thresholds: `resource_policy.pace`
+   `THROTTLE` targets one, `ok` changes nothing, and `unavailable` or a non-zero exit
+   changes nothing and logs the reason. Thresholds: `resource_policy.pace`
    (`config-template.md`).
    Usage gate (`usage_budget`, `config-template.md`), every verdict:
 
@@ -101,7 +100,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
 3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
    with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
-   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, effective concurrency (the smallest of the gates) and reasons to
+   weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, `effective` (the accepted wave's unit count; 0 for a round with no receipt) and reasons to
    `.blackhole/pace-log.jsonl` (newest 200 rounds kept), plus the gh-budget verdict and `reset` when one ran. Pass the usage-budget and gh-budget stdout unchanged.
    Run it even when a gate said `STOP-NEW`, `defer` or a usage pause; a non-zero exit is logged and
    the turn goes on.
