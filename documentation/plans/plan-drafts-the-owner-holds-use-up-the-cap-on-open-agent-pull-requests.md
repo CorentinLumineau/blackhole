@@ -28,6 +28,11 @@ A draft that an answered owner decision holds takes no room under the cap on ope
 - `scripts/lib/pr-drain.ts`
 - `scripts/lib/forge-adapter/gitlab.ts`
 - `scripts/lib/forge-adapter/gitlab.test.ts`
+- `scripts/lib/forge-sync.ts`
+- `scripts/lib/forge-sync.test.ts`
+- `scripts/lib/campaign-status/types.ts`
+- `schemas/queue.json`
+- `e2e/scenarios/*/golden/queue.json` (the nine that hold `pr_facts`)
 - `src/references/config-template.md`
 - `src/references/orchestrator-dispatch.md`
 - `src/references/queue-dag.md`
@@ -46,16 +51,16 @@ A draft that an answered owner decision holds takes no room under the cap on ope
 - Generated copies come from `bun run build`, never from a hand edit.
 
 ## Database/API Schema Changes
-None.
+`pr_facts` in `schemas/queue.json` gains an optional boolean `draft`. A queue without it stays valid; absent means not read.
 
 ## Execution Strategy & Stop Conditions
-- The queue does not record whether a pull request is a draft, so the wave plan leaves out a held pull request whatever its state; `claim.ts` reads the forge and has the last word. If the plan needed the draft fact to be right, stop and add it to the sync first.
+- The forge sync records the draft state in `pr_facts.draft`, and the wave plan leaves out a held pull request only when that is `true`. Between two syncs the plan can be behind; `claim.ts` reads the forge and has the last word.
 
 ## Issue acceptance criteria and checks
 | # | criterion | check |
 |---|---|---|
 | 1 | A held draft does not count, in `claim.ts` and in the wave plan; the decision may name the pull request or its issue | `claim.test.ts`: "a draft an owner decision holds does not count toward the cap"; `wave-plan.test.ts`: the held case of the cap test; `owner-hold.test.ts`: `answeredPrHolds` |
-| 2 | A later answer that releases the hold, or marking the pull request ready, makes it count again | the refused cases of the same `claim.test.ts` test |
+| 2 | A later answer that releases the hold, or marking the pull request ready, makes it count again | the refused cases of the same `claim.test.ts` test; `wave-plan.test.ts`: the not-draft and unknown cases of the cap test; `forge-sync.test.ts`: "an open PR records whether it is a draft" |
 | 3 | The cap stays 6 for everything else | the existing cap tests, unchanged |
 
 ## Task Breakdown
@@ -63,7 +68,8 @@ None.
 - [x] **Leave held drafts out of the count** in `claim.ts`. — **AC**: rows 1 and 2 hold.
 - [x] **Read the draft state on GitLab too**, as on GitHub and Gitea. — **AC**: `gitlab.test.ts` reads it.
 - [x] **Leave held pull requests out of the wave plan's count**. — **AC**: row 1 holds.
+- [x] **Record the draft state in the forge sync** and require it in the wave plan. — **AC**: row 2 holds in the wave plan too; an unknown draft state counts.
 - [x] **State the rule** in the three references. — **AC**: each names the exception.
 
 ## Sprint Contract
-Done means the acceptance criteria of the five tasks above.
+Done means the acceptance criteria of the six tasks above.

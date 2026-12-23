@@ -41,7 +41,8 @@
         "state": "merged",
         "verdict": null,
         "mergeable": null,
-        "read_at": "<ts>"
+        "read_at": "<ts>",
+        "draft": false
       },
       "notes": "linked-pr-landed #203"
     },
@@ -93,7 +94,8 @@
         "state": "merged",
         "verdict": null,
         "mergeable": null,
-        "read_at": "<ts>"
+        "read_at": "<ts>",
+        "draft": false
       },
       "notes": "linked-pr-landed #207"
     },

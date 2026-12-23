@@ -30,7 +30,8 @@
         "state": "open",
         "verdict": null,
         "mergeable": null,
-        "read_at": "<ts>"
+        "read_at": "<ts>",
+        "draft": false
       },
       "pareto": {
         "gain": 8,
@@ -70,7 +71,8 @@
         "state": "open",
         "verdict": null,
         "mergeable": null,
-        "read_at": "<ts>"
+        "read_at": "<ts>",
+        "draft": false
       }
     }
   }
