@@ -41,6 +41,9 @@ case "$*" in
     if grep -q '^Hook-verdict:' "$last"; then exit 0; fi
     echo "$FAKE_HOOK_OUT" >&2
     exit 1 ;;
+  *baseline-launch*)
+    case "$*" in *"--base "?*) ;; *) echo "baseline-launch called without --base" >&2; exit 1 ;; esac
+    if [ -n "$FAKE_SEEDED" ]; then echo "$FAKE_SEEDED" >&2; exit 1; fi ;;
   *group-closes*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
 exit 0
@@ -98,6 +101,15 @@ describe.skipIf(IS_WINDOWS)('pr-lint ready label (V-GIT-01)', () => {
 
   test('the prefix matches only at the start of a label', () => {
     expect(lint(['not-in-progress:x'], { READY_CLAIM_PREFIX: 'in-progress:' }).code).toBe(1);
+  });
+});
+
+// POSIX-only: spawns bash with #!/usr/bin/env bash stubs to execute scripts/pr-lint.sh.
+describe.skipIf(IS_WINDOWS)('pr-lint new baselines', () => {
+  test('a baseline that starts with entries fails the lint and is named', () => {
+    const r = lint(['ready'], { FAKE_SEEDED: 'scripts/a.ts: A_ALLOWLIST is new and must start empty' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('::error::Baseline: scripts/a.ts: A_ALLOWLIST is new and must start empty');
   });
 });
 
