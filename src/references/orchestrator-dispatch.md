@@ -266,9 +266,15 @@ precedence chain above it.
 
 When the returned `planner` worker JSON carries `track: "design"` and `status: "ready"` — only
 possible when `planner-tracks/04-design-track.md` §4.8's gate produced it via `scripts/design-aggregate.ts`'s verdict
-— the orchestrator treats this exactly like any other `status: "ready"` plan and proceeds
-toward implement/PR dispatch without an `AskQuestion` gate (`phase-plan.md` § Plan approval
-gate, autonomy-gate row).
+— the design is decided and promoted without a design question, but dispatch still needs one
+recorded owner approval (ADR-069): park it (`decision-parking.md` § Design and concept approvals, `--gate design-approval`,
+`notes: awaiting-design-approval`).
+
+**After the approval** — once the design is `ready` (promoted here, or by the resume below) and its approval is recorded:
+spawn `planner` with no `track` directive and the design note `plans/issue-N-design.md` as input, then apply the
+Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. `wave-plan.ts` derives this state and drops
+the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on a `needs_design`
+issue whose receipt chain starts at `plan`.
 
 The orchestrator applies only the worker JSON's `status` field as returned — it never
 re-derives or second-guesses the verdict itself: this dispatch branch has no code path that
@@ -276,8 +282,8 @@ inspects design-note *content*, only the JSON `status` field, so there is no way
 alone (independent of the script) could route an issue past the human gate.
 
 When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — dispatch is unchanged from today: the design artifact routes to the
-unconditional `AskQuestion` gate (through `askOrPark()`, `clarify-gates.md` § C3 adapter).
+returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+`decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct
 contract — see § Design-Approval Resume Dispatch below.
@@ -304,7 +310,7 @@ an `Agent`/`Task` spawn; unharnessed, each is one `bun run "$BLACKHOLE_PLUGIN_RO
    `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/design-aggregate.ts --input-file <file> --repo-root <root>` and saves stdout
    as the verdict file. No model judgment decides the verdict (ADR-003).
 4. A `ready` verdict with `autonomy.design_autonomy` not `false`: spawn `planner` with `design_stage: promote` and the
-   verdict path. Any other verdict: park per § Design Autonomy Dispatch and spawn no promote.
+   verdict path, then park for the owner approval (§ Design Autonomy Dispatch). Any other verdict: park there and spawn no promote.
 
 A missing or malformed critic return, or a `malformed-input` aggregate reason, parks the issue and is never treated as
 `ready`. A `track: design` planner spawned on a harness without a spawn tool and without a `design_stage` directive is a
@@ -338,7 +344,10 @@ never read as a clean audit.
 
 Trigger: the coordinator resumes the orchestrator (`interrupt: false`) after clearing
 `status: blocked` / `notes: awaiting-design-approval` on a `track: design` issue — the
-resumption path T1 repairs (`coordinator.md` § Resolving Blockers).
+resumption path T1 repairs (`coordinator.md` § Resolving Blockers). The approval is recorded first
+(`decision-parking.md` § Design and concept approvals).
+
+A design already returned `ready` is not promoted again: go to § Design Autonomy Dispatch, **After the approval**.
 
 Action: re-spawn `planner` with an explicit `resume_context: design_approved` directive —
 never a generic re-spawn, which would re-run the whole Design Track (including two fresh

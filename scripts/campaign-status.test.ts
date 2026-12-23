@@ -1598,6 +1598,31 @@ describe('usage-caps subcommand', () => {
     return dir;
   };
 
+  test('a first bootstrap has no config.json yet: the block is built from nothing and no file is written', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-usage-caps-'));
+    try {
+      const proc = run(dir, '--enabled', 'true', '--stop-workers-at', '50');
+      expect(proc.stderr.toString()).toBe('');
+      expect(proc.exitCode).toBe(0);
+      expect(JSON.parse(proc.stdout.toString())).toMatchObject({ enabled: true, five_hour: { stop_workers_at: 50 } });
+      expect(fs.existsSync(path.join(dir, 'config.json'))).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a config.json that does not parse still fails', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-usage-caps-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'config.json'), '{ not json');
+      const proc = run(dir, '--enabled', 'true', '--stop-workers-at', '50');
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toContain('config.json');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('prints the merged usage_budget block and exits 0, leaving config.json untouched', () => {
     const dir = campaignWith({ parallel_max: 3, usage_budget: { rates: { worker_pct_per_hour: 9 } } });
     try {

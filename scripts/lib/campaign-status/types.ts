@@ -82,6 +82,8 @@ export type QueueIssue = {
   epic_parent?: number | null;
   /** `audit` when the issue carries a label of `audit_scope_labels`; written by the forge sync, absent on every other entry. */
   kind?: 'audit';
+  /** Set in memory by `withApprovedDesigns`, never stored: the chain skips the design steps. */
+  design_approved?: boolean;
   route?: Route;
   /** Grouped dispatch (`wave_scheduling.pr_sizing`); absent until the grouping engine writes them. */
   group_id?: string;
@@ -235,6 +237,8 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** On a design card's answer: the `route.body_hash` each issue was asked about. */
+  body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
   /** On a release: the holds it saw in force (`holdInForce`). */

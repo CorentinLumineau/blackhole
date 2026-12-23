@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
-import { isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
+import { isAffirmativeAnswer, isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
 import { holdInForce, isHold, isInForce, stampRuling } from '../hold-rulings.ts';
@@ -25,9 +25,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export { isConceptRejection };
 
-/** An answer that approves; anything else, a rejection included, is not an approval. */
-export const isAffirmativeAnswer = (answer: string): boolean =>
-  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
+export { isAffirmativeAnswer };
 
 const isScopeKind = (v: unknown): v is ScopeKind => (SCOPE_KINDS as readonly string[]).includes(String(v));
 

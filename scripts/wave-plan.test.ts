@@ -1005,3 +1005,51 @@ describe('wave-plan with a scaling block', () => {
     expect(r.err).toContain('scaling.cap');
   });
 });
+
+describe('wave-plan routes with no plan or no implement step', () => {
+  const plan = (issue: object, config?: unknown) => JSON.parse(run('plan', '--campaign-dir', campaign({ issues: { '7': { status: 'ready', pareto: p(8, 5), ...issue } } }, config), ...GATES).out);
+
+  test('a plan_mode skip issue with no staged plan is offered its plan step, with docs governance on', () => {
+    const r = plan({ route: { plan_mode: 'skip' } }, { repo: 'o/a', parallel_max: 4 });
+    expect(r.held).toEqual([]);
+    expect(r.units).toMatchObject([{ id: 'o/a#7', step: 'plan', chain: ['plan', 'implement', 'review'] }]);
+  });
+
+  test('an audit entry is offered as an audit unit', () => {
+    expect(plan({ kind: 'audit' }).units).toMatchObject([{ id: 'o/a#7', step: 'audit', chain: ['audit'], weight: 'light' }]);
+  });
+
+  test('an audit entry that names its draft pull request is held for the owner, even when ready', () => {
+    const r = plan({ kind: 'audit', notes: 'awaiting-audit-pr #41' });
+    expect(r.units).toEqual([]);
+    expect(r.held).toMatchObject([{ id: 'o/a#7', reason: 'owner' }]);
+  });
+});
+
+describe('wave-plan and an approved design', () => {
+  const design = (governance: boolean, staged: { note?: boolean; approved?: string; manifest?: boolean }) => {
+    const dir = campaign({ issues: { '7': { status: 'ready', phase: 'plan', pareto: p(8, 5), route: { needs_design: true, body_hash: 'abc' } } } }, { repo: 'o/a', docs_governance: { enabled: governance }, parallel_max: 4 });
+    fs.mkdirSync(path.join(dir, 'plans'));
+    if (staged.note) fs.writeFileSync(path.join(dir, 'plans', 'issue-7-design.md'), '# design\n');
+    if (staged.approved) fs.writeFileSync(path.join(dir, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-01', text: 'D → Approve', answer: 'Approve', concept_approval: { issue: 7, body_hash: staged.approved } }] }));
+    if (staged.manifest) {
+      fs.mkdirSync(path.join(dir, 'staged', '7'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'staged', '7', 'manifest.json'), JSON.stringify({ issue: 7, entries: [{ route: 'design', staged_path: '.blackhole/staged/7/ADR.md', target_path: 'documentation/decisions/ADR-1-x.md', target_kind: 'new_file', sub_mode: null, produced_by: 'planner', declared_at: '2026-12-01T00:00:00Z' }] }));
+    }
+    return JSON.parse(run('plan', '--campaign-dir', dir, ...GATES).out).units[0];
+  };
+
+  test('is planned next: the design step is dropped from the chain', () => {
+    expect(design(false, { note: true, approved: 'abc' })).toMatchObject({ step: 'plan', chain: ['plan', 'implement', 'review'] });
+    expect(design(true, { note: true, approved: 'abc', manifest: true })).toMatchObject({ step: 'plan' });
+  });
+
+  test.each([
+    ['no approval', false, { note: true }],
+    ['an approval of another body', false, { note: true, approved: 'old' }],
+    ['no design note', false, { approved: 'abc' }],
+    ['no staged design under docs governance', true, { note: true, approved: 'abc' }],
+  ])('keeps the design step with %s', (_name, governance, staged) => {
+    expect(design(governance, staged)).toMatchObject({ step: 'design' });
+  });
+});

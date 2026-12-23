@@ -1046,3 +1046,9 @@ test('#2956 a dependency outside the queue is met once the sync recorded it in l
   expect(waveOf({ '10': entry }).waves[10]).toBe(1);
   expect(waveOf({ '10': { ...entry, landed_deps: [5] } }).waves[10]).toBe(0);
 });
+
+describe('the audit draft pull request', () => {
+  test.each(['blocked', 'ready'])('is never reviewed, fixed or merged while the entry is %s', (status) => {
+    expect(drainStep({ status, kind: 'audit', pr: 41, notes: 'awaiting-audit-pr #41', pr_facts: { state: 'open', verdict: null } } as never)).toEqual({ kind: 'held', reason: 'owner', weight: null });
+  });
+});

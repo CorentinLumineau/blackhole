@@ -20,6 +20,7 @@ import { readPublishState } from './staleness.ts';
 import { issuesPerPr } from './issues-per-pr.ts';
 import { readAgentWait, type AgentWaitReading } from '../agent-wait.ts';
 import { buildStatusReport } from './report.ts';
+import { withDesignAnswers } from '../design-approval.ts';
 import { loadCampaignState } from './state.ts';
 import { readJsonFile } from '../fs.ts';
 import type { ForgeAdapter } from '../forge-adapter/types.ts';
@@ -100,7 +101,8 @@ export async function collectStatusReport(
   crossRepoBlockers?: ReturnType<typeof crossRepoBlockersOf>;
 }> {
   const summaryOnly = opts?.summaryOnly === true;
-  const state = loadCampaignState(campaignDir);
+  const loaded = loadCampaignState(campaignDir);
+  const state = { ...loaded, queue: withDesignAnswers(campaignDir, loaded.queue) };
   const { config, queue, ledger, checkpoint, checkpointBody } = state;
   const scope = readScope(config);
   const checkout = path.dirname(path.resolve(campaignDir));

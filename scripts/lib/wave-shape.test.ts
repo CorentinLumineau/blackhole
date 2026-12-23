@@ -19,6 +19,7 @@ describe('STEP_WEIGHT', () => {
       plan: 'light',
       implement: 'heavy',
       'implement-docs': 'light',
+      audit: 'light',
     });
   });
 });
@@ -30,7 +31,7 @@ describe('ROUTE_CHAINS', () => {
     ['needs_investigation', { needs_investigation: true }, ['investigate', 'plan', 'implement', 'review']],
     ['needs_research', { needs_research: true }, ['research', 'plan', 'implement', 'review']],
     ['task_type docs', { task_type: 'docs' }, ['plan', 'implement-docs', 'review']],
-    ['plan_mode skip', { plan_mode: 'skip' }, ['implement', 'review']],
+    ['plan_mode skip', { plan_mode: 'skip' }, ['plan', 'implement', 'review']],
     ['default feature', { task_type: 'feature' }, ['plan', 'implement', 'review']],
     ['default bugfix', { task_type: 'bugfix' }, ['plan', 'implement', 'review']],
     ['no route', {}, ['plan', 'implement', 'review']],
@@ -47,6 +48,12 @@ describe('ROUTE_CHAINS', () => {
   test('first match wins: a park flag outranks design, brainstorm outranks design', () => {
     expect(chainFor({ needs_design: true, needs_brainstorm: true }).steps[0]).toBe('brainstorm');
     expect(chainFor({ needs_design: true, task_type: 'docs' }).steps[0]).toBe('design');
+  });
+
+  test('an audit entry has its own one-step chain, unless its route parks it', () => {
+    expect(chainFor({ needs_design: true }, 'audit')).toEqual({ park: null, steps: ['audit'] });
+    expect(chainFor({ needs_split: true }, 'audit')).toEqual({ park: 'needs_split: park', steps: [] });
+    expect(stepAfterPhase(['audit'], 'handle')).toBe('audit');
   });
 
   test.each([['needs_split'], ['needs_clarification']])('%s parks with no chain', (flag) => {
