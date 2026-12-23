@@ -69,7 +69,8 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
   const decisions = readDecisions(campaignDir);
   const meant = readShownIds(campaignDir)[decision];
   const row = [...decisions].reverse().find((d) => d.id === decision);
-  if (meant !== undefined && row && row.text !== `${meant} → ${row.answer}`) {
+  // A row whose refs name the PR was asked about it, whatever this clone printed under the id before.
+  if (meant !== undefined && row && !row.refs?.includes(Number(prText)) && row.text !== `${meant} → ${row.answer}`) {
     throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
   }
   return runOwnerApproval({

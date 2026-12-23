@@ -10,7 +10,6 @@ import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-net
 import { DECISIONS_LOG } from './decision-events.ts';
 import { isHold } from './owner-hold.ts';
 import { sameOptions, type PendingOption } from './campaign-status/pending-decisions.ts';
-import { isAffirmativeAnswer } from './campaign-status/record.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -432,20 +431,9 @@ const questionsOf = (pending: Row[], owner: Row[]): Map<string, unknown> =>
   new Map<string, unknown>([...answeredIn(owner).map((a): [string, unknown] => [a.id, a.question]), ...pending.map((d): [string, unknown] => [String(d.id), d.question])]);
 
 /**
- * Whether `a` must come before `b`, two answers given in two slots. A date cannot order two answers of one day, so
- * the one that lets less through goes last and is the one readers take: a hold, and for one `PD-` id any answer that
- * is not an approval.
- */
-const precedes = (a: Row, b: Row): boolean => {
-  if (a.date !== b.date) return String(a.date) < String(b.date);
-  if (isHold(b) && !isHold(a)) return true;
-  const approves = (row: Row): boolean => typeof row.answer === 'string' && isAffirmativeAnswer(row.answer);
-  return a.id !== undefined && a.id === b.id && approves(a) && !approves(b);
-};
-
-/**
- * Both append-only rulings lists as one, each keeping its own order, since readers take the latest row for a number
- * (`answeredHolds`) or an id (`runOwnerApproval`). A row both sides hold is kept once; the rest follow `precedes`.
+ * Both append-only rulings lists as one, since readers take the latest row for a number (`answeredHolds`). Each side
+ * keeps its own order, a row both hold is kept once, and the rest are interleaved by date. A date cannot order two
+ * answers of one day, so a hold one side still has on a number goes after a release of that day it never saw.
  */
 const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   const indexIn = (rows: Row[], row: Row): number => rows.findIndex((r) => isDeepStrictEqual(r, row));
@@ -460,11 +448,22 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
     const sharedL = indexIn(theirs, l) >= 0;
     const sharedR = indexIn(mine, r) >= 0;
     // Up to a row both hold, only the other side has something left to say.
-    const fromMine =
-      sharedL !== sharedR ? sharedR : !sharedL && !theirs.some((x) => precedes(x, l)) && mine.some((x) => precedes(x, r));
+    const fromMine = sharedL !== sharedR ? sharedR : !sharedL && String(l.date) < String(r.date);
     take((fromMine ? mine : theirs).shift()!);
   }
   [...theirs, ...mine].forEach(take);
+
+  const refsOf = (row: Row): number[] => (Array.isArray(row.refs) ? (row.refs as number[]) : []);
+  for (const [side, other] of [[local, remote], [remote, local]] as const) {
+    for (const ref of new Set(side.flatMap(refsOf))) {
+      const hold = side.findLast((row) => refsOf(row).includes(ref))!;
+      const release = other.findLast((row) => refsOf(row).includes(ref));
+      if (!release || !isHold(hold) || isHold(release) || hold.date !== release.date) continue;
+      if (indexIn(side, release) >= 0 || indexIn(other, hold) >= 0) continue;
+      const from = indexIn(out, hold);
+      if (from < indexIn(out, release)) out.splice(indexIn(out, release), 0, ...out.splice(from, 1));
+    }
+  }
   return out;
 };
 
