@@ -95,6 +95,8 @@ already-fixed text.
 status read as its ledger status, or a last recheck of `fixed`) or `deferred` never counts in
 `blockers_count`; a closed one that is no ruling is not listed either. A reviewer finding's own
 `status` and `recheck` are ignored.
+A row this round's reviewer marks `not_fixed` is live whatever closed it, even beside a `fixed`
+entry for it; a `not_fixed` entry that names no prior row lands in `unresolved_recheck`.
 
 ## Review convergence
 

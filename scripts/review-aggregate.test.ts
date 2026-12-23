@@ -755,6 +755,34 @@ describe('#2959 a settled ledger row of a legacy tier is no blocker', () => {
   });
 });
 
+describe('#2959 a row this round re-checked as not fixed is live', () => {
+  const row = (over: Record<string, unknown>): Finding => ({ ...baseFinding({ id: 'F-00010', severity: 'BLOCK', file: 'src/a.ts', line: 3 }), ...over }) as Finding;
+  const aggregate = (priorFindings: Finding[], recheck: Array<{ finding_id: string; verdict: 'fixed' | 'not_fixed' }>, findings: Finding[] = []) =>
+    aggregateReview({ reviewer: { status: 'complete', findings, recheck: recheck.map((r) => ({ ...r, evidence: 'x' })) }, issueRef: 470, priorFindings });
+  const still = { finding_id: 'F-00010', verdict: 'not_fixed' as const };
+
+  test.each(['intentional', 'wrong', 'not-worth', 'resolved', 'fixed-in-pr', 'fixed'])('#2959 a %s row blocks', (status) => {
+    expect(aggregate([row({ status })], [still])).toMatchObject({ status: 'changes_requested', blockers_count: 1 });
+  });
+
+  test('#2959 an open row with an older fixed recheck blocks', () => {
+    expect(aggregate([row({ status: 'open', recheck: [{ verdict: 'fixed' }] })], [still])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 not_fixed wins over fixed for the same row', () => {
+    expect(aggregate([row({ status: 'open' })], [{ finding_id: 'F-00010', verdict: 'fixed' }, still])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 a not_fixed recheck that names no prior row is never approved', () => {
+    const result = aggregate([], [still]);
+    expect(result).toMatchObject({ status: 'changes_requested', unresolved_recheck: [{ finding_id: 'F-00010', verdict: 'not_fixed' }] });
+  });
+
+  test('#2959 a row with no status is not absorbed by a deferred row at its place', () => {
+    expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], [])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+});
+
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {
   test('refuted verdict downgrades a matching BLOCK finding to WARN before the confidence gate runs', () => {
     const result = aggregateReview({
