@@ -40,6 +40,6 @@ This supersedes ADR-025 and replaces the D3 disposition of ADR-038.
 
 ## Consequences
 
-- A user of a removed path has no updates after v1.18.0. To stay on it, pin the tag v1.18.0; to keep receiving releases, install through Claude Code, Cursor, Antigravity or skills.sh.
+- A user of a removed path has no updates after v1.18.0. To stay on Pi, minimal or agent-plugins, pin the tag v1.18.0. A Codex user must also add `"ref": "v1.18.0"` to the plugin source in the marketplace file, which names no version; to keep receiving releases, install through Claude Code, Cursor, Antigravity or skills.sh.
 - A Codex marketplace added from the default branch stops resolving once this merges.
 - `--no-codex` is no longer a recognised flag of `scripts/build.ts`; like any unknown argument it is ignored.
