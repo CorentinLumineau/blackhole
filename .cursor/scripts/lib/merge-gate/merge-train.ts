@@ -23,7 +23,10 @@ export type TrainPr = {
   transient_reruns: number;
   /** Merge attempts whose landing no later read confirmed while the PR stayed open. */
   unconfirmed_attempts: number;
-  /** When a block that waiting can clear was set; null for a block only a new head clears. */
+  /**
+   * When a block that waiting can clear was last set; null for a block only a new head clears. It stays
+   * on the re-queued entry, where it orders the retries (`nextReady`).
+   */
   expiring_block_since: string | null;
   last_class: TrainClass | null;
   last_reason: string | null;
@@ -289,12 +292,21 @@ const blockEntry = (entry: TrainPr, reason: string, expiringSince: string | null
 /**
  * A blocked entry back in the queue for one attempt once an expiring block is `windowMinutes` old, else
  * the entry itself. Its counters stay at their limit, so a PR refused again waits out another window
- * instead of taking a full round of reruns ahead of the PRs behind it.
+ * instead of taking a full round of reruns. `merging_head` stays too, to notice a new head.
  */
 export const releaseExpiredBlock = (entry: TrainPr, now: Date, windowMinutes: number): TrainPr => {
   if (entry.status !== 'blocked' || entry.expiring_block_since === null) return entry;
   if (now.getTime() - Date.parse(entry.expiring_block_since) < windowMinutes * 60_000) return entry;
-  return { ...entry, status: 'queued', merging_head: null, expiring_block_since: null };
+  return { ...entry, status: 'queued' };
+};
+
+/**
+ * The ready PR to attempt: queue order, but a retry of an expired block goes after every other PR, the
+ * one blocked longest ago first. Otherwise a PR that is always refused would take every step.
+ */
+export const nextReady = (ready: readonly number[], prs: readonly TrainPr[]): number | undefined => {
+  const since = (pr: number): string => prs.find((p) => p.pr === pr)?.expiring_block_since ?? '';
+  return [...ready].sort((a, b) => (since(a) < since(b) ? -1 : since(a) > since(b) ? 1 : 0))[0];
 };
 
 /** A blocked entry back in the queue with every counter cleared: its PR has a new head. */
