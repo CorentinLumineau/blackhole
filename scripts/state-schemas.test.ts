@@ -19,6 +19,7 @@ const queue: Schema = readJson('schemas/queue.json');
 const ledger: Schema = readJson('schemas/findings-ledger.json');
 const session: Schema = readJson('schemas/campaign-session.json');
 const scaling: Schema = readJson('schemas/scaling.json');
+const deviations: Schema = readJson('schemas/deviations.json');
 
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -65,10 +66,20 @@ const tableFields = (rel: string, heading: string): string[] => {
 
 describe('published state schemas', () => {
   test('each carries integer version keys and never closes an object to unknown keys', () => {
-    for (const s of [queue, ledger, session, scaling]) {
+    for (const s of [queue, ledger, session, scaling, deviations]) {
       expect(Number.isInteger(s.schema_version)).toBe(true);
       expect(s.backward_compatible_since).toBeLessThanOrEqual(s.schema_version);
       expect(JSON.stringify(s)).not.toContain('"additionalProperties":false');
+    }
+  });
+
+  test('the deviation journal conforms, and an entry that could match everything or nothing does not', () => {
+    const entry = { id: 'D-001', topic: 'a-b', reference: 'r', reason: 'w', paths: ['a/*.ts'], keywords: ['k'], decided_on: '2026-12-23', source: 'issue 1' };
+    const errors = (value: object) => errorsOf(deviations, value, deviations);
+    expect(errors(readJson('documentation/reference/deviations.json'))).toEqual([]);
+    expect(errors({ schema_version: 1, deviations: [entry] })).toEqual([]);
+    for (const bad of [{ keywords: [] }, { keywords: [' '] }, { paths: [] }, { reason: undefined }]) {
+      expect(errors({ schema_version: 1, deviations: [{ ...entry, ...bad }] })).not.toEqual([]);
     }
   });
 
@@ -178,7 +189,7 @@ describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'deviations.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
     });
   });
 
