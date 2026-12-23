@@ -58,10 +58,11 @@ vcodes: [V-AUTO-02, V-AUTO-03]
 *   **Enforcement site**: `V-AUTO-03` is `BLOCK` (`blackhole-vcodes.md`), restated here because a
     severity must be stated at its enforcement site. Same config gate as `V-AUTO-02` above.
 *   **Check**: run `bun run scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole>
-    --phase pr --diff-file <file of `gh pr diff <P> --name-only`>` (consumer repos pin Bun's `--cwd` to the plugin root).
+    --phase pr --diff-file <file of `gh pr diff <P> --name-only`>` (consumer repos pin Bun's `--cwd` to the plugin root),
+    after `git fetch origin`; add `--base-ref origin/<base branch>` when the PR targets another branch than `target_branch`.
     The route comes from the ledger's latest `routing_decisions` row, else the queue entry; `plan`
     is always promised, plus `design`/`analyze`/`investigate`/`research` per the `needs_*` flags.
 *   **Finding**: exit 1 — a promised route with no staged entry, an absent route or manifest, or a
-    staged `new_file` target missing from the diff — is `V-AUTO-03`, severity `BLOCK`, citing the
+    staged `new_file` target missing from the diff whose staged text the base does not hold either — is `V-AUTO-03`, severity `BLOCK`, citing the
     stderr gap lines. Exit 0 `skipped` means `config.json` exists and governance is off: emit
     nothing. Exit 2 (relative, absent or config-less campaign dir) is a usage error, never a skip.

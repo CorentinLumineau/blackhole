@@ -46,7 +46,7 @@ describe.skipIf(IS_WINDOWS)('the last check of the carry', () => {
         const p = Bun.spawnSync(['bash', '-c', commands], { cwd: os.tmpdir(), stdout: 'pipe', stderr: 'pipe' });
         return { code: p.exitCode, err: p.stderr.toString().trim() };
       };
-      expect(check()).toEqual({ code: 1, err: `route-artifacts: issue #7 (V-AUTO-03): staged target ${target} is not in the PR diff` });
+      expect(check()).toEqual({ code: 1, err: `route-artifacts: issue #7 (V-AUTO-03): staged target ${target} is not in the PR diff, and main does not hold the staged text` });
       write(target, '# Plan\n');
       commit('plan');
       expect(check()).toEqual({ code: 0, err: '' });
