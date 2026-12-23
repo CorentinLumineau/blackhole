@@ -908,6 +908,10 @@ describe('wave-plan with live peer sessions (ADR-057)', () => {
       acquireClaims(store, [3], { ...stopped, holder: 'elsewhere', host: 'elsewhere' }, Date.now() - 3 * HOUR);
       expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1]);
 
+      // An expired claim nobody freed says nothing about a label that came after its own was swept.
+      acquireClaims(store, [3], stopped, Date.now() - 7 * 24 * HOUR);
+      expect(plan().units.map((u: { issue: number }) => u.issue)).toEqual([1]);
+
       fs.renameSync(origin, `${origin}.gone`);
       const blind = runAs('plan', '--campaign-dir', dirOf(), ...GATES);
       expect(JSON.parse(blind.out).units).toEqual([]);
