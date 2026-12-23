@@ -294,7 +294,7 @@ export type PrFacts = {
 };
 
 /** `current`: the label was set after `head` reached its branch. `updated_at` is the PR's at that read; null when the dating failed. */
-export type VerdictRead = { label: string; head: string; current: boolean; updated_at: string | null };
+export type VerdictRead = { label: string; head: string; current: boolean; updated_at: string | null; undated?: boolean; promoted_from?: string };
 
 export type StatusMode = 'dashboard' | 'config-summary' | 'json' | 'html' | 'data' | 'db-batch' | 'summary' | 'stale-check' | 'record-refresh';
 

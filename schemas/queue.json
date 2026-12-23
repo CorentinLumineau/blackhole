@@ -126,7 +126,7 @@
             "read_at": { "type": "string" },
             "verdict_read": {
               "type": "object",
-              "properties": { "label": { "type": "string" }, "head": { "type": "string" }, "current": { "type": "boolean" }, "updated_at": { "type": ["string", "null"] } }
+              "properties": { "label": { "type": "string" }, "head": { "type": "string" }, "current": { "type": "boolean" }, "updated_at": { "type": ["string", "null"] }, "undated": { "type": "boolean" }, "promoted_from": { "type": "string" } }
             }
           }
         },

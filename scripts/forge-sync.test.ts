@@ -1149,9 +1149,28 @@ describe('forge-sync dates an ai-review label against the head (#2939)', () => {
     expect(pushed.facts?.verdict).toBeNull();
   });
 
-  test('a label that cannot be dated records no verdict and is read again', async () => {
-    expect((await sync(row('aaa'), 'undated')).facts?.verdict).toBeNull();
-    expect((await sync(row('aaa'), 'undated')).asked).toEqual(['ai-review:NEEDS_CHANGES']);
+  test.each<[string, string | null]>([['LGTM', null], ['NEEDS_CHANGES', 'NEEDS_CHANGES'], ['CRITICAL_ISSUES', 'CRITICAL_ISSUES']])('#2939 an undatable %s label records %p and is read again', async (label, verdict) => {
+    const undatable = { ...row('aaa'), labels: [`ai-review:${label}`] };
+    expect((await sync(undatable, 'undated')).facts?.verdict).toBe(verdict);
+    expect((await sync(undatable, 'undated')).asked).toEqual([`ai-review:${label}`]);
+  });
+
+  test.each<[string, string | null, string | null]>([['only a promotion', null, 'LGTM'], ['a code change', 'changed since aaa: src/a.ts', null]])('#2939 an LGTM awaiting artifact promotion, head moved by %s', async (_name, delta, verdict) => {
+    const lgtm = (head: string) => ({ ...row(head), labels: ['ai-review:LGTM'] });
+    await sync(lgtm('aaa'), null);
+    const file = path.join(campaign(), 'queue.json');
+    const queue = read('queue.json') as { issues: Record<string, Record<string, unknown>> };
+    queue.issues['1'].notes = 'artifact-unpromoted';
+    fs.writeFileSync(file, JSON.stringify(queue));
+    const asked: string[][] = [];
+    const moved = async (head: string) => {
+      const r = await runForgeSync(campaign(), { adapter: forge(lgtm(head)), now: NOW, labelGap: () => 'stale', headGap: (from, to) => (asked.push([from, to]), delta) });
+      return (r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts?.verdict;
+    };
+    expect(await moved('bbb')).toBe(verdict);
+    expect(await moved('bbb')).toBe(verdict);
+    expect(await moved('ccc')).toBe(verdict);
+    expect(asked[0]).toEqual(['aaa', 'bbb']);
   });
 
   test('a forge that cannot date a label keeps it as it stands', async () => {
