@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
+import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { isNotFound, runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { runOwnerApproval, type OwnerApprovalResult, type Rest } from './lib/owner-approval.ts';
@@ -65,13 +66,19 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
 
   const token = ownerToken(deps.env);
   if (!token) throw new Error('owner credential not configured: set BLACKHOLE_OWNER_GH_TOKEN, or BLACKHOLE_OWNER_LOGIN for a keyring entry.');
+  const decisions = readDecisions(campaignDir);
+  const meant = readShownIds(campaignDir)[decision];
+  const row = [...decisions].reverse().find((d) => d.id === decision);
+  if (meant !== undefined && row && row.text !== `${meant} → ${row.answer}`) {
+    throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
+  }
   return runOwnerApproval({
     pr: Number(prText),
     expectedHead,
     decision,
     repo,
     label: text('label') ?? 'owner-approved',
-    decisions: readDecisions(campaignDir),
+    decisions,
     ownerToken: token,
     agentTokens: [deps.env.GH_TOKEN ?? '', deps.env.GITHUB_TOKEN ?? ''],
     rest: deps.rest ?? ghRest(token),

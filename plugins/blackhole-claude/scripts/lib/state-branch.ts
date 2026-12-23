@@ -9,6 +9,8 @@ import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
 import { isHold } from './owner-hold.ts';
+import { sameOptions, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { isAffirmativeAnswer } from './campaign-status/record.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -416,37 +418,53 @@ const decisionRows = (file: unknown, name: string): Row[] => {
   return file.decisions.filter(isPlainObject);
 };
 
-/** `[id, question]` of each row that records the answer to a parked question (`campaign-record.ts resolve`). */
-const answeredIn = (rows: Row[]): Array<[string, string]> =>
-  rows.flatMap((row): Array<[string, string]> => {
+type Answer = { id: string; question: string; refs: number[] };
+
+/** The rows that record the answer to a parked question (`campaign-record.ts resolve`). */
+const answeredIn = (rows: Row[]): Answer[] =>
+  rows.flatMap((row): Answer[] => {
     const suffix = ` → ${String(row.answer)}`;
-    return typeof row.id === 'string' && typeof row.text === 'string' && row.text.endsWith(suffix) ? [[row.id, row.text.slice(0, -suffix.length)]] : [];
+    if (typeof row.id !== 'string' || typeof row.text !== 'string' || !row.text.endsWith(suffix)) return [];
+    return [{ id: row.id, question: row.text.slice(0, -suffix.length), refs: Array.isArray(row.refs) ? (row.refs as number[]) : [] }];
   });
 
 const questionsOf = (pending: Row[], owner: Row[]): Map<string, unknown> =>
-  new Map<string, unknown>([...answeredIn(owner), ...pending.map((d): [string, unknown] => [String(d.id), d.question])]);
+  new Map<string, unknown>([...answeredIn(owner).map((a): [string, unknown] => [a.id, a.question]), ...pending.map((d): [string, unknown] => [String(d.id), d.question])]);
+
+/**
+ * Whether `a` must come before `b`, two answers given in two slots. A date cannot order two answers of one day, so
+ * the one that lets less through goes last and is the one readers take: a hold, and for one `PD-` id any answer that
+ * is not an approval.
+ */
+const precedes = (a: Row, b: Row): boolean => {
+  if (a.date !== b.date) return String(a.date) < String(b.date);
+  if (isHold(b) && !isHold(a)) return true;
+  const approves = (row: Row): boolean => typeof row.answer === 'string' && isAffirmativeAnswer(row.answer);
+  return a.id !== undefined && a.id === b.id && approves(a) && !approves(b);
+};
 
 /**
  * Both append-only rulings lists as one, each keeping its own order, since readers take the latest row for a number
- * (`answeredHolds`). Rows only one side holds are interleaved by date. A date cannot order two answers of one day,
- * so the hold goes last: a held item is never released on a guess.
+ * (`answeredHolds`) or an id (`runOwnerApproval`). A row both sides hold is kept once; the rest follow `precedes`.
  */
 const unionRulings = (local: Row[], remote: Row[]): Row[] => {
-  const holds = (rows: Row[], row: Row): boolean => rows.some((r) => isDeepStrictEqual(r, row));
-  const goesBefore = (mine: Row, theirs: Row): boolean =>
-    String(mine.date) < String(theirs.date) || (mine.date === theirs.date && isHold(theirs) && !isHold(mine));
-  const out = [...remote];
-  let at = 0;
-  for (const row of local) {
-    const shared = out.findIndex((r) => isDeepStrictEqual(r, row));
-    if (shared >= 0) {
-      at = Math.max(at, shared + 1);
-      continue;
-    }
-    while (at < out.length && !goesBefore(row, out[at]!) && !holds(local, out[at]!)) at += 1;
-    out.splice(at, 0, row);
-    at += 1;
+  const indexIn = (rows: Row[], row: Row): number => rows.findIndex((r) => isDeepStrictEqual(r, row));
+  const out: Row[] = [];
+  const mine = [...local];
+  const theirs = [...remote];
+  const take = (row: Row): void => {
+    if (indexIn(out, row) < 0) out.push(row);
+  };
+  while (mine.length && theirs.length) {
+    const [l, r] = [mine[0]!, theirs[0]!];
+    const sharedL = indexIn(theirs, l) >= 0;
+    const sharedR = indexIn(mine, r) >= 0;
+    // Up to a row both hold, only the other side has something left to say.
+    const fromMine =
+      sharedL !== sharedR ? sharedR : !sharedL && !theirs.some((x) => precedes(x, l)) && mine.some((x) => precedes(x, r));
+    take((fromMine ? mine : theirs).shift()!);
   }
+  [...theirs, ...mine].forEach(take);
   return out;
 };
 
@@ -484,20 +502,38 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }
   if (local.pending !== undefined) {
     const localRows = mine.pending.map(rename);
-    const answered = [...answeredIn(mine.owner.map(rename)), ...answeredIn(theirs.owner)];
+    const answers = [...answeredIn(mine.owner.map(rename)), ...answeredIn(theirs.owner)];
+    const isAnswered = (d: Row): boolean => answers.some((a) => a.id === d.id && a.question === d.question);
     // Removal is an answer, so it beats an edit of the other side, unlike a ledger row.
     const removed = new Set(
       remote.pending === undefined ? [] : was.pending.map((d) => d.id).filter((id) => [localRows, theirs.pending].some((rows) => !rows.some((d) => d.id === id))),
     );
-    const open = (rows: Row[]): Row[] => rows.filter((d) => !removed.has(d.id) && !answered.some(([id, question]) => id === d.id && question === d.question));
+    const open = (rows: Row[]): Row[] => rows.filter((d) => !removed.has(d.id) && !isAnswered(d));
     const localFile = { ...(local.pending as Row), decisions: open(localRows), next_id: next };
     const remoteFile = { ...(remote.pending as Row | undefined), decisions: open(theirs.pending) };
     const merged = mergeLedgerRows(PENDING_ARRAY, base.pending as Row | undefined, localFile, remoteFile);
-    const decisions = (merged.decisions as Row[]).map((d) => {
-      const blocks = [localFile, remoteFile].flatMap((file) => file.decisions.filter((x) => x.id === d.id).flatMap((x) => (x.blocks as number[] | undefined) ?? []));
-      return { ...d, blocks: [...new Set(blocks)] };
+    const blocksOf = (d: Row): number[] => (Array.isArray(d.blocks) ? (d.blocks as number[]) : []);
+    const unionBlocks = (rows: Row[]): number[] => [...new Set(rows.flatMap(blocksOf))];
+    const rows = (merged.decisions as Row[]).map((d) => ({
+      ...d,
+      blocks: unionBlocks([d, ...[localFile, remoteFile].flatMap((file) => file.decisions.filter((x) => x.id === d.id))]),
+    }));
+    // An item that joined a question its answer does not name is still waiting: asked again under a new id, so the
+    // recorded answer is never widened to it.
+    const reasked = [...localRows, ...theirs.pending].filter(isAnswered).flatMap(({ id: _id, ...d }): Row[] => {
+      const covered = new Set(answers.filter((a) => a.question === d.question).flatMap((a) => a.refs));
+      const blocks = blocksOf(d).filter((n) => !covered.has(n));
+      return blocks.length ? [{ ...d, blocks }] : [];
     });
-    out.pending = { ...localFile, ...merged, decisions };
+    const folded: Row[] = [];
+    for (const d of [...rows, ...reasked] as Row[]) {
+      const at = folded.findIndex((x) => x.question === d.question && sameOptions(x.options as PendingOption[], d.options as PendingOption[]));
+      if (at < 0) folded.push(d);
+      else folded[at] = { ...folded[at], blocks: unionBlocks([folded[at]!, d]) };
+    }
+    let fresh = Math.max(next, merged.next_id as number);
+    const decisions = folded.map((d) => (d.id === undefined ? { id: `PD-${fresh++}`, ...d } : d));
+    out.pending = { ...localFile, ...merged, decisions, next_id: fresh };
   }
   return out;
 };

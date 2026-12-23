@@ -127,7 +127,9 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    PR. The card keeps its own options (picking one supersedes what landed) and adds **Drop** (the
    landed outcome stands), recommended unless what landed contradicts the recommended option.
 4. For each answer, by id:
-   - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`.
+   - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`. It refuses an id that
+     a merge of another slot's state has given to another question (`state-branch.md` § Merge and retry): run `decide`
+     again and ask with the current ids. Quote the id that `park` and `resolve` print, never an earlier one.
      A **Drop** answer resolves with `--answer "dropped: <each landed #n and its status>"`; the
      blocked items that have not landed are promoted as for any other answer.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
