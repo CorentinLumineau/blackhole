@@ -32,7 +32,7 @@ test('isInheritedBranch names only a worker branch of that issue', () => {
 
 test('claimView: a live foreign claim holds, an ended one names the lane it leaves behind, an own one says nothing', () => {
   const view = claimView(tips({ 1: record(OTHER, T0), 2: record(OTHER, T0 - 9 * HOUR), 3: record(OTHER, T0, 'free'), 4: record(ME, T0 - 9 * HOUR) }), ME, T0);
-  expect(view).toEqual({ held: { '1': 'in-progress:antigravity@bbbbbbbb' }, lapsed: { '2': 'antigravity', '3': 'antigravity' }, takeable: new Set(['2', '3', '4']) });
+  expect(view).toEqual({ held: { '1': 'in-progress:antigravity@bbbbbbbb' }, lapsed: { '2': 'antigravity', '3': 'antigravity' }, takeable: new Set(['2', '3', '4']), takenOver: {}, shared: false });
 });
 
 test('tendClaims renews what is worked on, frees what is finished and leaves the rest to expire', () => {
@@ -54,4 +54,9 @@ test('tendClaims renews what is worked on, frees what is finished and leaves the
   const read = tips({ 1: old, 2: old, 3: old, 4: old, 5: old, 6: record(ME, T0 - 60_000), 7: record(OTHER, T0), 8: record(ME, T0 - HOUR, 'free'), 99: old });
   expect(tendClaims(store, read, { issues, initiatives }, ME, T0)).toEqual({ renewed: [1, 2, 3], freed: [5] });
   expect(writes.map((w) => [w.issue, w.parent, w.record.state])).toEqual([[1, 'o1', 'held'], [2, 'o2', 'held'], [3, 'o3', 'held'], [5, 'o5', 'free']]);
+});
+
+test('claimView: a holder is told it was taken over only by a record that says since when', () => {
+  const taken = { ...record(OTHER, T0), replaced: [ME.holder] };
+  expect(claimView(tips({ 1: { ...taken, since: undefined }, 2: { ...taken, since: taken.at } }), ME, T0).takenOver).toEqual({ '2': taken.at });
 });

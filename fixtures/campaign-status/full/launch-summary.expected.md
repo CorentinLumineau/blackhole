@@ -10,7 +10,7 @@
 | Budget | GO · 5h 40% (resets Fri 13 Nov 13:30 UTC) · weekly 50% (resets Mon 16 Nov 09:30 UTC) · 1 worker allowed · stops 5h 85/90%, weekly 78/80% · forecast 0.52%/h, weekly stop Sun 15 Nov 19:06 UTC | 1 worker starts now; spawning stops at 5h 85%, the campaign at weekly 80%. |
 | Status page | https://claude.ai/code/artifact/abc · reachable (probed 5 min ago) · template v4 | The stored page opens from this account and is refreshed at every checkpoint. |
 | Kaizen and staging | kaizen off · staging carry on | No improvement hunts run; staged docs carry into each PR. |
-| Autonomy | mode full · confidence threshold 80 · design autonomy on · 3 never-bypass triggers | Design approvals, split sign-offs, plan waivers and BLOCK remedies are decided without asking you. |
+| Autonomy | mode full · confidence threshold 80 · design autonomy on · 3 never-bypass triggers | Split sign-offs, plan waivers and BLOCK remedies are decided without asking you; a design or concept approval still asks you. |
 | Resource policy | gate defers below 2500 MB · pace max age 600 s | The resource gate defers a batch below 2500 MB free memory; the test-lock wrapper is mandatory. |
 | Wave scheduling | absent: defaults | No file is locked to one worker: parallel workers may collide on shared files. |
 | Peers | solo | This session spends the usage budget alone; no other session is coordinated. |

@@ -137,6 +137,8 @@ export function buildDecideReport(input: {
   issues: Record<string, QueueIssue> | null;
   budget: BudgetPanel;
   pending: number;
+  /** Designs no card asks about again, each with what comes next (`heldDesigns`). */
+  held?: string[];
   /** Why the owner-gated PRs could not be read; absent when they were. */
   ownerGateUnchecked?: string;
 }): string {
@@ -148,6 +150,7 @@ export function buildDecideReport(input: {
     `- Open PRs in merge order: ${openPrs(input.issues)}.`,
     `- Weekly points used: ${budgetUsed(input.budget, input.baseline)}.`,
     `- Decisions waiting for you: ${waiting(input.pending, input.ownerGateUnchecked)}.`,
+    ...(input.held?.length ? [`- Designs not asked again: ${input.held.join('; ')}.`] : []),
     '',
   ].join('\n');
 }

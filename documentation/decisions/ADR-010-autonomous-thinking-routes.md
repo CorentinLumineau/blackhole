@@ -298,3 +298,5 @@ Phased delivery (each phase independently shippable, config-gated):
   has no options to rank, and its gaps are cheap to settle before the first commit. It never blocks: what the re-audit still
   reports is recorded in the plan and the ledger as an accepted trade-off. It adds no agent and no V-code (its rows carry
   `V-DOCFACT-01`, `V-API-01` or `V-INT-02`). `autonomy.plan_critic: false` turns it off.
+- 2026-12-23: D4's `status: ready` promotes the ADR but no longer dispatches by itself: ADR-069 requires a recorded owner
+  approval of the issue's design before implement, so a ready autonomous design is parked once for it.

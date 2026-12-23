@@ -67,7 +67,7 @@ Campaign-chains decide mode checks the finished plan's `ui_gate` and `threat_scr
 
 ## Plan approval gate
 
-Every `AskQuestion` row below (all except "Design track, autonomy gate ready") conforms to
+Every `AskQuestion` row below conforms to
 `clarify-gates.md` § Gate Content Contract (R-003) — plan approval and design approval gate
 classes.
 
@@ -79,16 +79,14 @@ classes.
 | Epic / PO gate | User sign-off per runbook |
 | Plan critic reported a `blocker` or `major` | One revision and one re-audit, no AskQuestion; what is left is recorded and the issue proceeds (`orchestrator-dispatch.md` § Plan Critic) |
 | Design track (ADR-004) | ALWAYS AskQuestion — no confidence bypass, regardless of AC clarity |
-| Design track, autonomy gate ready (`design_autonomy`, `design-aggregate.ts` verdict `ready`) | No AskQuestion — proceeds like standard/quick `status: ready` |
-| Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a human gate, unlike Design track's unconditional block |
+| Design track, autonomy gate ready (`design_autonomy`, `design-aggregate.ts` verdict `ready`) | Promoted without a design question, then parked for one owner approval: dispatch needs it (ADR-069) |
+| Brainstorm track (ADR-010) | Confidence-gated — AskQuestion only on `status: blocked` (low-confidence product choice); `status: ready` proceeds to terminal handling without a question here; dispatching the issue still needs a recorded owner approval (ADR-069, `decision-parking.md` § Design and concept approvals) |
 
 Design-track artifact content depth (Options + trade-off matrix, adversarial evaluation via
 multiplicity, component decomposition, principles validation, refactoring impact, assumption
-audit — see `planner.md` § Design Track) does not change this gate's mechanics: the human
-AskQuestion fires exactly as before, unconditionally, whenever the row above applies
-(`design_autonomy` off, or `design-aggregate.ts` itself returned `blocked`). The autonomy-gate row
-does not change the *mechanics* of the AskQuestion path when it does fire — same wording pattern
-as this paragraph's own design-track content-depth disclaimer.
+audit — see `planner.md` § Design Track) does not change this gate's mechanics. The autonomy gate
+only decides whether the planner promotes the design itself; the owner approval is asked either
+way, with the same mechanics.
 
 Set `notes: awaiting-plan-approval` until user confirms.
 

@@ -29,13 +29,13 @@ step 8), so a long turn keeps its claims live.
 
 
 **Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
-the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
-proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` with the same gate
+the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan [--lane <pinned>]` for the wave, then write the batch as a
+proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file> [--lane <pinned>]` with the same gate
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
 reason `clarify-pending`, `owner-instruction` or `peer-claim`. `wave-plan` itself holds as
-`peer-claim` a unit a live peer on the same campaign dir claims (a peer record with no
+`peer-claim` a unit whose claim ref another holder holds, one a live peer on the same campaign dir claims (a peer record with no
 `campaign_dir` is not read), and a unit this campaign never moved (no PR, phase absent or `handle`, no initiative milestone)
 whose own-lane `in-progress:*` label no record of this session claims (detail: the label; a
 same-lane session that publishes no record, such as one in a linked worktree with no queue), so
@@ -69,7 +69,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    `decideScale` (`scripts/lib/scale.ts`) takes the **smallest** limit on the total, live workers included, and `plan` prints it as `scale` with the reason; pass every gate's stdout unchanged.
-   With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/wave-plan.ts plan [--lane <pinned>] --pace '<pace-gate JSON>' --usage
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),

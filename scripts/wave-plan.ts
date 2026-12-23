@@ -7,6 +7,7 @@ import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts'
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { withApprovedDesigns } from './lib/design-approval.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { readScaling, type ScaleInput } from './lib/scale.ts';
@@ -15,8 +16,9 @@ import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
 import { claimHolder, gitClaimStore, isClaimAbandoned } from './lib/claim-ref.ts';
+import { claimView } from './lib/claim-sync.ts';
 import { resolveInitiativeLane } from './lib/initiative-claim.ts';
-import { ownLanes, readLaneConfig } from './lib/lane.ts';
+import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
 import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, sameCampaignDir } from './peer-campaigns.ts';
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
@@ -37,7 +39,7 @@ import type { Proposal, SizeContext } from './lib/wave-plan.ts';
 // the queue, the recorded worker cap or a gate verdict could not be read (never read as clear), exit 2 is a usage error.
 
 const USAGE =
-  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
+  'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--lane <name>] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--lane <name>] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--lane <name>] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
 
 const fail = (code: number, message: string): never => {
   console.error(message);
@@ -71,7 +73,7 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
   const { initiatives, paused, loops } = currentPauses(dir, queue);
   for (const id of paused) console.error(`paused initiative ${id}: ${initiatives[id].pause_reason}`);
   try {
-    return withAnsweredHolds(queue.initiatives ? { ...queue, initiatives } : queue, readDecisions(dir, true), loops);
+    return withApprovedDesigns(dir, withAnsweredHolds(queue.initiatives ? { ...queue, initiatives } : queue, readDecisions(dir, true), loops));
   } catch (error) {
     return fail(failCode, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -83,7 +85,7 @@ function checkBatchMain(argv: string[]): void {
   const lightOnly = argv.includes('--light-only');
   const rest = argv.filter((a) => a !== '--light-only');
   const flags = parseFlags(rest);
-  const unknown = unknownFlagKeys(flags, ['campaign-dir']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'lane']);
   const list = rest[1] ?? '';
   const proposed = list.split(',').filter(Boolean).map(Number);
   if (unknown.length || list.startsWith('--') || !proposed.length || proposed.some((n) => !Number.isInteger(n) || n < 1)) {
@@ -95,7 +97,7 @@ function checkBatchMain(argv: string[]): void {
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
   const configPath = path.join(dir, 'config.json');
   const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
-  const peer = peerView(dir, queue.issues ?? {}, config, false);
+  const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
   const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, 1).issues ?? {};
   const r = checkBatch(issues, proposed, lightOnly, peer.claims);
   if (!r.ok) {
@@ -104,7 +106,7 @@ function checkBatchMain(argv: string[]): void {
   console.log(JSON.stringify(proposed));
 }
 
-const PLAN_FLAGS = ['campaign-dir', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max', 'catchup', 'record-milestones'];
+const PLAN_FLAGS = ['campaign-dir', 'lane', 'write', 'pace', 'usage', 'resource', 'gh-budget', 'parallel-max', 'catchup', 'record-milestones'];
 
 /** The `pr_sizing` block of a campaign's config; a malformed block is a usage error. The budgets of a wave are the first campaign's. */
 function sizingOf(config: Config): PrSizing {
@@ -115,49 +117,55 @@ function sizingOf(config: Config): PrSizing {
   }
 }
 
+/** The lane this run works under, resolved as `claim.ts` and `forge-sync.ts` do: `--lane`, else the config's. */
+function laneOf(flags: ReturnType<typeof parseFlags>, config: Config): string | null {
+  if (flags.lane === undefined) return readLaneConfig(config).lane;
+  if (typeof flags.lane !== 'string' || !LANE_NAME.test(flags.lane)) return fail(2, `--lane must match [a-z0-9][a-z0-9._-]*\n${USAGE}`);
+  return flags.lane;
+}
+
 /**
- * `labelled` (`labelClaims`) without the issues whose claim was left behind (`isClaimAbandoned`), as by a session that
- * stopped. An issue with no claim ref keeps its hold, and so does every one when the refs cannot be read. The refs are
- * read only for a label that holds something.
+ * What the claim refs say, in one read: the issues another holder holds, and those whose claim was left behind
+ * (`isClaimAbandoned`), as by a session that stopped: the lane label it left holds nothing. Refs that cannot be read say
+ * neither, so every label holds, and `claim.ts` still refuses the dispatch. A claim of this holder is its own whatever
+ * lane it was taken under.
  */
-function withoutAbandonedClaims(dir: string, lane: string | null | undefined, labelled: Record<string, string>): Record<string, string> {
-  const issues = Object.keys(labelled).map(Number);
-  if (!issues.length) return labelled;
+function refClaims(dir: string, lane: string | null): { claims: Record<string, string>; abandoned: ReadonlySet<string>; shared: boolean } {
+  const none = { claims: {}, abandoned: new Set<string>(), shared: false };
   try {
-    const tips = gitClaimStore(path.dirname(dir))?.read(issues);
+    const store = gitClaimStore(path.dirname(dir));
+    if (!store) return none;
     const me = claimHolder(dir, resolveInitiativeLane(lane));
     const now = Date.now();
-    return Object.fromEntries(Object.entries(labelled).filter(([n]) => {
-      const tip = tips?.get(Number(n));
-      return !tip || !isClaimAbandoned(tip.record, me, now);
-    }));
+    const tips = [...store.read()];
+    const view = claimView(new Map(tips.filter(([, tip]) => tip.record.holder !== me.holder)), me, now);
+    const abandoned = new Set(tips.filter(([, tip]) => isClaimAbandoned(tip.record, me, now)).map(([n]) => String(n)));
+    return { claims: view.held, abandoned, shared: view.shared };
   } catch (error) {
-    console.error(`wave-plan: claims unreadable, every label holds: ${error instanceof Error ? error.message : String(error)}`);
-    return labelled;
+    console.error(`wave-plan: claim refs unreadable, every label holds: ${error instanceof Error ? error.message : String(error)}`);
+    return none;
   }
 }
 
 /**
- * The live peers' claims on this campaign dir, then the same-lane labels no own record claims
- * (`labelClaims`, less `withoutAbandonedClaims`), and this session's own ids. A peer record with no `campaign_dir` (an older plugin)
- * publishes the queue-wide set, own units included, so it is not read. The registry never fails the
+ * The claim refs other holders hold, the live peers' claims on this campaign dir, then the same-lane labels no own record claims
+ * (`labelClaims`, less the abandoned ones of `refClaims`), and this session's own ids. A peer record with no `campaign_dir`
+ * (an older plugin) publishes the queue-wide set, own units included, so it is not read. The registry never fails the
  * plan: an unreadable one adds no record claim and says so on stderr, and this session's own labels count as another's.
- * `areRefsRead` is false for `check-batch`, whose verdict no label hold changes: it is spared the call to the remote.
  */
-function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config, areRefsRead = true): { claims: Record<string, string>; own: string[] } {
-  const { lane } = readLaneConfig(config);
+function peerView(dir: string, issues: Record<string, QueueIssue>, config: Config, lane: string | null): { claims: Record<string, string>; own: string[]; otherHolders: string[] } {
   const lanes = ownLanes(lane);
-  const labelHolds = (own: readonly number[]): Record<string, string> => {
-    const labelled = labelClaims(issues, lanes, own);
-    return areRefsRead ? withoutAbandonedClaims(dir, lane, labelled) : labelled;
-  };
+  const refs = refClaims(dir, lane);
+  const otherHolders = refs.shared ? Object.keys(refs.claims) : [];
+  const labelHolds = (own: readonly number[]): Record<string, string> =>
+    Object.fromEntries(Object.entries(labelClaims(issues, lanes, own)).filter(([n]) => !refs.abandoned.has(n)));
   try {
     const peers = (detectForCampaign(dir)?.peers ?? []).filter((p) => sameCampaignDir(p, dir));
     const own = ownViewForCampaign(dir);
-    return { claims: { ...labelHolds(own.claims), ...peerClaims(peers) }, own: own.sessions };
+    return { claims: { ...labelHolds(own.claims), ...refs.claims, ...peerClaims(peers) }, own: own.sessions, otherHolders };
   } catch (error) {
     console.error(`wave-plan: peer registry unreadable, planning without peer claims: ${error instanceof Error ? error.message : String(error)}`);
-    return { claims: labelHolds([]), own: [] };
+    return { claims: { ...labelHolds([]), ...refs.claims }, own: [], otherHolders };
   }
 }
 
@@ -206,7 +214,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     const repo = (baseCount.get(base) ?? 0) > 1 ? `${base}@${dir}` : base;
     dirOf.set(repo, dir);
     configs.push(config);
-    const peer = peerView(dir, queue.issues ?? {}, config);
+    const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
     // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
     const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
     const issues = held.issues ?? {};
@@ -216,6 +224,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       repo,
       issues,
       ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
+      ...(peer.otherHolders.length ? { otherHolders: peer.otherHolders } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),

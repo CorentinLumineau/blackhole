@@ -110,7 +110,7 @@ export function autonomyRow(config: Obj): LaunchRow {
   const value = [`mode ${mode ?? 'unset'}`, `confidence threshold ${CONFIDENCE_THRESHOLD}`, `design autonomy ${design ? 'on' : 'off'}`, ...(a.plan_critic === false ? ['plan critic off'] : []), `${plural(NEVER_BYPASS.length, 'never-bypass trigger')}`].join(' · ');
   const consequence =
     mode === 'full'
-      ? 'Design approvals, split sign-offs, plan waivers and BLOCK remedies are decided without asking you.'
+      ? 'Split sign-offs, plan waivers and BLOCK remedies are decided without asking you; a design or concept approval still asks you.'
       : `Decisions proceed alone at confidence ${CONFIDENCE_THRESHOLD} or more; ${plural(NEVER_BYPASS.length, 'trigger')} always ask you.`;
   return row('autonomy', 'Autonomy', value, consequence);
 }

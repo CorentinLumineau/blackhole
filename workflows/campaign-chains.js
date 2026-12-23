@@ -13,6 +13,7 @@ export const meta = {
 // `milestone` ({initiative, milestone, members}) marks the lead of a claimed initiative milestone (ADR-085): the
 // lead is the only entry for its milestone, because one chain plans and ships every member in one pull request.
 // `brief` is the text initiative-claim.ts prints for the issue's initiative: its goals and not-goals.
+// `design_approved` marks an issue whose design is promoted and owner-approved: decide plans it from the design note.
 // `agentPrefix` (default 'blackhole:') namespaces the campaign roles: a plugin install registers them as
 // `blackhole:router`, `blackhole:investigator` and so on. `general-purpose` is built in and never prefixed.
 // `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
@@ -274,6 +275,7 @@ const validate = (input) => {
   if (bad !== undefined) return 'every issue needs a positive integer issue number'
   const nonEmpty = (v) => typeof v === 'string' && v !== ''
   if (!input.issues.every((it) => it.brief === undefined || nonEmpty(it.brief))) return 'brief must be a non-empty string'
+  if (!input.issues.every((it) => it.design_approved === undefined || typeof it.design_approved === 'boolean')) return 'design_approved must be a boolean'
   const led = input.issues.filter((it) => it.milestone !== undefined)
   const wellFormed = ({ issue, milestone: m }) =>
     m && nonEmpty(m.initiative) && nonEmpty(m.milestone) && Array.isArray(m.members) && m.members.every((n) => Number.isInteger(n) && n > 0) && m.members.includes(issue)
@@ -498,6 +500,7 @@ const decideOne = async (it) => {
   const { route } = routed
   const first = classify(route)
   if (first === 'park') return { issue: it.issue, outcome: 'park', route, ...withRouter(routed) }
+  if (it.design_approved === true) return planAndGate(it, route, routed, ` from the approved design note ${stateDir}/plans/issue-${it.issue}-design.md`)
   if (first === 'investigate') {
     for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
       const subMode = SUB_MODE_BY_FLAG[flag]
@@ -514,7 +517,12 @@ const decideOne = async (it) => {
     })
   }
   if (first === 'design-concept') return designOne(it, route, routed)
-  const planned = await planOne(it, route, '')
+  return planAndGate(it, route, routed, '')
+}
+
+// The plan, its audits and the plan-time gates: the outcome is `implement` unless one of them stops it.
+const planAndGate = async (it, route, routed, source) => {
+  const planned = await planOne(it, route, source)
   return afterPlan(it, planned, async () => {
     // The planner can report complete while skipping the UI or threat gate; plan-gate.ts reads the plan itself.
     if (route.ui === true || route.security_review_required === true) {

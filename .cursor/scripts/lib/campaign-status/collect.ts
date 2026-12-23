@@ -20,6 +20,7 @@ import { readPublishState } from './staleness.ts';
 import { issuesPerPr } from './issues-per-pr.ts';
 import { readAgentWait, type AgentWaitReading } from '../agent-wait.ts';
 import { buildStatusReport } from './report.ts';
+import { withDesignAnswers } from '../design-approval.ts';
 import { loadCampaignState } from './state.ts';
 import { readJsonFile } from '../fs.ts';
 import type { ForgeAdapter } from '../forge-adapter/types.ts';
@@ -80,6 +81,16 @@ const openQueueIssues = (queue: { issues?: Record<string, { status?: string }> }
       .map(([n]) => Number(n)),
   );
 
+/** `withDesignAnswers`, except that an unreadable decisions file leaves the queue's own notes: a status view still prints. */
+const designNotes = (campaignDir: string, queue: QueueJson): QueueJson => {
+  try {
+    return withDesignAnswers(campaignDir, queue);
+  } catch (error) {
+    console.error(`status: design answers not read: ${error instanceof Error ? error.message : String(error)}`);
+    return queue;
+  }
+};
+
 /**
  * Loads the campaign and builds the one `StatusReport` every mode prints. `skipGh` makes no forge
  * call at all; otherwise, through the adapter of the configured forge (GitHub, Gitea or GitLab),
@@ -101,7 +112,8 @@ export async function collectStatusReport(
   crossRepoBlockers?: ReturnType<typeof crossRepoBlockersOf>;
 }> {
   const summaryOnly = opts?.summaryOnly === true;
-  const state = loadCampaignState(campaignDir);
+  const loaded = loadCampaignState(campaignDir);
+  const state = { ...loaded, queue: designNotes(campaignDir, loaded.queue) };
   const { config, queue, ledger, checkpoint, checkpointBody } = state;
   const scope = readScope(config);
   const checkout = path.dirname(path.resolve(campaignDir));

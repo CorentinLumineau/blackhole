@@ -162,6 +162,8 @@ order — each step is a hard gate over the ones below it:
    `track: design` directive (track already implemented, #94/#101). See
    `phase-plan.md` § Plan approval gate, "Design track (ADR-004)" row, and § Design
    Autonomy Dispatch below (ADR-010 D4's gated-verdict amendment) for the full contract.
+   A design already `ready` and owner-approved gets no design spawn: `orchestrator-dispatch.md` § Design Autonomy
+   Dispatch, **After the approval**.
 5. **`plan_mode: skip`** (post-confidence-gate, only when `needs_design` did not already
    claim the dispatch) → spawn `planner` with an explicit `track: skip` directive (track
    already implemented, #94/#101). The Planner gate below still applies unmodified — the
@@ -216,9 +218,9 @@ order — each step is a hard gate over the ones below it:
 worker JSON; (ii) the skip track does **not** bypass this gate — it is a
 `planner`-produced artifact like any other track; (iii) the gate's "never skip
 verification" guarantee is unconditional across `quick`/`standard`/`skip`; only `design`
-is exempt from *this specific implement-readiness gate* because it never returns
-`status: ready` (unconditional `status: blocked` — see `phase-plan.md` § Plan approval
-gate).
+is exempt from *this specific implement-readiness gate* because its deliverable is a design
+note, not a plan: the plan comes from the spawn after the owner approval
+(`orchestrator-dispatch.md` § Design Autonomy Dispatch).
 
 `bun run verify` enforces the same plan-on-disk rule via **V-PLAN-01** for any
 queue entry in `plan`, `implement`, or `review` with `status: in-flight` (use
