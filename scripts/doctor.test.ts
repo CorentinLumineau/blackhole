@@ -15,6 +15,7 @@ import {
   checkVersionBump,
   checkPluginVersionDriftChecks,
   checkStaleGlobalSkill,
+  checkTargetRepo,
   checkStateKind,
   checkStateProtection,
   checkAttributionSetting,
@@ -1373,5 +1374,56 @@ describe('forge may be omitted (#2955)', () => {
     const result = validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main', forge: 'bitbucket' }));
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(/forge/);
+  });
+});
+
+describe('checkTargetRepo (#2955)', () => {
+  const withOrigin = (name: string, fn: (clone: string) => void) =>
+    withTempDir(name, (dir) => {
+      const remote = path.join(dir, 'remote.git');
+      const clone = path.join(dir, 'clone');
+      runGit(dir, ['init', '--quiet', '--bare', '-b', 'main', remote]);
+      runGit(dir, ['clone', '--quiet', remote, clone]);
+      runGit(clone, ['commit', '--quiet', '--allow-empty', '-m', 'init']);
+      runGit(clone, ['push', '--quiet', 'origin', 'HEAD:main']);
+      runGit(clone, ['remote', 'set-head', 'origin', 'main']);
+      fn(clone);
+    });
+  const failed = (checks: DoctorCheck[], severity: 'BLOCK' | 'WARN') =>
+    checks.filter((c) => c.severity === severity && resolveCheckStatus(c) === 'fail').map((c) => c.detail).join('; ');
+
+  test('blocks the template placeholder repo and a target branch that origin does not have', () => {
+    withOrigin('doctor-target', (clone) => {
+      expect(failed(checkTargetRepo(clone, { repo: 'owner/repo-name', target_branch: 'main' }), 'BLOCK')).toContain('placeholder');
+      expect(failed(checkTargetRepo(clone, { repo: 'a/b', target_branch: 'develop' }), 'BLOCK')).toContain('develop');
+    });
+  });
+
+  test('passes a branch that exists on origin even when it is not fetched', () => {
+    withOrigin('doctor-unfetched', (clone) => {
+      runGit(clone, ['push', '--quiet', 'origin', 'HEAD:release']);
+      runGit(clone, ['update-ref', '-d', 'refs/remotes/origin/release']);
+      expect(failed(checkTargetRepo(clone, { repo: 'a/b', target_branch: 'release' }), 'BLOCK')).toBe('');
+    });
+  });
+
+  test('warns on a repo that is not the origin slug and on a non-default target branch', () => {
+    withOrigin('doctor-warn', (clone) => {
+      runGit(clone, ['push', '--quiet', 'origin', 'HEAD:develop']);
+      runGit(clone, ['remote', 'set-url', 'origin', 'http://127.0.0.1:1/git/acme/toy.git']);
+      const checks = checkTargetRepo(clone, { repo: 'someone/else', target_branch: 'develop' });
+      expect(failed(checks, 'BLOCK')).toBe('');
+      expect(failed(checks, 'WARN')).toContain('acme/toy');
+      expect(failed(checks, 'WARN')).toContain('default branch main');
+      expect(failed(checkTargetRepo(clone, { repo: 'Acme/Toy', target_branch: 'main' }), 'WARN')).toBe('');
+    });
+  });
+
+  test('runDoctorChecks includes it', () => {
+    withOrigin('doctor-wired', (clone) => {
+      fs.mkdirSync(path.join(clone, '.blackhole'));
+      fs.writeFileSync(path.join(clone, '.blackhole', 'config.json'), JSON.stringify({ repo: 'a/b', target_branch: 'develop' }));
+      expect(failed(runDoctorChecks(clone, { homeDir: clone }), 'BLOCK')).toContain('develop');
+    });
   });
 });

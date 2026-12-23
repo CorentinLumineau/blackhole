@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
-import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { isForgeType, readOriginUrl, repoPathFromOrigin, resolveForgeForRepo } from './lib/forge-detection.ts';
+import { gitSpawnGuard } from './lib/git-network.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -583,6 +584,43 @@ export function checkStateKind(repoRoot: string, config: Record<string, unknown>
   return { id: 'state-kind', severity: result.reason === 'behind' ? 'BLOCK' : 'WARN', ok: false, detail: result.message };
 }
 
+/** `repo` in `config-template.md`'s copyable block: a config that still carries it was never filled in. */
+const PLACEHOLDER_REPO = 'owner/repo-name';
+
+/**
+ * `D-REPO-01` (BLOCK): the placeholder repo, or a target branch origin does not have, would otherwise
+ * surface only in a worker. `D-REPO-02` (WARN): a repo that is not origin's slug, or a target that is
+ * not the remote default branch. A branch missing locally is asked of origin before it is called
+ * missing, and an unreachable origin only warns.
+ */
+export function checkTargetRepo(repoRoot: string, config: Record<string, unknown>): DoctorCheck[] {
+  const repo = config.repo as string;
+  const branch = config.target_branch as string;
+  const blocks: string[] = [];
+  const warns: string[] = [];
+  if (repo === PLACEHOLDER_REPO) blocks.push(`repo is the template placeholder ${PLACEHOLDER_REPO}`);
+
+  const git = (args: string[]) => spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8', ...gitSpawnGuard(args) });
+  const origin = readOriginUrl(repoRoot);
+  if (origin) {
+    const slug = repoPathFromOrigin(origin)?.path;
+    if (slug && !`/${slug.toLowerCase()}`.endsWith(`/${repo.toLowerCase()}`)) {
+      warns.push(`repo ${repo} is not this checkout's origin (${slug})`);
+    }
+    if (git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}`]).status !== 0) {
+      const remote = git(['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${branch}`]);
+      if (remote.status === 2) blocks.push(`target_branch ${branch} does not exist on origin`);
+      else if (remote.status !== 0) warns.push(`cannot verify target_branch ${branch}: origin is unreachable`);
+    }
+    const head = git(['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']).stdout?.trim().replace(/^origin\//, '');
+    if (head && head !== branch) warns.push(`target_branch ${branch} is not the remote default branch ${head}`);
+  }
+
+  const row = (id: string, severity: CheckSeverity, found: string[]): DoctorCheck =>
+    found.length ? { id, severity, ok: false, detail: found.join('; ') } : { id, severity, ok: true };
+  return [row('D-REPO-01', 'BLOCK', blocks), row('D-REPO-02', 'WARN', warns)];
+}
+
 function checkForgeResolution(
   repoRoot: string,
   config: Record<string, unknown>,
@@ -725,6 +763,7 @@ export function runDoctorChecks(
       if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
         const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
         checks.push(checkRetiredConfigKeys(config));
+        checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));

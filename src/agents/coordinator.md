@@ -187,7 +187,10 @@ The full 6-step form follows:
    and `exhausted` status.
 
 6. Copy the committed template to `.blackhole/config.json` if it does not yet
-   exist, then write the confirmed `scope_labels`/`scope_milestone`/
+   exist, set `repo` to the `owner/name` of `git remote get-url origin` and
+   `target_branch` to the default branch of origin
+   (`git symbolic-ref --short refs/remotes/origin/HEAD`, else ask the owner),
+   then write the confirmed `scope_labels`/`scope_milestone`/
    `merge_mode`/`parallel_max`/`kaizen` values, the `usage_budget` block step 4
    printed (and any adjusted `merge_after` arrays from step 3) into it atomically (`blackhole-state.md` § Write
    protocol). Record the confirmed scope in words, then each answer of the form

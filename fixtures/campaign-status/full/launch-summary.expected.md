@@ -2,7 +2,7 @@
 
 | Section | Now | Consequence |
 |---------|-----|-------------|
-| Scope | acme/widgets · milestone **v2.0** · 2 ready / 3 blocked / 6 in flight · 9 open issues / 6 open PRs | The campaign works only these issues; anything outside the filter is left alone. |
+| Scope | acme/widgets (into main) · milestone **v2.0** · 2 ready / 3 blocked / 6 in flight · 9 open issues / 6 open PRs | The campaign works only these issues; anything outside the filter is left alone. |
 | Order | bugs first, then Pareto priority · stacking on | Bugs land before features; a PR that overlaps another stacks on it instead of waiting. |
 | Roadmap | no doc path · #105 router · #106 router · #113 router · #110 unscored · #111 unscored · held: #103 owner-merge, #104 owner-merge · 0 re-scored this run | Open PRs go first: merge actions, then workers; held ones wait on the owner or a lane. New issues: wave, pins, priority, effort. |
 | Merge | leave-open · you merge | Every PR is driven to LGTM and left open for you to review and merge. |
