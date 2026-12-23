@@ -142,7 +142,13 @@ const SHOWN_IDS_FILE = path.join('.tmp', 'pd-shown.json');
  */
 export function readShownIds(campaignDir: string): Record<string, string> {
   const file = path.join(campaignDir, SHOWN_IDS_FILE);
-  return fs.existsSync(file) ? (readJsonFile(file, file) as Record<string, string>) : {};
+  // A scratch note: absent or unreadable is empty, never a reason to stop a park or an answer.
+  try {
+    const raw = readJsonFile(file, file);
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
 }
 
 export function noteShownIds(campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void {

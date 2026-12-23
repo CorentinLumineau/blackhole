@@ -127,12 +127,12 @@ export function readDecisions(campaignDir: string, strict = false): OwnerDecisio
   });
 }
 
-/** Appends a decision; the same text on the same date (and matching concept approval, if any) is recorded once. */
+/** Appends a decision; the same text on the same date (and matching id and concept approval, if any) is recorded once. */
 export function addDecision(decisions: OwnerDecision[], next: OwnerDecision): OwnerDecision[] {
   const sameApproval = (a: OwnerDecision, b: OwnerDecision) =>
     (a.concept_approval?.issue ?? null) === (b.concept_approval?.issue ?? null) &&
     (a.concept_approval?.body_hash ?? null) === (b.concept_approval?.body_hash ?? null);
-  return decisions.some((d) => d.date === next.date && d.text === next.text && sameApproval(d, next))
+  return decisions.some((d) => d.date === next.date && d.text === next.text && d.id === next.id && sameApproval(d, next))
     ? decisions
     : [...decisions, next];
 }

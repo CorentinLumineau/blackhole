@@ -9,7 +9,9 @@ import { installStateFile, validateStateWrite } from './state-write-guard.ts';
 import { runApplyOwnerApproval } from '../apply-owner-approval.ts';
 import { runRecord, type Publisher } from '../campaign-record.ts';
 import { receiptId } from './wave-plan.ts';
-import { git, listStateFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import type { OwnerDecision } from './campaign-status/types.ts';
+import { answeredHolds } from './owner-hold.ts';
+import { git, listStateFiles, mergeDecisionFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -1325,8 +1327,7 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       writeState(b, 'owner-decisions.json', { decisions: [rowFor(second)] });
       pushState(b, 'b');
       pushState(a, 'a again');
-      for (const repo of [a, b]) expect(readState(repo, 'owner-decisions.json').decisions.filter((d: Json) => d.id === 'PD-1').at(-1).answer).toBe('No');
-      expect(apply(b, 'PD-1', 7)).toThrow('not an approval');
+      for (const repo of [a, b]) expect(apply(repo, 'PD-1', 7)).toThrow('not an approval');
     });
   });
 
@@ -1337,6 +1338,54 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       writeState(b, 'owner-decisions.json', { decisions: [rowFor('No'), { date: '2026-12-21', text: 'from b' }] });
       pushState(b, 'b');
       expect(readState(b, 'owner-decisions.json').decisions.map((d: Json) => d.answer ?? d.text)).toEqual(['No', 'Approve', 'from b']);
+    });
+  });
+
+  test('a question asked again and answered the same way the same day is recorded under its new id', () => {
+    slots((a) => {
+      park(a, online, 7);
+      resolve(a, online, 'PD-1', 'Approve');
+      park(a, online, 7);
+      resolve(a, online, 'PD-2', 'Approve');
+      expect(readState(a, 'owner-decisions.json').decisions.map((d: Json) => d.id)).toEqual(['PD-1', 'PD-2']);
+    });
+  });
+
+  test('a later refusal from a stale slot is recorded, and a second approval is refused quoting the first answer', () => {
+    slots((a, b) => {
+      park(a, online, 7);
+      pullState(b, { force: true });
+      resolve(a, online, 'PD-1', 'Approve');
+      expect(resolve(b, online, 'PD-1', 'No')).toContain('Recorded PD-1 → No');
+      expect(apply(b, 'PD-1', 7)).toThrow('not an approval');
+      expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('already answered "No"');
+    });
+  });
+
+  test.each(['{not json', 'null', '[]'])('a pd-shown.json holding %s is read as empty', (content) => {
+    slots((a) => {
+      write(a, { '.blackhole/.tmp/pd-shown.json': content });
+      expect(park(a, online, 7)).toContain('Parked PD-1');
+      expect(resolve(a, online, 'PD-1', 'Approve')).toContain('Resolved PD-1');
+    });
+  });
+
+  test('a stale printed question does not refuse an approval whose refs name the PR', () => {
+    slots((a) => {
+      write(a, { '.blackhole/.tmp/pd-shown.json': '{"PD-1":"something else?"}' });
+      writeState(a, 'owner-decisions.json', { decisions: [rowFor('Approve')] });
+      // Past every local check: the fake forge refuses the first call.
+      expect(apply(a, 'PD-1', 7)).toThrow('user account');
+    });
+  });
+
+  test('park --json-in stays JSON when another slot had answered the question', () => {
+    slots((a, b) => {
+      const input = JSON.stringify({ question: 'approve PR 7?', options: [{ label: 'Approve' }, { label: 'No' }], recommended: 'No', refs: [7] });
+      const parkJson = () => runRecord(['park', '--json-in', '-', '--campaign-dir', path.join(b, '.blackhole')], new Date('2026-12-21T10:00:00.000Z'), undefined, undefined, () => input, online);
+      park(a, online, 7);
+      resolve(a, online, 'PD-1', 'Approve');
+      expect(JSON.parse(parkJson())).toEqual({ parked: false, question: 'approve PR 7?' });
     });
   });
 
@@ -1364,5 +1413,28 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
         expect(readState(repo, 'owner-decisions.json').decisions.map((d: Json) => d.refs)).toEqual([[7]]);
       }
     });
+  });
+});
+
+describe('holds across two slots (#2936)', () => {
+  const rows: Array<[number, string] | null> = [[7, 'hold'], [7, 'proceed'], [9, 'hold'], [9, 'proceed'], null];
+  const sequences = (length: number): Array<Array<[number, string] | null>> =>
+    length === 0 ? [[]] : sequences(length - 1).flatMap((head) => rows.map((row) => [...head, row]));
+  const sides = [0, 1, 2, 3].flatMap((n) => (n < 3 ? sequences(n) : []));
+
+  test('a number one slot still holds stays held, and one neither holds does not, whatever each slot recorded that day', () => {
+    const rulings = (slot: string, side: Array<[number, string] | null>) =>
+      side.map((row, i) => ({ date: '2026-12-21', text: `${slot}${i}`, ...(row ? { refs: [row[0]], answer: row[1] } : {}) }));
+    for (const left of sides) {
+      for (const right of sides) {
+        const [local, remote] = [rulings('l', left), rulings('r', right)];
+        const merged = mergeDecisionFiles({}, { owner: { decisions: local } }, { owner: { decisions: remote } }).owner as { decisions: OwnerDecision[] };
+        const holds = answeredHolds(merged.decisions);
+        for (const ref of [7, 9]) {
+          const held = [left, right].some((side) => side.filter((row) => row?.[0] === ref).at(-1)?.[1] === 'hold');
+          if (held !== (holds(ref) !== undefined)) throw new Error(`#${ref} with ${JSON.stringify({ left, right })}`);
+        }
+      }
+    }
   });
 });

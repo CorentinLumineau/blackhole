@@ -3,6 +3,7 @@ import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import {
   addDecision,
+  isAffirmativeAnswer,
   addScopeEntry,
   isConceptRejection,
   isIsoDate,
@@ -356,7 +357,10 @@ export function runRecord(
     // The publish may have merged another slot's state: print the row as it stands now.
     const after = readPendingDecisions(flags.campaignDir);
     const current = after.decisions.find((d) => d.question === decision.question && sameOptions(d.options, decision.options));
-    if (!current) return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
+    if (!current) {
+      if (json) return published(JSON.stringify({ parked: false, question: decision.question }, null, 2), true, sent);
+      return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
+    }
     if (mergesOtherSlots(flags.campaignDir)) noteShownIds(flags.campaignDir, [current]);
     const moved = current.id === decision.id ? '' : ` — published as ${current.id}, not ${decision.id}: another slot's state was merged`;
     if (json) {
@@ -440,6 +444,25 @@ export function runRecord(
         `${id} no longer means "${meant}": ${elsewhere ? `that question is now ${elsewhere.id}` : 'that question is no longer parked'}` +
           `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
       );
+    }
+    const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
+    const prior = answered.at(-1);
+    if (prior) {
+      const question = prior.text.slice(0, -` → ${prior.answer}`.length);
+      const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
+      if (isAffirmativeAnswer(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
+      // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
+      const late: OwnerDecision = {
+        date: dateOf(input ? { ...flags, date: input.date } : flags, now),
+        text: `${question} → ${answer}`,
+        ...(prior.refs ? { refs: prior.refs } : {}),
+        id,
+        answer,
+      };
+      writeDecisionsFile(flags.campaignDir, addDecision(readDecisions(flags.campaignDir, true), late));
+      const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
+      if (json) return published(JSON.stringify(late, null, 2), true, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${prior.answer}".`, false, sent);
     }
     const { file, decision } = resolvePendingDecision(synced, id);
     const conceptApproval = conceptApprovalForResolve(flags.campaignDir, decision, answer);
