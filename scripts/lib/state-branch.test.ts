@@ -353,6 +353,21 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  test('a push that meets the ref lock of another push retries until the lock is gone, within its bound', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, STATE);
+      expect(pushState(a, 'init').status).toBe('pushed');
+      write(a, { '.blackhole/campaign-checkpoint.md': 'next\n' });
+      const lock = path.join(path.dirname(a), 'remote.git', 'refs', 'heads', `${STATE_BRANCH}.lock`);
+      fs.writeFileSync(lock, '');
+      const attempts: number[] = [];
+      expect(() => pushState(a, 'held', 'origin', { maxRetries: 1, onBeforePush: (n) => attempts.push(n) })).toThrow('cannot lock ref');
+      expect(attempts).toEqual([0, 1]);
+      expect(pushState(a, 'freed', 'origin', { onBeforePush: (n) => n === 1 && fs.rmSync(lock) }).status).toBe('pushed');
+    });
+  });
+
   test('a push the server refuses with the branch unmoved fails at once', () => {
     withRemote((clone) => {
       const a = clone('a');

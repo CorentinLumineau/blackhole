@@ -29,7 +29,7 @@ Each worktree records the `blackhole/state` tip it last pulled or pushed in
 that base, when no base is recorded (a worktree that never ran `pull`), or when the push is
 refused and the remote tip has moved meanwhile, the push fetches the latest tip and merges `queue.json` (by issue
 key), `findings-ledger.json` (by finding `id`), `pending-decisions.json` (by `PD-` id) and
-`owner-decisions.json` (row by row) against the recorded base before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
+`owner-decisions.json` (row by row) against the recorded base before committing, then retries, at most 3 times; a push that meets another push's ref lock waits and retries within the same bound. Entities that only the remote holds are kept,
 a field changed on one side wins, and an entity (an issue removed with `--allow-shrink`,
 findings rotated to `archive/`) or a field deleted on one side stays deleted unless the other side
 edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` with `group_lead` and

@@ -29,6 +29,10 @@ const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
 /** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
 const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, ...DECISION_STATE_FILES, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
+/** Another push is writing the ref: the tip may not have moved yet. */
+const REF_LOCK_RE = /cannot lock ref[^\n]*File exists/;
+/** The first wait for that lock, doubled on each retry. */
+const REF_LOCK_WAIT_MS = 1000;
 
 /** Scratch and machine-local material that must not travel: rotation snapshots, hook-event
  * inboxes, write intermediates, and signals that describe this machine (each is re-derived on
@@ -1027,11 +1031,14 @@ export const pushState = (
     }
 
     const stderr = push.stderr.trim();
-    // A refusal is a lost race only when the branch has moved since it was read; the server words that race in several ways.
-    if (fetchStateTip(repoRoot, remote) === parent) {
+    // A refusal is a lost race only when the branch moved since it was read, or another push holds its lock; the server
+    // words the former in several ways.
+    const isLocked = REF_LOCK_RE.test(stderr);
+    if (!isLocked && fetchStateTip(repoRoot, remote) === parent) {
       throw new Error(`git push --quiet ${remote} ${commit}:refs/heads/${STATE_BRANCH}: ${stderr}`);
     }
     lastError = new Error(`git push ${STATE_BRANCH} rejected after ${attempt + 1} attempt(s): ${stderr}`);
+    if (isLocked && attempt < maxRetries) Bun.sleepSync(REF_LOCK_WAIT_MS * 2 ** attempt);
   }
 
   throw lastError ?? new Error(`git push ${STATE_BRANCH} failed after ${maxRetries} retries`);
