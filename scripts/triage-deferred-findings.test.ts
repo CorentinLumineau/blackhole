@@ -613,7 +613,7 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
 
 describe('fetchUntrackedIssue and --tag-pattern', () => {
   test('reads the issue over REST, and null without a repo or on a forge error', () => {
-    const get = spyOn(forgeCli, 'runGhApiRestJson').mockReturnValue({ number: 9, state: 'open', title: 'T', body: 'B' } as never);
+    const get = spyOn(forgeCli, 'runGhApiRestJson').mockReturnValue({ number: 9, state: 'open', title: 'T', body: 'B', labels: [] } as never);
     try {
       expect(fetchUntrackedIssue(9, null)).toBeNull();
       expect(get).not.toHaveBeenCalled();
