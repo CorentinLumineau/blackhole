@@ -4,6 +4,7 @@ import { acceptanceItems } from './acceptance-criteria.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
+import { errorLine } from './error-line.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { isPhaseLabel, PHASE_LABEL_PREFIX, phaseLabelFor, type LifecyclePhase, type PhaseLabelName } from './forge-adapter/phase.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
@@ -81,6 +82,8 @@ export type GateContext = {
   queue: QueueJson | null;
   peerClaims?: Record<string, string>;
   citedPr?: ForgePr | null;
+  /** Why the cited PR could not be read; absent when it was. */
+  citedPrError?: string;
   duplicateTarget?: ForgeIssue | null;
 };
 
@@ -265,10 +268,11 @@ export function closeCandidates(input: {
 }
 
 const FILE_LINE_RE = /\S+:\d+/;
-function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, citedPr: ForgePr | null | undefined): string | null {
+function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, { citedPr, citedPrError }: Pick<GateContext, 'citedPr' | 'citedPrError'>): string | null {
   if (!Number.isInteger(evidence.pr) || (evidence.pr ?? 0) <= 0) {
     return 'done verdict requires evidence.pr';
   }
+  if (citedPrError !== undefined) return `cited PR #${evidence.pr} could not be read: ${citedPrError}`;
   if (!citedPr || citedPr.state !== 'MERGED') {
     return `cited PR #${evidence.pr} is not merged`;
   }
@@ -346,7 +350,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
   }
 
   if (proposal.verdict === 'done') {
-    const err = validateDoneEvidence(evidence, issue, ctx.citedPr);
+    const err = validateDoneEvidence(evidence, issue, ctx);
     return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'completed' };
   }
 
@@ -357,7 +361,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
 
   if (proposal.verdict === 'obsolete') {
     if (evidence.pr !== undefined) {
-      const err = validateDoneEvidence(evidence, issue, ctx.citedPr);
+      const err = validateDoneEvidence(evidence, issue, ctx);
       return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'not_planned' };
     }
     if (evidence.duplicate_of !== undefined) {
@@ -413,7 +417,7 @@ export async function applyCloseProposals(
   const openIssues = await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT });
   const byNumber = new Map<number, ForgeIssue>(openIssues.map((i) => [i.number, i]));
   let closedCache: Map<number, ForgeIssue> | null = null;
-  const prCache = new Map<number, ForgePr | null>();
+  const prCache = new Map<number, Pick<GateContext, 'citedPr' | 'citedPrError'>>();
 
   const lookupIssue = async (n: number): Promise<ForgeIssue | null> => {
     const open = byNumber.get(n);
@@ -425,21 +429,20 @@ export async function applyCloseProposals(
     return closedCache.get(n) ?? null;
   };
 
-  const lookupPr = async (n: number): Promise<ForgePr | null> => {
-    if (prCache.has(n)) return prCache.get(n) ?? null;
-    try {
-      const pr = await adapter.prView(n);
-      prCache.set(n, pr);
-      return pr;
-    } catch {
-      prCache.set(n, null);
-      return null;
-    }
+  const lookupPr = async (n: number): Promise<Pick<GateContext, 'citedPr' | 'citedPrError'>> => {
+    const known = prCache.get(n);
+    if (known) return known;
+    const read = await adapter.prView(n).then(
+      (citedPr) => ({ citedPr }),
+      (error: unknown) => ({ citedPrError: errorLine(error) }),
+    );
+    prCache.set(n, read);
+    return read;
   };
 
   for (const proposal of proposals) {
     const issue = (await lookupIssue(proposal.number)) ?? undefined;
-    const citedPr = proposal.evidence?.pr ? await lookupPr(proposal.evidence.pr) : undefined;
+    const cited = proposal.evidence?.pr ? await lookupPr(proposal.evidence.pr) : {};
     const duplicateTarget = proposal.evidence?.duplicate_of
       ? await lookupIssue(proposal.evidence.duplicate_of)
       : undefined;
@@ -448,7 +451,7 @@ export async function applyCloseProposals(
       issue,
       queue: opts.queue,
       peerClaims: opts.peerClaims,
-      citedPr,
+      ...cited,
       duplicateTarget,
     });
 

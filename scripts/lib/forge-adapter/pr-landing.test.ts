@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { parseFoldMarker, prLandingFromRow, readPrHeadRef, readPrHeadSha, readPrLanding } from './pr-landing.ts';
 
 describe('readPrHeadSha', () => {
@@ -66,12 +66,18 @@ describe('readPrLanding', () => {
     expect(landing?.state).toBe('merged');
   });
 
-  test('a throwing fetcher is null, never open', () => {
-    expect(
-      readPrLanding('github', 'o/r', 7, () => {
-        throw new Error('network down');
-      }),
-    ).toBeNull();
+  test('a throwing fetcher is null, never open, and its error goes to stderr', () => {
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(
+        readPrLanding('github', 'o/r', 7, () => {
+          throw new Error('network down');
+        }),
+      ).toBeNull();
+      expect(stderr.mock.calls).toEqual([['PR #7 of o/r not read: network down']]);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   test('a forge with no reader is null', () => {
