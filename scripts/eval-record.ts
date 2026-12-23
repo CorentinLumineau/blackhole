@@ -26,10 +26,11 @@ import {
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
-import { assertConfines, confinedSettings } from './lib/eval/confinement.ts';
+import { assertConfines, assertStayedConfined, confinedSettings } from './lib/eval/confinement.ts';
 import { walkFilesAbs } from './lib/fs.ts';
 import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
+import { lastResult } from './lib/eval/transcript-parser.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError, SYNTHETIC_SEED_PROVENANCE } from './lib/eval/types.ts';
 
@@ -175,7 +176,22 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
     const kind = classifyInfraFailure(msg) ?? 'cli';
     throw new EvalInfraError(kind, msg);
   }
+  assertStayedConfined(`${res.stdout ?? ''}\n${res.stderr ?? ''}`);
   return { status: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '', claudeVersion };
+}
+
+/**
+ * Throws unless the session came to its own end. A CLI that refuses to start, or gives up, exits non-zero and still prints a
+ * `result` record. Only the turn limit is kept; a refusal of the model or its output limit ends that way too, and is no session to replay.
+ */
+function assertRecordable(run: ClaudeRunResponse, fixtureId: string): void {
+  const infraKind = classifyRunFailure(run.stderr, run.stdout);
+  if (infraKind) throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fixtureId}`);
+  if (run.status === 0) return;
+  const last = lastResult(run.stdout);
+  if (last?.subtype === 'error_max_turns') return;
+  const reason = [last?.result, run.stderr].filter((text) => typeof text === 'string' && text.trim()).join('; ').slice(0, 500);
+  throw new EvalInfraError('cli', `claude CLI exited ${run.status} (${last?.subtype ?? 'no result'}) while recording ${fixtureId}: ${reason || 'no reason given'}`);
 }
 
 export function verifyOAuthAvailable(
@@ -366,13 +382,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           }),
       );
 
-      const infraKind = classifyRunFailure(runRes.stderr, runRes.stdout);
-      if (infraKind) {
-        throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
-      }
-      if (runRes.status !== 0 && !runRes.stdout.trim()) {
-        throw new EvalInfraError('cli', `claude CLI exited ${runRes.status} while recording ${fx.id}: ${runRes.stderr.trim()}`);
-      }
+      assertRecordable(runRes, fx.id);
 
       const keep = new Set(spec.keep ?? ['report', 'usage']);
       const sanitized = sanitizeTranscript(runRes.stdout, {
@@ -418,13 +428,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           }),
       );
 
-      const infraKind = classifyRunFailure(runRes.stderr, runRes.stdout);
-      if (infraKind) {
-        throw new EvalInfraError(infraKind, `infrastructure ${infraKind} failure while recording ${fx.id}`);
-      }
-      if (runRes.status !== 0 && !runRes.stdout.trim()) {
-        throw new EvalInfraError('cli', `claude CLI exited ${runRes.status} while recording ${fx.id}: ${runRes.stderr.trim()}`);
-      }
+      assertRecordable(runRes, fx.id);
 
       const sanitized = sanitizeTranscript(runRes.stdout, {
         repo: options.repoRoot,
