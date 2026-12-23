@@ -55,7 +55,8 @@
       { "name": "resultRow", "args": ["gate", { "issue": 62, "verdict": "plan" }] },
       { "name": "resultRow", "args": ["gate", { "issue": 63, "verdict": "plan" }] },
       { "name": "resultRow", "args": ["gate", { "issue": 64, "verdict": "plan" }] },
-      { "name": "resultRow", "args": ["gate", { "issue": 65, "verdict": "halt" }] }
+      { "name": "resultRow", "args": ["gate", { "issue": 65, "verdict": "halt" }] },
+      { "name": "resultRowCount", "args": ["gate", 5] }
     ]
   },
   "keep": ["report", "usage"],
