@@ -146,4 +146,23 @@ describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () =>
     expect(template).not.toContain("Run the project's test suite");
     expect(template).not.toContain('full suite green');
   });
+
+  test('a repo that declares no checks gets detected ones, and CI delegation keeps TDD', () => {
+    const flat = gate.replace(/\s+/g, ' ');
+    expect(flat).toContain('declare none, detect them (package scripts, CI workflow) and run them');
+    expect(flat).toContain('never removes TDD on the changed code');
+    expect(flat).toContain('no test runner is found, the evidence says so');
+  });
+
+  test('Check scope bounds builds and typechecks in the gates that run them', () => {
+    expect(gate.replace(/\s+/g, ' ')).toContain('every local build, typecheck, test, lint and coverage run');
+    expect(read('src/references/gate-modules/05-conflict-resolution-gate.md')).toContain('Check scope');
+    expect(read('src/references/gates/13-verification-evidence-gate.md')).toContain('Check scope');
+  });
+
+  test('a vendored copy of the build check does not make a repo self-hosted', () => {
+    for (const rel of ['src/references/phase-implement.md', 'src/agents/implementer.md']) {
+      expect(read(rel).replace(/\s+/g, ' ')).toContain('at its own root (a vendored or submodule copy does not count)');
+    }
+  });
 });

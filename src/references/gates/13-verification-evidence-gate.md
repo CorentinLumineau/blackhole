@@ -62,4 +62,5 @@ narratively. This extends the 5-step gate above; it does not replace the single 
 section, run the narrowest check that exercises the affected consumers against the changed code
 (their tests, a typecheck, a build — through `with-test-lock`), and record it in the PR body under
 `## Blast-Radius Evidence` as one `executed: <command> → <result>` line per check, both parts
-non-empty. A consumer you could not exercise gets a `reasoned: <why>` line instead.
+non-empty. Check scope (`phase-implement.md` § Quality gate (pre-PR)) bounds these runs; a check
+it forbids locally is left to CI. A consumer you could not exercise gets a `reasoned: <why>` line instead.
