@@ -415,6 +415,28 @@ describe('release-cadence.yml', () => {
     expect(releaseYaml).toContain('tag_name: ${{ inputs.tag || github.ref_name }}');
   });
 
+  test('the release gate only reports, in its own job that can neither delay nor fail the publish', () => {
+    type Step = { run?: string; id?: string; if?: string; 'continue-on-error'?: boolean; 'timeout-minutes'?: number };
+    type Job = { needs?: unknown; steps: Step[]; permissions?: Record<string, string>; 'continue-on-error'?: boolean; 'timeout-minutes'?: number };
+    const { jobs } = Bun.YAML.parse(releaseYaml) as { jobs: Record<string, Job> };
+
+    expect(jobs.release.steps.some((s) => s.run?.includes('release.ts gate'))).toBe(false);
+    expect(jobs.release.needs).toBeUndefined();
+
+    const report = jobs['gate-report'];
+    expect(report['continue-on-error']).toBe(true);
+    expect(report.permissions).toEqual({ contents: 'read' });
+    const gate = report.steps.find((s) => s.run?.includes('release.ts gate'))!;
+    expect(gate.run).toContain('--summary "$GITHUB_STEP_SUMMARY"');
+    expect(gate['continue-on-error']).toBe(true);
+    // A step timeout is a failure the last step reports; a job timeout would cancel the job instead.
+    const limits = report.steps.slice(0, -1).map((s) => s['timeout-minutes'] ?? Infinity);
+    expect(limits.reduce((a, b) => a + b, 0)).toBeLessThan(report['timeout-minutes']!);
+    expect(report.steps.some((s) => s.if === `always() && steps.${gate.id}.outcome != 'success'` && s.run?.includes('GITHUB_STEP_SUMMARY'))).toBe(true);
+    expect(releaseYaml).not.toContain('secrets.');
+    expect(releaseYaml).not.toContain('ANTHROPIC');
+  });
+
   test('sets no repo variable or secret, and hands the cut no model token or CLI', () => {
     expect(yaml).not.toMatch(/^\s+gh variable set/m);
     expect(yaml).not.toMatch(/^\s+gh secret set/m);

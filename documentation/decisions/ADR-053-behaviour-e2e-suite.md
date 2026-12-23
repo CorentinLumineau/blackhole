@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verify and unit tests: a deterministic scenario harness over a PATH-shimmed fake forge with golden state, hook replay of mined real calls plus metamorphic fuzzing, a load check of all four build trees, and a live tier of claude plugin eval per-agent cases plus one sandboxed claude -p mini-campaign (isolated by an explicit flag set, not --bare) graded on outcomes with a pinned model; coverage is a units x tiers matrix reported per row, enforced by a blocking verify check, and the suite ships as the theme of the release after the upcoming one, where it becomes a release gate"
+summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verify and unit tests: a deterministic scenario harness over a PATH-shimmed fake forge with golden state, hook replay of mined real calls plus metamorphic fuzzing, a load check of all four build trees, and a live tier of claude plugin eval per-agent cases plus one sandboxed claude -p mini-campaign (isolated by an explicit flag set, not --bare) graded on outcomes with a pinned model; coverage is a units x tiers matrix reported per row, enforced by a blocking verify check, and the suite ships as the theme of the release after the upcoming one, where its release checks report findings and never block a release"
 status: accepted
 review_trigger: "on a new agent role, V-code, hook pattern, script entrypoint, queue transition, build target or user-visible behaviour; on a change to the forge CLI surface the shim serves; on a pinned-model change"
 created: 2026-11-17
@@ -175,7 +175,7 @@ flowchart LR
   evals[claude plugin eval cases T5] --> att[e2e/attestation.json]
   mini[claude -p mini-campaign T5] --> shim
   mini --> att
-  att --> gate[release.ts validate]
+  att --> gate[release.ts gate, report only]
   runner --> gate
   replay --> gate
   load --> gate
@@ -206,7 +206,7 @@ unit also has a `#near-miss` tag, and a T5 unit counts only eval-case tags.
 
 `scripts/checks/e2e-coverage.check.ts` (new **V-E2E-01, BLOCK**) fails on an unmapped unit, a
 dangling tag, an unbacked tag, or a ratchet baseline (`e2e/coverage-baseline.json`) that grew.
-The baseline may only shrink; the release gate requires it empty.
+The baseline may only shrink; the release gate reports how many units it still lists.
 
 ## Design Principles Validation
 
@@ -226,7 +226,7 @@ The baseline may only shrink; the release gate requires it empty.
 | `scripts/lib/forge-adapter/cli.ts:15`, `tea-cli.ts:8`, `glab-cli.ts:8` | TRANSPARENT | Bare-name spawn; the shim intercepts |
 | `scripts/lib/campaign-status/forge-fake.ts` | TRANSPARENT | Kept for unit tests |
 | `templates/hooks/pretooluse/validate-*.js` | TRANSPARENT | Replayed as subprocesses with stdin JSON |
-| `scripts/release.ts` `validateRelease` | BREAKING (intended, from the release after next) | Gains T2–T5 and coverage checks |
+| `scripts/release.ts` `validateRelease` | TRANSPARENT | Unchanged: the checks run in `release.ts gate` (amendment of 2026-12-23) |
 | `.github/workflows/verify.yml`, `release.yml` | DEPRECATION | Add `bun run e2e`, hook replay and T4 steps |
 | `scripts/verify.ts` registry, `src/references/blackhole-vcodes.md` | BREAKING (intended) | New `V-E2E-01` row and check |
 | `scripts/verify.cursor-harness.test.ts` | DEPRECATION | Folded into T4 |
@@ -279,7 +279,8 @@ The baseline may only shrink; the release gate requires it empty.
 
 ### What the release gate checks (from the release after the upcoming one)
 
-`release.ts validate` and `release.yml` refuse unless all hold on the release commit:
+**Report only (amendment of 2026-12-23 below):** nothing here blocks a release. The release gate reports each of
+these that does not hold on the release commit:
 
 1. T0/T1: `bun run verify` and `bun test` green (unchanged).
 2. T2: every scenario's goldens match; `--prove-falsifiable` reports no unbacked tag.
@@ -335,3 +336,10 @@ Verdict: `blocked` pending owner approval. No `design-aggregate.ts` verdict exis
   scenario still fails on any unscripted call. To revert, rename the invariant back in `INVARIANTS`
   (`scripts/lib/e2e/live/commands.ts`) and make its predicate count every `unscripted` row again. `runs.json` keeps its
   `unscripted: {reads, writes}` shape either way.
+- **2026-12-23 — The release gate reports and never blocks (owner).** Releases must stay automatic and free of
+  tokens, so the owner chose report-only and rejected the blocking version. This supersedes "the live agent tier
+  gates the release" and every "refuses" or "gate failure" above. `validateRelease`, `tagRelease` and the cadence
+  cut never run the gate. `release.yml` runs `release.ts gate` in a `gate-report` job beside the publish, writes
+  the findings to the job summary and cannot fail the workflow. No release step starts a model session or needs an
+  API key, so a release needs no T5 run: an absent `e2e/attestation.json` is normal, and its checks apply only
+  when the file exists. `bun run verify`, `bun test` and V-E2E-01 block pull requests as before.

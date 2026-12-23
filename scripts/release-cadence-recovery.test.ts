@@ -1,5 +1,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { execSync } from 'child_process';
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import {
   CADENCE_THRESHOLD,
@@ -11,6 +13,7 @@ import {
   type ReleaseCadenceDeps,
 } from './release-cadence.ts';
 import type { MergedPr } from './lib/release-cadence.ts';
+import { tagRelease, validateRelease } from './release.ts';
 import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -423,5 +426,48 @@ describe('cutRelease orphan resume before the [skip release] gate', () => {
 
     expect(state.tagged).toEqual([]);
     expect(state.pushed).toEqual([]);
+  });
+});
+
+// A checkout whose `release.ts gate` leaves a marker and then misbehaves: the release path must not start it.
+describe('the release path never waits on the release gate (#2427)', () => {
+  const stubs = {
+    'reports a finding': "console.error('coverage-baseline: 1 unit still uncovered'); process.exit(1);",
+    crashes: "throw new Error('gate crashed');",
+    hangs: 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000); process.exit(1);',
+  };
+
+  test.each(Object.entries(stubs))('a cut validates, tags and pushes when the gate %s', async (_name, stub) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'release-gate-path-'));
+    const exit = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      fs.mkdirSync(path.join(root, '.github', 'releases'), { recursive: true });
+      fs.mkdirSync(path.join(root, 'scripts'));
+      fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'x', version: '1.2.0' }));
+      fs.writeFileSync(path.join(root, '.github', 'releases', 'v1.2.0.md'), 'n'.repeat(120));
+      const marker = path.join(root, 'gate-ran');
+      fs.writeFileSync(path.join(root, 'scripts', 'release.ts'), `require('fs').writeFileSync(${JSON.stringify(marker)}, '');\n${stub}\n`);
+      const gitCalls: string[] = [];
+      const releaseDeps = { execGit: (cmd: string) => (gitCalls.push(cmd), '') };
+      const state = makeDeps();
+      await cutRelease(cutArgs, {
+        ...state.deps,
+        validateRelease: (tag) => validateRelease(root, tag, { allowDirty: true, deps: releaseDeps }),
+        tagRelease: (tag, rev) => tagRelease(root, tag, releaseDeps, rev),
+      });
+
+      expect(gitCalls.some((cmd) => cmd.startsWith('git tag -a v1.2.0'))).toBe(true);
+      expect(state.pushed).toEqual(['v1.2.0']);
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      exit.mockRestore();
+      log.mockRestore();
+      error.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 });

@@ -185,7 +185,7 @@ describe('CI runner trust gate, evaluated per job', () => {
   });
 });
 
-describe('verify.yml docs-only detection and green-tree step skipping', () => {
+describe('verify.yml macOS need detection and green-tree step skipping', () => {
   const yaml = fs.readFileSync(path.join(WORKFLOWS, 'verify.yml'), 'utf-8');
   const jobBlock = (job: string): string => {
     const start = yaml.indexOf(`\n  ${job}:\n`);
@@ -197,20 +197,22 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
     return block.split(/\n\n+ {2}#/)[0];
   };
 
-  test('verify-macos is gated on the detect job docs_only output and still skips tags', () => {
+  test('verify-macos is gated on the detect job macos output, runs when it is missing, and still skips tags', () => {
     const block = jobBlock('verify-macos');
     expect(block).toMatch(/^ {4}needs: \[detect\]$/m);
-    expect(block).toContain("needs.detect.outputs.docs_only != 'true'");
+    expect(block).toContain("needs.detect.outputs.macos != 'false'");
     expect(block).toContain("!startsWith(github.ref, 'refs/tags/')");
   });
 
-  test('detect runs hosted, exposes docs_only and fails safe to false', () => {
+  test('detect runs hosted, exposes macos and fails safe to true', () => {
     const block = jobBlock('detect');
     expect(block).toMatch(/^ {4}runs-on: ubuntu-latest$/m);
-    expect(block).toContain('docs_only: ${{ steps.docs.outputs.docs_only }}');
-    expect(block).toContain('out() { echo "docs_only=$1"');
-    expect(block).toContain('{ out false; exit 0; }');
+    expect(block).toContain('macos: ${{ steps.files.outputs.macos }}');
+    expect(block).toContain('out() { echo "macos=$1"');
+    expect(block).toContain('{ out true; exit 0; }');
   });
+
+  const PLATFORM = /^ {10}PLATFORM: '(.+)'$/m.exec(jobBlock('detect'))?.[1] ?? '';
 
   // Runs the real classifier script from the YAML under `bash -o pipefail` with `gh` stubbed to
   // print a fixed file list (or fail), so the fail-safe behaviour is exercised, not grepped for.
@@ -226,7 +228,7 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
       const out = path.join(dir, 'out');
       fs.writeFileSync(out, '');
       Bun.spawnSync(['bash', '-o', 'pipefail', '-c', script], {
-        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, EVENT: event, REPO: 'o/r', PR_NUMBER: '1', BEFORE_SHA: 'abc123', HEAD_SHA: 'def456', ...extraEnv },
+        env: { PATH: `${dir}:${process.env.PATH}`, GITHUB_OUTPUT: out, EVENT: event, REPO: 'o/r', PR_NUMBER: '1', BEFORE_SHA: 'abc123', HEAD_SHA: 'def456', PLATFORM, ...extraEnv },
       });
       return fs.readFileSync(out, 'utf-8').trim();
     } finally {
@@ -235,33 +237,60 @@ describe('verify.yml docs-only detection and green-tree step skipping', () => {
   };
   const lines = (n: number, first: string, rest: string) => [first, ...Array.from({ length: n - 1 }, (_, i) => `${rest}${i}.md`)].join('\n') + '\n';
 
-  test('detect classifier: docs-only list is true, any code path is false', () => {
-    expect(classify('documentation/a/b.md\nREADME.md\n')).toBe('docs_only=true');
-    expect(classify('documentation/a.md\nsrc/x.md\n')).toBe('docs_only=false');
-    expect(classify('src/code.ts\n')).toBe('docs_only=false');
+  test.each([
+    ['pull_request', 'scripts/wave-plan.ts\ndocumentation/a.md\n', 'macos=false'],
+    ['pull_request', '.github/workflows/pr-lint.yml\n', 'macos=false'],
+    ['pull_request', 'scripts/wave-plan.ts\nscripts/lib/platform-adapter.ts\n', 'macos=true'],
+    ['pull_request', 'scripts/lib/test-ci.process-table.test.ts\n', 'macos=true'],
+    ['pull_request', 'scripts/install-hook.sh\n', 'macos=true'],
+    ['pull_request', '.github/workflows/verify.yml\n', 'macos=true'],
+    ['push', 'documentation/a/b.md\nREADME.md\n', 'macos=false'],
+    ['push', 'documentation/a.md\nsrc/x.md\n', 'macos=true'],
+    ['push', 'src/code.ts\n', 'macos=true'],
+  ])('detect classifier: %s of %j gives %s', (event, files, expected) => {
+    expect(classify(files, event)).toBe(expected);
+  });
+
+  test('detect classifier takes a comparison of 300 files as cut, a pull request of 300 as whole', () => {
+    const docs = lines(300, 'documentation/a.md', 'documentation/f');
+    expect(classify(docs, 'push')).toBe('macos=true');
+    expect(classify(docs, 'pull_request')).toBe('macos=false');
+    expect(classify(lines(299, 'documentation/a.md', 'documentation/f'), 'push')).toBe('macos=false');
   });
 
   test('detect classifier fails safe on a list over the 64 KB pipe buffer (SIGPIPE under pipefail)', () => {
-    const big = lines(2000, 'src/code.ts', 'documentation/some/long/path/segment/to/pad/the/list/out/file');
+    const big = lines(2000, 'scripts/install-hook.sh', 'documentation/some/long/path/segment/to/pad/the/list/out/file');
     expect(big.length).toBeGreaterThan(65536);
-    expect(classify(big)).toBe('docs_only=false');
+    expect(classify(big)).toBe('macos=true');
+    expect(classify(big, 'push')).toBe('macos=true');
   });
 
-  test('detect classifier fails safe on an API error, an empty list and a truncated (3000+) list on both paths', () => {
-    expect(classify(null)).toBe('docs_only=false');
-    expect(classify('')).toBe('docs_only=false');
-    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'))).toBe('docs_only=false');
-    const push = { EVENT: 'push' };
-    expect(classify('documentation/a.md\n', 'push', push)).toBe('docs_only=true');
-    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'), 'push', push)).toBe('docs_only=false');
-    expect(classify('documentation/a.md\n', 'push', { BEFORE_SHA: '0000000000000000000000000000000000000000' })).toBe('docs_only=false');
+  test.each(['pull_request', 'push'])('detect classifier fails safe on an API error, an empty list and a truncated (3000+) list of a %s', (event) => {
+    expect(classify(null, event)).toBe('macos=true');
+    expect(classify('', event)).toBe('macos=true');
+    expect(classify(lines(3000, 'documentation/a.md', 'documentation/f'), event)).toBe('macos=true');
+  });
+
+  test('detect classifier runs macOS on a push whose base is unknown', () => {
+    expect(classify('documentation/a.md\n', 'push', { BEFORE_SHA: '0'.repeat(40) })).toBe('macos=true');
+  });
+
+  test('every script that depends on the platform, and every shell script, counts as platform code', () => {
+    const platform = new RegExp(PLATFORM);
+    // The platform itself, macOS links (`/private`), signals and process groups, and the user id.
+    const reads = /process\.platform|os\.platform\(|platform-adapter|\/private\/|realpathSync|process\.kill\(|detached:|getuid/;
+    const files = fs.readdirSync(path.join(REPO, 'scripts'), { recursive: true, encoding: 'utf-8' }).map((f) => `scripts/${f.replaceAll('\\', '/')}`);
+    const needed = files.filter((f) => f.endsWith('.sh') || (f.endsWith('.ts') && !f.endsWith('.test.ts') && reads.test(fs.readFileSync(path.join(REPO, f), 'utf-8'))));
+    expect(needed.length).toBeGreaterThan(10);
+    expect(needed.filter((f) => !platform.test(f))).toEqual([]);
+    expect(platform.test('scripts/wave-plan.ts')).toBe(false);
   });
 
   test('the aggregate needs only verify, test-ubuntu and claude-plugin-validate and is not job-skipped by detect', () => {
     const block = jobBlock('protocol-conformance');
     expect(block).toMatch(/^ {4}needs: \[verify, test-ubuntu, claude-plugin-validate\]$/m);
     expect(block).not.toContain('detect');
-    for (const job of ['verify', 'test-ubuntu', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('docs_only');
+    for (const job of ['verify', 'test-ubuntu', 'claude-plugin-validate']) expect(jobBlock(job)).not.toContain('outputs.macos');
   });
 
   const ACTION = fs.readFileSync(path.join(REPO, '.github', 'actions', 'green-tree', 'action.yml'), 'utf-8');

@@ -24,9 +24,11 @@ const readBodyFile = (argv: string[], stdin: string, sandbox?: string): { argv: 
   const at = argv.findIndex((a) => BODY_FILE_FLAGS.has(a));
   if (argv[0] !== 'pr' || (argv[1] !== 'create' && argv[1] !== 'edit') || at < 0 || at + 1 >= argv.length) return { argv };
   const file = argv[at + 1];
-  if (file !== '-' && sandbox && !isRunFile(path.resolve(file), sandbox)) return { error: `open ${file}: outside the sandbox of this recorded run\n` };
-  if (file !== '-' && !fs.existsSync(file)) return { error: `open ${file}: no such file or directory\n` };
-  const body = file === '-' ? stdin : fs.readFileSync(file, 'utf8');
+  // The path that is checked is the one that is read: the system follows a link before a later `..`, `path.resolve` does not.
+  const target = path.resolve(file);
+  if (file !== '-' && sandbox && !isRunFile(target, sandbox)) return { error: `open ${file}: outside the sandbox of this recorded run\n` };
+  if (file === '' || (file !== '-' && !fs.existsSync(target))) return { error: `open ${file}: no such file or directory\n` };
+  const body = file === '-' ? stdin : fs.readFileSync(target, 'utf8');
   return { argv: [...argv.slice(0, at), '--body', body, ...argv.slice(at + 2)] };
 };
 

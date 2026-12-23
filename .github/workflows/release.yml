@@ -87,3 +87,50 @@ jobs:
           tag_name: ${{ inputs.tag || github.ref_name }}
           draft: false
           prerelease: false
+
+  # ADR-053 release gate, report only: it runs beside the publish, so it can neither delay nor fail it. No model
+  # session and no API key; GH_TOKEN reads the merged PR bodies for their Hook-verdict lines.
+  gate-report:
+    name: Release gate report (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    # Scenarios commit inside throwaway repos; hosted runners have no git identity.
+    env:
+      GIT_AUTHOR_NAME: blackhole-ci
+      GIT_AUTHOR_EMAIL: ci@blackhole.local
+      GIT_COMMITTER_NAME: blackhole-ci
+      GIT_COMMITTER_EMAIL: ci@blackhole.local
+
+    steps:
+      # Step limits add up to less than the job limit: a step that times out fails and is reported below, while a job
+      # timeout would cancel the run. The cadence lock is held until this job ends.
+      - name: Checkout repository
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Bun
+        timeout-minutes: 2
+        uses: ./.github/actions/setup-bun
+
+      - name: Install dependencies
+        timeout-minutes: 2
+        run: bun install --frozen-lockfile
+
+      - name: Report the e2e tiers
+        id: gate
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: bun run scripts/release.ts gate --rev "$RELEASE_TAG" --summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Say that the report did not complete
+        if: always() && steps.gate.outcome != 'success'
+        run: echo "Release gate report did not complete (setup failure, crash or timeout); see the job log. The release is not affected." >> "$GITHUB_STEP_SUMMARY"

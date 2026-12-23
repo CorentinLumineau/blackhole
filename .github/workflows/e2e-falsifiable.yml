@@ -2,8 +2,8 @@ name: E2E falsifiable
 
 # ADR-053 anti-gaming on pull requests: every `covers` tag of a scenario must be shown by its golden
 # (`e2e-inventory.ts --prove-falsifiable`). A tag nothing shows would let a PR
-# shrink e2e/coverage-baseline.json without covering anything. The release gate (`release.ts gate`)
-# runs the same pass at the cut; this job catches the tag at its own PR.
+# shrink e2e/coverage-baseline.json without covering anything. The release gate report (`release.ts gate`)
+# only reports the same pass at the release; this job fails the tag at its own PR.
 # Runner: GitHub-hosted ubuntu-latest, only for PRs that change scenarios, the baseline or the
 # scenario runner.
 

@@ -190,7 +190,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),
       openPrCap: openPrCapOf(config),
-      heldPrs: Object.values(issues).flatMap(({ pr }) => (typeof pr === 'number' && isHeld(pr) ? [pr] : [])),
+      heldPrs: Object.values(issues).flatMap(({ pr, pr_facts }) => (typeof pr === 'number' && pr_facts?.draft === true && isHeld(pr) ? [pr] : [])),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),

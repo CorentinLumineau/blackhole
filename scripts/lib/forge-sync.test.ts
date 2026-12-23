@@ -781,6 +781,13 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(r.queue.issues['42'].pr_facts).toEqual({ state: 'open', verdict: null, mergeable: null, read_at: NOW });
   });
 
+  test('an open PR records whether it is a draft, and leaves the key out when the listing does not say', () => {
+    const factsOf = (row: ForgePr) => sync({ queue: queue(), issues: [issue(42)], prs: [row] }).queue.issues['42'].pr_facts;
+    expect(factsOf(pr(5825, { draft: true }))).toMatchObject({ state: 'open', draft: true });
+    expect(factsOf(pr(5825, { draft: false }))).toMatchObject({ state: 'open', draft: false });
+    expect(factsOf(pr(5825))).not.toHaveProperty('draft');
+  });
+
   test('done entries and closed issues are untouched by both rules', () => {
     const done = sync({ queue: queue({ status: 'merged', phase: 'done' }), issues: [issue(42)], prs: [merged] });
     expect(done.queue.issues['42']).toMatchObject({ status: 'merged', pr: 5825, notes: null });

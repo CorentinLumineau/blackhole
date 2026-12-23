@@ -393,7 +393,7 @@ function prFactsOf(n: number, rows: Map<number, ForgePr>, input: SyncInput): PrF
     const current = !verdictReads || (matches && read?.current);
     // An undatable label only holds a merge: the two refusals need no date, `LGTM` does.
     const held = label !== 'LGTM' && matches && read?.undated;
-    return { state, verdict: current || held ? label : null, mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now, ...(read ? { verdict_read: read } : {}) };
+    return { state, verdict: current || held ? label : null, mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now, ...(row.draft === undefined ? {} : { draft: row.draft }), ...(read ? { verdict_read: read } : {}) };
   }
   const landing = landings?.[n];
   return { state: landing?.state ?? 'unknown', verdict: null, mergeable: null, read_at: now };

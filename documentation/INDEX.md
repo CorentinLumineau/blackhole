@@ -320,6 +320,7 @@
 | plans/plan-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Withhold route-record reason and roadmap Why rationale for security-named issues | plan | archived | on issue-close #2077 |
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
+| plans/plan-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | fix(eval): --body-file is checked and read as two different paths when a link comes before .. | plan | archived | on issue-close #2975 |
 | plans/plan-fix-eval-the-fake-gh-reads-any-host-file-given-to-body-file-during-a-recording.md | fix(eval): the fake gh reads any host file given to --body-file during a recording | plan | archived | on issue-close #2934 |
 | plans/plan-fix-eval-the-implementer-fixture-cannot-pass-its-own-dispatch-gate-in-the-sandbo.md | fix(eval): the implementer fixture cannot pass its own dispatch gate in the sandbox, and rewards a run that skips it | plan | archived | on issue-close #2827 |
 | plans/plan-fix-eval-the-sandbox-refuses-four-steps-a-recorded-implementer-must-take-so-its.md | fix(eval): the sandbox refuses four steps a recorded implementer must take, so its effort cannot be compared | plan | archived | on issue-close #2912 |
@@ -430,6 +431,7 @@
 | plans/plan-peers-row-notes-a-second-account-under-one-lane.md | Peers row notes a second account reading usage under one lane (display only, issue #2665) | plan | archived | on issue-close #2665 |
 | plans/plan-perf-campaign-status-summary-mode-catchup-stalls-45s-with-sequential-pr-signal-c.md | Plan for issue 1771: campaign-status --summary skips per-PR signal and budget reads and probes usage once, so catchup stops stalling | plan | archived | on issue-close #1771 |
 | plans/plan-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Reland the parallel Verify test runner with the ubuntu --parallel hang root-caused and pass 1 bounded (issue #2568); skip-track record, plan is the issue acceptance criteria | plan | archived | on issue-close #2568 |
+| plans/plan-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | perf(ci): the macOS leg finishes about 9 minutes after the merge gate | plan | archived | on issue-close #2928 |
 | plans/plan-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | perf(state): the state write guard loads the planner and the forge layer in every CLI that writes state | plan | archived | on issue-close #2929 |
 | plans/plan-planner-acs-referencing-a-data-structure-s-keys-values-must-cite-the-production.md | Planner ACs referencing a data structure's keys/values must cite the production read site, not the doc comment (issue #917) | plan | current | on ADR acceptance |
 | plans/plan-planner-scratch-files-collide-across-concurrent-agents-cross-issue-plan-contamin.md | Adds a full-destination-path-first `.tmp` naming rule to blackhole-state.md's Staging section, cited (not restated) at planner.md's and investigator.md's heredoc-based staging-write sites, closing the cross-issue scratch-file collision hazard issue #911 documented | plan | current | on ADR-021 amendment |
@@ -741,6 +743,7 @@
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-warn-in-d-prsizing-01-when-declared-and-effective-modes-diverge.md | Review artifact for issue #2133 (LGTM) | review | current | on file change |
+| reviews/review-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | Review artifact for issue #2975 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-a-stale-answered-owner-decision-comment-from-an-earlier-block-rel.md | Review artifact for issue #2275 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-sync-close-live-entries-missing-from-a-whole-open-list.md | Review artifact for issue #1821 (LGTM) | review | current | on file change |
@@ -809,6 +812,7 @@
 | reviews/review-peer-campaigns-peers-row-notes-a-second-account-under-one-lane-display-only.md | Review artifact for issue #2665 (LGTM) | review | current | on file change |
 | reviews/review-perf-campaign-status-skip-unused-forge-reads-on-summary-and-reuse-single-usage-p.md | Review artifact for issue #1771 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
+| reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |
 | reviews/review-plugin-cache-1-14-0-lacks-scripts-record-review-ts-that-orchestrator-prompts-cal.md | Review artifact for issue #2659 (LGTM) | review | current | on file change |
 | reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |

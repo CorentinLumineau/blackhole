@@ -231,7 +231,7 @@ export type WaveInput = {
     soloPaths?: readonly string[];
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
-    /** Pull requests an answered owner decision holds (`answeredPrHolds`); they take no room under `openPrCap`. */
+    /** Draft pull requests an answered owner decision holds (`answeredPrHolds`); they take no room under `openPrCap`. */
     heldPrs?: readonly number[];
     /** When a unit of this repo was last dispatched, epoch ms; absent means never. */
     lastServed?: number }>;
