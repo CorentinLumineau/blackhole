@@ -16,6 +16,8 @@ export type RestIssueRow = {
   closed_at?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ login: string }> | null;
+  author_association?: string | null;
+  user?: { type?: string } | null;
   pull_request?: unknown;
 };
 
@@ -112,6 +114,7 @@ export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   ...(row.pull_request ? { pullRequest: true } : {}),
   ...(row.assignees ? { assignees: row.assignees.map((a) => a.login) } : {}),
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
+  ...(row.author_association && row.user?.type !== 'Bot' ? { authorAssociation: row.author_association } : {}),
 });
 
 /** A deleted fork reads as `head.repo: null`; it is a fork all the same. Unknown without a base repo. */

@@ -174,7 +174,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    promotion fails to land `documentation/reviews/review-{slug}.md` in the PR, **STOP** — do not
    call `gh pr merge`. Before merge (including consumer `merge-pr.sh` / Pattern B paths), run
    `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-artifact.ts --config <abs> --issue <N>
-   --title <title> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head <sha>
+   --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head <sha>
    --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
    passed to promotion, not the post-promotion head (`implementer.md` § Promote Review Artifact);
    `--cwd` MUST equal `--repo-root`
@@ -203,7 +203,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
    files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --head-is-fork <true|false> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own

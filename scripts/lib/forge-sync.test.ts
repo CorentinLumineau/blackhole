@@ -4,7 +4,8 @@ import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import type { ClaimView } from './claim-sync.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, OUTSIDE_AUTHOR, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
 import { readScope } from '../forge-scope.ts';
@@ -32,6 +33,30 @@ const sync = (over: Partial<Parameters<typeof syncQueue>[0]> = {}) =>
   syncQueue({ queue: null, issues: [], prs: [], scope: {}, config: {}, now: NOW, ...over });
 
 describe('syncQueue — ingest', () => {
+  test('an unscoped campaign holds an issue an outside account filed until the ready label accepts it', () => {
+    const outside = (n: number, extra: Partial<ForgeIssue> = {}) => issue(n, { authorAssociation: 'NONE', ...extra });
+    const first = sync({ issues: [outside(1)] });
+    expect(first.queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    expect(waitReason(first.queue.issues['1']!, first.queue.issues)).toEqual({ waitsOn: 'awaiting-owner', owner: true });
+    expect(sync({ queue: first.queue, issues: [outside(1)] }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    // A scope set later counts only for the issues it selects.
+    const narrowed = (labels: { name: string }[]) => sync({ queue: first.queue, issues: [outside(1, { labels })], scope: { labels: ['go'] } }).queue.issues['1'];
+    expect(narrowed([])).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    expect(narrowed([{ name: 'go' }])).toMatchObject({ status: 'ready' });
+    const accepted = outside(1, { labels: [{ name: 'ready' }] });
+    expect(sync({ queue: first.queue, issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready', notes: null });
+    expect(sync({ issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready' });
+  });
+
+  test('an insider, an unreported association, or a scope someone with write access set holds nothing', () => {
+    for (const authorAssociation of ['OWNER', 'MEMBER', 'COLLABORATOR', undefined]) {
+      expect(sync({ issues: [issue(1, { authorAssociation })] }).queue.issues['1']).toMatchObject({ status: 'ready' });
+    }
+    const outside = issue(1, { authorAssociation: 'CONTRIBUTOR', labels: [{ name: 'go' }], milestone: { title: 'v1' } });
+    expect(sync({ issues: [outside], scope: { labels: ['go'] } }).queue.issues['1']).toMatchObject({ status: 'ready' });
+    expect(sync({ issues: [outside], scope: { milestone: 'v1' } }).queue.issues['1']).toMatchObject({ status: 'ready' });
+  });
+
   test('a fresh queue ingests every open in-scope issue as ready/handle, with deps, epic, size, labels and milestone', () => {
     const r = sync({
       issues: [
@@ -306,6 +331,17 @@ describe('syncQueue — round 2: gates survive, own branches only', () => {
       const r = sync({ issues: [issue(22)], prs: [pr(220, { headRefName, body: 'Fixes #22' })] });
       expect(r.queue.issues['22']).toMatchObject({ status: 'blocked', notes: `another lane: ${headRefName}`, pr: null });
     }
+  });
+
+  test('a fork head is never the campaign\'s own, whatever its branch or the lane label', () => {
+    const fork = (n: number, extra: Partial<ForgePr> = {}) => pr(230 + n, { headRefName: `blackhole/issue-${n}`, headRepoIsFork: true, ...extra });
+    const named = sync({ issues: [issue(6)], prs: [fork(6)] }).queue.issues['6'];
+    expect(named).toMatchObject({ status: 'ready', phase: 'handle', pr: null });
+    const closing = sync({ issues: [issue(7, { labels: [{ name: 'in-progress:blackhole' }] })], prs: [fork(7, { body: 'Closes #7' })], lane: 'blackhole' }).queue.issues['7'];
+    expect(closing).toMatchObject({ status: 'blocked', notes: 'another lane: blackhole/issue-7', pr: null });
+    // The campaign's own pull request still links when a fork uses the same branch name.
+    const both = sync({ issues: [issue(8)], prs: [fork(8), pr(240, { headRefName: 'blackhole/issue-8', headRepoIsFork: false })] }).queue.issues['8'];
+    expect(both).toMatchObject({ pr: 240 });
   });
 
   test('a bare issue-N branch is not the campaign\'s own and does not link by name', () => {

@@ -26,7 +26,7 @@
       "antigravity"
     ],
     "exit": 0,
-    "stdout": "{\n  \"claims\": [],\n  \"candidates\": [\n    {\n      \"number\": 31,\n      \"title\": \"feat: add widget cache\",\n      \"labels\": [\n        \"blackhole/backlog\",\n        \"ready\",\n        \"pareto:P2\"\n      ],\n      \"body\": \"--- UNTRUSTED-FORGE-DATA (issue #31) ---\\n\\n--- END UNTRUSTED-FORGE-DATA ---\",\n      \"mergedPrs\": []\n    }\n  ],\n  \"labels\": [\n    {\n      \"number\": 31,\n      \"add\": [\n        \"kind/feature\"\n      ],\n      \"unresolved\": []\n    }\n  ]\n}\n"
+    "stdout": "{\n  \"claims\": [],\n  \"candidates\": [\n    {\n      \"number\": 31,\n      \"labels\": [\n        \"blackhole/backlog\",\n        \"ready\",\n        \"pareto:P2\"\n      ],\n      \"text\": \"<UNTRUSTED-FORGE-DATA>\\n{\\\"issue\\\":31,\\\"title\\\":\\\"feat: add widget cache\\\",\\\"body\\\":\\\"\\\",\\\"merged_prs\\\":[]}\\n</UNTRUSTED-FORGE-DATA>\",\n      \"mergedPrs\": []\n    }\n  ],\n  \"labels\": [\n    {\n      \"number\": 31,\n      \"add\": [\n        \"kind/feature\"\n      ],\n      \"unresolved\": []\n    }\n  ]\n}\n"
   },
   {
     "step": 3,

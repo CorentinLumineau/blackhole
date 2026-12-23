@@ -10,8 +10,8 @@ Delete]` — ADR-021 A2).
 *   **Gate**: identical kill switch to § Carry Staged Artifacts — `docs_governance.enabled`
     must resolve `true`; otherwise skip entirely (zero
     `route: review` manifest entries, zero promotion spawn).
-*   **Run** (plugin repo): `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/promote-review-artifact.ts --ledger <ledger> --issue <N> --title
-    "<title>" --pr <P> --branch <branch> --head <sha> --out-dir .blackhole/staged/<issue>/` —
+*   **Run** (plugin repo): `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/promote-review-artifact.ts --ledger <ledger> --issue <N>
+    --pr <P> --branch <branch> --head <sha> --out-dir .blackhole/staged/<issue>/` —
     renderer SSOT: `scripts/lib/promote-review-artifact.ts` (ledger rows for `issue_ref`, final
     iteration selection, `recheck[]` resolution per plan).
     **Consumer worktree** (issue #687): the script lives in the vendored plugin — invoke with
@@ -30,7 +30,7 @@ Delete]` — ADR-021 A2).
     manifest entry is written by the same party (`implementer`) the check exists to verify, so
     `check-review-artifact.ts` no longer reads it at all (`manifestHasReviewRoute` was removed
     outright). Before merge, run `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/check-review-artifact.ts
-    --config <abs> --issue <N> --title "<title>" --ledger <abs findings-ledger.json> --pr <P>
+    --config <abs> --issue <N> --ledger <abs findings-ledger.json> --pr <P>
     --branch <branch> --head <sha> --repo-root <abs repo-root> --diff-file <abs paths.txt>` —
     `--cwd` MUST equal `--repo-root` (issue #798 — pins module resolution to the same tree the
     CLI operates on). Every path-shaped flag must be absolute, or the CLI exits `2` with its

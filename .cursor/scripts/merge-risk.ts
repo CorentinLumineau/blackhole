@@ -14,14 +14,15 @@ import { readReleaseContract } from './lib/version-bump-model.ts';
 
 const USAGE =
   'Usage: bun run scripts/merge-risk.ts --files <json>\n' +
-  '       bun run scripts/merge-risk.ts --name-status <file> [--patches <diff>] [--head-ref <branch>]\n' +
+  '       bun run scripts/merge-risk.ts --name-status <file> [--patches <diff>] [--head-ref <branch> --head-is-fork <true|false>]\n' +
   '       (either form) [--config <abs .blackhole/config.json>]\n' +
-  '  --files: JSON { files: [{path, status}], patches?, headRef? } (non-empty files)\n' +
+  '  --files: JSON { files: [{path, status}], patches?, headRef?, headIsFork? } (non-empty files; headIsFork is required with headRef)\n' +
   '  --name-status: git diff --name-status origin/<target_branch>...HEAD (or tab-separated GitHub API files output)\n' +
+  '  --head-is-fork: required with --head-ref; a head in a fork is never the campaign\'s own\n' +
   '  --config: the campaign config; release.version_bump decides version holds (default at-cut) and release.hold_paths adds held paths\n' +
   'Exit 0 automerge (low-risk campaign PR), 1 needs-chef hold, 2 usage or empty/malformed diff';
 
-const KNOWN = ['files', 'name-status', 'patches', 'head-ref', 'config'];
+const KNOWN = ['files', 'name-status', 'patches', 'head-ref', 'head-is-fork', 'config'];
 
 const main = (): number => {
   const flags = parseFlags(process.argv.slice(2));
@@ -33,6 +34,7 @@ const main = (): number => {
   let files;
   let patches;
   let headRef: string | undefined;
+  let headIsFork: boolean | undefined;
   let versionBump;
   let holdPaths;
   try {
@@ -51,6 +53,7 @@ const main = (): number => {
       files = parsed.files;
       patches = parsed.patches;
       headRef = parsed.headRef;
+      headIsFork = parsed.headIsFork;
     } else if (typeof flags['name-status'] === 'string') {
       files = filesFromNameStatus(fs.readFileSync(flags['name-status'], 'utf-8'));
       if (typeof flags.patches === 'string') {
@@ -61,15 +64,20 @@ const main = (): number => {
       return 2;
     }
     if (typeof flags['head-ref'] === 'string') headRef = flags['head-ref'];
+    if (flags['head-is-fork'] !== undefined) {
+      if (flags['head-is-fork'] !== 'true' && flags['head-is-fork'] !== 'false') throw new Error('--head-is-fork must be true or false');
+      headIsFork = flags['head-is-fork'] === 'true';
+    }
     if (files.length === 0) {
       throw new Error('empty diff snapshot: at least one changed file is required');
     }
+    if (headRef !== undefined && headIsFork === undefined) throw new Error('a head ref needs --head-is-fork (or headIsFork in the snapshot)');
   } catch (error) {
     console.error(`${(error as Error).message}\n${USAGE}`);
     return 2;
   }
 
-  const result = classifyMergeRisk({ files, patches, headRef, versionBump, holdPaths });
+  const result = classifyMergeRisk({ files, patches, headRef, headIsFork, versionBump, holdPaths });
   console.log(JSON.stringify(result));
   return result.automerge ? 0 : 1;
 };

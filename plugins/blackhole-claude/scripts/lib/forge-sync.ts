@@ -153,7 +153,9 @@ type LaneLabels = (issue: number) => readonly string[];
  * `isOwnedPr` is provided, a same-lane PR that fails the ownership predicate is held as a peer
  * `open PR:` unless an owned PR or a higher-precedence foreign hold already exists for that issue.
  * Own PRs: closing keyword first, then an `…/issue-N` branch, then lowest number. A foreign PR
- * holds the issue elsewhere, with the note to write.
+ * holds the issue elsewhere, with the note to write. A head in a fork is never the campaign's own,
+ * whatever its branch or the issue's lane label says: the campaign cannot push there. It counts only
+ * when it closes the issue by keyword.
  */
 function openPrIndex(
   prs: ForgePr[],
@@ -178,9 +180,10 @@ function openPrIndex(
     for (const p of open) {
       const branch = p.headRefName ?? '';
       const named = BRANCH_ISSUE_RE.exec(branch);
-      const targets = byKeyword ? closedIssues(p.body ?? '') : named ? [Number(named[1])] : [];
+      const fork = p.headRepoIsFork === true;
+      const targets = byKeyword ? closedIssues(p.body ?? '') : named && !fork ? [Number(named[1])] : [];
       for (const n of targets) {
-        if (!isOwn(n, branch)) {
+        if (fork || !isOwn(n, branch)) {
           if (!foreign.has(n)) foreign.set(n, `${BOT_BRANCH.test(branch) ? OPEN_PR : ANOTHER_LANE} ${branch}`);
         } else if (isOwnedPr && !isOwnedPr(n, p)) {
           if (!peerPr.has(n)) peerPr.set(n, `${OPEN_PR} ${branch || `#${p.number}`}`);
@@ -286,15 +289,32 @@ function stampTouchPaths(labels: string[], config: SyncInput['config'], byLabel:
   return [...(config.default_touch_paths ?? [])];
 }
 
+/** The note of an issue an outside account filed into an unscoped campaign; `ACCEPT_LABEL` on the issue, or an owner decision, releases it. */
+export const ACCEPT_LABEL = 'ready';
+export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
+
+/**
+ * Whether an ingested issue waits for the owner: the forge names its author's association, it is
+ * outside `OWNER_ASSOCIATIONS`, and nobody with write access chose the issue (a scope label, a scope
+ * milestone or `ACCEPT_LABEL`). An association the channel does not report holds nothing.
+ */
+function needsAcceptance(i: ForgeIssue, scope: CampaignScope): boolean {
+  if (!i.authorAssociation || OWNER_ASSOCIATIONS.has(i.authorAssociation.toUpperCase())) return false;
+  const scoped = Boolean(scope.milestone) || (scope.labels ?? []).length > 0;
+  const chosen = (scoped && issueMatchesScope(i, scope)) || isAuditIssue(i, scope);
+  return !chosen && !i.labels.some((l) => l.name === ACCEPT_LABEL);
+}
+
 function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Record<string, string[]>): SyncedEntry {
   const f = forgeFields(i, sizePrefix);
   const pareto = parseParetoLine(i.body ?? '');
   const text = `${i.title}\n${i.body ?? ''}`;
   const touchPaths = stampTouchPaths(f.labels, input.config, byLabel, text);
+  const held = needsAcceptance(i, input.scope);
   return {
     title: f.title,
     phase: 'handle',
-    status: 'ready',
+    status: held ? 'blocked' : 'ready',
     depends_on: parseDependsFromBody(i.body ?? ''),
     blocks: [],
     worktree: null,
@@ -309,7 +329,7 @@ function ingest(i: ForgeIssue, input: SyncInput, sizePrefix: string, byLabel: Re
     ...(pareto ? { pareto } : {}),
     ...(isAuditIssue(i, input.scope) ? { kind: 'audit' as const } : {}),
     ac_count: parseAcCount(i.body ?? ''),
-    notes: 'auto-sync ingest',
+    notes: held ? OUTSIDE_AUTHOR : 'auto-sync ingest',
   };
 }
 
@@ -331,7 +351,8 @@ function reconcile(entry: SyncedEntry, i: ForgeIssue, sizePrefix: string, scope:
   const parsed = parseParetoLine(i.body ?? '');
   // scored_at/rationale describe one score: keep them only while the forge line still says the same.
   const pareto = parsed && stored && stored.priority === parsed.priority && stored.gain === parsed.gain && stored.effort === parsed.effort ? { ...stored, ...parsed } : parsed;
-  return { ...rest, ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
+  const accepted = entry.status === 'blocked' && entry.notes === OUTSIDE_AUTHOR && !needsAcceptance(i, scope) ? { status: 'ready' as const, notes: null } : {};
+  return { ...rest, ...accepted, ...touchPaths, ...(pareto ? { pareto } : {}), ...(isAuditIssue(i, scope) ? { kind: 'audit' as const } : {}), title: f.title, labels: f.labels, milestone: f.milestone, size: f.size ?? entry.size ?? null, ac_count: parseAcCount(i.body ?? ''), depends_on: deps, ...(f.epic_parent !== null ? { epic_parent: f.epic_parent } : {}) };
 }
 
 /**

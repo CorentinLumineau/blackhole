@@ -3,6 +3,7 @@ import {
   checkPlaybookInvocation,
   findAliasInvocations,
   findExpandedScopeArgs,
+  findForgeTextArguments,
   findUnbundledBareCalls,
   findUnguardedSubstitutions,
   flaggedAliases,
@@ -60,6 +61,27 @@ describe('findAliasInvocations', () => {
   test('reports the line number of each offending line', () => {
     const content = ['ok line', 'run `bun run doctor`', 'ok', '`npm run status`'].join('\n');
     expect(flags(content)).toEqual(['fixture.md:2', 'fixture.md:4']);
+  });
+});
+
+// Rationale: findForgeTextArguments in playbook-invocation.check.ts.
+describe('findForgeTextArguments', () => {
+  const flags = (content: string) => findForgeTextArguments(content, 'fixture.md');
+
+  test.each([
+    ['a quoted title', 'run `bun run --cwd "$ROOT" scripts/a.ts --title "<issue title>" --issue <N>`'],
+    ['a bare title on a wrapped line', 'run `bun run scripts/a.ts --issue <N>\n  --title <title> --pr <P>`'],
+    ['a body', 'bun scripts/a.ts --text "<body>"'],
+  ])('flags %s', (_name, content) => {
+    expect(flags(content)).toEqual(['fixture.md:1']);
+  });
+
+  test.each([
+    ['a call with no forge text', '`bun run scripts/a.ts --issue <N> --body-file <path>`'],
+    ['a title outside the call', '`bun run scripts/a.ts --issue <N>` prints <title>'],
+    ['the next command of a block', 'bun scripts/a.ts --issue <N>\n\nprint <title>'],
+  ])('allows %s', (_name, content) => {
+    expect(flags(content)).toEqual([]);
   });
 });
 
