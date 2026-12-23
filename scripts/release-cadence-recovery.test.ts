@@ -16,6 +16,7 @@ import {
 import type { MergedPr } from './lib/release-cadence.ts';
 import { tagRelease, validateRelease } from './release.ts';
 import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
+import { cleanGitEnv, withTempGitRepo } from './lib/test-fixtures.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
@@ -436,21 +437,16 @@ describe('cutRelease hands a pushed tag without a GitHub Release to the publish 
     expect(state.handedOver).toEqual([]);
   });
 
-  test('the default deps read when a tag was made, not when its commit was', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-tag-'));
-    const git = (cmd: string, date = '2026-12-01T10:00:00Z') =>
-      execSync(cmd, { cwd: dir, encoding: 'utf-8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }).trim();
-    try {
-      git('git init -q');
-      git('git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x');
-      git('git -c user.name=t -c user.email=t@example.invalid tag -a v1.1.0 -m v1.1.0', '2026-12-03T17:29:00Z');
+  test('the default deps read when a tag was made, not when its commit was', () =>
+    withTempGitRepo('cadence-tag', async (dir) => {
+      const git = (cmd: string, date = '2026-12-01T10:00:00Z') =>
+        execSync(cmd, { cwd: dir, encoding: 'utf-8', env: { ...cleanGitEnv(), GIT_COMMITTER_DATE: date } }).trim();
+      git('git commit -q --allow-empty -m x');
+      git('git tag -a v1.1.0 -m v1.1.0', '2026-12-03T17:29:00Z');
       const deps = createDefaultReleaseCadenceDeps(dir, undefined, git);
       expect(Date.parse(deps.tagCreatedIso('v1.1.0') ?? '')).toBe(Date.parse('2026-12-03T17:29:00Z'));
       expect(deps.tagCreatedIso('v0.0.0-absent')).toBeNull();
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
+    }));
 
   test('an unreadable release state fails a run that cut nothing', async () => {
     const releaseState = () => {
