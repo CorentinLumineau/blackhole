@@ -18,13 +18,15 @@ test('the dispatch section gives the due step, an isolated prompt, one revision 
   expect(at).toEqual([...at].sort((a, b) => a - b));
 });
 
-test('issue 2869: the low-ROI halt spares BLOCK/HIGH bugs and owner pins and has a return the orchestrator parks', () => {
+test('issue 2869: the low-ROI halt is limited, asked once through the park path, and marked on the entry', () => {
   const planner = readFileSync(join(import.meta.dir, '..', 'src', 'agents', 'planner.md'), 'utf8');
   const step = planner.match(/^5\. \*\*Verify Pareto Gating\*\*.*$/m)![0];
-  for (const part of ['`BLOCK` or `HIGH`', '`user_queue_order`', '`failing_checks: ["low_roi"]`']) expect(step).toContain(part);
+  for (const part of ['Quick and Standard tracks only', '`BLOCK` or `HIGH`', '`user_queue_order`', '`low_roi_asked`', '`adoption`', '`failing_checks: ["low_roi"]`']) expect(step).toContain(part);
   expect(ref('worker-schemas.md')).toMatch(/^- `low_roi` — /m);
   const handling = ref('phase-plan.md').match(/^`failing_checks` includes `low_roi`.*$/m)?.[0] ?? '';
-  for (const part of ['`notes: awaiting-user-clarification: low ROI`', '`user_queue_order`', 'close the issue']) expect(handling).toContain(part);
+  for (const part of ['`low_roi_asked: true`', '`askOrPark()`', '`ask --owner-gated`', '"Keep: plan it anyway|Archive: close the issue"', 'notes: awaiting-owner-on-return', 'notes: awaiting-user-clarification: low ROI', 'close the issue on the forge']) expect(handling).toContain(part);
+  expect(handling).not.toContain('user_queue_order');
+  expect(ref('queue-dag.md')).toMatch(/^\| `low_roi_asked` \|/m);
 });
 
 test('issue 2869: the planner prompt does not deny research a documentation target', () => {
