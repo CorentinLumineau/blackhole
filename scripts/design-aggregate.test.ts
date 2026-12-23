@@ -541,3 +541,18 @@ describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
     });
   });
 });
+
+describe('aggregateDesign — malformed input is blocked with its reason', () => {
+  const primary = (overrides: Record<string, unknown>) => ({ ...basePrimaryInput(), ...overrides });
+  test.each([
+    ['missing or invalid weights', { weights: [] }],
+    ['weights must declare at least one column', { weights: {} }],
+    ['missing primary input', { primary: null }],
+    ['primary.refactoring_impact must be an array', { primary: primary({ refactoring_impact: 'none' }) }],
+    ['primary.per_option_scores has a malformed column-score entry', { primary: primary({ per_option_scores: { A: { Risk: 'high' }, B: { Risk: 1 } } }) }],
+  ])('%s', (reason, overrides) => {
+    const result = aggregateDesign(baseInput(overrides as never));
+    expect(result.status).toBe('blocked');
+    expect(JSON.stringify(result)).toContain(reason);
+  });
+});
