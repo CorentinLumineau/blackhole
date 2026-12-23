@@ -50,6 +50,8 @@
         "reason": { "type": ["string", "null"], "description": "Required on wrong, intentional and not-worth." },
         "renumbered_from": { "type": "array", "items": { "type": "string" }, "description": "The ids this row had, oldest first, before state-branch merges found another machine's row under them." },
         "deferred_to_issue": { "$ref": "#/$defs/nullableNumber", "description": "The issue that carries a deferred finding." },
+        "pattern": { "type": "string", "description": "A kebab-case name for the lesson, shared by findings that teach the same one." },
+        "promotion_issue": { "$ref": "#/$defs/nullableNumber", "description": "The issue that asks for a deterministic check of this row's pattern." },
         "rounds_to_lgtm": { "type": "integer" },
         "verification_mode": {
           "enum": ["executed", "reasoned", "read", "static"],

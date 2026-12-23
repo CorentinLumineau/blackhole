@@ -1,0 +1,194 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { readScope } from '../forge-scope.ts';
+import { readJsonFile } from './fs.ts';
+import type { ForgeAdapter } from './forge-adapter/types.ts';
+import { formatParetoLine, paretoLabel, paretoPriority } from './pareto.ts';
+import { installStateFile } from './state-write-guard.ts';
+import { LEGACY_STATUS_ALIASES, OUTCOME_STATUSES } from './worker-json/constants.ts';
+
+// A lesson caught twice becomes a deterministic check. Naming the lesson (a row's `pattern`) is the
+// reviewer's judgment; counting the rows and filing the one issue per pattern happen here.
+
+export type PatternRow = {
+  id: string;
+  vcode?: string | null;
+  status?: string | null;
+  file?: string | null;
+  line?: number | null;
+  summary?: string;
+  pattern?: string;
+  promotion_issue?: number | null;
+  [key: string]: unknown;
+};
+
+export type PromotionAdapter = Pick<ForgeAdapter, 'issueList' | 'issueCreate'>;
+
+type PromotionConfig = Parameters<typeof readScope>[0];
+
+type Ledger = { findings: PatternRow[]; [key: string]: unknown };
+
+const RECURRENCE_THRESHOLD = 2;
+// The title dedup must see every issue ever filed; an adapter's default page cap would hide old ones.
+const TITLE_SEARCH_LIMIT = 100_000;
+const SCORE = { gain: 6, effort: 4 };
+const SUMMARY_MAX = 200;
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const LADDER = [
+  '1. Types: make the wrong form fail to type-check.',
+  '2. Module boundaries: forbid the import or the layering that allows it.',
+  '3. Zero-baseline lint: a rule that starts with no allowed violation.',
+  '4. CI test: a test that fails on the pattern.',
+];
+
+export const promotionTitle = (pattern: string): string => `[Kaizen] promote: ${pattern}`;
+
+/** False for a finding judged wrong, intentional or not worth fixing: it teaches nothing. */
+const counts = (row: PatternRow): boolean => {
+  const status = row.status ?? '';
+  return !(OUTCOME_STATUSES as readonly string[]).includes(LEGACY_STATUS_ALIASES[status] ?? status);
+};
+
+const patternsOf = (rows: PatternRow[]): string[] => [...new Set(rows.flatMap((r) => (r.pattern ? [r.pattern] : [])))];
+
+const promotionOf = (rows: PatternRow[], pattern: string): number | null =>
+  rows.find((r) => r.pattern === pattern && r.promotion_issue)?.promotion_issue ?? null;
+
+const isDue = (rows: PatternRow[], pattern: string): boolean => {
+  const ids = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (row.pattern !== pattern || !row.vcode || !counts(row)) continue;
+    ids.set(row.vcode, (ids.get(row.vcode) ?? new Set<string>()).add(row.id));
+  }
+  return [...ids.values()].some((group) => group.size >= RECURRENCE_THRESHOLD);
+};
+
+const stamp = (rows: PatternRow[], pattern: string, issue: number): PatternRow[] =>
+  rows.map((r) => (r.pattern === pattern && !r.promotion_issue ? { ...r, promotion_issue: issue } : r));
+
+// Ledger text is untrusted and the issue may be public: one line, inside a code span so that no
+// mention or markup in it takes effect.
+const codeSpan = (text: string): string => {
+  const flat = text.replace(/`/g, '').replace(/\s+/g, ' ').trim();
+  return `\`${flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat}\``;
+};
+
+const findingLine = (row: PatternRow): string => {
+  const at = row.file ? ` at ${codeSpan(row.line ? `${row.file}:${row.line}` : row.file)}` : '';
+  // A security finding's summary describes the weakness, so it stays in the ledger.
+  const summary = row.summary && !row.vcode?.startsWith('V-SEC-') ? `: ${codeSpan(row.summary)}` : '';
+  return `- ${codeSpan(row.id)} (${codeSpan(row.vcode ?? '')})${at}${summary}`;
+};
+
+const issueBody = (pattern: string, rows: PatternRow[]): string =>
+  [
+    `The findings ledger holds the pattern ${codeSpan(pattern)} more than once. Turn it into a deterministic check, so that review does not have to catch it again.`,
+    '',
+    '## Ladder',
+    '',
+    'Take the first rung that can express the check:',
+    '',
+    ...LADDER,
+    '',
+    'A written rule alone is never the answer.',
+    '',
+    '## Findings',
+    '',
+    ...rows.filter((r) => r.pattern === pattern && r.vcode && counts(r)).map(findingLine),
+    '',
+    formatParetoLine(SCORE),
+  ].join('\n');
+
+const issueLabels = (config: PromotionConfig): string[] => {
+  const campaign = config.issue_labels?.campaign;
+  return [...new Set([...(readScope(config).labels ?? []), ...(campaign ? [campaign] : []), paretoLabel(paretoPriority(SCORE.gain, SCORE.effort))])];
+};
+
+const readLedger = (ledgerPath: string): Ledger => {
+  const ledger = readJsonFile(ledgerPath, ledgerPath) as Partial<Ledger>;
+  if (!Array.isArray(ledger.findings)) throw new Error(`${ledgerPath}: no findings array`);
+  return ledger as Ledger;
+};
+
+/** Installs `findings` through the write guard; an unchanged ledger is left untouched. */
+const writeLedger = (ledgerPath: string, ledger: Ledger, findings: PatternRow[]): void => {
+  const current = readLedger(ledgerPath).findings;
+  if (JSON.stringify(current) === JSON.stringify(findings)) return;
+  const result = installStateFile({
+    livePath: ledgerPath,
+    archiveDir: path.join(path.dirname(ledgerPath), 'archive'),
+    content: JSON.stringify({ ...ledger, findings, refreshed_at: new Date().toISOString() }, null, 2),
+    entityKey: 'findings',
+  });
+  if (!result.ok) throw new Error(`state-write-guard refused install: ${result.reason}`);
+};
+
+/**
+ * Names the lesson of the rows `ids`; all or nothing. A row moved to another pattern loses
+ * `promotion_issue`, which belongs to the pattern it leaves.
+ */
+export function tagPattern(ledgerPath: string, ids: string[], pattern: string): void {
+  if (!SLUG.test(pattern)) throw new Error(`pattern ${JSON.stringify(pattern)} is not a kebab-case slug`);
+  if (ids.length === 0) throw new Error('--ids names no finding');
+  const ledger = readLedger(ledgerPath);
+  const known = new Set(ledger.findings.map((f) => String(f.id)));
+  const unknown = ids.filter((id) => !known.has(id));
+  if (unknown.length) throw new Error(`no finding with id ${unknown.join(', ')}`);
+  const wanted = new Set(ids);
+  const findings = ledger.findings.map((row) => {
+    if (!wanted.has(String(row.id)) || row.pattern === pattern) return row;
+    const { promotion_issue: _old, ...rest } = row;
+    return { ...rest, pattern };
+  });
+  writeLedger(ledgerPath, ledger, findings);
+}
+
+export type PromotionResult = {
+  /** Patterns caught twice that no row yet links to an issue. */
+  due: string[];
+  filed: { pattern: string; number: number }[];
+  reused: { pattern: string; number: number }[];
+};
+
+/**
+ * Files one issue for each due pattern and stamps its number on every row of the pattern. An issue
+ * with the exact title, open or closed, is reused, so a run that died before stamping files nothing
+ * twice. A dry run calls no forge and writes nothing.
+ */
+export async function promoteFindings({
+  ledgerPath,
+  adapter,
+  config,
+  dryRun = false,
+}: {
+  ledgerPath: string;
+  adapter: PromotionAdapter;
+  config: PromotionConfig;
+  dryRun?: boolean;
+}): Promise<PromotionResult> {
+  if (!fs.existsSync(ledgerPath)) throw new Error(`Ledger file not found: ${ledgerPath}`);
+  const ledger = readLedger(ledgerPath);
+  let findings = ledger.findings;
+  for (const pattern of patternsOf(findings)) {
+    const issue = promotionOf(findings, pattern);
+    if (issue) findings = stamp(findings, pattern, issue);
+  }
+
+  const due = patternsOf(findings).filter((p) => !promotionOf(findings, p) && isDue(findings, p));
+  const result: PromotionResult = { due, filed: [], reused: [] };
+  if (dryRun) return result;
+  writeLedger(ledgerPath, ledger, findings);
+  if (due.length === 0) return result;
+
+  const issues = await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT });
+  for (const pattern of due) {
+    const title = promotionTitle(pattern);
+    const existing = issues.find((i) => i.title === title);
+    const number = existing?.number ?? (await adapter.issueCreate({ title, body: issueBody(pattern, findings), labels: issueLabels(config) })).number;
+    result[existing ? 'reused' : 'filed'].push({ pattern, number });
+    findings = stamp(findings, pattern, number);
+    writeLedger(ledgerPath, ledger, findings);
+  }
+  return result;
+}

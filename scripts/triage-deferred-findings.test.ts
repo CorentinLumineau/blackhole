@@ -9,6 +9,7 @@ import {
   reconcileLedgerFromQueue,
   reconcileOpenFindings,
   resolveClosureInfo,
+  runPatternMode,
   triageFindings,
   type FetchedIssue,
   type LedgerFinding,
@@ -488,5 +489,85 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
     expect(byId['F-00031']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00032']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(findLedgerSchemaDrift(result.findings)).toEqual([]);
+  });
+});
+
+describe('pattern modes (--tag-pattern, --promote)', () => {
+  const scriptPath = path.join(import.meta.dirname, 'triage-deferred-findings.ts');
+  let dir: string;
+  let ledgerPath: string;
+
+  beforeEach(() => {
+    dir = makeTempDir('pattern-cli-');
+    fs.mkdirSync(path.join(dir, '.blackhole'));
+    ledgerPath = path.join(dir, '.blackhole', 'findings-ledger.json');
+    fs.writeFileSync(ledgerPath, JSON.stringify({ next_id: 3, findings: [finding({ id: 'F-00001', status: 'open' }), finding({ id: 'F-00002', status: 'open' })] }));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  const run = async (args: string[]) => {
+    const proc = Bun.spawn(['bun', 'run', scriptPath, ...args], { cwd: dir, stdout: 'pipe', stderr: 'pipe' });
+    const [code, stdout, stderr] = await Promise.all([proc.exited, new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+    return { code, stdout, stderr };
+  };
+  const ledger = () => fs.readFileSync(ledgerPath, 'utf-8');
+  const config = (value: object) => fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify(value));
+
+  test('--tag-pattern writes the field on the listed ids', async () => {
+    const { code } = await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
+    expect(code).toBe(0);
+    expect(JSON.parse(ledger()).findings.map((f: LedgerFinding) => f.pattern)).toEqual(['copied-parser', 'copied-parser']);
+  });
+
+  test('a refused invocation exits non-zero and writes nothing', async () => {
+    const before = ledger();
+    const refused = [
+      ['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00099', '--ledger', ledgerPath],
+      ['--tag-pattern', 'Bad_Slug', '--ids', 'F-00001', '--ledger', ledgerPath],
+      ['--tag-pattern', 'copied-parser', '--ids', 'F-00001'],
+      ['--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', '.blackhole/findings-ledger.json'],
+      ['--tag-pattern', 'copied-parser', '--ledger', ledgerPath],
+      ['--ids', 'F-00001', '--ledger', ledgerPath],
+      ['--promote', '--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', ledgerPath],
+      ['--promote', '--dryrun', '--ledger', ledgerPath],
+      ['--promote', '--ledger', ledgerPath],
+    ];
+    config({ forge: 'github' });
+    for (const args of refused) {
+      const { code, stderr } = await run(args);
+      expect({ args, code, silent: stderr === '' }).toEqual({ args, code: 1, silent: false });
+    }
+    expect(ledger()).toBe(before);
+  });
+
+  test('--promote reads the repository from the config beside the ledger, not from the working directory', async () => {
+    config({ repo: 'owner/consumer', forge: 'github' });
+    const seen: unknown[] = [];
+    const code = await runPatternMode(['--promote', '--ledger', ledgerPath], (target) => {
+      seen.push(target);
+      return { issueList: async () => [], issueCreate: async () => { throw new Error('nothing is due'); } };
+    });
+    expect(code).toBe(0);
+    expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github' }]);
+  });
+
+  test('--promote with an unusable forge says why', async () => {
+    config({ repo: 'owner/consumer', forge: 'svn' });
+    const { code, stderr } = await run(['--promote', '--ledger', ledgerPath]);
+    expect(code).toBe(1);
+    expect(stderr).toContain('invalid forge "svn"');
+  });
+
+  test('--promote --dry-run names the due pattern and writes nothing', async () => {
+    config({ repo: 'owner/consumer', forge: 'github' });
+    await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
+    const before = ledger();
+    const { code, stdout } = await run(['--promote', '--dry-run', '--ledger', ledgerPath]);
+    expect(code).toBe(0);
+    expect(stdout).toContain('Due (dry run): copied-parser');
+    expect(ledger()).toBe(before);
   });
 });
