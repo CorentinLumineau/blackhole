@@ -129,6 +129,7 @@ describe('renderStatusHtml — self-contained page', () => {
 
   test('host notes and pace line are shown', () => {
     expect(html).toContain('pace: GO (session 12%)');
+    expect(html).toContain('Issues per merged pull request, last 7 days: not read');
     expect(html).toContain('host note');
   });
 
