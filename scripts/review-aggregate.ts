@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { isClosedFinding, type LedgerFinding } from './lib/promote-review-artifact.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
@@ -28,8 +29,9 @@ export type Finding = {
   locations?: { file: string; line: number }[];
   origin?: 'new' | 'pre-existing';
   root_cause?: string;
-  // Ledger status on prior rows; absent on fresh reviewer findings.
+  // Ledger status and re-checks of a prior row; dropped from a reviewer's findings, which cannot settle themselves.
   status?: string;
+  recheck?: LedgerFinding['recheck'];
   // Ids a prior row had before a state-branch merge gave them to another finding.
   renumbered_from?: string[];
   // V-UX-09/10 citation (ADR-134): the literal value, and for V-UX-09 `<set file>#<axis>`.
@@ -218,7 +220,7 @@ function resolveRecheckExclusions(
       });
     }
   }
-  const resolvedPrior = prior.filter((f) => !CLOSED_PRIOR_STATUSES.has(f.status ?? '') && !fixed.has(f));
+  const resolvedPrior = prior.filter((f) => !isFixedPrior(f) && !fixed.has(f));
   return { resolvedPrior, unresolved };
 }
 
@@ -294,7 +296,11 @@ function rootCauseKey(finding: Finding): string {
   return `${finding.vcode}\0${finding.file}\0${finding.root_cause ?? normalizeSummary(finding.summary)}`;
 }
 
-const CLOSED_PRIOR_STATUSES = new Set(['fixed-in-pr', 'resolved']);
+const isRuled = (finding: Finding): boolean => (OUTCOME_STATUSES as readonly string[]).includes(finding.status ?? '');
+/** A closed row that is no ruling: it neither stays listed nor suppresses a repeat, so a regression stays visible. */
+const isFixedPrior = (finding: Finding): boolean => isClosedFinding(finding) && !isRuled(finding);
+/** Listed or not, a settled row never counts as a blocker. */
+const isSettled = (finding: Finding): boolean => finding.status === 'deferred' || isClosedFinding(finding);
 
 const isKnownSeverity = (severity: string): boolean => (SEVERITIES as readonly string[]).includes(severity);
 /** A legacy spelling reads as its tier, so the blocker count below sees it. */
@@ -332,7 +338,7 @@ function dropRepeatsOfPrior(
 ): { kept: Finding[]; rechecked: NonNullable<AggregateOutput['rechecked']> } {
   const priorByKey = new Map<string, Finding>();
   for (const p of prior) {
-    if (p.id && !CLOSED_PRIOR_STATUSES.has(p.status ?? '')) priorByKey.set(rootCauseKey(p), p);
+    if (p.id && !isFixedPrior(p)) priorByKey.set(rootCauseKey(p), p);
   }
   const kept: Finding[] = [];
   const rechecked: NonNullable<AggregateOutput['rechecked']> = [];
@@ -372,13 +378,15 @@ function applyConvergenceSeverity(
 export function dedupeFindings(findings: Finding[]): Finding[] {
   const byKey = new Map<string, Finding>();
 
-  // A closed ruling answers its own defect only: at its key, another root cause stays a finding of its own.
-  const ruled = new Set(findings.filter((f) => (OUTCOME_STATUSES as readonly string[]).includes(f.status ?? '')).map(dedupKey));
+  // A settled row answers its own defect only: at its key, another root cause stays a finding of its own.
+  const settled = new Set(findings.filter(isSettled).map(dedupKey));
   for (const finding of findings) {
     const base = dedupKey(finding);
-    const key = ruled.has(base) ? `${base}\0${rootCauseKey(finding)}` : base;
+    const key = settled.has(base) ? `${base}\0${rootCauseKey(finding)}` : base;
     const existing = byKey.get(key);
-    if (!existing || severityRank(finding.severity) > severityRank(existing.severity)) {
+    const rise = existing ? severityRank(finding.severity) - severityRank(existing.severity) : 1;
+    // At equal rank an open ledger row outlives a settled one, so it still counts.
+    if (!existing || rise > 0 || (rise === 0 && finding.status === 'open' && isSettled(existing))) {
       byKey.set(key, finding);
     }
   }
@@ -480,10 +488,10 @@ export function aggregateReview(input: {
     };
   }
 
-  const reported = input.reviewer.findings.map(withTier);
-  const prior = (input.priorFindings ?? []).map(withTier);
+  const reported = input.reviewer.findings.map(({ status: _status, recheck: _recheck, ...f }) => withTier(f));
+  const prior = (input.priorFindings ?? []).map((f) => withTier(f.status === undefined ? f : { ...f, status: normalizeStatus(f.status) }));
   // Only a live row must name a tier: a closed one may keep its own words.
-  const untiered = [...reported, ...prior.filter((f) => (f.status ?? 'open') === 'open')].filter((f) => !isKnownSeverity(f.severity));
+  const untiered = [...reported, ...prior.filter((f) => !isSettled(f))].filter((f) => !isKnownSeverity(f.severity));
   if (untiered.length > 0) {
     const where = untiered.map((f) => `${f.id ?? `${f.file}:${f.line}`} severity=${JSON.stringify(f.severity)}`).join(', ');
     return {
@@ -547,7 +555,7 @@ export function aggregateReview(input: {
   const gated = applyConfidenceGate([...resolvedPrior, ...verified, ...linkageFindings, ...attributionFindings]);
   const deduped = dedupeFindings(gated);
   const findings = sortFindings(deduped);
-  const blockers_count = findings.filter((f) => f.severity === 'BLOCK').length;
+  const blockers_count = findings.filter((f) => f.severity === 'BLOCK' && !isSettled(f)).length;
   const lgtm =
     input.reviewer.status === 'complete' && blockers_count === 0 && unresolved.length === 0 && criteriaGaps.length === 0;
   const rethink = !lgtm && (input.convergence?.reviewIteration ?? 0) >= MAX_REVIEW_ITERATIONS;

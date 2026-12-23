@@ -639,6 +639,22 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
   });
 
+  test('#2956 the park label left on a blocked entry is no owner gate', () => {
+    const r = sync({ queue: queue({ status: 'blocked', notes: 'ci-red' }), issues: [issue(42, { labels: [{ name: 'needs-owner' }] })], prs: [closedUnmerged] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825' });
+  });
+
+  test('#2956 the configured owner gate label keeps the entry blocked', () => {
+    const r = sync({
+      queue: queue({ status: 'blocked', notes: 'ci-red', labels: ['gate:pending'] }),
+      issues: [issue(42, { labels: [{ name: 'gate:pending' }] })],
+      prs: [closedUnmerged],
+      config: { decisions: { owner_gate: { pending_label: 'gate:pending' } } } as never,
+    });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'ci-red' });
+    expect(r.released).toEqual([]);
+  });
+
   test('a close counts from the time the forge gives, for the issue of a loop too', () => {
     const own = { issues: { '42': { ...queue().issues['42'], title: '[Kaizen] loop debt' } }, initiatives: { kpi: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [50], status: 'pending' }] } } };
     const r = sync({ queue: own, issues: [issue(42, { title: '[Kaizen] loop debt' })], prs: [{ ...closedUnmerged, closedAt: '2026-11-17T08:00:00Z' }], loops: [{ manifest: manifestOf(), entries: [] }] });

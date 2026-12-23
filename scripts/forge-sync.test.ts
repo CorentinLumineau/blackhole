@@ -1200,6 +1200,20 @@ describe('#2956 a dependency the queue does not list is read from the forge', ()
     expect(plan().units.map((u) => u.issue)).toEqual([10]);
   });
 
+  test.each(['ready', 'merged'])('#2956 a later issue on the same closed dependency is released while the first is %s', async (first) => {
+    const views = { issueViews: { 5: issue(5, { state: 'CLOSED' }) }, prs: { all: [] } };
+    await run({ issues: [scored()], ...views });
+    if (first === 'merged') {
+      const queue = read('queue.json') as unknown as QueueJson;
+      Object.assign(queue.issues!['10'], { status: 'merged', phase: 'done' });
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queue));
+    }
+    await runForgeSync(campaign(), { adapter: fakeForge({ issues: [scored(), issue(11, { body: 'Depends on #5\nPareto: gain=5 effort=2 priority=45' })], ...views }), now: NOW });
+    expect((read('queue.json') as unknown as QueueJson).issues!['11'].landed_deps).toEqual([5]);
+    expect(plan().held).toEqual([]);
+    expect(plan().units.map((u) => u.issue)).toContain(11);
+  });
+
   test('#2956 an open one is held and named', async () => {
     await run({ issues: [scored()], issueViews: { 5: issue(5) }, prs: { all: [] } });
     expect(plan().held).toEqual([{ id: 'acme/widgets#10', issue: 10, reason: 'unmet-dependency', detail: ['acme/widgets#5'] }]);

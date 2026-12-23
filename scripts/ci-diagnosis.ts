@@ -255,7 +255,11 @@ export async function diagnoseCi(
   }
 
   return {
-    classification: failingJobs.length ? classifyStepLogs(stepLogs) : 'undiagnosed',
+    classification: !failingJobs.length
+      ? 'undiagnosed'
+      : failingJobs.every((job) => job.conclusion === 'timed_out')
+        ? 'environment'
+        : classifyStepLogs(stepLogs),
     failing_jobs: failingJobs,
     step_logs: stepLogs,
     run_ids: [...new Set(failingJobs.map((job) => job.runId))],

@@ -91,6 +91,11 @@ summary. This closes the failure mode where a genuinely distinct regression at t
 `file:line` as an already-fixed prior finding had its description dropped in favor of the stale,
 already-fixed text.
 
+**Settled prior rows**: a prior row that is closed (`fixed-in-pr`, `resolved` or a ruling, a legacy
+status read as its ledger status, or a last recheck of `fixed`) or `deferred` never counts in
+`blockers_count`; a closed one that is no ruling is not listed either. A reviewer finding's own
+`status` and `recheck` are ignored.
+
 ## Review convergence
 
 SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or the issue returns to plan phase. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.

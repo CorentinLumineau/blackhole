@@ -288,7 +288,7 @@ async function readLandedDeps(
 ): Promise<Set<number>> {
   const seen = new Set([...listed.issues, ...listed.prs].map((r) => r.number));
   const recorded = new Set(Object.values(entries).flatMap((e) => e.landed_deps ?? []));
-  const landed = new Set<number>();
+  const landed = new Set(recorded);
   const unread = Object.values(entries)
     .filter((e) => !DONE_STATUSES.includes(e.status ?? ''))
     .flatMap((e) => e.depends_on ?? [])

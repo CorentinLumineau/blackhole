@@ -362,13 +362,22 @@ describe('#2959 a red head is read from every run that did not pass', () => {
 
   test.each<[string, string | null, string]>([
     ['a run still in progress with a failed job', null, 'failure'],
-    ['a timed-out job', 'timed_out', 'timed_out'],
-    ['a failed run whose job timed out', 'failure', 'timed_out'],
     ['a cancelled run with a failed job', 'cancelled', 'failure'],
   ])('#2959 %s is diagnosed', async (_name, run, conclusion) => {
     const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: run }], [job(conclusion), job('success', 2), job(null, 3)]));
     expect(out.failing_jobs.map((j) => [j.id, j.conclusion])).toEqual([[1, conclusion]]);
     expect(out.run_ids).toEqual([9001]);
+    expect(out.classification).toBe('genuine');
+  });
+
+  test.each(['timed_out', 'failure'])('#2959 a job that timed out in a %s run is the environment, not the code', async (run) => {
+    const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: run }], [job('timed_out')]));
+    expect(out.failing_jobs.map((j) => j.conclusion)).toEqual(['timed_out']);
+    expect(out.classification).toBe('environment');
+  });
+
+  test('#2959 a failed job beside a timed-out one is still diagnosed from the logs', async () => {
+    const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: 'failure' }], [job('timed_out'), job('failure', 2)]));
     expect(out.classification).toBe('genuine');
   });
 

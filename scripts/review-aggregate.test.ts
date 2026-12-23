@@ -716,6 +716,45 @@ describe('recheck-aware dedup and lgtm (issue #485)', () => {
   });
 });
 
+describe('#2959 a settled ledger row of a legacy tier is no blocker', () => {
+  const row = (over: Partial<Finding>): Finding => baseFinding({ id: 'F-00010', severity: 'HIGH', file: 'src/a.ts', line: 3, ...over });
+  const aggregate = (priorFindings: Finding[], findings: Finding[] = []) =>
+    aggregateReview({ reviewer: { status: 'complete', findings }, issueRef: 470, priorFindings });
+
+  test.each(['fixed', 'archived', 'superseded', 'retracted', 'wontfix', 'noted', 'deferred_to_issue', 'deferred', 'intentional', 'wrong', 'not-worth'])(
+    '#2959 a %s HIGH row does not count',
+    (status) => {
+      expect(aggregate([row({ status })])).toMatchObject({ status: 'approved', blockers_count: 0, lgtm: true });
+    },
+  );
+
+  test('#2959 a row whose last recheck says fixed does not count', () => {
+    expect(aggregate([row({ status: 'open', recheck: [{ verdict: 'fixed' }] } as Partial<Finding>)])).toMatchObject({ blockers_count: 0, lgtm: true });
+  });
+
+  test.each<[string, Partial<Finding>]>([
+    ['open', { status: 'open' }],
+    ['resolved but re-checked not fixed', { status: 'resolved', recheck: [{ verdict: 'not_fixed' }] } as Partial<Finding>],
+  ])('#2959 a HIGH row that is %s still blocks', (_name, over) => {
+    expect(aggregate([row(over)])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 a reviewer finding cannot settle itself', () => {
+    const own = row({ id: 'V1', status: 'deferred', recheck: [{ verdict: 'fixed' }] } as Partial<Finding>);
+    expect(aggregate([], [own])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 an open row is not absorbed by a deferred row at the same place', () => {
+    const rows = [row({ status: 'deferred' }), row({ id: 'F-00011', status: 'open' })];
+    expect(aggregate(rows)).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 another defect at the place of a deferred row still blocks', () => {
+    const fresh = row({ id: 'V1', summary: 'another defect' });
+    expect(aggregate([row({ status: 'deferred' })], [fresh])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+});
+
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {
   test('refuted verdict downgrades a matching BLOCK finding to WARN before the confidence gate runs', () => {
     const result = aggregateReview({
