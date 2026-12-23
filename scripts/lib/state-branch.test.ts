@@ -74,11 +74,12 @@ const withRemote = (fn: (clone: (name: string) => string) => void) =>
 
 /** Puts `content` at `rel` on the state branch, as a build without the push check would. */
 const corruptRemote = (clone: (name: string) => string, rel: string, content: string): string => {
-  const x = clone('corrupter');
+  const x = clone(`corrupter-${path.basename(rel)}`);
   runGit(x, ['fetch', '--quiet', 'origin', STATE_BRANCH]);
   runGit(x, ['checkout', '--quiet', '-b', 'state', 'FETCH_HEAD']);
   fs.writeFileSync(path.join(x, rel), content);
-  runGit(x, ['commit', '--quiet', '-am', 'corrupt']);
+  runGit(x, ['add', '--force', rel]);
+  runGit(x, ['commit', '--quiet', '-m', 'corrupt']);
   runGit(x, ['push', '--quiet', 'origin', `HEAD:${STATE_BRANCH}`]);
   return gitOut(x, ['rev-parse', 'HEAD']);
 };
@@ -929,62 +930,6 @@ describe('state branch store (ADR-049)', () => {
     expect(mergeAppendOnlyLog('', a)).toBe(a);
   });
 
-  test('pushState reports commit:rel context when remoteTip holds malformed JSON', () => {
-    withRemote((clone) => {
-      const a = clone('a');
-      const b = clone('b');
-      write(a, { '.blackhole/queue.json': '{"issues":{}}' });
-      pushState(a, 'seed');
-      const badRemote = { commit: corruptRemote(clone, '.blackhole/queue.json', '{not valid json') };
-
-      write(b, {
-        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:00:00Z', issues: { '1': { status: 'ready' } } }, null, 2)}\n`,
-      });
-      let caught: unknown;
-      try {
-        pushState(b, 'local edit');
-      } catch (err) {
-        caught = err;
-      }
-      expect(caught).toBeInstanceOf(Error);
-      expect(caught).not.toBeInstanceOf(SyntaxError);
-      expect((caught as Error).message).toContain(`cannot merge malformed remote .blackhole/queue.json`);
-      expect((caught as Error).message).toContain(`${badRemote.commit}:.blackhole/queue.json`);
-    });
-  });
-
-  test('pushState reports commit:rel context when baseTip holds malformed JSON', () => {
-    withRemote((clone) => {
-      const a = clone('a');
-      const b = clone('b');
-      write(a, { '.blackhole/queue.json': '{"issues":{}}' });
-      pushState(a, 'seed');
-      const badBase = { commit: corruptRemote(clone, '.blackhole/queue.json', '{corrupt base') };
-      expect(pullState(b, { force: true }).status).toBe('restored');
-
-      // Remote moves forward to a valid queue while b's base tip still points at badBase.
-      write(a, {
-        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:01:00Z', issues: { '1': { status: 'ready' } } }, null, 2)}\n`,
-      });
-      expect(pullState(a, { force: true }).status).toBe('restored');
-      expect(pushState(a, 'fix remote').status).toBe('pushed');
-
-      write(b, {
-        '.blackhole/queue.json': `${JSON.stringify({ refreshed_at: '2026-12-10T10:02:00Z', issues: { '2': { status: 'ready' } } }, null, 2)}\n`,
-      });
-      let caught: unknown;
-      try {
-        pushState(b, 'b edit');
-      } catch (err) {
-        caught = err;
-      }
-      expect(caught).toBeInstanceOf(Error);
-      expect(caught).not.toBeInstanceOf(SyntaxError);
-      expect((caught as Error).message).toContain(`cannot merge malformed base .blackhole/queue.json`);
-      expect((caught as Error).message).toContain(`${badBase.commit}:.blackhole/queue.json`);
-    });
-  });
-
   test('pullState and writeBaseTip write via PID-scoped temp files and rename atomically', () => {
     withRemote((clone) => {
       const a = clone('a');
@@ -1614,7 +1559,7 @@ describe('a malformed state file never replaces a good copy (#2957)', () => {
       expect(pulled).toMatchObject({ status: 'restored', malformed: [{ rel: QUEUE, goodTip }] });
       expect(fs.readFileSync(path.join(a, QUEUE), 'utf-8')).toBe(good);
       expect(pushState(a, 'repair').status).toBe('pushed');
-      expect(gitOut(a, ['show', `${remoteTip(a)}:${QUEUE}`])).toBe(good);
+      expect(JSON.parse(gitOut(a, ['show', `${remoteTip(a)}:${QUEUE}`])).issues).toEqual(JSON.parse(good).issues);
     });
   });
 
@@ -1640,6 +1585,131 @@ describe('a malformed state file never replaces a good copy (#2957)', () => {
       expect(remoteTip(a)).toBe(corrupt);
       write(b, { [QUEUE]: good });
       expect(pushState(b, 'repair').status).toBe('pushed');
+    });
+  });
+
+  const issuesIn = (json: string) => Object.keys(JSON.parse(json).issues);
+  const onDisk = (repo: string) => issuesIn(fs.readFileSync(path.join(repo, QUEUE), 'utf-8'));
+  const onBranch = (repo: string, rel = QUEUE) => gitOut(repo, ['show', `${remoteTip(repo)}:${rel}`]);
+  const withIssue = (repo: string, n: string) => write(repo, { [QUEUE]: JSON.stringify({ issues: { ...JSON.parse(fs.readFileSync(path.join(repo, QUEUE), 'utf-8')).issues, [n]: { status: 'ready' } } }) });
+  const OWNER = '.blackhole/owner-decisions.json';
+  const LEDGER = '.blackhole/findings-ledger.json';
+  const hold = { id: 'PD-7', date: '2026-12-23', question: 'hold PR 77?', answer: 'yes', refs: [77] };
+
+  test.each([
+    ['after a pull of it', true],
+    ['with no pull first', false],
+  ])('a stale slot that repairs a damaged tip %s keeps what others pushed before the damage', (_name, pulls) => {
+    seeded((a, clone) => {
+      const b = clone('b');
+      pullState(b);
+      withIssue(a, '5');
+      write(a, { [OWNER]: JSON.stringify({ decisions: [hold] }), [LEDGER]: '{"findings":[{"id":"F-00001"},{"id":"F-00002"}]}' });
+      pushState(a, 'issue, hold and finding');
+      for (const rel of [QUEUE, OWNER, LEDGER]) corruptRemote(clone, rel, '');
+
+      if (pulls) expect(pullState(b).status).toBe('restored');
+      expect(pushState(b, 'stale slot').status).toBe('pushed');
+      expect(issuesIn(onBranch(b))).toEqual(['1', '2', '5']);
+      expect(JSON.parse(onBranch(b, OWNER)).decisions).toEqual([hold]);
+      expect(JSON.parse(onBranch(b, LEDGER)).findings).toHaveLength(2);
+
+      pushState(a, 'after the repair');
+      expect(onDisk(a)).toEqual(['1', '2', '5']);
+      expect(JSON.parse(fs.readFileSync(path.join(a, OWNER), 'utf-8')).decisions).toEqual([hold]);
+      expect(issuesIn(onBranch(a))).toEqual(['1', '2', '5']);
+    });
+  });
+
+  const PENDING = '.blackhole/pending-decisions.json';
+  const question = { id: 'PD-1', question: 'which one?', options: [], blocks: [1] };
+  const queueOf = (issues: object) => JSON.stringify({ issues });
+  const damageAll = (clone: (name: string) => string) => [QUEUE, LEDGER, PENDING].forEach((rel) => corruptRemote(clone, rel, ''));
+
+  test.each([
+    ['pull', (b: string) => void pullState(b)],
+    ['pull --force', (b: string) => void pullState(b, { force: true })],
+    ['a push that failed after its merge', (b: string) => {
+      const hook = () => {
+        throw new Error('network');
+      };
+      expect(() => pushState(b, 'cut off', 'origin', { onBeforePush: hook })).toThrow('network');
+    }],
+  ])('after %s of a damaged tip, a stale slot reverts no edit or removal of another slot', (_name, meet) => {
+    seeded((a, clone) => {
+      write(a, { [QUEUE]: queueOf({ '1': { status: 'ready', note: 'old' }, '2': { status: 'ready' } }), [LEDGER]: '{"findings":[{"id":"F-00001","status":"open"}]}', [PENDING]: JSON.stringify({ next_id: 2, decisions: [question] }) });
+      pushState(a, 'before');
+      const b = clone('b');
+      pullState(b);
+      write(a, { [QUEUE]: queueOf({ '1': { status: 'in-flight', note: 'new' } }), [LEDGER]: '{"findings":[{"id":"F-00001","status":"resolved"}]}', [PENDING]: JSON.stringify({ next_id: 2, decisions: [] }) });
+      pushState(a, 'edits and removals');
+      damageAll(clone);
+
+      withIssue(b, '9');
+      meet(b);
+      expect(pushState(b, 'stale slot').status).toBe('pushed');
+      for (const repo of [b, a]) {
+        if (repo === a) pushState(a, 'after the repair');
+        const read = (rel: string) => JSON.parse(fs.readFileSync(path.join(repo, rel), 'utf-8'));
+        expect(read(QUEUE).issues).toEqual({ '1': { status: 'in-flight', note: 'new' }, '9': { status: 'ready' } });
+        expect(read(LEDGER).findings).toMatchObject([{ status: 'resolved' }]);
+        expect(read(PENDING).decisions).toEqual([]);
+      }
+    });
+  });
+
+  test('a slot that pulled the damaged tip still pushes its own issue once another slot repaired it', () => {
+    seeded((a, clone) => {
+      const b = clone('b');
+      pullState(b);
+      withIssue(b, '9');
+      corruptRemote(clone, QUEUE, '');
+      pullState(b);
+      withIssue(a, '5');
+      pushState(a, 'repair');
+      expect(pushState(b, 'own issue').status).toBe('pushed');
+      expect(issuesIn(onBranch(b))).toEqual(['1', '2', '5', '9']);
+    });
+  });
+
+  test('pull names the last good commit of a branch that holds nothing but a damaged file', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { [QUEUE]: good });
+      pushState(a, 'seed');
+      const goodTip = remoteTip(a);
+      corruptRemote(clone, QUEUE, '');
+      expect(pullState(clone('b'))).toMatchObject({ status: 'restored', malformed: [{ rel: QUEUE, goodTip }] });
+    });
+  });
+
+  test.each([true, false])('a shallow clone that cannot reach the last good copy refuses to push over it (pull first: %p)', (pulls) => {
+    seeded((a, clone) => {
+      withIssue(a, '5');
+      pushState(a, 'issue');
+      const damaged = corruptRemote(clone, QUEUE, '');
+      const dir = path.dirname(a);
+      const b = path.join(dir, 'shallow');
+      runGit(dir, ['clone', '--quiet', '--depth', '1', '--no-single-branch', `file://${path.join(dir, 'remote.git')}`, b]);
+      write(b, { [QUEUE]: JSON.stringify({ issues: { '1': { status: 'ready' } } }) });
+      if (pulls) pullState(b, { force: true });
+      expect(() => pushState(b, 'stale')).toThrow('git fetch --unshallow');
+      expect(remoteTip(a)).toBe(damaged);
+      runGit(b, ['fetch', '--quiet', '--unshallow']);
+      expect(pushState(b, 'complete').status).toBe('pushed');
+      expect(issuesIn(onBranch(b))).toEqual(['1', '2', '5']);
+    });
+  });
+
+  test('a file no commit of the branch holds intact is replaced by the local copy', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { '.blackhole/config.json': '{}' });
+      pushState(a, 'seed');
+      corruptRemote(clone, QUEUE, '{cut');
+      write(a, { [QUEUE]: good });
+      expect(pushState(a, 'first good queue').status).toBe('pushed');
+      expect(issuesIn(onBranch(a))).toEqual(['1', '2']);
     });
   });
 
@@ -1702,6 +1772,31 @@ describe('decision files are written under decisions.lock', () => {
       expect(held.length).toBeGreaterThan(0);
       expect(held).not.toContain(false);
       expect(fs.readFileSync(path.join(a, OWNER), 'utf-8')).toBe('{"decisions":[]}');
+    });
+  });
+
+  // Other writers wait 10 s for the lock, and a large state takes longer than that to read.
+  const readsUnderLock = (repo: string, fn: () => void): boolean[] => {
+    const held: boolean[] = [];
+    const real = childProcess.spawnSync;
+    const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: object) => {
+      if (args[0] === 'cat-file' && args[1] === 'blob') held.push(fs.existsSync(path.join(repo, '.blackhole/.tmp/decisions.lock')));
+      return real(cmd, args, opts);
+    }) as typeof childProcess.spawnSync);
+    try {
+      fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return held;
+  };
+
+  test('and pull reads the remote files before taking it', () => {
+    seeded((_a, clone) => {
+      const b = clone('b');
+      const held = readsUnderLock(b, () => pullState(b));
+      expect(held.length).toBeGreaterThan(0);
+      expect(held).not.toContain(true);
     });
   });
 });
