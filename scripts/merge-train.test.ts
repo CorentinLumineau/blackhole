@@ -269,6 +269,22 @@ describe('merge-train step', () => {
     }
   });
 
+  test('#2937 a draft PR waits without a merge attempt and merges once marked ready on the same head', () => {
+    writeQueue([{ pr: 1 }]);
+    const h = harness();
+    h.state.readiness[1] = readiness(1, { blocking_reasons: ['draft'] });
+    h.state.exit = 1;
+    const draft = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(draft.result.classes).toEqual([{ pr: 1, class: 'waiting', reason: 'draft' }]);
+    expect(h.mergeArgv).toEqual([]);
+    expect(entryOf(1)).toMatchObject({ status: 'queued', merging_head: null });
+
+    h.state.readiness[1] = readiness(1);
+    h.state.exit = 0;
+    const ready = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(ready.result).toMatchObject({ action: 'merged', pr: 1 });
+  });
+
   test('a blocked entry is automatically re-evaluated when its forge head SHA advances past merging_head', () => {
     const oldHead = sha(1);
     const newHead = 'e'.repeat(40);
@@ -566,7 +582,9 @@ describe('makeDeps targetHealth', () => {
   const mockApi = (checkRuns: unknown[]) =>
     spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
       const endpoint = args[3];
-      const body = endpoint.includes('/check-runs') ? { total_count: checkRuns.length, check_runs: checkRuns } : { sha: 'b'.repeat(40) };
+      const body = endpoint.includes('/check-runs') ? { total_count: checkRuns.length, check_runs: checkRuns }
+        : endpoint.includes('/actions/runs') ? { workflow_runs: [] }
+        : { sha: 'b'.repeat(40) };
       return { status: 0, stdout: JSON.stringify(body), stderr: '' };
     }) as never);
 
@@ -643,6 +661,24 @@ describe('makeDeps targetHealth', () => {
     try {
       const required = { merge_ready: { required_checks: ['pr-lint'] } };
       expect(makeDeps(config(required)).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('#2937 reads the workflow runs, so a cancelled superseded push run does not hold the target', () => {
+    const row = (id: number, conclusion: string) => ({ id, name: 'verify', status: 'completed', conclusion, check_suite: { id } });
+    const run = (suite: number, conclusion: string) =>
+      ({ check_suite_id: suite, workflow_id: 5, event: 'push', head_branch: 'main', pull_requests: [], conclusion });
+    const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((_cmd: string, args: string[]) => {
+      const endpoint = args[3];
+      const body = endpoint.includes('/check-runs') ? { total_count: 2, check_runs: [row(1, 'cancelled'), row(2, 'success')] }
+        : endpoint.includes('/actions/runs') ? { workflow_runs: [run(1, 'cancelled'), run(2, 'success')] }
+        : { sha: 'b'.repeat(40) };
+      return { status: 0, stdout: JSON.stringify(body), stderr: '' };
+    }) as never);
+    try {
+      expect(makeDeps(config()).targetHealth('o/n', 'main')).toMatchObject({ verdict: 'green', failing: [] });
     } finally {
       spy.mockRestore();
     }

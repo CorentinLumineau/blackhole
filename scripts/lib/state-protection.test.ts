@@ -145,6 +145,20 @@ describe('evaluateStateProtection', () => {
     expect(verdict.reason).toContain('allowUnsandboxedCommands');
   });
 
+  test('#2941 reports detect-only when allowUnsandboxedCommands is omitted', () => {
+    const verdict = evaluateStateProtection({
+      protectedPaths: samplePaths,
+      platform: 'darwin',
+      env: {},
+      settings: {
+        sandbox: { enabled: true, filesystem: { denyWrite: samplePaths } },
+        permissions: { deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'] },
+      },
+    });
+    expect(verdict.posture).toBe('detect-only');
+    expect(verdict.reason).toContain('allowUnsandboxedCommands');
+  });
+
   test('reports detect-only when permissions.deny omits Edit or Write', () => {
     const verdict = evaluateStateProtection({
       protectedPaths: samplePaths,

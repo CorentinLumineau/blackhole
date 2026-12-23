@@ -1,5 +1,5 @@
-import type { CommitSummary, RestCheckRun } from '../forge-adapter/github-rest.ts';
-import { checksFromSnapshot, ciVerdict, type CiVerdict, type TargetHealthPolicy } from './ci-verdict.ts';
+import type { CommitSummary } from '../forge-adapter/github-rest.ts';
+import { ciVerdict, readHeadChecks, type CiVerdict, type HeadChecksReader, type TargetHealthPolicy } from './ci-verdict.ts';
 import { assertPreMergeBase } from './merge-base.ts';
 import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-risk.ts';
 import type { PrReadiness } from './pr-readiness.ts';
@@ -152,9 +152,8 @@ export const allPathsIgnored = (files: readonly string[], ignoredPaths: readonly
   return files.every((f) => globs.some((g) => g.match(f)));
 };
 
-export type TargetHealthReader = {
+export type TargetHealthReader = HeadChecksReader & {
   viewBranchHeadSha: (repo: string, branch: string) => string;
-  listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
   viewCommitSummary: (repo: string, sha: string) => CommitSummary;
 };
 
@@ -164,11 +163,11 @@ export type TargetHealthReader = {
  * Fails closed on red checks, unreadable responses, truncated commit file lists, or non-ignored commits.
  */
 export const evaluateTargetHealth = (
-  { repo, branch, required, ignored, ignoredPaths = [] }: { repo: string; branch: string; required: readonly string[]; ignored: readonly string[]; ignoredPaths?: readonly string[] },
+  { repo, branch, required, ignored, ignoredPaths = [], gateWorkflows = [] }: { repo: string; branch: string; required: readonly string[]; ignored: readonly string[]; ignoredPaths?: readonly string[]; gateWorkflows?: readonly string[] },
   reader: TargetHealthReader,
 ): CiVerdict => {
   const judgeSha = (sha: string): { verdict: CiVerdict; hasRequired: boolean } => {
-    const checks = checksFromSnapshot(reader.listCheckRunsSnapshot(repo, sha));
+    const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored });
     const onTip = required.filter((name) => checks.some((c) => c.name === name));
     if (onTip.length > 0 || required.length === 0) {
       return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };
@@ -203,7 +202,8 @@ const PASSING = new Set(['success', 'neutral']);
 const SHA = /^[0-9a-f]{40}$/;
 
 /**
- * Where one queued PR stands. `ready` needs a passing gate run, no failed non-gate check, a
+ * Where one queued PR stands. A draft is `waiting`: a merge attempt on it would block the entry until
+ * its head changes. `ready` needs a passing gate run, no failed non-gate check, a
  * known-mergeable PR without the `needs-chef` hold whose base passes `assertPreMergeBase`, and, when it
  * carries the owner gate's pending label, a fresh owner approval. Absent gate runs, pending non-ignored
  * checks, truncated check snapshots, and unreadable check snapshots are `waiting` until
@@ -228,6 +228,7 @@ export const classifyPr = (
   if (hasNeedsChefLabel(readiness.labels)) return done('blocked', NEEDS_CHEF_LABEL);
   const base = assertPreMergeBase({ baseRefName: readiness.base_ref, targetBranch: ctx.targetBranch, stackedInto: entry.stacked_into });
   if (!base.ok) return done('blocked', base.reason as string);
+  if (readiness.blocking_reasons.includes('draft')) return done('waiting', 'draft');
   if (readiness.blocking_reasons.includes('checks-truncated')) return timedWait('checks truncated', 'checks truncated');
   if (readiness.blocking_reasons.includes('checks-unreadable')) return timedWait('checks unreadable', 'checks unreadable');
   const gate = readiness.gate_run;
