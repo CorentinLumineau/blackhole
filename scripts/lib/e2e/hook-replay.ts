@@ -74,7 +74,7 @@ const changesBetween = (input: ReplayInput): Change[] => {
 };
 
 /** The `Hook-verdict:` lines of a PR body: the listed record ids, and a failure for each malformed line. */
-const parseListed = (prBody: string): { listed: Map<string, { old: string; new: string }>; failures: string[] } => {
+export const parseListed = (prBody: string): { listed: Map<string, { old: string; new: string }>; failures: string[] } => {
   const listed = new Map<string, { old: string; new: string }>();
   const failures: string[] = [];
   for (const line of prBody.split('\n').map((l) => l.trim()).filter((l) => l.startsWith('Hook-verdict:'))) {

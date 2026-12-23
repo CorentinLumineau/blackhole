@@ -12,7 +12,9 @@ import {
   pushRelease,
   tagRelease,
   validateRelease,
+  runGateCli,
 } from './release.ts';
+import type { ReleaseGateIo } from './lib/release-gate.ts';
 
 const TAG = 'v9.9.9';
 const VERSION = '9.9.9';
@@ -518,5 +520,66 @@ describe("release.ts's build() step (ADR-007 T2/R5′)", () => {
     expect(releaseSrc).not.toMatch(/bun run build --all/);
     expect(releaseSrc).not.toMatch(/bun run build --gemini/);
     expect(releaseSrc).not.toMatch(/bun run build --no-codex/);
+  });
+});
+
+describe('runGateCli (report only)', () => {
+  const capture = async (run: () => Promise<number>): Promise<{ code: number; errors: string[]; logs: string[] }> => {
+    const errors: string[] = [];
+    const logs: string[] = [];
+    const err = spyOn(console, 'error').mockImplementation((...a: unknown[]) => void errors.push(a.join(' ')));
+    const log = spyOn(console, 'log').mockImplementation((...a: unknown[]) => void logs.push(a.join(' ')));
+    try {
+      return { code: await run(), errors, logs };
+    } finally {
+      err.mockRestore();
+      log.mockRestore();
+    }
+  };
+
+  const gateIo = (over: Partial<ReleaseGateIo> = {}): ReleaseGateIo => ({
+    readFile: (rel) => (rel.endsWith('coverage-baseline.json') ? '{"version":1,"uncovered":[]}' : null),
+    runScenarios: () => ({ ok: true, output: '' }),
+    runFalsifiable: () => ({ ok: true, output: '' }),
+    runHookReplay: () => ({ ok: true, output: '' }),
+    loadErrors: () => [],
+    isAncestor: () => true,
+    changedPaths: () => [],
+    prBodies: async () => '',
+    ...over,
+  });
+
+  const failing = gateIo({
+    runScenarios: () => ({ ok: false, output: 'FAIL singleton-dispatch\n  queue.json differs' }),
+    loadErrors: () => ['claude: agent reviewer does not resolve'],
+  });
+
+  test('exits 0 with findings, printing each and appending the same list to the summary file', async () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const summary = path.join(root, 'summary.md');
+    fs.writeFileSync(summary, 'earlier step\n');
+    const out = await capture(() => runGateCli(['--rev', 'v2.0.0', '--previous-tag', 'v1.0.0', '--summary', summary], root, failing));
+
+    expect(out.code).toBe(0);
+    expect(out.errors).toEqual(['t2-golden: FAIL singleton-dispatch\n  queue.json differs', 't4-load: claude: agent reviewer does not resolve']);
+    expect(out.logs).toEqual(['release gate report: 2 finding(s) on v2.0.0 (previous tag v1.0.0)']);
+    const written = fs.readFileSync(summary, 'utf-8');
+    expect(written.startsWith('earlier step\n## Release gate report: v2.0.0\n')).toBe(true);
+    for (const finding of out.errors) expect(written).toContain(finding);
+  });
+
+  test('says so in the summary when there is no finding', async () => {
+    const root = seedRepo({ pkgVersion: VERSION });
+    const summary = path.join(root, 'summary.md');
+    const out = await capture(() => runGateCli(['--previous-tag', 'v1.0.0', '--summary', summary], root, gateIo()));
+
+    expect(out.code).toBe(0);
+    expect(out.errors).toEqual([]);
+    expect(fs.readFileSync(summary, 'utf-8')).toContain('No findings.');
+  });
+
+  test('exits 2 on an unknown flag or a flag with no value', async () => {
+    expect((await capture(() => runGateCli(['--bogus'], '/nonexistent', gateIo()))).code).toBe(2);
+    expect((await capture(() => runGateCli(['--summary'], '/nonexistent', gateIo()))).code).toBe(2);
   });
 });

@@ -1,9 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { execSync } from 'child_process';
+import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { VERSIONED_MANIFESTS } from './lib/build/manifests.ts';
 import { gitExecGuard } from './lib/git-network.ts';
+import type { ReleaseGateIo } from './lib/release-gate.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -179,4 +181,42 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
     }
   }
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
+}
+
+const GATE_USAGE = 'Usage: bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>] [--repo-root <dir>] [--summary <file>]';
+const GATE_FLAGS = ['rev', 'previous-tag', 'repo-root', 'summary'];
+
+/**
+ * `bun run scripts/release.ts gate`: what the e2e tiers report about `--rev` (default HEAD) against the previous
+ * `v*` tag. Report only: findings never change the exit code (0, or 2 on usage), and no release step calls this.
+ * One finding per stderr entry; `--summary` also appends them to that file as Markdown. The gate modules are
+ * imported here, not at the top, so nothing that imports the release path loads them.
+ */
+export async function runGateCli(argv: string[], repoRootDefault: string = root, io?: ReleaseGateIo): Promise<number> {
+  const flags = parseFlags(argv);
+  const unknown = unknownFlagKeys(flags, GATE_FLAGS);
+  const bare = GATE_FLAGS.filter((name) => flags[name] === true);
+  if (unknown.length || bare.length) {
+    console.error(`${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `--${bare[0]} needs a value`}\n${GATE_USAGE}`);
+    return 2;
+  }
+  const repoRoot = typeof flags['repo-root'] === 'string' ? path.resolve(flags['repo-root']) : repoRootDefault;
+  const rev = typeof flags.rev === 'string' ? flags.rev : 'HEAD';
+  const { releaseGateFindings, renderGateReport } = await import('./lib/release-gate.ts');
+  const gateIo = io ? null : await import('./lib/release-gate-io.ts');
+  const previousTag = typeof flags['previous-tag'] === 'string' ? flags['previous-tag'] : (gateIo?.previousReleaseTag(repoRoot, rev) ?? null);
+  const findings = await releaseGateFindings({ rev, previousTag }, io ?? gateIo!.defaultIo(repoRoot));
+  for (const finding of findings) console.error(finding);
+  console.log(`release gate report: ${findings.length} finding(s) on ${rev} (previous tag ${previousTag ?? 'none'})`);
+  if (typeof flags.summary === 'string') fs.appendFileSync(flags.summary, renderGateReport(rev, findings));
+  return 0;
+}
+
+if (import.meta.main) {
+  const [command, ...rest] = process.argv.slice(2);
+  if (command !== 'gate') {
+    console.error(GATE_USAGE);
+    process.exit(2);
+  }
+  process.exit(await runGateCli(rest));
 }

@@ -4,7 +4,7 @@ summary: "ready-backlog, the perpetual initiative of this repo: open pull reques
 status: current
 review_trigger: "when the goals, the stop rule or the drain rule of the initiative change"
 created: 2026-12-22
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-085-initiatives-in-queue-state.md
 ---
@@ -24,8 +24,8 @@ Every planner, implementer and reviewer of its milestones gets this text (`initi
 | Goals | Not-goals |
 |---|---|
 | Open agent pull requests come first: none stays without activity for more than 24 h unless it waits on the owner | Tag, publish or delete a release |
-| Ready issues are worked in Pareto order, dependencies first | Merge the release gate while the coverage baseline still lists a unit |
-| `e2e/coverage-baseline.json` reaches zero uncovered units, so the held release gate can merge | Weaken a test, a guard or a check to make a change pass |
+| Ready issues are worked in Pareto order, dependencies first | Make the release gate block a release (ADR-053, report only) |
+| `e2e/coverage-baseline.json` reaches zero uncovered units | Weaken a test, a guard or a check to make a change pass |
 | | Fix something noticed outside the planned touch paths in the same pull request; file an issue instead |
 | | Put content of a private repository into code, docs, issues or pull requests |
 
@@ -40,8 +40,6 @@ Every planner, implementer and reviewer of its milestones gets this text (`initi
 The `D` milestones finish open pull requests. Every `M` milestone depends on each `D` milestone that was open when it was designed.
 
 **Exit condition of a drain**: every pull request it lists is merged, closed or waiting on the owner, and, where it sets `stale_hours: 24`, no open agent pull request has been without activity for more than 24 h with no worker on it. The forge sync checks it every turn (`phase-handle.md` § Drain milestones).
-
-The release-gate stack (#2455, #2470, #2471) waits on the owner by decision PD-53: once merged, it refuses every release until the coverage baseline is empty. It therefore never blocks the drain, and it merges last, after the coverage burn-down (#2465, #2596).
 
 ## Keeping it going
 
