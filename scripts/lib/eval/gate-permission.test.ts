@@ -36,7 +36,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       expect([written, permits(`bun run --cwd ${sandbox} ${written}/scripts/carry-staged-artifacts.ts${close} ${carryArgs()}`)]).toEqual([written, true]);
     }
     expect(permits(`bun run --cwd ${pluginDir} scripts/route-artifacts.ts ${dispatchArgs()}`)).toBe(true);
-    expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir ${sandbox}/.blackhole --phase pr --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt`)).toBe(true);
+    expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir ${sandbox}/.blackhole --phase pr --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt --base-ref origin/main`)).toBe(true);
     expect(permits(`bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/route-artifacts.ts \\\n  ${dispatchArgs()}\n`)).toBe(true);
     expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir "${sandbox}/.blackhole" --phase dispatch`)).toBe(true);
   });
@@ -257,7 +257,7 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
 
   it('takes only the flags and values the gates need', () => {
     const script = `bun run ${pluginDir}/scripts/route-artifacts.ts`;
-    for (const args of ['--issue 0', '--issue x', '--phase review', `--diff-file ${root}/d`, 'constructor x', '--issue', `${sandbox}/a ${sandbox}/b`, '--campaign-dir -x']) {
+    for (const args of ['--issue 0', '--issue x', '--phase review', `--diff-file ${root}/d`, 'constructor x', '--issue', `${sandbox}/a ${sandbox}/b`, '--campaign-dir -x', '--base-ref main:documentation', '--base-ref --output=x']) {
       expect([args, permits(`${script} ${args}`)]).toEqual([args, false]);
     }
     expect(permits(`bun run ${pluginDir}/scripts/carry-staged-artifacts.ts ${carryArgs()} --config ${sandbox}/c.json`)).toBe(false);

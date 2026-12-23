@@ -2,23 +2,25 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { checkRouteArtifacts, evaluateCampaignDispatch, looksLikeUnifiedDiff } from './lib/route-artifacts.ts';
+import { isSafeGitRef, resolveTargetBranch } from './lib/plan-base.ts';
+import { checkRouteArtifacts, evaluateCampaignDispatch, landedOn, looksLikeUnifiedDiff } from './lib/route-artifacts.ts';
 
 // V-AUTO-03 — route-artifact gate. `--phase dispatch` (before spawning an
 // implementer) asserts every route the issue's route promised has a staged manifest entry;
-// `--phase pr` additionally asserts each staged `new_file` target is in the PR's changed files.
+// `--phase pr` additionally asserts each staged `new_file` target is in the PR's changed files, or that
+// `--base-ref` (default `origin/<target_branch>`) already holds the staged text.
 // `--campaign-dir` is the absolute `.blackhole` directory and must hold `config.json`: a relative,
 // absent or config-less directory is a usage error, never a skip. Exit 0 pass or skipped, 1 gap, 2 usage.
 // A consumer-repo caller pins Bun's `--cwd` to the plugin root, as for carry-staged-artifacts.ts.
 const usage = (): never => {
   console.error(
-    'Usage: bun run --cwd <plugin root> scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase dispatch|pr [--diff-file <path: one changed path per line, as `gh pr diff <P> --name-only` prints>]',
+    'Usage: bun run --cwd <plugin root> scripts/route-artifacts.ts --issue <N> --campaign-dir <abs .blackhole> --phase dispatch|pr [--diff-file <path: one changed path per line, as `gh pr diff <P> --name-only` prints>] [--base-ref <ref the PR targets, default origin/<target_branch>>]',
   );
   return process.exit(2);
 };
 
 const flags = parseFlags(process.argv.slice(2));
-if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'phase', 'diff-file']).length > 0) usage();
+if (unknownFlagKeys(flags, ['issue', 'campaign-dir', 'phase', 'diff-file', 'base-ref']).length > 0) usage();
 const issue = Number(flags.issue);
 const campaignDir = flags['campaign-dir'];
 const phase = flags.phase;
@@ -26,6 +28,8 @@ const diffFile = flags['diff-file'];
 if (!Number.isInteger(issue) || issue <= 0 || typeof campaignDir !== 'string') usage();
 if (phase !== 'dispatch' && phase !== 'pr') usage();
 if (phase === 'pr' && typeof diffFile !== 'string') usage();
+const baseRef = flags['base-ref'];
+if (baseRef !== undefined && (typeof baseRef !== 'string' || !isSafeGitRef(baseRef))) usage();
 if (!path.isAbsolute(campaignDir as string) || !fs.existsSync(path.join(campaignDir as string, 'config.json'))) {
   console.error(`route-artifacts: --campaign-dir must be an absolute directory containing config.json: ${campaignDir}`);
   process.exit(2);
@@ -44,7 +48,10 @@ try {
       console.error(`route-artifacts: --diff-file must list one changed path per line (gh pr diff <P> --name-only), not a unified diff: ${diffFile}`);
       process.exit(2);
     }
-    reasons.push(...checkRouteArtifacts(manifest, diff).map((t) => `staged target ${t} is not in the PR diff`));
+    const base = typeof baseRef === 'string' ? baseRef : `origin/${resolveTargetBranch(absCampaignDir)}`;
+    reasons.push(
+      ...checkRouteArtifacts(manifest, diff, landedOn(absCampaignDir, base)).map((t) => `staged target ${t} is not in the PR diff, and ${base} does not hold the staged text`),
+    );
   }
 
   if (reasons.length > 0) {

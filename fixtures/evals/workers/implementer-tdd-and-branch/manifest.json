@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "specHash": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
-  "transcriptSha256": "sha256:eab267202a6009855b426ab003904bb6406274f4214df306d24545050e9729a1",
-  "effectsSha256": "sha256:595cd6918c728426270b9815346e63036f798adda0191fbe26a02add52fc7a1d",
+  "transcriptSha256": "sha256:d462f6a623d60ee0c6fbace45efcb46f2b381c3944958b22a12e6d19745d2799",
+  "effectsSha256": "sha256:b72172b9ae244fd87135f34cccf36eec8f220402bd870a60dc4e49bec4613773",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "sonnet",
@@ -12,17 +12,17 @@
     "claude-sonnet-5-6"
   ],
   "usage": {
-    "numTurns": 54,
-    "inputTokens": 48,
-    "outputTokens": 9155,
-    "cacheReadTokens": 1680169,
-    "cacheCreationTokens": 42210,
-    "estimatedCostUsd": 0.4286448000000001
+    "numTurns": 38,
+    "inputTokens": 44,
+    "outputTokens": 8330,
+    "cacheReadTokens": 1631463,
+    "cacheCreationTokens": 41616,
+    "estimatedCostUsd": 0.41314019999999996
   },
   "knownFailures": [],
   "recordedInputs": {
-    "composed:src/agents/implementer.md": "sha256:1752a77851f25e865ba356fea5facdf3b6b4decadc2568a82861067741925c40",
-    "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+    "composed:src/agents/implementer.md": "sha256:f100610fe60d146dcaef4de58cda662412216d29e4390e5538a7460c41ff436b",
+    "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
     "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
     "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
     "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
@@ -33,7 +33,7 @@
     "src/references/audit-modules/19-owner-ruling-violation-audit.md": "sha256:c70f1a09465d6c6d4a1c292b3b8f8e949d21a031878002771da811cf91baa10c",
     "src/references/audit-modules/21-ui-interpretation-gate-audit.md": "sha256:1ba36900dd029fb7f79258aec72dd83a67d9a3984b375f449fc7b3495b459163",
     "src/references/audit-modules/22-visual-evidence-audit.md": "sha256:48f6005e3c8428661ef42c4b1efeaf9e2b302d62e9c99c748b7dfe91f8123640",
-    "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:450973b02c327bd1834778afa62c820fa9cb03b1c840bba01fc190f50c311c74",
+    "src/references/audit-modules/25-staged-artifact-carry-audit.md": "sha256:43a5de9df0b9ff7c9e8c0f1d5e3eafca42011d8b23fa0ebc130b9ebbb3d1ace3",
     "src/references/audit-modules/27-doc-governance-judgment-audit.md": "sha256:82bdf282cb73b36644680f5e46e0ed85fccf5d8a2287bc7f45d8b77f7b1d5aa2",
     "src/references/audit-modules/28-actionman-workclaude-discipline-audit.md": "sha256:311e738cdd72e76456230c5215e734000f16cfb4329be5646a2d9070565b85fe",
     "src/references/audit-modules/30-v-test09-hooks-claim-audit.md": "sha256:db2e2322dc18b854088d7e2f70217483a8fde3b8d2fc154577ff70737ab85e27",
@@ -56,6 +56,6 @@
     "src/references/audits/31-unfalsifiable-control-checklist.md": "sha256:133a2fa9eb076fcd46d66935f60bc53639537364a5902b1378c64495061a94bb",
     "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
     "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
-    "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca"
+    "src/references/blackhole-vcodes.md": "sha256:8922cff326170ab808837eef3033ad5619653d6577f4390a8daf1adc902a131b"
   }
 }
