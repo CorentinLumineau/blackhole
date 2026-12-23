@@ -327,8 +327,7 @@ function pipelineVerdict(pr, queue):
         return "not_detected"
 
     facts = queue.issues[pr.issue].pr_facts     # written by scripts/forge-sync.ts; re-run it after every push
-    read = facts.verdict_read                    # absent on a forge that cannot date a label
-    if read and read.head != pr.headRefOid:
+    if facts.verdict_read and facts.verdict_read.head != pr.headRefOid:   # absent where a label has no date
         return "not_detected"                    # facts are of an older head
 
     if facts.verdict == "LGTM":
@@ -338,12 +337,7 @@ function pipelineVerdict(pr, queue):
     return "not_detected"   # pipeline installed but hasn't verdicted this HEAD yet
 ```
 
-The verdict is `pr_facts.verdict` from the forge sync, never the labels read by hand. On GitHub the
-sync dates the label (its `labeled` event against the time the head reached its branch, as owner
-approval is dated): a label older than the head, or one it cannot date, records `null`. The one
-exception is an `LGTM` whose head moved while the entry awaits the artifact promotion (`forge-sync.md`
-§ 5). Gitea and GitLab cannot date a label, so there the label is taken as it stands. `not_detected` is also the result when the
-pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
+The verdict is `pr_facts.verdict` from the forge sync (dating rule and its one exception: `forge-sync.md` § Review label dating), never the labels read by hand. `not_detected` is also the result when the pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
 posted any verdict on the current HEAD — the merge protocol treats this the same as "no pipeline"
 for this turn (proceeds to Step 1) and re-checks next turn; it does not block indefinitely on a
 bot that has not run yet.
