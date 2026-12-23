@@ -267,12 +267,14 @@ precedence chain above it.
 When the returned `planner` worker JSON carries `track: "design"` and `status: "ready"` — only
 possible when `planner-tracks/04-design-track.md` §4.8's gate produced it via `scripts/design-aggregate.ts`'s verdict
 — the design is decided and promoted without a design question, but dispatch still needs one
-recorded owner approval (ADR-069): park it (`askOrPark()`, `--gate design-approval`, `notes: awaiting-design-approval`).
+recorded owner approval (ADR-069): park it (`decision-parking.md` § Design and concept approvals, `--gate design-approval`,
+`notes: awaiting-design-approval`).
 
 **After the approval** — once the design is `ready` (promoted here, or by the resume below) and its approval is recorded:
 spawn `planner` with no `track` directive and the design note `plans/issue-N-design.md` as input, then apply the
-Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. In a `campaign-chains` `decide` run,
-pass `design_approved: true` on the issue.
+Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. `wave-plan.ts` derives this state and drops
+the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on a `needs_design`
+issue whose receipt chain starts at `plan`.
 
 The orchestrator applies only the worker JSON's `status` field as returned — it never
 re-derives or second-guesses the verdict itself: this dispatch branch has no code path that
@@ -280,8 +282,8 @@ inspects design-note *content*, only the JSON `status` field, so there is no way
 alone (independent of the script) could route an issue past the human gate.
 
 When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — dispatch is unchanged from today: the design artifact routes to the
-unconditional `AskQuestion` gate (through `askOrPark()`, `clarify-gates.md` § C3 adapter).
+returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+`decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct
 contract — see § Design-Approval Resume Dispatch below.

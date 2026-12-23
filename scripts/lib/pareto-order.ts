@@ -88,6 +88,8 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
   const notes = issue.notes ?? '';
   if (issue.dispatch) return held('running');
+  // An audit entry's only pull request is the audit's draft, which the owner alone merges or closes.
+  if (issue.kind === 'audit') return held('owner');
   // An adopted PR is not foreign work: its lane or bot note must not strand it, so the adoption steps
   // run ahead of FOREIGN_HOLD. A live session, the owner and a trunk fix still hold it.
   if (issue.adopted && issue.adopted.pr === issue.pr && issue.adopted.stage !== 'done') {
@@ -341,7 +343,7 @@ export function planWave(input: WaveInput): WavePlan {
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
       else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
-        const chain = chainFor(issue.route, issue.kind);
+        const chain = chainFor(issue.route, issue.kind, issue.design_approved);
         const next = stepAfterPhase(chain.steps, issue.phase);
         const kind = issue.phase === undefined || issue.phase === 'handle' ? 'new' : 'continue';
         if (chain.park) hold(n, 'park', [chain.park]);

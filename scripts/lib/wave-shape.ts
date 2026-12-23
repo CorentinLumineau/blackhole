@@ -42,13 +42,14 @@ export const ROUTE_CHAINS: Array<{ name: string; when: (route: Flags) => boolean
 
 const PARK_FLAGS = ['needs_split', 'needs_clarification'] as const;
 
-/** The step chain a route walks, or the park flag that stops it (`park` set, no steps). An audit entry (`kind: audit`) walks only the audit route. */
-export function chainFor(route: Flags | null | undefined, kind?: string): { park: string | null; steps: ChainStep[] } {
+/** The step chain a route walks, or the park flag that stops it (`park` set, no steps). An audit entry (`kind: audit`) walks only the audit route, and an approved design is not drafted again. */
+export function chainFor(route: Flags | null | undefined, kind?: string, designApproved?: boolean): { park: string | null; steps: ChainStep[] } {
   const flags = route ?? {};
   const parked = PARK_FLAGS.find((f) => flags[f] === true);
   if (parked) return { park: `${parked}: park`, steps: [] };
   if (kind === 'audit') return { park: null, steps: ['audit'] };
-  return { park: null, steps: ROUTE_CHAINS.find((row) => row.when(flags))?.steps ?? DEFAULT_CHAIN };
+  const steps = ROUTE_CHAINS.find((row) => row.when(flags))?.steps ?? DEFAULT_CHAIN;
+  return { park: null, steps: designApproved ? steps.filter((s) => s !== 'brainstorm' && s !== 'design') : steps };
 }
 
 const PHASE_ORDER = ['handle', 'plan', 'implement', 'review', 'loop'];

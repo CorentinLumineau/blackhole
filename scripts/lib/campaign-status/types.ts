@@ -82,6 +82,8 @@ export type QueueIssue = {
   epic_parent?: number | null;
   /** `audit` when the issue carries a label of `audit_scope_labels`; written by the forge sync, absent on every other entry. */
   kind?: 'audit';
+  /** Set in memory by `withApprovedDesigns`, never stored: the chain skips the design steps. */
+  design_approved?: boolean;
   route?: Route;
   /** Grouped dispatch (`wave_scheduling.pr_sizing`); absent until the grouping engine writes them. */
   group_id?: string;

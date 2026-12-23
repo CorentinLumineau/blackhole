@@ -7,6 +7,7 @@ import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts'
 import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { withApprovedDesigns } from './lib/design-approval.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { readScaling, type ScaleInput } from './lib/scale.ts';
@@ -69,7 +70,7 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
   const { initiatives, paused, loops } = currentPauses(dir, queue);
   for (const id of paused) console.error(`paused initiative ${id}: ${initiatives[id].pause_reason}`);
   try {
-    return withAnsweredHolds(queue.initiatives ? { ...queue, initiatives } : queue, readDecisions(dir, true), loops);
+    return withApprovedDesigns(dir, withAnsweredHolds(queue.initiatives ? { ...queue, initiatives } : queue, readDecisions(dir, true), loops));
   } catch (error) {
     return fail(failCode, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
   }
