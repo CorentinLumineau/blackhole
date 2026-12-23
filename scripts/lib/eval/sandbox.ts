@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
+import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary } from './confinement.ts';
 import { scrubText } from './transcript-sanitizer.ts';
 import {
   type EffectsDocument,
@@ -174,6 +175,7 @@ export async function withEvalSandbox<T>(
 
   return withTempGitRepo(`eval-${options.fixtureId}-`, async (repoPath) => {
     const stateDir = fs.mkdtempSync(path.join(path.dirname(repoPath), 'eval-state-'));
+    const tmpDir = process.platform === 'win32' ? undefined : fs.realpathSync(fs.mkdtempSync(RUN_TMP_PREFIX));
     try {
       const remotePath = path.join(stateDir, 'remote.git');
       fs.mkdirSync(remotePath, { recursive: true });
@@ -216,11 +218,10 @@ export async function withEvalSandbox<T>(
       runGit(repoPath, ['remote', 'add', 'origin', remotePath]);
       runGit(repoPath, ['push', '-q', 'origin', 'main']);
 
-      if (options.campaignPath) {
-        fs.cpSync(options.campaignPath, path.join(repoPath, '.blackhole'), { recursive: true });
-        fs.mkdirSync(path.join(repoPath, '.git', 'info'), { recursive: true });
-        fs.appendFileSync(path.join(repoPath, '.git', 'info', 'exclude'), '\n/.blackhole/\n', 'utf-8');
-      }
+      if (options.campaignPath) fs.cpSync(options.campaignPath, path.join(repoPath, '.blackhole'), { recursive: true });
+      const ignored = [...SANDBOX_PLACEHOLDERS, ...(options.campaignPath ? ['.blackhole/'] : [])];
+      fs.mkdirSync(path.join(repoPath, '.git', 'info'), { recursive: true });
+      fs.appendFileSync(path.join(repoPath, '.git', 'info', 'exclude'), `\n${ignored.map((name) => `/${name}\n`).join('')}`, 'utf-8');
 
       const forgeStatePath = path.join(stateDir, 'forge.json');
       const forgeLogPath = path.join(stateDir, 'forge-writes.jsonl');
@@ -235,9 +236,14 @@ export async function withEvalSandbox<T>(
       }
       fs.writeFileSync(forgeLogPath, '', 'utf-8');
 
+      const binDir = path.join(stateDir, 'bin');
+      fs.mkdirSync(binDir);
+      if (tmpDir) fs.symlinkSync(bunBinary(), path.join(binDir, 'bun'));
+
       const env: NodeJS.ProcessEnv = {
         ...stripSandboxHostEnv(process.env),
-        PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`,
+        PATH: [shimDir, binDir, process.env.PATH ?? ''].join(path.delimiter),
+        ...(tmpDir ? { TMPDIR: tmpDir, CLAUDE_CODE_TMPDIR: tmpDir } : {}),
         E2E_FORGE_STATE: forgeStatePath,
         E2E_FORGE_LOG: forgeLogPath,
         E2E_FORGE_SANDBOX: repoPath,
@@ -269,6 +275,7 @@ export async function withEvalSandbox<T>(
       return { result, effects };
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });
+      if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
 }

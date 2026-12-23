@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary } from './confinement.ts';
 import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
 
 const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
@@ -129,6 +130,36 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
       JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8')),
     );
     expect(result.issues).toEqual([]);
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('what a confined command needs', () => {
+  it('finds bun outside any home directory, and still the fake gh first', async () => {
+    await withEvalSandbox({ fixtureId: 'confined-path' }, (sb) => {
+      const [shim, bin] = sb.env.PATH!.split(path.delimiter);
+      expect(fs.existsSync(path.join(shim, 'gh'))).toBe(true);
+      expect(bin).toBe(path.join(sb.stateDir, 'bin'));
+      expect(fs.readdirSync(bin)).toEqual(['bun']);
+      expect(fs.readlinkSync(path.join(bin, 'bun'))).toBe(bunBinary());
+    });
+  });
+
+  it('has a temporary directory of its own, gone with the sandbox', async () => {
+    const { result } = await withEvalSandbox({ fixtureId: 'confined-tmp' }, (sb) => {
+      expect(sb.env.CLAUDE_CODE_TMPDIR).toBe(sb.env.TMPDIR);
+      expect(fs.statSync(sb.env.TMPDIR!).isDirectory()).toBe(true);
+      return sb.env.TMPDIR!;
+    });
+    expect(result).toContain(RUN_TMP_PREFIX);
+    expect(fs.existsSync(result)).toBe(false);
+  });
+
+  it('sees none of the names the sandbox puts in the repository as a change', async () => {
+    const { effects } = await withEvalSandbox({ fixtureId: 'confined-placeholders' }, (sb) => {
+      for (const name of SANDBOX_PLACEHOLDERS) fs.writeFileSync(path.join(sb.repoPath, name), '');
+      expect(spawnSync('git', ['add', '-A', '-n'], { cwd: sb.repoPath, env: sb.env, encoding: 'utf-8' }).stdout).toBe('');
+    });
+    expect(effects.after.status).toEqual([]);
   });
 });
 
