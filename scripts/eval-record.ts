@@ -271,7 +271,8 @@ export function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
     const build = spawnSync(process.execPath, ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
     if (build.status !== 0) throw new Error(`build failed: ${build.stderr || build.stdout}`);
     const relative = path.relative(repoRoot, pluginDir);
-    if (digest(path.join(copy, relative)) !== digest(pluginDir)) {
+    const built = digest(path.join(copy, relative));
+    if (!built || built !== digest(pluginDir)) {
       throw new Error(`${relative} is out of sync with src/. Run \`bun run build\`, then retry.`);
     }
   } finally {
