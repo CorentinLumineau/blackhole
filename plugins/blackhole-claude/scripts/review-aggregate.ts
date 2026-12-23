@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, severityRank } from './lib/worker-json/constants.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
@@ -368,8 +368,11 @@ function applyConvergenceSeverity(
 export function dedupeFindings(findings: Finding[]): Finding[] {
   const byKey = new Map<string, Finding>();
 
+  // A closed ruling answers its own defect only: at its key, another root cause stays a finding of its own.
+  const ruled = new Set(findings.filter((f) => (OUTCOME_STATUSES as readonly string[]).includes(f.status ?? '')).map(dedupKey));
   for (const finding of findings) {
-    const key = dedupKey(finding);
+    const base = dedupKey(finding);
+    const key = ruled.has(base) ? `${base}\0${rootCauseKey(finding)}` : base;
     const existing = byKey.get(key);
     if (!existing || severityRank(finding.severity) > severityRank(existing.severity)) {
       byKey.set(key, finding);

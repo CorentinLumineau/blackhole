@@ -326,19 +326,18 @@ function pipelineVerdict(pr, queue):
     if not queue.pipeline_detection.actionman_workclaude:
         return "not_detected"
 
-    labels = getPrLabels(pr)                    # current PR labels, live read
-    head_sha = pr.headRefOid                     # current HEAD, re-checked after every push
+    facts = queue.issues[pr.issue].pr_facts     # written by scripts/forge-sync.ts; re-run it after every push
+    if facts.verdict_read and facts.verdict_read.head != pr.headRefOid:   # absent where a label has no date
+        return "not_detected"                    # facts are of an older head
 
-    if any(label matches "ai-review:LGTM" AND label.applied_at_sha == head_sha for label in labels):
+    if facts.verdict == "LGTM":
         return "lgtm"
-    if any(label matches "ai-review:(NEEDS_CHANGES|CRITICAL_ISSUES)" for label in labels):
+    if facts.verdict in ("NEEDS_CHANGES", "CRITICAL_ISSUES"):
         return "needs_changes"
     return "not_detected"   # pipeline installed but hasn't verdicted this HEAD yet
 ```
 
-Checked against the PR's **current HEAD SHA** — a stale `LGTM` label from a prior SHA does not
-count; the verdict is re-checked after every push. `not_detected` is also the result when the
-pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
+The verdict is `pr_facts.verdict` from the forge sync (dating rule and its one exception: `forge-sync.md` § Review label dating), never the labels read by hand. `not_detected` is also the result when the pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
 posted any verdict on the current HEAD — the merge protocol treats this the same as "no pipeline"
 for this turn (proceeds to Step 1) and re-checks next turn; it does not block indefinitely on a
 bot that has not run yet.

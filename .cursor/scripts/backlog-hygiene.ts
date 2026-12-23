@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readScope } from './forge-scope.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import {
   applyCloseProposals,
   closeCandidates,
@@ -452,13 +452,17 @@ async function main(): Promise<void> {
     console.error(`${prefix}${USAGE}`);
     process.exit(2);
   }
+  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  });
 
   const dir = path.resolve(
     process.cwd(),
     typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole',
   );
   const opts: RunOptions = {
-    dryRun: flags['dry-run'] === true,
+    dryRun,
     lane: typeof flags.lane === 'string' ? flags.lane : undefined,
     proposalsFile: typeof proposalsFile === 'string' ? proposalsFile : undefined,
   };
