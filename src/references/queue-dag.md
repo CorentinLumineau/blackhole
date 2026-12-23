@@ -391,7 +391,7 @@ The queue entry's own `touch_paths` is set from the same plan when the planner r
 (`phase-plan.md`, `--plan-touch-paths <N>`), so Step 3's overlap deferral reads the plan's paths too. The same script re-checks a PR that already exists
 (`phase-loop.md` Step 0.4). When it names a
 parent — the **tip** of the chain rooted at the lowest-numbered other issue with an open PR and
-overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-stack.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
+overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-member-guard.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
 
 1. Cut the branch from the parent PR's `headRefName` returned as `<parentBranch>` (`<lane>/issue-<N>`
    when a lane is active, else `blackhole/issue-<N>`; `worktree-path.ts --base origin/<parentBranch>`,

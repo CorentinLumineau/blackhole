@@ -2,12 +2,12 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { root } from './checks/check-utils.ts';
 import { hermeticEnv } from './lib/campaign-status/test-host-env.ts';
 
 // What a mode really loads: a preload hook logs each TypeScript module the spawned CLI resolves, so
 // a lazy import that every mode still awaits is caught as well as a static one.
 
+const root = path.resolve(import.meta.dir, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-startup-modules-'));
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
