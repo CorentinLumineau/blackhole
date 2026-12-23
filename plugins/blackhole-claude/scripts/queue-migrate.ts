@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { DONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -135,8 +135,11 @@ export function parseCliArgs(argv: string[], cwd: string = process.cwd()): { cam
   if (unknown.length) return { error: `Unknown flag(s): ${unknown.join(', ')}` };
   const dir = flags['campaign-dir'];
   if (dir === true) return { error: '--campaign-dir needs a value' };
-  if (flags.apply !== undefined && flags.apply !== true) return { error: '--apply takes no value' };
-  return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: flags.apply === true };
+  try {
+    return { campaignDir: path.resolve(cwd, dir ?? '.blackhole'), apply: booleanFlag(flags, 'apply') };
+  } catch (error) {
+    return { error: (error as Error).message };
+  }
 }
 
 if (import.meta.main) {

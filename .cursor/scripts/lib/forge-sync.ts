@@ -16,7 +16,7 @@ import { liveMarker } from './record-adoption.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel, NEEDS_CHEF_LABEL } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
-import type { PrFacts, QueueIssue, QueueJson } from './campaign-status/types.ts';
+import type { PrFacts, QueueIssue, QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import { loopIssueTitle } from './improvement-loop/next.ts';
 import type { Loop } from './improvement-loop/read-loops.ts';
@@ -55,6 +55,11 @@ export type SyncInput = {
   /** Sessions of the live peers, claiming or not. */
   livePeerSessions?: string[];
   /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
+  /**
+   * Per PR number, the dating of its `ai-review:*` label (`readVerdictDates`). Present: the forge can date a label, and one
+   * set before the current head, or not dated, records no verdict. Absent: the label is taken as it stands.
+   */
+  verdictReads?: Record<number, VerdictRead>;
   landings?: Record<number, PrLanding | null>;
   /** Queue keys the forge says do not exist (`readIssues`): such an entry is closed. An entry absent from `issues` and from this set is unread and kept. */
   closeIfUnlisted?: ReadonlySet<string>;
@@ -351,14 +356,46 @@ const landingState = (p: ForgePr, rows: Map<number, ForgePr>): PrFacts['state'] 
 };
 
 /** What the sync read of PR `n`: its window row, else its landing read, else `unknown` (never read as clean). */
-function prFactsOf(n: number, rows: Map<number, ForgePr>, landings: SyncInput['landings'], now: string): PrFacts {
+function prFactsOf(n: number, rows: Map<number, ForgePr>, input: SyncInput): PrFacts {
+  const { landings, now, verdictReads } = input;
   const row = rows.get(n);
   if (row) {
     const state = landingState(row, rows);
-    return { state, verdict: reviewOf(row.labels), mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now };
+    const label = reviewOf(row.labels);
+    const read = label ? verdictReads?.[n] : undefined;
+    const current = !verdictReads || (read?.label === label && read?.head === row.headRefOid && read?.current);
+    return { state, verdict: current ? label : null, mergeable: state === 'open' ? (row.mergeable ?? null) : null, read_at: now, ...(read ? { verdict_read: read } : {}) };
   }
   const landing = landings?.[n];
   return { state: landing?.state ?? 'unknown', verdict: null, mergeable: null, read_at: now };
+}
+
+/**
+ * The `verdictReads` of a sync: each of `prs` that is open and labelled, dated by `gapOf` (`approvalGap`). The read kept on
+ * a queue entry is reused while the label and head are the same and, for one that was not current, the PR is unchanged
+ * since: a re-added label changes it.
+ */
+export function readVerdictDates(
+  queue: SyncInput['queue'],
+  linked: number[],
+  prs: ForgePr[],
+  gapOf: (pr: ForgePr, verdict: string) => 'stale' | 'undated' | null,
+): Record<number, VerdictRead> {
+  const kept = new Map(Object.values(queue?.issues ?? {}).map((e) => [e.pr, (e as SyncedEntry).pr_facts?.verdict_read] as const));
+  const out: Record<number, VerdictRead> = {};
+  for (const row of prs.filter((p) => p.state === 'OPEN' && linked.includes(p.number))) {
+    const label = reviewOf(row.labels);
+    if (!label) continue;
+    const head = row.headRefOid ?? '';
+    const last = kept.get(row.number);
+    if (last && last.label === label && last.head === head && (last.current || (last.updated_at !== null && last.updated_at === row.updatedAt))) {
+      out[row.number] = last;
+      continue;
+    }
+    const gap = gapOf(row, label);
+    out[row.number] = { label, head, current: gap === null, updated_at: gap === 'undated' ? null : (row.updatedAt ?? null) };
+  }
+  return out;
 }
 
 /** The PR numbers of live entries on an open issue that the `prs` window has no row for: the ones to read through `readPrLanding`. */
@@ -507,7 +544,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     }
     let current = entry;
     if (state === 'OPEN' && typeof entry.pr === 'number') {
-      const facts = prFactsOf(entry.pr, prRows, input.landings, input.now);
+      const facts = prFactsOf(entry.pr, prRows, input);
       const tag = `#${entry.pr}`;
       // A merged PR that closes this issue by keyword is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
       const closesIt = closedIssues(prRows.get(entry.pr)?.body ?? '').includes(n);
@@ -552,11 +589,14 @@ export function syncQueue(input: SyncInput): SyncResult {
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
-      next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input.landings, input.now) } : bare;
+      next = typeof next.pr === 'number' ? { ...bare, pr_facts: prFactsOf(next.pr, prRows, input) } : bare;
       // A verdict is stale once the head moved; only an approved one waiting on `promote-artifact` keeps it, since that push carries docs, not code.
       const reviewed = next.last_review?.head_sha;
       const head = typeof next.pr === 'number' ? prRows.get(next.pr)?.headRefOid : undefined;
       const promoting = /\bartifact-unpromoted\b/.test(next.notes ?? '') || (next.adopted?.pr === next.pr && next.adopted?.stage === 'carry');
+      if (promoting && entry.pr === next.pr && entry.pr_facts?.verdict === 'LGTM' && next.pr_facts?.verdict_read?.label === 'LGTM') {
+        next = { ...next, pr_facts: { ...next.pr_facts, verdict: 'LGTM' } };
+      }
       if (next.last_review && !(next.last_review.status === 'approved' && promoting) && reviewed && head && reviewed !== head) {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;

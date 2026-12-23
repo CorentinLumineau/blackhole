@@ -2,8 +2,10 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
+import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
+import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter, ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -20,7 +22,7 @@ import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
 import { withoutStaleNotices } from './lib/open-pr-cap.ts';
@@ -276,7 +278,8 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
  * read-only), `readRuns` the CI runs behind the agent wait record (with an `adapter` alone none is kept), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
- * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window, and
+ * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window,
+ * `labelGap` the dating of a PR's review label against its head (GitHub only; with an `adapter` alone, none), and
  * `signs` what this host shows of a worker (its worktrees and the session registry), for a test. Outside a git repo there is no registry or local branch set.
  */
 export async function runForgeSync(
@@ -292,6 +295,7 @@ export async function runForgeSync(
     readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
     signs?: Pick<RepairView, 'activityAt' | 'ownerGone'>;
     readRuns?: ReadRuns;
+    labelGap?: (pr: ForgePr, label: string) => ApprovalGap | null;
   } = {},
 ): Promise<ForgeSyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
@@ -327,9 +331,9 @@ export async function runForgeSync(
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
-  const sync = (queue: QueueJson | null): ForgeSyncResult => {
+  const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
@@ -342,8 +346,13 @@ export async function runForgeSync(
     const openOf = (id: string): number[] => Object.entries(synced.queue.issues).flatMap(([n, e]) => (members.get(n) === id && !DONE_STATUSES.includes(e.status ?? '') ? [Number(n)] : []));
     return { ...synced, queue: { ...synced.queue, initiatives }, ...(paused.length ? { paused: paused.map((id) => ({ id, issues: openOf(id) })) } : {}), ...(drains.length ? { drains } : {}), ...(Object.values(settled).some((l) => l.length) ? { settled } : {}) };
   };
+  const repo = config.repo;
+  const labelGap = opts.labelGap ?? (!opts.adapter && adapter.forge === 'github' && repo ? (pr: ForgePr, label: string) => approvalGap(repo, pr, label) : null);
+  // Only the labels of pull requests the queue ends up holding are dated, so a first pass finds them.
+  const linkedPrs = labelGap ? Object.values(sync(first.queue).queue.issues).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
+  const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`)) : undefined;
   if (opts.dryRun) {
-    const dryResult: ForgeSyncResult = sync(first.queue);
+    const dryResult: ForgeSyncResult = sync(first.queue, verdictReads);
     if (fs.existsSync(ledgerPath)) {
       const ledger = readJsonFile(ledgerPath, ledgerPath) as { findings?: LedgerFinding[] };
       dryResult.ledgerReconciled = reconcileLedgerFromQueue(ledger.findings ?? [], dryResult.queue.issues ?? {}, now).summary;
@@ -353,7 +362,7 @@ export async function runForgeSync(
 
   // Re-read: a write made while the forge was being read is kept, and the sync applies on top of it.
   const latest = readQueue(queuePath);
-  const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue);
+  const result: ForgeSyncResult = sync(latest.raw === first.raw ? first.queue : latest.queue, verdictReads);
   const archiveDir = path.join(campaignDir, 'archive');
   parkLanded(campaignDir, queuePath, result, now);
   parkPaused(campaignDir, queuePath, result, now);
@@ -391,11 +400,15 @@ async function main(): Promise<void> {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     process.exit(2);
   }
+  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  });
   const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
   const campaignDir = path.resolve(process.cwd(), dir);
   try {
-    const result = await runForgeSync(campaignDir, { dryRun: flags['dry-run'] === true, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
-    if (flags['dry-run'] === true) console.log(JSON.stringify(result.queue, null, 2));
+    const result = await runForgeSync(campaignDir, { dryRun, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
+    if (dryRun) console.log(JSON.stringify(result.queue, null, 2));
     const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
     console.log(summaryLine(result, readScope(config)));
   } catch (error) {

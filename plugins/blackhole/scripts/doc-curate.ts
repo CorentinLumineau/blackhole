@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { applyArchive, planArchive, unreadNotice } from './lib/doc-curate.ts';
 
 const KNOWN_KEYS = ['repo-root', 'apply', 'check'];
@@ -23,10 +23,10 @@ function main(): void {
     return usage((error as Error).message);
   }
 
-  const apply = 'apply' in flags;
+  const apply = booleanFlag(flags, 'apply', usage);
   const check = 'check' in flags;
   if (apply && check) usage();
-  if ((apply && flags.apply !== true) || (check && flags.check !== true)) usage();
+  if (check && flags.check !== true) usage();
 
   const repoRoot = path.resolve(repoRootRaw);
   if (!fs.existsSync(repoRoot) || !fs.statSync(repoRoot).isDirectory()) {

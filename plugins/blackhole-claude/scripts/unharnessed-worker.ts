@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawn } from 'child_process';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import {
   THINKING_LEVELS,
@@ -36,6 +36,7 @@ const main = async () => {
   const flags = parseFlags(process.argv.slice(2));
   const unknown = unknownFlagKeys(flags, ['role', 'prompt', 'prompt-file', 'cwd', 'model', 'thinking', 'out', 'plugin-root', 'keep-session', 'dry-run']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+  const dryRun = booleanFlag(flags, 'dry-run', fail);
   if (!isAgentRole(flags.role)) fail(`--role must be one of ${AGENT_NAMES.join(', ')}`);
   const role = flags.role as Parameters<typeof resolveAgentFile>[1];
   if (flags.thinking !== undefined && !isThinkingLevel(flags.thinking)) fail(`--thinking must be one of ${THINKING_LEVELS.join(', ')}`);
@@ -78,7 +79,7 @@ const main = async () => {
     bin: process.env.UNHARNESSED_BIN || undefined,
   });
 
-  if (flags['dry-run'] === true) {
+  if (dryRun) {
     console.log(JSON.stringify({ ...command, agentFile: agentPath }, null, 2));
     return;
   }

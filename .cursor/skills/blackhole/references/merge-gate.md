@@ -326,18 +326,23 @@ function pipelineVerdict(pr, queue):
     if not queue.pipeline_detection.actionman_workclaude:
         return "not_detected"
 
-    labels = getPrLabels(pr)                    # current PR labels, live read
-    head_sha = pr.headRefOid                     # current HEAD, re-checked after every push
+    facts = queue.issues[pr.issue].pr_facts     # written by scripts/forge-sync.ts; re-run it after every push
+    read = facts.verdict_read                    # absent on a forge that cannot date a label
+    if read and read.head != pr.headRefOid:
+        return "not_detected"                    # facts are of an older head
 
-    if any(label matches "ai-review:LGTM" AND label.applied_at_sha == head_sha for label in labels):
+    if facts.verdict == "LGTM":
         return "lgtm"
-    if any(label matches "ai-review:(NEEDS_CHANGES|CRITICAL_ISSUES)" for label in labels):
+    if facts.verdict in ("NEEDS_CHANGES", "CRITICAL_ISSUES"):
         return "needs_changes"
     return "not_detected"   # pipeline installed but hasn't verdicted this HEAD yet
 ```
 
-Checked against the PR's **current HEAD SHA** — a stale `LGTM` label from a prior SHA does not
-count; the verdict is re-checked after every push. `not_detected` is also the result when the
+The verdict is `pr_facts.verdict` from the forge sync, never the labels read by hand. On GitHub the
+sync dates the label (its `labeled` event against the time the head reached its branch, as owner
+approval is dated): a label older than the head, or one it cannot date, records `null`. The one
+exception is an `LGTM` whose head moved while the entry awaits the artifact promotion (`forge-sync.md`
+§ 5). Gitea and GitLab cannot date a label, so there the label is taken as it stands. `not_detected` is also the result when the
 pipeline is installed (`queue.pipeline_detection.actionman_workclaude: true`) but has not yet
 posted any verdict on the current HEAD — the merge protocol treats this the same as "no pipeline"
 for this turn (proceeds to Step 1) and re-checks next turn; it does not block indefinitely on a

@@ -35,6 +35,9 @@ const sameKey = (a: State, b: State, issue: number): boolean =>
   a.vcode === b.vcode &&
   a.file === b.file &&
   (FILE_SCOPED.includes(a.vcode) || (a.line === b.line && (a.issue_ref ?? issue) === (b.issue_ref ?? issue)));
+// The aggregate hands prior rows back with their ledger id and status; a reviewer's own id is a temporary one and carries no status.
+const echoes = (finding: State, row: State): boolean =>
+  finding.status !== undefined && ledgerIdKey(finding.id) !== undefined && ledgerIdKey(finding.id) === ledgerIdKey(row.id) && finding.vcode === row.vcode && finding.file === row.file;
 
 export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr, head, reviewerAgent, now }: RecordReviewInput): RecordReviewPlan => {
   const agg = aggregate as State | null;
@@ -71,7 +74,7 @@ export const planRecordReview = ({ aggregate, reviewer, ledger, queue, issue, pr
   let next = Math.max(Number(base.next_id) || 1, ...rows.map((r) => idNumber(r.id) + 1));
   let appended = 0;
   for (const finding of agg.findings as State[]) {
-    if (rows.some((r) => LIVE.includes(r.status) && sameKey(r, finding, issue))) continue;
+    if (rows.some((r) => echoes(finding, r) || (LIVE.includes(r.status) && sameKey(r, finding, issue)))) continue;
     const { id: _temp, status: _prior, ...rest } = finding;
     rows.push({ ...rest, id: `F-${String(next).padStart(5, '0')}`, issue_ref: finding.issue_ref ?? issue, pr_ref: finding.pr_ref ?? pr, phase: 'review', created_at: now, status: 'open' });
     next += 1;
