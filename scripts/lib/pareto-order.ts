@@ -375,8 +375,14 @@ export function planWave(input: WaveInput): WavePlan {
     held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
   };
   const zonesOf = (c: WaveInput['campaigns'][number]): SoloZones => ({ solo_paths: c.soloPaths ?? input.sizing?.solo_paths ?? [], defaultTouchPaths: c.defaultTouchPaths });
-  // A member already planned with others stays with them: their plan covers it.
-  const apartFromMilestone = (c: WaveInput['campaigns'][number], i: QueueIssue): boolean => i.group_demoted === true || (i.group_id === undefined && needsOwnPr(i, c.issues, zonesOf(c)));
+  // Takes out of a milestone what cannot share its unit. A risky member that was already planned with others stays with those, whose plan covers it, and with nobody else.
+  const sharedPart = (c: WaveInput['campaigns'][number], all: Cand[]): Cand[] => {
+    const able = all.filter((x) => x.issue.group_demoted !== true);
+    const risky = able.filter((x) => needsOwnPr(x.issue, c.issues, zonesOf(c)));
+    const groups = new Set(risky.flatMap((x) => x.issue.group_id ?? []));
+    for (const id of groups) team(c, able.filter((x) => x.issue.group_id === id));
+    return able.filter((x) => !risky.includes(x) && !(x.issue.group_id !== undefined && groups.has(x.issue.group_id)));
+  };
   // With auto-scaling, the issues of a milestone nobody started yet, as they were before they were teamed (`splitMilestones`).
   const unstarted: Array<{ c: WaveInput['campaigns'][number]; fresh: Cand[]; begun: number[] }> = [];
   // Continuing members that were planned alone or in another group: a plan covers its own members, so they are not grouped again.
@@ -391,7 +397,8 @@ export function planWave(input: WaveInput): WavePlan {
     };
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
-      const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined && !apartFromMilestone(c, x.issue)).sort((a, b) => a.unit.issue - b.unit.issue);
+      const all = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined).sort((a, b) => a.unit.issue - b.unit.issue);
+      const mine = sharedPart(c, all);
       if (!input.scaling) {
         team(c, mine);
         continue;

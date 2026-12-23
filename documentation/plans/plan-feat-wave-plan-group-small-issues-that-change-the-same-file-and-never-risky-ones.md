@@ -79,3 +79,4 @@ Done means the acceptance criteria of the three tasks above.
 - 2026-12-23 — widen — `scripts/initiative-design.ts`, `scripts/initiative-design.test.ts`, `scripts/lib/initiative-design.test.ts` — the design reads the protected zones and the default paths from the config.
 - 2026-12-23 — widen — `scripts/lib/group-plan.ts`, `scripts/lib/group-plan.test.ts`, `src/references/phase-plan.md` — the threat model relies on `group-check.ts` to judge the paths of the plan, which it did not do for protected zones.
 - 2026-12-23 — widen — `scripts/lib/unit-size.ts`, `scripts/lib/unit-size.test.ts` — a size label in capitals passed as no size.
+- 2026-12-23 — widen — `scripts/wave-plan.test.ts`, `src/agents/planner.md` — a spec for the zones of each campaign, and the planner must return a `solo-path` finding instead of dropping the path.

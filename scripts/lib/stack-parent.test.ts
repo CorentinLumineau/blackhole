@@ -43,6 +43,7 @@ describe('mayTouch', () => {
     ['src/../db/a.ts', 'db/**', true],
     ['db/../src/a.ts', 'db/**', false],
     ['.', 'db/**', true],
+    ['./', 'db/**', true],
   ])('%s against %s: %p', (declared, glob, expected) => {
     expect(mayTouch(declared, glob)).toBe(expected);
   });
