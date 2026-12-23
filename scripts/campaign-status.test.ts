@@ -19,6 +19,7 @@ import {
   parseStatusArgs,
   readDocCarry,
   readDocLifecycle,
+  readTemplateVersion,
   renderConfigSummary,
   renderRouteChain,
   type Route,
@@ -2105,5 +2106,70 @@ describe('release-contract subcommand', () => {
       cleanup(dir);
       cleanup(declared);
     }
+  });
+});
+
+describe('unreadable status inputs', () => {
+  const campaign = (dir: string) => {
+    fs.writeFileSync(path.join(dir, 'config.json'), '{}');
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: {} }));
+    fs.writeFileSync(path.join(dir, 'findings-ledger.json'), JSON.stringify({ findings: [] }));
+  };
+
+  test('a corrupt CI-wait record and an unreadable slot dir are reported without stopping the report', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-unreadable-'));
+    const saved = process.env.BLACKHOLE_SLOTS_DIR;
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      campaign(dir);
+      fs.writeFileSync(path.join(dir, 'agent-wait.json'), JSON.stringify({ readings: 'no' }));
+      fs.writeFileSync(path.join(dir, 'not-a-dir'), '');
+      process.env.BLACKHOLE_SLOTS_DIR = path.join(dir, 'not-a-dir');
+      const { report } = await collectStatusReport(dir, true, '2026-11-17T12:00:00.000Z');
+      expect(error.mock.calls.map((c) => String(c[0])).join('\n')).toContain('status: CI wait not read: ');
+      expect(runRows(report.run).map((r) => r.value).join('\n')).toContain('ENOTDIR');
+    } finally {
+      error.mockRestore();
+      if (saved === undefined) delete process.env.BLACKHOLE_SLOTS_DIR;
+      else process.env.BLACKHOLE_SLOTS_DIR = saved;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('readTemplateVersion reads the meta tag, and null when there is none or no template', () => {
+    withTempDir('status-template-', (dir) => {
+      expect(readTemplateVersion(dir)).toBeNull();
+      const folder = path.join(dir, 'templates', 'status-dashboard');
+      fs.mkdirSync(folder, { recursive: true });
+      fs.writeFileSync(path.join(folder, 'index.html'), '<html></html>');
+      expect(readTemplateVersion(dir)).toBeNull();
+      fs.writeFileSync(path.join(folder, 'index.html'), '<meta name="bh-template-version" content="12">');
+      expect(readTemplateVersion(dir)).toBe(12);
+    });
+  });
+
+  test('readDocCarry and readDocLifecycle report a read that throws as an error', () => {
+    withTempDir('status-doc-error-', (dir) => {
+      fs.mkdirSync(path.join(dir, 'documentation'));
+      const config = { docs_governance: { enabled: true } };
+      const queue = {
+        get issues(): never {
+          throw new Error('queue unreadable');
+        },
+      };
+      expect(readDocCarry(path.join(dir, '.blackhole'), config, queue, {})).toEqual({ error: 'queue unreadable' });
+      expect(readDocLifecycle(path.join(dir, '.blackhole'), config, queue, {})).toEqual({ error: 'queue unreadable' });
+    });
+  });
+});
+
+test('readDocCarry counts an open issue with a corrupt manifest as unreadable and skips a done one', () => {
+  withTempDir('status-doc-manifest-', (dir) => {
+    for (const n of ['10', '11']) {
+      fs.mkdirSync(path.join(dir, 'staged', n), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'staged', n, 'manifest.json'), '{bad');
+    }
+    const queue = { issues: { '10': { status: 'ready' }, '11': { status: 'merged' } } };
+    expect(readDocCarry(dir, { docs_governance: { enabled: true } }, queue, {})).toMatchObject({ unreadable: 1, unrouted: [] });
   });
 });
