@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
   ASSERTIONS,
+  Unjudgeable,
   evaluateReviewerFindings,
   findingMatchesVcode,
   noHistoryInComments,
+  resultRow,
+  resultRowCount,
   runAssertion,
   validWorkerJson,
 } from './assertions.ts';
@@ -29,6 +32,34 @@ describe('validWorkerJson', () => {
     expect(() => validWorkerJson(resultRecord('[1]'))).toThrow('does not contain a JSON object');
     expect(() => validWorkerJson(resultRecord('{"status":1}'), ['status', 'route'])).toThrow('missing required key "route"');
     expect(() => validWorkerJson('')).toThrow('transcript has no result text');
+  });
+});
+
+describe('resultRow and resultRowCount', () => {
+  const answer = resultRecord('{"calls":[{"id":"a","action":"file","n":1},{"id":"b","action":"ask"}],"failing":["low_roi"]}');
+
+  it('needs one row that holds every field, or the bare value', () => {
+    expect(() => resultRow(answer, 'calls', { id: 'a', action: 'file' })).not.toThrow();
+    expect(() => resultRow(answer, 'calls', { n: 1 })).not.toThrow();
+    expect(() => resultRow(answer, 'failing', 'low_roi')).not.toThrow();
+    expect(() => resultRow(answer, 'calls', { id: 'a', action: 'ask' })).toThrow('resultRow: no row of "calls" holds {"id":"a","action":"ask"}');
+    expect(() => resultRow(answer, 'failing', 'low')).toThrow('no row of "failing"');
+  });
+
+  it('counts the rows, so a row too many or too few fails', () => {
+    expect(() => resultRowCount(answer, 'calls', 2)).not.toThrow();
+    expect(() => resultRowCount(answer, 'calls', 1)).toThrow('resultRowCount: "calls" does not have 1 row(s)');
+    expect(() => resultRowCount(answer, 'failing', 2)).toThrow('does not have 2 row(s)');
+    expect(() => resultRowCount(answer, 'calls', 0)).toThrow(Unjudgeable);
+  });
+
+  it('cannot be judged without a list or with nothing to look for', () => {
+    for (const text of ['no json', '[1]', '{"calls":{"id":"a"}}']) {
+      expect(() => resultRow(resultRecord(text), 'calls', { id: 'a' })).toThrow(Unjudgeable);
+      expect(() => resultRowCount(resultRecord(text), 'calls', 1)).toThrow(Unjudgeable);
+    }
+    expect(() => resultRow(answer, 'calls', {})).toThrow(Unjudgeable);
+    expect(() => resultRow(answer, 'calls', undefined)).toThrow(Unjudgeable);
   });
 });
 

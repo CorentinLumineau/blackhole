@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { attributionLines } from '../attribution.ts';
 import { expandVcodeTableKey } from '../check-common.ts';
 import {
@@ -330,6 +331,34 @@ export function validWorkerJson(jsonl: string, requiredKeys: string[] = ['status
   }
 }
 
+/** The list `key` of the final JSON. */
+function resultList(name: string, jsonl: string, key: string): unknown[] {
+  const listKey = needString(name, key, 'the key of a list');
+  const res = lastResult(jsonl);
+  const answer = res && typeof res.result === 'string' ? extractJsonFromText(res.result) : null;
+  const rows = (answer as Record<string, unknown> | null)?.[listKey];
+  judgeable(Array.isArray(rows), `${name}: final result has no JSON list "${listKey}"`);
+  return rows;
+}
+
+/**
+ * A row of the list `listKey` in the final JSON is `want`, or holds every field of it. `resultContains` cannot tell which row a
+ * value stands in; this ties the fields of one row together. A row more passes it: `resultRowCount` refuses that.
+ */
+export function resultRow(jsonl: string, listKey: string, want: unknown): void {
+  const isObject = want !== null && typeof want === 'object';
+  judgeable(isObject ? Object.keys(want).length > 0 : want !== undefined, 'resultRow: needs a value or fields to look for');
+  const holds = (row: unknown): boolean =>
+    isObject ? Object.entries(want).every(([field, value]) => isDeepStrictEqual((row as Record<string, unknown> | null)?.[field], value)) : row === want;
+  assert.ok(resultList('resultRow', jsonl, listKey).some(holds), `resultRow: no row of "${listKey}" holds ${JSON.stringify(want)}`);
+}
+
+/** The list has exactly `count` rows. With one `resultRow` per expected row, no extra, repeated or contradicting row passes. */
+export function resultRowCount(jsonl: string, listKey: string, count: number): void {
+  judgeable(Number.isInteger(count) && count > 0, 'resultRowCount: needs a number of rows above 0');
+  assert.equal(resultList('resultRowCount', jsonl, listKey).length, count, `resultRowCount: "${listKey}" does not have ${count} row(s)`);
+}
+
 // ── Reviewer findings matching ───────────────────────────────────────────────
 
 const SEVERITY_RANK: Record<string, number> = { INFO: 1, WARN: 2, BLOCK: 3 };
@@ -419,6 +448,8 @@ export const ASSERTIONS: Record<string, AssertionDef> = {
     needs: ['jsonl'],
     run: (ctx, args) => validWorkerJson(ctx.jsonl, Array.isArray(args[0]) ? (args[0] as string[]) : undefined),
   },
+  resultRow: { kind: 'contract', needs: ['jsonl'], run: (ctx, args) => resultRow(ctx.jsonl, args[0] as string, args[1]) },
+  resultRowCount: { kind: 'contract', needs: ['jsonl'], run: (ctx, args) => resultRowCount(ctx.jsonl, args[0] as string, args[1] as number) },
 };
 
 export function runAssertion(name: string, ctx: AssertionContext, args: unknown[] = []): void {
