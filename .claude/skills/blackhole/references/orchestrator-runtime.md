@@ -256,12 +256,10 @@ On **every orchestrator turn start** (including compaction recovery and session 
 after reading checkpoint and forge sync:
 
 1. **Main-clone freshness refresh, turn-start safety net (issue #792)**: run
-   `git fetch origin main && git merge --ff-only origin/main` in the orchestrator's own main
-   clone, before any of steps 2-5 below run. `.blackhole/` is fully `.gitignore`-excluded, so
-   this cannot conflict with campaign state; `--ff-only` fails closed (non-zero exit, no merge
-   attempted) on a dirty tracked-file working tree. Treat a non-zero exit as a blocker: resolve
-   it via the turn-start `git status --porcelain` dirty-check (`orchestrator.md` § Git &
-   Worktree Hygiene) before proceeding with this turn's recovery sequence. This runs **first**
+   `bun run scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main clone, before
+   any of steps 2-5 below run. State-kind handling, `Kept local state` lines and the non-zero exit
+   are those of `phase-loop.md` Merge protocol step 4.5; resolve a blocker before proceeding with
+   this turn's recovery sequence. This runs **first**
    in this list. This step is a secondary net alongside `phase-loop.md`'s post-merge refresh
    (Merge protocol step 4.5): the post-merge refresh closes the window opened by blackhole's own
    merges; this step additionally bounds staleness to at most one turn's worth of drift from any

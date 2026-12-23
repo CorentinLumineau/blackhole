@@ -1,14 +1,14 @@
 ## Conflict Resolution Gate
 
 Orchestrator Step 0.5 (`merge-conflict-protocol.md` § Trigger — Step 0.5) spawns the
-`implementer` in conflict-resolution mode when a PR is `CONFLICTING` against `main` before merge.
+`implementer` in conflict-resolution mode when a PR is `CONFLICTING` against `target_branch` before merge.
 The classification rule and resolution procedures live only in `merge-conflict-protocol.md` —
 this section documents the worker-side git mechanics and return shape, not the algorithm.
 
 *   **Trigger**: orchestrator's merge-pipeline Step 0.5 dispatch — a 5-Field Delegation Contract
     whose Objective/Output/Scope/Tools/Stop fields are summarized in
     `merge-conflict-protocol.md` § Worker delegation.
-*   **Git mechanics**: in the issue's `wt-<issue>` worktree (or, under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees)), `git fetch origin main`, then attempt
+*   **Git mechanics**: in the issue's `wt-<issue>` worktree (or, under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees)), `git fetch origin <target_branch>`, then attempt
     rebase or cherry-pick per `merge-conflict-protocol.md` § Attempt strategy. Classify and resolve
     mechanical hunks per `merge-conflict-protocol.md` § Classification rule — never restate that
     rule here.

@@ -399,6 +399,12 @@ refused. `doctor` reports the same result as a `state-kind` row at every start: 
 behind is a BLOCK, so it does not launch, and a failed fetch is a WARN. This is not
 the `state_store: local | branch` axis (ADR-049), which says whether the disk outlives the session.
 
+A main clone is refreshed with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/repo-state-guard.ts fast-forward`, never a bare
+`git merge --ff-only`, which refuses once upstream changes a state file the clone has modified. The
+command moves HEAD to `origin/<target_branch>`, keeps the uncommitted `.blackhole/` copy of every such
+file (it is the newer state) and names it, and exits 1 with nothing changed on a diverged branch or a
+conflicting dirty file outside `.blackhole/`.
+
 ## Doc-Health Signal
 
 Same cadence as § Sync above — start of every orchestrator turn (`doc-governance.md` §

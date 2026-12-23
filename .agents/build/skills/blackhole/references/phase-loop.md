@@ -231,12 +231,12 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    Under `merge_mode: leave-open`: skip the merge half (unchanged); still run the hold
    half on exit 1 so Chef sees why a green PR was not merged. Exit 2 (empty/malformed diff or bad flags): **do not merge** — fix the snapshot and retry.
 4.5. **Main-clone freshness refresh (issue #792, mandatory)**: immediately after step 4
-   succeeds, run `git fetch origin main && git merge --ff-only origin/main` in the
-   orchestrator's own main clone. `.blackhole/` is fully `.gitignore`-excluded
-   (`.gitignore:2`), so this fast-forward has no path to conflict with campaign state; the one
-   remaining hazard is a dirty **tracked** file, against which `--ff-only` fails closed
-   (non-zero exit, no merge attempted) rather than corrupting anything. Treat a non-zero exit
-   as a blocker: resolve it via the existing turn-start `git status --porcelain` dirty-check
+   succeeds, run `bun run scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main
+   clone (`blackhole-state.md` § State kind per repo). `tracked` state: uncommitted `.blackhole/`
+   files survive; for each `Kept local state` line, read `git diff HEAD -- <file>` and carry any
+   upstream-only entry into the local file before the next state write. `local` state is gitignored
+   and never involved. A non-zero exit (diverged branch, or a conflicting dirty file outside
+   `.blackhole/`) changes no file: treat it as a blocker, resolve it via the turn-start dirty-check
    (`orchestrator.md` § Git & Worktree Hygiene) before continuing this issue's post-merge work
    or dispatching further this turn. This closes the exact gap that caused issue #792's
    incident — a stale main clone silently disagreeing with a reviewer's independent check
