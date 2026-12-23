@@ -17,16 +17,16 @@ listed in [state-schemas.md](state-schemas.md).
 
 ## Version and compatibility window
 
-Each JSON output carries an integer `schema_version`, per command. A reader ignores keys it does not know
-and accepts the versions it was written for.
+Each JSON output carries an integer `schema_version`, per command. One rule covers all five commands,
+the one `schemas/scaling.json` states for `scale.ts`:
 
-- Any change to the printed keys or their types, or to the meaning of a key or an exit code, raises that
-  command's `schema_version`. `scripts/public-commands.test.ts` pins each shape. `scale.ts` is the
-  exception: `schemas/scaling.json` states its rule (an added field keeps the version).
-- A version stays supported for at least one minor release after the release that replaces it: a key or
-  exit code that is removed, renamed or given a new meaning keeps its old form that long, printed beside
-  the new one.
+- An added key keeps the version. A reader ignores keys it does not know and accepts the versions it was
+  written for.
+- A removed, renamed, retyped or redefined key or exit code raises the command's `schema_version`. The old
+  form stays for at least one minor release, beside the new one.
 - Output without `schema_version` comes from a release older than this document.
+
+`scripts/public-commands.test.ts` pins each shape and fails on any change to it, an added key included.
 
 ## Unsupported host
 
