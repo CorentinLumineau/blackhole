@@ -14,14 +14,25 @@ export const MIN_CLAUDE_VERSION = '2.1.357';
 /** Where a computer keeps the files of its users. A command sees none of it but the paths `confinedSettings` opens again. */
 const USER_FILE_ROOTS = ['/home', '/root', '/Users', '/mnt', '/media', '/srv', '/run/user', '/run/media', '/Volumes', '/tmp', '/private/tmp', '/var/tmp'];
 
-/** The name of a variable that likely holds a secret, such as the CLI's own token. `AUTHOR` is none: git takes the run's identity from it. */
-const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|PRIVATE|_KEY$|_PAT$|AUTH(?!OR)/i;
+/** The name of a variable that likely holds a secret, such as the CLI's own token. `GIT_AUTHOR_*` is none: git takes the run's identity from it. */
+const SECRET_NAME = /TOKEN|SECRET|PASSW|PASSPHRASE|CREDENTIAL|API_?KEY|PRIVATE|_KEY$|_PAT$|AUTH(?!OR(?:_|$))/i;
 
 /** The names the settings take. One other name, such as that of an exported shell function, and the CLI refuses all of them. */
 const VARIABLE_NAME = /^[A-Za-z_]\w*$/;
 
-/** What the CLI answers to each command once its sandbox has failed: the session goes on, with nothing it ran. */
-const SANDBOX_LOST = /Sandbox is required\b.{0,60}(?:stopped being available|failed to initialize)/;
+/**
+ * What the CLI answers to each command once its sandbox has failed: the session goes on, with nothing it ran, and ends as a
+ * success. These are the texts of `MIN_CLAUDE_VERSION`, and nothing else in the output tells such a run from a good one.
+ */
+const SANDBOX_LOST = new RegExp(
+  [
+    'Sandbox is required\\b.{0,60}(?:stopped being available|failed to initialize)',
+    'bridge socket is missing',
+    'Sandboxing is disabled for the rest of this session',
+    '[Tt]he sandbox could not create a folder',
+    'commands that would run in it are refused',
+  ].join('|'),
+);
 
 /**
  * Names the sandbox puts in the working directory while a command runs, to keep it from creating them. git would list them as
@@ -54,7 +65,7 @@ const withRealPaths = (paths: string[]): string[] => [...new Set(paths.flatMap((
 /**
  * The settings that confine the commands of one run: they read no user file but the checkout, the plugin under test, the
  * sandbox and the run's own temporary directory, write only in the last two and where the CLI always lets them
- * (`/tmp/claude`, `~/.npm/_logs`), and reach no host. The CLI does not start when the sandbox cannot.
+ * (`/tmp/claude`, and `~/.npm/_logs` where the home is not hidden), and reach no host. The CLI does not start when the sandbox cannot.
  */
 export function confinedSettings({ cwd, stateDir, toolsDir, pluginDir, env }: ConfinedRun): { sandbox: Record<string, unknown> } {
   const homes = [os.homedir(), os.tmpdir(), env.HOME].filter((dir): dir is string => !!dir);

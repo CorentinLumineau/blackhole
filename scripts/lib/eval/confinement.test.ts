@@ -61,12 +61,12 @@ describe('confinedSettings', () => {
     expect(envVars).toEqual(['CLAUDE_CODE_OAUTH_TOKEN', 'DB_PASSWORD', 'NPM_API_KEY'].map((name) => ({ name, mode: 'deny' })));
   });
 
-  it.each(['GITHUB_PAT', 'STRIPE_KEY', 'GPG_PASSPHRASE', 'BASIC_AUTH', 'NPM_CONFIG__AUTH'])('unsets %s', (name) => {
+  it.each(['GITHUB_PAT', 'STRIPE_KEY', 'GPG_PASSPHRASE', 'BASIC_AUTH', 'NPM_CONFIG__AUTH', 'AUTHORIZATION', 'PROXY_AUTHORIZATION'])('unsets %s', (name) => {
     expect(settings({ [name]: 'v' }).credentials.envVars).toEqual([{ name, mode: 'deny' }]);
   });
 
   it('leaves the identity git commits with, and never sends a name the CLI refuses', () => {
-    expect(settings({ GIT_AUTHOR_NAME: 'n', KEYBOARD: 'k', 'BASH_FUNC_get_token%%': '() { :; }' }).credentials.envVars).toEqual([]);
+    expect(settings({ GIT_AUTHOR_NAME: 'n', AUTHOR: 'a', KEYBOARD: 'k', 'BASH_FUNC_get_token%%': '() { :; }' }).credentials.envVars).toEqual([]);
   });
 
   it('reaches no host', () => {
@@ -92,6 +92,10 @@ describe('assertStayedConfined', () => {
   it.each([
     'Sandbox is required (sandbox.failIfUnavailable) and stopped being available in this session: bwrap exited',
     '{"type":"user","message":{"content":"Sandbox is required but failed to initialize: no bwrap"}}',
+    'Linux sandbox HTTP bridge socket is missing (socat may have died). Restart to retry.',
+    'Sandboxing is disabled for the rest of this session; restart to retry.',
+    'The sandbox could not create a folder that it must protect from the command',
+    'Until the sandbox can start, commands that would run in it are refused.',
   ])('refuses the record of a run that lost its sandbox: %s', (output) => {
     expect(() => assertStayedConfined(output)).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
   });

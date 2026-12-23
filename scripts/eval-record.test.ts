@@ -370,6 +370,23 @@ describe('eval-record CLI', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it.each([
+    ['error_during_execution', 0, 2],
+    ['success', 3, 2],
+    ['error_max_turns', 10, 0],
+  ])('a non-zero exit with a %s result after %i turns ends with status %i, and only a turn limit is recorded', async (subtype, turns, expected) => {
+    const runner: ClaudeRunner = () => ({ status: 1, stdout: `${JSON.stringify({ type: 'result', subtype, is_error: true, num_turns: turns, result: '' })}\n`, stderr: '' });
+    for (const [make, id] of [[makeRecordableRepo, 'workers/demo-worker'], [makeRecordableReviewerRepo, 'incidents/demo-reviewer']] as const) {
+      const dir = make();
+      try {
+        expect(await runCli(['--repo-root', dir], { runner, skipAuthCheck: true })).toBe(expected);
+        expect(fs.existsSync(path.join(dir, DEFAULT_EVALS_REL, id, 'transcript.jsonl'))).toBe(expected === 0);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  });
 });
 
 describe('buildClaudeArgs (hermetic recording)', () => {
@@ -569,7 +586,7 @@ describe('defaultClaudeRunner', () => {
   });
 
   it('raises an infrastructure error when the sandbox fails during the run', () => {
-    withClaudeStub('if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\necho "Sandbox is required but failed to initialize"', (dir) => {
+    withClaudeStub('if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\necho "Linux sandbox HTTP bridge socket is missing (socat may have died). Restart to retry."', (dir) => {
       expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
     });
   });
