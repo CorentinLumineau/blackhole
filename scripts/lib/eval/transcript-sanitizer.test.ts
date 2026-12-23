@@ -180,3 +180,18 @@ describe('canary refusals and record reduction', () => {
     expect(sanitizeTranscript('', host)).toBe('');
   });
 });
+
+describe('scrubbing before serialization', () => {
+  it.each([
+    ['after a newline', 'a\nqa@example.com'],
+    ['after a tab', 'a\tbuild.corp.lan'],
+  ])('keeps the tool call when an address sits %s', (_name, command) => {
+    const line = JSON.stringify({
+      type: 'assistant',
+      message: { content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command, [command]: 1 } }] },
+    });
+    const out = JSON.parse(sanitizeTranscript(line, { home: '/home/nobody', user: 'nobody' }));
+    const kept = `${command.slice(0, 2)}<redacted>`;
+    expect(out.message.content[0].input).toEqual({ command: kept, [kept]: 1 });
+  });
+});
