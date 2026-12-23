@@ -65,8 +65,7 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
   const gone = new Set<string>();
   if (live.length === 0) return { issues: open, gone };
   const issues = [...open, ...(await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED')];
-  // glab issue list takes one unpaged call that GitLab clamps to 100 rows, so its length proves nothing about completeness.
-  if (adapter.forge === 'gitlab' || open.length >= ISSUE_LIMIT) return { issues, gone };
+  if (open.length >= ISSUE_LIMIT) return { issues, gone };
   const listed = new Set(issues.map((i) => String(i.number)));
   for (const [n] of live.filter(([key]) => !listed.has(key))) {
     try {
@@ -78,6 +77,37 @@ async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promi
     }
   }
   return { issues, gone };
+}
+
+/** How long the forge gets to work out the mergeability a first read found unknown. */
+const MERGEABILITY_WAIT_MS = 1000;
+
+/**
+ * The PR rows, with `mergeable` read from the PR itself for each open one in `linked` whose list row does not carry it
+ * (GitHub's never does). The forge computes it on demand, so after the base moved the first read only starts the work and
+ * answers null: those are read once more, after one shared wait. A read that fails leaves it unknown.
+ */
+async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: ReadonlySet<number>, wait: (ms: number) => Promise<void>): Promise<ForgePr[]> {
+  const mergeable = new Map<number, ForgePr['mergeable']>();
+  const read = async (numbers: number[]): Promise<number[]> => {
+    const unknown: number[] = [];
+    for (const n of numbers) {
+      try {
+        const value = (await adapter.prView(n)).mergeable;
+        mergeable.set(n, value);
+        if (value === null) unknown.push(n);
+      } catch (error) {
+        console.error(`forge-sync: mergeability of PR #${n} not read, so it stays unknown until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+      }
+    }
+    return unknown;
+  };
+  const pending = await read(prs.filter((row) => row.state === 'OPEN' && row.mergeable === undefined && linked.has(row.number)).map((row) => row.number));
+  if (pending.length > 0) {
+    await wait(MERGEABILITY_WAIT_MS);
+    await read(pending);
+  }
+  return prs.map((row) => (mergeable.has(row.number) ? { ...row, mergeable: mergeable.get(row.number) } : row));
 }
 
 export type ForgeSyncResult = SyncResult & {
@@ -314,7 +344,7 @@ async function readLandedDeps(
  * read-only), `readRuns` the CI runs behind the agent wait record (with an `adapter` alone none is kept), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
  * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window,
  * `labelGap` the dating of a PR's review label against its head (GitHub only; with an `adapter` alone, none),
- * `headGap` what makes a head move more than an artifact promotion, and
+ * `headGap` what makes a head move more than an artifact promotion, `wait` the pause before an unknown mergeability is read again, and
  * `signs` what this host shows of a worker (its worktrees and the session registry), for a test. Outside a git repo there is no registry or local branch set.
  */
 export async function runForgeSync(
@@ -332,6 +362,7 @@ export async function runForgeSync(
     readRuns?: ReadRuns;
     labelGap?: (pr: ForgePr, label: string) => ApprovalGap | null;
     headGap?: (from: string, to: string) => string | null;
+    wait?: (ms: number) => Promise<void>;
   } = {},
 ): Promise<ForgeSyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
@@ -344,7 +375,7 @@ export async function runForgeSync(
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   const scope = readScope(config);
   const { issues, gone } = await readIssues(adapter, first.queue);
-  const prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
+  let prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
   const now = opts.now ?? new Date().toISOString();
   const laneConfig = readLaneConfig(config);
   const lane = opts.lane ?? laneConfig.lane;
@@ -391,7 +422,8 @@ export async function runForgeSync(
   // A first pass finds what the queue ends up holding: the dependencies to read, and the pull requests whose labels are dated.
   const preview = sync(first.queue).queue.issues;
   landedDeps = await readLandedDeps(adapter, preview, { issues, prs }, readLanding);
-  const linkedPrs = labelGap ? Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
+  const linkedPrs = Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : []));
+  prs = await withMergeability(adapter, prs, new Set(linkedPrs), opts.wait ?? ((ms) => Bun.sleep(ms)));
   const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {
     const dryResult: ForgeSyncResult = sync(first.queue, verdictReads);

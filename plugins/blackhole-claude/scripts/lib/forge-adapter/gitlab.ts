@@ -77,6 +77,31 @@ type GlabNote = { id: number; body?: string | null; created_at?: string | null; 
 /** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
 
+type GlabPipelineRow = { id: number; sha: string; ref?: string };
+type GlabJobRow = { name: string; status: string; allow_failure?: boolean };
+
+/** The ref of a merged-results (`merge`) or merge-train (`train`) pipeline. */
+const MERGED_RESULT_REF = /^refs\/merge-requests\/\d+\/(merge|train)$/;
+
+const JOB_CONCLUSION: Record<string, ForgeCheck['conclusion']> = {
+  success: 'SUCCESS',
+  failed: 'FAILURE',
+  canceled: 'CANCELLED',
+  skipped: 'SKIPPED',
+  // It has not run and starts only when a person starts it, so it is neither running nor failed. One that is not
+  // `allow_failure` still blocks the merge on GitLab's side when the project requires a finished pipeline.
+  manual: 'SKIPPED',
+};
+const JOB_NOT_STARTED = new Set(['created', 'pending', 'preparing', 'scheduled', 'waiting_for_resource']);
+
+/** A job status this adapter does not know reads as still running, as in `mapGiteaStatus`. */
+const mapGitlabJob = ({ name, status, allow_failure }: GlabJobRow): ForgeCheck => {
+  const conclusion = JOB_CONCLUSION[status];
+  if (!conclusion) return { name, status: JOB_NOT_STARTED.has(status) ? 'QUEUED' : 'IN_PROGRESS', conclusion: null };
+  const tolerated = allow_failure === true && (conclusion === 'FAILURE' || conclusion === 'CANCELLED');
+  return { name, status: 'COMPLETED', conclusion: tolerated ? 'NEUTRAL' : conclusion };
+};
+
 const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
   const text = runGlabText(['api', endpoint, '--method', method]);
   return (text.trim() ? JSON.parse(text) : null) as T;
@@ -540,36 +565,40 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     };
   }
 
+  /**
+   * The newest pipeline that ran on `head`, or null. A merged-results pipeline runs on a merge commit made of the target
+   * branch and the head, so that commit's parents tell which head it tested; only the newest one of each ref is asked,
+   * because an older one tested the same head or an earlier one. A merge train that squashes, rebases or fast-forwards
+   * has no commit with the head as a parent: its pipeline counts when an older one is proven to be the head's, since a
+   * train starts from the head of its moment and no later push came.
+   */
+  private headPipeline(pipelines: GlabPipelineRow[], head: string): GlabPipelineRow | null {
+    const asked = new Set<string>();
+    let unprovenTrain: GlabPipelineRow | null = null;
+    for (const pipeline of pipelines.slice().sort((a, b) => b.id - a.id)) {
+      if (pipeline.sha === head) return unprovenTrain ?? pipeline;
+      const kind = MERGED_RESULT_REF.exec(pipeline.ref ?? '')?.[1];
+      if (!kind || asked.has(kind)) continue;
+      asked.add(kind);
+      const commit = runGlabJson<{ parent_ids?: string[] }>(['api', `projects/${encodeURIComponent(this.repo)}/repository/commits/${pipeline.sha}`]);
+      if (commit.parent_ids?.includes(head)) return unprovenTrain ?? pipeline;
+      if (kind === 'train') unprovenTrain = pipeline;
+    }
+    return null;
+  }
+
+  /** The jobs of the head commit's pipeline. A merge request whose pipelines all ran on another commit has one queued check. */
   async prChecks(number: number): Promise<ForgeCheck[]> {
     const project = encodeURIComponent(this.repo);
-    const pipelines = runGlabJson<Array<{ id: number }>>([
-      'api',
-      `projects/${project}/merge_requests/${number}/pipelines`,
-    ]);
+    const pipelines = runGlabJson<GlabPipelineRow[]>(['api', `projects/${project}/merge_requests/${number}/pipelines?per_page=${API_PAGE}`]);
     if (pipelines.length === 0) return [];
-    const latest = pipelines.slice().sort((a, b) => b.id - a.id)[0];
-    const jobs = readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
-      runGlabJson<Array<{ name: string; status: string }>>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
-    );
-    return jobs.map((job) => ({
-      name: job.name,
-      status:
-        job.status === 'running'
-          ? 'IN_PROGRESS'
-          : job.status === 'pending' || job.status === 'created'
-            ? 'QUEUED'
-            : 'COMPLETED',
-      conclusion:
-        job.status === 'success'
-          ? 'SUCCESS'
-          : job.status === 'failed'
-            ? 'FAILURE'
-            : job.status === 'canceled'
-              ? 'CANCELLED'
-              : job.status === 'skipped'
-                ? 'SKIPPED'
-                : null,
-    }));
+    const { sha: head } = runGlabJson<GlabMrRow>(['api', `projects/${project}/merge_requests/${number}`]);
+    if (!head) throw new Error(`merge request !${number} has no head commit, so no pipeline can be matched to it`);
+    const latest = this.headPipeline(pipelines, head);
+    if (!latest) return [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
+    return readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
+      runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
+    ).map(mapGitlabJob);
   }
 }
 

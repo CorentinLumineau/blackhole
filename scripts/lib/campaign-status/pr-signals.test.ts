@@ -20,6 +20,24 @@ describe('ciOf / reviewOf', () => {
     });
   });
 
+  test.each([
+    ['SUCCESS', 'green'],
+    ['NEUTRAL', 'green'],
+    ['SKIPPED', 'green'],
+    ['FAILURE', 'failing'],
+    ['CANCELLED', 'failing'],
+    ['ACTION_REQUIRED', 'failing'],
+    ['TIMED_OUT', 'failing'],
+    ['STARTUP_FAILURE', 'failing'],
+    ['STALE', 'failing'],
+    // A conclusion this code does not know is not a pass.
+    ['SOMETHING_NEW', 'failing'],
+    // Completed without a conclusion: the forge has not said how it ended.
+    [null, 'running'],
+  ] as const)('a completed check that ended %p makes CI %s', (conclusion, ci) => {
+    expect(ciOf([check('COMPLETED', 'SUCCESS', 'other'), check('COMPLETED', conclusion)])).toEqual({ ci, failing: ci === 'failing' ? ['ci'] : [] });
+  });
+
   test('a CANCELLED run a newer run of the same producer replaced does not fail CI', () => {
     const run = (conclusion: 'CANCELLED' | 'SUCCESS', suiteId: number, runId: number, startedAt: string): ForgeCheck => ({
       name: 'pr-lint', status: 'COMPLETED', conclusion, suiteId, runId, startedAt, producer: 'pr-lint.yml:pull_request:42',

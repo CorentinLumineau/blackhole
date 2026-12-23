@@ -19,7 +19,7 @@ conventions compliance (`V-INT-01/03/04`).
 
 ### Implementer Return
 
-An `<implementer-return>` block holds the implementer's worker JSON fields the audits check; a field missing from it was not returned. Without the block, record one `verification_legs[]` row (`mode: reasoned`, `not checked: no implementer return`) per check that needs it, never a `BLOCK`.
+An `<implementer-return>` block holds the implementer's worker JSON fields the audits check; a field missing from it was not returned. Without the block, record one `verification_legs[]` row (`direction` the check, `mode: reasoned`, `evidence: "not checked: no implementer return"`) per check that needs it, never a `BLOCK`.
 
 ### No-Checkout Rule
 
