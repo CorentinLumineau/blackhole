@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
+import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
 import { originCommits, originDiff, originFiles, originHeadSha, originMerge, runForgeCall } from './e2e-forge.ts';
 import { makeTempDir } from './lib/fs.ts';
 
@@ -73,6 +74,40 @@ describe('runForgeCall --body-file', () => {
       expect(missing.status).toBe(1);
       expect(missing.stderr).toContain('no such file');
     } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a recorded run', () => {
+  test('reads a file of the sandbox or of its scratchpad, and nothing outside them', () => {
+    const dir = makeTempDir('e2e-forge-recorded');
+    const sandbox = path.join(dir, 'repo');
+    const session = path.join(CLI_TMP_DIRS[0], `claude-${process.getuid?.()}`, sandbox.replace(/[^A-Za-z0-9]/g, '-'));
+    const scratchpad = path.join(session, '1f-2e', 'scratchpad');
+    try {
+      const statePath = path.join(dir, 'forge.json');
+      const logPath = path.join(dir, 'log.jsonl');
+      for (const made of [sandbox, scratchpad]) fs.mkdirSync(made, { recursive: true });
+      const secret = path.join(dir, 'secret.txt');
+      for (const file of [secret, path.join(sandbox, 'body.md'), path.join(scratchpad, 'body.md')]) fs.writeFileSync(file, `Closes #1 from ${file}\n`);
+      fs.symlinkSync(secret, path.join(sandbox, 'link.md'));
+      fs.symlinkSync(dir, path.join(scratchpad, 'up'));
+      const create = (file: string, stdin?: string) => {
+        fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
+        const { status, stderr } = runForgeCall({ statePath, logPath, sandbox, stdin, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', file] });
+        return { status, stderr, body: JSON.parse(fs.readFileSync(statePath, 'utf8')).prs[0]?.body };
+      };
+      for (const file of [path.join(sandbox, 'body.md'), path.join(scratchpad, 'body.md')]) {
+        expect(create(file)).toEqual({ status: 0, stderr: '', body: `Closes #1 from ${file}\n` });
+      }
+      expect(create('-', 'Closes #1\n')).toMatchObject({ status: 0, body: 'Closes #1\n' });
+      const outside = [secret, path.join(sandbox, '..', 'secret.txt'), path.relative(process.cwd(), secret), path.join(sandbox, 'link.md'), path.join(scratchpad, 'up', 'secret.txt'), path.join(dir, 'nope.md')];
+      for (const file of outside) {
+        expect(create(file)).toEqual({ status: 1, stderr: `open ${file}: outside the sandbox of this recorded run\n`, body: undefined });
+      }
+    } finally {
+      fs.rmSync(session, { recursive: true, force: true });
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
