@@ -45,6 +45,7 @@ Plus all generated dist trees per `scripts/lib/build/targets.ts`.
 
 ## Scope Amendments
 - 2026-12-23 — widen — `src/references/config-template.md` — its `decisions.owner_gate` row says that only the consumer's gate judges whether an approval is current
+- 2026-12-23 — narrow — `scripts/lib/campaign-status/owner-gate.ts` — the reader reports `approval_gap` (`stale` or `undated`) and `head_sha` instead of one yes/no, since the two cases need different questions
 
 ## Documentation Impact
 The line of ADR-050 about deploy previews; the decide round section of the decision parking playbook; the `decisions.owner_gate` row of the config template.

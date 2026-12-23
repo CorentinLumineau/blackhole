@@ -115,6 +115,21 @@ describe('ownerGateDecisions', () => {
     expect(out[0].options.map((o) => o.label)).toEqual(['Approve', 'Hold']);
     expect(out[0].options[0].consequence).toContain('adds gate:approved on the current head of PR #100');
   });
+
+  test('an approval that does not cover the head is asked again, and says so', () => {
+    const [stale, current] = GATED_PRS.map((pr) => ({ ...pr, labels: ['gate:pending', 'gate:approved'] }));
+    const out = ownerGateDecisions([{ ...stale, approval_gap: 'stale', head_sha: 'abc1234567890' }, current], GATE, QUEUE, NOW_ISO);
+    expect(out.map((d) => d.question)).toEqual(['Approve owner-gated PR #100 (Gated deploy) again? Its approval is older than the head.']);
+    expect(out[0].options[0].consequence).toBe('the orchestrator removes gate:approved and adds it again on head abc123456 of PR #100, citing this answer');
+    expect(out[0].recommended).toBe(0);
+  });
+
+  test('an approval that cannot be dated says that a new label may not help, and recommends Hold', () => {
+    const [d] = ownerGateDecisions([{ ...GATED_PRS[0], labels: ['gate:pending', 'gate:approved'], approval_gap: 'undated' }], GATE, QUEUE, NOW_ISO);
+    expect(d.question).toBe('Approve owner-gated PR #100 (Gated deploy) again? Its approval could not be dated against the head.');
+    expect(d.options[0].consequence).toContain('still refuses it when the head repository is deleted');
+    expect(d.options[d.recommended].label).toBe('Hold');
+  });
 });
 
 describe('ownerGateConfig and ownerGateLabelOf share one block lookup', () => {
@@ -223,7 +238,7 @@ const fpr = (number: number, labels?: string[]): ForgePr => ({ number, title: `t
 describe('ownerGateReaderWith', () => {
   const config = { repo: 'acme/app' };
   test('keeps only PRs carrying the pending label, with their labels', () => {
-    const read = ownerGateReaderWith(() => [fpr(1, ['gate:pending']), fpr(2, ['other']), fpr(3), fpr(4, ['gate:pending', 'gate:approved'])])(config, GATE);
+    const read = ownerGateReaderWith(() => [fpr(1, ['gate:pending']), fpr(2, ['other']), fpr(3), fpr(4, ['gate:pending', 'gate:approved'])], () => null)(config, GATE);
     expect(read).toEqual({
       status: 'ok',
       prs: [
@@ -231,6 +246,13 @@ describe('ownerGateReaderWith', () => {
         { number: 4, title: 't4', labels: ['gate:pending', 'gate:approved'] },
       ],
     });
+  });
+  test('dates the approval of a PR with both labels only, and marks the stale one', () => {
+    const asked: unknown[] = [];
+    const open = [fpr(1, ['gate:pending']), fpr(2, ['gate:approved']), fpr(4, ['gate:pending', 'gate:approved']), fpr(5, ['gate:pending', 'gate:approved'])];
+    const read = ownerGateReaderWith(() => open, (repo, pr, label) => (asked.push([repo, pr.number, label]), pr.number === 4 ? 'stale' : null))(config, GATE);
+    expect(asked).toEqual([['acme/app', 4, 'gate:approved'], ['acme/app', 5, 'gate:approved']]);
+    expect(read.status === 'ok' && read.prs.map((p) => [p.number, p.approval_gap])).toEqual([[1, undefined], [4, 'stale'], [5, undefined]]);
   });
   test('a lister that throws is unavailable with its first message line', () => {
     const read = ownerGateReaderWith(() => {
