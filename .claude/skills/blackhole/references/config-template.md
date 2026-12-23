@@ -17,7 +17,6 @@ Committed template: `.blackhole/config.json`
   "docs_governance": { "enabled": true },
   "kaizen": { "enabled": false, "kinds": ["quickwins", "best-practices", "coverage", "refactor", "bug", "retrospective", "parity", "ux-coherence", "docs", "backlog", "ci", "deps", "perf"], "trigger": "on-empty", "max_waves": 6 },
   "incident_mode": { "enabled": false, "parallel_max_override": 1 },
-  "experiment": { "fresh_session_every_turns": null },
   "autonomy": { "design_autonomy": true }
 }
 ```
@@ -71,8 +70,6 @@ part of the file a first bootstrap copies:
 | `incident_mode` | no | Nested object gating the campaign-wide incident posture (`orchestrator-runtime.md` § Incident Mode): `enabled`, `parallel_max_override`; absent block = current behavior preserved (incident mode is a rare, deliberately-armed emergency posture, opt-in like `kaizen`, see contract note below). While incident mode is armed, Continuous Discovery of Improvements (`phase-loop.md`) is paused — that pause is hardcoded, not a config key. |
 | `incident_mode.enabled` | no | Kill switch for the whole `incident_mode` block (default `false` — armed manually by a human/coordinator, unlike `docs_governance` which defaults `true`); when `false`, incident-mode dispatch behavior never fires regardless of sub-field values |
 | `incident_mode.parallel_max_override` | no | `parallel_max` value enforced while incident mode is active (default `1`), regardless of `config.json.parallel_max` |
-| `experiment` | no | Nested object for **opt-in** campaign experiments that do not change default behavior when absent (`documentation/runbooks/orchestrator-fresh-session-experiment.md`); absent block = inert |
-| `experiment.fresh_session_every_turns` | no | Integer in `[100, 150]` — when set, the orchestrator checkpoints to `.blackhole/` and ends after that many **orchestrator turns in the current session**, then the coordinator starts a **fresh orchestrator session** that resumes from checkpoint state. **Resolution**: absent, `null`, or invalid ⇒ inert (current long-session behavior preserved). Adoption after A/B measurement is owner-gated (issue #1916) |
 | `autonomy` | no | Nested object configuring the always-active autonomous thinking-route features (ADR-010, ADR-014): `mode`, `design_autonomy`, `plan_critic`; the confidence threshold, design dominance margin and never-bypass list are fixed (§ Retired config keys); absent block = sub-field defaults apply, see contract note below |
 | `autonomy.design_autonomy` | no | Gates the autonomous design tier — blind-critic scoring, `design-aggregate.ts` verdict, and in-PR ADR promotion (default `true`); when `false`, design decisions always route to human ADR review |
 | `autonomy.plan_critic` | no | Whether a standard or group plan is read by one fresh-context critic before it is implemented (`orchestrator-dispatch.md` § Plan Critic; default `true`). It costs one planner spawn per such plan, and up to three when it finds a blocker or major gap. **Resolution**: only the literal `false` turns it off |
@@ -170,15 +167,6 @@ existing baseline rule, no pausing of `phase-loop.md` § Continuous Discovery of
 Improvements. This is the same obligation `docs_governance.enabled` and
 `kaizen.enabled` already impose on their respective features.
 
-**`experiment` contract note**: **Resolution**: absent block, or `experiment.fresh_session_every_turns`
-absent/`null`/invalid ⇒ inert. When inert, `scripts/fresh-session-experiment.ts` MUST NOT request a
-session handoff and no `experiment-fresh-session.json` state is required. When armed, the orchestrator
-MUST run the turn-end hook in `orchestrator-runtime.md` § Fresh-session experiment and the coordinator
-MUST spawn a new orchestrator session on exit code `10` from `--turn-end` — same checkpoint SSOT as
-compaction recovery (`checkpoint-protocol.md`), not a campaign stop. **No default change**: production
-campaigns leave this unset until the owner adopts after the comparison table in
-`documentation/runbooks/orchestrator-fresh-session-experiment.md`.
-
 **`autonomy` contract note**: **Resolution**: never inert as a whole (ADR-014) — absent block or
 an unset sub-field falls back to that sub-field's own default; there is no master off switch.
 Autonomy is unconditionally active — there is no master
@@ -235,7 +223,6 @@ Runtime state files (gitignored in consumer repos; `scripts/run-context.ts` adds
 | `findings-ledger.json` | V-code findings SSOT |
 | `plans/<issue>.md` | Implementation plans |
 | `campaign-checkpoint.md` | Resume summary (see `checkpoint-protocol.md`) |
-| `experiment-fresh-session.json` | Opt-in fresh-session experiment segment log (`scripts/fresh-session-experiment.ts`; written only when `experiment.fresh_session_every_turns` is set) |
 | `owner-decisions.json` | The owner's decisions, one dated line each (`status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | Owner questions parked for the decide round, `/blackhole decide` (`decision-parking.md`) |
 | `decisions.jsonl` | What the campaign decided and why, append only (`blackhole-state.md` § Paths) |
@@ -323,8 +310,9 @@ or `forge`.
 | `autonomy.brainstorm_routing` | A route that needs brainstorming never dispatches autonomously (terminal-closure pin, ADR-010 D3) |
 | `docs_governance.companion_files`, `docs_governance.docs_impact_routing`, `docs_governance.write_governance` | All on whenever `docs_governance.enabled` is `true` |
 | `docs_governance.severity_overrides` | None: docs-governance V-code severities are the `blackhole-vcodes.md` table defaults |
+| `experiment` (and `experiment.fresh_session_every_turns`) | No fresh-session hand-off: the orchestrator session is never ended on a turn count, and a resumed session recovers through `checkpoint-protocol.md` |
 | `resource_policy.gate` (and each sub-key `defer_below_mem_mb`, `full_above_mem_mb`, `defer_above_load_ratio`, `full_below_load_ratio`, `defer_above_dstate`) | `scripts/resource-gate.ts` defers a batch below `2500` MB MemAvailable, above load ÷ cores `2.0` or above `10` D-state processes, or at `25`% kernel memory pressure (Linux), and cuts it to one below `3500` MB or above load ratio `1.0` (`DEFAULT_RESOURCE_GATE`, `scripts/lib/resource-gate.ts`) |
-| `resource_policy.pace.max_age_seconds`, `throttle_pct`, `throttle_ratio`, `scale_up_ratio` | The pace gate treats a reading older than `600` s as stale (`THROTTLE` to one worker on Claude hosts), caps the round at one worker at five-hour `80`% or seven-day pace above `1.2`, and allows one more worker below pace `0.7` (`DEFAULT_PACE_GATE`); `stop_pct` stays config |
+| `resource_policy.pace.max_age_seconds`, `throttle_pct`, `throttle_ratio`, `scale_up_ratio` | The pace gate treats a reading older than `600` s as stale (`THROTTLE` to one worker on Claude hosts), caps the round at one worker at five-hour `80`% or seven-day pace above `1.2` (`DEFAULT_PACE_GATE`); `stop_pct` stays config |
 | `resource_policy.gh_budget` (and each sub-key `back_off_pct`, `stop_pct`) | `scripts/gh-budget.ts` answers `back-off` below `30`% of the REST core limit remaining and `stop` below `10`% (`DEFAULT_GH_BUDGET`, `scripts/lib/gh-budget.ts`); a `gh` error or unreadable output is `unavailable`, never `ok`, and a consumer `scripts/gh-budget.sh` still takes precedence over the `gh` call |
 | `wave_scheduling.pr_sizing.max_loc`, `max_files`, `max_issues`, `max_criteria`, `max_domains`, `join_threshold`, `mean_threshold`, `weights`, `size_loc` | One grouped PR may plan `600` changed lines, `12` files, `5` issues, `12` acceptance criteria and `3` domains; two issues share a PR at pairwise affinity `40`, or when both are `s` or `xs` and name the same file, a group at mean `25`, under the fixed affinity weights and size-label line estimates (`PR_SIZING_BUDGETS`, `scripts/lib/pr-sizing.ts`); the other `pr_sizing` keys stay config |
 | `usage_budget.coordination.peer_floor` | A peer may always run `1` worker without a grant (`DEFAULT_USAGE_BUDGET`, `scripts/lib/usage-budget.ts`) |
@@ -379,7 +367,6 @@ cell leaves out.
 | `docs_governance.enabled` | `run` | Doc carry, Docs lifecycle | Doc carry: artifacts promised vs staged vs carried; Docs lifecycle: archivable deprecated docs and open archive task; both `off` when governance is off | Kaizen and staging |
 | `kaizen` | `config` | Kaizen | | Kaizen and staging |
 | `incident_mode` | `config` | Concurrency | | Other config |
-| `experiment` | `config` | Fresh session experiment | | Other config |
 | `autonomy` | `config` | Autonomy | | Autonomy |
 | `agent_wait` | none | — | The limit of one loop command, which prints its own line; the page shows the wait itself | Other config |
 | `display_targets` | `config` | Verification | | Other config |

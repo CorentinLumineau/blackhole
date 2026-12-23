@@ -22,7 +22,7 @@ const run = (...args: string[]) => {
   return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
 };
 const GATES = [
-  '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [], wake_at: null }),
+  '--pace', JSON.stringify({ verdict: 'ok', reasons: [], wake_at: null }),
   '--usage', JSON.stringify({ verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null }),
   '--resource', JSON.stringify({ verdict: 'go', batch_size: 4, reasons: [] }),
 ];
@@ -84,7 +84,7 @@ describe('wave-plan plan', () => {
       gates[at] = JSON.stringify(value);
       return run('plan', '--campaign-dir', dir, ...gates).code;
     };
-    for (const verdict of ['STOP-NEW', 'THROTTLE', 'HOLD', 'SCALE-UP', 'unavailable']) expect(planned(1, { verdict, concurrency: 1, reasons: ['r'], wake_at: null })).toBe(0);
+    for (const verdict of ['STOP-NEW', 'THROTTLE', 'ok', 'unavailable']) expect(planned(1, { verdict, reasons: ['r'], wake_at: null })).toBe(0);
     for (const verdict of ['GO', 'NO-SPAWN', 'STOP-WORKERS', 'NO-NEW-STARTS', 'STOP-CAMPAIGN', 'PACE-WAIT', 'SKIP', 'unavailable']) {
       expect(planned(3, { schema_version: 1, verdict, workers: 0, reasons: ['r'], wake_at: 1800000000, hours_to_reset: null, weekly_fit: null, five_hour_pct: 12.5, weekly_pct: null })).toBe(0);
     }
@@ -100,7 +100,7 @@ describe('wave-plan plan', () => {
     };
     const config = path.join(dir, 'config.json');
     const windows = JSON.stringify({ five_hour: { used_percentage: 10, resets_at: 1800003600 }, seven_day: { used_percentage: 20, resets_at: 1800600000 } });
-    const pace = gate('pace-gate.ts', '--current', '1', '--max', '4', '--config', config, '--cache', path.join(dir, 'no-cache.json'), '--host', 'claude');
+    const pace = gate('pace-gate.ts', '--config', config, '--cache', path.join(dir, 'no-cache.json'), '--host', 'claude');
     const resource = gate('resource-gate.ts', '--requested', '4');
     const usages = [
       gate('usage-budget.ts', '--parallel-max', '4', '--config', config, '--host', 'generic'),
@@ -344,7 +344,7 @@ describe('pace-log --receipt', () => {
     const receipt = path.join(dir, 'wave-receipt.json');
     fs.writeFileSync(receipt, JSON.stringify({ receipt_id: 'r1', units: [{ id: 'o/a#1' }], held: [{ id: 'o/a#2', reason: 'owner' }], slots: { slots: 4, test_slots: 0, light_only: true } }));
     const log = path.join(dir, 'pace-log.jsonl');
-    const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 4, reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
+    const r = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', receipt, '--pace', JSON.stringify({ verdict: 'ok', reasons: [] }), '--log', log], { stderr: 'pipe', stdout: 'pipe' });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout.toString())).toMatchObject({ planned: 1, receipt: { receipt_id: 'r1', units: ['o/a#1'], light_only: true, held: ['o/a#2: owner'] } });
   });
@@ -574,7 +574,7 @@ describe('wave-plan catchup autoscaling', () => {
 
   test('plan and check size slots from usage.workers when floor_pct is present without --parallel-max, while run mode clamps to config.parallel_max', () => {
     const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
-    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const pace = ['--pace', JSON.stringify({ verdict: 'ok', reasons: [], wake_at: null })];
     const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 10, reasons: [] })];
 
     // Run mode (no floor_pct, no --catchup): clamped to config.parallel_max (2)
@@ -601,7 +601,7 @@ describe('wave-plan catchup autoscaling', () => {
 
   test('--catchup flag enables usage.workers sizing even without floor_pct, and resource gate still cuts testSlots', () => {
     const dir = campaign(sixReady, { repo: 'o/a', parallel_max: 2 });
-    const pace = ['--pace', JSON.stringify({ verdict: 'HOLD', concurrency: 10, reasons: [], wake_at: null })];
+    const pace = ['--pace', JSON.stringify({ verdict: 'ok', reasons: [], wake_at: null })];
     const resource = ['--resource', JSON.stringify({ verdict: 'go', batch_size: 3, reasons: [] })];
     const plan = JSON.parse(run('plan', '--catchup', '--campaign-dir', dir, ...pace, '--usage', catchupUsage(6, false), ...resource).out);
     expect(plan.slots).toBe(6);
@@ -631,9 +631,9 @@ describe('wave-plan check automatic pace-log.jsonl writes', () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       planned: 1,
-      effective: 4,
+      effective: 1,
       rate_limit_stop: false,
-      pace: { verdict: 'HOLD', concurrency: 4 },
+      pace: { verdict: 'ok' },
       usage: { verdict: 'GO', workers: 4 },
       receipt: { receipt_id: receipt.receipt_id, units: ['o/a#1'] },
     });
@@ -641,7 +641,7 @@ describe('wave-plan check automatic pace-log.jsonl writes', () => {
 
   test('appends rate_limit_stop record when wave is held on STOP-NEW or usage pause', () => {
     const dirStop = campaign(drain);
-    const stopPace = JSON.stringify({ verdict: 'STOP-NEW', concurrency: 0, reasons: ['seven_day 96% >= 95%'], wake_at: 1800003600 });
+    const stopPace = JSON.stringify({ verdict: 'STOP-NEW', reasons: ['seven_day 96% >= 95%'], wake_at: 1800003600 });
     const r1 = run('check', '--campaign-dir', dirStop, '--pace', stopPace, '--usage', GATES[3], '--resource', GATES[5], '--proposal', JSON.stringify({ units: [] }));
     expect(r1.code).toBe(0);
     const stopRows = fs.readFileSync(path.join(dirStop, 'pace-log.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));

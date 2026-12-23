@@ -3,7 +3,7 @@ type: adr
 summary: "Routine-resume campaign config confirmation gate — fourth trigger surface on the ADR-005/ADR-006 launch gate: print config + Proceed/Reconfigure on `run`-mode resume, documented at all four entry paths and enforced by `V-CONFGATE-01` (amends ADR-005, ADR-006)"
 status: accepted
 created: 2026-07-26
-last_updated: 2026-07-26
+last_updated: 2026-12-23
 review_trigger: "on protocol change"
 related:
   - documentation/decisions/ADR-005-pr-merge-gate-dependency-ordering.md
@@ -101,6 +101,7 @@ verify` failure rather than a latent bypass. Check count 27 → 28
 |---|---|
 | Re-run the full 6-step form on every resume | Converts a per-campaign cost into a per-resume one; trains reflex answers, which defeats the confirmation's purpose |
 | Print the config with no question (visibility only) | A printed summary scrolls past above the first worker spawn; without a decision point there is no off-ramp, which is the actual gap |
+| Name the check `V-CONFIG-01` | The ID is taken in `blackhole-vcodes.md` (config key naming, WARN). Verify-check IDs are a separate namespace from the campaign V-code table, so `V-CONFGATE-01` adds no row there |
 | Fold the summary permanently into `formatDashboard()` | The dashboard renders every orchestrator turn; 8 extra config lines per turn is information overload (V-UX-01) for a launch-time concern |
 | Document the gate in `coordinator.md` only | Pattern C has no coordinator and is the default on Claude Code — the path most likely to run the campaign would be the one path with no gate |
 | Gate every mode, not just `run` | Adds a question to read-only `status` checks with no decision attached |

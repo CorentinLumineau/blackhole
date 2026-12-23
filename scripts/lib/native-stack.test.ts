@@ -12,7 +12,6 @@ import {
   mapStackMergeAfter,
   merge_stacks,
   mergeAfterFromStackNative,
-  nativeChildSkipsManualRepair,
   parentFromSnapshot,
   parseMergeAsyncPoll,
   readRecordedStackApi,
@@ -754,15 +753,6 @@ describe('fold transition on native stacks', () => {
       stillMember: () => false,
     });
     expect(failDissolve).toMatchObject({ transport: 'refused', status: 'refused' });
-  });
-});
-
-describe('nativeChildSkipsManualRepair', () => {
-  test('true only for a native member when the parent merged in the same stack', () => {
-    const stack = { number: 5, position: 2, size: 2, bottom: 9 };
-    expect(nativeChildSkipsManualRepair({ nativeStack: stack }, true)).toBe(true);
-    expect(nativeChildSkipsManualRepair({ nativeStack: stack }, false)).toBe(false);
-    expect(nativeChildSkipsManualRepair({ nativeStack: null }, true)).toBe(false);
   });
 });
 

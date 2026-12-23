@@ -485,7 +485,3 @@ export const mergeAfterFromStackNative = (
   merge_after: mapStackMergeAfter(row, opts),
   native_applied: nativeResult !== 'manual',
 });
-
-/** When the parent was in the same native stack as the child, §7 replay is skipped — GitHub restacks (ADR-078 D5). */
-export const nativeChildSkipsManualRepair = (child: { nativeStack?: NativeStackRef | null }, parentMergedInSameStack: boolean): boolean =>
-  parentMergedInSameStack && child.nativeStack != null && !child.nativeStack.unsupported;

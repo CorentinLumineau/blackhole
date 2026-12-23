@@ -536,7 +536,6 @@
 | plans/story-driven-conformance.md | Plan for story-driven conformance across the campaign's issue lifecycle | plan | current | on ADR acceptance or kaizen hunt-kind change |
 | plans/windows-gh-gt-stub-tests.md | Run the gh/gt stub-driven tests on the Windows CI leg and harden their env | plan | archived | on issue-close #1774 |
 | reference/behavioural-eval-harness.md | Commands, fixture kinds, lock refresh, provenance and exemption-budget ratchet for the tiered behavioural eval harness (V-EVAL-01..03) | reference | current | on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows |
-| reference/check-utils-blast-radius.md | Blast-radius reference for shared check-utils.ts consumers across scripts/checks | reference | current | on check-utils.ts or scripts/checks/*.check.ts import change |
 | reference/decision-log.md | Running decision log of Hard Choice / Bugfix / Refactoring decision records | reference | current | on file change |
 | reference/dev-process-skills.md | Inventory of in-repo dev-process skills: one row per canonical skill with sources, action and plugin target, plus an excluded list with reasons | reference | current | on issue-close #2118 |
 | reference/lifecycle.md | Every state machine of the campaign with its states, moves, guards and diagrams, generated from scripts/lib/lifecycle.ts | reference | current | on a change to scripts/lib/lifecycle.ts |
@@ -851,7 +850,6 @@
 | reviews/review-wave-plan-own-lane-pr-with-no-recorded-route-is-never-routed-so-v-auto-03-blocks.md | Review artifact for issue #2617 (LGTM) | review | current | on file change |
 | runbooks/cloud-agent-plugins.md | Cloud Agents on this repo install Mercure and Blackhole from GitHub, not the marketplace cache | runbook | current | on file change |
 | runbooks/e2e-suite.md | How to run the scenario e2e suite (bun run e2e), add a scenario, read a golden diff and update goldens | runbook | current | on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/ |
-| runbooks/orchestrator-fresh-session-experiment.md | Opt-in orchestrator fresh-session experiment — checkpoint handoff every 100–150 turns and compare tokens per merged PR | runbook | current | on file change |
 | runbooks/pr-sizing-consumer-gate.md | Consumer CI contract for grouped PRs under wave_scheduling.pr_sizing milestone mode | runbook | current | on change to wave_scheduling.pr_sizing or merge-gate consumer verification |
 | runbooks/release-cadence.md | Day-2 operations for the every-10-merged-PR release cadence: owner kill switch, deterministic grouped notes from first-parent commit subjects, force cuts, and failure recovery | runbook | current | on release workflow, release-cadence, or release script change |
 | runbooks/shadcn-skill.md | Blackhole vendors the official shadcn/ui skill at a pinned commit and loads it for UI work when components.json exists | runbook | current | on file change |

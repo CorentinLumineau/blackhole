@@ -57,7 +57,7 @@ Committing them would put a diff in every pull request and a conflict between pa
 | Configuration and machine-read answers | `config.json`, `owner-decisions.json`, `decide-baseline.json` |
 | Session handoff | `campaign-checkpoint.md`, `run-context.json`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json` |
 | Caches and status output | `status-artifact.json`, `status-refresh.json`, `doc-health.json`, `plugin-update.json`, `pr-files-cache.json` |
-| Usage measurements | `pace-log.jsonl`, `pace-baseline.json`, `usage-history.jsonl`, `usage-stale-aborts.jsonl`, `experiment-fresh-session.json` |
+| Usage measurements | `pace-log.jsonl`, `pace-baseline.json`, `usage-history.jsonl`, `usage-stale-aborts.jsonl` |
 | Staging manifest and temporary files | `staged/<issue>/manifest.json`, `.tmp/` |
 
 A repository that opts into improvement loops commits `.blackhole/loops/` and `.blackhole/metrics/`:

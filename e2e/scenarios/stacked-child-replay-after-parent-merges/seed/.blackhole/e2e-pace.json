@@ -1,6 +1,5 @@
 {
-  "verdict": "HOLD",
-  "concurrency": 2,
+  "verdict": "ok",
   "reasons": [],
   "wake_at": null
 }

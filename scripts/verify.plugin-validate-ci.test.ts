@@ -6,8 +6,6 @@ import * as path from 'path';
 // Pins the Claude Code plugin-validate CI step: `--strict` on `.` and the marketplace bundle,
 // plus `claude plugin test` only when a tests/ tree exists. The step must run on pull_request
 // (neither the hosted nor the pool runners preinstall the CLI).
-// Resolves paths via this file's dirname so the test is not a check-utils consumer
-// (V-BLASTRADIUS-01).
 
 const REPO = path.join(import.meta.dirname, '..');
 const WORKFLOW = path.join(REPO, '.github', 'workflows', 'verify.yml');

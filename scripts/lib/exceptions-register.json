@@ -42,7 +42,6 @@
   "not_exceptions": [
     { "list": "AUDIT_CONFORMANCE_EXEMPT_PATHS", "file": "scripts/checks/audit-conformance.check.ts", "reason": "old audit snapshots and the sources of the check itself, which the check does not read" },
     { "list": "EXEMPT_REL_PATHS", "file": "scripts/checks/write-json-atomic.check.ts", "reason": "the two modules that implement the atomic write the rule asks for" },
-    { "list": "CLI_ALLOWLIST", "file": "scripts/checks/forge-adapter-routing.check.ts", "reason": "the one module per forge that may call its command line, which is the rule itself" },
-    { "list": "WORK_ENVIRONMENT_AUDIT_BASELINE", "file": "scripts/lib/fresh-session-experiment.ts", "reason": "a measurement to compare with, not accepted violations" }
+    { "list": "CLI_ALLOWLIST", "file": "scripts/checks/forge-adapter-routing.check.ts", "reason": "the one module per forge that may call its command line, which is the rule itself" }
   ]
 }

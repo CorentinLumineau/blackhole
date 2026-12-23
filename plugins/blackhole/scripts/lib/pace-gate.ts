@@ -7,9 +7,9 @@ import type { Host } from './run-context.ts';
 // (orchestrator-runtime.md § Background worker barrier). Input is Claude Code's statusline
 // `rate_limits` payload, cached to a file by a statusline command
 // (https://code.claude.com/docs/en/statusline.md): `used_percentage` is 0-100, `resets_at` is
-// epoch seconds, and either window may be absent. Weekly-first: the seven-day window decides
-// THROTTLE/SCALE-UP; either window can force STOP-NEW. Anything unreadable is `unavailable`,
-// which fails open with the current concurrency but always carries a reason.
+// epoch seconds, and either window may be absent. Either window can force STOP-NEW or THROTTLE.
+// Anything unreadable is `unavailable`, which fails open but always carries a reason. The gate names
+// no worker count: `decideScale` (scale.ts) sizes the wave.
 
 export type PaceGateThresholds = {
   maxAgeSeconds: number;
@@ -17,12 +17,10 @@ export type PaceGateThresholds = {
   fiveHourStopPct: number;
   throttlePct: number;
   throttleRatio: number;
-  scaleUpRatio: number;
 };
 
 export type PaceGateVerdict = {
-  verdict: 'STOP-NEW' | 'THROTTLE' | 'HOLD' | 'SCALE-UP' | 'unavailable';
-  concurrency: number;
+  verdict: 'STOP-NEW' | 'THROTTLE' | 'ok' | 'unavailable';
   reasons: string[];
   /** Epoch seconds at which every cause of a STOP-NEW has cleared; null for every other verdict. */
   wake_at: number | null;
@@ -36,7 +34,6 @@ export const DEFAULT_PACE_GATE: PaceGateThresholds = {
   fiveHourStopPct: DEFAULT_FIVE_HOUR_STOP_PCT,
   throttlePct: 80,
   throttleRatio: 1.2,
-  scaleUpRatio: 0.7,
 };
 
 const WINDOW_SECONDS = { five_hour: 5 * 3600, seven_day: 7 * 24 * 3600 } as const;
@@ -137,10 +134,6 @@ export const compartmentBreachDetails = (limits: RateLimits, baseline: Baseline,
   return out;
 };
 
-/** The `reason` strings of `compartmentBreachDetails`, for callers that do not need `wakeAt`. */
-export const compartmentBreaches = (limits: RateLimits, baseline: Baseline, now: number): string[] =>
-  compartmentBreachDetails(limits, baseline, now).map((b) => b.reason);
-
 /** Where the compartment baseline lives: an explicit `resource_policy.pace.baseline_path`, else
  * beside the Claude rate-limit cache on Claude/unknown hosts, else beside the campaign config on
  * every other host (Cursor, Antigravity, Grok Bot, generic), whose usage never touches the Claude cache directory. */
@@ -164,8 +157,6 @@ const stopThresholdFor = (name: WindowName, t: PaceGateThresholds): number => (n
 
 export const evaluatePaceGate = (
   limits: RateLimits | null,
-  current: number,
-  max: number,
   now: number,
   t: PaceGateThresholds,
   unavailableReason = 'rate limits unavailable — pace gate not applied',
@@ -174,9 +165,9 @@ export const evaluatePaceGate = (
 ): PaceGateVerdict => {
   if (limits === null) {
     if (options?.staleCache) {
-      return { verdict: 'THROTTLE', concurrency: Math.min(1, current), reasons: [unavailableReason], wake_at: null };
+      return { verdict: 'THROTTLE', reasons: [unavailableReason], wake_at: null };
     }
-    return { verdict: 'unavailable', concurrency: current, reasons: [unavailableReason], wake_at: null };
+    return { verdict: 'unavailable', reasons: [unavailableReason], wake_at: null };
   }
   const notes: string[] = [];
   const stop: CompartmentBreach[] = [];
@@ -197,17 +188,8 @@ export const evaluatePaceGate = (
   if (compartments?.baseline) stop.push(...compartmentBreachDetails(limits, compartments.baseline, now));
   else if (compartments) notes.push(`compartments unavailable: ${compartments.reason ?? 'no baseline'}`);
   if (stop.length) {
-    return { verdict: 'STOP-NEW', concurrency: 0, reasons: [...stop.map((b) => b.reason), ...throttle, ...notes], wake_at: Math.max(...stop.map((b) => b.wakeAt)) };
+    return { verdict: 'STOP-NEW', reasons: [...stop.map((b) => b.reason), ...throttle, ...notes], wake_at: Math.max(...stop.map((b) => b.wakeAt)) };
   }
-  if (throttle.length) return { verdict: 'THROTTLE', concurrency: Math.min(1, current), reasons: [...throttle, ...notes], wake_at: null };
-  const baselineMissing = compartments !== undefined && compartments.baseline === null;
-  if (!baselineMissing && weekly !== null && weekly < t.scaleUpRatio && (fiveHour ?? 0) < t.throttlePct) {
-    return {
-      verdict: 'SCALE-UP',
-      concurrency: Math.min(current + 1, max),
-      reasons: [`seven_day pace ${weekly.toFixed(2)} < ${t.scaleUpRatio}`, ...notes],
-      wake_at: null,
-    };
-  }
-  return { verdict: 'HOLD', concurrency: current, reasons: notes, wake_at: null };
+  if (throttle.length) return { verdict: 'THROTTLE', reasons: [...throttle, ...notes], wake_at: null };
+  return { verdict: 'ok', reasons: notes, wake_at: null };
 };

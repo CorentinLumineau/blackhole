@@ -337,21 +337,6 @@ export const pickStackParent = (
   };
 };
 
-/** Changed files of every other open PR, for `parentFiles`; a null read is left out, so it stays unknown. */
-export const collectParentFiles = (
-  issues: Record<string, StackCandidate>,
-  issue: number,
-  readPrFiles: (pr: number) => string[] | null,
-): Record<string, string[]> => {
-  const out: Record<string, string[]> = {};
-  for (const [k, v] of Object.entries(issues)) {
-    if (Number(k) === issue || !isOpenPr(v)) continue;
-    const files = readPrFiles(v.pr as number);
-    if (files) out[k] = files;
-  }
-  return out;
-};
-
 export type StackStep = { issue: number; stackedOn: number | null };
 
 export const isOpenPr = (v: StackCandidate | undefined): boolean =>
