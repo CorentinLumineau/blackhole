@@ -2,7 +2,7 @@ import { DONE_STATUSES } from './queue.ts';
 import type { ParallelWork, QueueJson, RunPanel } from './types.ts';
 
 // The Run panel's three rows on parallel work: how many workers and why, who holds the shared slots of an account, and
-// which issues other lanes hold. Pure: `readParallelInput` (`campaign-status.ts`) reads the log and the slot files.
+// which issues other lanes hold. Pure: `readParallelInput` (`collect.ts`) reads the log and the slot files.
 
 export type ParallelInput = {
   /** The newest logged `decideScale` result and when; null when no wave logged one. */

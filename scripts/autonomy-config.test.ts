@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectStatusReport } from './campaign-status.ts';
+import { collectStatusReport } from './lib/campaign-status/collect.ts';
 
 // Regression/structural tests locking in Milestone 1's autonomy contract (ADR-010) and its
 // ADR-014 "default and only mode" flip: the config schema, confidence-gates kernel, and

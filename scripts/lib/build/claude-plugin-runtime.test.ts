@@ -54,8 +54,8 @@ describe('runtimeScriptClosure', () => {
   test('follows relative imports, including extensionless ones', () => {
     const closure = runtimeScriptClosure(['scripts/campaign-resume-signal.ts']);
     expect(closure).toContain('scripts/campaign-resume-signal.ts');
-    // imported as './campaign-status' with no extension
-    expect(closure).toContain('scripts/campaign-status.ts');
+    // imported as './validate-worker-json' with no extension
+    expect(closure).toContain('scripts/validate-worker-json.ts');
     expect(closure.every((rel) => fs.existsSync(path.join(root, rel)))).toBe(true);
   });
 

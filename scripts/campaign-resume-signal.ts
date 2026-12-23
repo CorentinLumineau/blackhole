@@ -1,11 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
-import {
-  groupIssuesByPhase,
-  parseCheckpointFrontmatter,
-  type QueueJson,
-} from './campaign-status';
+import { parseCheckpointFrontmatter } from './lib/campaign-status/checkpoint.ts';
+import { groupIssuesByPhase } from './lib/campaign-status/queue.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
 import {
   extractWorkerJson,
   resolveRole,

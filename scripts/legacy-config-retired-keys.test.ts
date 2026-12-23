@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectStatusReport } from './campaign-status.ts';
+import { collectStatusReport } from './lib/campaign-status/collect.ts';
 import { RETIRED_KEYS_PATH, parseRetiredKeysFile } from './checks/retired-config-keys.check.ts';
 import { NOT_PROBED } from './lib/campaign-status/budget.ts';
 import { buildLaunchSummary, type LaunchRow } from './lib/campaign-status/launch-summary.ts';

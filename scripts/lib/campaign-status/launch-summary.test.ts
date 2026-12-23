@@ -15,12 +15,12 @@ import {
   LAUNCH_ROW_KEYS,
   MAX_CONSEQUENCE_CHARS,
   renderLaunchSummary,
-  usageCapsPatch,
   type LaunchRow,
 } from './launch-summary.ts';
 import { buildConfigRows } from './overview.ts';
 import { buildStatusReport } from './report.ts';
 import type { StatusPageInput } from './status-page-row.ts';
+import { usageCapsPatch } from './usage-caps.ts';
 import { loadCampaignState } from './state.ts';
 import type { DetectedPeer, DetectResult } from '../peer-campaigns.ts';
 import type { BudgetPanel, ForgeCounts, PrSignal } from './types.ts';

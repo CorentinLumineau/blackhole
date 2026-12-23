@@ -1,7 +1,7 @@
 import { isGeneratedBuildPath } from './build/paths.ts';
 import { ROOT_DOC_INDEX_PATH } from './doc-index-generate.ts';
 import type { GitResult, OpenPrSnapshot, SnapshotPr } from './open-pr-snapshot.ts';
-import { guardNativeMember } from './native-stack.ts';
+import { guardNativeMember } from './native-member-guard.ts';
 
 // Stack-parent selection over the forge's PR graph (ADR-051). Pure: the snapshot and the
 // merge-tree decider are inputs. A shared changed file is only a prefilter; two PRs are stacked
