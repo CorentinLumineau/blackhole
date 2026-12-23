@@ -8,7 +8,8 @@
     restated, `V-INT-02`). Neither signal fires — emit no § Visual Evidence Audit findings (vacuous gate, same
     discipline as the other conditionally-scoped audits).
 *   **Undeclared-skip check (`V-VIS-01`, `BLOCK`)**: when Detection is true, the implementer
-    worker JSON's `visual_evidence` field is absent entirely — severity `BLOCK`, cite the PR
+    return (`reviewer.md` § Implementer Return) was supplied and its `visual_evidence` field is
+    absent entirely — severity `BLOCK`, cite the PR
     (the capture step never ran, and never declared why — a silent skip, R5).
 *   **Declared-unavailability check (`V-VIS-02`, `WARN`)**: `visual_evidence[]` is present with
     at least one `capture_status: "unavailable"` entry — severity `WARN`, state the

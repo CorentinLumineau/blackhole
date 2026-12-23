@@ -464,7 +464,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    path, `V-INT-02`) with:
    - Title: `[Kaizen] <summary>`
    - `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` per `forge-sync.md` § Pareto line and label (`pareto_line` closes the body, `--label "$pareto_label"`)
-   - Body: `src/references/hunt/filing.md` template verbatim
+   - Body: `.cursor/skills/blackhole/references/hunt/filing.md` template verbatim
    - Size label: effort 1–2 → `size:xs`; effort 3 → `size:s`; effort 4–6 → `size:m`;
      effort 7–8 → `size:l`; effort 9–10 **or** multi-file blast radius (any effort) →
      `size:xl` (Codebase Conventions "Size-label mid-band fill" note). If the `size:l`/

@@ -749,17 +749,18 @@ const refuseSymlinkedState = (repoRoot: string, tip: string): void => {
  */
 const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
   const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
-  const remoteEntries = treeEntries(repoRoot, remoteTip);
+  // Read before the lock: see pullState.
+  const changed = treeEntries(repoRoot, remoteTip)
+    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel))
+    .map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${remoteTip}:${rel}`) }));
   // The local hashes are read under the lock, so a decision written meanwhile counts as a local change.
   withDecisionsLock(path.join(repoRoot, STATE_DIR), () => {
     const files = listStateFiles(repoRoot);
     const hashes = hashFiles(repoRoot, files);
     const localHashes = new Map(files.map((rel, i) => [rel, hashes[i]]));
-    for (const { rel, hash } of remoteEntries) {
-      const base = baseHashes.get(rel);
+    for (const { rel, content } of changed) {
       const local = localHashes.get(rel);
-      if (!isStatePath(rel) || hash === base || (local !== undefined && local !== base)) continue;
-      const content = blobContent(repoRoot, `${remoteTip}:${rel}`);
+      if (local !== undefined && local !== baseHashes.get(rel)) continue;
       if (!isDamagedCopy(rel, content)) writeAtomic(path.join(repoRoot, rel), content);
     }
   });
@@ -974,7 +975,9 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
   if (!tip) return { status: 'absent' };
 
-  const paths = treeEntries(repoRoot, tip).map(({ rel }) => rel);
+  // One git process per file: a large state would hold the lock past the time other writers wait for it.
+  // The tip is immutable, so its files are read before the lock.
+  const remote = treeEntries(repoRoot, tip).map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${tip}:${rel}`) }));
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
   const kept = (rel: string, content: Buffer): Buffer => {
@@ -983,7 +986,7 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   };
   // The disk is compared and written as one step against the writers of the decision files.
   return withDecisionsLock(path.join(repoRoot, STATE_DIR), (): PullResult => {
-    const read = paths.map((rel) => ({ rel, content: kept(rel, blobContent(repoRoot, `${tip}:${rel}`)) }));
+    const read = remote.map(({ rel, content }) => ({ rel, content: kept(rel, content) }));
     const unusable = new Set(read.filter(({ rel, content }) => isDamagedCopy(rel, content)).map(({ rel }) => rel));
     const blobs = read.filter(({ rel }) => !unusable.has(rel));
     const differing = blobs

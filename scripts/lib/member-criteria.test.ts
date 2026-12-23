@@ -48,12 +48,12 @@ describe('parseMemberCriteria with a group plan `## Issues`', () => {
     '- loc: 10',
   ].join('\n');
 
-  test('numbers #N.k criteria as AC<k> per member', () => {
-    expect(parseMemberCriteria(ISSUES_PLAN)).toEqual({ 12: ['AC1', 'AC2'], 13: ['AC1'] });
+  test('keeps the #N.k ids the plan gives each member', () => {
+    expect(parseMemberCriteria(ISSUES_PLAN)).toEqual({ 12: ['#12.1', '#12.2'], 13: ['#13.1'] });
   });
 
   test('## Issues wins over a leftover ## Member Criteria', () => {
-    expect(parseMemberCriteria(`${ISSUES_PLAN}\n## Member Criteria\n### #9\n- AC1: old\n`)).toEqual({ 12: ['AC1', 'AC2'], 13: ['AC1'] });
+    expect(parseMemberCriteria(`${ISSUES_PLAN}\n## Member Criteria\n### #9\n- AC1: old\n`)).toEqual({ 12: ['#12.1', '#12.2'], 13: ['#13.1'] });
   });
 });
 
@@ -88,6 +88,15 @@ describe('auditMemberCriteria', () => {
     expect(auditMemberCriteria({ members: [1, 2], criteria, expected })).toEqual([
       { issue: 2, reason: 'missing-criterion', criterion: 'AC2' },
     ]);
+  });
+
+  test('a row names a #N.k criterion by the plan id or by AC<k>, and a gap reports the plan id', () => {
+    const expected = { 11: ['#11.1'], 12: ['#12.1', '#12.10'] };
+    const audit = (...rows: CriterionRow[]) => auditMemberCriteria({ members: [11, 12], criteria: rows, expected });
+    expect(audit(row(11, '#11.1'), row(12, '#12.1: backoff'), row(12, '#12.10'))).toEqual([]);
+    expect(audit(row(11, 'AC1'), row(12, 'ac1: backoff'), row(12, 'AC10'))).toEqual([]);
+    expect(audit(row(11, '#11.1'), row(12, '#12.10'))).toEqual([{ issue: 12, reason: 'missing-criterion', criterion: '#12.1' }]);
+    expect(audit(row(11, '#12.1'), row(12, '#12.1'), row(12, '#12.10'))).toEqual([{ issue: 11, reason: 'missing-criterion', criterion: '#11.1' }]);
   });
 
   test('fewer than two members is inert', () => {

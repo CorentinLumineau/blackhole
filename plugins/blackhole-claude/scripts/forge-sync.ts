@@ -22,7 +22,7 @@ import { resolveInitiativeLane } from './lib/initiative-claim.ts';
 import { readLaneConfig } from './lib/lane.ts';
 import { repairOrphans, settleInitiatives, type Orphan, type RepairView, type SettleResult } from './lib/lifecycle-repair.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
+import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, LINKED_PR_LANDED, OWNER_ASSOCIATIONS, OWNER_DECISION_COMMENT, prsOutsideWindow, readPromotedReviews, readVerdictDates, syncQueue, type SyncInput, type SyncResult } from './lib/forge-sync.ts';
 import { promotionGap } from './lib/merge-gate/review-independence.ts';
 import { initiativeMembers } from './lib/initiative-members.ts';
 import { campaignLoops } from './lib/initiative-pauses.ts';
@@ -368,10 +368,12 @@ export async function runForgeSync(
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
   const signs = opts.signs ?? { activityAt: worktreeActivity(path.dirname(path.resolve(campaignDir)), defaultGit), ownerGone: ownerGoneForCampaign(campaignDir) };
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
+  const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
+  const promotedReviews = readPromotedReviews(first.queue, prs, headGap);
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, landedDeps, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
@@ -390,7 +392,6 @@ export async function runForgeSync(
   const preview = sync(first.queue).queue.issues;
   landedDeps = await readLandedDeps(adapter, preview, { issues, prs }, readLanding);
   const linkedPrs = labelGap ? Object.values(preview).flatMap((e) => (typeof e.pr === 'number' ? [e.pr] : [])) : [];
-  const headGap = opts.headGap ?? ((from: string, to: string) => promotionGap(path.dirname(path.resolve(campaignDir)), from, to));
   const verdictReads = labelGap ? readVerdictDates(first.queue, linkedPrs, prs, (pr, verdict) => labelGap(pr, `${REVIEW_LABEL}${verdict}`), headGap) : undefined;
   if (opts.dryRun) {
     const dryResult: ForgeSyncResult = sync(first.queue, verdictReads);

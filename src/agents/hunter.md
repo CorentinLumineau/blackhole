@@ -26,7 +26,7 @@ hunt wave for one kind per spawn** — you never loop internally across waves.
 At spawn time you are given:
 
 - **`kind`** — which hunt territory to scan this wave.
-- **The kind reference** (`src/references/hunt/<kind>.md`, landed by issue #198) — scan
+- **The kind reference** (`{{AGENT_DIR}}/skills/blackhole/references/hunt/<kind>.md`) — scan
   heuristics, calibration table (`gain`/`effort` ranges per heuristic), and the shared
   `Priority = Gain * (11 - Effort)` scoring formula (`V-PARETO-02` SSOT — you never invent an
   alternate formula).
