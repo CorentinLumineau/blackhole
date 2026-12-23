@@ -5,6 +5,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
+import { validateStateWrite } from './state-write-guard.ts';
 import { git, listStateFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
@@ -356,6 +357,123 @@ describe('state branch store (ADR-049)', () => {
     const added = { issues: { ...base.issues, '4': { status: 'ready' } } };
     expect(Object.keys(mergeQueueJson(base, added, base).issues as object)).toEqual(['1', '2', '3', '4']);
     expect(Object.keys(mergeQueueJson(base, base, added).issues as object)).toEqual(['1', '2', '3', '4']);
+  });
+
+  describe('a field removed on one side of a 3-way merge', () => {
+    const entry = { status: 'in_progress', dispatch: { at: 't1' }, last_review: { verdict: 'approved' }, initiative: 'I-1', milestone_id: 'M-1', pr_facts: { read_at: 't1' } };
+    const released = { status: 'ready', pr_facts: { read_at: 't1' } };
+    const refreshed = { ...entry, pr_facts: { read_at: 't2' } };
+    const merged = { status: 'ready', pr_facts: { read_at: 't2' } };
+    const queue = (issue: unknown, top: Record<string, unknown> = {}) => ({ ...top, issues: { '7': issue } });
+    const row = { id: 'F-00001', issue_ref: 7, vcode: 'V-X-01', file: 'a.ts', line: 1, summary: 's', status: 'open' };
+    const ledger = (r: unknown, top: Record<string, unknown> = {}) => ({ ...top, findings: [r], next_id: 2 });
+
+    test('stays removed from a queue entry, whichever side removed it (#2870)', () => {
+      expect(mergeQueueJson(queue(entry), queue(released), queue(refreshed)).issues).toEqual({ '7': merged });
+      expect(mergeQueueJson(queue(entry), queue(refreshed), queue(released)).issues).toEqual({ '7': merged });
+    });
+
+    test('stays removed from a ledger row and from the top level of both files (#2870)', () => {
+      const noted = { ...row, note: 'n' };
+      const fixed = { ...noted, status: 'fixed' };
+      for (const [local, remote] of [[row, fixed], [fixed, row]]) {
+        expect(mergeFindingsLedgerJson(ledger(noted), ledger(local), ledger(remote)).findings).toEqual([{ ...row, status: 'fixed' }]);
+      }
+      const top = { note: 'n' };
+      for (const [local, remote] of [[{}, top], [top, {}]]) {
+        expect(mergeQueueJson(queue(released, top), queue(released, local), queue(released, remote))).not.toHaveProperty('note');
+        expect(mergeFindingsLedgerJson(ledger(row, top), ledger(row, local), ledger(row, remote))).not.toHaveProperty('note');
+      }
+    });
+
+    test('comes back with the edit the other side made to it (#2870)', () => {
+      const base = queue({ status: 'ready', note: 'a' });
+      const removed = queue({ status: 'ready' });
+      const edited = queue({ status: 'ready', note: 'b' });
+      expect(mergeQueueJson(base, removed, edited).issues).toEqual(edited.issues);
+      expect(mergeQueueJson(base, edited, removed).issues).toEqual(edited.issues);
+      const cleared = queue({ status: 'ready', note: null });
+      expect(mergeQueueJson(base, cleared, edited).issues).toEqual(cleared.issues);
+    });
+
+    test('is not inferred from absence when there is no base (#2870)', () => {
+      const noted = { ...row, note: 'n' };
+      for (const [local, remote] of [[released, entry], [entry, released]]) {
+        expect(mergeQueueJson(undefined, queue(local), queue(remote)).issues).toEqual({ '7': expect.objectContaining({ dispatch: entry.dispatch, initiative: 'I-1' }) });
+      }
+      for (const [local, remote] of [[row, noted], [noted, row]]) {
+        expect(mergeFindingsLedgerJson(undefined, ledger(local), ledger(remote)).findings).toEqual([noted]);
+        expect(mergeQueueJson(undefined, queue(released, local), queue(released, remote))).toHaveProperty('note', 'n');
+      }
+    });
+  });
+
+  describe('entry fields the write guard couples', () => {
+    const grouped = (lead: number, members: number[], size = members.length) =>
+      Object.fromEntries([1, 2, 3].slice(0, size).map((n) => [n, members.includes(n) ? { status: 'ready', group_id: `grp-${lead}`, group_lead: lead, group_members: members } : { status: 'ready' }]));
+    const groupQueue = (issues: unknown) => ({ issues });
+    const planned = (milestone?: string) => ({
+      issues: { '7': { status: 'ready', ...(milestone ? { initiative: 'I', milestone_id: milestone } : {}) } },
+      initiatives: { I: { topic: 't', status: 'active', milestones: ['M1', 'M2', 'M3'].map((id) => ({ id, status: 'pending', issues: [7] })) } },
+    });
+    const refusalOf = (merged: unknown, remote: unknown): string | null => {
+      let reason: string | null = null;
+      withTempDir('bh-merge-guard-', (dir) => {
+        const [livePath, tmpPath] = [path.join(dir, 'queue.json'), path.join(dir, 'queue.json.tmp')];
+        fs.writeFileSync(livePath, JSON.stringify(remote));
+        fs.writeFileSync(tmpPath, JSON.stringify(merged));
+        const result = validateStateWrite({ tmpPath, livePath, entityKey: 'issues', allowJumps: true });
+        if (!result.ok) reason = result.reason;
+      });
+      return reason;
+    };
+
+    test('a re-planned milestone wins over a removed initiative as one pair (#2870)', () => {
+      for (const [local, remote] of [[planned(), planned('M2')], [planned('M2'), planned()]]) {
+        const merged = mergeQueueJson(planned('M1'), local, remote);
+        expect(merged.issues).toEqual(planned('M2').issues);
+        expect(refusalOf(merged, remote)).toBeNull();
+      }
+    });
+
+    test('a group that gained a member wins over its dissolution as one record (#2870)', () => {
+      const dissolved = groupQueue(grouped(1, [], 3));
+      const bigger = groupQueue(grouped(1, [1, 2, 3]));
+      for (const [local, remote] of [[dissolved, bigger], [bigger, dissolved]]) {
+        const merged = mergeQueueJson(groupQueue(grouped(1, [1, 2], 3)), local, remote);
+        expect(merged.issues).toEqual(bigger.issues);
+        expect(refusalOf(merged, remote)).toBeNull();
+      }
+    });
+
+    const families = {
+      'initiative and milestone_id': [planned(), planned('M1'), planned('M2'), planned('M3')],
+      'group_id, group_lead and group_members': [grouped(1, [], 2), grouped(1, [1, 2]), grouped(2, [1, 2]), grouped(1, [2, 1])].map(groupQueue),
+    };
+    for (const [name, states] of Object.entries(families)) {
+      test(`${name} come whole from one side in every combination (#2870)`, () => {
+        for (const base of states) {
+          for (const local of states) {
+            for (const remote of states) {
+              const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+              const bare = states[0];
+              const expected = same(local, base) ? remote : same(remote, base) ? local : same(local, bare) ? remote : local;
+              const merged = mergeQueueJson(base, local, remote);
+              expect(merged.issues).toEqual(expected!.issues);
+              expect(refusalOf(merged, remote)).toBeNull();
+            }
+          }
+        }
+      }, 30000);
+    }
+
+    test('a side without the initiatives section removes none of it (#2870)', () => {
+      const base = planned('M1');
+      const without = { issues: base.issues };
+      for (const [local, remote] of [[without, base], [base, without]]) {
+        expect(mergeQueueJson(base, local, remote).initiatives).toEqual(base.initiatives);
+      }
+    });
   });
 
   describe('initiatives', () => {

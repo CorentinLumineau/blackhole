@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { validateStateWrite } from './state-write-guard.ts';
+import { GROUP_FIELDS, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
 // linked git worktree sharing a repo with concurrent slots, campaign state is committed to a
@@ -74,25 +74,36 @@ const mergeRecord3Way = (
   remote: Record<string, unknown>,
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = { ...remote };
-  for (const key of Object.keys(local)) {
+  // A key that only the base holds is absent from `out` already: both sides removed it.
+  for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
     const l = local[key];
     const r = remote[key];
-    if (isDeepStrictEqual(l, r)) {
-      out[key] = l;
-      continue;
-    }
-    if (base) {
-      const b = base[key];
-      if (isDeepStrictEqual(l, b)) {
-        // Local did not modify this field; keep remote's value.
-        continue;
-      }
-      if (isDeepStrictEqual(r, b)) {
-        out[key] = l;
-        continue;
-      }
-    }
-    out[key] = l;
+    // With a base, the side that changed the key wins, removal included. When both did, or with no base,
+    // local wins, and a value wins over an absence.
+    const value = base && isDeepStrictEqual(l, base[key]) ? r : base && isDeepStrictEqual(r, base[key]) ? l : l !== undefined ? l : r;
+    if (value === undefined) delete out[key];
+    else out[key] = value;
+  }
+  return out;
+};
+
+/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [['initiative', 'milestone_id'], GROUP_FIELDS];
+
+/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. */
+const mergeQueueEntry = (
+  base: Record<string, unknown>,
+  local: Record<string, unknown>,
+  remote: Record<string, unknown>,
+): Record<string, unknown> => {
+  const out = mergeRecord3Way(base, local, remote);
+  for (const fields of COUPLED_ENTRY_FIELDS) {
+    const tupleOf = (side: Record<string, unknown>) => {
+      const held = fields.filter((f) => side[f] !== undefined).map((f) => [f, side[f]]);
+      return { tuple: held.length ? Object.fromEntries(held) : undefined };
+    };
+    for (const f of fields) delete out[f];
+    Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
   return out;
 };
@@ -139,7 +150,8 @@ const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
 };
 
 const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
-  if (!isPlainObject(l) || !isPlainObject(r)) return undefined;
+  // A side written without the section has nothing to merge, and deleted nothing.
+  if (!isPlainObject(l) || !isPlainObject(r)) return [r, l].find(isPlainObject);
   const base = isPlainObject(b) ? b : {};
   const out: Record<string, unknown> = {};
   for (const id of new Set([...Object.keys(r), ...Object.keys(l)])) {
@@ -192,7 +204,7 @@ export const mergeQueueJson = (
       } else if (isDeepStrictEqual(r, b)) {
         mergedIssues[key] = l;
       } else if (isPlainObject(b) && isPlainObject(l) && isPlainObject(r)) {
-        mergedIssues[key] = mergeRecord3Way(b, l, r);
+        mergedIssues[key] = mergeQueueEntry(b, l, r);
       } else {
         mergedIssues[key] = l;
       }
