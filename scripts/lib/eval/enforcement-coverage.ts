@@ -35,7 +35,7 @@ const TEST_FILE_RE = /\.(test|spec)\.[A-Za-z]+$/;
 const TITLE_RE = /^(\s*)(describe|it|test|xit|xdescribe|xtest)((?:\.[A-Za-z]+(?:\((?:[^()]|\([^()]*\))*\))?)*)\s*\(/;
 const NOT_PROOF_MODIFIERS = ['skip', 'todo', 'skipIf', 'failing'];
 const COMMENT_LINE_RE = /^\s*(\/\/|\/\*|\*)/;
-const EMPTY_BODY_RE = /(=>|function\s*\w*\s*\([^)]*\))\s*\{\s*\}\s*(,\s*[\d_]+\s*)?\)$/;
+const EMPTY_BODY_RE = /(=>|function\s*\w*\s*\([^)]*\))\s*\{\s*\}\s*(,\s*[\d_]+\s*)?\)\s*;?\s*(\/\/.*)?$/;
 
 const escapeRe = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const holdsToken = (text: string, id: string): boolean =>
