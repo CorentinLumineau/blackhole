@@ -156,6 +156,7 @@
             "read_at": { "type": "string" }
           }
         },
+        "low_roi_asked": { "type": "boolean" },
         "merge_hold": { "type": "boolean" },
         "merge_after": { "$ref": "#/$defs/issueNumbers" },
         "stacked_on": { "$ref": "#/$defs/nullableNumber" },
