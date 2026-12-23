@@ -102,7 +102,7 @@ const main = async (): Promise<number> => {
     const forgeFlag = typeof flags.forge === 'string' ? flags.forge : 'github';
     if (!FORGES.includes(forgeFlag)) usage();
     const forge = forgeFlag as ForgeType;
-    const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge });
+    const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge, checkout: repoRoot });
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
     );

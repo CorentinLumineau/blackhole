@@ -525,16 +525,16 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   /**
    * Gitea comments carry no author-association field, so it comes from the author's permission on
-   * this repo (one lookup per distinct author; the account that owns the repo needs none). A 404
-   * means "not a collaborator" (`NONE`). Only a repo admin may ask about somebody else: a 403 falls
-   * back to `writers`. Any other failure throws, so the caller never treats an unread permission as an owner's.
+   * this repo (one lookup per distinct author). The name in front of the repo proves nothing: it stays
+   * the old owner's after a transfer. A 404 means "not a collaborator" (`NONE`). Only a repo admin may
+   * ask about somebody else: a 403 falls back to `writers`. Any other failure throws, so the caller
+   * never treats an unread permission as an owner's.
    */
   async issueComments(issue: number): Promise<IssueComment[]> {
     const owner = this.apiSlug().split('/')[0].toLowerCase();
     const associations = new Map<string, string>();
     let writers: Set<string> | null = null;
     const lookup = (login: string): string => {
-      if (login.toLowerCase() === owner) return 'OWNER';
       if (!writers) {
         try {
           const permission = this.api<{ permission?: string }>('GET', `repos/${this.apiSlug()}/collaborators/${encodeURIComponent(login)}/permission`).data?.permission;
@@ -545,7 +545,8 @@ export class GiteaForgeAdapter implements ForgeAdapter {
           writers = this.writers();
         }
       }
-      return writers.has(login.toLowerCase()) ? 'COLLABORATOR' : 'NONE';
+      if (!writers.has(login.toLowerCase())) return 'NONE';
+      return login.toLowerCase() === owner ? 'OWNER' : 'COLLABORATOR';
     };
     const associationOf = (login: string): string => {
       const association = associations.get(login) ?? lookup(login);

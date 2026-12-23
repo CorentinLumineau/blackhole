@@ -59,10 +59,17 @@ export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr
 
 export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow | null;
 
-/** Reads the rows through the forge's CLI; `checkout` is the working copy whose origin names the instance of a repo without a host. */
-export const prRowFetcher = (checkout?: string): PrRowFetcher => (forge, repo, pr) => {
+/**
+ * Reads the rows through the forge's CLI. A Gitea repo without a host is on the instance `campaignRepo` names, else on the
+ * one the origin of `checkout` names.
+ */
+export const prRowFetcher = (checkout?: string, campaignRepo = ''): PrRowFetcher => (forge, repo, pr) => {
   if (forge === 'github') return runGhApiRestJson<PrRow>('GET', `repos/${repo}/pulls/${pr}`);
-  if (forge === 'gitea') return runGtApiJson<PrRow>('GET', `repos/${repo.split('/').slice(-2).join('/')}/pulls/${pr}`, undefined, { repo, checkout }).data;
+  if (forge === 'gitea') {
+    const segments = repo.split('/');
+    const named = segments.length > 2 ? repo : [...campaignRepo.split('/').slice(0, -2), ...segments].join('/');
+    return runGtApiJson<PrRow>('GET', `repos/${segments.slice(-2).join('/')}/pulls/${pr}`, undefined, { repo: named, checkout }).data;
+  }
   return null;
 };
 

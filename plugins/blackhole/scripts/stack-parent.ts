@@ -64,7 +64,7 @@ const buildOutput = ownsBuildOutput(repoRoot);
 
 const readSnapshot = async (): Promise<OpenPrSnapshot> => {
   const forge = (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
-  const adapter = createForgeAdapter({ repo: requireFlag(flags, 'repo-slug'), forge });
+  const adapter = createForgeAdapter({ repo: requireFlag(flags, 'repo-slug'), forge, checkout: repoRoot });
   return buildOpenPrSnapshot(
     adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),
   );

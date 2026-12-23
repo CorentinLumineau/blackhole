@@ -83,10 +83,9 @@ function namedInstance({ repo, checkout = process.cwd() }: GtTarget): NamedInsta
   return { host: [parsed.host, ...parsed.path.split('/').slice(0, -2)].join('/'), ssh: !/^https?:/i.test(origin) };
 }
 
-/** The one of `hosts` that is `instance`: the same address, or for an SSH origin the only one with its hostname. */
+/** The one of `hosts` that is `instance`: the same address, or for an SSH origin, which says nothing of the web port, the only one with its hostname. */
 function matchHost(hosts: string[], { host, ssh }: NamedInstance): string | null {
-  const exact = hosts.find((h) => normalizeHost(h) === normalizeHost(host));
-  if (exact || !ssh) return exact ?? null;
+  if (!ssh) return hosts.find((h) => normalizeHost(h) === normalizeHost(host)) ?? null;
   const sameName = hosts.filter((h) => hostname(h) === hostname(host));
   return sameName.length === 1 ? sameName[0] : null;
 }
@@ -119,18 +118,32 @@ function hostFor(target: GtTarget): string | null {
 }
 
 function pickHost(instance: NamedInstance): string | null {
-  if (process.env.GITEA_TOKEN) {
+  const { GITEA_CLI_HOST, GITEA_INSTANCE_URL, GITEA_SERVER_URL, GITHUB_SERVER_URL, GITEA_ACTIONS, GITEA_TOKEN } = process.env;
+  const chosen = GITEA_CLI_HOST || GITEA_INSTANCE_URL;
+  if (GITEA_TOKEN) {
     // `gt` sends this token to whatever instance it is given, so it may only be given the token's own.
-    const tokenHost = process.env.GITEA_CLI_HOST || process.env.GITEA_INSTANCE_URL || process.env.GITEA_SERVER_URL;
+    const tokenHost = chosen || GITEA_SERVER_URL || (GITEA_ACTIONS && GITHUB_SERVER_URL);
     if (!tokenHost) return null;
     const own = matchHost([tokenHost], instance);
     if (!own) throw new Error(`GITEA_TOKEN is for ${tokenHost}, not for ${instance.host}`);
     return own;
   }
   const hosts = [...new Set(readLogins().flatMap((e) => (typeof e.host === 'string' ? [e.host] : [])))];
-  const host = matchHost(hosts, instance);
+  // An SSH origin may go through an alias or a host of its own, which no login carries: then the instance the user set for `gt` counts.
+  const host = matchHost(hosts, instance) ?? (instance.ssh && chosen ? matchHost(hosts, { host: chosen, ssh: false }) : null);
   if (!host) throw new Error(`no gt login for ${instance.host} — ${LOGIN_HINT}, or name the instance in config.json as "repo": "host/owner/name"`);
   return host;
+}
+
+/** `repo` with the instance `hostFor` picks for it in front, for a command that is only printed; unchanged when none can be told. */
+export function qualifiedRepo(target: GtTarget): string {
+  try {
+    const host = hostFor(target);
+    return host ? `${normalizeHost(host)}/${target.repo.split('/').slice(-2).join('/')}` : target.repo;
+  } catch {
+    // printing a plan needs no login; the call that carries it out reports what is missing
+    return target.repo;
+  }
 }
 
 export function runGt(args: string[], target?: GtTarget): GtSpawnResult {

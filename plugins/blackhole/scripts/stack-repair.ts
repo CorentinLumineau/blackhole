@@ -6,7 +6,8 @@ import { changePrBase } from './lib/forge-adapter/github-rest.ts';
 import { listNativeStacks } from './lib/forge-adapter/github.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from './lib/native-stack.ts';
 import { changeGiteaPrBase, giteaApiSlug } from './lib/forge-adapter/gitea.ts';
-import { readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
+import { qualifiedRepo } from './lib/forge-adapter/gt-cli.ts';
+import { prRowFetcher, readPrHeadRef, readPrHeadSha, readPrLanding, type PrLanding, type PrRowFetcher } from './lib/forge-adapter/pr-landing.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from './lib/stack-parent.ts';
 import { booleanFlag, parseFlags, requireFlag, type Flags } from './lib/argv-flags.ts';
 import {
@@ -172,6 +173,9 @@ const retargetCommands = (forge: ForgeType, repoSlug: string, pr: number, base: 
   ];
 };
 
+/** The slug a printed command carries: on Gitea it names the instance the script itself would call. */
+const printedSlug = (forge: ForgeType, repo: string, checkout: string): string => (forge === 'gitea' ? qualifiedRepo({ repo, checkout }) : repo);
+
 /**
  * The exact command sequence for one child, in execution order, for a parent that landed as new
  * commits. A parent merged with a merge commit stops after the read-back: the child already
@@ -317,7 +321,11 @@ const writeQueue = (queuePath: string, queue: QueueJson): string | null => {
 
 const forgeOf = (flags: Flags): ForgeType => (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
 
-const fetchMergeSettings = (forge: ForgeType, repoSlug: string): MergeSettings | null => readRepoMergeSettings(forge, repoSlug);
+/** The checkout a command acts for: `--repo-root`, else the one that holds the campaign of `--queue`, else the working directory. */
+const checkoutOf = (flags: Flags): string => {
+  if (typeof flags['repo-root'] === 'string') return flags['repo-root'];
+  return typeof flags.queue === 'string' ? path.dirname(path.dirname(path.resolve(flags.queue))) : process.cwd();
+};
 
 const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const queuePath = requireFlag(flags, 'queue');
@@ -337,7 +345,7 @@ const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     recordedParentBranch: childEntry?.stacked_on === parentIssue ? childEntry.parent_branch : null,
     repoSlug: repoSlug ?? undefined,
     forge,
-    fetchRow,
+    fetchRow: fetchRow ?? prRowFetcher(repoRoot),
     allowForge: repoSlug !== null,
   });
 
@@ -352,7 +360,7 @@ const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
   if (repoSlug === null) {
     console.log('no --repo-slug given — skipping the squash-merge warning (merge settings not read)');
   } else {
-    const settings = fetchMergeSettings(forge, repoSlug);
+    const settings = readRepoMergeSettings(forge, repoSlug, repoRoot);
     if (settings === null) console.log(`could not read merge settings for ${repoSlug} — squash-merge warning not evaluated`);
     else {
       const warning = squashMergeWarning(settings);
@@ -396,7 +404,7 @@ const readLanding = (flags: Flags, repoSlug: string, parentPr: number | null, fe
     }
     return FORCED_LANDING[forced];
   }
-  return parentPr === null ? null : readPrLanding(forgeOf(flags), repoSlug, parentPr, fetchRow);
+  return parentPr === null ? null : readPrLanding(forgeOf(flags), repoSlug, parentPr, fetchRow ?? prRowFetcher(checkoutOf(flags)));
 };
 
 const readParentState = (flags: Flags, repoSlug: string, parentPr: number | null, fetchRow?: PrRowFetcher): ForgeParentState | null => {
@@ -423,12 +431,12 @@ export const nativeRetargetGuard =
   };
 
 /** PATCH then read back, through the forge adapter's REST channel. A failed call is a failed retarget, never an exception. */
-const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string, guard: RetargetGuard): PrChangeBaseResult => {
+const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string, guard: RetargetGuard, checkout: string): PrChangeBaseResult => {
   try {
     const verdict = guard(forge, repoSlug, pr);
     if (!verdict.allowed) return { ok: false, base: null, detail: verdict.reason };
     if (forge === 'github') return changePrBase(repoSlug, pr, base);
-    if (forge === 'gitea') return changeGiteaPrBase(repoSlug, pr, base);
+    if (forge === 'gitea') return changeGiteaPrBase(repoSlug, pr, base, { repo: repoSlug, checkout });
     return { ok: false, base: null, detail: `no retarget channel for forge "${forge}"` };
   } catch (error) {
     return { ok: false, base: null, detail: (error as Error).message };
@@ -440,9 +448,10 @@ export const retargetAndVerify = (
   base: string,
   repoSlug: string,
   forge: ForgeType,
-  guard: RetargetGuard = nativeRetargetGuard(path.join(process.cwd(), '.blackhole')),
+  checkout: string,
+  guard: RetargetGuard = nativeRetargetGuard(path.join(checkout, '.blackhole')),
 ): boolean => {
-  const result = changeBase(forge, repoSlug, child.pr as number, base, guard);
+  const result = changeBase(forge, repoSlug, child.pr as number, base, guard, checkout);
   if (result.base === null) {
     console.error(`#${child.issue}: retarget failed — base not read back: ${result.detail ?? 'unknown error'}`);
     return false;
@@ -532,7 +541,7 @@ const applyOneRepair = (
   console.log(`#${child.issue}: parent landing is "${kind}" — action ${action}`);
   const expectedFiles = changedFileCount(repoRoot, parentTip, child.branch, false, git);
 
-  if (!retargetAndVerify(child, base, repoSlug, ctx.forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return false;
+  if (!retargetAndVerify(child, base, repoSlug, ctx.forge, repoRoot)) return false;
 
   if (action === 'retarget-only') {
     const observed = changedFileCount(repoRoot, target, child.branch, true, git);
@@ -590,14 +599,15 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
 
   const queue = readQueue(queuePath);
   const forge = forgeOf(flags);
+  const rows = fetchRow ?? prRowFetcher(repoRoot);
   const all = findStackedChildren(queue.issues ?? {}, parentIssue, {
     repoSlug,
     forge,
-    fetchRow,
+    fetchRow: rows,
     allowForge: (flags.apply === true && only !== null) || fetchRow !== undefined,
   });
   const selected = only === null ? all : all.filter((c) => c.issue === only);
-  const children = deriveParentTips(selected, queue.issues ?? {}, parentIssue, forge, repoSlug, fetchRow);
+  const children = deriveParentTips(selected, queue.issues ?? {}, parentIssue, forge, repoSlug, rows);
   if (children.length === 0) {
     console.log(`No open children stacked on #${parentIssue}${only === null ? '' : ` matching #${only}`} — nothing to repair.`);
     return 0;
@@ -610,7 +620,7 @@ const repair = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit)
     return 2;
   }
 
-  const plans = children.map((child) => planRepair(child, base, repoSlug, repoRoot, forge));
+  const plans = children.map((child) => planRepair(child, base, printedSlug(forge, repoSlug, repoRoot), repoRoot, forge));
   for (const plan of plans) {
     if (plan.refusal !== null) console.log(`#${plan.child.issue}: REFUSED — ${plan.refusal}`);
     else {
@@ -666,6 +676,7 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
   const parentEntry = parentIssue !== undefined ? issues[String(parentIssue)] : undefined;
   const forge = forgeOf(flags);
   const allowForge = flags.apply === true || fetchRow !== undefined;
+  const rows = fetchRow ?? prRowFetcher(repoRoot);
   const explicitParentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null;
   const effectiveParentPr = parentPr ?? parentEntry?.pr ?? null;
   const matchingEdge =
@@ -683,12 +694,12 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
       recordedParentBranch: matchingEdge ? entry?.parent_branch : null,
       repoSlug,
       forge,
-      fetchRow,
+      fetchRow: rows,
       allowForge,
     });
   } else {
     const fromPr =
-      allowForge && effectiveParentPr !== null ? readPrHeadRef(forge, repoSlug, effectiveParentPr, fetchRow) : null;
+      allowForge && effectiveParentPr !== null ? readPrHeadRef(forge, repoSlug, effectiveParentPr, rows) : null;
     const fromEdge = fromPr ?? (matchingEdge && isValidBranchRef(entry?.parent_branch) ? entry.parent_branch : null);
     parentBranch = fromEdge ?? requireFlag(flags, 'parent-branch');
   }
@@ -706,12 +717,12 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
       explicitBranch: typeof flags['child-branch'] === 'string' ? flags['child-branch'] : null,
       repoSlug,
       forge,
-      fetchRow,
+      fetchRow: rows,
       allowForge,
     }),
     parentTipSha: entry.parent_tip_sha ?? null,
   };
-  const plan = planRestack(child, parentBranch, repoSlug, repoRoot, forge);
+  const plan = planRestack(child, parentBranch, printedSlug(forge, repoSlug, repoRoot), repoRoot, forge);
   if (plan.refusal !== null) {
     console.error(`#${childIssue}: REFUSED — ${plan.refusal}`);
     return 1;
@@ -731,7 +742,7 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.error(`#${childIssue}: cannot resolve origin/${parentBranch}`);
     return 1;
   }
-  if (!retargetAndVerify(child, parentBranch, repoSlug, forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')))) return 1;
+  if (!retargetAndVerify(child, parentBranch, repoSlug, forge, repoRoot)) return 1;
 
   const forcePushed = child.parentTipSha !== null && !isAncestor(repoRoot, child.parentTipSha, parentHead, git);
   const push = { remote: 'origin', queue };
@@ -776,7 +787,7 @@ const mergeMethod = (flags: Flags): number => {
   const queue = readQueue(requireFlag(flags, 'queue'));
   const issue = Number(requireFlag(flags, 'issue'));
   const children = findStackedChildren(queue.issues ?? {}, issue);
-  const settings = fetchMergeSettings(forgeOf(flags), requireFlag(flags, 'repo-slug'));
+  const settings = readRepoMergeSettings(forgeOf(flags), requireFlag(flags, 'repo-slug'), checkoutOf(flags));
   const openChildren = children.map((c) => c.issue);
   if (settings === null && children.length > 0) {
     // A silent squash would strand the open children; hold the merge until the settings can be read.
@@ -817,9 +828,9 @@ const USAGE = `Usage:
       [--child-issue <N> --apply] [--parent-state merged|closed-unmerged] [--forge <github|gitea>] [--accept-patch-id-change]
   bun run scripts/stack-repair.ts restack --queue <path> --repo-root <abs> \\
       --repo-slug <owner/repo> --child-issue <N> (--parent-issue <M> | --parent-branch <b> | --parent-pr <P>) [--child-branch <b>] [--parent-pr <P>] [--forge <github|gitea>] [--apply]
-  bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
+  bun run scripts/stack-repair.ts parent-landed --repo-slug <owner/repo> [--repo-root <abs>] [--forge <github|gitea>] (--parent-pr <P> | --queue <path> --child-issue <N>) [--parent-state open|merged|closed-unmerged]
       (exit 0 merged, 1 open, 4 closed unmerged, 5 folded into top PR, 3 unreadable)
-  bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
+  bun run scripts/stack-repair.ts merge-method --queue <path> --repo-slug <owner/repo> [--repo-root <abs>] [--forge <github|gitea>] --issue <N>   (exit 3: hold)`;
 
 export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = realGit): number => {
   const [subcommand, ...rest] = argv;
