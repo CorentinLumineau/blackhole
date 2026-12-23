@@ -53,6 +53,8 @@ export type RecheckDecision =
   | { action: 'none' }
   /** The PR newly overlaps an older open PR: merge that PR's branch into ours and retarget. */
   | { action: 'restack'; parent: number; parentBranch: string; alsoOverlaps: number[] }
+  /** The PR is on an open parent and overlaps PRs of other chains: its base stays. */
+  | { action: 'keep'; parent: number; parentBranch: string; alsoOverlaps: number[] }
   | { action: 'defer'; reason: string }
   | { action: 'hold'; reason: string }
   /** The check could not run. Never read as "no overlap". */
@@ -76,6 +78,8 @@ const toDecision = (result: PickParentResult): RecheckDecision => {
       return { action: 'none' };
     case 'stack':
       return { action: 'restack', parent: result.parent, parentBranch: result.parentBranch, alsoOverlaps: result.alsoOverlaps };
+    case 'keep':
+      return { action: 'keep', parent: result.parent, parentBranch: result.parentBranch, alsoOverlaps: result.alsoOverlaps };
     case 'defer':
       return {
         action: 'defer',
@@ -90,7 +94,7 @@ const toDecision = (result: PickParentResult): RecheckDecision => {
 
 /**
  * What a campaign PR must do after a re-check. Only an owned PR is ever moved, and only for an
- * older overlapping PR that is not already in its chain.
+ * older overlapping PR that is not already in its chain; `pickParent` says when a stacked PR stays put.
  */
 export const recheckStack = (meNumber: number, snapshot: OpenPrSnapshot, opts: RecheckOptions): RecheckDecision => {
   if (snapshot.status !== 'ok') return { action: 'unknown', reason: snapshot.reason };

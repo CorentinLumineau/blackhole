@@ -160,6 +160,7 @@ export type ReplayRefusalCode =
   | 'file-count'
   | 'patch-id'
   | 'unowned'
+  | 'retarget'
   | 'push-rejected';
 
 export type ReplayResult =
@@ -178,7 +179,12 @@ export type ReplayResult =
   | { status: 'unsupported'; reason: string }
   | { status: 'refused'; code: ReplayRefusalCode; reason: string };
 
-export type PushTarget = { remote: string; queue: QueueLike };
+export type PushTarget = {
+  remote: string;
+  queue: QueueLike;
+  /** Runs once every other guard has passed, right before the push; false publishes nothing. */
+  retarget?: () => boolean;
+};
 
 export type ReplayOptions = {
   repoRoot: string;
@@ -214,6 +220,7 @@ const publish = (
   } catch (error) {
     return { ok: false, code: 'unowned', reason: (error as Error).message };
   }
+  if (push.retarget?.() === false) return { ok: false, code: 'retarget', reason: 'the PR base was not changed — nothing pushed' };
   const result = git(repoRoot, ['push', push.remote, `${sha}:refs/heads/${branch}`]);
   return result.ok ? { ok: true } : { ok: false, code: 'push-rejected', reason: result.stderr.trim() };
 };

@@ -75,8 +75,8 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 | `action` | What to do |
 |----------|------------|
 | `none` | Continue. A younger PR that overlaps this one triggers nothing: the younger PR stacks on this one, and this one stays put |
-| `restack` | An older open PR newly overlaps. Run `stack-repair.ts restack --apply --child-issue <N> --parent-branch <b> --parent-pr <P'> --repo-slug <owner/repo> --repo-root <abs> --queue <abs queue.json>`: the parent PR is mapped to its queue issue, so the child gets `stacked_on` (a parent PR outside the queue records `stacked_on_pr` only, which every stack lookup also reads) (`merge-gate.md` § 7): a merge of the older head plus a retarget, never a rebase or force-push. Edit the stack comment and `notes`. The head changed, so CI reruns: at point (iv) STOP this issue's merge for the turn |
-| `restack` with `alsoOverlaps` | The parent is the tip of the lowest-numbered chain. For each other overlapping chain whose root the campaign owns, restack that root onto the chosen tip (linearize). An external root is left alone and noted `also-overlaps:#<N>` |
+| `restack` | An older open PR newly overlaps. Run `stack-repair.ts restack --apply --child-issue <N> --parent-branch <b> --parent-pr <P'> --repo-slug <owner/repo> --repo-root <abs> --queue <abs queue.json>`: the parent PR is mapped to its queue issue, so the child gets `stacked_on` (a parent PR outside the queue records `stacked_on_pr` and clears `stacked_on`; every stack lookup reads both) (`merge-gate.md` § 7): a merge of the older head plus a retarget, never a rebase or force-push. `restack conflict` (exit 1) moves the base and pushes nothing: the worker merges `origin/<b>` into the child (never a rebase) and pushes, then run the same command again, which records the edge. `restack refused` leaves the PR as it was. Edit the stack comment and `notes`. The head changed, so CI reruns: at point (iv) STOP this issue's merge for the turn |
+| `restack` or `keep` with `alsoOverlaps` | The parent is the tip of the lowest-numbered chain, or, for `keep`, the open one the PR already has: its base stays, because moving it would drop that parent's work and bring the overlap back on the next check. For each other overlapping chain whose root the campaign owns, restack that root onto `parentBranch` (linearize). An external root is left alone and noted `also-overlaps:#<N>`; once the parent lands, the re-check stacks the PR on it. `keep` stops nothing else in this protocol |
 | `defer` | Depth cap: leave the PR as it is and note it |
 | `hold` | A fork parent (`unstackable-parent:fork:#<N>`): hold this PR's merge until #<N> merges or closes |
 | `unknown` (exit 3) | The snapshot or a merge-tree check could not run. STOP this issue's merge for the turn and retry next turn; unknown never certifies "no overlap" |
@@ -84,7 +84,7 @@ parent has landed is never read from git ancestry: `stack-repair.ts parent-lande
 Gate (V-STACK-02): once the decision above is applied, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-check.ts --pr <P>
 --repo-slug <owner/repo> --repo-root <abs>` at the same four points. Exit 1 means the PR still
 overlaps an open PR it is not stacked on: do not request review and STOP this issue's merge for the
-turn. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
+turn. A `keep` decision passes (exit 0) and its message names each `also-overlaps:#<N>`. Exit 3 means the check could not run, which is never read as clear. Over the `mcp` channel
 pass the snapshot with `--open-prs <json>`. `--fix` prints the restack command.
 
 A parent idle for 72 hours, or in `needs-chef` or `blocked`, can be left through an owner-approved

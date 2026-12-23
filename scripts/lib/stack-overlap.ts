@@ -248,6 +248,8 @@ export type PickParentOptions = {
 export type PickParentResult =
   | { kind: 'none' }
   | { kind: 'stack'; parent: number; parentBranch: string; alsoOverlaps: number[]; depth: number }
+  /** `me` stays on its open parent; the PRs it overlaps in other chains are named. */
+  | { kind: 'keep'; parent: number; parentBranch: string; alsoOverlaps: number[] }
   | { kind: 'defer'; reason: 'depth' | 'native-stack'; parent: number }
   | { kind: 'unstackable'; reason: 'fork'; parent: number }
   | { kind: 'unknown'; reason: string };
@@ -258,7 +260,9 @@ const shares = (a: string[], b: string[]): boolean => (sharedFiles({ files: a },
  * The parent PR `meNumber` must be stacked on, or why none is chosen. Edges come from each PR's
  * base branch; the parent is the tip of the branch holding the overlapping PRs of the lowest-numbered root, and any other
  * overlapping chain is reported in `alsoOverlaps`. A PR that is already an ancestor of `me`, or a
- * descendant of it, is not an overlap to act on.
+ * descendant of it, is not an overlap to act on. When `me` has an open parent, only the PRs stacked
+ * above that parent can move it: a PR holds one base, so following an overlap in another chain would
+ * drop the parent's work and bring its overlap back on the next check.
  */
 export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: PickParentOptions): PickParentResult => {
   if (snapshot.status !== 'ok') return { kind: 'unknown', reason: snapshot.reason };
@@ -306,17 +310,21 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
     }
   };
 
+  const parent = byNumber.get(graph.parentOf(meNumber) ?? NaN);
+  const movable = parent ? overlapping.filter((o) => reachesNode(graph, o.number, parent.number)) : overlapping;
   const roots = new Map<number, SnapshotPr[]>();
   for (const o of overlapping) {
     const root = rootOf(o.number);
     if (root === null) return { kind: 'unknown', reason: `PR #${o.number} sits in a base-branch cycle` };
-    roots.set(root, [...(roots.get(root) ?? []), o]);
+    if (movable.includes(o)) roots.set(root, [...(roots.get(root) ?? []), o]);
   }
   const chosenRoot = [...roots.keys()].sort((a, b) => a - b)[0];
 
+  const numbersOf = (prs: SnapshotPr[]): number[] => prs.map((p) => p.number).sort((a, b) => a - b);
   if (chosenRoot === undefined) {
     if (undecided) return { kind: 'unknown', reason: 'merge-tree could not decide a file overlap' };
     if (unreadable) return { kind: 'unknown', reason: 'files of an open PR could not be read' };
+    if (parent && overlapping.length > 0) return { kind: 'keep', parent: parent.number, parentBranch: parent.headRefName, alsoOverlaps: numbersOf(overlapping) };
     return { kind: 'none' };
   }
 
@@ -324,10 +332,7 @@ export const pickParent = (meNumber: number, snapshot: OpenPrSnapshot, opts: Pic
   const mine = new Set(everyNode.filter((n) => n === meNumber || reachesNode(graph, n, meNumber)));
   const tip = chainTip(graph, chosenRoot, mine, new Set(roots.get(chosenRoot)!.map((o) => o.number)));
   const tipPr = byNumber.get(tip)!;
-  const alsoOverlaps = [...roots.entries()]
-    .filter(([root]) => root !== chosenRoot)
-    .flatMap(([, prs]) => prs.map((p) => p.number))
-    .sort((a, b) => a - b);
+  const alsoOverlaps = numbersOf(overlapping.filter((o) => !roots.get(chosenRoot)!.includes(o)));
 
   if (tipPr.isFork) return { kind: 'unstackable', reason: 'fork', parent: tip };
   // A member below the top of a native stack cannot take a child: stacking on it would fork the stack.
