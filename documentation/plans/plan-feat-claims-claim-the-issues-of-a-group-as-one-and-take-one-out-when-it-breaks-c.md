@@ -65,3 +65,7 @@ Claim the issues of a group as one, and take one member out of a group when it a
 
 ## Sprint Contract
 Done means the acceptance criteria of the three tasks above.
+
+## Scope Amendments
+
+- 2026-12-23 — widen — `e2e/scenarios/staging-groups-and-roadmap/golden/trace.json` — it holds the usage line of `record-group.ts`, which names the new flag.
