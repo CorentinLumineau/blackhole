@@ -86,9 +86,13 @@ only report that auth blocks sync.
 Read optional scope from `.blackhole/config.json` (or `CAMPAIGN_CONFIG` env override):
 
 ```bash
-# Pseudocode — prefer bun helper
-bun scripts/forge-scope.ts list-args   # prints --milestone / --label flags
+bun scripts/forge-scope.ts list-args   # prints the --milestone / --label flags, one argument per line
 ```
+
+`forge-scope.ts list <gh|gt|glab> …` (and `create`) runs that forge command with the flags
+appended to its argv, so a title or label holding spaces needs no quoting. Never expand the
+printed flags into a command line. `list-args` / `create-args` are for reading them when the call
+goes over another [forge channel](forge-channels.md).
 
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
@@ -101,9 +105,8 @@ user-visible error — do not silently ingest zero issues.
 ### 2. Fetch open issues
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
-gh issue list --state open --json number,title,labels,body,milestone --limit 200 \
-  $scope_args
+bun scripts/forge-scope.ts list gh issue list --state open \
+  --json number,title,labels,body,milestone --limit 200
 ```
 
 When scope is active, `gh` applies milestone and label filters (labels use AND semantics).
@@ -319,8 +322,8 @@ Bump `queue.json` `refreshed_at`. Write atomically (`.tmp` + `mv`).
 Use the **same scoped** issue list as step 2:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
-OPEN_ISSUES=$(gh issue list --state open --json number $scope_args | jq 'length')
+open_json=$(bun scripts/forge-scope.ts list gh issue list --state open --json number) || exit 1
+OPEN_ISSUES=$(printf '%s' "$open_json" | jq 'length')
 OPEN_PRS=$(gh pr list --state open --json number | jq 'length')
 ```
 
@@ -414,12 +417,10 @@ Whenever the campaign files a new GitHub issue (`gh issue create`), apply config
 and the campaign discoverability label:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1
-gh issue create --title "..." --body "..." \
-  $scope_args
+bun scripts/forge-scope.ts create gh issue create --title "..." --body "..."
 ```
 
-`create-args` emits `--milestone` and `--label` flags from `scope_milestone` / `scope_labels`.
+`create` appends `--milestone` and `--label` flags from `scope_milestone` / `scope_labels`.
 It also adds `issue_labels.campaign` when present and not already listed in `scope_labels`
 (so new issues remain discoverable without duplicating labels).
 
@@ -434,9 +435,9 @@ priority=N` and the matching `pareto:P1`..`pareto:P4` label (bucket bounds live 
 pareto_line=$(bun scripts/pareto-file.ts line --gain G --effort E) || exit 1
 pareto_label=$(bun scripts/pareto-file.ts label --gain G --effort E) || exit 1
 gh label create "$pareto_label" --color fbca04 2>/dev/null || true   # idempotent: --label fails on a missing label
-gh issue create --title "..." --body "...
+bun scripts/forge-scope.ts create gh issue create --title "..." --body "...
 
-$pareto_line" --label "$pareto_label" $scope_args
+$pareto_line" --label "$pareto_label"
 ```
 
 Re-scoring an existing issue edits in place and leaves exactly one line and one label:
