@@ -8,13 +8,15 @@ import {
   createDefaultReleaseCadenceDeps,
   cutRelease,
   isAlreadyPreparedCadenceRelease,
-  releaseExistsVia,
+  releaseStateVia,
   type CliArgs,
   type ReleaseCadenceDeps,
+  type ReleaseState,
 } from './release-cadence.ts';
 import type { MergedPr } from './lib/release-cadence.ts';
 import { tagRelease, validateRelease } from './release.ts';
 import { parseFirstParentLog, type PendingCommit } from './lib/release-policy.ts';
+import { cleanGitEnv, withTempGitRepo } from './lib/test-fixtures.ts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
@@ -51,6 +53,9 @@ function makeDeps(opts: {
   localTags?: Set<string>;
   remoteTags?: Set<string>;
   releases?: Set<string>;
+  releaseState?: (tag: string) => ReleaseState;
+  tagCreated?: string | null;
+  now?: () => Date;
 } = {}) {
   const notes = opts.notes ?? new Map<string, string>([['v1.2.0', 'existing notes']]);
   const localTags = opts.localTags ?? new Set<string>();
@@ -64,6 +69,7 @@ function makeDeps(opts: {
   const writtenNotes: string[] = [];
   const logs: string[] = [];
   const errors: string[] = [];
+  const handedOver: string[] = [];
 
   const deps: ReleaseCadenceDeps = {
     env: { CI: 'true', RELEASE_CADENCE_ENABLED: 'true' },
@@ -80,9 +86,13 @@ function makeDeps(opts: {
     listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: REPO_HEAD }],
     latestVTag: () => 'v1.1.0',
     tagDateIso: () => '2020-01-01T00:00:00Z',
+    tagCreatedIso: () => (opts.tagCreated === undefined ? '2026-12-03T17:29:00Z' : opts.tagCreated),
     tagExists: (tag) => localTags.has(tag),
     remoteTagExists: (tag) => remoteTags.has(tag),
-    releaseExists: (tag) => (opts.releases ?? new Set<string>()).has(tag),
+    releaseState: opts.releaseState ?? ((tag) => (opts.releases?.has(tag) ? 'published' : 'none')),
+    reportUnpublished: (tag) => {
+      handedOver.push(tag);
+    },
     isVerified: () => true,
     headSha: () => REPO_HEAD,
     readPkgVersion: () => opts.pkgVersion ?? '1.2.0',
@@ -106,10 +116,10 @@ function makeDeps(opts: {
       pushed.push(tag);
     },
     configureGitIdentity: () => undefined,
-    now: () => new Date('2026-12-03T18:00:00Z'),
+    now: opts.now ?? (() => new Date('2026-12-03T18:00:00Z')),
   };
 
-  return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors };
+  return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors, handedOver };
 }
 
 const cutArgs: CliArgs = { prepare: false, cut: true, force: false, json: false };
@@ -261,22 +271,25 @@ describe('cutRelease recovery for untagged prepared cadence releases (#1776)', (
     }
   });
 
-  test('refuses to retag when tag already exists locally or remotely even if prepare commit exists', async () => {
+  test('a tag that exists locally or remotely is not an untagged prepared release', () => {
     for (const flags of [{ localTags: new Set(['v1.2.0']) }, { remoteTags: new Set(['v1.2.0']) }]) {
-      const state = makeDeps(flags);
-      expect(isAlreadyPreparedCadenceRelease('v1.2.0', '1.2.0', 'v1.1.0', state.deps)).toBe(false);
+      expect(isAlreadyPreparedCadenceRelease('v1.2.0', '1.2.0', 'v1.1.0', makeDeps(flags).deps)).toBe(false);
+    }
+  });
 
-      const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-        throw new ProcessExitError(code);
-      }) as never);
-      try {
-        await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(ProcessExitError);
-        expect(exitSpy).toHaveBeenCalledWith(1);
-        expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
-        expect(state.pushed).toEqual([]);
-      } finally {
-        exitSpy.mockRestore();
-      }
+  test('refuses to retag when the tag exists only locally', async () => {
+    const state = makeDeps({ localTags: new Set(['v1.2.0']) });
+    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
+      throw new ProcessExitError(code);
+    }) as never);
+    try {
+      await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow(ProcessExitError);
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
+      expect(state.pushed).toEqual([]);
+      expect(state.handedOver).toEqual([]);
+    } finally {
+      exitSpy.mockRestore();
     }
   });
 });
@@ -300,50 +313,50 @@ describe('cutRelease after a completed cut (#1996)', () => {
   });
 });
 
-describe('releaseExistsVia', () => {
+describe('releaseStateVia', () => {
   const notFound = () => {
     throw Object.assign(new Error('Command failed: gh release view'), { stderr: 'release not found' });
   };
 
-  test('is true for a published release and queries the tag as a non-draft check', () => {
+  test('is published for a published release and queries the tag as a non-draft check', () => {
     const cmds: string[] = [];
     const run = (cmd: string) => {
       cmds.push(cmd);
       return 'false\n';
     };
-    expect(releaseExistsVia(run, 'v1.2.0')).toBe(true);
+    expect(releaseStateVia(run, 'v1.2.0')).toBe('published');
     expect(cmds).toEqual(['gh release view v1.2.0 --json isDraft --jq .isDraft']);
   });
 
-  test('is false for a draft release', () => {
-    expect(releaseExistsVia(() => 'true\n', 'v1.2.0')).toBe(false);
+  test('is draft for a draft release', () => {
+    expect(releaseStateVia(() => 'true\n', 'v1.2.0')).toBe('draft');
   });
 
-  test('is false when gh reports the release not found', () => {
-    expect(releaseExistsVia(notFound, 'v1.2.0')).toBe(false);
+  test('is none when gh reports the release not found', () => {
+    expect(releaseStateVia(notFound, 'v1.2.0')).toBe('none');
   });
 
   test('rethrows any other gh failure so the cut fails closed', () => {
     const boom = () => {
       throw Object.assign(new Error('Command failed'), { stderr: 'HTTP 502: bad gateway' });
     };
-    expect(() => releaseExistsVia(boom, 'v1.2.0')).toThrow('Command failed');
+    expect(() => releaseStateVia(boom, 'v1.2.0')).toThrow('Command failed');
   });
 
-  test('the default deps wire releaseExists through the gh runner, not a constant', () => {
+  test('the default deps wire releaseState through the gh runner, not a constant', () => {
     const cmds: string[] = [];
     const published = createDefaultReleaseCadenceDeps(process.cwd(), (cmd) => {
       cmds.push(cmd);
       return 'false\n';
     });
-    expect(published.releaseExists('v1.2.0')).toBe(true);
+    expect(published.releaseState('v1.2.0')).toBe('published');
     expect(cmds).toEqual(['gh release view v1.2.0 --json isDraft --jq .isDraft']);
-    expect(createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseExists('v1.2.0')).toBe(false);
+    expect(createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseState('v1.2.0')).toBe('none');
   });
 
   test('cutRelease no-ops with the production-shaped check when the release is published', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
-    const deps = { ...state.deps, releaseExists: createDefaultReleaseCadenceDeps(process.cwd(), () => 'false').releaseExists };
+    const deps = { ...state.deps, releaseState: createDefaultReleaseCadenceDeps(process.cwd(), () => 'false').releaseState };
     const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
       throw new ProcessExitError(code);
     }) as never);
@@ -356,18 +369,116 @@ describe('releaseExistsVia', () => {
     }
   });
 
-  test('cutRelease still refuses to retag when the production-shaped check finds no release', async () => {
+  test('cutRelease hands the tag over, and does not retag, when the production-shaped check finds no release', async () => {
     const state = makeDeps({ localTags: new Set(['v1.2.0']), remoteTags: new Set(['v1.2.0']) });
-    const deps = { ...state.deps, releaseExists: createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseExists };
-    const exitSpy = spyOn(process, 'exit').mockImplementation(((code?: number) => {
-      throw new ProcessExitError(code);
-    }) as never);
+    const deps = { ...state.deps, releaseState: createDefaultReleaseCadenceDeps(process.cwd(), notFound).releaseState };
+    await cutRelease(cutArgs, deps);
+    expect(state.handedOver).toEqual(['v1.2.0']);
+    expect(state.tagged).toEqual([]);
+  });
+});
+
+describe('cutRelease hands a pushed tag without a GitHub Release to the publish job', () => {
+  const later = 'fix(doctor): later merged PR (#1782)';
+  const published = () => ({ pkgVersion: '1.1.0', notes: new Map<string, string>() });
+  const onOrigin = new Set(['v1.1.0']);
+  const fullBatch = makePrs(CADENCE_THRESHOLD).map((p) => `${p.title} (#${p.number})`);
+
+  test.each([
+    ['HEAD is still the prepare commit', 'v1.2.0', { remoteTags: new Set(['v1.2.0']), localTags: new Set(['v1.2.0']) }],
+    ['later commits, none shipped', 'v1.1.0', { ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: [] }],
+    ['later shipped commits below the threshold', 'v1.1.0', { ...published(), remoteTags: onOrigin, headSubject: later, commits: logCommits(later) }],
+  ])('%s', async (_name, tag, opts) => {
+    const state = makeDeps(opts);
+    await cutRelease(cutArgs, state.deps);
+    expect(state.handedOver).toEqual([tag]);
+    expect(state.tagged).toEqual([]);
+    expect(state.logs.some((l) => l.includes(`${tag} has no GitHub Release`))).toBe(true);
+  });
+
+  test('a due cut goes first, and the log names the version left without a release', async () => {
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: later, commits: logCommits(later, ...fullBatch) });
+    await cutRelease(cutArgs, state.deps);
+    expect(state.pushed).toEqual(['v1.2.0']);
+    expect(state.handedOver).toEqual([]);
+    expect(state.logs).toContain('Tag v1.1.0 is left without a GitHub Release: v1.2.0 was cut instead.');
+  });
+
+  test.each([
+    ['30 minutes old', { tagCreated: '2026-12-03T17:30:00Z' }],
+    ['of unknown age', { tagCreated: null }],
+    ['with a draft release', { releaseState: () => 'draft' as const }],
+    ['with a published release', { releases: onOrigin }],
+    ['that is not on origin', { remoteTags: new Set<string>(), localTags: onOrigin }],
+  ])('leaves alone a tag %s', async (_name, opts) => {
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: [], ...opts });
+    await cutRelease(cutArgs, state.deps);
+    expect(state.handedOver).toEqual([]);
+    expect(state.tagged).toEqual([]);
+  });
+
+  test('a Paris Sunday leaves the tag to a later run, unless the run is forced', async () => {
+    const opts = () => ({ ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: [], now: () => new Date('2026-12-05T23:17:00Z') });
+    const cron = makeDeps(opts());
+    await cutRelease(cutArgs, cron.deps);
+    expect(cron.handedOver).toEqual([]);
+    expect(cron.logs.some((l) => l.includes('v1.1.0') && l.includes('Sunday'))).toBe(true);
+
+    const forced = makeDeps(opts());
+    await cutRelease({ ...cutArgs, force: true }, forced.deps);
+    expect(forced.handedOver).toEqual(['v1.1.0']);
+  });
+
+  test('a forced run over a draft release and nothing shipped cuts nothing', async () => {
+    const later = logCommits('docs: later').map((c) => ({ ...c, touchesShipped: false }));
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: later, releaseState: () => 'draft' });
+    await cutRelease({ ...cutArgs, force: true }, state.deps);
+    expect(state.tagged).toEqual([]);
+    expect(state.handedOver).toEqual([]);
+  });
+
+  test('the default deps read when a tag was made, not when its commit was', () =>
+    withTempGitRepo('cadence-tag', async (dir) => {
+      const git = (cmd: string, date = '2026-12-01T10:00:00Z') =>
+        execSync(cmd, { cwd: dir, encoding: 'utf-8', env: { ...cleanGitEnv(), GIT_COMMITTER_DATE: date } }).trim();
+      git('git commit -q --allow-empty -m x');
+      git('git tag -a v1.1.0 -m v1.1.0', '2026-12-03T17:29:00Z');
+      const deps = createDefaultReleaseCadenceDeps(dir, undefined, git);
+      expect(Date.parse(deps.tagCreatedIso('v1.1.0') ?? '')).toBe(Date.parse('2026-12-03T17:29:00Z'));
+      expect(deps.tagCreatedIso('v0.0.0-absent')).toBeNull();
+    }));
+
+  test('an unreadable release state fails a run that cut nothing', async () => {
+    const releaseState = () => {
+      throw new Error('HTTP 502');
+    };
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: later, commits: logCommits(later), releaseState });
+    await expect(cutRelease(cutArgs, state.deps)).rejects.toThrow('HTTP 502');
+    expect(state.handedOver).toEqual([]);
+  });
+
+  test('an unreadable release state does not fail a run that pushed a tag, so that tag is still published', async () => {
+    const releaseState = () => {
+      throw new Error('HTTP 502');
+    };
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: later, commits: logCommits(later, ...fullBatch), releaseState });
+    await cutRelease(cutArgs, state.deps);
+    expect(state.pushed).toEqual(['v1.2.0']);
+    expect(state.logs.some((l) => l.includes('v1.1.0') && l.includes('HTTP 502'))).toBe(true);
+  });
+
+  test('the default deps write the tag to the step output', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-output-'));
+    const before = process.env.GITHUB_OUTPUT;
     try {
-      await expect(cutRelease(cutArgs, deps)).rejects.toThrow(ProcessExitError);
-      expect(exitSpy).toHaveBeenCalledWith(1);
-      expect(state.errors.some((e) => e.includes('Refusing to retag'))).toBe(true);
+      process.env.GITHUB_OUTPUT = path.join(dir, 'out');
+      const deps = createDefaultReleaseCadenceDeps();
+      deps.reportUnpublished('v1.1.0');
+      expect(fs.readFileSync(process.env.GITHUB_OUTPUT, 'utf-8')).toBe('unpublished=v1.1.0\n');
     } finally {
-      exitSpy.mockRestore();
+      if (before === undefined) delete process.env.GITHUB_OUTPUT;
+      else process.env.GITHUB_OUTPUT = before;
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 });
@@ -390,12 +501,12 @@ describe('cutRelease orphan resume before the [skip release] gate', () => {
     expect(state.logs.some((l) => l.includes('v0.30.1'))).toBe(true);
   });
 
-  test('keeps skipping when the orphan tag already exists on the remote', async () => {
+  test('keeps skipping when the orphan tag exists only locally and nothing else of it is ready', async () => {
     const state = makeDeps({
       prs: makePrs(1),
       headSubject: orphanHead,
       commits: logCommits(orphanHead),
-      remoteTags: new Set(['v0.30.1']),
+      localTags: new Set(['v0.30.1']),
     });
     await cutRelease(cutArgs, state.deps);
 

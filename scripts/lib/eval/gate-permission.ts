@@ -87,7 +87,7 @@ function hasStartupFile(dir: string, sandbox: string): boolean {
   return false;
 }
 
-/** Where the CLI keeps the files of its sessions by default; the second is its real path on macOS. */
+/** Where the CLI keeps the files of its sessions by default; the second is its real path on macOS. `CLAUDE_CODE_TMPDIR` names another place, as it does for a recorded run. */
 export const CLI_TMP_DIRS = ['/tmp', '/private/tmp'] as const;
 
 /**
@@ -96,7 +96,8 @@ export const CLI_TMP_DIRS = ['/tmp', '/private/tmp'] as const;
  */
 export function isRunFile(file: string, sandbox: string): boolean {
   const own = `claude-${process.getuid?.()}/${path.resolve(sandbox).replace(/[^A-Za-z0-9]/g, '-')}`;
-  return isWithinRoot(file, sandbox) || CLI_TMP_DIRS.some((tmp) => /^[\w-]+\/scratchpad\/./.test(path.relative(path.join(tmp, own), file)) && isWithinRoot(file, path.join(tmp, own)));
+  const named = process.env.CLAUDE_CODE_TMPDIR;
+  return isWithinRoot(file, sandbox) || [...CLI_TMP_DIRS, ...(named ? [named] : [])].some((tmp) => /^[\w-]+\/scratchpad\/./.test(path.relative(path.join(tmp, own), file)) && isWithinRoot(file, path.join(tmp, own)));
 }
 
 /** Whether `command` is one gate script of the plugin under test, acting on the sandbox only. */

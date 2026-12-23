@@ -573,11 +573,13 @@ describe('parent-landed resolves the parent PR from the queue', () => {
 
 describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge settings', () => {
   /** Answers the identity gate, then each `gt api` call with `reply(argv, stdin)`; a non-zero status mirrors `gt api` on a non-2xx. */
-  const gtReply = (reply: (argv: string[], input?: string) => { status?: number; stdout?: unknown; stderr?: string }) => {
+  const gtReply = (reply: (argv: string[], input?: string) => { status?: number; stdout?: unknown; stderr?: string }, origin?: string) => {
     gtCli.resetGtIdentityCache();
     return spyOn(childProcess, 'spawnSync').mockImplementation(((_tool: string, argv: string[], options?: { input?: string }) => {
       const base = { pid: 1, output: [], signal: null };
+      if (_tool === 'git') return origin ? { ...base, status: 0, stdout: origin, stderr: '' } : { ...base, status: 1, stdout: '', stderr: 'no origin' };
       if (argv[0] === '--version') return { ...base, status: 0, stdout: 'gt version 2.0.0\nhttps://gitea.com/gitea/cli/releases/tag/v2.0.0\n', stderr: '' };
+      if (argv[0] === 'auth') return { ...base, status: 0, stdout: '[{"host":"https://host"}]', stderr: '' };
       const r = reply(argv, options?.input);
       return { ...base, status: r.status ?? 0, stdout: JSON.stringify(r.stdout ?? {}), stderr: r.stderr ?? 'HTTP/1.1 200 OK\n' };
     }) as never);
@@ -607,8 +609,8 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
 
   test('a Gitea plan names the gt api PATCH and its read-back, never gh', () => {
     const plan = planRepair(child(), 'main', 'git.example/owner/repo', '/repo', 'gitea');
-    expect(plan.commands[1]).toBe(`gt api -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
-    expect(plan.commands[2]).toBe('gt api repos/owner/repo/pulls/2403 (compare .base.ref)');
+    expect(plan.commands[1]).toBe(`gt api --host git.example -X PATCH repos/owner/repo/pulls/2403 --input - (stdin ${JSON.stringify({ base: 'main' })})`);
+    expect(plan.commands[2]).toBe('gt api --host git.example repos/owner/repo/pulls/2403 (compare .base.ref)');
     const restack = planRestack(child(), 'blackhole/issue-2400', 'owner/repo', '/repo', 'gitea');
     expect([...plan.commands, ...restack.commands].some((c) => c.startsWith('gh '))).toBe(false);
   });
@@ -616,7 +618,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
   test('a Gitea retarget PATCHes then reads the base back; equality passes', () => {
     const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('main') }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'host/owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'host/owner/repo', 'gitea', '/work'));
       expect(value).toBe(true);
       expect(logs).toEqual(['#2403: retarget — base.ref == main']);
       const api = spy.mock.calls.filter((c) => (c[1] as string[])[0] === 'api');
@@ -629,10 +631,23 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
     }
   });
 
+  test('a Gitea retarget is sent to the instance of the checkout it is given', () => {
+    const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('main') }), 'https://host/owner/repo.git');
+    try {
+      expect(captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work')).value).toBe(true);
+      const calls = spy.mock.calls as unknown as Array<[string, string[], { env?: NodeJS.ProcessEnv }]>;
+      expect(calls.find(([tool]) => tool === 'git')?.[1]).toEqual(['-C', '/work', 'remote', 'get-url', 'origin']);
+      expect(calls.filter(([, argv]) => argv[0] === 'api').map(([, , options]) => options.env?.GITEA_CLI_HOST)).toEqual(['https://host', 'https://host']);
+    } finally {
+      spy.mockRestore();
+      gtCli.resetGtIdentityCache();
+    }
+  });
+
   test('a Gitea retarget whose read-back base differs is reported as a failure', () => {
     const spy = gtReply((argv) => ({ stdout: argv.includes('PATCH') ? { number: 2403 } : giteaPr('blackhole/issue-2400') }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work'));
       expect(value).toBe(false);
       expect(logs.join('\n')).toContain('retarget did not apply — base.ref is "blackhole/issue-2400", expected "main"');
     } finally {
@@ -643,7 +658,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
   test('a Gitea retarget whose PATCH fails is a failure, not an exception', () => {
     const spy = gtReply(() => ({ status: 1, stdout: { message: 'nope' }, stderr: 'HTTP/1.1 422 Unprocessable Entity\nError: validation failed (HTTP 422 PATCH /api/v1/repos/owner/repo/pulls/2403)\n' }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'gitea', '/work'));
       expect(value).toBe(false);
       expect(logs.join('\n')).toContain('HTTP 422');
     } finally {
@@ -667,7 +682,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
       error: null,
     }));
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work'));
       expect(value).toBe(true);
       expect(logs).toEqual(['#2403: retarget — base.ref == main']);
       const calls = spy.mock.calls.map((c) => [c[0], c[1], c[2]]);
@@ -688,7 +703,7 @@ describe('Gitea parity: retarget, read-back, CI re-trigger notice and merge sett
       error: null,
     });
     try {
-      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github'));
+      const { value, logs } = captureLogs(() => retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work'));
       expect(value).toBe(false);
       expect(logs).toEqual(['#2403: retarget failed — base not read back: gh: Validation Failed (HTTP 422)']);
       expect(spy.mock.calls.map((c) => c[0])).toEqual(['PATCH']);
@@ -1102,7 +1117,7 @@ describe('G1: a native stack member is never retargeted', () => {
     const err = console.error;
     console.error = (m: string) => void errors.push(m);
     try {
-      return { ok: retargetAndVerify(child(), 'main', 'owner/repo', 'github', nativeRetargetGuard(campaignDir(stackApi))), calls, errors };
+      return { ok: retargetAndVerify(child(), 'main', 'owner/repo', 'github', '/work', nativeRetargetGuard(campaignDir(stackApi))), calls, errors };
     } finally {
       console.error = err;
       spy.mockRestore();

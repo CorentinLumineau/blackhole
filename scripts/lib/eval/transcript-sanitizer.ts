@@ -12,7 +12,8 @@ const SYSTEM_KEEP: Record<string, readonly string[]> = {
 };
 const USAGE_KEEP = ['input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens'] as const;
 
-const CLAUDE_TMP = /\/tmp\/claude-\d+/g;
+/** The second part is a run's own temporary directory (`RUN_TMP_PREFIX`). */
+const CLAUDE_TMP = /\/tmp\/(?:bh-\w+\/)?claude-\d+/g;
 const PLUGIN_PATH = /(?:~|\/[^\s"'`=]*)\/(?:plugins\/blackhole-claude|\.claude\/plugins\/[^\s"'`=]*blackhole)\b/g;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
 const LAN_HOST = /\b[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.lan\b/gi;

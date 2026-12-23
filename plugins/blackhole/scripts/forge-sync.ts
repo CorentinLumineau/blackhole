@@ -32,7 +32,7 @@ import { prHolds, settleDrains, type DrainReport } from './lib/pr-drain.ts';
 import { pauseBroken } from './lib/stop-rules.ts';
 import { isMilestoneOpen } from './lib/wave-group.ts';
 import { worktreeActivity } from './lib/worktree-activity.ts';
-import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { prRowFetcher, readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { addPendingDecision, noteShownIdsLocked, readPendingDecisions, withDecisionsLock, writePendingDecisions, type PendingFile } from './lib/campaign-status/pending-decisions.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { peerClaims, type DetectResult } from './lib/peer-campaigns.ts';
@@ -84,7 +84,7 @@ const MERGEABILITY_WAIT_MS = 1000;
 
 /**
  * The PR rows, with `mergeable` read from the PR itself for each open one in `linked` whose list row does not carry it
- * (GitHub's never does). The forge computes it on demand, so after the base moved the first read only starts the work and
+ * (GitHub's never does) or leaves it unknown (a Gitea row that is not a draft: a draft has no answer to read). The forge computes it on demand, so after the base moved the first read only starts the work and
  * answers null: those are read once more, after one shared wait. A read that fails leaves it unknown.
  */
 async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: ReadonlySet<number>, wait: (ms: number) => Promise<void>): Promise<ForgePr[]> {
@@ -102,7 +102,8 @@ async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: R
     }
     return unknown;
   };
-  const pending = await read(prs.filter((row) => row.state === 'OPEN' && row.mergeable === undefined && linked.has(row.number)).map((row) => row.number));
+  const unanswered = (row: ForgePr): boolean => row.mergeable === undefined || (row.mergeable === null && !row.draft);
+  const pending = await read(prs.filter((row) => row.state === 'OPEN' && unanswered(row) && linked.has(row.number)).map((row) => row.number));
   if (pending.length > 0) {
     await wait(MERGEABILITY_WAIT_MS);
     await read(pending);
@@ -403,7 +404,7 @@ export async function runForgeSync(
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const tips = readClaims(store);
   const claims = tips && claimView(tips, me, Date.parse(now));
-  const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null));
+  const readLanding = opts.readLanding ?? ((n: number) => (config.repo ? readPrLanding(adapter.forge, config.repo, n, prRowFetcher(path.dirname(path.resolve(campaignDir)))) : null));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), readLanding);
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);

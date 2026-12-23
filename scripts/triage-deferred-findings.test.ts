@@ -553,7 +553,7 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       return { issueList: async () => [], issueCreate: async () => { throw new Error('nothing is due'); } };
     });
     expect(code).toBe(0);
-    expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github' }]);
+    expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github', checkout: path.dirname(path.dirname(ledgerPath)) }]);
   });
 
   test('--promote files nothing when an argument is not one it takes, and names the milestone to set when it files or reuses', async () => {
