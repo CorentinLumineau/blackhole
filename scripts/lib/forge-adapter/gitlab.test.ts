@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test, afterEach } from 'bun:test';
 import * as glabCli from './glab-cli.ts';
 import { GitLabForgeAdapter } from './gitlab.ts';
+import type { ForgeCheck } from './types.ts';
 
 // GitLab answers at most 100 rows for any page size, as its API does.
 const servedPage = <T>(rows: T[], perPage: number, page: number): T[] => {
@@ -144,113 +145,133 @@ describe('GitLabForgeAdapter', () => {
   // contract's per-check shape that `gitea.ts`/`github.ts` both honor (V-SOLID-03). The fix reads
   // GitLab's public REST API directly (`glab api ...`) for the MR's latest pipeline, then that
   // pipeline's jobs, and maps each job to its own `ForgeCheck`.
-  test('prChecks returns one ForgeCheck per GitLab pipeline job', async () => {
+  const HEAD = 'b'.repeat(40);
+  const OLD = 'a'.repeat(40);
+  type Pipeline = { id: number; sha: string; ref?: string };
+  type Job = { name: string; status: string; allow_failure?: boolean };
+  /** Answers the reads of `prChecks` for merge request 9; a pipeline whose jobs are not given throws. */
+  const mrApi = (script: { sha?: string; pipelines: Pipeline[]; jobs?: Record<number, (page: number) => Job[]>; parents?: Record<string, string[]> }) => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
-      const endpoint = args[1] ?? '';
-      if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
-        return [{ id: 55 }];
-      }
-      if (endpoint === 'projects/group%2Fproject/pipelines/55/jobs?per_page=100&page=1') {
-        return [
-          { name: 'lint', status: 'success' },
-          { name: 'test', status: 'failed' },
-        ];
-      }
+      const endpoint = (args[1] ?? '').replace('projects/group%2Fproject/', '');
+      if (endpoint === 'merge_requests/9') return { iid: 9, title: 'mr', ...('sha' in script ? { sha: script.sha } : { sha: HEAD }) };
+      if (endpoint === 'merge_requests/9/pipelines?per_page=100') return script.pipelines;
+      const commit = /^repository\/commits\/(\w+)$/.exec(endpoint)?.[1];
+      if (commit && script.parents?.[commit]) return { id: commit, parent_ids: script.parents[commit] };
+      const [, id, page] = /^pipelines\/(\d+)\/jobs\?per_page=100&page=(\d+)$/.exec(endpoint) ?? [];
+      const jobs = script.jobs?.[Number(id)];
+      if (jobs) return jobs(Number(page));
       throw new Error('unexpected glab api call: ' + args.join(' '));
     });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const checks = await adapter.prChecks(9);
-    expect(checks).toEqual([
+    return new GitLabForgeAdapter('group/project').prChecks(9);
+  };
+  const passed = (name: string) => () => [{ name, status: 'success' }];
+  const NOT_STARTED = [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
+
+  test('prChecks returns one ForgeCheck per GitLab pipeline job', async () => {
+    const jobs = () => [{ name: 'lint', status: 'success' }, { name: 'test', status: 'failed' }];
+    expect(await mrApi({ pipelines: [{ id: 55, sha: HEAD }], jobs: { 55: jobs } })).toEqual([
       { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' },
       { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE' },
     ]);
   });
 
   test('prChecks picks the pipeline with the highest id, not array order', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
-      const endpoint = args[1] ?? '';
-      if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
-        // Array order and max-id disagree: id 55 (lower, but listed first) vs id 90 (the max,
-        // listed second). Only the jobs endpoint for the max id (90) is stubbed — a `pipelines[0]`
-        // regression would request pipeline 55's jobs instead and hit the throw below.
-        return [{ id: 55 }, { id: 90 }];
-      }
-      if (endpoint === 'projects/group%2Fproject/pipelines/90/jobs?per_page=100&page=1') {
-        return [{ name: 'build', status: 'running' }];
-      }
-      throw new Error('unexpected glab api call: ' + args.join(' '));
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const checks = await adapter.prChecks(9);
-    expect(checks).toEqual([{ name: 'build', status: 'IN_PROGRESS', conclusion: null }]);
+    const pipelines = [{ id: 55, sha: HEAD }, { id: 90, sha: HEAD }];
+    expect(await mrApi({ pipelines, jobs: { 90: () => [{ name: 'build', status: 'running' }] } })).toEqual([{ name: 'build', status: 'IN_PROGRESS', conclusion: null }]);
   });
 
-  // 100% line coverage on the status/conclusion ternary chain does not imply every branch ran —
-  // Bun's line coverage does not require branch coverage on a ternary chain. Exercise every
-  // GitLab job `status` value the mapping distinguishes, including the two statuses that share
-  // the QUEUED status mapping and the unrecognized-status fallthrough.
+  describe('the pipeline of the head commit', () => {
+    test('one of an earlier commit is not read: the head waits for its own', async () => {
+      expect(await mrApi({ pipelines: [{ id: 55, sha: OLD }], jobs: { 55: passed('build') } })).toEqual(NOT_STARTED as ForgeCheck[]);
+    });
+
+    test('the head commit wins over a newer pipeline of another commit', async () => {
+      const pipelines = [{ id: 90, sha: OLD }, { id: 55, sha: HEAD }];
+      expect(await mrApi({ pipelines, jobs: { 55: passed('build'), 90: passed('other') } })).toEqual([{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+    });
+
+    // A merged-results pipeline runs on a merge commit GitLab makes of the target branch and the head.
+    const MERGE = 'c'.repeat(40);
+    test.each(['merge', 'train'])('a merged-results pipeline (%s) counts when its merge commit holds the head', async (kind) => {
+      const pipelines = [{ id: 90, sha: MERGE, ref: `refs/merge-requests/9/${kind}` }, { id: 55, sha: HEAD }];
+      expect(await mrApi({ pipelines, jobs: { 90: passed('merged'), 55: passed('branch') }, parents: { [MERGE]: ['d'.repeat(40), HEAD] } })).toEqual([
+        { name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' },
+      ]);
+    });
+
+    test('a merged-results pipeline of an earlier head does not', async () => {
+      const pipelines = [{ id: 90, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
+      expect(await mrApi({ pipelines, jobs: { 90: passed('merged') }, parents: { [MERGE]: ['d'.repeat(40), OLD] } })).toEqual(NOT_STARTED as ForgeCheck[]);
+    });
+
+    // A squashing, rebasing or fast-forwarding train makes a commit whose parents do not hold the head.
+    describe('a merge train whose commit does not hold the head', () => {
+      const TRAIN = 'e'.repeat(40);
+      const parents = { [TRAIN]: ['d'.repeat(40), 'f'.repeat(40)], [MERGE]: ['d'.repeat(40), HEAD] };
+      const train = { id: 90, sha: TRAIN, ref: 'refs/merge-requests/9/train' };
+      const jobs = { 90: () => [{ name: 'train', status: 'failed' }], 80: passed('merged'), 95: passed('merged') };
+
+      test('counts when an older pipeline is the head\'s: no push came between them', async () => {
+        const pipelines = [train, { id: 80, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' }]);
+      });
+
+      test('does not when the head\'s own pipeline is newer', async () => {
+        const pipelines = [train, { id: 95, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+      });
+
+      test('does not when no pipeline is the head\'s', async () => {
+        const pipelines = [train, { id: 80, sha: OLD }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual(NOT_STARTED as ForgeCheck[]);
+      });
+    });
+
+    test('a merge request whose head commit cannot be read throws, rather than matching nothing', async () => {
+      await expect(mrApi({ sha: undefined, pipelines: [{ id: 55, sha: HEAD }] })).rejects.toThrow('head commit');
+    });
+  });
+
+  // Every job status GitLab documents, plus one it does not: only a finished job may read as completed.
   test.each([
-    ['pending', 'QUEUED', null],
     ['created', 'QUEUED', null],
+    ['pending', 'QUEUED', null],
+    ['preparing', 'QUEUED', null],
+    ['scheduled', 'QUEUED', null],
+    ['waiting_for_resource', 'QUEUED', null],
+    ['waiting_for_callback', 'IN_PROGRESS', null],
+    ['running', 'IN_PROGRESS', null],
+    ['canceling', 'IN_PROGRESS', null],
+    ['something_new', 'IN_PROGRESS', null],
+    ['success', 'COMPLETED', 'SUCCESS'],
+    ['failed', 'COMPLETED', 'FAILURE'],
     ['canceled', 'COMPLETED', 'CANCELLED'],
     ['skipped', 'COMPLETED', 'SKIPPED'],
-    ['manual', 'COMPLETED', null],
-  ] as const)(
-    'prChecks maps GitLab job status %s to status %s / conclusion %s',
-    async (jobStatus, expectedStatus, expectedConclusion) => {
-      runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
-        const endpoint = args[1] ?? '';
-        if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
-          return [{ id: 1 }];
-        }
-        if (endpoint === 'projects/group%2Fproject/pipelines/1/jobs?per_page=100&page=1') {
-          return [{ name: 'job', status: jobStatus }];
-        }
-        throw new Error('unexpected glab api call: ' + args.join(' '));
-      });
-      const adapter = new GitLabForgeAdapter('group/project');
-      const checks = await adapter.prChecks(9);
-      expect(checks).toEqual([
-        { name: 'job', status: expectedStatus, conclusion: expectedConclusion },
-      ]);
-    },
-  );
+    ['manual', 'COMPLETED', 'SKIPPED'],
+  ] as const)('prChecks maps GitLab job status %s to status %s / conclusion %s', async (jobStatus, status, conclusion) => {
+    expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'job', status: jobStatus, allow_failure: false }] } })).toEqual([{ name: 'job', status, conclusion }]);
+  });
 
-  const jobPages = (pageOf: (page: number) => unknown[]) => (args: string[]) => {
-    const endpoint = args[1] ?? '';
-    if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') return [{ id: 1 }];
-    const page = /^projects\/group%2Fproject\/pipelines\/1\/jobs\?per_page=100&page=(\d+)$/.exec(endpoint)?.[1];
-    if (!page) throw new Error('unexpected glab api call: ' + args.join(' '));
-    return pageOf(Number(page));
-  };
+  test.each(['failed', 'canceled'])('a job allowed to fail that ended %s does not fail the merge request', async (status) => {
+    expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'optional-lint', status, allow_failure: true }] } })).toEqual([
+      { name: 'optional-lint', status: 'COMPLETED', conclusion: 'NEUTRAL' },
+    ]);
+  });
+
   const fullPage = Array.from({ length: 100 }, (_, i) => ({ name: `job-${i}`, status: 'success' }));
 
   test('prChecks reports a failed job that is on the second page', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation(
-      jobPages((page) => (page === 1 ? fullPage : [{ name: 'late', status: 'failed' }])),
-    );
-    const checks = await new GitLabForgeAdapter('group/project').prChecks(9);
+    const checks = await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: (page) => (page === 1 ? fullPage : [{ name: 'late', status: 'failed' }]) } });
     expect(checks).toHaveLength(101);
     expect(checks.at(-1)).toEqual({ name: 'late', status: 'COMPLETED', conclusion: 'FAILURE' });
-    expect(runGlabJsonSpy).toHaveBeenCalledTimes(3);
   });
 
   test('prChecks throws when the job list never ends, rather than reporting part of it', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation(jobPages(() => fullPage));
-    await expect(new GitLabForgeAdapter('group/project').prChecks(9)).rejects.toThrow('pipeline 1 job list passed 50 pages');
+    await expect(mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => fullPage } })).rejects.toThrow('pipeline 1 job list passed 50 pages');
   });
 
   test('prChecks returns an empty list when the MR has no pipeline yet', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
-      const endpoint = args[1] ?? '';
-      if (endpoint === 'projects/group%2Fproject/merge_requests/9/pipelines') {
-        return [];
-      }
-      throw new Error('unexpected glab api call: ' + args.join(' '));
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const checks = await adapter.prChecks(9);
-    expect(checks).toEqual([]);
+    expect(await mrApi({ pipelines: [] })).toEqual([]);
   });
 
   test('authStatus reports the logged-in GitLab host', async () => {

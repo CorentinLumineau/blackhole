@@ -265,6 +265,14 @@ describe('row shape contract with recorded real rows', () => {
     expect(Object.keys(prRow({ number: 1, title: 't' }, 'a/b')).sort()).toEqual(readKeys(PR_ROW_KEYS, recording('pull').row));
   });
 
+  test('a pull row of the list carries the keys a real one carries: no mergeable, which only the single read has', () => {
+    const state: ForgeState = { repo: 'a/b', issues: [], prs: [{ number: 1, title: 't', mergeable: false }] };
+    const [listed] = JSON.parse(handle(state, ['api', '-X', 'GET', 'repos/a/b/pulls?state=open&per_page=100&page=1']).stdout);
+    expect(Object.keys(listed).sort()).toEqual(readKeys(PR_ROW_KEYS, recording('pull-list').row));
+    expect(listed).not.toHaveProperty('mergeable');
+    expect(JSON.parse(handle(state, ['api', '-X', 'GET', 'repos/a/b/pulls/1']).stdout).mergeable).toBe(false);
+  });
+
   test('fails when a recorded key is renamed', () => {
     const { updated_at, ...rest } = recording('issue').row;
     const renamed = { ...rest, updatedAt: updated_at };
@@ -588,7 +596,7 @@ describe('handle: gh porcelain routed to the REST handlers', () => {
     expect(prsRes.status).toBe(0);
     expect(Buffer.byteLength(prsRes.stdout)).toBeGreaterThan(1024 * 1024);
     const firstPr = JSON.parse(prsRes.stdout)[0] as Record<string, unknown>;
-    expect(Object.keys(firstPr).sort()).toEqual([...PR_ROW_KEYS].sort());
+    expect(Object.keys(firstPr).sort()).toEqual(PR_ROW_KEYS.filter((k) => k !== 'mergeable').sort());
   });
 });
 
