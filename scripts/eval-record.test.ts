@@ -191,19 +191,28 @@ describe('eval-record CLI', () => {
     }
   });
 
-  it('refuses to record while the built plugin is out of sync with src (#2874)', async () => {
+  it('refuses a stale built plugin without writing in the checkout, and checks nothing when all is fresh (#2874)', async () => {
     const dir = makeRecordableRepo();
     try {
+      // Stands for the real build: it wipes the maintainer's generated trees under its own root, then compiles.
       writeFile(
         dir,
         'scripts/build.ts',
         [
           "import * as fs from 'node:fs';",
+          "import * as path from 'node:path';",
+          "process.chdir(path.join(import.meta.dirname, '..'));",
+          "fs.rmSync('.claude', { recursive: true, force: true });",
           "fs.mkdirSync('plugins/blackhole-claude/agents', { recursive: true });",
           "fs.copyFileSync('src/agents/implementer.md', 'plugins/blackhole-claude/agents/implementer.md');",
         ].join('\n'),
       );
+      const built = path.join(dir, 'plugins/blackhole-claude/agents/implementer.md');
+      const sentinel = path.join(dir, '.claude/rules/untracked.md');
       writeFile(dir, 'plugins/blackhole-claude/agents/implementer.md', '# Older implementer\n');
+      writeFile(dir, '.claude/rules/untracked.md', 'hand edit\n');
+      const stamp = (): string => [built, sentinel].map((f) => `${fs.statSync(f).ino}:${fs.statSync(f).mtimeMs}`).join(' ');
+      const before = stamp();
       let calls = 0;
       const runner: ClaudeRunner = () => {
         calls += 1;
@@ -214,7 +223,14 @@ describe('eval-record CLI', () => {
 
       expect(await record()).toBe(1);
       expect(calls).toBe(0);
-      // The refusal left the tree rebuilt.
+      expect(stamp()).toBe(before);
+
+      fs.copyFileSync(path.join(dir, 'src/agents/implementer.md'), built);
+      expect(await record()).toBe(0);
+      expect(calls).toBe(1);
+      expect(fs.readFileSync(sentinel, 'utf-8')).toBe('hand edit\n');
+
+      writeFile(dir, 'plugins/blackhole-claude/agents/implementer.md', '# Older implementer\n');
       expect(await record()).toBe(0);
       expect(calls).toBe(1);
     } finally {

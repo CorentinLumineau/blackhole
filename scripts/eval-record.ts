@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
+import * as os from 'node:os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { BLANK_ATTRIBUTION } from './lib/attribution.ts';
@@ -240,23 +241,36 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
   });
 }
 
+/** What `scripts/build.ts` reads. */
+const BUILD_INPUTS = ['src', 'scripts', 'templates', 'vendor', 'schemas', 'workflows', 'package.json'];
+
 /**
- * A session runs the built plugin, `recordedInputs` hashes `src/`: build first, and refuse when that changed the
- * plugin. A repo with no build script has nothing to compare.
+ * A session runs the built plugin, `recordedInputs` hashes `src/`: refuse when the two differ. The build cleans the
+ * generated trees under its own root, so it runs on a copy, never in the checkout. A repo with no build script has
+ * nothing to compare.
  */
 function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
   if (!fs.existsSync(path.join(repoRoot, 'scripts', 'build.ts'))) return;
-  const digest = (): string =>
-    fs.existsSync(pluginDir)
-      ? JSON.stringify(walkFilesAbs(pluginDir).sort().map((f) => [f, fileSha256(f)]))
+  const digest = (dir: string): string =>
+    fs.existsSync(dir)
+      ? JSON.stringify(walkFilesAbs(dir).map((f) => [path.relative(dir, f), fileSha256(f)]).sort())
       : '';
-  const before = digest();
-  const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: repoRoot, encoding: 'utf-8' });
-  if (build.status !== 0) throw new Error(`build failed, nothing recorded: ${build.stderr || build.stdout}`);
-  if (digest() !== before) {
-    throw new Error(
-      `${path.relative(repoRoot, pluginDir)} was out of sync with src/ and has been rebuilt; nothing recorded. Review the change and run eval:record again.`,
-    );
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-eval-build-'));
+  try {
+    for (const input of BUILD_INPUTS) {
+      const from = path.join(repoRoot, input);
+      if (fs.existsSync(from)) fs.cpSync(from, path.join(copy, input), { recursive: true });
+    }
+    const modules = path.join(repoRoot, 'node_modules');
+    if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(copy, 'node_modules'), 'junction');
+    const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
+    if (build.status !== 0) throw new Error(`build failed, nothing recorded: ${build.stderr || build.stdout}`);
+    const relative = path.relative(repoRoot, pluginDir);
+    if (digest(path.join(copy, relative)) !== digest(pluginDir)) {
+      throw new Error(`${relative} is out of sync with src/; nothing recorded. Run \`bun run build\`, then eval:record again.`);
+    }
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
   }
 }
 
@@ -296,21 +310,20 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
 
   const recorded: string[] = [];
   const skipped: string[] = [];
-  assertPluginBuilt(options.repoRoot, pluginDir);
-  // Hashed right after the build: a source edited during a session is not the prompt it ran on.
-  const inputsAtBuild = new Map(targets.map((fx) => [fx.id, promptInputs(buildEntry(options.repoRoot, fx).inputs)]));
-
-  for (const fx of targets) {
+  const pending = targets.filter((fx) => {
     const isFresh =
       !options.force &&
       lockStatus?.fixtures[fx.id]?.ok === true &&
       !lockStatus.fixtures[fx.id].notReRecorded &&
       fs.existsSync(path.join(fx.dir, 'transcript.jsonl'));
-    if (isFresh) {
-      skipped.push(fx.id);
-      continue;
-    }
+    if (isFresh) skipped.push(fx.id);
+    return !isFresh;
+  });
+  if (pending.length > 0) assertPluginBuilt(options.repoRoot, pluginDir);
+  // Hashed right after that check: a source edited during a session is not the prompt it ran on.
+  const inputsAtBuild = new Map(pending.map((fx) => [fx.id, promptInputs(buildEntry(options.repoRoot, fx).inputs)]));
 
+  for (const fx of pending) {
     const recordedInputs = inputsAtBuild.get(fx.id);
 
     if (fx.kind === 'worker') {

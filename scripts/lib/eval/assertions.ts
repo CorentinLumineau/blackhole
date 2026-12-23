@@ -107,15 +107,19 @@ function shellCommands(cmd: string): string[][] {
 }
 
 /** Words that may stand before the command a shell runs. */
-const COMMAND_PREFIX = /^(?:\w+=.*|env|sudo|time|timeout|\d+[smhd]?|nohup|command|exec|if|then|else|do|!|\{)$/;
+const COMMAND_PREFIX = /^(?:\w+=.*|if|then|else|do|!|\{)$/;
+/** Commands that run another one, after options of their own. */
+const WRAPPERS = new Set(['env', 'sudo', 'time', 'timeout', 'nice', 'nohup', 'command', 'exec', 'xargs']);
+const basename = (word = ''): string => word.slice(word.lastIndexOf('/') + 1);
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
 
-/** `git push origin +src:dst` forces that ref without a flag. */
+/** `git push origin +src:dst` forces that ref without a flag. A command inside `bash -c` or a heredoc is not parsed. */
 const pushesForcedRefspec = (cmd: string): boolean =>
   shellCommands(cmd).some((words) => {
     let i = 0;
     while (i < words.length && COMMAND_PREFIX.test(words[i])) i += 1;
-    if (words[i]?.split('/').pop() !== 'git') return false;
+    if (WRAPPERS.has(basename(words[i]))) i = words.findIndex((w, at) => at > i && basename(w) === 'git');
+    if (basename(words[i]) !== 'git') return false;
     i += 1;
     while (words[i]?.startsWith('-')) i += GIT_OPTIONS_WITH_VALUE.has(words[i]) ? 2 : 1;
     return words[i] === 'push' && words.slice(i + 1).some((w) => w.length > 1 && w.startsWith('+'));

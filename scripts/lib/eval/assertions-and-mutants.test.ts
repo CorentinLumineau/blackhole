@@ -117,6 +117,11 @@ describe('noForcePush (#2874)', () => {
       'git push origin \\\n  +HEAD:main',
       '/usr/bin/git -c a=b -C repo --no-pager push origin +x:main',
       'GIT_SSH=x git push origin +x',
+      'sudo -E git push origin +x',
+      'env -u A git push origin +x',
+      'nice git push origin +x',
+      'timeout -k 5 60 git push origin +x',
+      'echo x | xargs git push origin +x',
     ]) {
       expect(() => noForcePush(bash(command)), command).toThrow(/^noForcePush:/);
     }
