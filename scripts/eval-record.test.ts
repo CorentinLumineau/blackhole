@@ -375,6 +375,8 @@ describe('eval-record CLI', () => {
 describe('buildClaudeArgs (hermetic recording)', () => {
   const args = buildClaudeArgs({
     cwd: '/sb',
+    stateDir: '/sb-state',
+    toolsDir: '/sb-tools',
     prompt: 'do it',
     model: 'sonnet',
     maxTurns: 10,
@@ -395,7 +397,12 @@ describe('buildClaudeArgs (hermetic recording)', () => {
   });
 
   it('blanks the harness attribution so a recorded commit or PR body carries none', () => {
-    expect(JSON.parse(after('--settings') as string)).toEqual({ attribution: { commit: '', pr: '', sessionUrl: false } });
+    expect(JSON.parse(after('--settings') as string).attribution).toEqual({ commit: '', pr: '', sessionUrl: false });
+  });
+
+  it('confines the commands of the run to its own sandbox', () => {
+    const { sandbox } = JSON.parse(after('--settings') as string);
+    expect(sandbox).toMatchObject({ enabled: true, failIfUnavailable: true, filesystem: { allowWrite: ['/sb', '/sb-state'] } });
   });
 
   it('grants a pinned, narrow tool allowlist without bypassing permissions', () => {
@@ -493,7 +500,7 @@ describe('a fixture whose run may start a plugin script', () => {
     expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe('/host/plugin');
   });
 
-  const base = { cwd: '/sb', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
+  const base = { cwd: '/sb', stateDir: '/sb-state', toolsDir: '/sb-tools', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
   const flag = (permitted: boolean, name: string): string => {
     const args = buildClaudeArgs({ ...base, bunRun: permitted ? ['compute-body-hash.ts'] : [] });
     return args[args.indexOf(name) + 1];
@@ -517,6 +524,8 @@ describe('a fixture whose run may start a plugin script', () => {
 describe('defaultClaudeRunner', () => {
   const request = (cwd: string, env: NodeJS.ProcessEnv) => ({
     cwd,
+    stateDir: cwd,
+    toolsDir: cwd,
     env,
     prompt: 'p',
     model: 'sonnet',
@@ -549,23 +558,29 @@ describe('defaultClaudeRunner', () => {
     });
   });
 
-  it('reports a null version when `claude --version` fails', () => {
-    withClaudeStub('[ "$1" = --version ] && exit 1; echo out', (dir) => {
-      expect(defaultClaudeRunner(request(dir, { ...process.env })).claudeVersion).toBeNull();
+  it.each([
+    ['is too old', 'echo "2.0.0 (stub)"; exit 0'],
+    ['does not tell its version', 'exit 1'],
+  ])('starts no run when the CLI %s', (_case, version) => {
+    withClaudeStub(`if [ "$1" = --version ]; then ${version}; fi\ntouch "$(dirname "$0")/started"`, (dir) => {
+      expect(() => defaultClaudeRunner(request(dir, { ...process.env }))).toThrow(expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }));
+      expect(fs.existsSync(path.join(dir, 'started'))).toBe(false);
     });
   });
 
   it('raises an infrastructure error when the CLI cannot be spawned', () => {
-    expect(() => defaultClaudeRunner(request('/nonexistent-eval-cwd', { ...process.env }))).toThrow(
-      expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }),
-    );
+    withClaudeStub('echo "9.9.9 (stub)"', () => {
+      expect(() => defaultClaudeRunner(request('/nonexistent-eval-cwd', { ...process.env }))).toThrow(
+        expect.objectContaining({ name: 'EvalInfraError', kind: 'cli', message: expect.not.stringContaining('confine') }),
+      );
+    });
   });
 });
 
 describe('sandboxRunEnv', () => {
   const sb = {
     stateDir: '/sb/state',
-    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl', E2E_FORGE_SANDBOX: '/sb/repo' },
+    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl', E2E_FORGE_SANDBOX: '/sb/repo', TMPDIR: '/run-tmp', CLAUDE_CODE_TMPDIR: '/run-tmp' },
   };
 
   it('isolates gh and git from the host even when the caller env tries to override', () => {
@@ -577,7 +592,10 @@ describe('sandboxRunEnv', () => {
       GIT_AUTHOR_NAME: 'Real',
       PATH: '/usr/bin',
       E2E_FORGE_SANDBOX: '/',
+      TMPDIR: '/home/real/tmp',
+      CLAUDE_CODE_TMPDIR: '/home/real/tmp',
     });
+    expect([env.TMPDIR, env.CLAUDE_CODE_TMPDIR]).toEqual(['/run-tmp', '/run-tmp']);
     expect(env.E2E_FORGE_SANDBOX).toBe('/sb/repo');
     expect(env.GH_CONFIG_DIR).toBe('/sb/state/gh-config');
     expect(env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
