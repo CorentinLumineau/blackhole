@@ -217,11 +217,11 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
 
   test('forge-sync-large-repo ingests > 1 MiB forge responses without ENOBUFS truncation', async () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'forge-sync-large-repo'));
-    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string; notes: string }> }).issues;
+    const issues = (out['queue.json'] as { issues: Record<string, { status: string; phase: string; pr: number }> }).issues;
     expect(Object.keys(issues).sort()).toEqual(['1', '2', '3', '4']);
-    // Each issue's open peer PR (read from the > 1 MiB PR payload) holds it: the payload was parsed whole.
-    expect(['1', '2', '3', '4'].map((n) => [issues[n].status, issues[n].notes])).toEqual(
-      ['1', '2', '3', '4'].map((n) => ['blocked', `open PR: blackhole/issue-${n}`]),
+    // Each issue is linked to its open PR (read from the > 1 MiB PR payload), silent for longer than `STALE_PR_HOURS`: the payload was parsed whole.
+    expect(['1', '2', '3', '4'].map((n) => [issues[n].status, issues[n].phase, issues[n].pr])).toEqual(
+      ['1', '2', '3', '4'].map((n) => ['ready', 'review', 100 + Number(n)]),
     );
   });
 

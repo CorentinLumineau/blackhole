@@ -84,6 +84,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   const { moved = [], finished = [], replan = [] } = r.settled ?? {};
   const repaired = [
     r.orphans?.length ? `${r.orphans.length} lost worker${refs(r.orphans.map((o) => o.issue))}` : '',
+    r.superseded.length ? `superseded by a merged pull request${refs(r.superseded.map((s) => s.pr))}` : '',
     r.lost.length ? `claim lost to another holder${refs(r.lost)}` : '',
     r.unproven?.length ? `in-flight with no worker, pull request or worktree${refs(r.unproven)}` : '',
     r.reopened.length ? `reopened on the forge, still finished here${refs(r.reopened)}` : '',
