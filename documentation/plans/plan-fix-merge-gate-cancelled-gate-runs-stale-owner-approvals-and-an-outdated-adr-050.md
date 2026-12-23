@@ -7,7 +7,7 @@ review_trigger: "on issue-close #2888"
 created: 2026-12-23
 last_updated: 2026-12-23
 issue: "#2888"
-track: quick
+track: standard
 supersedes_adr: null
 ---
 
@@ -23,7 +23,11 @@ Two pull requests, each with its own child issue, because each fix can be revert
 
 ## Design decisions
 - **The gate follows the rule that already exists.** `withoutCancelledDuplicates` drops a cancelled check when its producer also succeeded on that head. It ran on the other checks only; it now runs before the gate is read, for check runs and for the workflow-run fallback. The runs are read when the gate holds a cancelled check, since the producer is known only from them. Unreadable runs excuse nothing.
+- **The gate asks for more than the other checks.** A cancelled gate job is dropped only when a job of the same name and producer succeeded, so a cancelled run that was doing more still blocks. In the workflow-run fallback a run's success says nothing about its jobs, so the jobs are read: the successful run must have run every job of the cancelled one and skipped none.
+- **Ruling on the first stop condition:** a run started by a label change can be cancelled after an earlier success on the same head. It is dropped only when each of its jobs already succeeded on that head, which is what the gate asks; the approval itself is dated separately.
 - **A stale approval is what the merge train calls stale.** The judgment moves out of `evaluateReadiness` into one exported function, used by both. An approval whose time or whose head arrival cannot be read is stale for both, so what the train blocks is always asked.
+- **An approval that cannot be dated is asked in other words.** A deleted fork, or a token that cannot read the head repository, is not cured by a new label, so the question says so and recommends Hold.
+- **The answer is bound to the head the question named.** A head that moved in between is asked again, not labelled.
 - **Only pull requests with both labels cost a read:** the pending label alone already asks, and one without it is not gated.
 
 Alternative considered: let the decide round call `prReadiness` for each gated pull request. One function, but it reads checks and runs that the question does not need, for every open pull request, at every round.
@@ -34,12 +38,16 @@ Alternative considered: let the decide round call `prReadiness` for each gated p
 - `scripts/lib/campaign-status/owner-gate.ts`
 - `scripts/lib/campaign-status/owner-gate.test.ts`
 - `src/references/decision-parking.md`
+- `src/references/config-template.md`
 - `documentation/decisions/ADR-050-project-thread-pattern.md`
 
 Plus all generated dist trees per `scripts/lib/build/targets.ts`.
 
+## Scope Amendments
+- 2026-12-23 — widen — `src/references/config-template.md` — its `decisions.owner_gate` row says that only the consumer's gate judges whether an approval is current
+
 ## Documentation Impact
-The line of ADR-050 about deploy previews; the decide round section of the decision parking playbook.
+The line of ADR-050 about deploy previews; the decide round section of the decision parking playbook; the `decisions.owner_gate` row of the config template.
 
 ## Critical Files
 - `scripts/lib/merge-gate/pr-readiness.ts`
@@ -52,7 +60,7 @@ The line of ADR-050 about deploy previews; the decide round section of the decis
 ## Database/API Schema Changes
 None.
 
-## Threat model
+## Threat Model
 | Threat | Mitigation |
 |---|---|
 | Spoofing: another workflow with the same name succeeds and hides a cancelled gate | The match is by producer (workflow, event and branch), not by name; a spec covers another producer |
@@ -70,8 +78,8 @@ None.
 | # | criterion | red test | mutation it must kill |
 |---|---|---|---|
 | 1 | A cancelled gate does not block beside a success of its producer | both orders, from checks and from runs: no blocking reason | read the gate from the unfiltered checks in either branch; do not read the runs for a cancelled gate |
-| 1b | Everything else still blocks | cancelled twice, a failure beside a success, another producer, unreadable runs | match by name; drop failures too |
-| 2 | A stale approval is asked again | both labels and a head that arrived later: one question that says so; a current approval: none | keep the label-only test; treat an unreadable time as current |
+| 1b | Everything else still blocks | cancelled twice, a failure beside a success, another producer, unreadable runs or jobs, a job the successful run skipped or never had, a workflow whose name only starts like the gate | match by name; drop failures too; drop the same-name rule; drop the skipped-job rule |
+| 2 | A stale approval is asked again | both labels and a head that arrived later: one question that says so; a current approval: none; an undatable one: recommends Hold | keep the label-only test; treat an unreadable time as current |
 | 3 | ADR-050 is right | read by the reviewer | none, prose |
 
 ## Task Breakdown

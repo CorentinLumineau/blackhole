@@ -3,6 +3,8 @@ import { runCli } from './eval-live.ts';
 import type { ClaudeRunRequest } from './eval-record.ts';
 
 const ROUTER = 'router-local-analyze-raise-only';
+/** The digest of the fixture's issue, which its assertions ask for. */
+const BODY_HASH = '789273cf42c471dedde602089e1ef4ee19e58871d481e843062a8abbbc87966f';
 
 /** A router that keeps the raised flag at every effort but `high`. */
 const fakeRouter = (seen: ClaudeRunRequest[]) => (req: ClaudeRunRequest) => {
@@ -21,7 +23,7 @@ const fakeRouter = (seen: ClaudeRunRequest[]) => (req: ClaudeRunRequest) => {
         num_turns: 2,
         total_cost_usd: 0.02,
         usage: { input_tokens: 10, output_tokens: 40 },
-        result: JSON.stringify({ status: 'routed', route: { security_review_required: raised } }, null, 2),
+        result: JSON.stringify({ status: 'routed', route: { security_review_required: raised, body_hash: BODY_HASH } }, null, 2),
       },
     ].map((r) => JSON.stringify(r)).join('\n'),
   };

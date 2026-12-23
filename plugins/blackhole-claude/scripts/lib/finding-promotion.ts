@@ -29,7 +29,7 @@ type Ledger = { findings: PatternRow[]; [key: string]: unknown };
 
 const RECURRENCE_THRESHOLD = 2;
 // The title dedup must see every issue ever filed; an adapter's default page cap would hide old ones.
-const TITLE_SEARCH_LIMIT = 100_000;
+export const TITLE_SEARCH_LIMIT = 100_000;
 const SCORE = { gain: 6, effort: 4 };
 const SPAN_MAX = 200;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
