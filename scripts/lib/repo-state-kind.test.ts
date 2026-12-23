@@ -69,7 +69,7 @@ describe('repo state kind', () => {
         behind: 1,
         message:
           `Refusing to write tracked .blackhole state in o/r: it is 1 commit(s) behind origin/main. ` +
-          `Run bun run scripts/repo-state-guard.ts fast-forward --target-branch main --remote origin in ${a}, then retry.`,
+          `Run bun run "${path.resolve(import.meta.dir, '..', 'repo-state-guard.ts')}" fast-forward --target-branch main --remote origin in ${a}, then retry.`,
       });
       // A diverged branch cannot be fast-forwarded.
       put(a, 'own.txt', 'x\n');

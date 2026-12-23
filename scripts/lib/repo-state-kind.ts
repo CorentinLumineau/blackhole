@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import * as path from 'path';
 import { gitSpawnGuard } from './git-network.ts';
 
 /** Whether a consumer repo's `.blackhole/` is committed on its target branch (`tracked`) or
@@ -12,6 +13,8 @@ export type StateWriteCheck =
   | { ok: false; kind: 'tracked'; reason: 'behind' | 'fetch_failed'; behind: number | null; message: string };
 
 const STATE_PATH = '.blackhole';
+/** Absolute: a repo that only installs the plugin has no `scripts/` of its own. */
+const GUARD_SCRIPT = path.join(import.meta.dirname, '..', 'repo-state-guard.ts');
 
 const git = (cwd: string, args: string[]): { ok: true; out: string } | { ok: false; error: string } => {
   const result = spawnSync('git', args, { cwd, encoding: 'utf-8', ...gitSpawnGuard(args) });
@@ -50,12 +53,12 @@ export const checkStateWrite = (args: {
   kind?: StateKind;
   remote?: string;
 }): StateWriteCheck => {
-  const { repo, path, targetBranch, remote = 'origin' } = args;
-  const kind = args.kind ?? detectStateKind(path);
+  const { repo, path: repoPath, targetBranch, remote = 'origin' } = args;
+  const kind = args.kind ?? detectStateKind(repoPath);
   if (kind === 'local') return { ok: true, kind };
 
   const prefix = `Refusing to write tracked .blackhole state in ${repo}:`;
-  const result = trackedStateBehind(path, targetBranch, remote);
+  const result = trackedStateBehind(repoPath, targetBranch, remote);
   if ('error' in result) {
     return {
       ok: false,
@@ -67,10 +70,10 @@ export const checkStateWrite = (args: {
   }
   if (result.behind === 0) return { ok: true, kind };
   // A pull --rebase refuses the dirty tree that tracked state normally leaves; fast-forward does not.
-  const diverged = !git(path, ['merge-base', '--is-ancestor', 'HEAD', `${remote}/${targetBranch}`]).ok;
+  const diverged = !git(repoPath, ['merge-base', '--is-ancestor', 'HEAD', `${remote}/${targetBranch}`]).ok;
   const retry = diverged
     ? `git pull --rebase ${remote} ${targetBranch}`
-    : `bun run scripts/repo-state-guard.ts fast-forward --target-branch ${targetBranch} --remote ${remote}`;
+    : `bun run "${GUARD_SCRIPT}" fast-forward --target-branch ${targetBranch} --remote ${remote}`;
   return {
     ok: false,
     kind,
@@ -78,6 +81,6 @@ export const checkStateWrite = (args: {
     behind: result.behind,
     message:
       `${prefix} it is ${result.behind} commit(s) behind ${remote}/${targetBranch}. ` +
-      `Run ${retry} in ${path}, then retry.`,
+      `Run ${retry} in ${repoPath}, then retry.`,
   };
 };

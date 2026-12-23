@@ -10,6 +10,7 @@ import { applyInitiative, designInitiative, reservedIssues, withoutEndedDrainCla
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
 import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
+import { PUBLIC_SCHEMA_VERSIONS } from './lib/public-commands.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { resumed, stopRulesError } from './lib/stop-rules.ts';
 
@@ -76,8 +77,10 @@ const refuse = (message: string): never => {
   return process.exit(1);
 };
 
+const report = (result: object, indent?: number): void => console.log(JSON.stringify({ schema_version: PUBLIC_SCHEMA_VERSIONS['initiative-design'], ...result }, null, indent));
+
 function install(dir: string, livePath: string, next: QueueJson): void {
-  const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(next, null, 2)}\n`, entityKey: 'issues' });
+  const result = installStateFile({ livePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify({ ...next, refreshed_at: new Date().toISOString() }, null, 2)}\n`, entityKey: 'issues' });
   if (!result.ok) refuse(`queue write refused: ${result.reason}`);
 }
 
@@ -112,7 +115,7 @@ if (import.meta.main) {
       if (paused.status !== 'paused') refuse(`initiative ${selected} is ${paused.status}, not paused; nothing resumed`);
       const next = { ...resumed(paused, new Date().toISOString()), ...settings };
       install(dir, queuePath, { ...raw, initiatives: { ...raw.initiatives, [selected!]: next } });
-      console.log(JSON.stringify({ resumed: true, initiative: selected, was: paused.pause_reason }));
+      report({ resumed: true, initiative: selected, was: paused.pause_reason });
       process.exit(0);
     }
     const existing = selected !== null ? (current?.milestones ?? []) : Object.values(queue.initiatives ?? {}).flatMap((i) => i.milestones);
@@ -123,12 +126,12 @@ if (import.meta.main) {
     const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {
-      console.log(JSON.stringify(proposal, null, 2));
+      report(proposal, 2);
       process.exit(clean ? 0 : 1);
     }
     const id = selected as string;
     if (!clean && !settingsOnly) {
-      console.log(JSON.stringify(proposal, null, 2));
+      report(proposal, 2);
       console.error('initiative-design: the proposal has a dependency cycle or an over-budget milestone; nothing applied');
       process.exit(1);
     }
@@ -139,11 +142,11 @@ if (import.meta.main) {
     const next = settingsOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', ...settings } } } : applyInitiative(raw, id, topic, proposal, settings, drains);
     const milestones = next.initiatives![id].milestones.map((m) => m.id);
     if (current && Bun.deepEquals(current, next.initiatives![id])) {
-      console.log(JSON.stringify({ applied: false, initiative: id, milestones }));
+      report({ applied: false, initiative: id, milestones });
       process.exit(0);
     }
     install(dir, queuePath, next);
-    console.log(JSON.stringify({ applied: true, initiative: id, milestones }));
+    report({ applied: true, initiative: id, milestones });
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
