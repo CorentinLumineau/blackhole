@@ -62,6 +62,11 @@ describe('readPrSizing + resolveEffectiveMode', () => {
     expect(readPrSizing(withBlock({ gate_tiers: null, ac_tag_pattern: null })).gate_tiers).toBeNull();
     expect(readPrSizing(withBlock({ gate_tiers: ['unit', 'e2e'] })).gate_tiers).toEqual(['unit', 'e2e']);
   });
+
+  test('solo_paths defaults to none and reads back a list of globs', () => {
+    expect(readPrSizing(withBlock({})).solo_paths).toEqual([]);
+    expect(readPrSizing(withBlock({ solo_paths: ['db/**', '**/secrets/*'] })).solo_paths).toEqual(['db/**', '**/secrets/*']);
+  });
 });
 
 describe('readPrSizing rejects a bad block with the full key path', () => {
@@ -72,6 +77,8 @@ describe('readPrSizing rejects a bad block with the full key path', () => {
     ['a non-boolean gate flag', { consumer_gate_ready: 'yes' }, 'wave_scheduling.pr_sizing.consumer_gate_ready: expected a boolean, got "yes"'],
     ['a non-boolean batch_verify', { batch_verify: 'yes' }, 'wave_scheduling.pr_sizing.batch_verify: expected a boolean, got "yes"'],
     ['a non-boolean batch_gate_allows', { batch_gate_allows: 1 }, 'wave_scheduling.pr_sizing.batch_gate_allows: expected a boolean, got 1'],
+    ['solo_paths that is no list', { solo_paths: 'db/**' }, 'wave_scheduling.pr_sizing.solo_paths: expected an array of globs relative to the repository root, got "db/**"'],
+    ...['/db/**', './db/**', '../db/**', '!db/**', '', ' ', ' db/**', 'db/** ', 'db\\**'].map((glob): [string, unknown, string] => [`the solo_paths glob "${glob}", which matches no path`, { solo_paths: [glob] }, 'wave_scheduling.pr_sizing.solo_paths: expected an array of globs']),
     ['a non-object block', 'milestone', 'wave_scheduling.pr_sizing: expected an object, got "milestone"'],
   ];
   for (const [name, block, message] of cases) {

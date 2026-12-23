@@ -44,6 +44,30 @@ const hasWildcard = (glob: string): boolean => /[*?[{]/.test(glob);
 const isBroad = (glob: string): boolean =>
   hasWildcard(glob) && !staticPrefix(glob).includes('/');
 
+/** The directories before the first wildcard, or before the file name. */
+const literalDir = (glob: string): string => /^[^*?[{]*\//.exec(glob)?.[0].slice(0, -1) ?? '';
+const contains = (dir: string, path: string): boolean => dir === '' || dir === path || path.startsWith(`${dir}/`);
+const looksLikeFile = (path: string): boolean => /[^/]\.[^/.]+$/.test(path);
+
+/**
+ * Whether a declared path can reach a file that `glob` matches. It says yes when it cannot tell: a pattern or a directory
+ * reaches the glob when the literal directories of either lie inside the other. A glob that names a directory means all of
+ * it, and case is not looked at, since a disk may ignore it.
+ */
+export const mayTouch = (declared: string, pattern: string): boolean => {
+  const clean = (name: string): string => path.posix.normalize(name).replace(/^\/+|\/+$/g, '').replace(/^\.$/, '').toLowerCase();
+  const [file, glob] = [clean(declared), clean(pattern)];
+  const zone = literalDir(glob);
+  if (hasWildcard(file) || !looksLikeFile(file)) {
+    const from = hasWildcard(file) ? literalDir(file) : file;
+    return contains(from, zone) || contains(zone, from);
+  }
+  return new Bun.Glob(glob).match(file) || new Bun.Glob(`${glob}/**`).match(file) || contains(file, zone);
+};
+
+/** A path that names one file, not a pattern or a directory. */
+export const isFilePath = (declared: string): boolean => !hasWildcard(declared) && looksLikeFile(declared);
+
 /** True when every path is one somebody narrowed: none is a config default (`default_touch_paths`) or broad, and there is at least one. */
 export const narrowPaths = (paths: string[], defaults: string[] = []): boolean =>
   paths.length > 0 && paths.every((g) => !defaults.includes(g) && !isBroad(g));

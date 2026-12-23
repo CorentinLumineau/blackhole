@@ -14,8 +14,8 @@ export type SizedUnit = { key: string; step: string; members: SizedMember[]; pla
 export type SizeBudget = 'max_loc' | 'max_issues' | 'max_criteria' | 'max_domains' | 'max_files';
 export type OversizeRefusal = { unit: string; budget: SizeBudget; actual: number; limit: number; detail: string };
 
-/** The bare size label: queue.json stores `xs`, a size label carries `size:xs`. */
-export const bareSize = (size: string | null | undefined): string => (size ?? '').replace(/^size:/, '');
+/** The bare size label in lower case: queue.json stores `xs`, a size label carries `size:xs`. */
+export const bareSize = (size: string | null | undefined): string => (size ?? '').toLowerCase().replace(/^size:/, '');
 
 const label = (size: string | null | undefined, sizing: PrSizing): keyof PrSizing['size_loc'] | null => {
   const bare = bareSize(size);
