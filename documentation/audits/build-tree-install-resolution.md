@@ -3,7 +3,7 @@ type: analysis
 summary: "Build-tree install resolution audit for the multi-target build pipeline"
 status: current
 created: 2026-07-24
-last_updated: 2026-10-29
+last_updated: 2026-12-23
 review_trigger: "on release"
 related:
   - documentation/decisions/ADR-009-claude-marketplace-bundle-isolation.md
@@ -14,6 +14,10 @@ related:
 ---
 
 # Build Tree → Install-Path Resolution Audit
+
+**Since this audit**: the trees in rows 6, 7 and 11 are removed
+([ADR-144](../decisions/ADR-144-remove-pi-minimal-agent-plugins-and-codex-targets.md)); their
+rows below record the measurement as taken.
 
 **Scope**: for every committed build tree in this repo (issue #328), which documented install
 path actually resolves it, and what evidence supports that. **This is a measurement task, not a
@@ -128,8 +132,8 @@ recorded in that record rather than an open-ended "unknown".
 
 ## Tree-coverage check (issue #937, AC3)
 
-`COMMITTED_TARGET_TREES` (`scripts/lib/build/paths.ts:35-63`) declares 10 tree ids. Every one is
-classified in the Evidence table above — **10/10**:
+`COMMITTED_TARGET_TREES` (`scripts/lib/build/paths.ts:35-63`) declares 6 tree ids. Every one is
+classified in the Evidence table above — **6/6**:
 
 | `paths.ts` id | Resolves to | Audit row(s) |
 |---|---|---|
@@ -137,11 +141,7 @@ classified in the Evidence table above — **10/10**:
 | `cursor` | `.cursor/` | 4a |
 | `claude-native` | `.claude/` (`CLAUDE_NATIVE_ROOT`) | 1c |
 | `claude-marketplace` | `.claude-plugin/`, `plugins/blackhole-claude/` | 1a, 1b, 3 |
-| `codex` | `codex-agents/`, `codex-skills/`, `.codex-plugin/`, `codex-marketplace.json` | 6, 7 |
 | `gemini-workspace` | `.agents/build/`, `.gemini-plugin/` | 9, 8 |
-| `agent-plugins` | `plugins/blackhole-agent-plugins/` | 11 |
-| `pi` | `plugins/blackhole-pi/` | n/a (added by #2381 after this audit: skills-only Pi package) |
-| `minimal` | `plugins/blackhole-minimal/` | n/a (added by #2380 after this audit: flat instructions-and-scripts tree, no hooks or manifests) |
 | `gemini-distribution` | `plugins/blackhole/` | 2 |
 
 A future `paths.ts` id added to `COMMITTED_TARGET_TREES` without a corresponding row in this

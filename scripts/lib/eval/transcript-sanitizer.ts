@@ -181,6 +181,15 @@ function reduceRecord(
     return content.length ? { type: 'assistant', message: { content } } : null;
   }
 
+  if (obj.type === 'user') {
+    // Whether a call failed, never what it returned: a tool's output can hold anything the host shows it.
+    const msg = obj.message as { content?: unknown } | undefined;
+    const content = (Array.isArray(msg?.content) ? msg.content : []).flatMap((b: Record<string, unknown> | null) =>
+      b?.type === 'tool_result' && typeof b.tool_use_id === 'string' ? [{ type: 'tool_result', tool_use_id: b.tool_use_id, is_error: b.is_error === true }] : [],
+    );
+    return content.length ? { type: 'user', message: { content } } : null;
+  }
+
   if (obj.type === 'result') {
     const kept = pick(obj, RESULT_KEEP);
     if (opts.keepReport && typeof obj.result === 'string') kept.result = obj.result;

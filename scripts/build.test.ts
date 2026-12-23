@@ -6,8 +6,6 @@ import {
   applyPlatformConditionals,
   compileContent,
   parseMdFrontmatter,
-  buildCodexAgentYaml,
-  serializeCodexAgentYaml,
   generatedMarkerLine,
   expandIncludes,
   compileFolder,
@@ -16,8 +14,6 @@ import {
 import { rewriteRelativeMarkdownLinks } from './lib/build/links.ts';
 import {
   buildGeminiPluginManifest,
-  buildCodexPluginManifest,
-  buildCodexMarketplace,
   buildClaudePluginManifest,
   buildClaudeMarketplace,
 } from './lib/build/manifests.ts';
@@ -28,21 +24,16 @@ import {
   copyStandaloneSkills,
   copyBundledSkills,
   writeGeminiManifest,
-  compileCodexTree,
 } from './lib/build/trees.ts';
 import { allowedToolEntries, isUnrestrictedBash } from './lib/build/allowed-tools.ts';
-import { compileAgentPluginsSkillTree } from './lib/build/targets.ts';
 import { cleanDir, isTargetTracked, determineBuildTargets } from './lib/build/clean.ts';
 import {
   GEMINI_TARGET_DIRS,
-  CODEX_TARGET_DIRS,
-  AGENT_PLUGINS_TARGET_DIRS,
   DEPRECATED_BUILD_FLAGS,
+  COMMITTED_TARGET_TREES,
   CLAUDE_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_AGENT_DIR,
   CLAUDE_DISTRIBUTION_VCODES,
-  AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-  AGENT_PLUGINS_DISTRIBUTION_VCODES,
   listStandaloneSkillNames,
 } from './lib/build/paths.ts';
 import { AGENT_NAMES, PLATFORM_TARGETS, BUILD_INPUT_ONLY_DIRS, INCLUDE_MARKER_SITES, RULES_LIST, CLAUDE_RULES_LIST } from './lib/build/facts.ts';
@@ -60,9 +51,29 @@ const makeTempGitRepo = (): string => {
   return dir;
 };
 
+describe('shipped build targets (issue #2875)', () => {
+  test('the committed target trees are exactly skills-registry, Cursor, Claude and Antigravity', () => {
+    expect(COMMITTED_TARGET_TREES.map((t) => t.id).sort()).toEqual(
+      ['claude-marketplace', 'claude-native', 'cursor', 'gemini-distribution', 'gemini-workspace', 'skills-registry'],
+    );
+  });
+
+  test('no tracked file lies under a removed distribution root', () => {
+    const removed = [
+      'plugins/blackhole-pi', 'plugins/blackhole-minimal', 'plugins/blackhole-agent-plugins',
+      'codex-skills', 'codex-agents', '.codex-plugin', 'codex-marketplace.json',
+    ];
+    const tracked = execFileSync('git', ['ls-files', '--', ...removed], {
+      cwd: path.resolve(import.meta.dirname, '..'),
+      encoding: 'utf-8',
+    });
+    expect(tracked).toBe('');
+  });
+});
+
 describe('PLATFORM_TARGETS', () => {
-  test('is the single declared SSOT for the 5 platform-target names (issue #327)', () => {
-    expect(PLATFORM_TARGETS).toEqual(['cursor', 'claude', 'skills', 'gemini', 'codex']);
+  test('is the single declared SSOT for the 4 platform-target names (issue #327)', () => {
+    expect(PLATFORM_TARGETS).toEqual(['cursor', 'claude', 'skills', 'gemini']);
   });
 });
 
@@ -84,19 +95,6 @@ after`;
     expect(result).not.toContain('{{#gemini}}');
   });
 
-  test('codex keeps codex body and removes other platforms', () => {
-    const input = `before
-{{#cursor}}cursor only{{/cursor}}
-{{#claude}}claude only{{/claude}}
-{{#codex}}codex content{{/codex}}
-after`;
-    const result = applyPlatformConditionals(input, 'codex');
-    expect(result).toContain('codex content');
-    expect(result).not.toContain('cursor only');
-    expect(result).not.toContain('claude only');
-    expect(result).not.toContain('{{#codex}}');
-  });
-
   test('skills target resolves model-routing.md: keeps skills.sh block, strips other hosts, preserves role tier table (R-20 harness integration)', () => {
     const source = fs.readFileSync(path.join(root, 'src/references/model-routing.md'), 'utf-8');
     const result = applyPlatformConditionals(source, 'skills');
@@ -105,10 +103,9 @@ after`;
     expect(result).toContain('### skills.sh / generic');
     expect(result).toContain('No fixed slug list');
 
-    // The other four {{#host}} blocks were stripped, not just skills kept.
+    // The other {{#host}} blocks were stripped, not just skills kept.
     expect(result).not.toContain('### Cursor');
     expect(result).not.toContain('### Claude Code');
-    expect(result).not.toContain('### Codex CLI');
     expect(result).not.toContain('### Antigravity / Gemini');
 
     // The host-agnostic Base tier by role and track table (§ Task-tier matrix) survives
@@ -581,7 +578,7 @@ describe('bundled shadcn skill wiring', () => {
 });
 
 describe('shipped standalone skills', () => {
-  const trees = ['skills', 'codex-skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', 'plugins/blackhole-agent-plugins/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills'];
+  const trees = ['skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills'];
   test('every standalone skill name ships in each built tree that carries shadcn', () => {
     for (const name of listStandaloneSkillNames()) {
       for (const d of trees) {
@@ -593,7 +590,7 @@ describe('shipped standalone skills', () => {
 });
 
 describe('shipped shadcn allowed-tools', () => {
-  const shipped = ['skills', 'codex-skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', 'plugins/blackhole-agent-plugins/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills']
+  const shipped = ['skills', 'plugins/blackhole-claude/skills', 'plugins/blackhole/skills', '.claude/skills', '.cursor/skills', '.agents/build/skills']
     .map((d) => path.join(root, d, 'shadcn', 'SKILL.md'))
     .filter((f) => fs.existsSync(f));
   test('no built copy pre-approves apply or init', () => {
@@ -626,28 +623,13 @@ describe('copyShadcnSkill', () => {
     }
   });
 
-  test('Codex layout uses codex-skills/shadcn, not skills/shadcn', () => {
-    const destRoot = makeTempDir();
-    try {
-      copyShadcnSkill(destRoot, 'codex-skills');
-      expect(fs.existsSync(path.join(destRoot, 'codex-skills', 'shadcn', 'SKILL.md'))).toBe(true);
-      expect(fs.existsSync(path.join(destRoot, 'skills', 'shadcn', 'SKILL.md'))).toBe(false);
-    } finally {
-      fs.rmSync(destRoot, { recursive: true, force: true });
-    }
-  });
-
-  test('compileGeminiTree and compileCodexTree both ship the bundled skill', () => {
+  test('compileGeminiTree ships the bundled skill', () => {
     const geminiRoot = makeTempDir();
-    const codexRoot = makeTempDir();
     try {
       compileGeminiTree(geminiRoot, '.agents/build', '.agents/build/rules/blackhole-vcodes.md');
-      compileCodexTree(codexRoot, 'codex-skills', 'codex-skills/blackhole/references/blackhole-vcodes.md');
       expect(fs.existsSync(path.join(geminiRoot, 'skills', 'shadcn', 'SKILL.md'))).toBe(true);
-      expect(fs.existsSync(path.join(codexRoot, 'codex-skills', 'shadcn', 'SKILL.md'))).toBe(true);
     } finally {
       fs.rmSync(geminiRoot, { recursive: true, force: true });
-      fs.rmSync(codexRoot, { recursive: true, force: true });
     }
   });
 });
@@ -667,27 +649,6 @@ describe('writeGeminiManifest', () => {
     } finally {
       fs.rmSync(destRoot, { recursive: true, force: true });
     }
-  });
-});
-
-describe('buildCodexPluginManifest', () => {
-  test('includes required Codex plugin fields', () => {
-    const manifest = buildCodexPluginManifest('0.3.0');
-    expect(manifest.name).toBe('blackhole');
-    expect(manifest.version).toBe('0.3.0');
-    expect(manifest.skills).toBe('./codex-skills/');
-    expect(manifest.interface?.displayName).toBe('Blackhole');
-    expect(manifest.interface?.defaultPrompt?.length).toBeGreaterThan(0);
-  });
-
-  test('sources name, description, homepage, repository, and keywords from project-identity.ts', () => {
-    const manifest = buildCodexPluginManifest('0.3.0');
-    expect(manifest.name).toBe(projectIdentity.name);
-    expect(manifest.description).toBe(projectIdentity.description);
-    expect(manifest.homepage).toBe(projectIdentity.homepage);
-    expect(manifest.repository).toBe(projectIdentity.repository);
-    expect(manifest.interface?.websiteURL).toBe(projectIdentity.repository);
-    expect(manifest.keywords).toEqual([projectIdentity.name, 'codex', ...projectIdentity.keywordsBase]);
   });
 });
 
@@ -719,22 +680,6 @@ describe('buildClaudeMarketplace', () => {
   });
 });
 
-describe('buildCodexMarketplace', () => {
-  test('uses git source format not Claude owner shape', () => {
-    const marketplace = buildCodexMarketplace();
-    expect(marketplace.name).toBe('blackhole-codex');
-    expect(marketplace.plugins[0].source.source).toBe('git');
-    expect(marketplace.plugins[0].source.url).toBe(projectIdentity.repository);
-    expect((marketplace as Record<string, unknown>).owner).toBeUndefined();
-  });
-
-  test('derives name and plugin name from project-identity.ts', () => {
-    const marketplace = buildCodexMarketplace();
-    expect(marketplace.name).toBe(`${projectIdentity.name}-codex`);
-    expect(marketplace.plugins[0].name).toBe(projectIdentity.name);
-  });
-});
-
 describe('parseMdFrontmatter', () => {
   test('extracts body after first closing --- only, not markdown horizontal rules', () => {
     const input = `---
@@ -757,25 +702,6 @@ More content here.`;
   });
 });
 
-describe('serializeCodexAgentYaml', () => {
-  test('omits model when absent from frontmatter', () => {
-    const yaml = serializeCodexAgentYaml(
-      { name: 'test', description: 'desc', permissionMode: 'default' },
-      'body content here'
-    );
-    expect(yaml).not.toMatch(/^model:/m);
-    expect(yaml).not.toContain('model:');
-  });
-
-  test('emits model when present in frontmatter', () => {
-    const yaml = serializeCodexAgentYaml(
-      { name: 'test', description: 'desc', model: 'sonnet', permissionMode: 'default' },
-      'body'
-    );
-    expect(yaml).toContain('model: sonnet');
-  });
-});
-
 describe('agent model frontmatter per target (issue #1098)', () => {
   const agentSrc = path.join(root, 'src', 'agents', 'planner.md');
 
@@ -789,97 +715,25 @@ describe('agent model frontmatter per target (issue #1098)', () => {
       else expect(fm).not.toMatch(/^model:/m);
     }
   });
-
-  test('codex agent yaml omits the Claude-only model slug', () => {
-    const yaml = buildCodexAgentYaml(fs.readFileSync(agentSrc, 'utf-8'), 'codex-skills', 'r.md');
-    expect(yaml).not.toMatch(/^model:/m);
-  });
-});
-
-describe('buildCodexAgentYaml', () => {
-  const agentDir = 'codex-skills';
-  const rulesPath = 'codex-skills/blackhole/references/blackhole-vcodes.md';
-
-  test('preserves frontmatter metadata and compiles codex-only body', () => {
-    const yaml = buildCodexAgentYaml(
-      `---
-name: coordinator
-description: test desc
-permissionMode: default
-disallowedTools: [Write, Edit, Delete]
----
-
-{{#codex}}codex intro{{/codex}}
-{{#cursor}}cursor only{{/cursor}}
-
----
-
-## Section after HR
-`,
-      agentDir,
-      rulesPath
-    );
-    expect(yaml).toMatch(/^name: coordinator\n/);
-    expect(yaml).toContain('description: test desc');
-    expect(yaml).not.toMatch(/^model:/m);
-    expect(yaml).toContain('permissionMode: default');
-    expect(yaml).toContain('disallowedTools:');
-    expect(yaml).toContain('  - Write');
-    expect(yaml).toContain('codex intro');
-    expect(yaml).not.toContain('cursor only');
-    expect(yaml).toContain('## Section after HR');
-    const instructions = yaml.split('instructions: |\n')[1] ?? '';
-    expect(instructions.replace(/^  /gm, '').trim().length).toBeGreaterThan(20);
-  });
-
-  test('coordinator source yields full metadata and long instructions', () => {
-    const source = fs.readFileSync(path.join(root, 'src/agents/coordinator.md'), 'utf-8');
-    const yaml = buildCodexAgentYaml(source, agentDir, rulesPath);
-    expect(yaml).toMatch(/^name: coordinator\n/);
-    expect(yaml).toContain('description: Multitask Mode coordinator');
-    expect(yaml).not.toMatch(/^model:/m);
-    expect(yaml).toContain('permissionMode: default');
-    expect(yaml).toContain('  - Write');
-    const instructions = yaml.split('instructions: |\n')[1] ?? '';
-    expect(instructions.replace(/^  /gm, '').trim().length).toBeGreaterThan(200);
-    expect(instructions).toContain('Chat Feedback Intake Protocol');
-    expect(instructions).toContain('Interrupt & Management Policy');
-  });
-
-  test('implementer has empty disallowedTools and full instructions', () => {
-    const source = fs.readFileSync(path.join(root, 'src/agents/implementer.md'), 'utf-8');
-    const yaml = buildCodexAgentYaml(source, agentDir, rulesPath);
-
-    expect(yaml).toMatch(/^name: implementer\n/);
-    expect(yaml).toContain('disallowedTools: []');
-    expect(yaml).toContain('5-Field Contract');
-    expect(yaml).toContain('Refactoring & Implementation Workflow');
-  });
 });
 
 describe('generatedMarkerLine', () => {
-  test('html style produces the markdown/MDC comment marker', () => {
-    expect(generatedMarkerLine('src/SKILL.md', 'html')).toBe(
+  test('produces the markdown/MDC comment marker', () => {
+    expect(generatedMarkerLine('src/SKILL.md')).toBe(
       '<!-- GENERATED by scripts/build.ts from src/SKILL.md — do not hand-edit -->'
-    );
-  });
-
-  test('yaml style produces the codex YAML comment marker', () => {
-    expect(generatedMarkerLine('src/agents/coordinator.md', 'yaml')).toBe(
-      '# GENERATED by scripts/build.ts from src/agents/coordinator.md — do not hand-edit'
     );
   });
 
   // ADR-034 T3 — extraSources: the footer must under-report zero real inputs.
   test('a no-extra-sources call is byte-identical to today\'s exact string', () => {
-    expect(generatedMarkerLine('src/SKILL.md', 'html', [])).toBe(
+    expect(generatedMarkerLine('src/SKILL.md', [])).toBe(
       '<!-- GENERATED by scripts/build.ts from src/SKILL.md — do not hand-edit -->'
     );
   });
 
   test('two extra sources are both named in the footer', () => {
     expect(
-      generatedMarkerLine('src/agents/reviewer.md', 'html', [
+      generatedMarkerLine('src/agents/reviewer.md', [
         'src/references/reviewer-audits/01-solid.md',
         'src/references/reviewer-audits/02-security.md',
       ])
@@ -927,29 +781,6 @@ describe('generated-file marker', () => {
       expect(ruleContent).toContain(
         '<!-- GENERATED by scripts/build.ts from src/references/blackhole-protocol.md — do not hand-edit -->'
       );
-    } finally {
-      fs.rmSync(destRoot, { recursive: true, force: true });
-    }
-  });
-
-  test('compiled codex-agents/coordinator.yaml contains the yaml marker and remains valid YAML', () => {
-    const destRoot = makeTempDir();
-    try {
-      compileCodexTree(
-        destRoot,
-        'codex-skills',
-        'codex-skills/blackhole/references/blackhole-vcodes.md'
-      );
-      const yamlContent = fs.readFileSync(
-        path.join(destRoot, 'codex-agents', 'coordinator.yaml'),
-        'utf-8'
-      );
-      expect(yamlContent).toContain(
-        '# GENERATED by scripts/build.ts from src/agents/coordinator.md — do not hand-edit'
-      );
-      expect(yamlContent).toContain('instructions: |');
-      expect(yamlContent).toMatch(/^name: coordinator\n/);
-      expect(yamlContent).toContain('disallowedTools:');
     } finally {
       fs.rmSync(destRoot, { recursive: true, force: true });
     }
@@ -1013,7 +844,7 @@ describe('generated-file marker', () => {
 // destination. Fixture names are prefixed `__fixture_` and never collide with AGENT_NAMES or a
 // real reference-tree subdirectory (§ Execution Strategy — Fixture isolation).
 describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => {
-  test('a two-module fixture agent lands as exactly one file per agent on each of the 6 agent trees, both modules inlined, and the fixture module directory is absent from all 9 reference trees', () => {
+  test('a two-module fixture agent lands as exactly one file per agent on each of the 5 agent trees, both modules inlined, and the fixture module directory is absent from all 7 reference trees', () => {
     const fixtureAgentName = '__fixture_include_agent__';
     const fixtureModulesRel = 'references/__fixture_include_modules__';
     const fixtureAgentPath = path.join(root, 'src', 'agents', `${fixtureAgentName}.md`);
@@ -1037,7 +868,7 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
     INCLUDE_MARKER_SITES.push(fixtureAgentRel);
 
     try {
-      // The 6 agent output trees (targets.ts).
+      // The 5 agent output trees (targets.ts).
       compileFolder('agents', path.join(destRoot, '1-skills', 'agents'), '', 'references/blackhole-vcodes.md', 'skills', true);
       compileFolder('agents', path.join(destRoot, '2-cursor', 'agents'), '.cursor', '.cursor/rules/blackhole-vcodes.mdc', 'cursor', true);
       compileFolder('agents', path.join(destRoot, '3-claude-native', 'agents'), '.claude', '.claude/rules/blackhole-vcodes.md', 'claude', true);
@@ -1048,7 +879,6 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
         { includeAgents: true, target: 'claude' }
       );
       compileGeminiTree(path.join(destRoot, '5-gemini-workspace'), '.agents/build', '.agents/build/rules/blackhole-vcodes.md');
-      compileCodexTree(path.join(destRoot, '6-codex'), 'codex-skills', 'codex-skills/blackhole/references/blackhole-vcodes.md');
 
       const agentTreeFiles = [
         { label: 'skills.sh', path: path.join(destRoot, '1-skills', 'agents', `${fixtureAgentName}.md`) },
@@ -1056,7 +886,6 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
         { label: 'claude-native', path: path.join(destRoot, '3-claude-native', 'agents', `${fixtureAgentName}.md`) },
         { label: 'claude-marketplace', path: path.join(destRoot, '4-claude-marketplace', 'agents', `${fixtureAgentName}.md`) },
         { label: 'gemini-workspace', path: path.join(destRoot, '5-gemini-workspace', 'agents', `${fixtureAgentName}.md`) },
-        { label: 'codex', path: path.join(destRoot, '6-codex', 'codex-agents', `${fixtureAgentName}.yaml`) },
       ];
 
       for (const { label, path: p } of agentTreeFiles) {
@@ -1066,7 +895,7 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
         expect(content, `${label}: missing BETA module body`).toContain('BETA MODULE BODY');
       }
 
-      // The 9 reference trees — one representative compileFolder('references', ...)/tree call
+      // The 7 reference trees — one representative compileFolder('references', ...)/tree call
       // per distinct wiring shape in targets.ts. Cursor's two reference-tree copies
       // (skills/blackhole/references and .cursor/skills/blackhole/references) are the same
       // compileFolder call made twice with identical arguments in compileCursorTarget, so testing
@@ -1075,11 +904,6 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
       compileFolder('references', path.join(destRoot, 'r2-cursor'), '.cursor', '.cursor/rules/blackhole-vcodes.mdc', 'cursor');
       compileFolder('references', path.join(destRoot, 'r3-claude-native'), '.claude', '.claude/rules/blackhole-vcodes.md', 'claude');
       compileGeminiTree(path.join(destRoot, 'r4-gemini-dist'), 'plugins/blackhole', 'plugins/blackhole/rules/blackhole-vcodes.md', { includeAgents: false });
-      compileAgentPluginsSkillTree(
-        path.join(destRoot, 'r5-agent-plugins'),
-        AGENT_PLUGINS_DISTRIBUTION_AGENT_DIR,
-        AGENT_PLUGINS_DISTRIBUTION_VCODES
-      );
 
       const referenceTreeChecks = [
         { label: 'skills.sh references', dir: path.join(destRoot, 'r1-skills') },
@@ -1088,8 +912,6 @@ describe('fixture agent — end-to-end across every target (ADR-034 T6)', () => 
         { label: 'claude-marketplace references', dir: path.join(destRoot, '4-claude-marketplace', 'skills', 'blackhole', 'references') },
         { label: 'gemini-workspace references', dir: path.join(destRoot, '5-gemini-workspace', 'skills', 'blackhole', 'references') },
         { label: 'gemini-distribution references', dir: path.join(destRoot, 'r4-gemini-dist', 'skills', 'blackhole', 'references') },
-        { label: 'codex references', dir: path.join(destRoot, '6-codex', 'codex-skills', 'blackhole', 'references') },
-        { label: 'agent-plugins.org references', dir: path.join(destRoot, 'r5-agent-plugins', 'skills', 'blackhole', 'references') },
       ];
 
       for (const { label, dir } of referenceTreeChecks) {
@@ -1164,9 +986,8 @@ describe('isTargetTracked', () => {
     }
   });
 
-  test('live-repo audit: every current gemini and codex build target is git-tracked today (step 0 finding)', () => {
+  test('live-repo audit: every current gemini build target is git-tracked today (step 0 finding)', () => {
     expect(isTargetTracked(root, GEMINI_TARGET_DIRS)).toBe(true);
-    expect(isTargetTracked(root, CODEX_TARGET_DIRS)).toBe(true);
   });
 });
 
@@ -1208,7 +1029,7 @@ describe('bun run build — tracked ⇒ built-by-default (ADR-007 T2)', () => {
   test('plain invocation (no flags) regenerates every currently git-tracked target', () => {
     const result = runBuild([]);
     expect(result.status).toBe(0);
-    const baseline = snapshotTargets([...GEMINI_TARGET_DIRS, ...CODEX_TARGET_DIRS]);
+    const baseline = snapshotTargets(GEMINI_TARGET_DIRS);
     expect(baseline).not.toContain(':absent');
   });
 
@@ -1225,24 +1046,24 @@ describe('bun run build — tracked ⇒ built-by-default (ADR-007 T2)', () => {
     if (flaglessBaseline === undefined) {
       const flagless = runBuild([]);
       expect(flagless.status).toBe(0);
-      flaglessBaseline = snapshotTargets([...GEMINI_TARGET_DIRS, ...CODEX_TARGET_DIRS]);
+      flaglessBaseline = snapshotTargets(GEMINI_TARGET_DIRS);
     }
     return flaglessBaseline;
   };
 
-  test.each(['--gemini', '--all', '--no-codex'])(
+  test.each(['--gemini', '--all'])(
     '%s is a behaviorally no-op alias producing byte-identical output to the flagless run',
     (flag) => {
       const baseline = flaglessReference();
 
       const flagged = runBuild([flag]);
-      const afterFlagged = snapshotTargets([...GEMINI_TARGET_DIRS, ...CODEX_TARGET_DIRS]);
+      const afterFlagged = snapshotTargets(GEMINI_TARGET_DIRS);
       expect(flagged.status).toBe(0);
       expect(afterFlagged).toBe(baseline);
     }
   );
 
-  test.each(['--gemini', '--all', '--no-codex'])(
+  test.each(['--gemini', '--all'])(
     '%s emits a one-line deprecation notice to stderr',
     (flag) => {
       const result = runBuild([flag]);
@@ -1252,15 +1073,13 @@ describe('bun run build — tracked ⇒ built-by-default (ADR-007 T2)', () => {
     }
   );
 
-  test('DEPRECATED_BUILD_FLAGS names exactly the three retired flags', () => {
-    expect(new Set(DEPRECATED_BUILD_FLAGS)).toEqual(new Set(['--gemini', '--all', '--no-codex']));
+  test('DEPRECATED_BUILD_FLAGS names exactly the two retired flags', () => {
+    expect(new Set(DEPRECATED_BUILD_FLAGS)).toEqual(new Set(['--gemini', '--all']));
   });
 
   test('determineBuildTargets uses tracking-only gating — deprecated flags do not change target booleans', () => {
     const expected = {
       gemini: isTargetTracked(root, GEMINI_TARGET_DIRS),
-      codex: isTargetTracked(root, CODEX_TARGET_DIRS),
-      agentPlugins: isTargetTracked(root, AGENT_PLUGINS_TARGET_DIRS),
     };
 
     const baseline = determineBuildTargets(new Set());
@@ -1467,20 +1286,6 @@ describe('rewriteRelativeMarkdownLinks', () => {
     );
     expect(cursorSkillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md#skip-if-exists).');
 
-    const codexSkillOut = rewriteRelativeMarkdownLinks(
-      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).',
-      srcSkill,
-      path.join(root, 'codex-skills', 'blackhole', 'SKILL.md'),
-    );
-    expect(codexSkillOut).toBe('Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).');
-
-    const agentPluginsSkillOut = rewriteRelativeMarkdownLinks(
-      'Full contract: [templates/companion-files/README.md](../templates/companion-files/README.md).',
-      srcSkill,
-      path.join(root, 'plugins', 'blackhole-agent-plugins', 'skills', 'blackhole', 'SKILL.md'),
-    );
-    expect(agentPluginsSkillOut).toBe('Full contract: [templates/companion-files/README.md](../../templates/companion-files/README.md).');
-
     const srcRef = path.join(root, 'src', 'references', 'hook-schemas.md');
     const agyRefDest = path.join(root, 'plugins', 'blackhole', 'skills', 'blackhole', 'references', 'hook-schemas.md');
     const refOut = rewriteRelativeMarkdownLinks(
@@ -1513,16 +1318,16 @@ describe('standalone skills', () => {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   };
-  const shipped = (base: string, skillsDir = 'skills') => {
-    expect(fs.existsSync(path.join(base, skillsDir, 'fixture-skill', 'SKILL.md'))).toBe(true);
-    expect(fs.readFileSync(path.join(base, skillsDir, 'fixture-skill', 'references', 'a.md'), 'utf-8')).toBe('# a\n');
+  const shipped = (base: string) => {
+    expect(fs.existsSync(path.join(base, 'skills', 'fixture-skill', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(base, 'skills', 'fixture-skill', 'references', 'a.md'), 'utf-8')).toBe('# a\n');
   };
 
   test('copyBundledSkills ships shadcn plus the fixture into root, .cursor and .claude layouts', () => {
     withFixture((skillsSrc, tmp) => {
       for (const sub of ['', '.cursor', '.claude']) {
         const dest = path.join(tmp, sub);
-        copyBundledSkills(dest, 'skills', skillsSrc);
+        copyBundledSkills(dest, skillsSrc);
         shipped(dest);
         expect(fs.existsSync(path.join(dest, 'skills', 'shadcn', 'SKILL.md'))).toBe(true);
       }
@@ -1540,25 +1345,10 @@ describe('standalone skills', () => {
     });
   });
 
-  test('compileCodexTree ships the fixture under codex-skills', () => {
-    withFixture((skillsSrc, tmp) => {
-      compileCodexTree(tmp, 'codex-skills', 'codex-skills/blackhole/references/blackhole-vcodes.md', skillsSrc);
-      shipped(tmp, 'codex-skills');
-      expect(fs.existsSync(path.join(tmp, 'skills', 'fixture-skill'))).toBe(false);
-    });
-  });
-
-  test('compileAgentPluginsSkillTree ships the fixture', () => {
-    withFixture((skillsSrc, tmp) => {
-      compileAgentPluginsSkillTree(tmp, 'x', 'y', skillsSrc);
-      shipped(tmp);
-    });
-  });
-
   test('absent src/skills ships nothing extra and does not throw', () => {
     const tmp = makeTempDir();
     try {
-      copyBundledSkills(tmp, 'skills', path.join(tmp, 'no-such-dir'));
+      copyBundledSkills(tmp, path.join(tmp, 'no-such-dir'));
       expect(fs.readdirSync(path.join(tmp, 'skills'))).toEqual(['shadcn']);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -1611,7 +1401,7 @@ describe('standalone skill input gate', () => {
     withSrc((src, tmp) => {
       const dir = writeFixtureSkill(src, 'linky');
       fs.symlinkSync('/etc/hosts', path.join(dir, 'references', 'link.md'));
-      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/symlink/);
+      expect(() => copyStandaloneSkills(tmp, src)).toThrow(/symlink/);
     });
   });
 
@@ -1622,7 +1412,7 @@ describe('standalone skill input gate', () => {
       fs.writeFileSync(path.join(dir, 'evals', 'e.json'), '{}');
       fs.writeFileSync(path.join(dir, 'helper.test.ts'), '');
       fs.writeFileSync(path.join(dir, '.env.local'), 'SECRET=1');
-      copyStandaloneSkills(tmp, 'skills', src);
+      copyStandaloneSkills(tmp, src);
       const out = path.join(tmp, 'skills', 'clean-skill');
       expect(fs.existsSync(path.join(out, 'SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(out, 'evals'))).toBe(false);
@@ -1643,7 +1433,7 @@ describe('standalone skill input gate', () => {
   ])('copyStandaloneSkills rejects unrestricted Bash allowed-tools: %s', (_label, extra) => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'wild', extra);
-      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+      expect(() => copyStandaloneSkills(tmp, src)).toThrow(/allowed-tools/);
     });
   });
 
@@ -1657,7 +1447,7 @@ describe('standalone skill input gate', () => {
   ])('copyStandaloneSkills rejects unrestricted Bash hidden in a YAML spelling: %s', (_label, extra) => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'wild', extra);
-      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/unrestricted Bash/);
+      expect(() => copyStandaloneSkills(tmp, src)).toThrow(/unrestricted Bash/);
     });
   });
 
@@ -1672,7 +1462,7 @@ describe('standalone skill input gate', () => {
   ])('copyStandaloneSkills fails closed on an allowed-tools value it cannot parse: %s', (_label, extra) => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'odd', extra);
-      expect(() => copyStandaloneSkills(tmp, 'skills', src)).toThrow(/allowed-tools/);
+      expect(() => copyStandaloneSkills(tmp, src)).toThrow(/allowed-tools/);
     });
   });
 
@@ -1680,7 +1470,7 @@ describe('standalone skill input gate', () => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'flow', 'allowed-tools: [Read,\n  Bash(git status:*)]\n');
       writeFixtureSkill(src, 'commented', 'allowed-tools: # tools\n  - Read\n  # note\n\n  - Bash(git status:*)\n');
-      copyStandaloneSkills(tmp, 'skills', src);
+      copyStandaloneSkills(tmp, src);
       expect(fs.existsSync(path.join(tmp, 'skills', 'flow', 'SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(tmp, 'skills', 'commented', 'SKILL.md'))).toBe(true);
     });
@@ -1773,7 +1563,7 @@ describe('standalone skill input gate', () => {
     withSrc((src, tmp) => {
       writeFixtureSkill(src, 'narrow', 'allowed-tools: Bash(git status:*), Read\n');
       writeFixtureSkill(src, 'narrow-list', 'allowed-tools:\n  - Bash(git status:*)\n  - Read\n');
-      copyStandaloneSkills(tmp, 'skills', src);
+      copyStandaloneSkills(tmp, src);
       expect(fs.existsSync(path.join(tmp, 'skills', 'narrow', 'SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(tmp, 'skills', 'narrow-list', 'SKILL.md'))).toBe(true);
     });

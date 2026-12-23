@@ -245,12 +245,17 @@ normalization (no trim, no CRLF conversion). This matches the majority live samp
 plus the pre-corruption value of `#868`'s stored `body_hash`.
 
 **Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
-`scripts/compute-body-hash.ts` is its CLI wrapper — the copy-pasteable recipe for router
-agents (Bash-only tool access) and for `recovery-protocol.md` §8's recompute step:
+`scripts/compute-body-hash.ts` is its CLI wrapper, for router agents (Bash-only tool access) and for
+`recovery-protocol.md` §8's recompute step. Pipe the issue into it as the forge returns it. Never type
+the title or the body again: an added newline is another hash. On GitHub:
 
 ```bash
-echo '{"title": "Example Issue", "body": "This is the body."}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
+gh issue view <N> --json title,body | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts
 ```
+
+The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
+issue answer has both. GitLab calls the body `description`, so rename it on the way:
+`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/compute-body-hash.ts`.
 
 **Worked example**:
 
@@ -462,7 +467,7 @@ Others with `migration_slot: true` stay `blocked` until slot frees.
 computes the gates, the fill and the holds, and prints the wave. Read the code for the rule, not this
 page. Execution waves are a topological sort on `depends_on` (`waveOf`); the sort key is
 **drain -> wave -> pin -> priority -> effort -> number** (`orderIssues`), with drain work (`drainStep`, the
-closed table over an own open PR's `notes` and `pr_facts`; an `ai-review:*` label verdict wins, and with no label `last_review` supplies it: `approved` reads as LGTM, `changes_requested` plans a `fix-round`, `rethink` is held for the owner) ahead of every new issue and merge actions
+closed table over an own open PR's `notes`, `pr_facts` and `merge_hold`; an `ai-review:*` label verdict wins, and with no label `last_review` supplies it: `approved` reads as LGTM, `changes_requested` plans a `fix-round`, `rethink` is held for the owner; a `blocked` entry whose note only the owner clears (`awaiting-*`, `blocked-escalated:`, `merge-order cycle with #N`) is held `owner` at every step; a `blocked` entry noted `investigator-escalated` or `dispatch-refused` is held `running` instead of a `fix-round`; `merge_hold` turns the merge into an `owner-merge` hold) ahead of every new issue and merge actions
 in `mergeNextOrder` order taking no slot. A held entry is listed with its reason and never spawned. `wave-plan.ts` first overlays an `awaiting-user:` note, in memory only, on each open entry whose key or `pr` an answered owner decision (`owner-decisions.json`, `answer` beginning `hold`, latest decision naming either wins) names, so `drainStep` holds it `owner`. The Roadmap and Peers rows, `roadmap.ts` and `initiative-design.ts` read the queue through the same overlay (`withAnsweredHolds`, `scripts/lib/owner-hold.ts`).
 Each spawnable unit carries the step chain of its route (`ROUTE_CHAINS`, `chainFor`,
 `scripts/lib/wave-shape.ts`); `STEP_WEIGHT` in the same file is the one light/heavy definition. Log
@@ -504,9 +509,7 @@ jq '.refreshed_at = (now | todate)' .blackhole/queue.json \
 On first `sync` with empty queue:
 
 ```bash
-scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list-args) || exit 1
-gh issue list --state open --json number,title,labels,milestone --limit 200 \
-  $scope_args
+bun "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,milestone --limit 200
 ```
 
 Create one `issues.<n>` entry per open issue: `phase: handle`, `status: ready`,

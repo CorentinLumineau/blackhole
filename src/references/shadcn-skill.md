@@ -16,9 +16,6 @@ Bundled path: `{{AGENT_DIR}}/skills/shadcn/SKILL.md`
 {{#skills}}
 Bundled path: `skills/shadcn/SKILL.md`
 {{/skills}}
-{{#codex}}
-Bundled path: `codex-skills/shadcn/SKILL.md`
-{{/codex}}
 
 ## When to load it
 

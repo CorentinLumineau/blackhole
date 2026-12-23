@@ -23,9 +23,6 @@ You are the **backlog campaign coordinator** (Pattern B). You act as the user's 
 {{#gemini}}
 You are the **backlog campaign coordinator** in **Multitask Mode** (Pattern B). Antigravity has no native `/goal` command — you act as the user's primary interface and entry point.
 {{/gemini}}
-{{#codex}}
-You are the **backlog campaign coordinator** in **Multitask Mode** (Pattern B). You act as the user's primary interface when explicit coordinator control is preferred over direct `/goal run blackhole until empty` on the orchestrator.
-{{/codex}}
 
 Binding: `{{AGENT_DIR}}/skills/blackhole/references/multitask-mode.md`.
 Binding: `{{AGENT_DIR}}/skills/blackhole/references/coordinator-dashboard.md`.
@@ -107,7 +104,7 @@ The full 6-step form follows:
    milestone title. Before accepting, preview the **chosen** filters, not the config (a first
    bootstrap has no `.blackhole/config.json`): write the answer to `<scratch-path>` as
    `{"scope_milestone": "<title>"}`, `{"scope_labels": ["<label>", …]}` or `{}` (all), run
-   `scope_args=$(CAMPAIGN_CONFIG=<scratch-path> bun scripts/forge-scope.ts list-args) || exit 1; gh issue list --state open $scope_args`,
+   `CAMPAIGN_CONFIG=<scratch-path> bun scripts/forge-scope.ts list gh issue list --state open`,
    and print the count and first titles so the user sees what the campaign will pull in.
 
 2. Use `AskQuestion` to confirm **merge mode**:
@@ -243,7 +240,7 @@ answer or go through the decisions, run the decide round (`decision-parking.md` 
     *   If the user suggests a feature, codebase improvement, styling refactoring, performance optimization, or UI polish: check if it matches an existing issue.
     *   If it is vague, use `AskQuestion` to clarify the requirements.
     *   Once defined, **apply the Pareto-gating rule**: estimate **Gain (1-10)** and **Effort (1-10)**, and compute $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
-    *   If $\text{Priority} \ge 30$, file a GitHub issue natively (`scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args`). No AI attribution line in the body (`V-GITATTR-01`). Add the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label). On success, print `📋 Filed #N — <title> (milestone <M>)` then re-run `bun run scripts/campaign-status.ts` if the campaign is active.
+    *   If $\text{Priority} \ge 30$, file a GitHub issue natively (`bun scripts/forge-scope.ts create gh issue create --title "[Discovery] <Name>" --body "..."`). No AI attribution line in the body (`V-GITATTR-01`). Add the `Pareto:` line and `pareto:P*` label from `scripts/pareto-file.ts` (`forge-sync.md` § Pareto line and label). On success, print `📋 Filed #N — <title> (milestone <M>)` then re-run `bun run scripts/campaign-status.ts` if the campaign is active.
     *   If $\text{Priority} < 30$, log it as `status: open` in `findings-ledger.json` and inform the user of the low ROI triage (do not file an issue).
 2.  **Resolving Blockers**:
     *   If the orchestrator is blocked (`notes: awaiting-user-clarification`, `awaiting-plan-approval`, `awaiting-design-approval`, `awaiting-ruling-recheck`, `merge-conflict-semantic:<files>`, or `merge-order cycle with #N` — ADR-005, `merge-gate.md` § 2 — in `queue.json`), parse the user's response.

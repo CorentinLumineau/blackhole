@@ -107,12 +107,6 @@
       ]
     },
     {
-      "golden": "queue.json",
-      "covers": [
-        "script:initiative-claim"
-      ]
-    },
-    {
       "golden": "forge-writes.jsonl",
       "covers": [
         "script:initiative-claim"

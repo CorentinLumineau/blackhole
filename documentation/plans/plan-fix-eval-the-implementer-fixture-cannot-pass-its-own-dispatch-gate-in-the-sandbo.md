@@ -49,6 +49,17 @@ Alternative considered: allow rules with path wildcards instead of a hook. They 
 ## Scope Amendments
 - 2026-12-23 — widen — `scripts/lib/eval/types.ts` — the fixture type is defined there; the field cannot be added elsewhere
 - 2026-12-23 — widen — `scripts/lib/carry-staged-artifacts.ts` — exports its existing path containment check instead of a second one
+- 2026-12-23 — widen — `scripts/lib/eval/transcript-sanitizer.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `scripts/lib/eval/transcript-sanitizer.test.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `scripts/lib/eval/transcript-parser.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `scripts/lib/eval/assertions.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `scripts/lib/eval/assertions-and-mutants.test.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `scripts/lib/eval/trace-mutator.ts` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `fixtures/evals/workers/implementer-tdd-and-branch/` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `fixtures/evals/fixtures.lock.json` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `fixtures/evals/coverage-map.json` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `fixtures/evals/score-baseline.json` — second slice: criteria 3 and 4
+- 2026-12-23 — widen — `documentation/reference/enforcement-inventory.json` — second slice: criteria 3 and 4
 
 ## Documentation Impact
 `behavioural-eval-harness.md` describes worker fixtures and recording: add the `campaignSeed` field and the two gate commands a campaign fixture may run.

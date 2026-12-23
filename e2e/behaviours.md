@@ -4,7 +4,7 @@ summary: "Catalog of the units the behaviour e2e suite must cover and the covers
 status: current
 review_trigger: "on a new unit kind, tier, scenario or user-visible behaviour"
 created: 2026-12-15
-last_updated: 2026-12-15
+last_updated: 2026-12-23
 ---
 
 # Behaviour e2e coverage catalog
@@ -29,20 +29,31 @@ shrinks: cover a unit, then run `bun run scripts/e2e-inventory.ts --write-baseli
 A scenario assertion claims a unit with a `covers` array in `e2e/scenarios/<id>/scenario.json`:
 
 ```json
-{ "expect": { "exit": 1, "step": "group-check" }, "covers": ["vcode:V-SEC-11#trigger", "script:group-check"] }
+{ "golden": "trace.json", "covers": ["vcode:V-SCRIPTCALL-01#trigger", "script:script-call-usage"] }
 ```
 
 - A tag is `kind:id`, plus `#<case>` for `vcode` (`#trigger`, `#near-miss`) and `hook` (`#deny`, `#allow`).
   A transition id is `<from>-><to>`, for example `transition:in-flight->merged`.
-- A tag sits on an assertion that carries a `golden` or an `expect`. A tag on the scenario, or on an assertion
-  with neither, is a failure: it could not fail, so it proves nothing.
+- A tag sits on an assertion that names a `golden` file of the scenario (`outputs.json` when the scenario declares
+  `outputs`). The golden comparison is the evaluation; the runner refuses an `expect` entry. A tag on the scenario, or
+  on an assertion with no golden, is a failure.
 - A `#trigger` without a `#near-miss` (and a `#deny` without an `#allow`, in either direction) is a failure, and
   the unit stays uncovered. An eval case under `e2e/evals/` is exempt from the pairing failure, since a live case lands one half at
   a time: the unit stays uncovered and baselined until both halves are tagged.
-- The runner accepts `assert[]` in `scenario.json`: each entry names a `golden` file of the scenario (`outputs.json`
-  when the scenario declares `outputs`) and may carry `covers`. The golden comparison is the evaluation. An entry with
-  `expect` is refused until the runner evaluates it.
+- A T5 unit is covered only by eval-case tags; a scenario tag naming one is a failure.
 - A tag naming a unit that is not in the inventory is dangling and fails.
+
+`bun run scripts/e2e-inventory.ts --prove-falsifiable` then requires evidence that links each scenario tag to its
+golden. An empty golden proves nothing, and:
+
+| Tag | The named golden must |
+|---|---|
+| `script:<name>` | change when the steps running `<name>` are stubbed (in `trace.json`: hold output from such a step) |
+| `behaviour:<id>` | change when every script step is stubbed; this does not show which behaviour it records, so review does |
+| `vcode:<id>#trigger` | mention `<id>` (in `trace.json`: in a step's stdout or stderr, not its arguments) |
+| `vcode:<id>#near-miss` | be `trace.json`, where a script that reports `<id>` also runs without reporting it |
+| `hook:<id>#<case>` | be `trace.json` with a step output line `<id>: ... <n> <case>`, `n` above zero |
+| `transition:<from>-><to>` | be `queue.json`, with an issue at `<from>` in the seed queue and at `<to>` in the golden |
 
 ## User-visible behaviours
 

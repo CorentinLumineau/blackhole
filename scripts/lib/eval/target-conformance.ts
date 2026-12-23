@@ -45,13 +45,8 @@ export const TARGET_SMOKE_SPECS: Record<string, TargetSmokeSpec> = {
   cursor: skillsTree('.cursor', '.cursor/agents'),
   'claude-native': skillsTree('.claude', '.claude/agents'),
   'claude-marketplace': skillsTree('plugins/blackhole-claude', 'plugins/blackhole-claude/agents'),
-  codex: { skillDir: 'codex-skills/blackhole', skillEntry: 'SKILL.md', vcodes: 'references/blackhole-vcodes.md', agentsDir: 'codex-agents', agentExt: '.yaml', skillsRoot: 'codex-skills', hooksDir: 'codex-skills/hooks' },
   'gemini-workspace': skillsTree('.agents/build', '.agents/build/agents'),
   'gemini-distribution': skillsTree('plugins/blackhole'),
-  'agent-plugins': skillsTree('plugins/blackhole-agent-plugins'),
-  pi: skillsTree('plugins/blackhole-pi'),
-  // minimal is a flat layout: no skills/ and no hooks/ directory, so no skillsRoot or hooksDir.
-  minimal: { skillDir: 'plugins/blackhole-minimal', skillEntry: 'SKILL.md', vcodes: 'references/blackhole-vcodes.md', agentsDir: 'plugins/blackhole-minimal/agents' },
 };
 
 const OTHER_TREE_CITATION = /plugins\/blackhole(?:-[a-z]+)?\//g;

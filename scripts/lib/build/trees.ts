@@ -31,8 +31,8 @@ export const copySchemasDir = (destRoot: string, repoRoot: string = root) => {
 };
 
 /** Copies templates/companion-files/ and templates/status-dashboard/ (repo root, not src/) into
- * destRoot's own templates/ subtree so all isolated plugin bundles (Antigravity, Claude, Cursor,
- * Codex, and agent-plugins) resolve bundled templates without a full Blackhole checkout. The
+ * destRoot's own templates/ subtree so all isolated plugin bundles (Antigravity, Claude and
+ * Cursor) resolve bundled templates without a full Blackhole checkout. The
  * schemas travel with them: every bundle root that carries templates also carries `schemas/`. */
 export const copyTemplatesDir = (destRoot: string, repoRoot: string = root) => {
   const sourceTemplatesDir = repoRoot === root ? templatesDir : path.join(repoRoot, 'templates');
@@ -77,15 +77,15 @@ export const SHADCN_SHIPPED_ALLOWED_TOOLS = SHADCN_RUNNERS.flatMap((r) =>
 ).join(', ');
 
 /** Copy of the pinned official shadcn/ui skill (vendor/shadcn/skill/) into a plugin tree's
- * skills/ (or Codex `codex-skills/`) directory. Raw copy (processFile's markdown pass would
+ * skills/ directory. Raw copy (processFile's markdown pass would
  * rewrite upstream paths) except SKILL.md's `allowed-tools` line, narrowed per
  * SHADCN_SHIPPED_ALLOWED_TOOLS; vendor/ itself stays verbatim. */
-export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
+export const copyShadcnSkill = (destRoot: string) => {
   const src = path.join(root, 'vendor', 'shadcn', 'skill');
   if (!fs.existsSync(path.join(src, 'SKILL.md'))) {
     throw new Error(`copyShadcnSkill: missing ${path.join(src, 'SKILL.md')}`);
   }
-  const dest = path.join(destRoot, skillsDir, 'shadcn');
+  const dest = path.join(destRoot, 'skills', 'shadcn');
   fs.cpSync(src, dest, { recursive: true });
   const skillPath = path.join(dest, 'SKILL.md');
   const text = fs.readFileSync(skillPath, 'utf-8');
@@ -97,13 +97,12 @@ export const copyShadcnSkill = (destRoot: string, skillsDir = 'skills') => {
 const STANDALONE_EXCLUDED = (name: string): boolean =>
   name === 'evals' || /\.test\.[^.]+$/.test(name) || name.startsWith('.env');
 
-/** Raw copy of every `src/skills/<name>/` into `destRoot/<skillsDir>/<name>/`, like
+/** Raw copy of every `src/skills/<name>/` into `destRoot/skills/<name>/`, like
  * `copyShadcnSkill` (no markdown pass). Names are validated by `listStandaloneSkillNames` before
  * any filesystem use; symlinks abort the build, authoring leftovers (`evals/`, `*.test.*`,
  * `.env*`) are not shipped, and an unrestricted `Bash` `allowed-tools` entry is refused. */
 export const copyStandaloneSkills = (
   destRoot: string,
-  skillsDir = 'skills',
   skillsSrc: string = STANDALONE_SKILLS_DIR,
 ): void => {
   for (const name of listStandaloneSkillNames(skillsSrc)) {
@@ -113,7 +112,7 @@ export const copyStandaloneSkills = (
     if (unrestricted !== undefined) {
       throw new Error(`standalone skill "${name}": allowed-tools must not pre-approve unrestricted Bash (${unrestricted})`);
     }
-    fs.cpSync(src, path.join(destRoot, skillsDir, name), {
+    fs.cpSync(src, path.join(destRoot, 'skills', name), {
       recursive: true,
       filter: (from) => {
         if (fs.lstatSync(from).isSymbolicLink()) throw new Error(`standalone skill "${name}": symlink refused at ${from}`);
@@ -124,13 +123,9 @@ export const copyStandaloneSkills = (
 };
 
 /** The single seam every tree carrying `skills/shadcn/` uses: shadcn first, then standalone skills. */
-export const copyBundledSkills = (
-  destRoot: string,
-  skillsDir = 'skills',
-  skillsSrc: string = STANDALONE_SKILLS_DIR,
-): void => {
-  copyShadcnSkill(destRoot, skillsDir);
-  copyStandaloneSkills(destRoot, skillsDir, skillsSrc);
+export const copyBundledSkills = (destRoot: string, skillsSrc: string = STANDALONE_SKILLS_DIR): void => {
+  copyShadcnSkill(destRoot);
+  copyStandaloneSkills(destRoot, skillsSrc);
 };
 
 /**
@@ -164,7 +159,6 @@ export const compileGeminiTree = (
       target,
       false,
       false,
-      false,
       isolatedBundleRoot
     );
   }
@@ -174,7 +168,6 @@ export const compileGeminiTree = (
     agentDir,
     rulesPath,
     target,
-    false,
     false,
     false,
     isolatedBundleRoot
@@ -190,22 +183,7 @@ export const compileGeminiTree = (
   );
   copyTemplatesDir(destRoot);
   copySensitiveFilePatterns(destRoot);
-  copyBundledSkills(destRoot, 'skills', options.skillsSrc);
-};
-
-/** Flat, harness-free tree: `SKILL.md`, `references/`, `agents/` compiled for the agent-agnostic
- * `skills` target, then `templates/`. No rules/, hooks, manifests, or bundled standalone skills. Agents
- * cite `skills/blackhole/` in the skills.sh layout; here references sit at the tree root. */
-export const compileMinimalTree = (destRoot: string, rulesPath: string) => {
-  processFile(path.join(srcDir, 'SKILL.md'), path.join(destRoot, 'SKILL.md'), '', rulesPath, 'skills', false, false, false, destRoot);
-  compileFolder('references', path.join(destRoot, 'references'), '', rulesPath, 'skills', false, destRoot);
-  compileFolder('agents', path.join(destRoot, 'agents'), '', rulesPath, 'skills', true, destRoot);
-  for (const file of walkFilesAbs(path.join(destRoot, 'agents'))) {
-    const before = fs.readFileSync(file, 'utf-8');
-    const after = before.replaceAll('skills/blackhole/', '');
-    if (after !== before) fs.writeFileSync(file, after, 'utf-8');
-  }
-  copyTemplatesDir(destRoot);
+  copyBundledSkills(destRoot, options.skillsSrc);
 };
 
 export const writeGeminiManifest = (destPath: string, manifest: Record<string, unknown>) => {
@@ -216,30 +194,3 @@ export const writeGeminiManifest = (destPath: string, manifest: Record<string, u
   fs.writeFileSync(destPath, JSON.stringify(manifest, null, 2), 'utf-8');
 };
 
-export const compileCodexTree = (rootDir: string, agentDir: string, rulesPath: string, skillsSrc?: string) => {
-  const codexSkillsRoot = path.join(rootDir, 'codex-skills');
-  compileFolder('agents', path.join(rootDir, 'codex-agents'), agentDir, rulesPath, 'codex', true);
-  processFile(
-    path.join(srcDir, 'SKILL.md'),
-    path.join(codexSkillsRoot, 'blackhole', 'SKILL.md'),
-    agentDir,
-    rulesPath,
-    'codex',
-    false,
-    false,
-    true,
-    codexSkillsRoot
-  );
-  compileFolder(
-    'references',
-    path.join(codexSkillsRoot, 'blackhole', 'references'),
-    agentDir,
-    rulesPath,
-    'codex',
-    false,
-    codexSkillsRoot
-  );
-  copyTemplatesDir(codexSkillsRoot);
-  copySensitiveFilePatterns(codexSkillsRoot);
-  copyBundledSkills(rootDir, 'codex-skills', skillsSrc);
-};

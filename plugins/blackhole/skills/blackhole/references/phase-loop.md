@@ -185,10 +185,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    live findings ledger and diffs it against the committed file, not just checking it exists
    (`merge-gate.md` §5) — exit non-zero blocks merge the same way. Inert when either governance
    flag is `false`. Bypassed under `merge_mode: leave-open`.
-   **Review independence** — unconditional, not gated by `docs_governance` — also run, in the same
-   places (consumer `merge-pr.sh` / Pattern B included), `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/check-review-independence.ts --ledger <abs findings-ledger.json> --pr <P> --head <sha>`
-   with `--cwd` equal to the repo root and `--head` the PR's current head; exit non-zero blocks
-   merge (`merge-gate.md` § Review independence).
+   **Review independence** — unconditional, not gated by `docs_governance`: in the same places, run
+   `check-review-independence.ts` as `merge-gate.md` § Review independence gives it; non-zero blocks merge.
 2.6. **Staged artifact promotion gate (pre-merge & pre-closure, mandatory when `docs_governance.enabled` resolves `true`)**:
    before merging the PR (step 4) or closing the issue without a PR, run the read-only gate
    `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/staged-promotion-sweep.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> --ref <PR head SHA or target branch> --issue N --check [--package-root <issue N's plan package_root>]`.
@@ -200,18 +198,21 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stage-manifest.ts waive --manifest <abs .blackhole>/staged/N/manifest.json --issue N --reason 'closed without a pull request'`.
    `carried_out_of_date` does not block: the plan was staged again after the carry, and stderr says how to carry it again. When `--package-root` is omitted, verified monorepo workspace package roots (`apps/*`,
    `services/*`, `packages/*`) are inferred per entry.
+2.7. **CI on the head to merge**: skip the second wait if `headRefOid` still is the SHA step 2 saw green, else repeat it until stable across a green run.
+   That `<green sha>` is the only head step 4 may merge; rerun `check-review-independence.ts` with `--head <green sha>` before it.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
    files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --config <abs .blackhole/config.json>`
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
-   Exit 0 (`automerge: true`): CI is already green from step 1, the PR is blackhole's own
+   Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own
    (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <head sha from step 0.8>
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha>
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` refuses mid-stack; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
-   means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>` where
+   means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
+   --match-head-commit <green sha>` (if `--match-head-commit` refuses, **STOP** this PR for the turn) where
    `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
    <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
    the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
@@ -328,13 +329,14 @@ file or schedule discoveries until incident mode exits.
 - For every codebase improvement suggestion:
   1. Calculate the Priority score: $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$.
   2. If $\text{Priority} \ge 30$:
-     - If not yet filed, execute `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create --title "[Discovery] <Name>" --body "..." $scope_args` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
+     - If not yet filed, execute `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create gh issue create --title "[Discovery] <Name>" --body "..."` (explain context, gain, effort, and priority score). Add the `Pareto:` line and `pareto:P*` label per `forge-sync.md` § Pareto line and label: `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain G --effort E) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain G --effort E) || exit 1`, the body ends with `$pareto_line`, and `--label "$pareto_label"` joins the flags.
      - Map the ledger's `deferred_to_issue` field to the new issue ID.
      - The next auto-sync step reconciles the new issue into `queue.json` as a new campaign backlog item.
   3. If $\text{Priority} < 30$:
      - Leave the findings ledger row `status: open` (low-value, below the floor). Do not file a GitHub issue to keep the backlog clean and noise-free.
 - **Recurring lesson** (independent of the score above): when a finding repeats a lesson already in the ledger, tag both rows with one kebab-case name, then promote: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs repo-root>/.blackhole/findings-ledger.json`, then `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/triage-deferred-findings.ts --promote --ledger <abs repo-root>/.blackhole/findings-ledger.json`. Promotion files one `[Kaizen] promote: <pattern>` issue for two distinct findings with the same V-code and pattern, and nothing for a pattern that already has one; when it prints a milestone to set, set it.
 - **Expired exceptions** (ADR-141): once per turn run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/exceptions.ts --file-expired --campaign-dir <abs repo-root>/.blackhole`. It files one issue for each list of exceptions whose end date has passed, and does nothing in a repository without a register. Never write an `approved-by` yourself: a person approves.
+- **Agent wait** (ADR-143): once per turn, after the forge sync, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lib/agent-wait-regression.ts --campaign-dir <abs repo-root>/.blackhole`. It files one P1 issue when the median CI wait rose past the limit of `agent_wait` (`config-template.md`), and says so when there is too little to compare. When it prints a milestone to set, set it; repeat a line it prints on stderr in the turn's status line.
 - **Docs-lifecycle archival sweep** (gated only on `docs_governance.enabled` resolving `true` and an existing `documentation/` directory — kaizen plays no part): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/doc-curate.ts --repo-root <abs repo root> --check`. Repeat a stderr line it prints in the turn's status line: a path it could not read keeps documents out of the archive. When it exits 1 (`N = archivable.length`):
   - If an open issue's title starts with `docs-lifecycle: archive`, update its body in place with the current `archivable` paths instead of opening a second issue.
   - Otherwise, write one findings-ledger row and file one batched issue titled `docs-lifecycle: archive N deprecated docs past the deprecation window` through the filing commands above using `pareto_line=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts line --gain 5 --effort 4) || exit 1` and `pareto_label=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/pareto-file.ts label --gain 5 --effort 4) || exit 1` (Priority 35).
@@ -342,8 +344,7 @@ file or schedule discoveries until incident mode exits.
 ## Campaign complete
  
 ```
-scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list-args) || exit 1
-gh issue list --state open $scope_args → []
+bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list gh issue list --state open → []
 gh pr list --state open → [] (excluding LGTM'd `leave-open` PRs, which count as delivered)
 queue.json: no in-flight entries
 ```
@@ -457,8 +458,8 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    files regardless of computed Priority (severity-term reconciliation — the hunter's shipped
    `worker-schemas.md` contract has no `CRITICAL` tier; `severity: BLOCK` stands in for the
    ADR's "CRITICAL", per the plan's Codebase Conventions "Severity-term reconciliation"
-   note). Findings that clear the gate are filed via the **existing** `scope_args=$(bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create-args) || exit 1; gh issue create
-   --title "..." --body "..." $scope_args` path (the same
+   note). Findings that clear the gate are filed via the **existing** `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts create gh issue create
+   --title "..." --body "..."` path (the same
    mechanism § Continuous Discovery of Improvements already uses — never a second filing code
    path, `V-INT-02`) with:
    - Title: `[Kaizen] <summary>`

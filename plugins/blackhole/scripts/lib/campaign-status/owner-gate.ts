@@ -1,6 +1,7 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
-import { waitReason } from './blocked-classes.ts';
+import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
+import { MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
 import { isSameRepoKey } from './queue.ts';
@@ -11,7 +12,7 @@ import type { QueueIssue } from './types.ts';
 // read-only and fail-open: a read that fails is reported as unchecked, never as "none waiting".
 // Neither is ever written to `pending-decisions.json`; their ids (`PR-<n>`, `BR-<n>`) say where the
 // answer goes. The gate's labels are the consumer's (`decisions.owner_gate`, `config-template.md`):
-// the plugin knows only that a PR carrying the pending label and not the approved one waits on the owner.
+// the plugin knows only that a PR carrying the pending label waits on the owner until the approved one covers its head.
 
 /** The literal the report carries when the gate is configured but its PRs could not be read. */
 export const OWNER_GATE_UNCHECKED = 'owner-gated PRs unchecked — forge unavailable';
@@ -45,7 +46,15 @@ export function ownerGateConfig(config: unknown): OwnerGateConfig | null | { inv
   return out;
 }
 
-export type OwnerGatePr = { number: number; title: string; labels: string[] };
+export type OwnerGatePr = {
+  number: number;
+  title: string;
+  labels: string[];
+  /** The head the question is about, so that a commit pushed before the answer is not approved unseen. */
+  head_sha?: string;
+  /** Set when the approved label does not cover the current head. */
+  approval_gap?: ApprovalGap;
+};
 export type OwnerGateRead = { status: 'ok'; prs: OwnerGatePr[] } | { status: 'unavailable'; reason: string };
 /** Reads the open PRs carrying `gate.pending_label` in `repo`. Sync, so `campaign-record.ts` stays sync. */
 export type OwnerGateReader = (repo: { repo?: unknown; forge?: unknown }, gate: OwnerGateConfig) => OwnerGateRead;
@@ -56,18 +65,25 @@ const OPEN_PR_LIMIT = 1000;
 /** Lists the open PRs of `repo` (`listPrs` in production, a stub in tests). */
 export type OpenPrLister = (repo: string) => ForgePr[];
 
-/** Builds a reader over `list`: the open PRs carrying the pending label. Any lister error is unavailable, never a throw. */
+/**
+ * Builds a reader over `list`: the open PRs carrying the pending label. Any lister error is unavailable, never a throw.
+ * An approval is dated only on a PR that carries both labels, which costs its label history and one read of the head.
+ */
 export const ownerGateReaderWith =
-  (list: OpenPrLister): OwnerGateReader =>
+  (list: OpenPrLister, gapOf: (repo: string, pr: ForgePr, label: string) => ApprovalGap | null = approvalGap): OwnerGateReader =>
   (config, gate) => {
     if (typeof config.repo !== 'string' || !config.repo.includes('/')) return { status: 'unavailable', reason: 'no repo in config.json' };
+    const { repo } = config;
     if (config.forge !== undefined && config.forge !== 'github') return { status: 'unavailable', reason: `not read on ${oneLine(String(config.forge))}` };
     try {
-      const open = list(config.repo);
+      const open = list(repo);
       if (open.length >= OPEN_PR_LIMIT) return { status: 'unavailable', reason: `${OPEN_PR_LIMIT} or more open PRs` };
       const prs = open
         .filter((p) => p.labels?.includes(gate.pending_label))
-        .map((p) => ({ number: p.number, title: p.title, labels: p.labels ?? [] }));
+        .map((p): OwnerGatePr => {
+          const gap = p.labels?.includes(gate.approved_label) ? gapOf(repo, p, gate.approved_label) : null;
+          return { number: p.number, title: p.title, labels: p.labels ?? [], ...(p.headRefOid ? { head_sha: p.headRefOid } : {}), ...(gap ? { approval_gap: gap } : {}) };
+        });
       return { status: 'ok', prs };
     } catch (e) {
       return { status: 'unavailable', reason: oneLine((e instanceof Error ? e.message : String(e)).trim().split('\n')[0]) || 'forge read failed' };
@@ -90,12 +106,12 @@ export const oneLine = (s: string): string => {
 };
 
 /**
- * True when the PR still waits on the owner: it carries the pending label and not the approved one.
- * Whether an approval is still current (who added it, and whether the head moved since) is the
- * consumer repo's merge gate to judge, not the plugin's.
+ * True when the PR still waits on the owner: it carries the pending label, and not the approved one
+ * or one the merge train refuses (`approval_gap`). Who added the label is the consumer repo's
+ * merge gate to judge, not the plugin's.
  */
 export const awaitsOwner = (pr: OwnerGatePr, gate: OwnerGateConfig): boolean =>
-  pr.labels.includes(gate.pending_label) && !pr.labels.includes(gate.approved_label);
+  pr.labels.includes(gate.pending_label) && (!pr.labels.includes(gate.approved_label) || pr.approval_gap !== undefined);
 
 const sameRepo = (issues: Record<string, QueueIssue>): Array<[number, QueueIssue]> =>
   Object.entries(issues)
@@ -107,6 +123,11 @@ const dependents = (queue: Array<[number, QueueIssue]>, items: number[]): number
   queue.filter(([, i]) => (i.depends_on ?? []).some((d) => items.includes(d))).map(([n]) => n);
 
 const uniqueSorted = (ns: number[]): number[] => [...new Set(ns)].sort((a, b) => a - b);
+
+const GAP_QUESTION: Record<ApprovalGap, string> = {
+  stale: ' again? Its approval is older than the head.',
+  undated: ' again? Its approval could not be dated against the head.',
+};
 
 /**
  * One Approve / Hold question per PR that `awaitsOwner`. It blocks the PR, the queue
@@ -122,15 +143,20 @@ export function ownerGateDecisions(
   return prs.filter((pr) => awaitsOwner(pr, gate)).map((pr) => {
     const subject = `PR #${pr.number}`;
     const title = oneLine(pr.title);
+    const undated = pr.approval_gap === 'undated';
+    const head = pr.head_sha ? `head ${pr.head_sha.slice(0, 9)}` : 'the current head';
     const implementing = queue.filter(([, i]) => i.pr === pr.number || i.stacked_on_pr === pr.number).map(([n]) => n);
     return {
       id: `PR-${pr.number}`,
-      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}?`,
+      question: `Approve owner-gated ${subject}${title ? ` (${title})` : ''}${pr.approval_gap ? GAP_QUESTION[pr.approval_gap] : '?'}`,
       options: [
-        { label: 'Approve', consequence: `the orchestrator adds ${gate.approved_label} on the current head of ${subject}, citing this answer` },
-        { label: 'Hold', consequence: `${subject} stays gated; nothing is labelled` },
+        {
+          label: 'Approve',
+          consequence: `the orchestrator ${pr.approval_gap ? `removes ${gate.approved_label} and adds it again` : `adds ${gate.approved_label}`} on ${head} of ${subject}, citing this answer${undated ? '; the merge train still refuses it when the head repository is deleted or closed to its token' : ''}`,
+        },
+        { label: 'Hold', consequence: `${subject} stays gated; nothing is labelled${undated ? ', and a read that failed only once is not asked again' : ''}` },
       ],
-      recommended: 0,
+      recommended: undated ? 1 : 0,
       blocks: uniqueSorted([pr.number, ...implementing, ...dependents(queue, implementing)]),
       gate: 'owner-gate',
       created_at: nowIso,
@@ -138,18 +164,40 @@ export function ownerGateDecisions(
   });
 }
 
+/** A question takes four options, and Hold is one of them. */
+const CYCLE_OPTIONS = 3;
+
+const cycleOptions = (cycle: number[]): PendingDecision['options'] => [
+  ...cycle.slice(0, CYCLE_OPTIONS).map((n) => ({ label: `Merge #${n} first`, consequence: `the orchestrator drops the edge that makes #${n} wait and promotes the issues of the cycle blocked → ready` })),
+  { label: 'Hold', consequence: `${cycle.map((n) => `#${n}`).join(', ')} stay blocked` },
+];
+
+/** The issues whose cycle notes link them to `start`, lowest first. `next` holds the issue each note names; one with a note of its own that says something else, or none, is not in it. */
+function cycleOf(start: number, next: Map<number, number>): number[] {
+  const members = new Set([start]);
+  for (let size = 0; size !== members.size; ) {
+    size = members.size;
+    for (const [n, to] of next) if (members.has(n) ? next.has(to) : members.has(to)) members.add(n).add(to);
+  }
+  return [...members].sort((a, b) => a - b);
+}
+
 /**
  * One question per blocked queue issue only the owner can clear (`waitReason(...).owner`: an
- * `awaiting-*` gate or a `blocked-escalated:` note), unless it is already asked: its note is
- * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`.
+ * `awaiting-*` gate, a `blocked-escalated:` note or a merge-order cycle), unless it is already asked: its note is
+ * `PARK_REASON`, or a decision in `asked` (parked, or an owner-gated PR) lists it in `blocks`. The issues of one
+ * merge-order cycle share a single question, on the lowest of them; one that waits on something else is asked for itself.
  */
 export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null, asked: PendingDecision[], nowIso: string, ownerGateLabel?: string): PendingDecision[] {
   const all = issues ?? {};
   const queue = sameRepo(all);
   const parkedItems = new Set(asked.flatMap((d) => d.blocks));
-  return queue
-    .filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner)
-    .map(([n, i]) => {
+  const askable = queue.filter(([n, i]) => i.status === 'blocked' && !parkedItems.has(n) && !(i.notes ?? '').trim().startsWith(PARK_REASON) && waitReason(i, all, ownerGateLabel).owner);
+  const next = new Map(askable.filter(([, i]) => waitReason(i, all, ownerGateLabel).waitsOn === MERGE_ORDER_CYCLE_WAIT).map(([n, i]) => [n, Number(MERGE_ORDER_CYCLE.exec(i.notes ?? '')?.[1])]));
+  return askable
+    .map(([n, i]) => ({ n, i, cycle: next.has(n) ? cycleOf(n, next) : [] }))
+    .filter(({ n, cycle }) => !cycle.length || cycle[0] === n)
+    .map(({ n, i, cycle }) => {
       const subject = `#${n}`;
       const title = oneLine(i.title ?? '');
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
@@ -158,7 +206,9 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
-        options: lowRoi
+        options: cycle.length
+          ? cycleOptions(cycle)
+          : lowRoi
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
               { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
@@ -168,7 +218,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
         recommended: lowRoi ? 1 : 0,
-        blocks: uniqueSorted([n, ...dependents(queue, [n])]),
+        blocks: uniqueSorted([n, ...cycle, ...dependents(queue, [n, ...cycle])]),
         gate: 'blocked-return',
         created_at: nowIso,
       };

@@ -342,7 +342,7 @@ describe('Verify workflow parallel test and CI_SKIP_E2E_FALSIFIABLE wiring (#255
 
   test('scripts/e2e.test.ts skips --prove-falsifiable only when CI_SKIP_E2E_FALSIFIABLE=1', () => {
     const skipped = Bun.spawnSync(
-      ['bun', 'test', 'scripts/e2e.test.ts', '-t', 'every committed tagged assertion fails'],
+      ['bun', 'test', 'scripts/e2e.test.ts', '-t', 'every committed tag is shown by its golden'],
       { cwd: REPO_ROOT, env: { ...process.env, CI_SKIP_E2E_FALSIFIABLE: '1' }, stdout: 'pipe', stderr: 'pipe' },
     );
     expect(skipped.exitCode).toBe(0);

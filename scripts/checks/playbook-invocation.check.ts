@@ -13,9 +13,7 @@ import { read, root, type CheckResult } from './check-utils.ts';
 // other `package.json` script key is flagged, so a new alias is caught without editing this file.
 const MAINTAINER_ALIASES = new Set([
   'build',
-  'build:codex',
   'verify',
-  'verify:codex',
   'release',
   'install:verify',
   'sync:shadcn',
@@ -29,7 +27,7 @@ export const flaggedAliases = (scripts: Record<string, string>): string[] =>
     .sort();
 
 // Runner forms an agent could type: `bun run [--cwd <x>] <alias>`, `bun <alias>`, `npm run <alias>`.
-// The trailing lookahead keeps `status-page` or `verify:codex` from matching a shorter alias.
+// The trailing lookahead keeps `status-page` or `verify:x` from matching a shorter alias.
 const aliasRegex = (aliases: string[]): RegExp =>
   new RegExp(
     String.raw`\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|\`[^\`]*\`|"[^"]*"|\S+))?)?|npm\s+run)\s+(?:${aliases
@@ -89,6 +87,16 @@ export const findUnguardedSubstitutions = (content: string, label: string): stri
     return [];
   });
 
+const SCOPE_ARGS_SUBSTITUTION_RE = /\$\([^)]*\bforge-scope\.ts\s+(?:list|create)-args\b/;
+
+/**
+ * `<label>:<line>` sites that expand `forge-scope.ts` flags into a command line. The shell splits a
+ * milestone or label on its spaces (bash) or not at all (zsh); `forge-scope.ts list|create` runs
+ * the forge CLI itself instead.
+ */
+export const findExpandedScopeArgs = (content: string, label: string): string[] =>
+  content.split('\n').flatMap((line, idx) => (SCOPE_ARGS_SUBSTITUTION_RE.test(line) ? [`${label}:${idx + 1}`] : []));
+
 // Maintainer-only scripts: prose cites them as a command for a maintainer in a blackhole checkout
 // (V-EVAL-02's fixture-lock refresh), so the build must never ship them into a consumer bundle.
 const MAINTAINER_SCRIPTS = new Set(['scripts/eval-lock.ts']);
@@ -145,6 +153,7 @@ export const checkPlaybookInvocation = (
       ...findAliasInvocations(content, target, aliases),
       ...findUnguardedSubstitutions(content, target).map((site) => `${site} (unguarded $(bun scripts/…))`),
       ...findUnbundledBareCalls(content, target, bundled),
+      ...findExpandedScopeArgs(content, target).map((site) => `${site} (scope flags expanded by the shell)`),
     ];
   });
   if (violations.length) return { id: 'V-INVOKE-01', ok: false, detail: violations.join('; ') };

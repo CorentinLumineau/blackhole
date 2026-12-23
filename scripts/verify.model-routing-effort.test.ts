@@ -62,8 +62,8 @@ describe('model-routing.md — reasoning effort (issue #469)', () => {
   });
 
   test('an inline harness block leaves the line breaks around it in the built copies', () => {
-    for (const tree of ['plugins/blackhole-claude', 'plugins/blackhole-pi']) {
-      const built = fs.readFileSync(path.join(root, tree, 'skills/blackhole/references/model-routing.md'), 'utf-8');
+    for (const file of ['plugins/blackhole-claude/skills/blackhole/references/model-routing.md', 'references/model-routing.md']) {
+      const built = fs.readFileSync(path.join(root, file), 'utf-8');
       expect(built).not.toMatch(/\S- \[ \]/);
       expect(built).toMatch(/\n\n\*\*Escalation rule:\*\*/);
       expect(built).toMatch(/\n\n`planner` spawns:/);

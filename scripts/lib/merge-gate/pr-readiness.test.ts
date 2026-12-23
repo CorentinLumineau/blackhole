@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { ForgePr } from '../forge-adapter/types.ts';
-import { prReadiness, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
+import { approvalGap, prReadiness, type ApprovalGap, type ReadinessGate, type ReadinessReader } from './pr-readiness.ts';
 
 const GATE: ReadinessGate = { pending_label: 'owner-pending', approved_label: 'owner-approved', gate_workflow: 'pr-fast-gate' };
 const REPO = 'o/r';
@@ -303,6 +303,63 @@ describe('prReadiness non-gate check failures (#2872)', () => {
     expect(check(rows('success')).blocking_reasons).toEqual([]);
   });
 
+  const GATE_JOB = 'pr-fast-gate / gate';
+  const dupGate = (conclusions: [string, string]) => ({
+    listCheckRunsSnapshot: () => ({ check_runs: [checkRun(1, 10, conclusions[0], GATE_JOB), checkRun(2, 11, conclusions[1], GATE_JOB)], check_runs_total_count: 2 }),
+    listWorkflowRunsForSha: () => [suiteRun(101, 10, conclusions[0], 'pr-fast-gate'), suiteRun(102, 11, conclusions[1], 'pr-fast-gate')],
+  });
+  const viaRuns = (conclusions: [string, string]) => ({
+    ...dupGate(conclusions),
+    listCheckRunsSnapshot: forbidden,
+    listRunJobs: (_repo: string, id: number) => [run('gate', 'completed', conclusions[id - 101])],
+  });
+
+  test('#2893 a cancelled gate run does not hide a success of its producer, from checks or from runs, in either order', () => {
+    for (const read of [dupGate, viaRuns]) {
+      for (const conclusions of [['success', 'cancelled'], ['cancelled', 'success']] as [string, string][]) {
+        const out = check(read(conclusions));
+        expect([out.gate_run, out.blocking_reasons]).toEqual([{ status: 'completed', conclusion: 'success' }, []]);
+      }
+    }
+  });
+
+  test('#2893 a cancelled gate without a success, a failed one beside a success and one of another producer still block', () => {
+    for (const read of [dupGate, viaRuns]) {
+      expect(check(read(['cancelled', 'cancelled'])).blocking_reasons).toEqual(['gate-failed:cancelled']);
+      expect(check(read(['success', 'failure'])).blocking_reasons).toEqual(['gate-failed:failure']);
+    }
+    const otherProducer = { ...dupGate(['success', 'cancelled']), listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success', 'pr-fast-gate', 6), suiteRun(102, 11, 'cancelled', 'pr-fast-gate')] };
+    expect(check(otherProducer).blocking_reasons).toEqual(['gate-failed:cancelled']);
+    const unreadable = { ...dupGate(['success', 'cancelled']), listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } };
+    expect(check(unreadable).blocking_reasons).toEqual(['gate-failed:cancelled']);
+  });
+
+  test('#2893 a cancelled gate run that held a job the successful one did not run still blocks', () => {
+    const rows = (first: ReturnType<typeof checkRun>[]) => ({
+      ...dupGate(['success', 'cancelled']),
+      listCheckRunsSnapshot: () => ({ check_runs: [...first, checkRun(3, 11, 'cancelled', 'pr-fast-gate / e2e')], check_runs_total_count: first.length + 1 }),
+    });
+    expect(check(rows([checkRun(1, 10, 'success', GATE_JOB)])).blocking_reasons).toEqual(['gate-failed:cancelled']);
+    expect(check(rows([checkRun(1, 10, 'success', GATE_JOB), checkRun(2, 10, 'success', 'pr-fast-gate / e2e')])).blocking_reasons).toEqual([]);
+
+    const withJobs = (success: string[][], cancelled: string[]) =>
+      check({ ...viaRuns(['success', 'cancelled']), listRunJobs: (_repo, id) => (id === 101 ? success.map(([name, conclusion]) => run(name, 'completed', conclusion)) : cancelled.map((name) => run(name, 'completed', 'cancelled'))) }).blocking_reasons;
+    expect(withJobs([['labels', 'success'], ['gate', 'skipped']], [])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([['gate', 'success']], ['gate', 'e2e'])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([], [])).toEqual(['gate-failed:cancelled']);
+    expect(withJobs([['gate', 'success']], []), 'cancelled before it had a job').toEqual([]);
+    expect(withJobs([['gate', 'success'], ['e2e', 'neutral']], ['e2e'])).toEqual([]);
+    const unread = check({ ...viaRuns(['success', 'cancelled']), listRunJobs: () => { throw new Error('HTTP 403'); } });
+    expect(unread.blocking_reasons).toEqual(['gate-failed:cancelled']);
+  });
+
+  test('#2893 in the fallback a workflow whose name only starts like the gate is not the gate', () => {
+    const beside = (...runs: ReturnType<typeof run>[]) => check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => runs }).blocking_reasons;
+    expect(beside(run('pr-fast-gate / docs'))).toEqual(['gate-absent']);
+    expect(beside(run('pr-fast-gate'), run('pr-fast-gate / docs', 'queued', null))).toEqual(['checks-pending']);
+    expect(beside(run('pr-fast-gate'), run('pr-fast-gate / docs', 'completed', 'failure'))).toEqual(['checks-failed:pr-fast-gate / docs']);
+  });
+
   const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
     prReadiness(
       { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^full-gate$'] } },
@@ -349,5 +406,20 @@ describe('owner approval binds to the head commit (#2873)', () => {
     expect(unreadable.blocking_reasons).toEqual(['owner-approval-stale']);
     const gone = check({ ...approvedAt('2026-12-01T11:00:00Z'), viewPr: () => pr({ labels: ['owner-approved'], headRepo: undefined }) });
     expect(gone.blocking_reasons).toEqual(['owner-approval-stale']);
+  });
+
+  test('#2894 the decide round judges an approval as the merge train does', () => {
+    const cases: [Partial<ReadinessReader>, Partial<ForgePr>, ApprovalGap | null][] = [
+      [approvedAt('2026-12-01T11:00:00Z'), {}, null],
+      [approvedAt('2026-12-01T09:00:00Z'), {}, 'stale'],
+      [{ listLabelEvents: () => [{ label: 'other', created_at: '2026-12-01T11:00:00Z' }] }, {}, 'stale'],
+      [{ listLabelEvents: () => { throw new Error('HTTP 502'); } }, {}, 'undated'],
+      [approvedAt('2026-12-01T11:00:00Z'), { headRepo: undefined }, 'undated'],
+    ];
+    for (const [over, row, gap] of cases) {
+      const row_ = pr({ labels: ['owner-approved'], ...row });
+      expect(approvalGap(REPO, row_, 'owner-approved', reader(over))).toBe(gap);
+      expect(check({ ...over, viewPr: () => row_ }).owner_approved_fresh).toBe(gap === null);
+    }
   });
 });

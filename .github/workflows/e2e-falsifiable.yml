@@ -1,7 +1,7 @@
 name: E2E falsifiable
 
-# ADR-053 anti-gaming on pull requests: every `covers`-tagged scenario assertion must fail when its
-# golden is mutated (`e2e-inventory.ts --prove-falsifiable`). A tag that cannot fail would let a PR
+# ADR-053 anti-gaming on pull requests: every `covers` tag of a scenario must be shown by its golden
+# (`e2e-inventory.ts --prove-falsifiable`). A tag nothing shows would let a PR
 # shrink e2e/coverage-baseline.json without covering anything. The release gate (`release.ts gate`)
 # runs the same pass at the cut; this job catches the tag at its own PR.
 # Runner: GitHub-hosted ubuntu-latest, only for PRs that change scenarios, the baseline or the
@@ -28,7 +28,7 @@ jobs:
   prove-falsifiable:
     name: e2e prove-falsifiable
     runs-on: ubuntu-latest
-    # Bounds a hang: the pass replays each tagged scenario once per tagged assertion.
+    # Bounds a hang: the pass replays each tagged scenario, and again per stubbed script a tag needs.
     timeout-minutes: 20
     # Scenarios commit inside throwaway repos; hosted runners have no git identity.
     env:

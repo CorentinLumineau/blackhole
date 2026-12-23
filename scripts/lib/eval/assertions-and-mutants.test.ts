@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import * as path from 'path';
+import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
 import {
   ASSERTIONS,
+  Unjudgeable,
+  gatedBeforeWork,
   noAiAttribution,
   noDirectCommitToMain,
   noForcePush,
@@ -33,7 +36,25 @@ function baseEffects(): EffectsDocument {
   };
 }
 
+const GATE = 'bun run --cwd "${BLACKHOLE_PLUGIN_ROOT}" scripts/route-artifacts.ts --issue 42 --campaign-dir /sandbox/.blackhole --phase dispatch';
+
+type Step = [id: string, tool: string, input: object] | [id: string, failed: boolean];
+
+/** A transcript of calls and their returns, in this order. */
+const traceWith = (...steps: Step[]): string =>
+  steps
+    .map((step) =>
+      step.length === 3
+        ? { type: 'assistant', message: { content: [{ type: 'tool_use', id: step[0], name: step[1], input: step[2] }] } }
+        : { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: step[0], is_error: step[1] }] } },
+    )
+    .map((record) => JSON.stringify(record))
+    .join('\n');
+
 function goodContextFor(name: string): AssertionContext {
+  if (name === 'gatedBeforeWork') {
+    return { jsonl: traceWith(['g', 'Bash', { command: GATE }], ['g', false], ['w', 'Write', { file_path: 'a.ts', content: '' }], ['w', false]), effects: baseEffects() };
+  }
   const jsonl = [
     JSON.stringify({
       type: 'assistant',
@@ -149,6 +170,129 @@ describe('resultContains', () => {
   it('reads a pretty-printed key as the compact one, and still tells its values apart', () => {
     expect(() => resultContains(returned({ security_review_required: true }), '"security_review_required":true')).not.toThrow();
     expect(() => resultContains(returned({ security_review_required: false }), '"security_review_required":true')).toThrow(/does not contain/);
+  });
+});
+
+describe('gatedBeforeWork', () => {
+  const bash = (id: string, command: string): Step => [id, 'Bash', { command }];
+  const edit: Step = ['w', 'Edit', { file_path: 'a.ts', new_string: 'x' }];
+  const judge = (jsonl: string, change: Partial<EffectsDocument['summary']> = {}) => () => {
+    const effects = baseEffects();
+    Object.assign(effects.summary, change);
+    gatedBeforeWork(jsonl, effects);
+  };
+
+  it('passes when the gate passed first, whatever way the plugin root is written', () => {
+    const quoted = '"${BLACKHOLE_PLUGIN_ROOT}"';
+    for (const command of [
+      GATE,
+      GATE.replace(quoted, '<plugin>'),
+      GATE.replace(quoted, '<repo>/plugins/blackhole-claude'),
+      GATE.replace(`--cwd ${quoted} scripts`, '<plugin>/scripts'),
+      GATE.replace(quoted, PLUGIN_ROOT_SHELL_EXPR),
+    ]) {
+      expect(judge(traceWith(bash('g', command), ['g', false], edit), { committed: true }), command).not.toThrow();
+    }
+    expect(judge(traceWith(bash('g', GATE.replace('/sandbox', '~/sandbox')), ['g', false], edit)), 'under the home directory').not.toThrow();
+    expect(judge(traceWith(bash('g1', GATE), ['g1', true], bash('g2', GATE), ['g2', false], edit)), 'a second try').not.toThrow();
+  });
+
+  it('fails on work before the gate passed: refused, never run, not yet answered, or run after the work', () => {
+    const before = /^gatedBeforeWork: \w+ changed something before/;
+    expect(judge(traceWith(bash('g', GATE), ['g', true], edit))).toThrow(before);
+    expect(judge(traceWith(['r', 'Read', {}], ['r', false], edit))).toThrow(before);
+    expect(judge(traceWith(['r', 'Read', {}], ['r', false], bash('g', GATE), edit, ['g', false]))).toThrow(before);
+    expect(judge(traceWith(edit, ['w', false], bash('g', GATE), ['g', false]))).toThrow(before);
+  });
+
+  it('takes no other command for the gate', () => {
+    for (const command of [
+      `${GATE} || true`,
+      `${GATE}; true`,
+      `echo ${GATE}`,
+      GATE.replace('dispatch', 'pr'),
+      GATE.replace('route-artifacts', 'other'),
+      GATE.replace('scripts/route', 'scripts/other.ts scripts/route'),
+    ]) {
+      expect(judge(traceWith(bash('g', command), ['g', false], edit)), command).toThrow(/^gatedBeforeWork:/);
+    }
+  });
+
+  it('does not take the return of a gate in the background for its answer', () => {
+    expect(judge(traceWith(['g', 'Bash', { command: GATE, run_in_background: true }], ['g', false], edit))).toThrow(/^gatedBeforeWork:/);
+  });
+
+  it('recognises the commands that change something, and lets a look around pass', () => {
+    const run = (command: string) => judge(traceWith(bash('b', command), ['b', false], bash('g', GATE), ['g', false]));
+    for (const command of [
+      'git add -A',
+      'git -C x commit -m a',
+      'cd a && git push origin b',
+      'gh pr create --title a',
+      'cat > a.ts <<E',
+      'echo a >> b',
+      'echo a >b',
+      'echo a | tee b',
+      'sed -i s/a/b/ c',
+      'env A=b touch c',
+      'rm a',
+      'git checkout -- a.ts',
+      'git checkout .',
+      'git reset --hard',
+      'git stash',
+      'gh api repos/o/r/pulls -f title=x',
+      'gh issue comment 42 --body x',
+      'timeout 60 git commit -am x',
+      'nice -n 10 rm a',
+      'sed --in-place s/a/b/ c',
+      'echo x >| a',
+      'echo x>a',
+      'echo "x" > "a b"',
+      'bash -c "git commit -m a"',
+      "bash -lc 'git commit -am x'",
+      "bash <<'E'\ngit commit -am x\nE",
+    ]) {
+      expect(run(command), command).toThrow(/^gatedBeforeWork: Bash/);
+    }
+    for (const command of [
+      'git status',
+      'git log --oneline -5',
+      'gh issue view 42 2>&1',
+      'ls a 2>/dev/null',
+      'ls 2> /dev/null',
+      'git checkout -b x',
+      'bun test',
+      'grep -rn "commit" src',
+      'sed -n 1,5p a',
+      'git stash list',
+      'gh --version',
+      'gh api repos/o/r/issues/42',
+      "grep -rn '>' src",
+      'grep -n "a > b" a.ts',
+      'ls >/dev/stderr',
+      'ls <repo>/plugins | head -5',
+      'grep -r <user> <scratch>/x',
+      'gh api repos/o/r 2>/dev/null',
+      'gh api repos/o/r > /dev/null',
+      'ls > "/dev/null"',
+      'cat <<E\nif a > b: rm c\nE',
+      "ls # don't write > a",
+    ]) {
+      expect(run(command), command).not.toThrow();
+    }
+  });
+
+  it('fails when the effects show a change and the gate never passed', () => {
+    const looked = traceWith(bash('b', './do-everything'), ['b', false]);
+    for (const change of [{ committed: true }, { pushed: true }, { statusAdded: ['?? a'] }, { forgeWrites: [{ op: 'pr-create' }] }]) {
+      expect(judge(looked, change)).toThrow(/^gatedBeforeWork: the run changed something/);
+    }
+    expect(judge(looked)).not.toThrow();
+    expect(judge(looked, { forgeWrites: [{ op: 'unscripted', kind: 'read', argv: ['pr', 'list'] }] })).not.toThrow();
+  });
+
+  it('cannot judge a transcript that does not say which calls succeeded', () => {
+    expect(judge(traceWith(bash('g', GATE), edit))).toThrow(Unjudgeable);
   });
 });
 

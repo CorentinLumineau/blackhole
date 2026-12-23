@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   checkPlaybookInvocation,
   findAliasInvocations,
+  findExpandedScopeArgs,
   findUnbundledBareCalls,
   findUnguardedSubstitutions,
   flaggedAliases,
@@ -11,7 +12,6 @@ import {
 const PACKAGE_SCRIPTS = {
   build: 'bun run scripts/build.ts',
   verify: 'bun run scripts/verify.ts',
-  'verify:codex': 'bun run scripts/verify.ts',
   test: 'bun test',
   'test:workflows': 'bun test --timeout 60000 workflows/',
   status: 'bun run scripts/campaign-status.ts',
@@ -60,6 +60,27 @@ describe('findAliasInvocations', () => {
   test('reports the line number of each offending line', () => {
     const content = ['ok line', 'run `bun run doctor`', 'ok', '`npm run status`'].join('\n');
     expect(flags(content)).toEqual(['fixture.md:2', 'fixture.md:4']);
+  });
+});
+
+// Rationale: findExpandedScopeArgs in playbook-invocation.check.ts.
+describe('findExpandedScopeArgs (#2905)', () => {
+  const flags = (content: string) => findExpandedScopeArgs(content, 'fixture.md');
+
+  test.each([
+    ['hoisted list-args', 'scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1'],
+    ['create-args with an env prefix', '`a=$(CAMPAIGN_CONFIG=/tmp/c bun scripts/forge-scope.ts create-args) || exit 1; gh issue create $a`'],
+    ['inline substitution', 'gh issue list $(bun scripts/forge-scope.ts list-args)'],
+  ])('flags %s', (_name, line) => {
+    expect(flags(line)).toEqual(['fixture.md:1']);
+  });
+
+  test.each([
+    ['the run form', 'bun scripts/forge-scope.ts list gh issue list --state open'],
+    ['the run form captured', 'open=$(bun scripts/forge-scope.ts list gh issue list --json number) || exit 1'],
+    ['a citation of the flags', 'bun scripts/forge-scope.ts list-args   # one flag per line'],
+  ])('does not flag %s', (_name, line) => {
+    expect(flags(line)).toEqual([]);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { HOOKS_GLOB } from './audit-module-triggers.ts';
-import { AGENTS_BUILD_ROOT, CODEX_TARGET_DIRS, COMMITTED_TARGET_TREES } from './build/paths.ts';
+import { AGENTS_BUILD_ROOT, COMMITTED_TARGET_TREES } from './build/paths.ts';
 import {
   IMMEDIATE_PATHS,
   RELEASE_THRESHOLD,
@@ -236,10 +236,6 @@ describe('SHIPPED_PATHS', () => {
       .filter((p) => p !== `${AGENTS_BUILD_ROOT}/`)
       .filter((p) => !matchesPathRule(`${p}probe`, SHIPPED_PATHS) && !matchesPathRule(p, SHIPPED_PATHS));
     expect(missed).toEqual([]);
-  });
-
-  test('covers every codex target directory', () => {
-    for (const dir of CODEX_TARGET_DIRS) expect(matchesPathRule(`${dir}/x`, SHIPPED_PATHS)).toBe(true);
   });
 
   test('leaves maintainer-only trees out', () => {

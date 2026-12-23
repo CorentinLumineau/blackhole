@@ -15,6 +15,7 @@ import {
   scriptIds,
   type Baseline,
   type ScenarioCoverage,
+  type Unit,
 } from './coverage.ts';
 import { QUEUE_STATUSES, QUEUE_TRANSITIONS } from '../campaign-status/queue.ts';
 
@@ -305,5 +306,22 @@ describe('script tier routes', () => {
       expect(route.tier === 'T2' ? id : '').toBe('');
       expect(route.reason.length).toBeGreaterThan(10);
     }
+  });
+});
+
+describe('#2904 T5 units are covered by eval cases only', () => {
+  const t5: Unit[] = [{ kind: 'vcode', id: 'V-BBB-01', tier: 'T5' }];
+  const scenarioTags: ScenarioCoverage = {
+    id: 's1',
+    assert: [{ golden: 'trace.json', covers: ['vcode:V-BBB-01#trigger', 'vcode:V-BBB-01#near-miss'] }],
+  };
+
+  test('a scenario tag on a T5 code is refused and leaves the unit uncovered', () => {
+    const { tags, spawned } = collectTags([scenarioTags]);
+    expect(buildRows(t5, tags, spawned).find((r) => r.tier === 'T5')?.uncovered).toEqual(['vcode:V-BBB-01']);
+    expect(evaluateCoverage({ inventory: t5, scenarios: [scenarioTags], baseline: { version: 1, uncovered: ['vcode:V-BBB-01'] } })).toEqual([
+      's1 assertion 1: "vcode:V-BBB-01#trigger" names a T5 unit, which only an eval case can cover',
+      's1 assertion 1: "vcode:V-BBB-01#near-miss" names a T5 unit, which only an eval case can cover',
+    ]);
   });
 });

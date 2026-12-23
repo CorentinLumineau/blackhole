@@ -10,6 +10,7 @@ import { guardFor, probeIssue, runGit, type GitRunner } from './claim.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { PUBLIC_SCHEMA_VERSIONS } from './lib/public-commands.ts';
 import { isCampaignWorkerBranch } from './lib/campaign-branch.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
@@ -492,7 +493,7 @@ function runIn(sub: string, campaignDir: string, clone: Clone, turn: number, hos
       return unreadable.length ? { code: 1, out: line, err: unreadableText(unreadable) } : { code: 0, out: line };
     }
     if (sub === 'release') return { code: 0, out: release(campaignDir, clone, deps) };
-    return { code: 0, out: JSON.stringify(detectIn(campaignDir, clone, deps), null, 2) };
+    return { code: 0, out: JSON.stringify({ schema_version: PUBLIC_SCHEMA_VERSIONS['peer-campaigns'], ...detectIn(campaignDir, clone, deps) }, null, 2) };
   } catch (error) {
     if (error instanceof HeartbeatRefused || error instanceof CampaignFileUnreadable) return { code: 1, err: `peer-campaigns: ${error.message}` };
     const { code } = error as NodeJS.ErrnoException;

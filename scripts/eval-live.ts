@@ -18,13 +18,12 @@ import { EFFORT_LEVELS, recordFixtures, verifyOAuthAvailable, type ClaudeRunner,
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 const USAGE =
-  'Usage: bun run eval:live [--fixtures <id1,id2>] [--k <3..5>] [--effort <low,medium,high>] [--ablate <rel-path>] [--repo-root <dir>]';
+  'Usage: bun run eval:live [--fixtures <id1,id2>] [--k <3..5>] [--effort <low,medium,high>] [--repo-root <dir>]';
 
 export interface LiveRunOptions {
   repoRoot: string;
   fixtureIds: string[];
   k: number;
-  ablate?: string;
   /** Runs every trial once per level and reports what each level costs. Empty: the agent file's own level. */
   efforts?: EffortLevel[];
   runner?: ClaudeRunner;
@@ -97,7 +96,6 @@ export async function runLiveTrials(options: LiveRunOptions): Promise<{
     '```text',
     formatScoreReport(offlineScore),
     '```',
-    ...(options.ablate ? ['', `Ablation target requested: \`${options.ablate}\``] : []),
   ].join('\n');
 
   return {
@@ -111,7 +109,7 @@ export async function runCli(
   overrides: Partial<Pick<LiveRunOptions, 'runner' | 'skipAuthCheck' | 'env'>> = {},
 ): Promise<number> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['fixtures', 'k', 'effort', 'ablate', 'repo-root']);
+  const unknown = unknownFlagKeys(flags, ['fixtures', 'k', 'effort', 'repo-root']);
   if (unknown.length > 0) {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     return 2;
@@ -141,7 +139,6 @@ export async function runCli(
       fixtureIds,
       k,
       efforts,
-      ablate: typeof flags.ablate === 'string' ? flags.ablate : undefined,
       ...overrides,
     });
     console.log(res.report);

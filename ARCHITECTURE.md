@@ -11,7 +11,7 @@
 
 Blackhole is an agent-agnostic backlog campaign orchestrator: a single `src/` source tree of
 markdown agents/skills/rules is compiled (`bun run build`) into native plugin targets for
-Claude Code, Cursor, Codex CLI, and Antigravity/Gemini, so any of those hosts can run the same
+Claude Code, Cursor, and Antigravity/Gemini, so any of those hosts can run the same
 five-phase (Handle → Plan → Implement → Review → Loop) loop that drains a forge's issue backlog
 using isolated git worktrees and a project-local JSON state ledger.
 
@@ -22,19 +22,18 @@ using isolated git worktrees and a project-local JSON state ledger.
 ```
 backlog-campaign/
 ├── src/                  # EDIT SURFACE — only hand-edited source (agents, skills, rules, references)
-│   ├── agents/           # coordinator, orchestrator, router, planner, implementer, reviewer, investigator, hunter (markdown)
+│   ├── agents/           # coordinator, orchestrator, router, planner, implementer, reviewer, investigator, hunter, auditor (markdown)
 │   ├── references/       # protocol docs: blackhole-protocol, blackhole-state, phase-*, forge-sync, ...
 │   └── SKILL.md          # blackhole skill entry (source)
 ├── scripts/              # Bun/TypeScript build, verify, doctor, release, campaign-status tooling
-├── .blackhole/           # GITIGNORED runtime state (protocol SSOT) — queue.json, findings-ledger.json,
+├── .blackhole/           # runtime state (protocol SSOT) — queue.json, findings-ledger.json,
 │                         #   config.json, plans/, archive/ — never hand-edited by agents outside protocol
 ├── .agents/              # GITIGNORED ephemeral per-run handoff dirs (orchestrator/, worker_*/, explorer_*/)
 │                         #   plus .agents/build/ (Antigravity/Gemini compiled output, built by default)
 ├── skills/, agents/, references/, rules/   # BUILD OUTPUT — flat skills.sh registry mirror of src/
 ├── .cursor/               # BUILD OUTPUT — Cursor IDE agent/rules/skills mirror
 ├── .claude/ + .claude-plugin/   # BUILD OUTPUT — Claude Code plugin + marketplace manifest
-├── codex-agents/ + codex-skills/ + .codex-plugin/ + codex-marketplace.json  # BUILD OUTPUT — Codex CLI
-├── .gemini-plugin/ + plugins/blackhole/   # BUILD OUTPUT — Antigravity/Gemini targets (built by default; --gemini/--all/--no-codex are deprecated no-op aliases)
+├── .gemini-plugin/ + plugins/blackhole/   # BUILD OUTPUT — Antigravity/Gemini targets (built by default; --gemini/--all are deprecated no-op aliases)
 ├── documentation/        # ADRs, audits, reviews, architecture reference (this project's own docs)
 ├── fixtures/              # Example/test fixtures for config, queue, ledger, plugin manifests
 ├── schemas/               # Published JSON Schemas of .blackhole/ state, copied into every bundle
@@ -45,7 +44,7 @@ backlog-campaign/
 ```
 
 **Golden rule**: `src/` is the only editable source tree. Every platform directory above it
-(`.cursor/`, `.claude/`, `codex-*`, `.gemini-plugin/`, `plugins/`, flat `skills/`/`agents/`/
+(`.cursor/`, `.claude/`, `.gemini-plugin/`, `plugins/`, flat `skills/`/`agents/`/
 `references/`/`rules/`) is a compiled artifact of `scripts/build.ts` — hand-edits there are
 silently overwritten on the next build and are rejected by CI ("Verify build is in sync").
 Full build-pipeline diagram: `documentation/architecture.md`.
@@ -67,22 +66,21 @@ flowchart LR
     subgraph TARGETS["Compiled agent-host targets"]
         T1[Claude Code<br/>.claude/ + .claude-plugin/]
         T2[Cursor<br/>.cursor/]
-        T3[Codex CLI<br/>codex-agents/ codex-skills/]
         T4[Antigravity/Gemini<br/>.agents/build/ .gemini-plugin/ plugins/blackhole/]
         T5[skills.sh registry<br/>flat skills/ agents/ references/ rules/]
     end
 
-    SRC --> BUILD --> T1 & T2 & T3 & T4 & T5
+    SRC --> BUILD --> T1 & T2 & T4 & T5
 
-    subgraph RUNTIME["Campaign runtime (gitignored, protocol SSOT)"]
+    subgraph RUNTIME["Campaign runtime (protocol SSOT)"]
         R1[.blackhole/queue.json]
         R2[.blackhole/findings-ledger.json]
         R3[.blackhole/config.json]
         R4[.blackhole/plans/*.md]
     end
 
-    HOST["Any agent host (Claude Code / Cursor / Codex / Gemini)"] -->|runs 5-phase loop| RUNTIME
-    T1 & T2 & T3 & T4 & T5 -.->|loaded by| HOST
+    HOST["Any agent host (Claude Code / Cursor / Gemini)"] -->|runs 5-phase loop| RUNTIME
+    T1 & T2 & T4 & T5 -.->|loaded by| HOST
 
     RUNTIME -->|worktrees + PRs| FORGE[(Forge: GitHub/Gitea issues & PRs)]
 ```
@@ -94,7 +92,7 @@ flowchart LR
 ### 3.1. Source compiler (`scripts/build.ts`)
 
 **Purpose**: Compiles the single `src/` markdown source tree into every agent-host's native
-plugin format (Claude Code, Cursor, Codex CLI, Antigravity/Gemini, skills.sh flat registry),
+plugin format (Claude Code, Cursor, Antigravity/Gemini, skills.sh flat registry),
 keeping one authored copy of each skill/agent/rule instead of five hand-maintained forks.
 
 **Technologies**: TypeScript, Bun runtime, `bun test` for build/verify test coverage.
@@ -103,18 +101,19 @@ keeping one authored copy of each skill/agent/rule instead of five hand-maintain
 
 ### 3.2. Campaign agent roster (`src/agents/*.md`)
 
-**Purpose**: Eight markdown-defined agents implementing the backlog loop — `coordinator` (user
+**Purpose**: Nine markdown-defined agents implementing the backlog loop — `coordinator` (user
 intake/blocker routing), `orchestrator` (five-phase loop + worker scheduling + forge sync),
 `router` (issue classification into the `route{}` object, ADR-004), `planner` (touch-paths +
 plan artifacts), `implementer` (TDD in isolated worktrees), `reviewer` (PR quality +
 plan-conformance audit), `investigator` (evidence-gathering for router re-route checkpoints),
-`hunter` (read-only kaizen improvement scanner, ADR-006).
+`hunter` (read-only kaizen improvement scanner, ADR-006), `auditor` (one read-only
+dimension audit of an `[audit]` issue, delivered as a draft docs PR).
 
 **Technologies**: Markdown agent-definition format, consumed natively by each compiled target
-(Claude Code subagents, Cursor custom agents, Codex agent YAML, Gemini/Antigravity agents).
+(Claude Code subagents, Cursor custom agents, Gemini/Antigravity agents).
 
 **Deployment**: Runs inside whichever agent host the user invokes (Claude Code, Cursor,
-Codex CLI, Antigravity) — no separate hosting; the agent host is the runtime.
+Antigravity) — no separate hosting; the agent host is the runtime.
 
 ### 3.3. Protocol references (`src/references/*.md`)
 
@@ -139,7 +138,9 @@ phase/status/DAG), `findings-ledger.json` (V-code findings, dedup + deferral tra
 **Technologies**: JSON (schema-validated via `scripts/validate-worker-json.ts`), plain markdown
 for plans.
 
-**Deployment**: Local, gitignored, per-repo-clone — not shared infrastructure.
+**Deployment**: Per-repo-clone files, gitignored in this repo except what `.gitignore` re-includes
+(a consumer repo may commit them). Under `state_store: branch` (disk does not outlive the session)
+the state is committed to the `blackhole/state` branch and restored on resume (ADR-049).
 
 ### 3.5. Support scripts (`scripts/*.ts`)
 
@@ -191,7 +192,7 @@ planner agent (touch-paths, acceptance criteria).
 | Service | Purpose | Integration method |
 |---------|---------|--------------------|
 | GitHub / Gitea (forge) | Issue backlog source, PR creation/merge, native sync of new issues into the queue | `gh` CLI (and forge-equivalent) invoked by orchestrator/worker agents |
-| Claude Code, Cursor, Codex CLI, Antigravity/Gemini | Agent hosts that load the compiled plugin targets and execute the campaign loop | Each host's native plugin/skill/agent loading mechanism (no shared API) |
+| Claude Code, Cursor, Antigravity/Gemini | Agent hosts that load the compiled plugin targets and execute the campaign loop | Each host's native plugin/skill/agent loading mechanism (no shared API) |
 
 ---
 
@@ -223,7 +224,7 @@ authentication — blackhole itself holds no credentials or auth logic.
 **Authorization**: Forge-level permissions (repo write access) gate what the worker/orchestrator
 agents can do (branch push, PR create/merge); no additional authorization layer in this repo.
 
-**Data encryption**: N/A — no data store beyond local gitignored JSON/markdown files.
+**Data encryption**: N/A — no data store beyond the JSON/markdown files of §3.4.
 
 **Key practices**: Branch/worktree hygiene enforced by protocol (V-BRANCH-01/02/03,
 V-WORKTREE-01) — no direct commits to `main`, all work isolated in `blackhole/issue-N` branches
@@ -234,7 +235,7 @@ inside dedicated worktrees, pruned after merge.
 ## 8. Development & Testing
 
 **Local setup**: `bun install`, then see `AGENTS.md` and `README.md#-installation-paths` for
-per-host setup (Cursor submodule, Claude Code plugin marketplace, Codex CLI, skills.sh).
+per-host setup (Cursor submodule, Claude Code plugin marketplace, skills.sh).
 
 **Run commands**:
 ```bash
@@ -244,7 +245,7 @@ bun run verify               # validate plugin coherence across compiled targets
 bun test                     # run all *.test.ts (build, verify, forge-*, review-aggregate, ...)
 ```
 
-`--gemini`, `--all`, and `--no-codex` are deprecated no-op aliases kept only for muscle-memory compatibility (`scripts/build.ts`'s `DEPRECATED_BUILD_FLAGS`, ADR-007 R5′).
+`--gemini` and `--all` are deprecated no-op aliases kept only for muscle-memory compatibility (`scripts/build.ts`'s `DEPRECATED_BUILD_FLAGS`, ADR-007 R5′).
 
 **Testing frameworks**: `bun test` (Bun's built-in test runner) — every `scripts/*.ts` has a
 co-located `*.test.ts`.
@@ -261,8 +262,7 @@ co-located `*.test.ts`.
   (7.60× src→build duplication) and 6.39× change amplification. The open question is
   which documented install path actually resolves each committed tree (`.claude/` +
   `.claude-plugin/`, `plugins/blackhole`,
-  `plugins/blackhole-claude`, `.cursor/`, `codex-agents/` + `codex-skills/` +
-  `.codex-plugin/`, `.gemini-plugin/`, `.agents/build/`, and the flat root
+  `plugins/blackhole-claude`, `.cursor/`, `.gemini-plugin/`, `.agents/build/`, and the flat root
   `skills/`/`agents/`/`references/`/`rules/` registry); trees with no resolving install
   path are candidates for release-time generation instead of tracking. No tree is removed
   until that mapping lands — issue #328 is a measurement task only.
@@ -286,7 +286,7 @@ co-located `*.test.ts`.
 - **When working on X**: Any change to an agent/skill/rule/reference must be made in `src/` and
   then compiled via `bun run build` (compiles every platform target, including Antigravity/Gemini, by default) — never
   hand-edit a compiled target directly, CI will reject the drift.
-- **Avoid**: Do not hand-edit `.cursor/`, `.claude/`, `codex-*`, `.gemini-plugin/`,
+- **Avoid**: Do not hand-edit `.cursor/`, `.claude/`, `.gemini-plugin/`,
   `plugins/blackhole/`, or the flat root `skills/`/`agents/`/`references/`/`rules/` — all are
   build output. Do not treat `.agents/*` handoff dirs as campaign state — only `.blackhole/*` is
   protocol SSOT.
@@ -303,7 +303,7 @@ co-located `*.test.ts`.
 | Ledger | `.blackhole/findings-ledger.json` — the append-only record of V-code findings. |
 | Pareto gating | Scoring findings by `Priority = Gain * (11 - Effort)` to decide auto-file vs archive. |
 | SSOT | Single Source of Truth — for campaign state, exclusively `.blackhole/*`. |
-| Compiled target | A platform-specific directory (`.claude/`, `.cursor/`, `codex-*`, etc.) generated from `src/` by `scripts/build.ts`. |
+| Compiled target | A platform-specific directory (`.claude/`, `.cursor/`, etc.) generated from `src/` by `scripts/build.ts`. |
 
 ---
 
@@ -338,7 +338,7 @@ co-located `*.test.ts`.
   changes go through isolated worktrees on `blackhole/issue-N` branches and a reviewed PR.
 - Every PR must link its issue (`Closes #N`) before merge (V-GIT-01).
 - Blackhole is agent-agnostic by design — protocol and state must remain readable/writable by
-  any agent host, not coupled to Claude Code, Cursor, Codex, or Gemini specifically.
+  any agent host, not coupled to Claude Code, Cursor, or Gemini specifically.
 - UI-affecting issues above trivial size require an owner-approved mockup + interpretation block
   before implement dispatch (ADR-017)
 - UI-affecting PRs must carry rendered visual evidence at every declared display target, or an

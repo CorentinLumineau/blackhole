@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
   PASS_RATE_FLOOR,
-  ablationEffect,
   exactInterval,
   formatEffortReport,
   formatLiveReport,
@@ -44,11 +43,7 @@ describe('live-tier statistical helpers', () => {
     expect(report).toContain('| `f2` | low | 1/1 | n/a | n/a | n/a |');
   });
 
-  it('computes ablationEffect and formats live markdown report', () => {
-    expect(ablationEffect({ passes: 5, k: 5 }, { passes: 1, k: 10 })).toBe('rule-bound');
-    expect(ablationEffect({ passes: 5, k: 5 }, { passes: 5, k: 5 })).toBe('not-rule-bound');
-    expect(ablationEffect({ passes: 4, k: 5 }, { passes: 0, k: 10 })).toBe('inconclusive');
-
+  it('summarises trials and formats the live markdown report', () => {
     const summary = summariseTrials([
       { fixture: 'f1', assertion: 'a1', pass: true },
       { fixture: 'f1', assertion: 'a1', pass: true },

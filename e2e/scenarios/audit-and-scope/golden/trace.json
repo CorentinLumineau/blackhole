@@ -7,7 +7,7 @@
       "list-args"
     ],
     "exit": 0,
-    "stdout": "--milestone v1.0 --label priority:P1\n"
+    "stdout": "--milestone\nv1.0\n--label\npriority:P1\n"
   },
   {
     "step": 2,
@@ -17,7 +17,7 @@
       "create-args"
     ],
     "exit": 0,
-    "stdout": "--milestone v1.0 --label priority:P1 --label blackhole/backlog\n"
+    "stdout": "--milestone\nv1.0\n--label\npriority:P1\n--label\nblackhole/backlog\n"
   },
   {
     "step": 3,
@@ -28,7 +28,7 @@
     ],
     "exit": 1,
     "stdout": "",
-    "stderr": "Usage: bun scripts/forge-scope.ts <list-args|create-args>\n"
+    "stderr": "Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <args…> | <list-args|create-args>\n"
   },
   {
     "step": 4,

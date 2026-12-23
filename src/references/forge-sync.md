@@ -14,9 +14,6 @@ Ensure network access is available for `gh` API calls.
 {{#gemini}}
 Ensure network access is available for `gh` API calls.
 {{/gemini}}
-{{#codex}}
-Ensure network access is available for `gh` API calls (Codex sandbox may require explicit network permission).
-{{/codex}}
 
 ## Native auto-sync (binding)
 
@@ -99,9 +96,11 @@ only report that auth blocks sync.
 Read optional scope from `.blackhole/config.json` (or `CAMPAIGN_CONFIG` env override):
 
 ```bash
-# Pseudocode — prefer bun helper
-bun scripts/forge-scope.ts list-args   # prints --milestone / --label flags
+bun scripts/forge-scope.ts list-args   # prints the --milestone / --label flags, one argument per line
 ```
+
+`forge-scope.ts list|create <gh|gt|glab> …` runs that command with the flags appended to argv, so never
+expand the printed flags into a command line. `list-args` / `create-args` serve another [forge channel](forge-channels.md).
 
 `readScope(config)` returns `{ milestone?, labels? }`. Empty `scope_labels: []` is
 treated as unset. When both scope fields are unset, behavior matches an unscoped campaign.
@@ -114,9 +113,7 @@ user-visible error — do not silently ingest zero issues.
 ### 2. Fetch open issues
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
-gh issue list --state open --json number,title,labels,body,milestone --limit 200 \
-  $scope_args
+bun scripts/forge-scope.ts list gh issue list --state open --json number,title,labels,body,milestone --limit 200
 ```
 
 When scope is active, `gh` applies milestone and label filters (labels use AND semantics).
@@ -182,8 +179,8 @@ For each issue in `queue.json`:
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
 | Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
 | Entry's own `pr` closed unmerged, issue open | `pr: null`, `status: ready`, `phase: handle`, `notes: pr-closed-unmerged #P`; a PR closed by fold delivery (`Folded-Into: #T` trailer, `T` open or merged; in the window `T` is read from the same PR list) is `folded-into` instead: entry kept, dispatch holds it. An unmerged close also extends the `failed_prs` of the issue's initiative (a merge clears them); an initiative that broke a stop rule becomes `paused` with one parked owner decision (`phase-handle.md` § Stop rules), named in the summary line |
-| `blocked` entry, issue open, owner-gated (`awaiting-*`, `blocked-escalated:`) with an `Owner decision PD-NN` comment from an OWNER, MEMBER or COLLABORATOR whose id is no longer in `pending-decisions.json`, is not the entry's `recheck_decision`, is newer than the entry's `recheck_at` when it has one, and is not held by a pending decision's `blocks` | `status: ready`, `notes: recheck-released owner-decision PD-NN`, `recheck_decision: PD-NN`; Gitea and GitLab derive the comment author's association from their repo permission (Gitea collaborator permission, GitLab project access level), because their comments carry none |
-| `blocked` entry, issue open, not owner-gated, every blocker landed (each `depends_on` number and same-repo `#N` in `notes`, other than the entry's own `pr`: issue closed or done in the queue, or PR merged) and no pending decision blocks it | `status: ready`, `notes: recheck-released blocker-landed #N,#M` |
+| `blocked` entry, issue open, owner-gated (`awaiting-*`, `blocked-escalated:`, `merge-order cycle with #N`) with an `Owner decision PD-NN` comment from an OWNER, MEMBER or COLLABORATOR whose id is no longer in `pending-decisions.json`, is not the entry's `recheck_decision`, is newer than the entry's `recheck_at` when it has one, and is not held by a pending decision's `blocks` | `status: ready`, `notes: recheck-released owner-decision PD-NN`, `recheck_decision: PD-NN`; Gitea and GitLab derive the comment author's association from their repo permission (Gitea collaborator permission, GitLab project access level), because their comments carry none |
+| `blocked` entry, issue open, not owner-gated (a merge-order cycle note counts as not gated here, unless the entry also carries the label `needs-owner`) and not noted `investigator-escalated` or `dispatch-refused`, every blocker landed (each `depends_on` number and same-repo `#N` in `notes`, other than the entry's own `pr`: issue closed or done in the queue, or PR merged) and no pending decision blocks it | `status: ready`, `notes: recheck-released blocker-landed #N,#M` |
 | No open PR blocks an open drain milestone of an active initiative (`phase-handle.md` § Drain milestones) | Set the milestone `closed`; one that is still blocked stays as it is, and the summary line names the PRs. All open PRs are read for this, only while such a milestone exists |
 | Lost worker, finished entry whose issue is open again, or a milestone or initiative status that no longer follows from its issues | Repaired or named in the summary line, per `recovery-protocol.md` § 11 |
 | Title, labels or milestone changed | Update `title`, `size`, `labels` (label names array) and `milestone` (title, or `null` if unassigned) from forge |
@@ -332,8 +329,8 @@ Bump `queue.json` `refreshed_at`. Write atomically (`.tmp` + `mv`).
 Use the **same scoped** issue list as step 2:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts list-args) || exit 1
-OPEN_ISSUES=$(gh issue list --state open --json number $scope_args | jq 'length')
+open_json=$(bun scripts/forge-scope.ts list gh issue list --state open --json number) || exit 1
+OPEN_ISSUES=$(printf '%s' "$open_json" | jq 'length')
 OPEN_PRS=$(gh pr list --state open --json number | jq 'length')
 ```
 
@@ -427,12 +424,10 @@ Whenever the campaign files a new GitHub issue (`gh issue create`), apply config
 and the campaign discoverability label:
 
 ```bash
-scope_args=$(bun scripts/forge-scope.ts create-args) || exit 1
-gh issue create --title "..." --body "..." \
-  $scope_args
+bun scripts/forge-scope.ts create gh issue create --title "..." --body "..."
 ```
 
-`create-args` emits `--milestone` and `--label` flags from `scope_milestone` / `scope_labels`.
+`create` appends `--milestone` and `--label` flags from `scope_milestone` / `scope_labels`.
 It also adds `issue_labels.campaign` when present and not already listed in `scope_labels`
 (so new issues remain discoverable without duplicating labels).
 
@@ -447,9 +442,9 @@ priority=N` and the matching `pareto:P1`..`pareto:P4` label (bucket bounds live 
 pareto_line=$(bun scripts/pareto-file.ts line --gain G --effort E) || exit 1
 pareto_label=$(bun scripts/pareto-file.ts label --gain G --effort E) || exit 1
 gh label create "$pareto_label" --color fbca04 2>/dev/null || true   # idempotent: --label fails on a missing label
-gh issue create --title "..." --body "...
+bun scripts/forge-scope.ts create gh issue create --title "..." --body "...
 
-$pareto_line" --label "$pareto_label" $scope_args
+$pareto_line" --label "$pareto_label"
 ```
 
 Re-scoring an existing issue edits in place and leaves exactly one line and one label:
@@ -458,7 +453,7 @@ Re-scoring an existing issue edits in place and leaves exactly one line and one 
 pareto_label=$(bun scripts/pareto-file.ts label --gain G --effort E) || exit 1
 gh label create "$pareto_label" --color fbca04 2>/dev/null || true   # idempotent: a missing bucket label fails the edit
 edit_args=$(bun scripts/pareto-file.ts edit-args --gain G --effort E --labels "<current labels, csv>") || exit 1
-if [ -n "$edit_args" ]; then gh issue edit N $edit_args; fi   # empty when the label is already right
+if [ -n "$edit_args" ]; then echo "$edit_args" | xargs gh issue edit N; fi   # empty when the label is already right
 bun scripts/pareto-file.ts body --gain G --effort E --body-file <current-body-file> > body.new || exit 1
 if ! cmp -s <current-body-file> body.new; then gh issue edit N --body-file body.new; fi   # skip when unchanged; exits 0 either way
 ```

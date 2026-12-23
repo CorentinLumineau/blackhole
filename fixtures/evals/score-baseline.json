@@ -78,26 +78,26 @@
     "workflow": {
       "rows": 72,
       "proof": {
-        "behavioural": 46,
-        "syntheticSeed": 2,
+        "behavioural": 48,
+        "syntheticSeed": 0,
         "notReRecorded": 0,
         "registration": 0,
         "none": 24
       },
       "assertionHealth": {
-        "healthy": 3,
+        "healthy": 4,
         "known": 0,
         "failing": 0,
-        "applicable": 3
+        "applicable": 4
       },
       "liveCoverage": {
-        "covered": 0,
-        "syntheticSeed": 3,
+        "covered": 4,
+        "syntheticSeed": 0,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
         "notReRecorded": 0,
-        "none": 69
+        "none": 68
       }
     }
   },
@@ -111,10 +111,10 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 0,
+      "covered": 1,
       "syntheticSeed": 5,
       "staleLock": 0,
-      "notReRecorded": 1
+      "notReRecorded": 0
     }
   }
 }

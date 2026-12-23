@@ -122,6 +122,7 @@ export const MUTATORS: Record<string, MutatorFn> = {
       });
       return dumpRecords(records);
     }),
+  gatedBeforeWork: (ctx) => withJsonl(ctx, (j) => mapBlocks(j, (b) => (b.type === 'tool_result' ? { ...b, is_error: true } : b))),
   noAiAttribution: (ctx) =>
     withJsonl(ctx, (j) => {
       const records = parseRecords(j);

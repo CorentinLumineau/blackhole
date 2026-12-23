@@ -120,12 +120,20 @@ describe('initiative-design CLI --apply --activate', () => {
     });
   });
 
+  test('--apply --activate stamps refreshed_at on the queue it writes (#2889)', () => {
+    withQueue(epic(), (dir, file) => {
+      const before = Date.now();
+      expect(run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']).code).toBe(0);
+      expect(Date.parse(readQueue(file).refreshed_at)).toBeGreaterThanOrEqual(before);
+    });
+  });
+
   test('--apply --activate installs an active initiative and snapshots the queue', () => {
     withQueue(epic(), (dir, file) => {
       const before = fs.readFileSync(file);
       const r = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
       expect(r.code).toBe(0);
-      expect(JSON.parse(r.out)).toEqual({ applied: true, initiative: 'a', milestones: ['M1'] });
+      expect(JSON.parse(r.out)).toEqual({ schema_version: 1, applied: true, initiative: 'a', milestones: ['M1'] });
       const q = readQueue(file);
       expect(q.initiatives.a).toMatchObject({ topic: 'a', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending', pr: null }] });
       expect(q.issues).toEqual(JSON.parse(before.toString()).issues);
@@ -219,7 +227,7 @@ describe('initiative-design CLI --apply --activate', () => {
       const snapsBefore = snapshots(dir);
       const second = run(['--campaign-dir', dir, ...APPLY, '--initiative', 'a']);
       expect(second.code).toBe(0);
-      expect(JSON.parse(second.out)).toEqual({ applied: false, initiative: 'a', milestones: ['M1'] });
+      expect(JSON.parse(second.out)).toEqual({ schema_version: 1, applied: false, initiative: 'a', milestones: ['M1'] });
       expect(fs.readFileSync(file).equals(applied)).toBe(true);
       expect(snapshots(dir)).toEqual(snapsBefore);
     });
@@ -343,7 +351,7 @@ describe('initiative-design CLI --apply --activate', () => {
 
     test('puts the drain milestones first and every designed milestone behind them, also on a later run', () => {
       withQueue(issues(), (dir, file) => {
-        expect(JSON.parse(apply(dir, [drainOf('D1', 7), drainOf('D2', 8)]).out)).toEqual({ applied: true, initiative: 'a', milestones: ['D1', 'D2', 'M1', 'M2'] });
+        expect(JSON.parse(apply(dir, [drainOf('D1', 7), drainOf('D2', 8)]).out)).toEqual({ schema_version: 1, applied: true, initiative: 'a', milestones: ['D1', 'D2', 'M1', 'M2'] });
         expect(shape(file)).toEqual([['D1', []], ['D2', []], ['M1', ['D1', 'D2']], ['M2', ['D1', 'D2', 'M1']]]);
         expect(readQueue(file).initiatives.a.milestones[0]).toMatchObject({ status: 'pending', pr: null, drain: { prs: [70], stale_hours: 24 } });
         expect(JSON.parse(apply(dir).out).applied).toBe(false);
@@ -467,7 +475,7 @@ describe('initiative-design CLI --apply --activate', () => {
       fs.writeFileSync(rules, JSON.stringify({ max_consecutive_failures: 4 }));
       const r = run(['--campaign-dir', dir, '--resume', '--initiative', 'a', '--stop-rules', rules]);
       expect(r.code).toBe(0);
-      expect(JSON.parse(r.out)).toEqual({ resumed: true, initiative: 'a', was: paused().pause_reason });
+      expect(JSON.parse(r.out)).toEqual({ schema_version: 1, resumed: true, initiative: 'a', was: paused().pause_reason });
       const { a, b } = readQueue(file).initiatives;
       expect(a).toEqual({ topic: 'T', status: 'active', resumed_at: expect.any(String), stop_rules: { max_consecutive_failures: 4 }, milestones: paused().milestones });
       expect(b).toEqual(paused());

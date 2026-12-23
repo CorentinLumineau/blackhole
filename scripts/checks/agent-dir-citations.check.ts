@@ -4,8 +4,6 @@ import { root, type CheckResult } from './check-utils.ts';
 import {
   AGENTS_BUILD_AGENT_DIR,
   AGENTS_BUILD_ROOT,
-  AGENT_PLUGINS_DISTRIBUTION_ROOT,
-  PI_DISTRIBUTION_ROOT,
   CLAUDE_DISTRIBUTION_AGENT_DIR,
   CLAUDE_DISTRIBUTION_CITED_AGENT_DIR,
   CLAUDE_DISTRIBUTION_ROOT,
@@ -16,8 +14,7 @@ import { AGENT_MD_FILES } from '../lib/build/facts.ts';
 import { scanCompiledReferenceTree } from '../lib/check-common.ts';
 
 // V-AGENTDIR-01: compiled agent markdown must cite skills/blackhole/ paths that resolve under
-// each platform target's agent-dir prefix. Codex YAML agents are out of scope — citations use a
-// different syntax (codex-skills/blackhole/) and are validated by V-CODEX-* checks instead.
+// each platform target's agent-dir prefix.
 
 /** Per-target agent trees and the citation prefix each must use (derived from build.ts facts). */
 export const AGENT_DIR_CITATION_TARGETS = [
@@ -51,7 +48,7 @@ export const AGENT_DIR_CITATION_TARGETS = [
   },
 ] as const;
 
-/** Compiled reference trees checked under V-AGENTDIR-01 (Codex is checked under V-CODEX-04). */
+/** Compiled reference trees checked under V-AGENTDIR-01. */
 export const COMPILED_REFERENCE_SCAN_TARGETS = [
   { label: 'skills (flat root)', refsDir: 'references', allowCursorAgentPaths: false },
   { label: 'cursor (skills)', refsDir: 'skills/blackhole/references', allowCursorAgentPaths: true },
@@ -60,8 +57,6 @@ export const COMPILED_REFERENCE_SCAN_TARGETS = [
   { label: 'claude distribution', refsDir: path.join(CLAUDE_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
   { label: 'gemini workspace', refsDir: path.join(AGENTS_BUILD_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
   { label: 'gemini distribution', refsDir: path.join(DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
-  { label: 'agent-plugins', refsDir: path.join(AGENT_PLUGINS_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
-  { label: 'pi', refsDir: path.join(PI_DISTRIBUTION_ROOT, 'skills', 'blackhole', 'references'), allowCursorAgentPaths: false },
 ] as const;
 
 const CITATION_PATH_RE = /(?:\$\{CLAUDE_PLUGIN_ROOT\})?[\w./-]*skills\/blackhole\/[\w./-]+/g;
