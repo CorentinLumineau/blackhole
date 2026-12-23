@@ -130,7 +130,7 @@ describe('substituteMergeArgv', () => {
 
 describe('applyMergeExit', () => {
   const rebaseOk = () => ({ ok: true, detail: 'UPDATED' });
-  const base = { driftExitCode: 3, gated: false, rebase: rebaseOk };
+  const base = { driftExitCode: 3, gated: false, nowIso: NOW.toISOString(), rebase: rebaseOk };
 
   test('first gate timeout re-queues, the second blocks', () => {
     const first = applyMergeExit(entry(), { status: 124, stderr: '' }, base);
