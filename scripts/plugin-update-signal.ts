@@ -11,7 +11,7 @@ import {
   type HostPluginState,
   type PluginUpdateSnapshot,
 } from './lib/plugin-drift.ts';
-import { checkPluginReleaseUpdate, pluginUpdateWarning } from './lib/plugin-update.ts';
+import { checkPluginReleaseUpdate, pluginUpdateStep, pluginUpdateWarning } from './lib/plugin-update.ts';
 import { root } from './checks/check-utils.ts';
 import { projectIdentity } from './project-identity.ts';
 
@@ -79,6 +79,7 @@ export const buildPluginUpdateSignal = (
   lsRemoteOutput: string | null,
   now: Date = new Date(),
   hostInstall?: HostPluginState,
+  updateStep?: string,
 ): PluginUpdateSignal => {
   const check = checkPluginReleaseUpdate(running, lsRemoteOutput);
   return {
@@ -87,7 +88,7 @@ export const buildPluginUpdateSignal = (
     running: check.running,
     newest: check.newest,
     behind: check.behind,
-    detail: pluginUpdateWarning(check),
+    detail: pluginUpdateWarning(check, updateStep),
     ...(hostInstall ? { host_install: hostInstall } : {}),
   };
 };
@@ -130,7 +131,9 @@ export const runPluginUpdateSignal = (
     homeDir: deps.homeDir ?? os.homedir(),
     pluginName: deps.pluginName ?? 'blackhole',
   });
-  const signal = buildPluginUpdateSignal(running, lsRemoteTags(pluginRepoRoot, deps.remote), new Date(), hostInstall);
+  const signal = buildPluginUpdateSignal(
+    running, lsRemoteTags(pluginRepoRoot, deps.remote), new Date(), hostInstall, pluginUpdateStep(pluginRepoRoot),
+  );
   writePluginUpdateSignalAtomic(campaignDir, signal);
   return signal;
 };
@@ -138,7 +141,7 @@ export const runPluginUpdateSignal = (
 /** Format the single-line CLI stdout summary, distinguishing unavailable checks from confirmed current versions. */
 export const formatPluginUpdateCliOutput = (signal: PluginUpdateSignal): string => {
   if (signal.detail) return signal.detail;
-  const status = signal.newest === null ? 'unavailable' : 'current';
+  const status = signal.newest === null ? 'unavailable' : signal.running === null ? 'unknown' : 'current';
   return `plugin_update=${status} running=${signal.running ?? 'unknown'} newest=${signal.newest ?? 'unknown'}`;
 };
 

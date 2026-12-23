@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { checkPluginVersion, compareVersions, parseVersion, type PluginVersionCheck } from './plugin-drift.ts';
 
 /** `git ls-remote --tags` lines: keep `refs/tags/v*` peeled refs, drop `^{}` duplicates. */
@@ -28,8 +30,18 @@ export const checkPluginReleaseUpdate = (running: string | null, lsRemoteOutput:
   return checkPluginVersion(running, [{ version: newest, source: 'origin release tag' }]);
 };
 
+const CLAUDE_UPDATE_STEP = 'run /plugin update, then /reload-plugins';
+
+/** How the install at `pluginRoot` takes a release, told apart by its layout. */
+export const pluginUpdateStep = (pluginRoot: string): string => {
+  const has = (rel: string) => fs.existsSync(path.join(pluginRoot, rel));
+  if (path.basename(pluginRoot) === '.cursor') return 'run the README § Cursor copy commands again';
+  if (has('plugin.json') && !has('.claude-plugin')) return 'run git pull in the Blackhole clone the plugin links to';
+  if (has('.git')) return 'run git pull in the Blackhole clone';
+  if (path.basename(path.dirname(pluginRoot)) === 'skills') return 'run npx skills add CorentinLumineau/blackhole --skill blackhole -y';
+  return CLAUDE_UPDATE_STEP;
+};
+
 /** One advisory line (no newline), or `null` when the running plugin matches the newest release tag. */
-export const pluginUpdateWarning = (check: PluginVersionCheck): string | null =>
-  check.behind
-    ? `update available: ${check.running} -> ${check.newest}; run /plugin update, then /reload-plugins at the next wave boundary`
-    : null;
+export const pluginUpdateWarning = (check: PluginVersionCheck, step: string = CLAUDE_UPDATE_STEP): string | null =>
+  check.behind ? `update available: ${check.running} -> ${check.newest}; ${step} at the next wave boundary` : null;
