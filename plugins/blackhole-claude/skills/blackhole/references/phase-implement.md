@@ -282,13 +282,14 @@ targets, as for `--base-ref`:
 ```bash
 mkdir -p "{repo_root}/.blackhole/.tmp"
 git -C "<this worktree>" diff --name-only <base>...HEAD > "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
-bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --base-ref <base> --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
 ```
 
-A consumer repo pins `--cwd <plugin root>` on the last command. Exit 1 prints its reasons: do what each
-one says, carry again, commit and repeat the check. A target named as missing is carried all the same when
-`<base>` already holds the staged text below the frontmatter, or when search-before-write updated another
-document for it: name both in the PR body and go on. With any other reason left, return `status: blocked`
+A consumer repo pins `--cwd <plugin root>` on the last command. A target that `<base>` already holds with
+the staged text below the frontmatter, as after an earlier PR of the issue, passes. Exit 1 prints its
+reasons: do what each one says, carry again, commit and repeat the check. A target named as missing is
+carried all the same when search-before-write updated another document for it: name both in the PR body
+and go on. With any other reason left, return `status: blocked`
 with the output, never a hand-back. Exit 2 is a wrong call: correct it. `append_row` targets are not
 checked here; the reviewer's audit covers them.
 
