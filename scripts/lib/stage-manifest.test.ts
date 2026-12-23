@@ -2,7 +2,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from './test-fixtures.ts';
-import { appendManifestEntry } from './stage-manifest.ts';
+import { appendManifestEntry, waiveManifestEntries } from './stage-manifest.ts';
 
 const entry = (over: Record<string, unknown> = {}) => ({
   route: 'plan',
@@ -108,6 +108,32 @@ describe('appendManifestEntry', () => {
       }
       expect(fs.readFileSync(p, 'utf-8')).toBe(live);
       expect(fs.existsSync(`${p}.tmp`)).toBe(false);
+    });
+  });
+});
+
+describe('waiveManifestEntries', () => {
+  test('records the trimmed reason on every unwaived entry and keeps earlier reasons', () => {
+    withTempDir('stage-manifest', (dir) => {
+      const p = path.join(dir, 'manifest.json');
+      appendManifestEntry(p, 7, entry());
+      expect(waiveManifestEntries(p, 7, ' superseded ')).toEqual({ waived: 1, entries: 1 });
+      appendManifestEntry(p, 7, entry());
+      expect(waiveManifestEntries(p, 7, 'later')).toEqual({ waived: 1, entries: 2 });
+      expect(read(p).entries.map((e: { waiver_reason?: string }) => e.waiver_reason)).toEqual(['superseded', 'later']);
+      const before = fs.readFileSync(p, 'utf-8');
+      expect(waiveManifestEntries(p, 7, 'again')).toEqual({ waived: 0, entries: 2 });
+      expect(fs.readFileSync(p, 'utf-8')).toBe(before);
+    });
+  });
+
+  test('refuses a blank reason, a missing manifest and another issue', () => {
+    withTempDir('stage-manifest', (dir) => {
+      const p = path.join(dir, 'manifest.json');
+      expect(() => waiveManifestEntries(p, 7, '  ')).toThrow('a waiver needs a reason');
+      expect(() => waiveManifestEntries(p, 7, 'x')).toThrow('nothing is staged to waive');
+      appendManifestEntry(p, 7, entry());
+      expect(() => waiveManifestEntries(p, 8, 'x')).toThrow('manifest is for issue 7, not 8');
     });
   });
 });
