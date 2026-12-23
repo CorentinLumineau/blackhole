@@ -793,7 +793,7 @@ describe('parseStatusArgs', () => {
       for (const name of ['queue.json', 'findings-ledger.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{}');
       const run = (...args: string[]) =>
         childProcess.spawnSync('bun', ['run', path.join(root, 'scripts/campaign-status.ts'), ...args, '--campaign-dir', dir], { encoding: 'utf-8', env: hermeticEnv() });
-      const command = 'bun run scripts/campaign-status.ts --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions';
+      const command = `bun run "${path.resolve(import.meta.dir, 'campaign-status.ts')}" --db-batch .blackhole/.tmp/status-batch --versions .blackhole/.tmp/status-versions`;
       const missing = run('--record-refresh', path.join(dir, 'absent.json'));
       expect(missing.status).toBe(2);
       expect(fs.existsSync(path.join(dir, 'status-refresh.json'))).toBe(false);

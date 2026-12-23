@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import * as path from 'node:path';
 import type { PendingDecision } from './pending-decisions.ts';
 import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { buildDocCarry, buildDocLifecycle, buildRunPanel, pendingRows, RUN_ROW_KEYS, runRows, type DocCarryIssue } from './run-state.ts';
@@ -43,7 +44,7 @@ describe('run panel: route, sleep mode and coordination', () => {
     for (const runContext of [null, {}, { route: 'C' }]) {
       const panel = buildRunPanel({ config: {}, runContext, pending: [] });
       expect(panel.route).toBeNull();
-      expect(valueOf(runRows(panel), 'Run route')).toBe('not recorded (bun run scripts/run-context.ts writes it)');
+      expect(valueOf(runRows(panel), 'Run route')).toBe(`not recorded (bun run "${path.resolve(import.meta.dir, '..', '..', 'run-context.ts')}" writes it)`);
     }
   });
 
