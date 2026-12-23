@@ -69,8 +69,13 @@ describe('repo state kind', () => {
         behind: 1,
         message:
           `Refusing to write tracked .blackhole state in o/r: it is 1 commit(s) behind origin/main. ` +
-          `Run git pull --rebase origin main in ${a}, then retry.`,
+          `Run bun run scripts/repo-state-guard.ts fast-forward --target-branch main --remote origin in ${a}, then retry.`,
       });
+      // A diverged branch cannot be fast-forwarded.
+      put(a, 'own.txt', 'x\n');
+      commitAll(a, 'local commit');
+      const diverged = checkStateWrite({ repo: 'o/r', path: a, targetBranch: 'main' });
+      expect(!diverged.ok && diverged.message).toContain(`Run git pull --rebase origin main in ${a}, then retry.`);
     });
   });
 

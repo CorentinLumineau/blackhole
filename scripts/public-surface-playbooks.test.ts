@@ -31,9 +31,9 @@ test('reviewer.md starts the review with the public surface, before the checklis
   expect(reviewer.indexOf('### Review Order: Public Surface First')).toBeLessThan(reviewer.indexOf('\n## Audit Checklist'));
 });
 
-test('doc-governance.md has a waiting document read again against main before it merges', () => {
+test('doc-governance.md has a waiting document read again against the target branch before it merges', () => {
   const waiting = between(read('src/references/doc-governance.md'), '## Waiting Behind a Code Merge', '\n## ');
-  expect(waiting).toMatch(/read the document again against `main` and correct it before it merges/);
+  expect(waiting).toMatch(/read the document again against `target_branch` and correct it before it merges/);
 });
 
 test('doc-governance.md keeps each spec and plan in a file of its own', () => {
