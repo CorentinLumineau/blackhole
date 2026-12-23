@@ -4,6 +4,7 @@ import { root } from './checks/check-utils.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter/github-rest.ts';
+import { isManualTriage, severityRank } from './lib/worker-json/constants.ts';
 import { readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { promoteFindings, tagPattern, type PromotionAdapter } from './lib/finding-promotion.ts';
@@ -13,7 +14,7 @@ import type { ForgeAdapterConfig } from './lib/forge-adapter/types.ts';
 // Issue #809 — triage of `findings-ledger.json`'s `deferred` backlog: reconciles every
 // `deferred` row whose `deferred_to_issue` target has closed with no `reconciled_at` recorded
 // yet, via the reproducible rule below. Idempotent and safe to re-invoke as new closed-target
-// backlog accumulates — it already skips any row carrying `reconciled_at`. Not a per-turn check
+// backlog accumulates — it skips a row whose reconciliation is final (`isReconciled`). Not a per-turn check
 // (that's `scripts/checks/deferred-reconciliation.check.ts`, V-DEFER-01) — it mutates the live
 // ledger and so is run by the orchestrator alone (single-writer invariant, `blackhole-state.md`
 // § Single-writer invariant), never by an implementer worker.
@@ -33,6 +34,8 @@ export type LedgerFinding = {
 
 const isIssueNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value > 0;
+
+const isReconciled = (f: LedgerFinding): boolean => Boolean(f.reconciled_at) && f.reconciliation_rule !== 'manual-triage';
 
 const isClosedQueueStatus = (status: string | undefined): boolean =>
   status === 'merged' || status === 'closed';
@@ -131,7 +134,7 @@ export const triageFindings = (
 
   for (let i = 0; i < findings.length; i++) {
     const f = findings[i];
-    if (f.status !== 'deferred' || f.reconciled_at || !isIssueNumber(f.deferred_to_issue)) {
+    if (f.status !== 'deferred' || isReconciled(f) || !isIssueNumber(f.deferred_to_issue)) {
       out.push(f);
       continue;
     }
@@ -170,6 +173,29 @@ export type OpenReconcileSummary = {
   examined: number;
   resolved: number;
   manualTriage: number;
+  /** Parked rows put back to `deferred` because their target issue is live again. */
+  restored: number;
+};
+
+/**
+ * The outcome of a second look at a parked row; null when it stays parked. A row that still names
+ * its deferral target is judged as that deferral, never against `issue_ref`: a merged `issue_ref`
+ * says where the finding was found, not that it was fixed. A target the queue does not hold proves
+ * nothing and leaves the row parked.
+ */
+const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): LedgerFinding | null => {
+  const deferral = isIssueNumber(f.deferred_to_issue);
+  const target = deferral ? f.deferred_to_issue : f.issue_ref;
+  const entry = isIssueNumber(target) ? queueIssues[String(target)] : undefined;
+  if (!entry) return null;
+  const closed = isClosedQueueStatus(entry.status);
+  if (!closed) {
+    if (!deferral) return null;
+    const { reconciled_at: _at, reconciliation_rule: _rule, ...rest } = f;
+    return { ...rest, status: 'deferred' } as LedgerFinding;
+  }
+  const c = classifyDeferredFinding(f, { kind: 'tracked', closed, merged: deferral && entry.status === 'merged', title: entry.title });
+  return c.outcome === 'resolved' ? { ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: c.rule } : null;
 };
 
 /**
@@ -177,7 +203,8 @@ export type OpenReconcileSummary = {
  * which do not yet carry `reconciled_at`. A closed issue whose title mentions the finding's `vcode`
  * or `file` basename resolves (`status: 'resolved'`, `reconciliation_rule: 'closed-pr-title-match'`);
  * any unmatched row — including an unmatched `BLOCK` row, which is never auto-closed — stays
- * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`.
+ * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`. A row parked
+ * that way earlier goes through `settleParked`; it is counted only when its outcome changes.
  */
 export const reconcileOpenFindings = (
   findings: LedgerFinding[],
@@ -185,9 +212,19 @@ export const reconcileOpenFindings = (
   now = new Date().toISOString(),
 ): { findings: LedgerFinding[]; summary: OpenReconcileSummary } => {
   const out: LedgerFinding[] = [];
-  const summary: OpenReconcileSummary = { examined: 0, resolved: 0, manualTriage: 0 };
+  const summary: OpenReconcileSummary = { examined: 0, resolved: 0, manualTriage: 0, restored: 0 };
 
   for (const f of findings) {
+    if (isManualTriage(f)) {
+      const settled = settleParked(f, queueIssues, now);
+      if (settled) {
+        summary.examined++;
+        if (settled.status === 'deferred') summary.restored++;
+        else summary.resolved++;
+      }
+      out.push(settled ?? f);
+      continue;
+    }
     if (f.status !== 'open' || f.reconciled_at || !isIssueNumber(f.issue_ref)) {
       out.push(f);
       continue;
@@ -221,6 +258,7 @@ export type QueueReconcileSummary = {
   openExamined: number;
   openResolved: number;
   openManualTriage: number;
+  openRestored: number;
   changed: number;
 };
 
@@ -228,8 +266,8 @@ export type QueueReconcileSummary = {
  * Offline, deterministic closure reconciliation using only `queue.json` (no forge/network calls).
  * Reconciles `deferred` rows whose `deferred_to_issue` is `merged`/`closed` in `queueIssues`
  * (skipping and counting untracked targets without aborting) and stale `open` rows whose
- * `issue_ref` is `merged`/`closed` in `queueIssues`. Deferred rows reopened in the first pass
- * carry `reconciled_at`, so the second pass leaves them untouched.
+ * `issue_ref` is `merged`/`closed` in `queueIssues`. A deferred row reopened in the first pass
+ * keeps its `deferred_to_issue`, so the second pass reaches the same verdict and leaves it untouched.
  */
 export const reconcileLedgerFromQueue = (
   findings: LedgerFinding[],
@@ -242,7 +280,7 @@ export const reconcileLedgerFromQueue = (
   let deferredUntracked = 0;
 
   const afterDeferred = findings.map((f) => {
-    if (f.status !== 'deferred' || f.reconciled_at || !isIssueNumber(f.deferred_to_issue)) return f;
+    if (f.status !== 'deferred' || isReconciled(f) || !isIssueNumber(f.deferred_to_issue)) return f;
     const entry = queueIssues[String(f.deferred_to_issue)];
     if (!entry) {
       deferredUntracked++;
@@ -271,9 +309,23 @@ export const reconcileLedgerFromQueue = (
       openExamined: openPass.summary.examined,
       openResolved: openPass.summary.resolved,
       openManualTriage: openPass.summary.manualTriage,
-      changed: deferredResolved + deferredReopened + openPass.summary.resolved + openPass.summary.manualTriage,
+      openRestored: openPass.summary.restored,
+      changed:
+        deferredResolved + deferredReopened + openPass.summary.resolved + openPass.summary.manualTriage + openPass.summary.restored,
     },
   };
+};
+
+/**
+ * The parked rows a person or the orchestrator has to settle, BLOCK first, then oldest. Ids are
+ * assigned in filing order, and many old rows carry no `created_at`, so the id is the age.
+ */
+export const manualTriageBatch = (findings: LedgerFinding[], limit: number): LedgerFinding[] => {
+  const filed = (f: LedgerFinding): number => Number(String(f.id).replace(/^F-/, ''));
+  return findings
+    .filter(isManualTriage)
+    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || filed(a) - filed(b))
+    .slice(0, limit);
 };
 
 // The one forge read this script makes — only for a target absent from `queueIssues` entirely.
@@ -345,6 +397,7 @@ function main(): number {
     console.log(`Examined (open): ${res.summary.openExamined}`);
     console.log(`Resolved (open): ${res.summary.openResolved}`);
     console.log(`Flagged manual-triage (open): ${res.summary.openManualTriage}`);
+    console.log(`Deferral restored (open): ${res.summary.openRestored}`);
   } else {
     const repo = repoSlugFromOrigin(readOriginUrl(process.cwd()));
     const deferredPass = triageFindings(ledger.findings ?? [], queue.issues ?? {}, (n) => fetchUntrackedIssue(n, repo), now);
@@ -365,11 +418,12 @@ function main(): number {
 
     const openPass = reconcileOpenFindings(deferredPass.findings, queue.issues ?? {}, now);
     findings = openPass.findings;
-    changed = summary.resolved + summary.reopened + openPass.summary.resolved + openPass.summary.manualTriage;
+    changed = summary.resolved + summary.reopened + openPass.summary.resolved + openPass.summary.manualTriage + openPass.summary.restored;
     if (openPass.summary.examined > 0) {
       console.log(`Examined (open): ${openPass.summary.examined}`);
       console.log(`Resolved (open): ${openPass.summary.resolved}`);
       console.log(`Flagged manual-triage (open): ${openPass.summary.manualTriage}`);
+      console.log(`Deferral restored (open): ${openPass.summary.restored}`);
     }
   }
 
@@ -395,16 +449,17 @@ function main(): number {
   return 0;
 }
 
-// `--tag-pattern <slug> --ids <a>,<b>` and `--promote` (lib/finding-promotion.ts) take an absolute
+// `--manual-batch`, `--tag-pattern <slug> --ids <a>,<b>` and `--promote` (lib/finding-promotion.ts) take an absolute
 // `--ledger`: this script's default ledger sits in its own checkout, and the playbooks run it from
 // the plugin root. The repository and forge of `--promote` likewise come from the campaign that
 // holds the ledger, never from the working directory, or a consumer's findings would be filed on
 // the plugin's repository. A token that no flag takes is refused, so a misspelt `--dry-run` cannot file.
-const PATTERN_FLAGS = ['tag-pattern', 'ids', 'promote'];
+const PATTERN_FLAGS = ['tag-pattern', 'ids', 'promote', 'manual-batch'];
 const USAGE = [
   'Usage: bun run scripts/triage-deferred-findings.ts [--dry-run] [--offline] [--ledger <path>] [--queue <path>]',
   '       bun run scripts/triage-deferred-findings.ts --tag-pattern <slug> --ids <id>,<id> --ledger <abs path>',
   '       bun run scripts/triage-deferred-findings.ts --promote [--dry-run] --ledger <abs path>',
+  '       bun run scripts/triage-deferred-findings.ts --manual-batch <count> --ledger <abs path>',
 ].join('\n');
 
 export async function runPatternMode(
@@ -421,6 +476,18 @@ export async function runPatternMode(
     const ledgerPath = flags.ledger;
     if (typeof ledgerPath !== 'string' || !path.isAbsolute(ledgerPath)) throw new Error('--ledger <absolute path> is required');
     const dryRun = booleanFlag(flags, 'dry-run');
+
+    if ('manual-batch' in flags) {
+      if ('promote' in flags || 'tag-pattern' in flags || 'ids' in flags || dryRun) throw new Error('--manual-batch takes only --ledger');
+      const count = Number(flags['manual-batch']);
+      if (!Number.isInteger(count) || count < 1) throw new Error('--manual-batch needs a count of 1 or more');
+      const all = (readJsonFile(ledgerPath, ledgerPath) as { findings?: LedgerFinding[] }).findings ?? [];
+      const rows = manualTriageBatch(all, count).map(({ id, severity, vcode, file, line, summary, issue_ref, pr_ref, deferred_to_issue }) => ({
+        id, severity, vcode, file, line, summary, issue_ref, pr_ref, deferred_to_issue,
+      }));
+      console.log(JSON.stringify({ parked: all.filter(isManualTriage).length, rows }, null, 2));
+      return 0;
+    }
 
     if ('tag-pattern' in flags || 'ids' in flags) {
       if ('promote' in flags || dryRun) throw new Error('--tag-pattern takes only --ids and --ledger');

@@ -150,6 +150,7 @@ export function summaryLine(r: ForgeSyncResult, scope: ReturnType<typeof readSco
   if (resolved > 0) parts.push(`${resolved} resolved`);
   if (ledger.deferredReopened > 0) parts.push(`${ledger.deferredReopened} reopened`);
   if (ledger.openManualTriage > 0) parts.push(`${ledger.openManualTriage} manual-triage`);
+  if (ledger.openRestored > 0) parts.push(`${ledger.openRestored} deferral restored`);
   return `${synced}, ledger: ${parts.join(', ')}`;
 }
 
