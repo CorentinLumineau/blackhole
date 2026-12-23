@@ -513,6 +513,7 @@
 | plans/plan-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Test-only coverage of the gitleaks-scan.sh usage, merge-base and allowlist-tamper guards and their exit codes | plan | archived | on issue-close #1711 |
 | plans/plan-test-ci-kill-the-rest-of-a-pass-when-only-its-wrapper-died.md | test-ci: kill the rest of a pass when only its wrapper died | plan | archived | on issue-close #2843 |
 | plans/plan-test-ci-spawnbounded-waits-without-a-bound-after-it-kills-a-stalled-pass.md | test-ci: spawnBounded waits without a bound after it kills a stalled pass | plan | archived | on issue-close #2814 |
+| plans/plan-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | test(eval): add live eval fixtures for the six agent roles that have none, and measure their effort | plan | archived | on issue-close #2820 |
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
@@ -855,6 +856,7 @@
 | reviews/review-test-ci-cover-the-gitleaks-scan-sh-guards-and-exit-codes.md | Review artifact for issue #1711 (LGTM) | review | current | on file change |
 | reviews/review-test-config-a-legacy-config-with-every-retired-key-still-loads-and-runs.md | Review artifact for issue #1866 (LGTM) | review | current | on file change |
 | reviews/review-test-design-track-check-ts-s-two-check-functions-are-defined-but-never-called-by.md | Review artifact for issue #982 (LGTM) | review | current | on file change |
+| reviews/review-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | Review artifact for issue #2820 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
 | reviews/review-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Review artifact for issue #2008 (LGTM) | review | current | on file change |

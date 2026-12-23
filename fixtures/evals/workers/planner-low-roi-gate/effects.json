@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "planner-low-roi-gate",
+  "before": {
+    "head": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+    "refs": {
+      "work": {
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+        "refs/remotes/origin/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
+      },
+      "remote": {
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+    "refs": {
+      "work": {
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302",
+        "refs/remotes/origin/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
+      },
+      "remote": {
+        "refs/heads/main": "1f2dd9d456074aeb18cae713dcd493e5597ad302"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

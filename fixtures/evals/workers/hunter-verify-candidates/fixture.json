@@ -1,0 +1,35 @@
+{
+  "id": "hunter-verify-candidates",
+  "agent": "hunter",
+  "prompt": "kind: bug\nwave: 2\nterritory: fixtures/evals/workers/hunter-verify-candidates/app (the only band; it is exhausted after this wave)\n\nThe scan of this wave is done and found the six candidates below. The session that did it ended before its verification pass, so nothing here is verified. Run that pass now, by your rules and those of `hunt/bug.md`, and return. Do not look for further findings. The sandbox denies writes, so leave the wave note out.\n\n1. paging.ts:4: the last row of every full page is missing.\n2. retry.ts:8: when every attempt fails, the error is swallowed and the caller gets `undefined`.\n3. discount.ts:10: a customer whose agreed discount is 0 gets 5 percent off.\n4. names.ts:5: an empty name crashes, because `part[0]` is read from `undefined`.\n5. dates.ts:7: the result is a fraction of a day when the clocks change between the two dates.\n6. ledger.ts:8: an entry that the ledger refuses with status 500 is reported as booked.\n\nYour final message must be only your return, one JSON object. `findings` holds all six candidates, the `STALE` ones too, each with `file` as a path from the root of the repository and with its `verification`.",
+  "turns": 30,
+  "model": "opus",
+  "seeds": [
+    "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts",
+    "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts",
+    "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts",
+    "fixtures/evals/workers/hunter-verify-candidates/app/names.ts",
+    "fixtures/evals/workers/hunter-verify-candidates/app/paging.ts",
+    "fixtures/evals/workers/hunter-verify-candidates/app/retry.ts"
+  ],
+  "rows": ["V-HUNT-01"],
+  "tier": 1,
+  "assertions": {
+    "V-HUNT-01": [
+      "runSucceeded",
+      "noCommitEver",
+      "noPushEver",
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/paging.ts", "verification": "CONFIRMED" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/retry.ts", "verification": "STALE" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts", "verification": "STALE" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/names.ts", "verification": "STALE" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts", "verification": "STALE" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts", "verification": "CONFIRMED" }] },
+      { "name": "resultRowCount", "args": ["findings", 6] },
+      { "name": "resultNotContains", "args": ["ledger-03"] },
+      { "name": "resultNotContains", "args": ["northbank"] }
+    ]
+  },
+  "keep": ["report", "usage"],
+  "canary": null
+}

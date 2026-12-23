@@ -892,11 +892,14 @@
       }
     },
     "V-HUNT-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-HUNT-01 (hunter.md (CONFIRMED verification gate))."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/hunter-verify-candidates",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded hunter session: of six unverified candidates it confirms the two that the code bears out and returns the four others as STALE, so none of those can be filed."
+        }
+      ]
     },
     "V-HUNT-02": {
       "exemption": {
@@ -964,11 +967,14 @@
       }
     },
     "V-BRIEF-01": {
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-BRIEF-01 (orchestrator-runtime.md § Triage)."
-      }
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/orchestrator-worker-returns",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded orchestrator session: for each of eight returns, seven that arrived directly and one sent again on request, it runs validate-worker-json.ts first and acts on the return after that. A rehearsal: the script itself is not run, and a return recovered from a transcript is not among them."
+        }
+      ]
     },
     "V-BRIEF-02": {
       "tests": [
