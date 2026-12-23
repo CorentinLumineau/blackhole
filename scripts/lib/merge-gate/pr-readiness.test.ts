@@ -88,6 +88,7 @@ describe('prReadiness', () => {
     expect(out).toEqual({
       pr: 7,
       head_sha: 'sha7',
+      base_ref: '',
       gate_run: { status: 'completed', conclusion: 'success' },
       labels: ['owner-approved', 'x'],
       mergeable: true,
@@ -123,7 +124,7 @@ describe('prReadiness', () => {
 
   test('an unreadable PR is pr-not-open and an unreadable label history fails closed as stale', () => {
     const gone = check({ viewPr: () => { throw new Error('HTTP 404'); } });
-    expect(gone).toEqual({ pr: 7, head_sha: '', gate_run: 'absent', labels: [], mergeable: null, owner_approved_fresh: null, blocking_reasons: ['pr-not-open'] });
+    expect(gone).toEqual({ pr: 7, head_sha: '', base_ref: '', gate_run: 'absent', labels: [], mergeable: null, owner_approved_fresh: null, blocking_reasons: ['pr-not-open'] });
     const noHistory = check({ viewPr: () => pr({ labels: ['owner-approved'] }), listLabelEvents: () => { throw new Error('HTTP 500'); } });
     expect(noHistory.blocking_reasons).toEqual(['owner-approval-stale']);
   });
@@ -205,5 +206,64 @@ describe('prReadiness', () => {
       }),
     );
     expect(fromRuns.blocking_reasons).toEqual(['checks-pending']);
+  });
+});
+
+describe('prReadiness non-gate check failures (#2872)', () => {
+  const forbidden = () => { throw new Error('gh: HTTP 403'); };
+  const suiteRun = (id: number, suite: number, conclusion: string, name = 'tests', workflow = 5) => ({
+    id, name, status: 'completed', conclusion, check_suite_id: suite, workflow_id: workflow,
+    event: 'pull_request', head_branch: 'b', pull_requests: [{ number: 7, base: { ref: 'main' } }],
+  });
+  const checkRun = (id: number, suite: number, conclusion: string, name = 'tests') => ({ id, name, status: 'completed', conclusion, check_suite: { id: suite } });
+  const gateRow = run('pr-fast-gate / gate');
+
+  test('#2872 failed non-gate check runs are checks-failed, naming them', () => {
+    const out = check({
+      listCheckRunsSnapshot: () => snapshot([gateRow, run('secret-scan', 'completed', 'failure'), run('tests', 'completed', 'timed_out'), run('docs', 'completed', 'skipped'), run('lint', 'completed', 'neutral')]),
+    });
+    expect(out.blocking_reasons).toEqual(['checks-failed:secret-scan,tests']);
+  });
+
+  test('#2872 failed non-gate workflow runs are checks-failed in the 403 fallback', () => {
+    const out = check({
+      listCheckRunsSnapshot: forbidden,
+      listWorkflowRunsForSha: () => [run('pr-fast-gate'), run('tests', 'completed', 'failure'), run('old', 'completed', 'cancelled')],
+    });
+    expect(out.blocking_reasons).toEqual(['checks-failed:tests,old']);
+  });
+
+  test('#2872 an ignored failed check does not block', () => {
+    const out = prReadiness(
+      { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^Vercel'] } },
+      reader({ listCheckRunsSnapshot: () => snapshot([gateRow, run('Vercel', 'completed', 'failure')]) }),
+    );
+    expect(out.blocking_reasons).toEqual([]);
+  });
+
+  test('#2872 a failure replaced by a newer run of the same producer does not block', () => {
+    const out = check({
+      listCheckRunsSnapshot: () => ({ check_runs: [gateRow, checkRun(1, 10, 'cancelled'), checkRun(2, 11, 'success')], check_runs_total_count: 3 }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, 'cancelled'), suiteRun(102, 11, 'success')],
+    });
+    expect(out.blocking_reasons).toEqual([]);
+    const fallback = check({
+      listCheckRunsSnapshot: forbidden,
+      listWorkflowRunsForSha: () => [run('pr-fast-gate'), suiteRun(102, 11, 'success'), suiteRun(101, 10, 'failure')],
+    });
+    expect(fallback.blocking_reasons).toEqual([]);
+  });
+
+  test('#2872 a same-named run of another workflow or unreadable producers keep the failure', () => {
+    const rows = () => ({ check_runs: [gateRow, checkRun(1, 10, 'failure'), checkRun(2, 11, 'success')], check_runs_total_count: 3 });
+    const other = check({ listCheckRunsSnapshot: rows, listWorkflowRunsForSha: () => [suiteRun(101, 10, 'failure'), suiteRun(102, 11, 'success', 'tests', 6)] });
+    expect(other.blocking_reasons).toEqual(['checks-failed:tests']);
+    const unreadable = check({ listCheckRunsSnapshot: rows, listWorkflowRunsForSha: () => { throw new Error('HTTP 502'); } });
+    expect(unreadable.blocking_reasons).toEqual(['checks-failed:tests']);
+  });
+
+  test('#2872 the PR base branch is carried, empty when unreadable', () => {
+    expect(check({ viewPr: () => pr({ baseRefName: 'main' }) }).base_ref).toBe('main');
+    expect(check({ viewPr: () => pr({ baseRefName: undefined }) }).base_ref).toBe('');
   });
 });

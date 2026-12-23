@@ -27,9 +27,9 @@ describe('readiness readers (REST)', () => {
     expect(endpoints).toEqual(['repos/o/r/commits/abc/check-runs?per_page=100&page=1']);
   });
 
-  test('listWorkflowRunsForSha keeps name, status and conclusion of the head runs', () => {
+  test('listWorkflowRunsForSha keeps name, status, conclusion and the producer fields of the head runs', () => {
     mockApi(() => ({ workflow_runs: [{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }] }));
-    expect(listWorkflowRunsForSha('o/r', 'abc')).toEqual([{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure' }]);
+    expect(listWorkflowRunsForSha('o/r', 'abc')).toEqual([{ name: 'pr-fast-gate', status: 'completed', conclusion: 'failure', id: 9 }]);
     expect(endpoints).toEqual(['repos/o/r/actions/runs?head_sha=abc&per_page=100']);
     mockApi(() => ({}));
     expect(() => listWorkflowRunsForSha('o/r', 'abc')).toThrow('no workflow_runs array');

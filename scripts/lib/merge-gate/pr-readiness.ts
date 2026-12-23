@@ -2,7 +2,7 @@ import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
 import type { LabelEvent, RestCheckRun, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck, ForgePr } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, isIgnoredCheck } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, isIgnoredCheck } from './ci-verdict.ts';
 
 // One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
 // `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
@@ -17,6 +17,8 @@ export type GateRun = { status: 'queued' | 'in_progress' | 'completed'; conclusi
 export type PrReadiness = {
   pr: number;
   head_sha: string;
+  /** The PR's base branch, empty when unreadable. */
+  base_ref: string;
   gate_run: GateRun | 'absent';
   labels: string[];
   mergeable: boolean | null;
@@ -59,7 +61,7 @@ export type ReadinessInput = {
   prRow: ForgePr | Failed;
   /** Check runs, or the workflow-run rows of the 403 fallback, or the failure. */
   gateSource:
-    | { kind: 'check-runs'; snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number } }
+    | { kind: 'check-runs'; snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number }; runs?: RestWorkflowRunRow[] }
     | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[] }
     | Failed;
   /** Latest `labeled` event time of the approved label and the head commit date, or the failure. */
@@ -84,6 +86,22 @@ const gateWorkflowsOf = (gate: ReadinessGate): string[] => {
 
 const matchesWorkflow = (name: string, workflows: readonly string[]): boolean =>
   workflows.some((w) => name === w || name.startsWith(`${w} / `));
+
+/** The head's workflow runs as checks, so `ci-verdict.ts` judges the fallback by the same rules. */
+const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
+  const suites = rest.suiteProducers({ workflow_runs: runs });
+  return runs.map((r) =>
+    rest.mapRestCheckRun(
+      { id: r.id, name: r.name, status: r.status, conclusion: r.conclusion, started_at: r.run_started_at, check_suite: { id: r.check_suite_id } },
+      suites,
+    ),
+  );
+};
+
+/** Names of the non-gate checks that `ci-verdict.ts` counts as failing: ignored and provably replaced runs are out. */
+const failedNonGate = (checks: readonly ForgeCheck[], workflows: readonly string[], ignoredChecks: string[]): string[] => [
+  ...new Set(ciVerdict(checks.filter((c) => !matchesWorkflow(c.name, workflows)), { ignoredChecks }).failing),
+];
 
 const gateFromChecks = (checks: readonly ForgeCheck[], workflow: string): GateRun | 'absent' =>
   worstRun(
@@ -113,7 +131,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
   const { pr, gate, prRow, gateSource, approval } = input;
   if (isFailed(prRow)) {
     // An unreadable PR cannot be confirmed open: nothing else is read about it.
-    return { pr, head_sha: '', gate_run: 'absent', labels: [], mergeable: null, owner_approved_fresh: null, blocking_reasons: ['pr-not-open'] };
+    return { pr, head_sha: '', base_ref: '', gate_run: 'absent', labels: [], mergeable: null, owner_approved_fresh: null, blocking_reasons: ['pr-not-open'] };
   }
   const reasons: string[] = [];
   const labels = prRow.labels ?? [];
@@ -127,7 +145,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
     reasons.push('checks-unreadable');
   } else if (gateSource.kind === 'check-runs') {
     const { check_runs, check_runs_total_count } = gateSource.snapshot;
-    const checks = checksFromSnapshot(gateSource.snapshot);
+    const checks = checksFromSnapshot(gateSource.snapshot, gateSource.runs && { workflow_runs: gateSource.runs });
     const agg = aggregateGateRuns(workflows.map((w) => gateFromChecks(checks, w)));
     gate_run = agg.gate_run;
     // A page short of its total may hold the gate run: absence is not proven.
@@ -139,6 +157,8 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
         (c) => !isIgnoredCheck(c.name, ignoredChecks) && !matchesWorkflow(c.name, workflows) && c.status !== 'COMPLETED',
       );
       if (otherPending) reasons.push('checks-pending');
+      const failedChecks = failedNonGate(checks, workflows, ignoredChecks);
+      if (failedChecks.length > 0) reasons.push(`checks-failed:${failedChecks.join(',')}`);
     }
   } else {
     const agg = aggregateGateRuns(workflows.map((w) => gateFromRuns(gateSource.runs, w)));
@@ -148,6 +168,8 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
       (r) => !isIgnoredCheck(r.name, ignoredChecks) && !workflows.includes(r.name) && (STATUS[r.status] ?? 'queued') !== 'completed',
     );
     if (otherPending) reasons.push('checks-pending');
+    const failedChecks = failedNonGate(checksFromRuns(gateSource.runs), workflows, ignoredChecks);
+    if (failedChecks.length > 0) reasons.push(`checks-failed:${failedChecks.join(',')}`);
   }
   if (gate_run !== 'absent') {
     if (gate_run.status !== 'completed' || gate_run.conclusion === 'skipped') reasons.push('gate-pending');
@@ -170,7 +192,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
       if (!owner_approved_fresh) reasons.push('owner-approval-stale');
     }
   }
-  return { pr, head_sha: prRow.headRefOid ?? '', gate_run, labels, mergeable, owner_approved_fresh, blocking_reasons: reasons };
+  return { pr, head_sha: prRow.headRefOid ?? '', base_ref: prRow.baseRefName ?? '', gate_run, labels, mergeable, owner_approved_fresh, blocking_reasons: reasons };
 };
 
 const isForbidden = (error: string): boolean => /HTTP 403/.test(error);
@@ -185,7 +207,12 @@ export const prReadiness = (
   const sha = prRow.headRefOid ?? '';
   let gateSource: ReadinessInput['gateSource'];
   const checkRuns = attempt(() => reader.listCheckRunsSnapshot(repo, sha));
-  if (!isFailed(checkRuns)) gateSource = { kind: 'check-runs', snapshot: checkRuns };
+  if (!isFailed(checkRuns)) {
+    // Read only when something failed. Without the producers no run replaces another, so a failure stays.
+    const failing = failedNonGate(checksFromSnapshot(checkRuns), gateWorkflowsOf(gate), gate.ignored_checks ?? []);
+    const runs = failing.length > 0 ? attempt(() => reader.listWorkflowRunsForSha(repo, sha)) : undefined;
+    gateSource = { kind: 'check-runs', snapshot: checkRuns, runs: runs === undefined || isFailed(runs) ? undefined : runs };
+  }
   else if (!isForbidden(checkRuns.error)) gateSource = checkRuns;
   else {
     const runs = attempt(() => reader.listWorkflowRunsForSha(repo, sha));
