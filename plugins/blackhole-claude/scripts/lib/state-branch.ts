@@ -74,25 +74,15 @@ const mergeRecord3Way = (
   remote: Record<string, unknown>,
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = { ...remote };
-  for (const key of Object.keys(local)) {
+  // A key that only the base holds is absent from `out` already: both sides removed it.
+  for (const key of new Set([...Object.keys(remote), ...Object.keys(local)])) {
     const l = local[key];
     const r = remote[key];
-    if (isDeepStrictEqual(l, r)) {
-      out[key] = l;
-      continue;
-    }
-    if (base) {
-      const b = base[key];
-      if (isDeepStrictEqual(l, b)) {
-        // Local did not modify this field; keep remote's value.
-        continue;
-      }
-      if (isDeepStrictEqual(r, b)) {
-        out[key] = l;
-        continue;
-      }
-    }
-    out[key] = l;
+    // With a base, the side that changed the key wins, removal included. When both did, or with no base,
+    // local wins, and a value wins over an absence.
+    const value = base && isDeepStrictEqual(l, base[key]) ? r : base && isDeepStrictEqual(r, base[key]) ? l : l !== undefined ? l : r;
+    if (value === undefined) delete out[key];
+    else out[key] = value;
   }
   return out;
 };
