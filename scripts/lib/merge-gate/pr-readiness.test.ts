@@ -23,6 +23,7 @@ const reader = (over: Partial<ReadinessReader> = {}, calls: Calls = { workflowRu
     calls.events++;
     return [];
   },
+  listRunJobs: () => [],
   viewHeadArrivalTime: () => '2026-12-01T10:00:00Z',
   ...over,
 });
@@ -265,6 +266,47 @@ describe('prReadiness non-gate check failures (#2872)', () => {
   test('#2872 the PR base branch is carried, empty when unreadable', () => {
     expect(check({ viewPr: () => pr({ baseRefName: 'main' }) }).base_ref).toBe('main');
     expect(check({ viewPr: () => pr({ baseRefName: undefined }) }).base_ref).toBe('');
+  });
+
+  const dup = (conclusions: [string, string], names: [string, string] = ['tests', 'tests']) => {
+    const [first, second] = conclusions;
+    return {
+      listCheckRunsSnapshot: () => ({ check_runs: [gateRow, checkRun(1, 10, first, names[0]), checkRun(2, 11, second, names[1])], check_runs_total_count: 3 }),
+      listWorkflowRunsForSha: () => [suiteRun(101, 10, first), suiteRun(102, 11, second)],
+    };
+  };
+
+  test('#2872 a cancelled duplicate does not block when another run of its producer succeeded, whatever the order', () => {
+    expect(check(dup(['success', 'cancelled'])).blocking_reasons).toEqual([]);
+    expect(check(dup(['success', 'cancelled'], ['tests', "github.event_name && 'tests'"])).blocking_reasons).toEqual([]);
+    const fallback = check({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => [run('pr-fast-gate'), suiteRun(102, 11, 'cancelled'), suiteRun(101, 10, 'success')] });
+    expect(fallback.blocking_reasons).toEqual([]);
+  });
+
+  test('#2872 a cancelled run without a successful sibling, or a failure or timeout after a success, still blocks', () => {
+    expect(check(dup(['failure', 'cancelled'])).blocking_reasons).toEqual(['checks-failed:tests']);
+    expect(check(dup(['success', 'failure'])).blocking_reasons).toEqual(['checks-failed:tests']);
+    expect(check(dup(['success', 'timed_out'])).blocking_reasons).toEqual(['checks-failed:tests']);
+    const otherProducer = { ...dup(['success', 'cancelled']), listWorkflowRunsForSha: () => [suiteRun(101, 10, 'success', 'tests', 6), suiteRun(102, 11, 'cancelled')] };
+    expect(check(otherProducer).blocking_reasons).toEqual(['checks-failed:tests']);
+  });
+
+  const fallbackJobs = (listRunJobs: ReadinessReader['listRunJobs']) =>
+    prReadiness(
+      { repo: REPO, pr: 7, gate: { ...GATE, ignored_checks: ['^full-gate$'] } },
+      reader({ listCheckRunsSnapshot: forbidden, listWorkflowRunsForSha: () => [run('pr-fast-gate'), suiteRun(101, 10, 'failure', 'CI')], listRunJobs }),
+    ).blocking_reasons;
+
+  test('#2872 in the fallback a run whose only failed jobs are ignored does not block', () => {
+    const reads: number[] = [];
+    expect(fallbackJobs((_repo, id) => (reads.push(id), [run('full-gate', 'completed', 'failure'), run('lint')]))).toEqual([]);
+    expect(reads).toEqual([101]);
+  });
+
+  test('#2872 in the fallback a non-ignored failed job, no failed job or unreadable jobs block', () => {
+    expect(fallbackJobs(() => [run('full-gate', 'completed', 'failure'), run('unit', 'completed', 'failure')])).toEqual(['checks-failed:CI']);
+    expect(fallbackJobs(() => [run('lint')])).toEqual(['checks-failed:CI']);
+    expect(fallbackJobs(() => { throw new Error('HTTP 403'); })).toEqual(['checks-failed:CI']);
   });
 });
 

@@ -223,12 +223,17 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   array with `{pr}` and `{head}`, spawned without a shell), optional `stuck_after_minutes`,
   `drift_exit_code`, `transient_exit_code` (opt-in, no default; must not collide with `drift_exit_code`
   or `124`) and `target_branch` (default `main`), and `prs[]` (an entry may carry `stacked_into`, § 8's
-  stacked-merge opt-in for that one PR). The caller orders `prs[]`; `mergeNextOrder` can feed it.
+  stacked-merge opt-in for that one PR; remove it once the child is retargeted to `target_branch`, or
+  the assertion refuses it). § 8 keeps that opt-in out of campaign state; the queue file holds it
+  because it names one PR and one base, and any other base is refused. The caller orders `prs[]`; `mergeNextOrder` can feed it.
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
   (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
   other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
   noisy checks). A non-gate check or workflow run that failed (`ci-verdict.ts` rules, ignored and
-  replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
+  replaced runs excluded) is `checks-failed:<names>`, which `classifyPr` blocks. Cancelled counts as
+  failed, except when another run of the same workflow, event, branch and PR succeeded on that head.
+  When only workflow runs are readable (check runs refused), a failed run does not block if every failed
+  job in it matches `ignored_checks`; if its jobs cannot be read, it blocks. `classifyPr` routes `gate-absent`, `checks-pending`, `checks-truncated`, and
   `checks-unreadable` through `stuck_after_minutes` (`gate_absent_since`) so persistent stalls reach
   `stuck` rather than waiting forever.
 - **Target health**: before the write-ahead `merging` persist, `step` reads the check verdict of
@@ -245,8 +250,8 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   and orders `prs[]`), and from `phase-loop.md` § Merge protocol the pipeline verdict, stacked-child tip
   capture and repair, native stack guard, local HEAD match, review artifact promotion, `merge-risk.md`'s
   classification and merge method (`step` only reads an existing `needs-chef` label), and post-merge
-  landing verification. Legacy commit statuses are not read. A `merge_command` for a `stacked_into`
-  entry passes its own stacked opt-in.
+  landing verification. Legacy commit statuses are not read. `merge_command` receives only
+  `{pr}` and `{head}`, so one that asserts the base itself is not told about `stacked_into`.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), opt-in `transient_exit_code`
   (re-queued up to `MAX_TRANSIENT_RERUNS` = 3 times via `transient_reruns`, then blocks), anything else blocks the PR.

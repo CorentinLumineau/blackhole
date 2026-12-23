@@ -351,6 +351,15 @@ export const listWorkflowRunsForSha = (repo: string, sha: string): RestWorkflowR
   }));
 };
 
+export type RestRunJob = { name: string; status: string; conclusion: string | null };
+
+/** The jobs of a workflow run's latest attempt; a read short of its total throws. */
+export const listRunJobs = (repo: string, runId: number): RestRunJob[] => {
+  const body = runGhApiRestJson<{ total_count?: number; jobs?: RestRunJob[] } | null>('GET', `repos/${repo}/actions/runs/${runId}/jobs?${query({ per_page: PAGE_SIZE })}`);
+  if (!Array.isArray(body?.jobs) || (body.total_count ?? 0) > body.jobs.length) throw new Error(`jobs of run ${runId}: body has no complete jobs array`);
+  return body.jobs.map(({ name, status, conclusion }) => ({ name, status, conclusion: conclusion ?? null }));
+};
+
 export type LabelEvent = { label: string; created_at: string };
 
 /** Every `labeled` event of an issue or PR (up to 1000), oldest first. */

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
-import { listCheckRunsSnapshot, listLabelEvents, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
+import { listCheckRunsSnapshot, listLabelEvents, listRunJobs, listWorkflowRunsForSha, viewBranchHeadSha, viewCommitSummary, viewHeadArrivalTime } from './github-rest.ts';
 
 // Same `gh api` mock as github.test.ts: answers by endpoint, records each one.
 
@@ -33,6 +33,16 @@ describe('readiness readers (REST)', () => {
     expect(endpoints).toEqual(['repos/o/r/actions/runs?head_sha=abc&per_page=100']);
     mockApi(() => ({}));
     expect(() => listWorkflowRunsForSha('o/r', 'abc')).toThrow('no workflow_runs array');
+  });
+
+  test('#2872 listRunJobs returns the jobs of a run and refuses a partial or malformed read', () => {
+    mockApi(() => ({ total_count: 1, jobs: [{ name: 'unit', status: 'completed', conclusion: 'failure', id: 3 }] }));
+    expect(listRunJobs('o/r', 9)).toEqual([{ name: 'unit', status: 'completed', conclusion: 'failure' }]);
+    expect(endpoints).toEqual(['repos/o/r/actions/runs/9/jobs?per_page=100']);
+    for (const body of [{ total_count: 101, jobs: [] }, {}]) {
+      mockApi(() => body);
+      expect(() => listRunJobs('o/r', 9)).toThrow('jobs of run 9');
+    }
   });
 
   test('listLabelEvents keeps only labeled events with their label and time', () => {
