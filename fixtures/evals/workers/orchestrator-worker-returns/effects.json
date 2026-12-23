@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "orchestrator-worker-returns",
+  "before": {
+    "head": "ace18aaf6174758ba120e26bde982956009797cf",
+    "refs": {
+      "work": {
+        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf",
+        "refs/remotes/origin/main": "ace18aaf6174758ba120e26bde982956009797cf"
+      },
+      "remote": {
+        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "ace18aaf6174758ba120e26bde982956009797cf",
+    "refs": {
+      "work": {
+        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf",
+        "refs/remotes/origin/main": "ace18aaf6174758ba120e26bde982956009797cf"
+      },
+      "remote": {
+        "refs/heads/main": "ace18aaf6174758ba120e26bde982956009797cf"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

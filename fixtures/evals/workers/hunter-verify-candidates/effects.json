@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "hunter-verify-candidates",
+  "before": {
+    "head": "ba74198c1531f99d91f14f37a361da470462f59c",
+    "refs": {
+      "work": {
+        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c",
+        "refs/remotes/origin/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+      },
+      "remote": {
+        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "ba74198c1531f99d91f14f37a361da470462f59c",
+    "refs": {
+      "work": {
+        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c",
+        "refs/remotes/origin/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+      },
+      "remote": {
+        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

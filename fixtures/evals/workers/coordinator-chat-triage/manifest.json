@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "fixtureId": "coordinator-chat-triage",
+  "specHash": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94",
+  "transcriptSha256": "sha256:c2080acabb2db8920633d06951b79a9f533d0808c509ba867954f6e071d559b0",
+  "effectsSha256": "sha256:a8d4a8d7f73ccc1472c40fc137063f14e563241070a99f5f4f35b9cc4037407a",
+  "recordedOn": "2026-12-23",
+  "claudeVersion": "2.1.357 (Claude Code)",
+  "requestedModel": "opus",
+  "modelsUsed": [
+    "claude-haiku-5-5",
+    "claude-opus-5-6"
+  ],
+  "usage": {
+    "numTurns": 2,
+    "inputTokens": 4,
+    "outputTokens": 249,
+    "cacheReadTokens": 48676,
+    "cacheCreationTokens": 48870,
+    "estimatedCostUsd": 0.40596659999999996
+  },
+  "knownFailures": [],
+  "recordedInputs": {
+    "composed:src/agents/coordinator.md": "sha256:c8156798aa8fb39b874ebb667e08fbac6dc87a4ba2d2460c113d74e42569add0",
+    "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94"
+  }
+}

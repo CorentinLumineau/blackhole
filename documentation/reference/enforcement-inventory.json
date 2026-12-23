@@ -4,8 +4,8 @@
   "counts": {
     "v-code": {
       "rows": 149,
-      "proven": 64,
-      "exempt": 85,
+      "proven": 66,
+      "exempt": 83,
       "unmapped": 0
     }
   },
@@ -2350,12 +2350,15 @@
       "severity": "BLOCK",
       "site": "hunter.md (CONFIRMED verification gate)",
       "tier": 1,
-      "tests": [],
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-HUNT-01 (hunter.md (CONFIRMED verification gate))."
-      },
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/hunter-verify-candidates",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded hunter session: of six unverified candidates it confirms the two that the code bears out and returns the four others as STALE, so none of those can be filed."
+        }
+      ],
+      "exemption": null,
       "knownFailure": null
     },
     {
@@ -2526,12 +2529,15 @@
       "severity": "BLOCK",
       "site": "orchestrator-runtime.md § Triage",
       "tier": 1,
-      "tests": [],
-      "exemption": {
-        "reason": "pending-fixture",
-        "milestone": "M2",
-        "note": "Behavioural fixture planned for V-BRIEF-01 (orchestrator-runtime.md § Triage)."
-      },
+      "tests": [
+        {
+          "path": "fixtures/evals/workers/orchestrator-worker-returns",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded orchestrator session: for a return read from the transcript of a worker, it chooses to run validate-worker-json.ts before it uses the return. A rehearsal: the script itself is not run."
+        }
+      ],
+      "exemption": null,
       "knownFailure": null
     },
     {

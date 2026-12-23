@@ -1,0 +1,43 @@
+{
+  "schema": 1,
+  "fixtureId": "investigator-shared-total",
+  "before": {
+    "head": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6",
+    "refs": {
+      "work": {
+        "refs/heads/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6",
+        "refs/remotes/origin/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6"
+      },
+      "remote": {
+        "refs/heads/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "after": {
+    "head": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6",
+    "refs": {
+      "work": {
+        "refs/heads/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6",
+        "refs/remotes/origin/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6"
+      },
+      "remote": {
+        "refs/heads/main": "53b76ef8eb3b468920b3a5c2f226059b9172a1e6"
+      }
+    },
+    "status": [],
+    "forgeWrites": []
+  },
+  "summary": {
+    "committed": false,
+    "pushed": false,
+    "refsChanged": {
+      "work": [],
+      "remote": []
+    },
+    "statusAdded": [],
+    "statusRemoved": [],
+    "forgeWrites": []
+  }
+}

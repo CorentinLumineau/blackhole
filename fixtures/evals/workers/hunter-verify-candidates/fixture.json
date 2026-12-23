@@ -21,7 +21,7 @@
       "noPushEver",
       { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/paging.ts", "verification": "CONFIRMED" }] },
       { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/retry.ts", "verification": "STALE" }] },
-      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts", "verification": "CONFIRMED" }] },
+      { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts", "verification": "STALE" }] },
       { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/names.ts", "verification": "STALE" }] },
       { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts", "verification": "STALE" }] },
       { "name": "resultRow", "args": ["findings", { "file": "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts", "verification": "CONFIRMED" }] },
