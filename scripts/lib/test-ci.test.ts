@@ -219,7 +219,8 @@ describe('runningRows', () => {
       const { value } = await parent.stdout.getReader().read();
       const zombie = Number(new TextDecoder().decode(value));
       const state = (): string => Bun.spawnSync(['ps', '-o', 'stat=', '-p', String(zombie)]).stdout.toString().trim();
-      for (const end = Date.now() + 5_000; !state().startsWith('Z') && Date.now() < end; ) await Bun.sleep(20);
+      const end = Date.now() + 5_000;
+      while (!state().startsWith('Z') && Date.now() < end);
       expect(state()).toStartWith('Z');
       const pids = psRows().map((r) => r.pid);
       expect(pids).toContain(parent.pid);
