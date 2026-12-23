@@ -85,10 +85,40 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
 
     test('closes when the open list was read whole', async () => {
       await seed();
-      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW });
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], issueViews: { 2: issue(2, { state: 'CLOSED' }) }, prs: { all: [] } }), now: NOW });
       expect(r.closed).toEqual([2]);
       expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
       expect(status(1)).toMatchObject({ status: 'ready' });
+    });
+
+    test('#2871 an open issue a shifted list page skipped survives, and is synced from its own read', async () => {
+      await seed();
+      const adapter = fakeForge({ issues: [issue(1)], issueViews: { 2: issue(2, { title: 'Renamed' }) }, prs: { all: [] } });
+      const r = await runForgeSync(campaign(), { adapter, now: NOW });
+      expect(r.closed).toEqual([]);
+      expect(status(2)).toMatchObject({ status: 'ready', title: 'Renamed' });
+      expect(adapter.calls.filter((c) => c.startsWith('issueView'))).toEqual(['issueView:2']);
+    });
+
+    test('closes when the forge says the issue is gone', async () => {
+      await seed();
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], issueViews: { 2: null }, prs: { all: [] } }), now: NOW });
+      expect(r.closed).toEqual([2]);
+      expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
+    });
+
+    test('#2871 stays unchanged, and is named, when its own read fails', async () => {
+      await seed();
+      const before = status(2);
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], prs: { all: [] } }), now: NOW });
+        expect(r.closed).toEqual([]);
+        expect(status(2)).toEqual(before);
+        expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith('forge-sync: #2 not read'))).toHaveLength(1);
+      } finally {
+        errors.mockRestore();
+      }
     });
 
     test('stays live when the open list filled its limit', async () => {
