@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -337,4 +338,22 @@ describe('runInstallChecks', () => {
       expect(exitCodeFromInstallChecks(checks)).toBe(checks.some((c) => c.status === 'FAIL') ? 1 : 0);
     });
   });
+});
+
+describe('install-verify CLI', () => {
+  test('prints one row per platform plus a tally, and exits 1 only when a row FAILs', () => {
+    withTempDir('install-verify-cli-home-', (home) => {
+      const res = spawnSync(process.execPath, ['run', path.join(import.meta.dir, 'install-verify.ts')], {
+        env: { ...process.env, HOME: home },
+        encoding: 'utf-8',
+        timeout: 60_000,
+      });
+      const tally = /\n(\d+) PASS, (\d+) PARTIAL, (\d+) FAIL/.exec(res.stdout);
+      expect(tally).not.toBeNull();
+      const rows = res.stdout.split('\n').filter((line) => /^  [✓⚠✗] /.test(line));
+      expect(rows.length).toBe(Number(tally![1]) + Number(tally![2]) + Number(tally![3]));
+      expect(rows.length).toBeGreaterThan(0);
+      expect(res.status).toBe(Number(tally![3]) > 0 ? 1 : 0);
+    });
+  }, 60_000);
 });
