@@ -165,4 +165,20 @@ describe('wave state comment marker', () => {
     expect(comments).toHaveLength(1);
     expect(comments[0]?.body).toContain('phase=implement');
   });
+
+  test('a reply that quotes the state comment is left alone', async () => {
+    const marker = formatStateMarker({ wave: 3, run: 'run-1', phase: 'plan', lane: 'antigravity', at: '2026-12-02T12:00:00Z' });
+    const comments = [
+      { id: 1, body: `Status\n\n${marker}` },
+      { id: 2, body: `> Status\n>\n> ${marker}\n\nPlease keep the old flag too.` },
+    ];
+    const updated: number[] = [];
+    const ops = {
+      listComments: async () => comments,
+      createComment: async () => {},
+      updateComment: async (id: number) => void updated.push(id),
+    };
+    expect(await upsertStateCommentWithOps(ops, STATE_MARKER_PREFIX, 'next')).toBe('updated');
+    expect(updated).toEqual([1]);
+  });
 });

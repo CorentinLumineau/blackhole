@@ -286,7 +286,7 @@ cross-midnight gap between promotion and verification never causes a spurious mi
 two things that can differ are actual content.
 
 Mechanical check: `bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/check-review-artifact.ts --config <abs>
---issue <N> --title <title> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head
+--issue <N> --ledger <abs findings-ledger.json> --pr <P> --branch <branch> --head
 <sha> --repo-root <abs repo-root> --diff-file <abs paths.txt>` — `--head` is the reviewed head
 passed to promotion, not the post-promotion head (`implementer.md` § Promote Review Artifact);
 `--cwd` MUST equal `--repo-root` (issue #798 — pins the entry file and every transitive relative

@@ -59,6 +59,8 @@ type GlabMrRow = {
   /** Head commit of the source branch. */
   sha?: string;
   target_branch?: string;
+  source_project_id?: number | null;
+  target_project_id?: number;
   state?: string;
   merged_at?: string | null;
   mergedAt?: string | null;
@@ -140,6 +142,8 @@ function mapMr(row: GlabMrRow): ForgePr {
     headRefName: row.headRefName ?? row.source_branch ?? '',
     ...(row.sha ? { headRefOid: row.sha } : {}),
     ...(row.target_branch ? { baseRefName: row.target_branch } : {}),
+    // A deleted fork reads as a null source project; it is a fork all the same.
+    ...(row.source_project_id !== undefined && row.target_project_id !== undefined ? { headRepoIsFork: row.source_project_id !== row.target_project_id } : {}),
     state,
     mergedAt: row.mergedAt ?? row.merged_at ?? null,
     ...(row.closed_at ? { closedAt: row.closed_at } : {}),

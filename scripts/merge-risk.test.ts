@@ -82,9 +82,20 @@ describe('merge-risk CLI', () => {
 
       const validNs = path.join(dir, 'valid.txt');
       fs.writeFileSync(validNs, 'A\tsrc/a.ts\r\nM\tsrc/b.ts\r\nD\tsrc/c.ts\r\nR100\tsrc/old.ts\tsrc/new.ts\r\nC100\tsrc/x.ts\tsrc/y.ts\r\n');
-      const rValid = spawnSync('bun', ['run', script, '--name-status', validNs, '--head-ref', 'blackhole/issue-2559'], { encoding: 'utf-8' });
+      const rValid = spawnSync('bun', ['run', script, '--name-status', validNs, '--head-ref', 'blackhole/issue-2559', '--head-is-fork', 'false'], { encoding: 'utf-8' });
       expect(rValid.status).toBe(0);
       expect(JSON.parse(rValid.stdout).automerge).toBe(true);
+
+      const head = (...extra: string[]) => spawnSync('bun', ['run', script, '--name-status', validNs, '--head-ref', 'blackhole/issue-2559', ...extra], { encoding: 'utf-8' });
+      expect(head('--head-is-fork', 'true').status).toBe(1);
+      expect(head().status).toBe(2);
+      expect(head('--head-is-fork', 'null').status).toBe(2);
+      const snapshot = path.join(dir, 'snapshot.json');
+      const files = [{ path: 'src/a.ts', status: 'M' }];
+      for (const [headIsFork, status] of [[true, 1], [false, 0], [undefined, 2]] as const) {
+        fs.writeFileSync(snapshot, JSON.stringify({ files, headRef: 'blackhole/issue-2559', headIsFork }));
+        expect(spawnSync('bun', ['run', script, '--files', snapshot]).status).toBe(status);
+      }
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

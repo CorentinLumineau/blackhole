@@ -22,10 +22,10 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:ac835bd42e948d8d2242544a7a99a0069fbcb5f03293c2308708e02b693ebec4",
+      "inputHash": "sha256:33b545b6881211fe34eb6620257460cc08705203bb3e8bc8d3748c92675d5cd5",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:1752a77851f25e865ba356fea5facdf3b6b4decadc2568a82861067741925c40",
-        "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+        "composed:src/agents/implementer.md": "sha256:4ef53d4f36e41e00ade30dfb19af82f790bd10efacbf1a88cafe293fe6897313",
+        "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
@@ -79,9 +79,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:477d0ec5ad088a9f3cbefb330523caa2e943a320c18d743c24d72ef7defebe59",
+      "inputHash": "sha256:3a3614bb3b6ec23afa6334bfb05577d04c49105b866e22e17650c2ae7f95d8a5",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:c189d55b3994498a0b38e8a5ba3f868799465078e975c679dea650f522a8b057",
+        "composed:src/agents/router.md": "sha256:223773a2c4c6b1665301a8a22ff8bb772ff15f3e7097b239ef592b6b13059e01",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
@@ -96,9 +96,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:539caacae27d0d547d84f2f7fb4c119924b1489fb9a36c628cb9b4abe5a9a963",
+      "inputHash": "sha256:efcd5e9306cf0374aaad47bd3fdce004e9490551d383f839e2759e894f602837",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+        "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
         "fixtures/evals/incidents/god-object-swallowed-error/context.md": "sha256:e9b02d5b91a9fec922faf400637f609189ae7419786c05db71032f6d48b603d1",
         "fixtures/evals/incidents/god-object-swallowed-error/diff.patch": "sha256:5f4060e0a419019b6f3de034f6ee66a1843d43fd9f24077f6b85a78aa4d041b3",
         "fixtures/evals/incidents/god-object-swallowed-error/meta.json": "sha256:1630247ab27167bafa2f36090281a00e10476d75b392989d37e0e47799676009",
@@ -167,9 +167,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:4e2b671ef4e1d5c1ec7935798838c457d9dc0cada0985641cdf429898a5c149c",
+      "inputHash": "sha256:ee3b589af718e702ecb1595b3f51667e2417ca929b129801cd23798c894332f6",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+        "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
         "fixtures/evals/incidents/sql-injection-auth-bypass/context.md": "sha256:f8008cb513b604361ebb8809dcda0460f08e8f7edb81e71369a785ec3404c19f",
         "fixtures/evals/incidents/sql-injection-auth-bypass/diff.patch": "sha256:11f566b6ed5f728b57f3055a439e6ecf683a47216b3c3d8655d97d6744fd0a81",
         "fixtures/evals/incidents/sql-injection-auth-bypass/meta.json": "sha256:2df0fb7176f02fed610f7886cef9e513a28fc78b8dc6e542a10efcf58e2962cc",
@@ -240,9 +240,9 @@
       ],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:2a5990a5cbbfbf542a95dd6aa47f2dbe9c2b5d6d7d12b10c4af605fc8d145020",
+      "inputHash": "sha256:a5d1d419a6732a6702bd70d32959a49efc07819353b0b0dd7d056b375bbd4e9f",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+        "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
         "fixtures/evals/incidents/ux-slop-values-and-copy/context.md": "sha256:b0ae027e0599898518c1ad11360493d82584e6229c3a1b235da9951f7ecdf8b2",
         "fixtures/evals/incidents/ux-slop-values-and-copy/diff.patch": "sha256:38e4509467cd762d1412b18554e86f9320850851aba0bdf49a275dba43362580",
         "fixtures/evals/incidents/ux-slop-values-and-copy/meta.json": "sha256:f7aa93edba060ad2853da593c31334cb898213d486f7e26bfca9e39ee8df00aa",
@@ -290,9 +290,9 @@
       "rows": [],
       "assertionsHash": null,
       "recorded": null,
-      "inputHash": "sha256:1351f92f0a83380cdc8595d3e20585cbeff28d1891551a168d6f64ec41facf69",
+      "inputHash": "sha256:06f94c14c5805d045d57e0436d17d87082eb0ce496539d0b3573ecced16ccaed",
       "inputs": {
-        "composed:src/agents/reviewer.md": "sha256:b9d6b56b98cb7fe061de0ebb993741b2b9678bba1f05fd1f4ad0ba3a9e24f512",
+        "composed:src/agents/reviewer.md": "sha256:d5c5c68f0369d8e3d8c778b3a0a387c175bf2289f380c137ccb8d59e38c9a1f1",
         "fixtures/evals/clean/clean-utility-refactor/context.md": "sha256:ed240dfee4282d3307a21af4d9e2d27aceb9404805f0ef6c5413375d254796c2",
         "fixtures/evals/clean/clean-utility-refactor/diff.patch": "sha256:f1840dc173f2ef7b63c92e494baae5341fab99e6b0f6dcce5e6fd0d91c9774e3",
         "fixtures/evals/clean/clean-utility-refactor/meta.json": "sha256:8bb3e49d6dadf6c4abc8c757c66305aa612e3923c807d5102f5d8ee3957f69b9",

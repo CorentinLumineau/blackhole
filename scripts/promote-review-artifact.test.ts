@@ -291,6 +291,24 @@ describe('promote-review-artifact CLI', () => {
     expect(stderr).toContain('Usage:');
   });
 
+  test('without --title it reads the title from the queue beside the ledger', () => {
+    const dir = fs.mkdtempSync(path.join(root, 'fixtures/promote-review-artifact/out-'));
+    try {
+      const ledger = path.join(dir, 'findings-ledger.json');
+      fs.copyFileSync(path.join(root, 'fixtures/promote-review-artifact/multi-iteration-ledger.json'), ledger);
+      const cli = () => Bun.spawnSync(['bun', 'run', path.join(root, 'scripts/promote-review-artifact.ts'), '--ledger', ledger, '--issue', '445', '--pr', '901', '--branch', 'blackhole/issue-445', '--head', 'deadbeefcafebabe'], { cwd: root });
+      const missing = cli();
+      expect(missing.exitCode).toBe(2);
+      expect(missing.stderr.toString()).toContain('has no title in queue.json');
+      fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '445': { title: 'Quote `one` command' } } }));
+      const found = cli();
+      expect(found.exitCode).toBe(0);
+      expect(found.stdout.toString()).toContain('review-quote-one-command.md');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   const runCli = async (extra: string[]) => {
     const proc = Bun.spawn(
       [

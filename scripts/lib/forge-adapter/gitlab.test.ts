@@ -118,6 +118,14 @@ describe('GitLabForgeAdapter', () => {
     expect(prs[0].number).toBe(4);
     expect(prs[0].draft).toBe(true);
     expect(prs[0].headRefName).toBe('feature');
+    expect(prs[0].headRepoIsFork).toBeUndefined();
+  });
+
+  test.each([[7, false], [8, true], [null, true]])('a merge request from project %p into project 7: fork %p', async (source, fork) => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([
+      { iid: 4, title: 'mr', source_branch: 'f', state: 'opened', source_project_id: source, target_project_id: 7 },
+    ]);
+    expect((await new GitLabForgeAdapter('group/project').prList())[0].headRepoIsFork).toBe(fork);
   });
 
   // Issue #864: `prChecks` used to swallow any `glab ci status` failure into `[]` —
