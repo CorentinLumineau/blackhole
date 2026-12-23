@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
@@ -12,6 +13,7 @@ import {
   pluginRuntimeErrors,
   rewriteDirScriptInvocations,
   rewriteScriptInvocationsWithExpr,
+  skillsRootInvocationErrors,
   unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
 
@@ -139,5 +141,44 @@ describe('finalizePluginRuntimeBundle & pluginRuntimeErrors', () => {
       expect(errors.some((e) => e.includes('bad.yaml:1 runs repo-relative scripts/usage.ts'))).toBe(true);
       expect(errors.some((e) => e.includes('bad.yaml cites repo-relative plugins/blackhole-claude/'))).toBe(true);
     });
+  });
+});
+
+describe('an install in an empty repo runs its commands (#2955)', () => {
+  const repo = path.resolve(import.meta.dir, '../../..');
+  const command = (skillMd: string) =>
+    `${fs.readFileSync(skillMd, 'utf-8').match(/bun run [^\n`]*?scripts\/campaign-status\.ts/)![0]} target`;
+  const inEmptyRepo = (name: string, fn: (consumer: string) => void) =>
+    withTempDir(name, (consumer) => {
+      spawnSync('git', ['init', '--quiet', consumer]);
+      fn(consumer);
+    });
+  const bash = (cwd: string, script: string) =>
+    spawnSync('bash', ['-ec', script], { cwd, encoding: 'utf-8', env: { PATH: process.env.PATH, HOME: cwd } });
+
+  test('the README Cursor commands install a .cursor/ whose skill commands resolve', () => {
+    const readme = fs.readFileSync(path.join(repo, 'README.md'), 'utf-8');
+    const block = readme.slice(readme.indexOf('### Cursor')).split('```bash\n')[1].split('```')[0];
+    expect(block).toContain('git clone');
+    inEmptyRepo('cursor-install', (consumer) => {
+      const install = block.replace(/^git clone .*$/m, '').replaceAll('/tmp/blackhole', repo);
+      expect(bash(consumer, install).stderr).toBe('');
+      expect(fs.existsSync(path.join(consumer, '.cursor', 'environment.json'))).toBe(false);
+      const out = bash(consumer, command(path.join(consumer, '.cursor/agents/coordinator.md')));
+      expect({ status: out.status, stderr: out.stderr }).toEqual({ status: 0, stderr: '' });
+    });
+  });
+
+  test('a skills.sh copy of the repo runs its skill commands from the consumer root', () => {
+    inEmptyRepo('skills-install', (consumer) => {
+      const skill = path.join(consumer, '.agents', 'skills', 'blackhole');
+      for (const entry of ['agents', 'scripts']) fs.cpSync(path.join(repo, entry), path.join(skill, entry), { recursive: true });
+      const out = bash(consumer, command(path.join(skill, 'agents/coordinator.md')));
+      expect({ status: out.status, stderr: out.stderr }).toEqual({ status: 0, stderr: '' });
+    });
+  });
+
+  test('no root tree a skills.sh install loads keeps a bare scripts/ command', () => {
+    expect(skillsRootInvocationErrors(repo)).toEqual([]);
   });
 });

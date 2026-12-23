@@ -145,11 +145,15 @@ project has `components.json`; `DESIGN.md` stays authoritative — see
 - [Bun](https://bun.sh): every campaign script runs on it (CI runs 1.4.5; older versions are not tested).
 - git, and the forge CLI of your repository signed in ([Multi-forge campaigns](#multi-forge-campaigns-github-gitea-gitlab)).
 
-### Cursor (git submodule)
+### Cursor
+Run at the root of your repository. It copies the built `.cursor/` bundle, scripts included, and also works when your repository already tracks a `.cursor/` folder (only same-named files are overwritten):
 ```bash
-git submodule add https://github.com/CorentinLumineau/blackhole .cursor
+git clone --depth 1 https://github.com/CorentinLumineau/blackhole /tmp/blackhole
+mkdir -p .cursor
+cp -R /tmp/blackhole/.cursor/{agents,rules,skills,scripts,templates,hooks,schemas} /tmp/blackhole/package.json .cursor/
+rm .cursor/rules/release-milestone-governance.mdc
 ```
-Cursor auto-discovers `agents/`, `rules/`, `skills/` from the submodule.
+Cursor auto-discovers `.cursor/agents/`, `.cursor/rules/` and `.cursor/skills/`. Run the same commands again to update. A `.cursor` git submodule of this repository loads root files whose commands do not resolve: remove it (`git submodule deinit -f .cursor && git rm -f .cursor`) and copy instead.
 
 Cursor Cloud Agents on **this** repository clone Mercure and Blackhole from GitHub (never a
 stale marketplace cache) via `scripts/cloud-agent-plugins.sh`. See
@@ -174,7 +178,7 @@ Both trees are committed, so no local build is needed to install.
 ```bash
 npx skills add CorentinLumineau/blackhole --skill blackhole -y
 ```
-Project-scoped by default; add `-g`/`--global` for a user-level install. The repo slug and skill
+Project-scoped by default; add `-g`/`--global` for a user-level install, then export `BLACKHOLE_PLUGIN_ROOT="$HOME/.agents/skills/blackhole"` in your shell profile (the skill's commands default to the project path). The repo slug and skill
 id are both `blackhole` — always pass `--skill blackhole` explicitly. Version pinning via
 `@X.Y.Z` on the repo slug is not supported by the current CLI; check out a release tag instead.
 
@@ -205,6 +209,7 @@ the skills.sh copy:
 ```bash
 git clone https://github.com/CorentinLumineau/blackhole ~/src/blackhole
 mkdir -p ~/.agents/skills && ln -s ~/src/blackhole ~/.agents/skills/blackhole
+export BLACKHOLE_PLUGIN_ROOT="$HOME/.agents/skills/blackhole"   # add to your shell profile
 ```
 Requires `bun` and `unharnessed` on `PATH` (or `UNHARNESSED_BIN`). The skill is owner-invoked
 (`disable-model-invocation`), so start it with `/skill:blackhole run`; `run-context.ts` detects
