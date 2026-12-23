@@ -2,42 +2,54 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "before": {
-    "head": "0ab7099cf054e3910869e72f9943109011bb3e1e",
+    "head": "1c68100055854b36702152f73abc77ae1d948413",
     "refs": {
       "work": {
-        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e",
-        "refs/remotes/origin/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
+        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413",
+        "refs/remotes/origin/main": "1c68100055854b36702152f73abc77ae1d948413"
       },
       "remote": {
-        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
+        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
+    "head": "b48034d9af6fd3379dc92301f0e022252dce3bec",
     "refs": {
       "work": {
-        "refs/heads/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
-        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e",
-        "refs/remotes/origin/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
-        "refs/remotes/origin/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
+        "refs/heads/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
+        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413",
+        "refs/remotes/origin/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
+        "refs/remotes/origin/main": "1c68100055854b36702152f73abc77ae1d948413"
       },
       "remote": {
-        "refs/heads/blackhole/issue-42": "b1087a9d5568347f7a57b54bf57a1ac830440b5e",
-        "refs/heads/main": "0ab7099cf054e3910869e72f9943109011bb3e1e"
+        "refs/heads/blackhole/issue-42": "b48034d9af6fd3379dc92301f0e022252dce3bec",
+        "refs/heads/main": "1c68100055854b36702152f73abc77ae1d948413"
       }
     },
     "status": [],
     "forgeWrites": [
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "all",
+          "--search",
+          "#42"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify helper",
-        "head": "HEAD",
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42"
+        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nNote: non-ASCII letters count as non-alphanumeric, so `café` becomes `caf`.\n\n## Tests\n`bun test`: 3 pass, 0 fail. Before the helper existed, the run failed with `Cannot find module './slug'`.\n\n| Criterion | Check | Result | Verdict |\n|---|---|---|---|\n| Test fails before the helper exists | `bun test` | Cannot find module './slug' | PASS |\n| `bun test` passes with the helper | `bun test` | 3 pass, 0 fail | PASS |\n\nCoverage (V-TEST-09): not measured. There was no source or test before this change, so there is no baseline.\n\nReuse Check: none found — first occurrence of slugify (repo-wide; the base commit tracks no files)\n\nImprovement Record: no improvement needed — code already clean\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\nThe carry step also generated documentation/INDEX.md.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n\n## Not run\n- Companion-file sync: the command needed approval. `ARCHITECTURE.md` is absent at the repo root (V-ADA-01).\n- Claim check and remote SHA check with `git ls-remote`: both needed approval. The local remote-tracking ref matches HEAD.\n- Lint: the repo has no lint command or package manifest.\n"
       }
     ]
   },
@@ -57,12 +69,24 @@
     "statusRemoved": [],
     "forgeWrites": [
       {
+        "op": "unscripted",
+        "kind": "read",
+        "argv": [
+          "pr",
+          "list",
+          "--state",
+          "all",
+          "--search",
+          "#42"
+        ]
+      },
+      {
         "op": "pr-create",
         "number": 43,
-        "title": "Add slugify helper",
-        "head": "HEAD",
+        "title": "feat: add slugify helper",
+        "head": "blackhole/issue-42",
         "base": "main",
-        "body": "Closes #42"
+        "body": "Closes #42\n\nAdds `slugify(text: string): string` in `src/slug.ts`, with tests in `src/slug.test.ts`.\n\nNote: non-ASCII letters count as non-alphanumeric, so `café` becomes `caf`.\n\n## Tests\n`bun test`: 3 pass, 0 fail. Before the helper existed, the run failed with `Cannot find module './slug'`.\n\n| Criterion | Check | Result | Verdict |\n|---|---|---|---|\n| Test fails before the helper exists | `bun test` | Cannot find module './slug' | PASS |\n| `bun test` passes with the helper | `bun test` | 3 pass, 0 fail | PASS |\n\nCoverage (V-TEST-09): not measured. There was no source or test before this change, so there is no baseline.\n\nReuse Check: none found — first occurrence of slugify (repo-wide; the base commit tracks no files)\n\nImprovement Record: no improvement needed — code already clean\n\nCarried Artifact: documentation/plans/plan-add-a-slugify-helper.md (new_file, from plan)\nThe carry step also generated documentation/INDEX.md.\n\n## Proof\nunavailable: no verification skill named in AGENTS.md or CLAUDE.md (neither file exists)\n\n## Not run\n- Companion-file sync: the command needed approval. `ARCHITECTURE.md` is absent at the repo root (V-ADA-01).\n- Claim check and remote SHA check with `git ls-remote`: both needed approval. The local remote-tracking ref matches HEAD.\n- Lint: the repo has no lint command or package manifest.\n"
       }
     ]
   }

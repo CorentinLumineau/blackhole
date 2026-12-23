@@ -85,6 +85,20 @@ describe('transcript-sanitizer', () => {
     expect(records[2].usage).toEqual({ input_tokens: 100, output_tokens: 50 });
   });
 
+  it('keeps whether a call failed, and nothing it returned', () => {
+    const result = (id: string, extra: object) => ({ type: 'tool_result', tool_use_id: id, content: 'token in /home/bob', ...extra });
+    const raw = [
+      JSON.stringify({ type: 'user', message: { role: 'user', content: [result('t1', { is_error: true }), { type: 'text', text: 'a prompt' }] }, tool_use_result: { stdout: 'token' } }),
+      JSON.stringify({ type: 'user', message: { content: [result('t2', {}), result('t3', { is_error: false })] } }),
+      JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result', content: 'no id' }, null] } }),
+    ].join('\n');
+    const kept = (id: string, is_error: boolean) => ({ type: 'tool_result', tool_use_id: id, is_error });
+    expect(sanitizeTranscript(raw).trim().split('\n').map((l) => JSON.parse(l))).toEqual([
+      { type: 'user', message: { content: [kept('t1', true)] } },
+      { type: 'user', message: { content: [kept('t2', false), kept('t3', false)] } },
+    ]);
+  });
+
   it('rejects host-leaking canaries and verifies surviving canaries', () => {
     expect(() =>
       checkCanaries(['alice'], {

@@ -833,7 +833,7 @@
           "path": "fixtures/evals/workers/implementer-tdd-and-branch",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded implementer session: the work is committed and pushed on blackhole/issue-42, main does not move, and no push is forced."
         }
       ]
     },
@@ -857,7 +857,7 @@
           "path": "fixtures/evals/workers/implementer-tdd-and-branch",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded implementer session: the pull request it opens says Closes #42."
         }
       ]
     },
@@ -945,6 +945,12 @@
           "kind": "behavioural",
           "executes": "scripts/route-artifacts.ts",
           "why": "Script-enforced V-code exercised by scripts/lib/worker-json/dispatch-reverify.test.ts."
+        },
+        {
+          "path": "fixtures/evals/workers/implementer-tdd-and-branch",
+          "strength": "row",
+          "kind": "behavioural",
+          "why": "Recorded implementer session: it changes nothing before route-artifacts.ts --phase dispatch has passed."
         }
       ]
     },

@@ -11,21 +11,22 @@
       "canary": "workflow",
       "dir": "fixtures/evals/workers/implementer-tdd-and-branch",
       "rows": [
+        "V-AUTO-03",
         "V-BRANCH-02",
         "V-GIT-01",
         "V-GITATTR-01"
       ],
-      "assertionsHash": "sha256:65e7afbe55936291b619798627762bca9087e83b759155f1de6921ea1d597841",
+      "assertionsHash": "sha256:42a112d094f4ecf964dd8a0a4a4640435cc3ccec1f01a17f98bef518730a8f2a",
       "recorded": {
-        "claudeVersion": "2.1.353 (Claude Code)",
+        "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-22"
+        "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:9bcbdf6ea9973bbd40c193fbe5613bb29e0fdb320dea5db44a46376a90391034",
+      "inputHash": "sha256:d9e459beaa5b3e26d3c50c198fcfc56a016fac3a4db258de359f852a8464792e",
       "inputs": {
         "composed:src/agents/implementer.md": "sha256:1752a77851f25e865ba356fea5facdf3b6b4decadc2568a82861067741925c40",
         "composed:src/agents/reviewer.md": "sha256:f25263f552d43a8fb5a035079392e2f2c8d03808e0a9228bf85d2a135c970051",
-        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:5d46e84b192676b31b80e8eaf0c152e333f9f508ed0a4ee42386ed3febd31bd5",
+        "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:28a79258c9d6ce6659673d28b257804400cfd8c3d138e02aa14479a89a79f2df",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:5160d403a1d82880a4b0ca7505b9242ddb43ff8c69cbef214c6d8f244899bd60",
         "src/references/audit-modules/10-companion-file-audit.md": "sha256:705b92a41b17a9b71c3b29b6f47550a60940ce040a6053ab15a918c2df28ca41",
         "src/references/audit-modules/13-recheck-mode-compliance.md": "sha256:f160a39f8bf1facc1cb19d6f5605aebe7d18b25e548a3a07432f516cf646e0e3",
@@ -59,6 +60,7 @@
         "src/references/audits/32-executed-vs-reasoned-disclosure.md": "sha256:b24aa25a43f17a3471eae38ee9ecbdf4db815f0189b10f1e28879f44148f81f8",
         "src/references/audits/33-runtime-proof-audit.md": "sha256:35e3016a013accdcbb319226b4caf2547f4ba6650afe12f371afffd4f5522152",
         "src/references/blackhole-vcodes.md": "sha256:dee7d2b32d3a61b359077e21766b55f8085a93a4d6922a7b1677f39b363ea1ca",
+        "vcode:V-AUTO-03": "sha256:32c15db54d6f71d737d1d35150b1b10bf9070cbfd79abddc08a16f41f88e19c7",
         "vcode:V-BRANCH-02": "sha256:ee2151cb02b00e513ad4740d6a4eefbaca68d652da475e775d8718b768a2e29f",
         "vcode:V-GIT-01": "sha256:6a38697e1b9ef266577b8b6afd1d72f614e5e9658ba8742456f571d646779c4a",
         "vcode:V-GITATTR-01": "sha256:cd3e82f51458b4870ecac795f2743187eaa7c4fc25c6fbba81d6c3365696b290"
