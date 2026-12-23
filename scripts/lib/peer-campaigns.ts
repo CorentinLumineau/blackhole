@@ -216,6 +216,18 @@ export function livePeers(records: PeerRecord[], self: SelfIdentity, nowMs: numb
 }
 
 /**
+ * Whether every one of `records` that was running at `at` is proven gone: its host process no longer exists. False when none
+ * was running then, or one has no process id to check, since neither proves anything. A replaced session of a live process
+ * (`/clear`) is not gone: its background workers go on.
+ */
+export function ownerGoneAt(records: Pick<PeerRecord, 'started_at' | 'heartbeat_at' | 'host' | 'host_pid'>[], host: string, pidAlive: (pid: number) => boolean): (at: number) => boolean {
+  return (at) => {
+    const running = records.filter((r) => Date.parse(r.started_at) <= at && at - Date.parse(r.heartbeat_at) <= PEER_LEASE_MS);
+    return running.length > 0 && running.every((r) => r.host === host && r.host_pid !== null && !pidAlive(r.host_pid));
+  };
+}
+
+/**
  * The note forge-sync writes on an entry held for a live peer: `another session: <session id>`.
  * Such an entry is the peer's, so `claimsOf` never claims it back.
  */

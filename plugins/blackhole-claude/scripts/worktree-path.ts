@@ -3,20 +3,25 @@ import * as os from 'os';
 import * as path from 'path';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { defaultGit } from './lib/merged-branch-cleanup.ts';
+import { worktreeStart } from './lib/worktree-start.ts';
 import { gitCommonDir, realDeps, type RegistryDeps } from './peer-campaigns.ts';
 
 // Resolves an issue's worktree path, `<root>/wt-<issue>`, and refuses one another clone owns.
 //
 //   bun run scripts/worktree-path.ts --issue <n> [--campaign-dir <abs repo-root>/.blackhole]
+//   bun run scripts/worktree-path.ts --issue <n> --branch <name> --base <ref> [--fresh] [--campaign-dir <dir>]
 //
 // `<root>` is `config.json` → `scratchpad_dir` when set (a relative value anchors on the main worktree), else `defaultWorktreeRoot`. The worktree
 // name carries only the issue number, so two repos sharing one root would both claim `wt-12`; the
 // ownership check (git common dir equality) is what keeps a campaign from stashing, resetting or
 // removing another project's worktree. Prints the absolute path on stdout.
+// With `--branch` and `--base` it prints how to open that worktree instead, one JSON line `{path, branch, from, args}` (`worktreeStart`): an earlier
+// worker's worktree or branch is continued, never started over; `--fresh` starts over under the next free branch name. `args` is what to pass to `git`.
 // Exit 0: the path is free, empty, or a worktree of this clone; 1: it belongs to another clone or
 // is a non-empty non-git directory, or this campaign dir is not in a git repo; 2: usage error.
 
-const USAGE = 'Usage: bun run scripts/worktree-path.ts --issue <n> [--campaign-dir <dir>]';
+const USAGE = 'Usage: bun run scripts/worktree-path.ts --issue <n> [--branch <name> --base <ref> [--fresh]] [--campaign-dir <dir>]';
 
 /** The per-repo worktree root used when `scratchpad_dir` is unset: `<tmp>/blackhole/<owner>-<name>`. */
 export function defaultWorktreeRoot(repo: string | undefined, cloneTop: string, tmp: string = os.tmpdir()): string {
@@ -60,6 +65,9 @@ export function run(argv: string[], tmp: string = os.tmpdir()): Result {
   const flags = parseFlags(argv);
   const issue = flags.issue;
   if (typeof issue !== 'string' || !/^[1-9]\d*$/.test(issue)) return { code: 2, err: USAGE };
+  const { branch, base: from } = flags;
+  const isStart = branch !== undefined || from !== undefined || flags.fresh !== undefined;
+  if (isStart && (typeof branch !== 'string' || typeof from !== 'string' || (flags.fresh !== undefined && flags.fresh !== true))) return { code: 2, err: USAGE };
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   const base = path.dirname(campaignDir);
   const mine = gitCommonDir(base, realDeps.git);
@@ -80,7 +88,9 @@ export function run(argv: string[], tmp: string = os.tmpdir()): Result {
       };
     }
   }
-  return { code: 0, out: wt };
+  if (!isStart) return { code: 0, out: wt };
+  const start = worktreeStart({ repoRoot: base, wt, branch: branch as string, base: from as string, isFresh: flags.fresh === true, git: defaultGit });
+  return 'error' in start ? { code: 1, err: `worktree-path: ${start.error}` } : { code: 0, out: JSON.stringify(start) };
 }
 
 if (import.meta.main) {

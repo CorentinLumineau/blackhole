@@ -112,7 +112,7 @@ After context loss or session restart:
 1. Read `campaign-checkpoint.md` if present; else infer from `queue.json`
 2. Run forge sync (`forge-sync.md`)
 3. Validate queue + ledger with `validateStateWrite()` (see § Write order above — never `jq empty`)
-4. Resume in-flight issues at their `phase` — do not re-spawn completed work
+4. Resume issues at their `phase` — do not re-spawn completed work. The forge sync of step 2 already freed the entries whose worker was lost (`forge-sync.md` step 5): they are `ready` with their phase and branch
 4b. If an in-flight issue has an associated `wt-<issue>` (or, under `route.worker_isolation`, the isolation worktree its checkpoint Notes record: `phase-implement.md` § Blocked worktrees) and the worktree is dirty (or stash contains recovery tags), **pause implementer respawn** and follow [recovery-protocol.md](recovery-protocol.md) before continuing
 5. Increment `orchestrator_turn_id` on first post-recovery turn
 

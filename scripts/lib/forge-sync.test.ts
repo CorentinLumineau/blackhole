@@ -3,6 +3,7 @@ import { manifestOf } from './improvement-loop/fixture.ts';
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import type { ClaimView } from './claim-sync.ts';
 import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -1185,6 +1186,48 @@ describe('syncQueue — same-lane peer PR guard', () => {
     expect(r.queue.issues['6']).toMatchObject({ status: 'ready', phase: 'review', pr: 511, notes: null });
   });
 
+  test('the PR an entry works on stays its PR when an older one of the same issue is own too', () => {
+    const r = sync({
+      queue: { issues: { '5': { title: 'Issue 5', phase: 'review', status: 'ready', pr: 501, notes: null } } },
+      issues: [issue(5)],
+      prs: [pr(500, { headRefName: 'blackhole/issue-5', body: 'Closes #5' }), pr(501, { headRefName: 'blackhole/issue-5-retry', body: 'Closes #5' })],
+    });
+    expect(r.linked).toEqual([]);
+    expect(r.queue.issues['5']).toMatchObject({ pr: 501, phase: 'review' });
+  });
+
+  describe('an own-lane PR of another clone', () => {
+    const run = (over: Parameters<typeof sync>[0], prOver: Parameters<typeof pr>[1] = {}) =>
+      sync({ issues: [issue(5)], prs: [pr(500, { headRefName: 'blackhole/issue-5', body: 'Closes #5', ...prOver })], localBranches: MAIN_ONLY, ...over }).queue.issues['5'];
+    const claims = (over: Partial<ClaimView> = {}): ClaimView => ({ held: {}, lapsed: {}, takeable: new Set(), ...over });
+
+    test('is adopted once nobody holds the claim any more', () => {
+      expect(run({ claims: claims() })).toMatchObject({ status: 'blocked', pr: null });
+      expect(run({ claims: claims({ takeable: new Set(['5']) }) })).toMatchObject({ status: 'ready', phase: 'review', pr: 500 });
+      expect(run({ claims: claims({ held: { '5': 'in-progress:claude@bbbbbbbb' } }) })).toMatchObject({ status: 'blocked', pr: null, notes: 'another lane: in-progress:claude@bbbbbbbb' });
+    });
+
+    test('of another lane is adopted when that lane held the claim and let it lapse', () => {
+      const foreign = { headRefName: 'antigravity/issue-5' };
+      expect(run({ claims: claims({ takeable: new Set(['5']) }) }, foreign)).toMatchObject({ status: 'blocked', pr: null });
+      expect(run({ claims: claims({ takeable: new Set(['5']), lapsed: { '5': 'antigravity' } }) }, foreign)).toMatchObject({ status: 'ready', phase: 'review', pr: 500 });
+    });
+
+    test('is adopted without a claim ref after three days of silence', () => {
+      const silent = '2026-01-01T00:00:00Z';
+      expect(run({ issues: [issue(5, { updatedAt: silent })] }, { updatedAt: silent })).toMatchObject({ status: 'ready', phase: 'review', pr: 500 });
+    });
+  });
+
+  test('an open PR whose issue another PR finished is reported as superseded', () => {
+    const r = sync({
+      queue: { issues: { '5': { title: 'Issue 5', phase: 'done', status: 'merged', pr: 501 } } },
+      issues: [issue(5, { state: 'CLOSED' })],
+      prs: [pr(500, { headRefName: 'blackhole/issue-5', body: 'Closes #5' }), pr(501, { state: 'MERGED', body: 'Closes #5' })],
+    });
+    expect(r.superseded).toEqual([{ pr: 500, by: 501 }]);
+  });
+
   test('(f) in-flight and owner-gated entries keep their status and notes and do not link the peer PR', () => {
     const peerPr7 = pr(601, { headRefName: 'blackhole/issue-7', body: 'Closes #7' });
     const peerPr8 = pr(602, { headRefName: 'blackhole/issue-8', body: 'Closes #8' });
@@ -1382,6 +1425,12 @@ describe('syncQueue — blocked-entry recheck', () => {
     const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', recheck_at: 'old' } });
     const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck({ ownerDecisions: {}, read: new Set() }) });
     expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', recheck_at: 'old' });
+  });
+
+  test('a split parent stays blocked in phase done when its children land: it has no work of its own', () => {
+    const r = sync({ queue: queueOf({ '8': { phase: 'done', depends_on: [7], notes: 'split' } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', phase: 'done' });
+    expect(r.rechecked).toEqual([]);
   });
 
   test('a blocked entry whose depends_on blocker closed becomes ready; an open blocker keeps it blocked', () => {

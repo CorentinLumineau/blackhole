@@ -48,6 +48,7 @@
             "min_kpi_delta": { "type": "number" }
           }
         },
+        "perpetual": { "const": true, "description": "It never becomes done: with every milestone over it is designed again." },
         "pause_reason": { "type": "string", "description": "Set exactly while status is paused." },
         "resumed_at": { "type": "string" },
         "failed_prs": {

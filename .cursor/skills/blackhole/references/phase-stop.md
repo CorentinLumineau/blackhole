@@ -128,9 +128,9 @@ them.
 
 1. **Kill** every worker in `## In-flight workers` (today's mechanism — `interrupt: true` /
    harness-equivalent hard stop). Only this tier may do so.
-2. **Reset, don't drift** — for each just-killed worker's issue, set `queue.json` `status` back
-   to `ready` (or `blocked` with `notes: recovery-needed` if step 3 finds a dirty worktree) and
-   remove its row from `## In-flight workers`. This is a direct action the stop procedure
+2. **Reset, don't drift** — for each just-killed worker's issue, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lifecycle.ts move
+   --campaign-dir <abs .blackhole> --issue <N> --to ready` (or `--to blocked --notes recovery-needed` if
+   step 3 finds a dirty worktree), which also clears its dispatch stamp, and remove its row from `## In-flight workers`. This is a direct action the stop procedure
    performs itself — the orchestrator already knows no worker is running. Release each reset
    issue's claim (`orchestrator-dispatch.md` § Lane claim and release), then run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/release-claims.ts --campaign-dir .blackhole --issues <just-reset issues>` for the

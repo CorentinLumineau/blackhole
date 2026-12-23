@@ -56,6 +56,17 @@ describe('worktree-path run', () => {
     expect(run(['--issue', '12', '--campaign-dir', campaign], tmp).code).toBe(0);
   });
 
+  test('--branch and --base print how to open it; one without the other is a usage error', () => {
+    const campaign = makeClone(path.join(tmp, 'a'), { scratchpad_dir: path.join(tmp, 'shared') });
+    const at = (...args: string[]) => run(['--issue', '12', '--campaign-dir', campaign, ...args], tmp);
+    const wt = path.join(tmp, 'shared', 'wt-12');
+    const r = at('--branch', 'blackhole/issue-12', '--base', 'main');
+    expect(JSON.parse(r.out ?? '')).toEqual({ path: wt, branch: 'blackhole/issue-12', from: 'base', args: ['worktree', 'add', '--no-track', '-b', 'blackhole/issue-12', wt, 'main'] });
+    expect(at('--branch', 'blackhole/issue-12', '--base', 'nope')).toMatchObject({ code: 1 });
+    expect(at('--branch', 'blackhole/issue-12').code).toBe(2);
+    expect(at('--fresh').code).toBe(2);
+  });
+
   test("refuses another repo's worktree at the same path", () => {
     const shared = path.join(tmp, 'shared');
     const mine = makeClone(path.join(tmp, 'a'), { scratchpad_dir: shared });

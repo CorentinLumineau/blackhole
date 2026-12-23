@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'node:child_process';
+import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { ABLATIONS, type Ablation } from './lib/e2e/live/attestation.ts';
 import { CHECKOUT_ROOT } from './lib/e2e/scenarios.ts';
 import { DEFAULT_ATTESTATION_PATH, DEFAULT_EVALS_DIR, DEFAULT_PLUGIN_DIR, declaredHookEvents, evaluateSpike, miniHeld, runLive, runMiniCampaign, runSpike, spikePrintCommand, type SpikeVerdict } from './lib/e2e/live/commands.ts';
@@ -16,9 +17,27 @@ const USAGE = `usage:
 
 const RELATIVE_PLUGIN_DIR = 'plugins/blackhole-claude';
 
-function flag(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
+const VALUE_FLAGS: Record<string, string[]> = {
+  spike: ['plugin-dir', 'model', 'max-budget-usd'],
+  run: ['max-cost-usd', 'k', 'model', 'ablation', 'plugin-dir', 'evals-dir', 'out'],
+  mini: ['max-budget-usd', 'model', 'plugin-dir', 'dir'],
+};
+
+/** The command's flags. A typo throws: with a default in its place the command would spend usage on another run than the one asked for. */
+function readFlags(command: string, argv: string[]): Flags {
+  const flags = parseFlags(argv);
+  const refuse = (what: string): never => {
+    throw new Error(`${command}: ${what}\n${USAGE}`);
+  };
+  const unknown = unknownFlagKeys(flags, VALUE_FLAGS[command]!);
+  if (unknown.length) refuse(`unknown flag --${unknown.join(', --')}`);
+  const bare = Object.keys(flags).find((key) => flags[key] === true);
+  if (bare) refuse(`--${bare} needs a value`);
+  const twice = argv.find((arg, i) => arg.startsWith('--') && argv.indexOf(arg) !== i);
+  if (twice) refuse(`${twice} is given twice`);
+  const stray = argv.find((arg, i) => !arg.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+  if (stray !== undefined) refuse(`unexpected argument ${stray}`);
+  return flags;
 }
 
 function number(value: string | undefined, name: string): number {
@@ -49,48 +68,53 @@ function checkCaptures(baseline: string | undefined, plugin: string | undefined,
 
 function main(argv: string[]): number {
   const [command, ...rest] = argv;
-  const pluginDir = flag(rest, '--plugin-dir') ?? DEFAULT_PLUGIN_DIR;
+  if (!command || !Object.hasOwn(VALUE_FLAGS, command)) {
+    console.error(USAGE);
+    return 2;
+  }
+  const print = command === 'spike' && rest.includes('--print');
+  if (print) rest.splice(rest.indexOf('--print'), 1);
+  const checkAt = command === 'spike' ? rest.indexOf('--check') : -1;
+  const captures = checkAt >= 0 ? rest.splice(checkAt, 3).slice(1) : null;
+  const flags = readFlags(command, rest);
+  const flag = (name: string): string | undefined => flags[name] as string | undefined;
+  const pluginDir = flag('plugin-dir') ?? DEFAULT_PLUGIN_DIR;
   if (command === 'spike') {
-    const model = flag(rest, '--model') ?? 'sonnet';
-    const maxBudgetUsd = rest.includes('--max-budget-usd') ? number(flag(rest, '--max-budget-usd'), '--max-budget-usd') : 0.25;
-    if (rest.includes('--print')) {
-      console.log(spikePrintCommand({ pluginDir: flag(rest, '--plugin-dir') ?? RELATIVE_PLUGIN_DIR, model, maxBudgetUsd }));
+    const model = flag('model') ?? 'sonnet';
+    const maxBudgetUsd = 'max-budget-usd' in flags ? number(flag('max-budget-usd'), '--max-budget-usd') : 0.25;
+    if (print) {
+      console.log(spikePrintCommand({ pluginDir: flag('plugin-dir') ?? RELATIVE_PLUGIN_DIR, model, maxBudgetUsd }));
       return 0;
     }
-    const checkAt = rest.indexOf('--check');
-    const verdict = checkAt >= 0 ? checkCaptures(rest[checkAt + 1], rest[checkAt + 2], pluginDir) : runSpike({ pluginDir, model, maxBudgetUsd });
+    const verdict = captures ? checkCaptures(captures[0], captures[1], pluginDir) : runSpike({ pluginDir, model, maxBudgetUsd });
     console.log(verdict.pass ? 'spike: pass' : `spike: fail (${verdict.reasons.join(', ')})`);
     return verdict.pass ? 0 : 1;
   }
   if (command === 'run') {
-    const k = Number(flag(rest, '--k') ?? 3);
-    const model = flag(rest, '--model');
+    const k = Number(flag('k') ?? 3);
+    const model = flag('model');
     if (!model) throw new Error('--model is required: pin the model the attestation names');
     const commit = spawnSync('git', ['-C', CHECKOUT_ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
     const attestation = runLive({
       pluginDir,
       model,
-      maxCostUsd: number(flag(rest, '--max-cost-usd'), '--max-cost-usd'),
-      ablation: ablation(flag(rest, '--ablation')),
+      maxCostUsd: number(flag('max-cost-usd'), '--max-cost-usd'),
+      ablation: ablation(flag('ablation')),
       k,
-      evalsDir: flag(rest, '--evals-dir') ?? DEFAULT_EVALS_DIR,
-      outPath: flag(rest, '--out') ?? DEFAULT_ATTESTATION_PATH,
+      evalsDir: flag('evals-dir') ?? DEFAULT_EVALS_DIR,
+      outPath: flag('out') ?? DEFAULT_ATTESTATION_PATH,
       commit,
     });
     console.log(`live run: ${attestation.verdict}${attestation.fail_reasons.length ? ` (${attestation.fail_reasons.join(', ')})` : ''}`);
     return attestation.verdict === 'pass' ? 0 : 1;
   }
-  if (command === 'mini') {
-    const model = flag(rest, '--model');
-    if (!model) throw new Error('--model is required');
-    const maxBudgetUsd = number(flag(rest, '--max-budget-usd'), '--max-budget-usd');
-    const dir = flag(rest, '--dir') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-mini-'));
-    const run = runMiniCampaign({ pluginDir, model, maxBudgetUsd, dir });
-    console.log(JSON.stringify(run, null, 2));
-    return miniHeld(run) ? 0 : 1;
-  }
-  console.error(USAGE);
-  return 2;
+  const model = flag('model');
+  if (!model) throw new Error('--model is required');
+  const maxBudgetUsd = number(flag('max-budget-usd'), '--max-budget-usd');
+  const dir = flag('dir') ?? fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-live-mini-'));
+  const run = runMiniCampaign({ pluginDir, model, maxBudgetUsd, dir });
+  console.log(JSON.stringify(run, null, 2));
+  return miniHeld(run) ? 0 : 1;
 }
 
 if (import.meta.main) {

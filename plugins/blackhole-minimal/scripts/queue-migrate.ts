@@ -67,8 +67,11 @@ export function migrateQueueEntries(issues: Record<string, unknown>): { issues: 
     if (phase !== undefined && !(typeof phase === 'string' && QUEUE_PHASES.includes(phase))) {
       const mapped = typeof phase === 'string' ? LEGACY_PHASE_MAP[phase] : undefined;
       if (!mapped) throw legacyError(num, 'phase', phase, QUEUE_PHASES, LEGACY_PHASE_MAP);
-      entry = { ...entry, phase: mapped };
-      changes.push({ issue: num, field: 'phase', from: phase as string, to: mapped });
+      // Only a finished or blocked entry can be in phase `done`; one still open goes back to the step it waits for.
+      const isOpen = mapped === 'done' && (entry.status === 'ready' || entry.status === 'in-flight');
+      const to = isOpen ? (typeof entry.pr === 'number' ? 'review' : 'handle') : mapped;
+      entry = { ...entry, phase: to };
+      changes.push({ issue: num, field: 'phase', from: phase as string, to });
     }
     out[num] = entry;
   }

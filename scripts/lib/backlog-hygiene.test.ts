@@ -392,6 +392,26 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(closed).toEqual([[10, 'completed']]);
   });
 
+  test('a cited PR that could not be read is refused with the read error, and read once', async () => {
+    let reads = 0;
+    const report = await applyCloseProposals(
+      {
+        issueList: async () => [makeIssue(10), makeIssue(11)],
+        prView: async () => {
+          reads++;
+          throw new Error('HTTP 502\nBad Gateway');
+        },
+        issueComment: async () => {},
+        issueClose: async () => {},
+      },
+      [validDone(), { ...validDone(), number: 11 }],
+      { queue: null },
+    );
+    const reason = `cited PR #${validDone().evidence.pr} could not be read: HTTP 502 Bad Gateway`;
+    expect(report.rejected).toEqual([{ number: 10, reason }, { number: 11, reason }]);
+    expect(reads).toBe(1);
+  });
+
   describe('two proposals that name each other as the duplicate', () => {
     const duplicate = (number: number, duplicate_of: number): CloseProposal => ({ ...validDone(), number, verdict: 'duplicate', evidence: { note: 'same work', duplicate_of } });
     const apply = async (opts: { dryRun?: boolean; failOn?: number } = {}) => {

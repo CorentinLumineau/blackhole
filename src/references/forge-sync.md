@@ -46,7 +46,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
   milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
-- blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
+- blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`), renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane) with `another lane: <label|branch>`
   (`open PR: <branch>` for renovate/dependabot); only an entry carrying exactly that note goes back.
   With a lane set (`catchup.lane`, or `--lane <name>`) ownership is the own lane label, and the
@@ -56,7 +56,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`) is stale: the entry stays `ready` (or returns to
   `ready` from `another lane:`) and the next claim takes it over (`agent:*` never leases). The
   lease frees the label only: an open foreign PR closing the issue keeps its `another lane:` /
-  `open PR:` hold however inactive, as `claimIssue` returns `HELD` `open-pr` (#1726);
+  `open PR:` hold however inactive, as `claimIssue` returns `HELD` `open-pr` (#1726), unless that lane held the claim ref and let it lapse: then the PR is adopted;
 - keeps an entry whose adoption marker is live (`adopted.pr` equals its `pr`, any stage)
   adopted: its `pr`, phase and notes stay as recorded whatever lane label (a stale
   `in-progress:claude` included) or foreign PR the forge shows. A live `another session:` hold still
@@ -72,7 +72,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
   session id reclaims it once the claim is gone and the higher keeps its hold while that peer is
   live. The higher id cannot see why the peer dropped its claim: if the peer keeps heartbeating
   without claiming the issue, nobody claims it until that peer's record lapses (one lease);
-- links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set);
+- links the campaign's own open PR (see above), a closing keyword first, else a `<lane>/issue-N` branch (an optional `-<slug>` is allowed; `claude` and `blackhole` when no catchup lane is set). One pushed by another clone is adopted once its claim ref is takeable, or after 72 h of silence (`STALE_PR_HOURS`);
 - marks an issue `merged` only for a merged PR whose body closes it (`Closes`/`Fixes`/`Resolves
   #N`, as `reconcileMerged`), `closed` when the forge closed it; a forge-open issue stays open.
 
@@ -185,6 +185,7 @@ For each issue in `queue.json`:
 | `blocked` entry, issue open, owner-gated (`awaiting-*`, `blocked-escalated:`) with an `Owner decision PD-NN` comment from an OWNER, MEMBER or COLLABORATOR whose id is no longer in `pending-decisions.json`, is not the entry's `recheck_decision`, is newer than the entry's `recheck_at` when it has one, and is not held by a pending decision's `blocks` | `status: ready`, `notes: recheck-released owner-decision PD-NN`, `recheck_decision: PD-NN`; Gitea and GitLab derive the comment author's association from their repo permission (Gitea collaborator permission, GitLab project access level), because their comments carry none |
 | `blocked` entry, issue open, not owner-gated, every blocker landed (each `depends_on` number and same-repo `#N` in `notes`, other than the entry's own `pr`: issue closed or done in the queue, or PR merged) and no pending decision blocks it | `status: ready`, `notes: recheck-released blocker-landed #N,#M` |
 | No open PR blocks an open drain milestone of an active initiative (`phase-handle.md` § Drain milestones) | Set the milestone `closed`; one that is still blocked stays as it is, and the summary line names the PRs. All open PRs are read for this, only while such a milestone exists |
+| Lost worker, finished entry whose issue is open again, or a milestone or initiative status that no longer follows from its issues | Repaired or named in the summary line, per `recovery-protocol.md` § 11 |
 | Title, labels or milestone changed | Update `title`, `size`, `labels` (label names array) and `milestone` (title, or `null` if unassigned) from forge |
 | Still open, in queue | Refresh `depends_on` from body (step 6) |
 
@@ -248,7 +249,6 @@ matching GitHub issue body so the next forge sync does not drop inferred deps.
 - After handle infers or updates `depends_on`
 - After issue split sets child `depends_on`
 - After epic orchestration assigns child deps
-
 
 **Idempotent merge rules:**
 
@@ -540,7 +540,7 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
 4. **Stray phase labels**: remove stray `phase:*` labels on closed issues/PRs and open issues with no live `in-progress:*` claim and no `in-flight` queue entry (`findStrayPhaseLabels` / `executeStrayPhaseCleanup`).
 5. **State labels** (ADR-082): `planStateLabels` adds or removes the configured `claim_labels` and the `phase:*` label where the forge disagrees with `queue.json`, and adds a blocked entry's `park_kind` label (never removes one), own lane only, at most `STATE_LABEL_WRITE_CAP` forge requests per run (the rest is `deferred`).
 6. **Report**: `Backlog hygiene: released N, closed N, relabelled N, held N, unresolved N` (restated
-   in the launch summary), with `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
+   in the launch summary), with `superseded agent PRs closed N` (another merged PR finished every issue it names and it was quiet for a day; branch kept, a held PR never), `state labels N`, `deferred N (cap C)`, `state held N`, `state labels held: <reason>` and `claim_labels unset: N open issues carry in-progress:*` when they apply.
 
 ## Phase labels (issue #1778)
 

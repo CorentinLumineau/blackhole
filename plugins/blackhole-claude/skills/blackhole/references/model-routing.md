@@ -28,7 +28,8 @@ Before every worker spawn:
 4. **Effort follows the resolved tier** from step 1 — read the `Default effort (harness-native)`
    and `Rationale` columns for that tier row in § Harness tier ladders. No second pass, no
    separate bump table. Apply harness-native effort control surfaces per ladder notes (slug
-   suffix, spawn field, or session inheritance where no override exists).
+   suffix, spawn field, or session inheritance where no override exists). On Claude Code
+   the control surface is the agent file, never the spawn (§ Harness tier ladders).
 
 **Escalation rule:** when a worker returns `status: blocked` with `escalation_trigger`, the
 *next* spawn for the same issue and role bumps one tier (`economy → standard → premium`). Cap
@@ -93,10 +94,8 @@ accepts. **Default effort** and **Rationale** are folded per row — not a separ
 
 Session and subagent frontmatter can set extended thinking depth
 ([#67647](https://github.com/anthropics/claude-code/issues/67647),
-[#64706](https://github.com/anthropics/claude-code/issues/64706)). **Documented limitation:**
-the Workflow tool's `agent()` call cannot pin effort today
-([#68042](https://github.com/anthropics/claude-code/issues/68042)) — pin via tier family
-selection and document logical effort in the spawn footer.
+[#64706](https://github.com/anthropics/claude-code/issues/64706)). Pin the tier through the model
+family; the effort stays the agent file's (**Agent effort** below).
 
 | Tier | Model families (cheapest → most capable) | Default effort (harness-native) | Rationale |
 |------|------------------------------------------|----------------------------------|-----------|
@@ -108,12 +107,13 @@ Use harness-native identifiers; prefer latest version in each family. Opus and S
 think, and effort is their only depth control; both default to `medium`, so a role that needs
 `high` gets it only from an explicit setting.
 
-**Agent effort.** No Claude Code spawn surface sets effort, so the agent frontmatter `effort` is
-the value a subagent actually runs at; an agent without one runs at the host default. Every agent
-therefore declares one, set in `scripts/checks/agents.check.ts` `AGENT_FRONTMATTER_POLICY` (an
-agent with no row there fails `V-AGENT-01`). On Claude Code the frontmatter value wins: the
-tier-folded effort above is advisory and only recorded in the spawn footer, even where it differs
-(for example a `track: design` planner).
+**Agent effort.** The agent frontmatter `effort` is the one source: every agent declares it, set in
+`scripts/checks/agents.check.ts` `AGENT_FRONTMATTER_POLICY` (an agent with no row there fails
+`V-AGENT-01`). The `Agent` tool takes an `effort` parameter (since 2.1.292) and a Workflow `agent()`
+call takes an `effort` option; both override the frontmatter: **never pass either** on a campaign
+spawn, or one role runs at a depth no agent file states. The tier-folded effort above is
+therefore advisory and only recorded in the spawn footer, even where it differs (for example a
+`track: design` planner). `CLAUDE_CODE_EFFORT_LEVEL` on the host overrides both.
 
 **Context window.** A plugin agent type's context window comes from its frontmatter `model`,
 never from the spawn. A Workflow `agent({ model })` override (or an `Agent` `model` parameter)
@@ -152,7 +152,8 @@ When spawning workers, the orchestrator must pass **both**:
 
 1. **Track directive** (existing ADR-004 § Route-derived dispatch) — e.g. `track: design`
 2. **Resolved `model`** (this doc) — from task-tier matrix + harness ladder
-3. **Resolved effort** — from the same tier row's `Default effort` column
+3. **Resolved effort** — from the same tier row's `Default effort` column (footer only:
+   the agent file sets the effort, § Harness tier ladders)
 
 `planner` spawns: tier derives from `track` + `route{}` flags, not from implementer defaults.
 `implementer` / `reviewer` spawns: tier derives from role + security/size/review_iteration.
@@ -170,9 +171,9 @@ On a harness fan-out via a native deterministic orchestration primitive (Pattern
 — see [claude-code-native.md](claude-code-native.md)), every `agent()` call in the fan-out script
 **MUST** pin both `agentType` and `model` explicitly, and **effort where the harness exposes it**
 on the spawn surface. Background execution does not inherit the session model — an unpinned call
-silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code,
-`agent()` cannot set effort ([#68042](https://github.com/anthropics/claude-code/issues/68042)) —
-pin model family per tier and record logical effort in the footer.
+silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code, pin
+the model family only and record the logical effort in the footer: the agent file sets the effort
+(§ Harness tier ladders).
 
 Per-agentType pin table — maps the **existing** tiers from § Task-tier matrix above, no new tier
 and no alternate formula:
@@ -190,15 +191,15 @@ and no alternate formula:
 | security / `size:xl` bump (per § Route-derived tier bumps) | `premium` | high |
 
 This table is a pin-time restatement of § Task-tier matrix / § Harness tier ladders above, not a
-second source — resolve the tier from those tables first, then pin the resolved `model` (and
-harness-native effort when exposed) on the `agent()` call.
+second source — resolve the tier from those tables first, then pin the resolved `model` (and, on a
+harness other than Claude Code, its native effort when exposed) on the `agent()` call.
 
 ## Spawn checklist
 
 ```
 - [ ] Resolve task tier from role + track + route{} + escalation bumps
 - [ ] Pick cheapest slug in harness ladder for that tier
-- [ ] Apply tier-folded default effort from same ladder row (cost-optimized effort policy)
+- [ ] Apply tier-folded default effort from same ladder row (cost-optimized effort policy), in the footer only
 - [ ] Classification agents (router, investigator) → economy / low unless escalated
 - [ ] Design planner → premium / high; skip planner → economy / low; implementer → standard / medium (+ bumps)
 - [ ] Log MODEL_TIER footer with slug and logical effort on one line

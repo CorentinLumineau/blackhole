@@ -138,9 +138,7 @@ On a harness fan-out via a native deterministic orchestration primitive (Pattern
 — see [claude-code-native.md](claude-code-native.md)), every `agent()` call in the fan-out script
 **MUST** pin both `agentType` and `model` explicitly, and **effort where the harness exposes it**
 on the spawn surface. Background execution does not inherit the session model — an unpinned call
-silently defaults away from the cheapest-capable tier this doc specifies. On Claude Code,
-`agent()` cannot set effort ([#68042](https://github.com/anthropics/claude-code/issues/68042)) —
-pin model family per tier and record logical effort in the footer.
+silently defaults away from the cheapest-capable tier this doc specifies.
 
 Per-agentType pin table — maps the **existing** tiers from § Task-tier matrix above, no new tier
 and no alternate formula:
@@ -158,8 +156,8 @@ and no alternate formula:
 | security / `size:xl` bump (per § Route-derived tier bumps) | `premium` | high |
 
 This table is a pin-time restatement of § Task-tier matrix / § Harness tier ladders above, not a
-second source — resolve the tier from those tables first, then pin the resolved `model` (and
-harness-native effort when exposed) on the `agent()` call.
+second source — resolve the tier from those tables first, then pin the resolved `model` (and, on a
+harness other than Claude Code, its native effort when exposed) on the `agent()` call.
 
 ## Spawn checklist
 

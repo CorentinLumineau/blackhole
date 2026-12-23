@@ -151,6 +151,11 @@ describe('applyMilestoneDrops', () => {
     expect(input.a.milestones[0].dropped).toBeUndefined();
   });
 
+  test('ends as merged when one of its issues merged', () => {
+    const issues = { '3': { status: 'merged' } as QueueIssue, '4': { status: 'closed' } as QueueIssue };
+    expect(applyMilestoneDrops(section(), [drop(3), drop(4)], 'T1', issues).a.milestones[0].status).toBe('merged');
+  });
+
   test('keeps a milestone pending when every remaining issue was dropped only for claimed-elsewhere', () => {
     const single: Record<string, Initiative> = { a: { topic: 't', status: 'active', milestones: [{ id: 'M3', issues: [42], status: 'pending' }] } };
     const heldSingle = applyMilestoneDrops(single, [{ initiative: 'a', milestone: 'M3', issue: 42, reason: 'claimed-elsewhere' }], 'T1');

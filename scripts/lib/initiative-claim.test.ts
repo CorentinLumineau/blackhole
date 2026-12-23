@@ -4,6 +4,8 @@ import * as os from 'os';
 import * as path from 'path';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { claimIssue, type ClaimOps, type ClaimSnapshot } from './forge-adapter/claim.ts';
+import { claimRecord, memoryStore } from './claim-ref-fake.ts';
+import { acquireClaims, releaseClaims, type ClaimStore } from './claim-ref.ts';
 import { applyClaim, claimMilestone, DEFAULT_INITIATIVE_LANE, resolveInitiativeLane, reusableArtifacts, type ClaimDeps } from './initiative-claim.ts';
 import { validateStateWrite } from './state-write-guard.ts';
 
@@ -67,6 +69,43 @@ describe('re-check', () => {
     const f = fake();
     const out = await claimMilestone(f.deps, base({ 1: entry({ initiative: 'y', milestone_id: 'M1' }), 2: entry({ initiative: 'x', milestone_id: 'M9' }), 3: entry({ initiative: 'x', milestone_id: 'M1' }) }));
     expect(out).toEqual({ claimed: [3], dropped: [{ issue: 1, reason: 'moved' }, { issue: 2, reason: 'moved' }], unsynced: [] });
+  });
+});
+
+describe('claim refs', () => {
+  const T0 = Date.parse('2026-12-22T10:00:00Z');
+  const A = { lane: 'claude', holder: 'aaaaaaaaaaaa' };
+  const B = { lane: 'claude', holder: 'bbbbbbbbbbbb' };
+  const withRefs = (store: ClaimStore, me = A) => ({ refs: { me, acquire: (n: number[]) => acquireClaims(store, n, me, T0), release: (n: number[]) => void releaseClaims(store, n, me, T0) } });
+
+  test('of two campaigns claiming one milestone at once, one gets every issue and the other none', async () => {
+    const { store, hooks } = memoryStore();
+    hooks.beforeWrite.push(() => void acquireClaims(store, [1, 2, 3], B, T0));
+    const mine = await claimMilestone({ ...fake().deps, ...withRefs(store) }, base());
+    const rival = await claimMilestone({ ...fake().deps, ...withRefs(store, B) }, base());
+    expect(mine.claimed).toEqual([]);
+    expect(mine.dropped.map((d) => d.reason)).toEqual(['claimed-elsewhere', 'claimed-elsewhere', 'claimed-elsewhere']);
+    expect(rival.claimed).toEqual([1, 2, 3]);
+  });
+
+  test('an issue the forge turns down gives its ref back; the others keep theirs', async () => {
+    const { store, refs } = memoryStore();
+    const out = await claimMilestone({ ...fake({ 2: 'HELD' }).deps, ...withRefs(store) }, base());
+    expect(out.claimed).toEqual([1, 3]);
+    expect([1, 2, 3].map((n) => refs.get(n)?.record.state)).toEqual(['held', 'free', 'held']);
+  });
+
+  test('the branch an earlier holder left is continued; without an earlier claim it holds the issue', async () => {
+    const { store, refs } = memoryStore();
+    refs.set(2, { oid: 'x', record: claimRecord(B, T0 - 24 * 3_600_000) });
+    const out = await claimMilestone({ ...fake({}, ['blackhole/issue-2', 'blackhole/issue-3']).deps, ...withRefs(store) }, base());
+    expect(out.claimed).toEqual([1, 2]);
+    expect(out.dropped).toEqual([{ issue: 3, reason: 'claimed-elsewhere' }]);
+  });
+
+  test('a forge that takes no ref leaves the labels in charge and says so', async () => {
+    const out = await claimMilestone({ ...fake().deps, ...withRefs(memoryStore({ refuses: true }).store) }, base());
+    expect(out).toMatchObject({ claimed: [1, 2, 3], warning: expect.stringContaining('namespace not allowed') });
   });
 });
 

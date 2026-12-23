@@ -104,7 +104,7 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 |-------|--------|-------|
 | `pipeline_detection` | `{ actionman_workclaude: boolean, checked_at: ISO8601 }` \| absent | Optional (ADR-026); absent ≡ `{ actionman_workclaude: false, checked_at: null }`. Cached campaign-level detection of an installed ActionMan/workclaude review pipeline on the consumer forge, refreshed once per turn by `forge-sync.md`'s sync sequence — never re-derived per PR. `merge-gate.md` §6 `pipelineVerdict()` reads this cached flag to decide whether its C1 check applies at all |
 | `user_queue_order` | number[] \| absent | Owner pins only: issues the owner ordered ahead of the Pareto order (`clarify-gates.md` queue reorder, launch-gate scope order). Forge sync never writes it, so an ingested issue is ordered by its stored Pareto priority; absent or `[]` means pure Pareto order. Legacy ingest-appended entries are removed by `scripts/queue-migrate.ts` (§ Legacy values) |
-| `initiatives` | `{<initiative id>: {topic, status, brief?, stop_rules?, pause_reason?, resumed_at?, failed_prs?, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `paused` \| `done`; only an `active` one gets units. `brief` is `{problem?: string, goals?: string[], not_goals?: string[], success_kpi?: string}`, one-line texts of at most 1500 characters rendered: the scope every planner, implementer and reviewer of the initiative is given (`scripts/lib/initiative-brief.ts`), set with `initiative-design.ts --brief`. `stop_rules` is `{max_consecutive_failures?: number, min_kpi_delta?: number}` (`phase-handle.md` § Stop rules), `pause_reason` is set exactly while `paused`, `resumed_at` is when the owner last resumed it, and `failed_prs` is `{pr, at}[]`, its pull requests closed unmerged since the last merged one, written by the forge sync. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], drain?: {prs?: number[], stale_hours?: number}, status}`: `drain` makes it a drain milestone, over by its exit condition and not by its issues (`phase-handle.md` § Drain milestones); `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
+| `initiatives` | `{<initiative id>: {topic, status, perpetual?, brief?, stop_rules?, pause_reason?, resumed_at?, failed_prs?, milestones[]}}` \| absent | Optional; milestone-sized bundles of issues an initiative runs through the queue. `status` is `proposed` \| `active` \| `paused` \| `done`; only an `active` one gets units. `perpetual: true` (`initiative-design.ts --perpetual`) keeps it from ever becoming `done`. `brief` is `{problem?: string, goals?: string[], not_goals?: string[], success_kpi?: string}`, one-line texts of at most 1500 characters rendered: the scope every planner, implementer and reviewer of the initiative is given (`scripts/lib/initiative-brief.ts`), set with `initiative-design.ts --brief`. `stop_rules` is `{max_consecutive_failures?: number, min_kpi_delta?: number}` (`phase-handle.md` § Stop rules), `pause_reason` is set exactly while `paused`, `resumed_at` is when the owner last resumed it, and `failed_prs` is `{pr, at}[]`, its pull requests closed unmerged since the last merged one, written by the forge sync. Each milestone is `{id, issues: number[], touch_paths?: string[], depends_on?: string[], pr?: number \| null, dropped?: {issue, reason, at}[], drain?: {prs?: number[], stale_hours?: number}, status}`: `drain` makes it a drain milestone, over by its exit condition and not by its issues (`phase-handle.md` § Drain milestones); `id` is unique within the initiative, `issues` is a non-empty duplicate-free list of positive issue numbers, `depends_on` names other milestone ids of the same initiative (acyclic, never itself); `dropped` records an issue that left the milestone (`closed` or `moved` permanently, `claimed-elsewhere` transiently) without editing `issues`, and `status` is `pending` \| `in-flight` \| `merged` \| `closed` (`INITIATIVE_STATUSES`, `MILESTONE_STATUSES` in `scripts/lib/campaign-status/queue.ts`). `state-write-guard.ts` refuses a malformed section, judged on the written queue (`blackhole-state.md` § Write protocol). Absent means no initiative runs through this queue |
 
 **Per-issue fields** (`issues.<n>.*`):
 
@@ -182,7 +182,7 @@ only while no orchestrator runs: the orchestrator is the single writer of `queue
 | `status` | `done` | `merged` when the entry records a numeric `pr` (even if that PR was closed unmerged; the legacy entry does not say), else `closed`; the phase becomes `done` |
 | `status` | `in-review` | `in-flight`, with the phase set to `review` |
 | `status` | `excluded` | `blocked`, with `notes` starting `awaiting-user-clarification: legacy status excluded…` (any earlier note kept after `; `). It is an owner gate, so the promotion rule below never moves it to `ready` until the owner answers |
-| `phase` | `loop` | `done` |
+| `phase` | `loop` | `done`; on an entry still `ready` or `in-flight`, `review` with a `pr`, else `handle` |
 
 Every entry is kept. Any other undocumented value stops the migration, naming the entry, to be
 fixed by hand.
@@ -293,13 +293,9 @@ are unaffected). One-time backfill, run before that turn's Step 2 Ready-set comp
 
 ### Status transitions
 
-```
-blocked → ready        (dependencies satisfied, user gate cleared)
-ready → in-flight      (worker spawned)
-in-flight → ready      (review found BLOCK — back to implement, still in-flight until worker ends)
-in-flight → merged     (PR merged, issue closed; landing branch recorded in merged_into)
-* → closed             (superseded, duplicate, or wontfix)
-```
+Every allowed move, its guard and who makes it: `work-state-machine.md` § Transitions. The write guard refuses any
+other. A review that finds a BLOCK keeps the entry `in-flight` and sets its phase back to `implement`. `merged` and
+`closed` are final: an issue reopened on the forge stays finished in the queue and is reported.
 
 ## Scheduling algorithm
 
@@ -392,8 +388,8 @@ parent — the **tip** of the chain rooted at the lowest-numbered other issue wi
 overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-stack.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
 
 1. Cut the branch from the parent PR's `headRefName` returned as `<parentBranch>` (`<lane>/issue-<N>`
-   when a lane is active, else `blackhole/issue-<N>`: `git worktree add --no-track <path> -b
-   ${lane}/issue-<N> origin/<parentBranch>`) and open the PR with `--base <parentBranch>`.
+   when a lane is active, else `blackhole/issue-<N>`; `worktree-path.ts --base origin/<parentBranch>`,
+   `phase-implement.md`) and open the PR with `--base <parentBranch>`.
 2. Write `stacked_on: <parent>` and `merge_after: [<parent>]` in the same atomic write that sets
    `in-flight`, then run `scripts/stack-repair.ts capture --apply` for the tip (`merge-gate.md` § 7).
    A closed intermediate PR whose body carries a `Folded-Into: #<topPr>` trailer on its own line,

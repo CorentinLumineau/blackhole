@@ -12,7 +12,7 @@
 - [ ] bun run scripts/stack-parent.ts --queue .blackhole/queue.json --issue <issue> --repo-slug <owner/repo> --repo-root <abs> --forge <config.forge> (queue-dag.md Step 3b; `scripts/stack-check.ts --pr <P>` gates the opened PR, `phase-loop.md` Step 0.4); a named parent replaces `origin/main` below with `origin/<parentBranch>` and the PR uses `--base <parentBranch>` (`parentBranch` from the JSON output)
 - [ ] Blocked worktrees (`.blackhole/run-context.json` → `route.worker_isolation: "agent-worktree"`): skip the four worktree steps below (resolve the path, `git worktree add`, both `git config`) and run the dependency install in the worker's cwd instead of `wt-<issue>`; follow § Blocked worktrees instead
 - [ ] Resolve the worktree path, refusing another clone's: `wt=$(bun run scripts/worktree-path.ts --issue <issue> --campaign-dir <abs repo-root>/.blackhole) || exit 1` (a consumer repo pins `--cwd <plugin root>`); `<scratchpad>/wt-<issue>` below means `$wt`. Exit 1 = the path belongs to another repo or is a stray directory: never stash, reset or remove it, report it to the owner
-- [ ] git worktree add --no-track <scratchpad>/wt-<issue> -b ${lane}/issue-<issue> origin/main (V-BRANCH-03, issue #516; `blackhole/issue-<issue>` when no catchup lane is set; an adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11, ADR-084)
+- [ ] Open the worktree, continuing what an earlier worker left: after `git fetch origin`, `bun run scripts/worktree-path.ts --issue <issue> --branch ${lane}/issue-<issue> --base origin/main --campaign-dir <abs repo-root>/.blackhole` (V-BRANCH-03; `blackhole/issue-<issue>` when no catchup lane is set; add `--fresh` when the entry's last PR was closed unmerged) prints `{path, branch, from, args}`. Run `git -C <abs repo-root>` with `args` exactly as printed (`git worktree add --no-track <path> -b <branch> origin/main` for new work); `args: null` means the worktree is open, so go to the recovery step below. With `from` other than `base`, tell the implementer the branch already holds work and to continue it. Exit 1 = the path is open on another branch: recovery-protocol.md §4. An adopted entry at `adopted.stage: carry` accepts `adopted.head_ref` via gate module 11 (ADR-084)
 - [ ] git -C <scratchpad>/wt-<issue> config extensions.worktreeConfig true (one-time per repo, idempotent; issue #516 — required before `--worktree`-scoped config below can confine anything)
 - [ ] git -C <scratchpad>/wt-<issue> config --worktree push.default nothing (issue #516 — scoped to this worktree only; no bare `git push` can silently succeed here)
 - [ ] Contract claim labels: `bun run scripts/claim-labels.ts --issue <issue> --campaign-dir .blackhole` before spawning the implementer; exit 1 = warn in the turn notes, never block → orchestrator-dispatch.md § Contract claim labels
@@ -239,6 +239,10 @@ bun run verify
 `detectBuildOutputDrift` on `git status --porcelain`. Staged-but-uncommitted build output still
 reads as dirty porcelain, so verify fails with a false BLOCK if build output is not committed
 before verify. Commit source and regenerated mirrors in one commit, then verify.
+
+**Claim check**: immediately before every push, run `bun run scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`.
+On `LOST` another campaign took the issue over: do not push, return `status: "blocked"` with `escalation_trigger: "claim_lost"`.
+Any other answer goes on (`orchestrator-dispatch.md` § Lane claim and release).
 
 **Pre-PR forge duplicate guard**: immediately before `gh pr create`, run:
 

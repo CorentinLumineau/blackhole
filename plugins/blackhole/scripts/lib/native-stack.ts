@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { errorLine } from './error-line.ts';
 import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
@@ -308,8 +309,8 @@ export function dissolveNativeStack(opts: DissolveNativeStackOptions): DissolveR
   let member: boolean;
   try {
     member = stillMember();
-  } catch {
-    return { dissolved: false, reason: `native stack #${opts.stack}: membership of PR #${opts.topPr} could not be re-read after the DELETE`, attempts };
+  } catch (error) {
+    return { dissolved: false, reason: `native stack #${opts.stack}: membership of PR #${opts.topPr} could not be re-read after the DELETE: ${errorLine(error)}`, attempts };
   }
   if (member) {
     return { dissolved: false, reason: `PR #${opts.topPr} is still a member of native stack #${opts.stack} after the DELETE`, attempts };

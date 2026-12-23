@@ -128,7 +128,7 @@ Before scheduling cross-issue work as a long-lived initiative (`initiatives` in 
 
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts [--initiative <id>] [--campaign-dir <dir>]
-bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts --apply --activate --initiative <id> [--topic <t>] [--perpetual] [--brief <json file>] [--stop-rules <json file>] [--drain <json file>] [--campaign-dir <dir>]
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/initiative-design.ts --resume --initiative <id> [--brief <json file>] [--stop-rules <json file>] [--campaign-dir <dir>]
 ```
 
@@ -176,7 +176,7 @@ The campaign's own stale notice (`forge-sync.md` § Backlog hygiene) is not acti
 - **Issues**: `issues` holds the issues the pull requests close. Their fix rounds, reviews and merges run as drain work, as without an initiative. One that is still open and `ready` when the drain ends is free for the next design.
 - **End**: the forge sync of every turn checks the condition, sets the milestone `closed` when it holds, and names in its summary line what an open one still waits for. Never set the status by hand.
 - **Later drains**: the same command with a new `D<number>` puts another drain in front of every milestone that has not started.
-- **Perpetual initiative**: one that takes the whole ready backlog never becomes `done`. After a forge sync that added issues, run `--apply --activate --initiative <id>` again without the files; the sign-off that activated it covers the new milestones.
+- **Perpetual initiative**: `--perpetual` marks one that takes whatever becomes ready later, so it never becomes `done`; any other is `done` with its last milestone, and `done` is final. When the forge sync's summary line says it needs a new design, or a sync added issues, run `--apply --activate --initiative <id>` again without the files; the sign-off that activated it covers the new milestones.
 
 ## Phase label
 

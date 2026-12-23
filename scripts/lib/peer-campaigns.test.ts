@@ -6,6 +6,7 @@ import {
   isSessionId,
   joinTarget,
   livePeers,
+  ownerGoneAt,
   parseRecord,
   supersededSessions,
   withForgeLeg,
@@ -468,5 +469,25 @@ describe('withForgeLeg', () => {
     const peers = { ...solo, verdict: 'peers' as const };
     expect(withForgeLeg(peers, leg({})).verdict).toBe('peers');
     expect(withForgeLeg(peers, leg({ failed: [7] })).verdict).toBe('peers');
+  });
+});
+
+describe('ownerGoneAt', () => {
+  const at = Date.parse('2026-12-01T10:00:00.000Z');
+  const ran = (over: Partial<PeerRecord> = {}): PeerRecord => record({ host: 'box', host_pid: 11, started_at: '2026-12-01T09:00:00.000Z', heartbeat_at: '2026-12-01T10:05:00.000Z', ...over });
+  const gone = (records: PeerRecord[], alive: number[] = []) => ownerGoneAt(records, 'box', (pid) => alive.includes(pid))(at);
+
+  test('is true only when the process of each session running then no longer exists', () => {
+    expect(gone([ran()])).toBe(true);
+    expect(gone([ran()], [11])).toBe(false);
+    expect(gone([ran(), ran({ session: 'other', host_pid: 12 })], [12])).toBe(false);
+  });
+
+  test('proves nothing from no record, another host, a missing process id or a session that ran at another time', () => {
+    expect(gone([])).toBe(false);
+    expect(gone([ran({ host: 'elsewhere' })])).toBe(false);
+    expect(gone([ran({ host_pid: null })])).toBe(false);
+    expect(gone([ran({ started_at: '2026-12-01T10:30:00.000Z', heartbeat_at: '2026-12-01T10:40:00.000Z' })])).toBe(false);
+    expect(gone([ran({ started_at: '2026-12-01T01:00:00.000Z', heartbeat_at: '2026-12-01T02:00:00.000Z' })])).toBe(false);
   });
 });

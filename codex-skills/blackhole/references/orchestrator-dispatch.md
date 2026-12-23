@@ -123,7 +123,7 @@ Blocker Gate mechanism (§ Human-in-the-Loop (HITL) & Blocker Gating below), unc
 
 **Trigger condition**: `implementer` returns `status: blocked` with `escalation_trigger` set
 (`failed_attempts`, `touch_paths_overrun`, `merge_conflict_semantic`,
-`environmental_blocker`, or `dispatch_refused` — `worker-schemas.md` § `escalation_trigger`).
+`environmental_blocker`, `dispatch_refused`, or `claim_lost` — `worker-schemas.md` § `escalation_trigger`).
 
 **`merge_conflict_semantic` branch** (issue #450): when `escalation_trigger ===
 'merge_conflict_semantic'`, route to the HITL Blocker Gate (`orchestrator.md` §
@@ -162,6 +162,9 @@ Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do no
 3. **Resume**: once the gate exits 0, clear `notes` and transition `blocked -> ready`; the
    Blocked-Iteration Counter (`checkpoint-protocol.md`) backstops to HITL after 3 consecutive
    `blocked` turns.
+
+**`claim_lost` branch**: another campaign holds the issue now. Run the forge sync, which blocks the entry with
+that campaign's name; spawn nothing for it until the note is gone.
 
 For `failed_attempts` or `touch_paths_overrun` only — do **not** re-spawn `implementer` and do
 not treat this as a generic worker error — route to root-cause investigation instead:
@@ -417,12 +420,19 @@ above is what closes the gap, not a reason to treat the spawn prompt as self-aut
 
 ## Lane claim and release (ADR-054 C4)
 
-Applies on every dispatch. With a lane set (`catchup.lane` in `config.json`, or `--lane` for one
-invocation) the claim writes the account's statement on the forge; with no lane it only probes the forge
-and writes nothing. The claim is the account's statement on the
-forge: the label `in-progress:<lane>` plus the assignee, under the fixed 24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`).
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/claim.ts` is the one command; it prints one JSON line `{verdict, issue,
-lane, user, held_by}`. Besides another lane's live claim, `HELD` answers for an open PR linking the issue
+Applies on every dispatch. `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/claim.ts` is the one command; it prints one JSON line
+`{verdict, issue, lane, user, held_by, warning}`.
+
+**The claim ref decides** (`scripts/lib/claim-ref.ts`, ADR-139 § 5), with or without a lane: the git ref
+`refs/blackhole/claims/issue-<N>` on `origin` names one campaign on one machine, so two hosts, two lanes or
+two clones of one lane never both win. It is renewed by every forge sync while the issue has a worker, a PR or a
+milestone in flight. Not renewed for 2 hours it is expired, and 4 hours later another campaign may take it over
+and continue its branch. `held_by` is then `<lane>@<holder>`.
+
+**The label follows.** With a lane set (`catchup.lane` in `config.json`, or `--lane` for one invocation) the claim
+also writes `in-progress:<lane>` plus the assignee, for people and for tools that know no claim ref, under the fixed
+24-hour lease (`DEFAULT_CLAIM_LEASE_HOURS`); with no lane it only probes for such signs. `warning` says the forge took
+no claim ref and only the labels protect the issue: report it once per session. `HELD` also answers for an open PR linking the issue
 that the queue entry does not own (`open-pr`) and for a remote issue branch with a commit inside the
 lease that is not the entry's own (`branch:<ref>`); the branch leg reads the refs the turn-start
 `git fetch --prune` brought in, so run it after that fetch. `held_by` is one token.
@@ -433,12 +443,16 @@ lease that is not the entry's own (`branch:<ref>`); the branch leg reads the ref
 | Verdict | Action |
 |---------|--------|
 | `CLAIMED`, `ALREADY-OWN`, `RECLAIMED` (a stale claim taken over), `SKIP` (no lane, `probed: true` and the probe clear, or `probed: false` with no `repo` to read) | dispatch |
-| `HELD` (a live claim of another lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
+| `HELD` (a live claim of another campaign or lane), `CLOSED` | do not dispatch: `status: blocked`, `notes: another lane: in-progress:<held_by>` (the form `forge-sync` writes) |
 | `HELD` with `held_by` `open-pr` or `branch:<ref>` | do not dispatch: `status: blocked`, `notes: open PR: <held_by>` |
 | `CAP-REACHED` (open agent PRs at `wave_scheduling.max_open_agent_prs`, default 6) | do not dispatch: keep `ready`; finish or close an open agent PR first (`priority:P0` and fixes to existing open PRs are exempt) |
 | exit 1 (forge failure) | do not dispatch this turn; retry next turn |
 
 `peer-campaigns.ts detect --issue <N>` reads the same probe for the peer verdict (`reach: "clone+forge"`); it is advisory, and the row above stays the dispatch decision.
+
+**Check before a push and before a merge.** `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
+renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
+worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
@@ -455,11 +469,13 @@ On release, park (`blocked-*`) and campaign end, also run `bun run "${BLACKHOLE_
 
 An initiative milestone is claimed once, at its plan start (`phase-plan.md` § Initiative milestone claim), through
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --campaign-dir .blackhole [--lane <name>]`, which
-labels the survivors `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
+wins the claim refs of every issue nobody else holds in one write and labels them `in-progress:<lane>` under the host lane (`--lane`, `catchup.lane`, or `claude` by default); it
 replaces the per-issue claim of § Lane claim and release for those issues. Dispatch the plan, implement and review steps
 only for issues the output lists as `claimed`. Release with
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/initiative-claim.ts --initiative <id> --milestone <M> --release --campaign-dir .blackhole [--lane <name>]`
-when the milestone's PR merges or the milestone is abandoned.
+when the milestone's PR merges or the milestone is abandoned. It also sets the milestone back to `pending` (or to its end
+status when no issue is left) and clears the claim fields of its issues. An issue it lists under `kept` has a worker or an
+open PR and holds the milestone: finish it, or reset its entry first (`phase-stop.md`), then release again.
 
 ## Contract claim labels
 

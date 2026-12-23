@@ -3,6 +3,8 @@ import * as path from 'path';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { branchNamesIssue } from './claim-release.ts';
+import type { AcquireOutcome, ClaimHolder } from './claim-ref.ts';
+import { guardAfterClaim, isInheritedBranch } from './claim-sync.ts';
 import type { ClaimLease, ClaimResult } from './forge-adapter/types.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, ownLanes } from './lane.ts';
 import { landedPlan } from './stage-document.ts';
@@ -21,11 +23,16 @@ export type ClaimDeps = {
   claim: (issue: number, lane: string, user: string, lease?: ClaimLease) => Promise<ClaimResult>;
   /** Names of the remote heads; throws when they cannot be read, so an unverifiable check labels nothing. */
   remoteBranches: () => Promise<string[]>;
+  /** The claim refs of the campaign; absent when there are none to take. */
+  refs?: { me: ClaimHolder; acquire: (issues: number[]) => AcquireOutcome; release: (issues: number[]) => void };
 };
-export type ClaimOutcome = { claimed: number[]; dropped: Array<{ issue: number; reason: MilestoneDropReason }>; unsynced: number[] };
+export type ClaimOutcome = { claimed: number[]; dropped: Array<{ issue: number; reason: MilestoneDropReason }>; unsynced: number[]; warning?: string };
 export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null };
 
-/** Re-checks and claims the milestone's issues in listed order; throws when the milestone is not eligible to plan now. */
+/**
+ * Re-checks and claims the milestone's issues; throws when the milestone is not eligible to plan now. The claim refs of every
+ * issue nobody else holds are won in one write, so two campaigns never share a milestone issue by issue. Labels follow.
+ */
 export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<ClaimOutcome> {
   const { issues, initiative, milestone, user } = args;
   const ini = args.initiatives[initiative];
@@ -40,25 +47,37 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
   const claimLane = resolveInitiativeLane(args.hostLane);
   const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
-  let heads: string[] | undefined;
+  const open: number[] = [];
   for (const n of m.issues) {
     const entry = issues[String(n)];
     if (permanent.has(n)) continue;
     if (!entry) out.unsynced.push(n);
     else if (DONE_STATUSES.includes(entry.status)) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
-    else {
-      heads ??= (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
-      if (heads.some((b) => branchNamesIssue(b, n))) {
-        if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
-        continue;
-      }
-      const { verdict } = await deps.claim(n, claimLane, user, lease);
-      if (verdict === 'HELD') {
-        if (!held.has(n)) out.dropped.push({ issue: n, reason: 'claimed-elsewhere' });
-      } else if (verdict === 'CLOSED') out.dropped.push({ issue: n, reason: 'closed' });
-      else out.claimed.push(n);
+    else open.push(n);
+  }
+  if (!open.length) return out;
+  const heads = (await deps.remoteBranches()).filter((b) => !b.startsWith(`initiative/${initiative}-`));
+  const refs = deps.refs?.acquire(open);
+  if (refs?.refused) out.warning = `the forge took no claim ref (${refs.refused}); only the labels protect these issues`;
+  const claimOne = async (n: number): Promise<MilestoneDropReason | null> => {
+    if (refs?.lost.some((l) => l.issue === n)) return 'claimed-elsewhere';
+    const before = refs?.before.get(n);
+    if (heads.some((b) => branchNamesIssue(b, n) && !(deps.refs && isInheritedBranch(b, n, before, deps.refs.me)))) return 'claimed-elsewhere';
+    const guard = deps.refs ? guardAfterClaim(lease.guard ?? {}, before ?? null, deps.refs.me) : lease.guard;
+    const { verdict } = await deps.claim(n, claimLane, user, { ...lease, guard });
+    return verdict === 'HELD' ? 'claimed-elsewhere' : verdict === 'CLOSED' ? 'closed' : null;
+  };
+  try {
+    for (const n of open) {
+      const reason = await claimOne(n);
+      if (reason === null) out.claimed.push(n);
+      else if (reason !== 'claimed-elsewhere' || !held.has(n)) out.dropped.push({ issue: n, reason });
     }
+  } finally {
+    const isWorked = ({ status, dispatch, pr }: QueueIssue): boolean => status === 'in-flight' || dispatch !== undefined || typeof pr === 'number';
+    const unused = refs?.won.filter((n) => !out.claimed.includes(n) && !isWorked(issues[String(n)])) ?? [];
+    if (unused.length) deps.refs?.release(unused);
   }
   return out;
 }
@@ -80,7 +99,7 @@ export function applyClaim(args: Pick<ClaimArgs, 'issues' | 'initiatives' | 'ini
     }
   }
   const drops = outcome.dropped.map((d) => ({ initiative, milestone, ...d }));
-  return { issues, initiatives: applyMilestoneDrops(flown, drops, at) };
+  return { issues, initiatives: applyMilestoneDrops(flown, drops, at, issues) };
 }
 
 /** The earlier plan, design note and staged manifest of `issue` that exist in the campaign dir, else its plan under `documentation/plans/`, for the milestone planner to read. */

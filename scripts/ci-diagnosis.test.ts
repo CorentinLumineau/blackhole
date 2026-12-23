@@ -212,6 +212,19 @@ describe('diagnoseCi with fixture gh runner', () => {
     expect(result.failing_checks[0].failingPaths).toEqual(['src/a.test.ts']);
   });
 
+  test.each<[string, GhRunner['getJobLog']]>([
+    ['the job log was not read: HTTP 410', async () => { throw new Error('HTTP 410'); }],
+    ['the job log is empty', async () => ''],
+  ])('the run-level fallback says why: %s', async (cause, getJobLog) => {
+    const stderr = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await diagnoseCi(42, 'owner/repo', { ...genuineRunner, getJobLog, getFailedRunLog: async () => '' });
+      expect(stderr.mock.calls.flat()).toContain(`step-log fallback: using gh run view --log-failed for job 1001 (test), ${cause}`);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
   test('failing_checks skips a step whose log yields no fingerprint', async () => {
     const blank: GhRunner = { ...genuineRunner, getJobLog: async () => '', getFailedRunLog: async () => '' };
     const result = await diagnoseCi(42, 'owner/repo', blank);
