@@ -8,6 +8,7 @@ import { LIFECYCLE_SCHEMA_VERSION } from './lib/lifecycle-doc.ts';
 import { MACHINES } from './lib/lifecycle.ts';
 import { PEER_LEASE_MINUTES, PEER_ROLES, parseRecord } from './lib/peer-campaigns.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
+import { decideScale, parseScaleInput, SCALE_SCHEMA_VERSION, SCALE_TERMS } from './lib/scale.ts';
 import {
   LEDGER_STATUSES, LEGACY_SEVERITY_ALIASES, LEGACY_STATUS_ALIASES, LEGACY_VERIFICATION_MODE_ALIASES, SEVERITIES, TRIGGERS, VERIFICATION_MODES,
 } from './lib/worker-json/constants.ts';
@@ -17,6 +18,7 @@ const readJson = (rel: string): any => JSON.parse(fs.readFileSync(path.join(root
 const queue: Schema = readJson('schemas/queue.json');
 const ledger: Schema = readJson('schemas/findings-ledger.json');
 const session: Schema = readJson('schemas/campaign-session.json');
+const scaling: Schema = readJson('schemas/scaling.json');
 
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -63,11 +65,32 @@ const tableFields = (rel: string, heading: string): string[] => {
 
 describe('published state schemas', () => {
   test('each carries integer version keys and never closes an object to unknown keys', () => {
-    for (const s of [queue, ledger, session]) {
+    for (const s of [queue, ledger, session, scaling]) {
       expect(Number.isInteger(s.schema_version)).toBe(true);
       expect(s.backward_compatible_since).toBeLessThanOrEqual(s.schema_version);
       expect(JSON.stringify(s)).not.toContain('"additionalProperties":false');
     }
+  });
+
+  test('the scaling contract describes what decideScale reads and prints', () => {
+    const { input: inputSchema, decision, term } = scaling.$defs;
+    expect(scaling.schema_version).toBe(SCALE_SCHEMA_VERSION);
+    expect(term.enum).toEqual([...SCALE_TERMS]);
+    const full = {
+      schema_version: 1, live: 2, ready: 9, parallel_max: 4, scaling: { floor: 1, cap: 12, mb_per_worker: 1000 }, ceiling: { workers: 11, reason: 'one-off cap' },
+      previous: { capacity: 4, target: 4, age_minutes: 3.5 }, tokens_fit: 10, pace: 'ok', forge_api: null, stop: null,
+      host: { mem_available_mb: 9000, load1: 1.5, cores: 12, mem_pressure_avg60: 0.2 }, ci: { idle_runners: 1, busy_runners: 2, queued_jobs: 9, queue_allowance: 1 }, free_slots: 6,
+    };
+    expect(Object.keys(inputSchema.properties).sort()).toEqual(Object.keys(full).sort());
+    for (const raw of [full, { live: 0, ready: 0, parallel_max: 4 }, { ...full, stop: 'weekly line' }]) {
+      expect(errorsOf(inputSchema, raw, scaling)).toEqual([]);
+      const { input, ignored } = parseScaleInput(raw);
+      expect(ignored).toEqual([]);
+      const out = decideScale(input);
+      expect(errorsOf(decision, out, scaling)).toEqual([]);
+      expect(Object.keys(decision.properties).sort()).toEqual(Object.keys(out).sort());
+    }
+    expect(errorsOf(inputSchema, { live: 0, ready: 0, parallel_max: 4, pace: 'slow' }, scaling)).not.toEqual([]);
   });
 
   test('the enums are the ones the write guard and the session registry enforce', () => {
@@ -155,7 +178,7 @@ describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
     });
   });
 

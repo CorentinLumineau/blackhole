@@ -1,7 +1,7 @@
 import { checkpointItems, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
-import { cappedParallelMax } from './budget.ts';
+import { cappedParallelMax, scalingNote } from './budget.ts';
 import { plural } from './launch-config-rows.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
@@ -106,7 +106,7 @@ export function buildConfigRows(
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${CONFIDENCE_THRESHOLD}` },
-    { key: 'Concurrency', value: concurrency.note ? `${plural(concurrency.workers, 'worker')} (${concurrency.note})` : `${concurrency.workers} workers${incident}` },
+    { key: 'Concurrency', value: [concurrency.note ? `${plural(concurrency.workers, 'worker', 'workers')} (${concurrency.note})` : `${plural(concurrency.workers, 'worker', 'workers')}${incident}`, scalingNote(c as Record<string, unknown>)].filter(Boolean).join(', ') },
     { key: 'Verification', value: verification },
     { key: 'Issue filter', value: scopeFilter(c) },
     { key: 'Kaizen', value: c.kaizen?.enabled ? 'on' : 'off' },

@@ -9,7 +9,9 @@ import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
-import { appendPaceLog, buildPaceRecord, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
+import { incidentArmed, parallelMaxOf } from './lib/campaign-status/budget.ts';
+import { readScaling, type ScaleInput } from './lib/scale.ts';
+import { appendPaceLog, buildPaceRecord, readPreviousScale, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
 import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { capWorkersByRoute, readRecordedWorkerCap } from './lib/run-context.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
@@ -36,7 +38,6 @@ import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './
 
 const USAGE =
   'Usage: bun run scripts/wave-plan.ts plan [--write] [--catchup] [--campaign-dir <dir>]... [--pace <json|file>] [--usage <json|file>] [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--record-milestones]\n       bun run scripts/wave-plan.ts check-batch <n,n,...> [--light-only] [--campaign-dir <dir>]\n       bun run scripts/wave-plan.ts check --proposal <json|file> [--catchup] [--campaign-dir <dir>]... --pace <json|file> --usage <json|file> [--resource <json|file>] [--gh-budget <json|file>] [--parallel-max <n>] [--no-pace-log]';
-const DEFAULT_PARALLEL_MAX = 4;
 
 const fail = (code: number, message: string): never => {
   console.error(message);
@@ -69,7 +70,7 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
   }
 }
 
-type Config = { repo?: string; parallel_max?: number; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown; catchup?: unknown };
+type Config = { repo?: string; parallel_max?: number; scaling?: unknown; incident_mode?: unknown; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; decisions?: unknown; catchup?: unknown };
 
 function checkBatchMain(argv: string[]): void {
   const lightOnly = argv.includes('--light-only');
@@ -174,7 +175,7 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
       ? parallelFlag
       : isCatchup && usage && typeof usage.workers === 'number'
         ? usage.workers
-        : (configs[0].parallel_max ?? DEFAULT_PARALLEL_MAX);
+        : parallelMaxOf({ parallel_max: configs[0].parallel_max });
   // A checkout that cannot add worktrees (run-context.json `worker_cap`) bounds the wave whatever was requested.
   let recorded: Array<number | null>;
   try {
@@ -183,12 +184,28 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     return fail(noQueueCode, `wave-plan: cannot read the recorded worker cap: ${error instanceof Error ? error.message : String(error)}`);
   }
   const caps = recorded.filter((cap): cap is number => cap !== null);
-  const parallelMax = capWorkersByRoute(requested, caps.length ? Math.min(...caps) : null).workers;
+  const route = capWorkersByRoute(requested, caps.length ? Math.min(...caps) : null);
+  const parallelMax = route.workers;
+  let scaling: WaveInput['scaling'];
+  try {
+    scaling = readScaling(configs[0], requested);
+  } catch (error) {
+    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  // Each of these bounds the wave whatever `scaling.cap` allows; the lowest is the one worth naming.
+  const ceilings: NonNullable<ScaleInput['ceiling']>[] = [
+    ...configs.filter(incidentArmed).map((c) => ({ workers: parallelMaxOf(c), reason: 'incident mode' })),
+    ...(parallelFlag !== null ? [{ workers: parallelFlag, reason: `--parallel-max ${parallelFlag}` }] : []),
+    ...(caps.length ? [{ workers: Math.min(...caps), reason: 'worktrees cannot be added in this checkout' }] : []),
+  ];
   const ghBudget = gateFlag(flags['gh-budget'], 'gh-budget');
   if (ghBudget !== null && !isGhBudgetVerdict(ghBudget)) fail(2, `--gh-budget needs the gh-budget verdict JSON\n${USAGE}`);
   const input: WaveInput = {
     campaigns,
     parallelMax,
+    scaling,
+    ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,
+    previousScale: readPreviousScale(path.join(dirs[0], 'pace-log.jsonl'), Date.now()),
     pace: gateFlag(flags.pace, 'pace') as WaveInput['pace'],
     usage,
     resource: gateFlag(flags.resource, 'resource') as WaveInput['resource'],
@@ -253,6 +270,7 @@ function checkMain(argv: string[]): void {
       isUsageRecordVerdict(input.usage) ? input.usage : null,
       receipt,
       input.ghBudget ?? null,
+      result.expected.scale,
     );
     // The receipt above already approves the wave; a diagnostic log must not turn that into a refusal.
     for (const dir of dirs) {

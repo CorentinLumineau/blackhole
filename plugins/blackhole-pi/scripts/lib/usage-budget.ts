@@ -1,3 +1,4 @@
+import type { CiCapacity } from './ci-capacity.ts';
 import { RATE_WINDOW_NAMES, type RateLimits } from './rate-limit-cache.ts';
 
 // Usage-budget gate: owner-set two-tier thresholds per rate-limit window, and a worker count
@@ -28,6 +29,10 @@ export type UsageBudgetConfig = {
 export type UsageVerdictName = 'GO' | 'NO-SPAWN' | 'STOP-WORKERS' | 'NO-NEW-STARTS' | 'STOP-CAMPAIGN' | 'PACE-WAIT' | 'SKIP' | 'unavailable';
 
 export type UsageVerdict = {
+  /** What `workers` was before the CI and slot caps lowered it, up to `scaling.cap`; set by `usage-budget.ts` with the two readings. */
+  fit?: number;
+  ci?: CiCapacity | null;
+  free_slots?: number | null;
   verdict: UsageVerdictName;
   workers: number;
   reasons: string[];

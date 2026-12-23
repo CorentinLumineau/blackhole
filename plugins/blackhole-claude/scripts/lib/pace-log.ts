@@ -2,6 +2,7 @@ import { readJsonl, writeJsonlCapped } from './fs.ts';
 import { VERDICT_NAMES, type GhBudgetVerdict, type GhBudgetVerdictName } from './gh-budget.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
+import type { ScaleDecision, ScaleInput } from './scale.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 
 // Per-spawn-round telemetry (.blackhole/pace-log.jsonl, blackhole-state.md § Paths): one JSON line
@@ -38,6 +39,8 @@ export type PaceRecord = {
   usage?: UsageRecord | null;
   receipt?: { receipt_id: string; units: string[]; light_only: boolean; held: string[] };
   gh_budget?: { verdict: GhBudgetVerdictName; reset: number | null } | null;
+  /** How many workers the wave aimed at and why (`decideScale`); the next wave grows from it. */
+  scale?: ScaleDecision;
   effective: number;
   rate_limit_stop: boolean;
   reasons: string[];
@@ -56,6 +59,7 @@ export const buildPaceRecord = (
   usage: UsageGateOutput | null = null,
   receipt: ReceiptInput | null = null,
   ghBudget: GhBudgetInput | null = null,
+  scale: ScaleDecision | null = null,
 ): PaceRecord => {
   const counts = [pace.concurrency];
   // unavailable must fail open: a missing host sample never cuts the batch to 0, even if a
@@ -80,6 +84,7 @@ export const buildPaceRecord = (
       ? { receipt: { receipt_id: receipt.receipt_id, units: receipt.units.map((u) => u.id), light_only: receipt.slots.light_only, held: receipt.held.map((h) => `${h.id}: ${h.reason}`) } }
       : {}),
     gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
+    ...(scale ? { scale } : {}),
     effective: Math.min(...counts),
     // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
     rate_limit_stop: pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop',
@@ -121,16 +126,26 @@ const readRecords = (logPath: string): PaceRecord[] => readJsonl(logPath, isReco
 
 export const appendPaceLog = (logPath: string, record: PaceRecord, maxLines = MAX_LINES): void => {
   const rid = record.receipt?.receipt_id;
-  const existing = rid ? readRecords(logPath).filter((r) => r.receipt?.receipt_id !== rid) : readRecords(logPath);
-  writeJsonlCapped(logPath, [...existing, record], maxLines);
+  const all = readRecords(logPath);
+  const existing = rid ? all.filter((r) => r.receipt?.receipt_id !== rid) : all;
+  // `pace-log.ts` records the round of a receipt again without the plan at hand: the decision `check` logged stays.
+  const scale = record.scale ?? (rid ? all.find((r) => r.receipt?.receipt_id === rid)?.scale : undefined);
+  writeJsonlCapped(logPath, [...existing, scale ? { ...record, scale } : record], maxLines);
 };
 
 export const readLatestPaceRecord = (logPath: string): PaceRecord | null => readRecords(logPath).at(-1) ?? null;
+
+/** The newest logged scale decision, as `decideScale` takes it; null when none was logged. */
+export const readPreviousScale = (logPath: string, nowMs: number): ScaleInput['previous'] => {
+  const last = readRecords(logPath).filter((r) => isCount(r.scale?.capacity) && isCount(r.scale?.target)).at(-1);
+  return last ? { capacity: last.scale!.capacity, target: last.scale!.target, age_minutes: Math.max(0, (nowMs - Date.parse(last.at)) / 60_000) } : null;
+};
 
 export const formatPaceLine = (r: PaceRecord): string => {
   const resource = r.resource ? `, resource ${r.resource.verdict}` : '';
   const usage = r.usage ? `, usage ${r.usage.verdict}${r.usage.wake_at ? ` until ${new Date(r.usage.wake_at * 1000).toISOString()}` : ''}` : '';
   const ghBudget = r.gh_budget ? `, gh-budget ${r.gh_budget.verdict}` : '';
   const why = r.reasons[0] ? ` (${r.reasons[0]})` : '';
-  return `Pace: ${r.pace.verdict}${resource}${usage}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why} @ ${r.at}`;
+  const scale = r.scale ? `. Workers: ${r.scale.reason}` : '';
+  return `Pace: ${r.pace.verdict}${resource}${usage}${ghBudget}, planned ${r.planned}, effective ${r.effective}${why}${scale} @ ${r.at}`;
 };

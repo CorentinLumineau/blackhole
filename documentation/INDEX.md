@@ -371,6 +371,7 @@
 | plans/plan-initiative-design-apply-activate-installs-an-initiative-through-installstatefile.md | initiative-design.ts --apply --activate installs initiatives.<id> through installStateFile (issue #2692) | plan | archived | on issue-close #2692 |
 | plans/plan-journal-de-d-cisions-consultable.md | Plan for the docs-only design slice of the shared mercure and blackhole decision-record contract: ADR-083 with three follow-up slices, brainstorm, index rows and Active Constraints | plan | archived | on issue-close #2046 |
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
+| plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |

@@ -5,7 +5,9 @@ import * as path from 'path';
 import type { RateLimits, RateWindow } from './lib/rate-limit-cache.ts';
 import { HOST_CHOICES_LIST, HOST_CHOICES_PIPE, capWorkersByRoute, isConfiguredHost, readRecordedWorkerCap, type Host } from './lib/run-context.ts';
 import { applyOverrides, resolveCatchup, workersAtFloor, type CatchupConfig } from './lib/catchup.ts';
+import { parallelMaxOf } from './lib/campaign-status/budget.ts';
 import { capWorkersByCi, resolveCiCapacityInput } from './lib/ci-capacity.ts';
+import { readScaling, type ScalingConfig } from './lib/scale.ts';
 import { resolveUsageBudget, workersAllowed, type UsageVerdict } from './lib/usage-budget.ts';
 import { UsageFileError } from './lib/usage-normalize.ts';
 import { resolveHost, restrictWindows, usageSourceFor, type UsageSource } from './lib/usage-source.ts';
@@ -42,6 +44,8 @@ import { capWorkersBySlots, readSlotPressure } from './lib/worker-slots.ts';
 // no flag, a flag without a value, both flags, an unreadable file or a malformed reading warns and changes nothing.
 // A `route.worker_cap` that run-context.json beside the config records (git worktree add blocked) caps `workers` on every verdict;
 // a run-context.json that cannot be read exits 2, since the cap is then unknown.
+// When a `scaling` block, a CI reading or a slot cap applies, the line also carries what `workers` was lowered from:
+// `fit` (workers the tokens keep running, up to `scaling.cap`), `ci` (the reading) and `free_slots`; `wave-plan.ts` sizes the wave from them.
 // `--slot-cap <n>` [`--slots-dir <path>`] is the cross-session worker-slot pool (worker-slots.ts): it lowers `workers` to the slots
 // still free under the cap across every session on this account and host, to zero when all are held; it fails open like `--ci-capacity`.
 const USAGE =
@@ -122,10 +126,12 @@ const main = (): void => {
   let preset: CatchupConfig | null = null;
   let source: UsageSource;
   let workerCap: number | null;
+  let scaling: ScalingConfig | null;
   try {
     workerCap = readRecordedWorkerCap(path.dirname(configPath));
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     budget = resolveUsageBudget(config);
+    scaling = readScaling(config, parallelMaxOf(config));
     if (floor !== null) {
       preset = applyOverrides(resolveCatchup(config), {
         weekly_target_pct: optionalNumberFlag('weekly-target'),
@@ -155,6 +161,7 @@ const main = (): void => {
   }
 
   let verdict: UsageVerdict;
+  let fit: number | null = null;
   let judged: RateLimits | null = null;
   if (floor !== null && preset !== null) {
     // The mode is itself the gate: it runs whatever usage_budget.enabled says.
@@ -189,8 +196,10 @@ const main = (): void => {
     }
     judged = limits;
     verdict = workersAllowed(limits, now as number, budget, parallelMax as number);
+    if (scaling) fit = workersAllowed(limits, now as number, budget, Math.max(scaling.cap, parallelMax as number)).workers;
     if (reason) verdict.reasons.unshift(reason);
   }
+  fit ??= verdict.workers;
   const route = capWorkersByRoute(verdict.workers, workerCap);
   if (route.reason) {
     verdict.workers = route.workers;
@@ -215,7 +224,7 @@ const main = (): void => {
     console.error(`usage-budget: weekly fit ${verdict.weekly_fit} worker(s) toward ${budget.weekly.target_at_reset}% at reset`);
   }
   if (verdict.verdict === 'PACE-WAIT') console.error(`usage-budget: PACE-WAIT until ${verdict.wake_at}: ${verdict.reasons[0]}`);
-  console.log(JSON.stringify({ ...verdict, five_hour_pct: judged?.five_hour?.used_percentage ?? null, weekly_pct: judged?.seven_day?.used_percentage ?? null, ...(floor === null ? {} : { floor_pct: floor }) }));
+  console.log(JSON.stringify({ ...verdict, five_hour_pct: judged?.five_hour?.used_percentage ?? null, weekly_pct: judged?.seven_day?.used_percentage ?? null, ...(floor === null ? {} : { floor_pct: floor }), ...(scaling || ciCapacity || pressure.cap !== null ? { fit, ci: ciCapacity, free_slots: pressure.cap === null ? null : Math.max(0, pressure.cap - pressure.live) } : {}) }));
 };
 
 if (import.meta.main) main();

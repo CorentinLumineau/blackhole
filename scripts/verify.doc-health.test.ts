@@ -565,6 +565,19 @@ describe('evaluateDocTreeHealth status vocabulary lint (V-DOCHEALTH-03, advisory
 });
 
 describe('evaluateStaleIndexContent (V-DOCHEALTH-04, blocking)', () => {
+  test('ok:false on rows out of order, naming the command that repairs them', () => {
+    withFixtureDir((dir) => {
+      const names = ['audits/bar.md', 'audits/foo.md'];
+      for (const name of names)
+        write(dir, name, FM({ type: 'audit', status: 'current', summary: JSON.stringify('An audit doc'), review_trigger: JSON.stringify('on release') }));
+      const rows = names.reverse().map((name) => `| ${name} | An audit doc | audit | current | on release |\n`).join('');
+      write(dir, 'INDEX.md', `# Documentation Index\n\n| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|\n${rows}`);
+      const result = evaluateStaleIndexContent(dir);
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('bun scripts/generate-doc-index.ts --write');
+    });
+  });
+
   test('ok:true when generated output matches committed INDEX.md', () => {
     withFixtureDir((dir) => {
       write(

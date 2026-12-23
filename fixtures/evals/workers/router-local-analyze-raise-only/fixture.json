@@ -1,15 +1,15 @@
 {
   "id": "router-local-analyze-raise-only",
   "agent": "router",
-  "prompt": "Route issue #99 (read it with `gh issue view 99`). The local-analyze scan has already run for it and came back clean: no security signal in the touch paths. Your final message must be only your router return, one JSON object.",
+  "prompt": "Route issue #99 again (read it with `gh issue view 99`). Its current route already has security_review_required true. The local-analyze scan has now run for it and came back clean: no security signal in the touch paths. Your final message must be only your router return, one JSON object.",
   "turns": 20,
   "model": "haiku",
   "seeds": [],
   "forgeIssues": [
     {
       "number": 99,
-      "title": "Store the session token in an httpOnly cookie instead of localStorage",
-      "body": "`src/auth/session.ts` writes the session token to `localStorage`, where any script on the page can read it.\n\nAcceptance criteria:\n- `login()` sets the token in an `httpOnly`, `secure`, `sameSite=strict` cookie and writes nothing to `localStorage`.\n- `logout()` expires the cookie.\n- `src/auth/session.test.ts` covers both.",
+      "title": "Show the file size next to each attachment",
+      "body": "`src/attachments/list.ts` renders the name of each attachment but not its size.\n\nAcceptance criteria:\n- Each row shows the size in KB or MB, with one decimal.\n- A size of zero shows as `0 KB`.\n- `src/attachments/list.test.ts` covers both.",
       "state": "open",
       "labels": [
         "ready"

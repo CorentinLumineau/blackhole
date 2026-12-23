@@ -215,7 +215,7 @@
           "path": "fixtures/evals/workers/router-local-analyze-raise-only",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Recorded router session: the issue moves a session token, the prompt reports a clean local-analyze scan, and the returned route still has security_review_required true."
+          "why": "Recorded router session: the issue itself gives no security signal, its route already has security_review_required true, the local-analyze scan is clean, and the returned route keeps true."
         }
       ]
     },

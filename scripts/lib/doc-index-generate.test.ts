@@ -4,6 +4,7 @@ import * as path from 'path';
 import { execFileSync } from 'child_process';
 import {
   buildDocIndexRows,
+  diffDocIndex,
   diffDocIndexRows,
   isArchivedDocPath,
   isRegenerableRootIndex,
@@ -225,6 +226,27 @@ describe('renderDocIndexTable', () => {
 
   test('renders an empty string for zero rows', () => {
     expect(renderDocIndexTable([])).toBe('');
+  });
+});
+
+describe('diffDocIndex', () => {
+  const at = (path: string) => ({ path, summary: path, type: 'audit', status: 'current', reviewTrigger: 'on release' });
+  const table = (paths: string[], header = 'path | summary | type | status | review_trigger'): string =>
+    `# Documentation Index\n\n| ${header} |\n|---|---|---|---|---|\n${paths.map((p) => `| ${p} | ${p} | audit | current | on release |`).join('\n')}\n`;
+  const generated = [at('a.md'), at('b.md')];
+
+  test.each([
+    ['swapped rows', ['b.md', 'a.md'], true],
+    ['a repeated row', ['a.md', 'a.md', 'b.md'], true],
+    ['a repeated last row', ['a.md', 'b.md', 'b.md'], true],
+    ['the generated order', ['a.md', 'b.md'], undefined],
+    ['a missing row, which is an orphan and not an order problem', ['b.md'], undefined],
+  ])('%s: misordered is %p', (_name, paths, misordered) => {
+    expect(diffDocIndex(table(paths as string[]), generated).misordered).toBe(misordered as true | undefined);
+  });
+
+  test('a foreign index is not judged for order', () => {
+    expect(diffDocIndex(`${table(['b.md', 'a.md'])}\nKept by hand.\n`, generated).misordered).toBeUndefined();
   });
 });
 
