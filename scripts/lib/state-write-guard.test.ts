@@ -31,9 +31,10 @@ test('the guard loads no planner and no forge module', () => {
   const transpiler = new Bun.Transpiler({ loader: 'ts' });
   const loaded = new Set([scriptPath]);
   for (const file of loaded) {
+    if (!file.endsWith('.ts')) continue; // a JSON import has no imports of its own and does not parse as TypeScript
     // scanImports leaves out `import type`, which costs nothing at run time.
     for (const { path: to } of transpiler.scanImports(fs.readFileSync(file, 'utf-8'))) {
-      if (to.startsWith('.')) loaded.add(path.resolve(path.dirname(file), to));
+      if (to.startsWith('.')) loaded.add(Bun.resolveSync(to, path.dirname(file)));
     }
   }
   const names = [...loaded].map((file) => path.relative(path.join(root, 'scripts'), file));
