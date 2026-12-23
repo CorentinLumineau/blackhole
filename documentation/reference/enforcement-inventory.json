@@ -1360,7 +1360,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 81,
-      "expected": "Root documentation/INDEX.md row content (summary/type/status/review_trigger) diverges from the doc's own frontmatter for a path present in both committed and generated output",
+      "expected": "Root documentation/INDEX.md row content (summary/type/status/review_trigger) diverges from the doc's own frontmatter for a path present in both committed and generated output, or its rows are repeated or out of the generated order (generate",
       "severity": "BLOCK",
       "site": "scripts/checks/doc-health.check.ts",
       "tier": 0,

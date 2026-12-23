@@ -5,6 +5,7 @@ import { isArchivedDocPath, type ArchiveRule } from './doc-contract.ts';
 import {
   byPathByteOrder,
   findTableBlock,
+  parseIndexTableRows,
   renderIndexRowLine,
   splitUnescapedPipes,
   walkMdFilesAbs,
@@ -145,7 +146,10 @@ export const isRegenerableRootIndex = (existing: string | null): boolean => {
 // committed row (a doc with no INDEX.md entry); `stale` = a path present on both sides whose
 // `summary`/`type`/`status`/`reviewTrigger` content differs — the round-trip-parity duty
 // `evaluateGeneratedIndexParity` (Phase 1, advisory) retired in favor of this blocking bucket.
-export type DocIndexDiff = { dangling: string[]; orphan: string[]; stale: string[] };
+// `misordered` = every row is there and correct, but the table is not the generated one: rows swapped or repeated.
+export type DocIndexDiff = { dangling: string[]; orphan: string[]; stale: string[]; misordered?: true };
+
+export const MISORDERED_INDEX = 'INDEX.md rows out of the generated order or repeated: run bun scripts/generate-doc-index.ts --write';
 
 export const diffDocIndexRows = (committed: RootIndexRow[], generated: RootIndexRow[]): DocIndexDiff => {
   const committedByPath = new Map(committed.map((r) => [r.path, r]));
@@ -163,6 +167,15 @@ export const diffDocIndexRows = (committed: RootIndexRow[], generated: RootIndex
     });
 
   return { dangling, orphan, stale };
+};
+
+/** `diffDocIndexRows` for a whole INDEX file, plus its row order. Only a table blackhole can regenerate is judged for order. */
+export const diffDocIndex = (content: string, generated: RootIndexRow[]): DocIndexDiff => {
+  const committed = parseIndexTableRows(content);
+  const diff = diffDocIndexRows(committed, generated);
+  const complete = !diff.dangling.length && !diff.orphan.length && !diff.stale.length;
+  const ordered = committed.length === generated.length && committed.every((r, i) => r.path === generated[i]!.path);
+  return complete && !ordered && isRegenerableRootIndex(content) ? { ...diff, misordered: true } : diff;
 };
 
 // Row path as the INDEX renders it (bare, or a markdown link, optionally `./`- or
