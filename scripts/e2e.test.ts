@@ -2,9 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'node:child_process';
 import { runCli } from './e2e.ts';
 import { runCli as runInventoryCli } from './e2e-inventory.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { cleanGitEnv } from './lib/git-env-guard.ts';
 import { compareGolden } from './lib/e2e/golden.ts';
 import { listScenarios, runScenario, SCENARIOS_DIR } from './lib/e2e/runner.ts';
 
@@ -206,6 +208,35 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     expect(issues['12']).toMatchObject({ status: 'ready', pr: 14, stacked_on: null, parent_tip_sha: null });
     // Without the script nothing retargets the child, so the replay is what moves it to main.
     expect(writes(await runScenario(dir, { stub: new Set(['stack-repair']) })).filter((w) => w.op === 'pr-edit')).toEqual([]);
+  });
+
+  test('a run inside a git hook leaves the host repository and its origin alone', async () => {
+    const root = makeTempDir('e2e-host');
+    const git = (...args: string[]): string => {
+      const ran = spawnSync('git', args, { encoding: 'utf8', env: cleanGitEnv() });
+      if (ran.status !== 0) throw new Error(`git ${args.join(' ')}: ${ran.stderr}`);
+      return ran.stdout;
+    };
+    const [host, origin] = [path.join(root, 'host'), path.join(root, 'origin.git')];
+    const refs = () => [host, origin].map((repo) => git('-C', repo, 'for-each-ref'));
+    const before = process.env.GIT_DIR;
+    try {
+      git('init', '-q', '--bare', origin);
+      git('init', '-q', '-b', 'main', host);
+      git('-C', host, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'host');
+      for (const branch of ['blackhole/issue-11', 'blackhole/issue-12']) git('-C', host, 'branch', branch);
+      git('-C', host, 'remote', 'add', 'origin', origin);
+      git('-C', host, 'push', '-q', 'origin', '--all');
+      const untouched = refs();
+      process.env.GIT_DIR = path.join(host, '.git');
+      const dir = path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges');
+      expect(compareGolden(dir, await runScenario(dir))).toEqual([]);
+      expect(refs()).toEqual(untouched);
+    } finally {
+      if (before === undefined) delete process.env.GIT_DIR;
+      else process.env.GIT_DIR = before;
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('hygiene-deps-and-train merges the one ready PR and gives each other PR its reason', async () => {

@@ -124,6 +124,11 @@
       ]
     },
     {
+      "forge_event": "check-run",
+      "pr": 14,
+      "name": "ci"
+    },
+    {
       "run": "forge-sync"
     }
   ],

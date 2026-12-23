@@ -38,7 +38,7 @@
       "blackhole/issue-12"
     ],
     "exit": 0,
-    "stdout": "<sha:3>"
+    "stdout": "<sha:4>"
   },
   {
     "step": 5,
@@ -172,10 +172,22 @@
       "--apply"
     ],
     "exit": 0,
-    "stdout": "#12: parent tip <sha:1> (recorded in queue.json)\n#12: git -C <repo>/.worktrees/wt-12 fetch origin main\n#12: gh api -X PATCH repos/acme/widgets/pulls/14 -f base=main\n#12: gh api repos/acme/widgets/pulls/14 --jq .base.ref\n#12: git -C <repo>/.worktrees/wt-12 merge-tree --write-tree --name-only --merge-base=<sha:1> blackhole/issue-12 origin/main\n#12: git -C <repo>/.worktrees/wt-12 commit-tree <tree> -p blackhole/issue-12 -p origin/main -m \"Merge main into blackhole/issue-12 (replay from recorded parent tip)\"\n#12: git -C <repo>/.worktrees/wt-12 push origin <merge-commit>:refs/heads/blackhole/issue-12\n#12: recorded tip used; parent PR head not readable, so not cross-checked\n#12: parent landing is \"rewrite\" — action replay\n#12: retarget — base.ref == main\n#12: repair — changed-file count 1 matches the pre-merge value; pushed <sha:4> as a fast-forward\n#12: review_carry: true\nRepaired 1 stacked child(ren) of #11.\n"
+    "stdout": "#12: parent tip <sha:1> (recorded in queue.json)\n#12: git -C <repo>/.worktrees/wt-12 fetch origin main\n#12: gh api -X PATCH repos/acme/widgets/pulls/14 -f base=main\n#12: gh api repos/acme/widgets/pulls/14 --jq .base.ref\n#12: git -C <repo>/.worktrees/wt-12 merge-tree --write-tree --name-only --merge-base=<sha:1> blackhole/issue-12 origin/main\n#12: git -C <repo>/.worktrees/wt-12 commit-tree <tree> -p blackhole/issue-12 -p origin/main -m \"Merge main into blackhole/issue-12 (replay from recorded parent tip)\"\n#12: git -C <repo>/.worktrees/wt-12 push origin <merge-commit>:refs/heads/blackhole/issue-12\n#12: recorded tip used; parent PR head not readable, so not cross-checked\n#12: parent landing is \"rewrite\" — action replay\n#12: retarget — base.ref == main\n#12: repair — changed-file count 1 matches the pre-merge value; pushed <sha:3> as a fast-forward\n#12: review_carry: true\nRepaired 1 stacked child(ren) of #11.\n"
   },
   {
     "step": 14,
+    "kind": "forge_event",
+    "name": "check-run",
+    "args": [
+      14,
+      "ci",
+      "success"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 15,
     "kind": "run",
     "name": "forge-sync",
     "args": [],

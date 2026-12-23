@@ -4,3 +4,4 @@
 {"op":"pr-review","number":13,"state":"APPROVED","body":"LGTM","via":"event"}
 {"op":"pr-merge","number":13,"merge_method":"squash","base":"main","merge_sha":"<sha:2>","via":"event"}
 {"op":"pr-edit","number":14,"fields":["base"]}
+{"op":"check-run","sha":"<sha:3>","name":"ci","status":"completed","conclusion":"success","via":"event"}

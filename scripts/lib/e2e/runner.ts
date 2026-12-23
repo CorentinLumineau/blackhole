@@ -341,7 +341,8 @@ export async function runScenario(
         UNHARNESSED_BIN: _unharnessedBin,
         ...hostEnv
       } = process.env;
-      const env = { ...hostEnv, ...SANDBOX_GIT_ENV, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
+      // Without `cleanGitEnv` a run inside a git hook hands the scripts the host's `GIT_DIR`, and they push there.
+      const env = { ...cleanGitEnv(hostEnv), ...SANDBOX_GIT_ENV, PATH: `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`, E2E_FORGE_STATE: statePath, E2E_FORGE_LOG: logPath };
       const bareOrigin = scenario.origin === BARE_ORIGIN;
       if (bareOrigin) createBareOrigin(repoPath);
       else if (scenario.origin) applyOrigin(repoPath, scenario.origin);

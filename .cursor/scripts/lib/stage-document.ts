@@ -70,15 +70,18 @@ function read(file: string): string {
 
 const issueOf = (file: string): number => Number(unquote(parseFrontmatterFields(parseMdFrontmatter(fs.readFileSync(file, 'utf-8')).frontmatter).issue ?? '').replace(/^#/, ''));
 
+/** Whether another issue has a document staged to go to `target_path`. */
+function isStagedElsewhere(ctx: Context, target_path: string): boolean {
+  const stagedRoot = path.join(ctx.campaignDir, 'staged');
+  const others = fs.existsSync(stagedRoot) ? fs.readdirSync(stagedRoot).filter((name) => name !== String(ctx.issue)) : [];
+  return others.some((name) => loadManifest(path.join(stagedRoot, name, 'manifest.json'))?.entries.some((e) => e.target_path === target_path));
+}
+
 /** `target_path`, or the same name ending in `-<issue>` when a document of another issue is there or is staged to go there: two issues can share a title. */
 function freeTarget(ctx: Context, target_path: string): string {
   const landed = path.join(ctx.repoRoot, target_path);
   const numbered = target_path.endsWith(`-issue-${ctx.issue}.md`);
-  const stagedRoot = path.join(ctx.campaignDir, 'staged');
-  const others = fs.existsSync(stagedRoot) ? fs.readdirSync(stagedRoot).filter((name) => name !== String(ctx.issue)) : [];
-  const taken =
-    (!numbered && fs.existsSync(landed) && issueOf(landed) !== ctx.issue) ||
-    others.some((name) => loadManifest(path.join(stagedRoot, name, 'manifest.json'))?.entries.some((e) => e.target_path === target_path));
+  const taken = (!numbered && fs.existsSync(landed) && issueOf(landed) !== ctx.issue) || isStagedElsewhere(ctx, target_path);
   return taken ? target_path.replace(/\.md$/, `-${ctx.issue}.md`) : target_path;
 }
 
@@ -136,9 +139,10 @@ export function stageHuntReport(ctx: Context, kind: string, wave: number): Stage
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(kind)) throw new Error(`hunt kind ${JSON.stringify(kind)} is not kebab-case`);
   const content = read(path.join(ctx.campaignDir, 'plans', `hunt-${kind}-wave-${wave}.md`));
   const durable = withLifecycle(content, ctx.repoRoot, ctx.now.slice(0, 10), { type: 'analysis', summary: `Improvement hunt report: ${kind}, wave ${wave}`, review_trigger: 'on release' });
-  // Each campaign numbers its waves from 1, so an earlier one may already have landed a report under this name.
+  // Waves are numbered from 1 again after a reset, so an earlier report may have this name, landed or staged.
   const name = `documentation/audits/hunt-${kind}-wave-${wave}`;
-  const target_path = fs.existsSync(path.join(ctx.repoRoot, `${name}.md`)) ? `${name}-${ctx.issue}.md` : `${name}.md`;
+  const isTaken = fs.existsSync(path.join(ctx.repoRoot, `${name}.md`)) || isStagedElsewhere(ctx, `${name}.md`);
+  const target_path = isTaken ? `${name}-${ctx.issue}.md` : `${name}.md`;
   return stage(ctx, { route: 'hunt', sub_mode: null, produced_by: 'orchestrator', target_path, content: durable });
 }
 
