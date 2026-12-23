@@ -89,29 +89,15 @@ jobs:
         if: steps.fresh.outputs.stale == 'false'
         run: bun install --frozen-lockfile
 
-      # Optional Sonnet notes: CLAUDE_CODE_OAUTH_TOKEN is passed only to this step.
-      # If the secret is absent, the CLI install is skipped and notes stay deterministic.
-      # A failed/timed-out/invalid model call never fails the cut.
-      - name: Cut release (gate + notes + optional Sonnet + tag)
+      - name: Cut release (gate + notes + tag)
         id: cut
         if: steps.fresh.outputs.stale == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           CI: true
           RELEASE_CADENCE_ENABLED: ${{ vars.RELEASE_CADENCE_ENABLED }}
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           set -euo pipefail
-          # Install is best-effort: a failed CLI fetch must not block the cut.
-          # Deterministic notes are the fallback (scripts/release-cadence.ts).
-          if [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
-            prefix="${RUNNER_TEMP:-/tmp}/claude-code"
-            if npm i --prefix "$prefix" @anthropic-ai/claude-code@2.1.296; then
-              export PATH="$prefix/node_modules/.bin:$PATH"
-            else
-              echo "::warning title=Sonnet notes skipped::Claude Code install failed; cadence will use deterministic notes."
-            fi
-          fi
           ARGS=(--cut)
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.force }}" = "true" ]; then
             ARGS+=(--force)
