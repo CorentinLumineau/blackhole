@@ -12,6 +12,7 @@ import {
   checkSkillsShGlobalRow,
   checkUnharnessedRow,
   exitCodeFromInstallChecks,
+  runInstallChecks,
   type InstallCheck,
 } from './install-verify';
 
@@ -323,5 +324,17 @@ describe('exitCodeFromInstallChecks', () => {
       { platform: 'Gemini', status: 'PARTIAL' },
     ];
     expect(exitCodeFromInstallChecks(checks)).toBe(0);
+  });
+});
+
+describe('runInstallChecks', () => {
+  test('reports one row per platform for an empty repo and home', () => {
+    withTempDir('install-verify-all-', (dir) => {
+      const checks = runInstallChecks(dir, dir);
+      expect(checks).toHaveLength(7);
+      expect(checks.map((c) => c.platform)).toContain('~/.agents/skills/');
+      expect(checks.every((c) => ['PASS', 'PARTIAL', 'FAIL'].includes(c.status))).toBe(true);
+      expect(exitCodeFromInstallChecks(checks)).toBe(checks.some((c) => c.status === 'FAIL') ? 1 : 0);
+    });
   });
 });
