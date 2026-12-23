@@ -278,13 +278,12 @@ content problem — this gate catches it before the file ever reaches a diff, at
 only remedy left is key rotation, not a fix commit.
 
 *   **Pattern source (single canonical location, `V-INT-02`/`V-DRY-01`)**: before the first `git
-    add` of the session, locate `file-patterns.json` by trying two candidate paths in order —
-    neither is a copy, both resolve to the one canonical file #447 ships:
-    1. `.cursor/hooks/patterns/file-patterns.json` (resolves on `.claude`-marketplace and
-       Gemini-family installs, which receive the compiled `hooks/` tree).
-    2. `templates/hooks/pretooluse/patterns/file-patterns.json`, repo-root-relative (resolves on
-       any install that vendors blackhole's full source tree — including this repo's own
-       dogfooding install — since it is the hand-authored SSOT, always present there).
+    add` of the session, locate `file-patterns.json` by trying two candidate paths in order; both
+    are the one canonical file:
+    1. `${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/hooks/pretooluse/patterns/file-patterns.json`
+       (an installed plugin).
+    2. `templates/hooks/pretooluse/patterns/file-patterns.json`, repo-root-relative (a checkout of
+       blackhole's full source tree).
     Read the file's `sensitiveFiles[]` array. Do not restate, paste, or re-derive
     any pattern from that array anywhere in this file.
 *   **Match rule**: for every path about to be staged, test it against every entry in
