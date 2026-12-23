@@ -246,6 +246,25 @@ describe('repair CLI (queue-driven, no forge access)', () => {
     expect(main(repairArgs(['--apply']))).toBe(2);
   });
 
+  test('--apply refuses when a child has no recorded parent tip', () => {
+    writeQueue({ '2403': { status: 'ready', pr: 2403, stacked_on: 2400 } });
+    expect(main(repairArgs(['--apply', '--child-issue', '2403']))).toBe(1);
+  });
+
+  test.each([
+    ['the landing of the parent cannot be told', null],
+    ['the parent is still open', { state: 'open' }],
+  ])('--apply stops before any git work when %s', (_name, row) => {
+    writeQueue({ '2400': { status: 'ready', pr: 40 }, '2403': { status: 'ready', pr: 2403, stacked_on: 2400, parent_tip_sha: 'aaa111' } });
+    const spawn = spyOn(childProcess, 'spawnSync');
+    try {
+      expect(main(repairArgs(['--apply', '--child-issue', '2403']), () => row)).toBe(1);
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      spawn.mockRestore();
+    }
+  });
+
   test('an unknown subcommand exits 2 rather than doing nothing quietly', () => {
     expect(main(['rebase'])).toBe(2);
   });
