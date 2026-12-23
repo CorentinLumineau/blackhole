@@ -16,6 +16,7 @@ const sha = (pr: number): string => String(pr % 10).repeat(40);
 const readiness = (pr: number, over: Partial<PrReadiness> = {}): PrReadiness => ({
   pr,
   head_sha: sha(pr),
+  base_ref: 'main',
   gate_run: { status: 'completed', conclusion: 'success' },
   labels: [],
   mergeable: true,
@@ -357,6 +358,7 @@ describe('merge-train step', () => {
     test('the queue target_branch is the branch read; the next step merges once the target is green', () => {
       writeQueue([{ pr: 1 }], { target_branch: 'release' });
       const h = harness();
+      h.state.readiness[1] = readiness(1, { base_ref: 'release' });
       h.state.target = { verdict: 'red', failing: ['verify'], pending: [], ignored: [] };
       stepOf(h);
       expect(h.targetReads).toEqual(['o/n@release']);

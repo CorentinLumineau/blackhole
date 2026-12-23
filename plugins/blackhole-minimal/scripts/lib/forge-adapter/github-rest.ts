@@ -338,13 +338,25 @@ export const listCheckRunsSnapshot = (repo: string, sha: string): { check_runs: 
 };
 
 /** One workflow run of `GET repos/{repo}/actions/runs?head_sha=`: the fallback when the check-runs read is forbidden. */
-export type RestWorkflowRunRow = { name: string; status: string; conclusion: string | null };
+export type RestWorkflowRunRow = { name: string; status: string; conclusion: string | null; id?: number; run_started_at?: string | null } & RestWorkflowRuns['workflow_runs'][number];
 
 /** The first page (100) of a head's workflow runs, newest first. */
 export const listWorkflowRunsForSha = (repo: string, sha: string): RestWorkflowRunRow[] => {
   const body = runGhApiRestJson<{ workflow_runs?: RestWorkflowRunRow[] } | null>('GET', `repos/${repo}/actions/runs?${query({ head_sha: sha, per_page: PAGE_SIZE })}`);
   if (!Array.isArray(body?.workflow_runs)) throw new Error(`workflow runs of ${sha}: body has no workflow_runs array`);
-  return body.workflow_runs.map((r) => ({ name: r.name, status: r.status, conclusion: r.conclusion ?? null }));
+  // The producer fields ride along for `suiteProducers`.
+  return body.workflow_runs.map(({ id, name, status, conclusion, run_started_at, check_suite_id, workflow_id, event, head_branch, pull_requests }) => ({
+    id, name, status, conclusion: conclusion ?? null, run_started_at, check_suite_id, workflow_id, event, head_branch, pull_requests,
+  }));
+};
+
+export type RestRunJob = { name: string; status: string; conclusion: string | null };
+
+/** The jobs of a workflow run's latest attempt; a read short of its total throws. */
+export const listRunJobs = (repo: string, runId: number): RestRunJob[] => {
+  const body = runGhApiRestJson<{ total_count?: number; jobs?: RestRunJob[] } | null>('GET', `repos/${repo}/actions/runs/${runId}/jobs?${query({ per_page: PAGE_SIZE })}`);
+  if (!Array.isArray(body?.jobs) || (body.total_count ?? 0) > body.jobs.length) throw new Error(`jobs of run ${runId}: body has no complete jobs array`);
+  return body.jobs.map(({ name, status, conclusion }) => ({ name, status, conclusion: conclusion ?? null }));
 };
 
 export type LabelEvent = { label: string; created_at: string };
