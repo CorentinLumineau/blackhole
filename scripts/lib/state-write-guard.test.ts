@@ -1844,3 +1844,35 @@ describe('state write guard — lifecycle moves', () => {
     expect(log).toMatchObject([{ action: 'refuse', initiative_id: 'I', refs: { issues: [42] } }]);
   });
 });
+
+test('a tracked snapshot is still deleted when git cannot record the removal', () => {
+  const dir = makeTempDir('state-write-guard-locked-index');
+  const origin = makeTempDir('state-write-guard-locked-origin');
+  const env = { ...process.env };
+  for (const name of GIT_REPO_ENV_VARS) delete env[name];
+  const git = (...args: string[]) => spawnSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], { env, encoding: 'utf-8' });
+  try {
+    const archiveDir = path.join(dir, '.blackhole', 'archive');
+    const livePath = path.join(dir, '.blackhole', 'queue.json');
+    const old = ['queue-2020-01-01T00-00-00-000Z.json', 'queue-2020-01-02T00-00-00-000Z.json'];
+    fs.mkdirSync(archiveDir, { recursive: true });
+    for (const name of old) fs.writeFileSync(path.join(archiveDir, name), '{}');
+    fs.writeFileSync(livePath, JSON.stringify({ issues: { '1': {} } }));
+    git('init', '-q', '-b', 'main');
+    git('add', '-A');
+    git('commit', '-q', '-m', 'seed');
+    git('init', '-q', '--bare', origin);
+    git('remote', 'add', 'origin', origin);
+    git('push', '-q', 'origin', 'main');
+    fs.writeFileSync(path.join(dir, '.git', 'index.lock'), '');
+
+    const result = installStateFile({ livePath, archiveDir, content: JSON.stringify({ issues: { '1': {}, '2': {} } }), entityKey: 'issues' });
+
+    expect(result).toEqual({ ok: true });
+    expect(fs.existsSync(path.join(archiveDir, old[0]))).toBe(false);
+    expect(fs.readdirSync(archiveDir).filter((n) => n.startsWith('queue-'))).toHaveLength(2);
+  } finally {
+    fs.rmSync(origin, { recursive: true, force: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

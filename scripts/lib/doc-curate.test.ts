@@ -479,3 +479,51 @@ describe('doc-curate with a consumer archive segment', () => {
     expect(exists(repo, 'documentation/_archive/notes/stale.md')).toBe(false);
   });
 });
+
+describe('doc-curate refusals and reference rewrites', () => {
+  const now = new Date('2026-12-01T00:00:00Z');
+  const stale = daysAgoIso(now, BUNDLED_DOC_CONTRACT.thresholds.deprecation_window_days + 5);
+
+  test('a repo without documentation plans nothing', () => {
+    expect(planArchive(makeRepo(), now)).toEqual({ archivable: [], skipped: [] });
+  });
+
+  test('rewrites inline, scalar and listed related references', () => {
+    const repo = makeRepo();
+    write(repo, 'documentation/notes/old.md', '---\ntype: reference\nstatus: deprecated\nlast_updated: ' + stale + '\n---\n# Old\n');
+    write(repo, 'documentation/reference/inline.md', '---\nrelated: [notes/old.md, other.md]\n---\n# A\n');
+    write(repo, 'documentation/reference/scalar.md', '---\nrelated: notes/old.md\n---\n# B\n');
+    write(repo, 'documentation/reference/listed.md', '---\nrelated:\n  - notes/old.md\ntitle: C\n---\n# C\n');
+    applyArchive(repo, planArchive(repo, now), now);
+    expect(readFile(repo, 'documentation/reference/inline.md')).toContain('related: [_archive/notes/old.md, other.md]');
+    expect(readFile(repo, 'documentation/reference/scalar.md')).toContain('related: _archive/notes/old.md');
+    expect(readFile(repo, 'documentation/reference/listed.md')).toContain('related:\n  - _archive/notes/old.md\ntitle: C');
+  });
+
+  test('stamps an archived doc that had no last_updated', () => {
+    const repo = makeRepo();
+    write(repo, 'documentation/notes/undated.md', '---\ntype: reference\nstatus: deprecated\n---\n# Undated\n');
+    const item = { path: 'notes/undated.md', from: 'documentation/notes/undated.md', to: 'documentation/_archive/notes/undated.md' };
+    applyArchive(repo, { archivable: [item], skipped: [] }, now);
+    expect(readFile(repo, item.to)).toContain('status: archived\nlast_updated: 2026-12-01\n---');
+  });
+
+  test('skips a stale plan entry that is excluded, missing or already at its destination', () => {
+    const repo = makeRepo();
+    write(repo, 'documentation/notes/taken.md', 'x');
+    write(repo, 'documentation/_archive/notes/taken.md', 'y');
+    const item = (path_: string) => ({ path: path_, from: `documentation/${path_}`, to: `documentation/_archive/${path_}` });
+    const outcome = applyArchive(
+      repo,
+      { archivable: [item('_archive/a.md'), item('notes/gone.md'), item('notes/taken.md')], skipped: [] },
+      now,
+    );
+    expect(outcome.moved).toEqual([]);
+    expect(outcome.skipped).toEqual([
+      { path: '_archive/a.md', reason: 'excluded path cannot be archived' },
+      { path: 'notes/gone.md', reason: 'source missing: documentation/notes/gone.md' },
+      { path: 'notes/taken.md', reason: 'destination already exists: documentation/_archive/notes/taken.md' },
+    ]);
+    expect(readFile(repo, 'documentation/_archive/notes/taken.md')).toBe('y');
+  });
+});

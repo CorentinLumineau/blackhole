@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, test, spyOn } from 'bun:test';
+import * as fs from 'fs';
 import {
   checkExecutionStrategyHeadingGrounding,
   checkPlanQualityGateGrounding,
@@ -455,5 +456,40 @@ describe('runChecks()', () => {
     expect(results).toHaveLength(3);
     expect(results.map((r) => r.id)).toEqual(['V-PLANGATE-01', 'V-PLANGATE-02', 'V-PLANGATE-03']);
     expect(results.every((r) => r.ok)).toBe(true);
+  });
+});
+
+describe('grounding checks refuse a planner that lost its text', () => {
+  const real = fs.readFileSync.bind(fs);
+  const withSources = <T>(rewrite: (rel: string, content: string) => string, run: () => T): T => {
+    const spy = spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      const content = (real as (...args: unknown[]) => unknown)(file, ...rest);
+      return typeof content === 'string' ? rewrite(String(file), content) : content;
+    }) as typeof fs.readFileSync);
+    try {
+      return run();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const marker = PLAN_QUALITY_GATE_REQUIRED_MARKERS[0];
+
+  test('a missing marker names the file that lost it', () => {
+    const result = withSources((_, content) => content.replaceAll(marker, ''), checkPlanQualityGateGrounding);
+    expect(result.ok).toBe(false);
+    expect(result.detail).toContain(`planner.md missing "${marker}"`);
+    expect(result.detail).toContain(`worker-schemas.md missing "${marker}"`);
+  });
+
+  test('a Standard Track without the bugfix stamp is refused', () => {
+    const result = withSources((_, content) => content.replaceAll('Bugfix classification', ''), checkStandardTrackBugfixGrounding);
+    expect(result).toMatchObject({ id: 'V-PLANGATE-03', ok: false });
+    expect(result.detail).toContain('Standard Track section missing "Bugfix classification"');
+  });
+
+  test('a stale heading spelling is named together with the canonical one', () => {
+    const result = withSources((_, content) => `${content}\nExecution Strategy (Stop Conditions)`, checkExecutionStrategyHeadingGrounding);
+    expect(result).toMatchObject({ id: 'V-PLANGATE-02', ok: false });
+    expect(result.detail).toContain(`(canonical: "${EXECUTION_STRATEGY_HEADING}")`);
   });
 });

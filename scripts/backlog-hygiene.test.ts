@@ -547,3 +547,56 @@ describe('state-label repair in run', () => {
     expect(result.reportLine).toContain('superseded agent PRs closed 1');
   });
 });
+
+describe('hygiene write failures are reported and the pass continues', () => {
+  const quiet = new Date(NOW - 20 * 86_400_000).toISOString();
+  const reject = (message: string) => async (): Promise<never> => {
+    throw new Error(message);
+  };
+
+  test('run applies the close proposals file and counts a failed close', async () => {
+    const proposalsFile = path.join(dir, 'proposals.json');
+    const refutations = [
+      { attempt: 'Checked git log for revert', result: 'failed' },
+      { attempt: 'Checked open follow-up issues', result: 'failed' },
+    ];
+    const proposal = (number: number) => ({ number, verdict: 'done', evidence: { pr: 90, covered: [{ item: 'x', file_line: 'src/x.ts:1' }], note: 'shipped' }, refutations });
+    fs.writeFileSync(proposalsFile, JSON.stringify([proposal(1), proposal(2)]));
+    const fake = makeFakeForge({
+      issues: [makeIssue(1), makeIssue(2)],
+      prs: [makePr(90, { state: 'MERGED', mergedAt: STALE, body: 'Closes #1, closes #2' })],
+      failOn: { issueClose: 2 },
+    });
+    const result = await runHygiene(dir, { adapter: fake.adapter, now: NOW, peers: soloPeers, proposalsFile });
+    expect(result.reportLine).toContain('closed 1');
+    expect(result.failedCount).toBe(1);
+    expect(fake.writes.filter((w) => w.op === 'issueClose').map((w) => w.args[0])).toEqual([1]);
+  });
+
+  test('a superseded PR that cannot be closed and a stale PR that cannot be warned are named', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
+    const fake = makeFakeForge({
+      prs: [makePr(40, { headRefName: 'blackhole/issue-7', body: 'Closes #7', updatedAt: quiet }), makePr(50, { headRefName: 'claude/issue-50', updatedAt: quiet })],
+      comments: { 50: [] },
+    });
+    const adapter: ForgeAdapter = { ...fake.adapter, prClose: reject('closing refused'), prComment: reject('comment refused') };
+    const result = await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
+    expect(result.actions).toContain('failed superseded agent PR #40: closing refused');
+    expect(result.actions.some((a) => a.startsWith('failed stale agent PR #50 (') && a.endsWith('comment refused'))).toBe(true);
+  });
+
+  test('a forge without prClose reports each superseded PR', async () => {
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'merged', phase: 'done', pr: 41 } } }));
+    const fake = makeFakeForge({ prs: [makePr(40, { headRefName: 'blackhole/issue-7', body: 'Closes #7', updatedAt: quiet })] });
+    const adapter = { ...fake.adapter, prClose: undefined } as unknown as ForgeAdapter;
+    const result = await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
+    expect(result.actions).toContain('failed superseded agent PR #40: forge adapter does not support prClose');
+  });
+
+  test('a stray phase label that cannot be cleared is named', async () => {
+    const fake = makeFakeForge({ issues: [makeIssue(3, { state: 'CLOSED', labels: [{ name: 'phase:implement' }] })] });
+    const adapter: ForgeAdapter = { ...fake.adapter, labelRemove: reject('label locked') };
+    const result = await runHygiene(dir, { adapter, now: NOW, peers: soloPeers });
+    expect(result.actions).toContain('failed phase clear on issue #3: label locked');
+  });
+});

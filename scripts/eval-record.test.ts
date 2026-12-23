@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { RECORD_ALLOWED_TOOLS, RECORD_DISALLOWED_TOOLS, buildClaudeArgs, runCli, sandboxRunEnv, type ClaudeRunner } from './eval-record.ts';
+import { RECORD_ALLOWED_TOOLS, RECORD_DISALLOWED_TOOLS, buildClaudeArgs, defaultClaudeRunner, runCli, sandboxRunEnv, type ClaudeRunner } from './eval-record.ts';
 import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
 import {
   DEFAULT_EVALS_REL,
@@ -511,6 +511,54 @@ describe('a fixture whose run may start a plugin script', () => {
   it('keeps the whole deny list and installs no hook otherwise', () => {
     expect(flag(false, '--disallowedTools').split(',')).toEqual([...RECORD_DISALLOWED_TOOLS]);
     expect(JSON.parse(flag(false, '--settings')).hooks).toBeUndefined();
+  });
+});
+
+describe('defaultClaudeRunner', () => {
+  const request = (cwd: string, env: NodeJS.ProcessEnv) => ({
+    cwd,
+    env,
+    prompt: 'p',
+    model: 'sonnet',
+    maxTurns: 1,
+    pluginDir: cwd,
+    agent: 'implementer' as const,
+  });
+
+  const withClaudeStub = (script: string, body: (dir: string) => void): void => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'eval-claude-stub-'));
+    const original = process.env.PATH;
+    try {
+      fs.writeFileSync(path.join(dir, 'claude'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+      process.env.PATH = `${dir}${path.delimiter}${original}`;
+      body(dir);
+    } finally {
+      process.env.PATH = original;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it('returns the CLI exit status, streams and version', () => {
+    withClaudeStub('if [ "$1" = --version ]; then echo "9.9.9 (stub)"; exit 0; fi\necho out; echo err >&2; exit 3', (dir) => {
+      expect(defaultClaudeRunner(request(dir, { ...process.env }))).toEqual({
+        status: 3,
+        stdout: 'out\n',
+        stderr: 'err\n',
+        claudeVersion: '9.9.9 (stub)',
+      });
+    });
+  });
+
+  it('reports a null version when `claude --version` fails', () => {
+    withClaudeStub('[ "$1" = --version ] && exit 1; echo out', (dir) => {
+      expect(defaultClaudeRunner(request(dir, { ...process.env })).claudeVersion).toBeNull();
+    });
+  });
+
+  it('raises an infrastructure error when the CLI cannot be spawned', () => {
+    expect(() => defaultClaudeRunner(request('/nonexistent-eval-cwd', { ...process.env }))).toThrow(
+      expect.objectContaining({ name: 'EvalInfraError', kind: 'cli' }),
+    );
   });
 });
 

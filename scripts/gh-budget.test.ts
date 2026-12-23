@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
-import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, parseRateLimit } from './lib/gh-budget.ts';
+import { DEFAULT_GH_BUDGET, GH_BUDGET_CONSUMER_TIMEOUT_ENV, GH_BUDGET_CONSUMER_TIMEOUT_MS, evaluateGhBudget, findConsumerVerdict, parseRateLimit } from './lib/gh-budget.ts';
 
 const script = path.resolve(import.meta.dir, 'gh-budget.ts');
 const RESET = 1800000000;
@@ -165,5 +165,23 @@ describe.skipIf(IS_WINDOWS)('consumer scripts/gh-budget.sh', () => {
 describe('thresholds and parsing', () => {
   test('parseRateLimit reads resources.core', () => {
     expect(parseRateLimit(rateJson(7))).toEqual({ limit: 5000, remaining: 7, reset: RESET });
+  });
+});
+
+describe('findConsumerVerdict and unreadable rate limits', () => {
+  test('reads the verdict on the last stdout line, keeping only typed fields', () => {
+    const line = JSON.stringify({ verdict: 'stop', remaining: 3, limit: 'x', pct: 0.06, reset: RESET, reason: 'low' });
+    expect(findConsumerVerdict(`noise\n${line}\n`)).toEqual({ verdict: 'stop', remaining: 3, limit: null, pct: 0.06, reset: RESET, source: 'consumer', reason: 'low' });
+    expect(findConsumerVerdict('{"verdict":"ok"}')).toEqual({ verdict: 'ok', remaining: null, limit: null, pct: null, reset: null, source: 'consumer' });
+  });
+
+  test.each(['', 'not json', 'null', '{"verdict":"maybe"}', '{"verdict":1}'])('%j is no verdict', (stdout) => {
+    expect(findConsumerVerdict(stdout)).toBeNull();
+  });
+
+  test('a missing or zero-limit rate limit is unavailable with its reason', () => {
+    expect(parseRateLimit('nope')).toBeNull();
+    expect(parseRateLimit(rateJson(0, 0))).toBeNull();
+    expect(evaluateGhBudget(null, DEFAULT_GH_BUDGET)).toEqual({ verdict: 'unavailable', remaining: null, limit: null, pct: null, reset: null, source: 'gh', reason: 'rate limit unavailable' });
   });
 });

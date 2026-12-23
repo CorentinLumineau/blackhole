@@ -10,6 +10,7 @@ import {
   readHold,
   releaseHold,
   resolvePersistentDisk,
+  resolveStateStore,
   SETTLE_MS,
   HOLD_FILE,
   keepAwakeWanted,
@@ -504,5 +505,55 @@ describe('reconcileHold', () => {
       'Keep-awake: not held — ephemeral host (state_store: branch), nothing to inhibit.',
     );
     expect(host.calls).toEqual([]);
+  });
+});
+
+describe('unreadable and unconfirmable holds', () => {
+  test('a hold file that is not JSON reads as no hold', () => {
+    const dir = campaignDir();
+    fs.mkdirSync(path.dirname(holdPath(dir)), { recursive: true });
+    fs.writeFileSync(holdPath(dir), '{not json');
+    expect(readHold(dir)).toBeNull();
+  });
+
+  test('an inhibitor whose state cannot be read is stopped and reported, even when stopping throws', () => {
+    for (const killThrows of [false, true]) {
+      const host = fakeHost('linux', ['systemd-inhibit']);
+      host.deps.identify = () => ({ state: 'unknown', reason: 'ps not found' });
+      if (killThrows) {
+        host.deps.kill = () => {
+          throw new Error('ESRCH');
+        };
+      }
+      expect(startInhibitor(['systemd-inhibit'], host.deps, path.join(campaignDir(), '.tmp', 'err'))).toEqual({
+        ok: false,
+        reason: 'not confirmed running (ps not found), stopped',
+      });
+      expect(host.calls).toEqual(killThrows ? ['spawn systemd-inhibit'] : ['spawn systemd-inhibit', 'kill 500']);
+    }
+  });
+
+  test.skipIf(IS_WINDOWS)('onPath finds only an executable on PATH', () => {
+    expect(systemHoldDeps.onPath('sh')).toBe(true);
+    expect(systemHoldDeps.onPath('no-such-inhibitor-binary')).toBe(false);
+  });
+});
+
+describe('resolveStateStore', () => {
+  const withRoute = (route: unknown): string => {
+    const dir = campaignDir();
+    fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ route }));
+    return dir;
+  };
+
+  test('the recorded route wins over detection', () => {
+    expect(resolveStateStore(withRoute({ state_store: 'branch' }), {})).toBe('branch');
+    expect(resolveStateStore(withRoute({ state_store: 'local' }), {})).toBe('local');
+  });
+
+  test('an unrecorded or unknown route value falls back to detection', () => {
+    const detected = resolveStateStore(campaignDir(), {});
+    expect(['local', 'branch']).toContain(detected);
+    expect(resolveStateStore(withRoute({ state_store: 'tape' }), {})).toBe(detected);
   });
 });

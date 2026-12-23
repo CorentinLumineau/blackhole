@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyLaunchOverrides, effectiveConfig, launchRefusal } from './launch-overrides.ts';
+import { applyLaunchOverrides, effectiveConfig, launchRefusal, renderEffectiveConfig } from './launch-overrides.ts';
 
 const BASE = { repo: 'acme/widgets', target_branch: 'main', forge: 'github', merge_mode: 'leave-open', parallel_max: 3 };
 
@@ -109,5 +109,15 @@ describe('effectiveConfig', () => {
   test('an unset setting reads as null, the whole backlog, or its default', () => {
     const out = effectiveConfig({ repo: 'a/b' }, []);
     expect(out).toMatchObject({ merge_mode: null, scope_milestone: null, scope_labels: [], 'kaizen.enabled': false, 'docs_governance.enabled': true, 'decisions.mode': 'park', overridden: [] });
+  });
+});
+
+describe('renderEffectiveConfig', () => {
+  test('writes one line per setting, spelling unset and empty values, with the overridden flags last', () => {
+    const text = renderEffectiveConfig({ lane: null, kinds: [], only: ['a', 'b'], max: 3, overridden: ['--max', '--only'] } as never);
+    expect(text).toBe(
+      '## Effective config\n\n- lane: unset\n- kinds: none\n- only: a,b\n- max: 3\n- overridden: --max --only\n',
+    );
+    expect(renderEffectiveConfig({ overridden: [] } as never)).toBe('## Effective config\n\n- overridden: none\n');
   });
 });

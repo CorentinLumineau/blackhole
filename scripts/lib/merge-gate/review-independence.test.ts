@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'child_process';
+import * as fs from 'fs';
+import * as path from 'path';
+import { withTempDir } from '../test-fixtures.ts';
 import {
   GIT_CAPABLE_REVIEWER_AGENTS,
   findAuthorClosedWithoutRecheck,
   isGitCapableReviewer,
+  promotionGap,
 } from './review-independence.ts';
 import type { LedgerFinding } from '../promote-review-artifact.ts';
 
@@ -95,4 +100,33 @@ describe('findAuthorClosedWithoutRecheck', () => {
 
 test.each(['CRITICAL', 'HIGH', 'MEDIUM'])('#2959 a %s row closed by ruling needs a recheck', (severity) => {
   expect(findAuthorClosedWithoutRecheck([row({ severity })], 6910, HEAD)).toHaveLength(1);
+});
+
+describe('promotionGap', () => {
+  const git = (dir: string, ...args: string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {
+      cwd: dir,
+      encoding: 'utf-8',
+    }).trim();
+  const commit = (dir: string, files: Record<string, string>): string => {
+    for (const [name, content] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      fs.writeFileSync(path.join(dir, name), content);
+    }
+    git(dir, 'add', '-A');
+    git(dir, 'commit', '-q', '--allow-empty', '-m', 'c');
+    return git(dir, 'rev-parse', 'HEAD');
+  };
+
+  test('carries only across descendant heads that change carry-allowed regular files', () => {
+    withTempDir('promotion-gap', (dir) => {
+      git(dir, 'init', '-q');
+      const reviewed = commit(dir, { 'src/a.ts': 'a' });
+      const docs = commit(dir, { 'documentation/investigations/note.md': '# note' });
+      expect(promotionGap(dir, reviewed, docs)).toBeNull();
+      expect(promotionGap(dir, docs, reviewed)).toBe(`${docs} is not an ancestor of ${reviewed}`);
+      const code = commit(dir, { 'src/a.ts': 'b' });
+      expect(promotionGap(dir, reviewed, code)).toBe(`changed since ${reviewed}: src/a.ts`);
+    });
+  });
 });

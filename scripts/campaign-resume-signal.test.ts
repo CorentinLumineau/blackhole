@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { STATUS_COMMAND } from './lib/campaign-status/cli.ts';
-import { IS_WINDOWS } from './lib/test-fixtures.ts';
+import { IS_WINDOWS, withTempDir } from './lib/test-fixtures.ts';
 import {
   buildDedupeKey,
   checkpointInFlightWorkersNonEmpty,
@@ -451,5 +451,25 @@ describe('checkpoint sections', () => {
   test('a mid-line mention with no real section is empty, not the text after it', () => {
     const body = '## Notes\n\nSee `## In-flight workers` below.\n- not a worker line\n';
     expect(checkpointInFlightWorkersNonEmpty(body)).toBe(false);
+  });
+});
+
+describe('resume hook no-op inputs', () => {
+  test('ignores a non-campaign agent and a campaign without a queue', () => {
+    withTempDir('resume-noop-', (dir) => {
+      expect(evaluateResumeHook({ subagent_type: 'generalPurpose' }, dir)).toEqual({ action: 'none' });
+      expect(evaluateResumeHook({ subagent_type: 'orchestrator' }, dir)).toEqual({ action: 'none' });
+      expect(fs.readdirSync(dir)).toEqual([]);
+    });
+  });
+
+  test('reads back a version-1 request and rejects another version', () => {
+    withTempDir('resume-read-', (dir) => {
+      const file = path.join(dir, 'resume-request.json');
+      fs.writeFileSync(file, JSON.stringify({ version: 1, dedupe_key: 'turn-3' }));
+      expect(readResumeRequest(file)).toMatchObject({ dedupe_key: 'turn-3' });
+      fs.writeFileSync(file, JSON.stringify({ version: 2 }));
+      expect(readResumeRequest(file)).toBeNull();
+    });
   });
 });

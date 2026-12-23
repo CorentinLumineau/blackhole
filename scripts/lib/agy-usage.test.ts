@@ -433,3 +433,53 @@ describe('runAgyUsage', () => {
     }
   });
 });
+
+describe('payload field variants', () => {
+  const only = (window: Record<string, unknown>) =>
+    parseAgyUsage(JSON.stringify({ windows: [{ name: 'five_hour', ...window }] }), '', NOW).windows;
+
+  test.each([
+    ['a percent string', { used_pct: '35%' }, 35],
+    ['a remaining percentage', { remainingPercent: 80 }, 20],
+    ['a remaining fraction', { remaining_fraction: 0.25 }, 75],
+    ['a fractional utilization', { utilization: 0.5 }, 50],
+  ])('reads usage from %s', (_label, fields, used) => {
+    expect(only({ ...fields, resets_at: NOW + 60 }).map((w) => w.used_pct)).toEqual([used]);
+  });
+
+  test.each([
+    ['boolean', { used_pct: true }],
+    ['non-numeric text', { used_pct: 'lots' }],
+    ['out of range', { used_pct: 250, remaining_fraction: 7, remaining_pct: -1 }],
+  ])('drops a window whose usage is %s', (_label, fields) => {
+    expect(only({ ...fields, resets_at: NOW + 60 })).toEqual([]);
+  });
+
+  test.each([
+    ['epoch text', { resetsAt: `${NOW + 90}.5` }, NOW + 90],
+    ['an ISO date', { reset_time: new Date((NOW + 120) * 1000).toISOString() }, NOW + 120],
+  ])('reads the reset time from %s', (_label, fields, resets) => {
+    expect(only({ used_pct: 1, ...fields }).map((w) => w.resets_at)).toEqual([resets]);
+  });
+
+  test('an envelope whose response is not JSON is parsed as it stands', () => {
+    const parsed = parseAgyUsage(
+      JSON.stringify({ response: 'sorry', windows: [{ name: 'five_hour', used_pct: 3, resets_at: NOW + 60 }] }),
+      '',
+      NOW,
+    );
+    expect(parsed.windows).toEqual([{ name: 'five_hour', used_pct: 3, resets_at: NOW + 60 }]);
+  });
+});
+
+describe('resolveAgyUsageGroup', () => {
+  test.each([
+    [{ AGY_USAGE_GROUP: ' custom ', AGY_MODEL: 'gemini-3' }, 'custom'],
+    [{ AGY_MODEL: 'Gemini 3 Pro' }, 'gemini'],
+    [{ ANTIGRAVITY_MODEL: 'claude-sonnet' }, '3p'],
+    [{ AGY_MODEL: 'mistral' }, null],
+    [{}, null],
+  ])('%o resolves to %s', (env, group) => {
+    expect(resolveAgyUsageGroup(env)).toBe(group);
+  });
+});

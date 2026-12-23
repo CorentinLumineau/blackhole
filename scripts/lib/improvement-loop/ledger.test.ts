@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { entryOf } from './fixture.ts';
-import { appendedEntries, type LedgerEntry } from './ledger.ts';
+import { appendedEntries, type LedgerEntry, withdrawLastKept } from './ledger.ts';
 
 const line = (over: Partial<LedgerEntry> = {}) => `${JSON.stringify(entryOf(over))}\n`;
 const OLD = line({ verdict: 'discarded', after: 9 });
@@ -39,5 +39,25 @@ describe('appendedEntries', () => {
       'debt:4: delta is not after - before',
       'debt:5: loop other belongs in its own ledger',
     ]);
+  });
+});
+
+describe('withdrawLastKept', () => {
+  test('marks only the last kept appended line discarded', () => {
+    const first = line({ verdict: 'kept' });
+    const last = line({ verdict: 'discarded', after: 9 });
+    const result = withdrawLastKept(OLD, OLD + first + last, 'debt');
+    expect(result?.entry).toEqual(entryOf({ verdict: 'kept' }));
+    expect(result?.text).toBe(OLD + line({ verdict: 'discarded' }) + last);
+  });
+
+  test('has nothing to withdraw when no kept line was appended', () => {
+    expect(withdrawLastKept(OLD, OLD + OLD, 'debt')).toBeNull();
+  });
+
+  test('refuses rewritten history and a kept line it did not write itself', () => {
+    expect(() => withdrawLastKept(OLD, line(), 'debt')).toThrow('history was rewritten');
+    const spaced = `${JSON.stringify(entryOf({ verdict: 'kept' }), null, 1).replace(/\n\s*/g, ' ')}\n`;
+    expect(() => withdrawLastKept('', spaced, 'debt')).toThrow('not written by this tool');
   });
 });

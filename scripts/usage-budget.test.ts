@@ -308,6 +308,18 @@ describe('parseUsage', () => {
   });
 });
 
+describe('parseUsage refusals', () => {
+  test.each([
+    ['{nope', '--usage is not valid JSON'],
+    ['[]', '--usage must be a JSON object'],
+    ['null', '--usage must be a JSON object'],
+    ['{"five_hour":{"used_percentage":101,"resets_at":2}}', '--usage five_hour must be'],
+    ['{"seven_day":{"used_percentage":1,"resets_at":0}}', '--usage seven_day must be'],
+  ])('refuses %s', (raw, message) => {
+    expect(() => parseUsage(raw)).toThrow(message);
+  });
+});
+
 describe('usage-budget CLI --floor (catchup gate)', () => {
   const week = (used: number) => JSON.stringify({ five_hour: { used_percentage: 40, resets_at: NOW + HOUR }, seven_day: { used_percentage: used, resets_at: NOW + 3 * 24 * HOUR } });
   const base = { usage_budget: { enabled: false } };

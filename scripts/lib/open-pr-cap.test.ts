@@ -357,3 +357,60 @@ describe('executeStaleAgentPrHygiene', () => {
     expect(writes).toBe(0);
   });
 });
+
+describe('stale hygiene refusals and fallbacks', () => {
+  const stale = (number: number) => makePr(number, { updatedAt: daysAgo(30), createdAt: daysAgo(40) });
+  const noticed = [{ id: 1, body: staleAgentPrWarnBody(), createdAt: daysAgo(10), authorAssociation: 'OWNER' }];
+  const opts = { now: NOW, approvedLabels: new Set<string>() };
+
+  test('reads through prComments when the adapter offers it', async () => {
+    const read: number[] = [];
+    const adapter = { prComments: async (n: number) => (read.push(n), []), prComment: async () => {} } as unknown as ForgeAdapter;
+    const report = await executeStaleAgentPrHygiene(adapter, [stale(20)], opts);
+    expect(read).toEqual([20]);
+    expect(report.warned.map((a) => a.pr)).toEqual([20]);
+  });
+
+  test('a gitlab adapter without prComments acts on nothing', async () => {
+    const adapter = { forge: 'gitlab', issueComments: async () => [] } as unknown as ForgeAdapter;
+    expect(await executeStaleAgentPrHygiene(adapter, [stale(21)], opts)).toEqual({ warned: [], closed: [], failed: [] });
+  });
+
+  test('unreadable comments and a failed warning are reported per PR, and the pass continues', async () => {
+    const adapter = {
+      issueComments: async (n: number) => {
+        if (n === 22) throw new Error('rate limited');
+        return [];
+      },
+      prComment: async () => {
+        throw 'forbidden';
+      },
+    } as unknown as ForgeAdapter;
+    const report = await executeStaleAgentPrHygiene(adapter, [stale(22), stale(23)], opts);
+    expect(report.failed).toEqual([
+      { pr: 22, kind: 'read', error: 'rate limited' },
+      { pr: 23, kind: 'warn', error: 'forbidden' },
+    ]);
+    expect(report.warned).toEqual([]);
+  });
+
+  test('a close is refused without prClose and reported when it throws, posting no comment', async () => {
+    const posted: number[] = [];
+    const base = { issueComments: async () => noticed, prComment: async (n: number) => void posted.push(n) };
+    const unsupported = await executeStaleAgentPrHygiene(base as unknown as ForgeAdapter, [stale(24)], opts);
+    expect(unsupported.failed).toEqual([{ pr: 24, kind: 'close', error: 'forge adapter does not support prClose' }]);
+    const throwing = await executeStaleAgentPrHygiene(
+      { ...base, prClose: async () => Promise.reject(new Error('merged already')) } as unknown as ForgeAdapter,
+      [stale(25)],
+      opts,
+    );
+    expect(throwing.failed).toEqual([{ pr: 25, kind: 'close', error: 'merged already' }]);
+    expect(posted).toEqual([]);
+  });
+
+  test('a dry run plans warnings and closes without writing', async () => {
+    const adapter = { issueComments: async (n: number) => (n === 27 ? noticed : []) } as unknown as ForgeAdapter;
+    const report = await executeStaleAgentPrHygiene(adapter, [stale(26), stale(27)], { ...opts, dryRun: true });
+    expect([report.warned.map((a) => a.pr), report.closed.map((a) => a.pr), report.failed]).toEqual([[26], [27], []]);
+  });
+});
