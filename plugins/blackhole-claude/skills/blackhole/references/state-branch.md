@@ -38,7 +38,8 @@ deletions, so what only one side holds is kept.
 Two machines can give one id to two different findings (or routing decisions). Both rows are kept: the remote one keeps the id,
 and the local one takes the next free id and adds its old one to `renumbered_from`.
 `owner-decisions.json` keeps every row of both sides, each side in its own order, interleaved by date; a hold one
-slot still has on a number goes after a release of the same day that the slot never saw. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
+slot still has on a number goes after a release of the same day that the slot never saw (a hold on several numbers is
+repeated there for the contested one). A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
 union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
 row. Items another slot added to a question that was answered without them are parked again under a new id: the
 recorded answer and its `refs` are never widened.
@@ -48,7 +49,7 @@ a commit message) still names the published question.
 `park` and `resolve` print the id as it stands after their publish. Each clone notes in `.tmp/pd-shown.json` which
 question every id it printed stood for: `resolve` syncs first and, like `apply-owner-approval.ts`, refuses an id
 that now names another question, recording nothing.
-An unreadable `pd-shown.json` counts as empty, and an approval whose `refs` name the PR is not checked against it.
+An unreadable `pd-shown.json` counts as empty, and it is ignored for an approval whose `refs` name the PR unless the noted question concerns that PR too.
 `decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
 keeps the local copy, and one deleted here leaves the branch unless the remote changed it. A file that is gone from the branch is
 kept here and returns with the next push, because an older build or a recreated branch drops files nobody deleted: to

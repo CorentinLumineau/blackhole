@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { readJsonFile, writeJsonAtomic as writeJsonAtomicFile } from '../fs.ts';
-import { parseConceptApproval } from '../concept-approval.ts';
+import { isConceptRejection, parseConceptApproval } from '../concept-approval.ts';
 import { installStateFile } from '../state-write-guard.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from './types.ts';
 
@@ -22,9 +22,7 @@ export const SCOPE_LABELS: Record<ScopeKind, string> = {
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** An answer that declines: the owner did not approve, so nothing is recorded against it. */
-export const isConceptRejection = (answer: string): boolean =>
-  /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
+export { isConceptRejection };
 
 /** An answer that approves; anything else, a rejection included, is not an approval. */
 export const isAffirmativeAnswer = (answer: string): boolean =>

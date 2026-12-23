@@ -461,7 +461,11 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
       if (!release || !isHold(hold) || isHold(release) || hold.date !== release.date) continue;
       if (indexIn(side, release) >= 0 || indexIn(other, hold) >= 0) continue;
       const from = indexIn(out, hold);
-      if (from < indexIn(out, release)) out.splice(indexIn(out, release), 0, ...out.splice(from, 1));
+      const after = indexIn(out, release);
+      if (from > after) continue;
+      // A hold on several numbers stays in place: moved, it would hold again the ones released since.
+      if (refsOf(hold).length > 1) out.splice(after + 1, 0, { ...hold, refs: [ref] });
+      else out.splice(after, 0, ...out.splice(from, 1));
     }
   }
   return out;
