@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
@@ -274,7 +275,7 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
 /**
  * Reads the forge and writes `queue.json` (and an empty ledger when none exists). `adapter` replaces
  * the configured forge's, `peers` the clone's peer registry read (`peer-campaigns.ts detect`,
- * read-only), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
+ * read-only), `readRuns` the CI runs behind the agent wait record (with an `adapter` alone none is kept), `claimRefs` the claim refs (with an `adapter` alone there are none), `localBranches` the clone's `refs/heads/*` branch list (null disables local-branch
  * ownership gating), `readLanding` the REST landing read of a PR outside the `prList` window, and
  * `signs` what this host shows of a worker (its worktrees and the session registry), for a test. Outside a git repo there is no registry or local branch set.
  */
@@ -290,6 +291,7 @@ export async function runForgeSync(
     localBranches?: ReadonlySet<string> | null;
     readLanding?: (pr: number) => PrLanding | null | Promise<PrLanding | null>;
     signs?: Pick<RepairView, 'activityAt' | 'ownerGone'>;
+    readRuns?: ReadRuns;
   } = {},
 ): Promise<ForgeSyncResult> {
   const configPath = path.join(campaignDir, 'config.json');
@@ -377,6 +379,8 @@ export async function runForgeSync(
       install(ledgerPath, archiveDir, { ...ledger, refreshed_at: now, findings: reconciledFindings }, 'findings');
     }
   }
+  const readRuns = opts.readRuns ?? (opts.adapter ? null : githubRunReader(config.repo as string));
+  if (readRuns) await recordAgentWait({ campaignDir, forge: adapter.forge, prs, queue: result.queue, config, now, readRuns });
   return result;
 }
 

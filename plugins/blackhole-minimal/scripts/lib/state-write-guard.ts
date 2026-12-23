@@ -99,7 +99,7 @@ const queueEnumError = (entries: unknown): string | null => {
   return null;
 };
 
-const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
+export const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
 
 /**
  * The first queue entry whose grouping fields are incoherent, as a refusal reason. Judged on the written
