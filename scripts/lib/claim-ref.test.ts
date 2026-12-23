@@ -223,6 +223,19 @@ describe('gitClaimStore on a real remote', () => {
     });
   });
 
+  test('a check before a merge takes over what the last container of this work left, after the lease, and nothing else', () => {
+    const [a, b, c] = [clone('a'), clone('b'), clone('c')];
+    const [gone, next, rival] = ['a', 'b', 'c'].map((h): ClaimHolder => ({ lane: 'claude', holder: h.repeat(12), shared: true }));
+    const late = T0 + CLAIM_LEASE_MS + 1;
+    acquireClaims(a, [7, 8], gone, T0);
+    expect(checkClaim(b, 7, next, late - 1)).toMatchObject({ verdict: 'LOST', by: { holder: gone.holder } });
+    expect(checkClaim(b, 7, next, late)).toEqual({ verdict: 'OWN' });
+    expect(checkClaim(c, 7, rival, late + 1)).toMatchObject({ verdict: 'LOST', by: { holder: next.holder } });
+
+    const foreign = { ...rival, lane: 'cursor' };
+    expect(checkClaim(c, 8, foreign, late + CLAIM_GRACE_MS)).toMatchObject({ verdict: 'LOST', by: { holder: gone.holder } });
+  });
+
   test('a copy of a clone is another holder than its original', () => {
     clone('a');
     const holderOf = (name: string): string => claimHolder(path.join(dir, name, '.blackhole'), 'claude').holder;
@@ -230,6 +243,14 @@ describe('gitClaimStore on a real remote', () => {
     fs.cpSync(path.join(dir, 'a'), path.join(dir, 'b'), { recursive: true });
     expect(holderOf('b')).not.toBe(original);
     expect(holderOf('a')).toBe(original);
+  });
+
+  test('a git directory that takes no file gives an identity that matches no claim', () => {
+    clone('a');
+    fs.writeFileSync(path.join(dir, 'a', '.git', 'blackhole'), 'not a directory');
+    const holderOf = (): string => claimHolder(path.join(dir, 'a', '.blackhole'), 'claude').holder;
+    expect(holderOf()).toMatch(/^[0-9a-f]{12}$/);
+    expect(holderOf()).not.toBe(holderOf());
   });
 
   test('an atomic write lands on every ref or on none', () => {

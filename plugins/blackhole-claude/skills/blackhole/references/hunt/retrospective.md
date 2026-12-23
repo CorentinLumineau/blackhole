@@ -55,7 +55,8 @@ single isolated finding or a single merged PR in isolation:
    none. Read `rounds_to_lgtm` on the merged issue's `queue.json` entry or on its ledger rows,
    current or archived (`src/references/phase-loop.md` § Ledger cleanup on merge writes it, then
    resets `review_iteration` to `0`). Without it, a non-zero `review_iteration` left on the merged
-   entry is the count; a `0` with no `rounds_to_lgtm` means unknown, never "no rework". A
+   entry is the count; a `0` with no `rounds_to_lgtm` means unknown, never "no rework". A re-plan
+   resets the count, so an issue sent back to planning by its review is an outlier whatever it says. A
    qualifying outlier is an issue that needed **materially more** rounds than the campaign's
    typical pattern (e.g. a count of 3 or more on a `size:s`/`size:m` issue that should have closed
    in one or two rounds), read as a signal that the underlying code or the plan quality around it

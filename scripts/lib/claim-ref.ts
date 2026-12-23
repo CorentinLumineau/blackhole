@@ -65,7 +65,12 @@ function cloneId(repoDir: string): string {
     fs.renameSync(`${file}.tmp`, file);
     return id;
   };
-  return readTextIfPresent(file) || withDirMutex(`${file}.lock`, () => readTextIfPresent(file) || make());
+  try {
+    return readTextIfPresent(file) || withDirMutex(`${file}.lock`, () => readTextIfPresent(file) || make());
+  } catch {
+    // A read-only git directory: a new identity each time holds nothing, where a constant one would match another container's.
+    return randomUUID();
+  }
 }
 
 /** The identity a campaign claims under. The host name and the path are hashed: claim refs of a public repo are public. */
@@ -76,6 +81,9 @@ export function claimHolder(campaignDir: string, lane: string, env: Record<strin
   return { lane, holder, ...(isStateShared(dir, env) ? { shared: true as const } : {}) };
 }
 
+/** Two campaigns of one lane that share one state branch are one line of work: the later one continues what the other left. */
+const isSameWork = (a: ClaimHolder, b: ClaimHolder): boolean => a.lane === b.lane && a.shared === true && b.shared === true;
+
 export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
 
 /** Where `me` stands with a claim: anything but `held` may be taken. The age is absolute, so a wrong clock cannot hold for ever. */
@@ -83,8 +91,7 @@ export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: num
   if (!record || record.state === 'free') return 'free';
   if (record.lane === me.lane && record.holder === me.holder) return 'mine';
   const idle = Math.abs(now - Date.parse(record.at));
-  const isSuccessor = record.lane === me.lane && record.shared === true && me.shared === true;
-  return idle > CLAIM_LEASE_MS + (isSuccessor ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
+  return idle > CLAIM_LEASE_MS + (isSameWork(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
 }
 
 const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number): ClaimRecord => ({ v: 1, state, ...me, at: new Date(now).toISOString() });
@@ -143,7 +150,11 @@ export const releaseClaims = (store: ClaimStore, issues: number[], me: ClaimHold
 
 export type ClaimCheck = { verdict: 'OWN' } | { verdict: 'NONE' } | { verdict: 'LOST'; by: ClaimRecord };
 
-/** Whether `me` still holds `issue`, asked before a push and before a merge; an own claim is renewed, so it cannot expire in between. */
+/**
+ * Whether `me` still holds `issue`, asked before a push and before a merge; an own claim is renewed, so it cannot expire in
+ * between. An expired claim of the same line of work is taken over: a PR that only waits for its merge is never dispatched
+ * again, so nothing else would claim it for a new container.
+ */
 export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, now: number): ClaimCheck {
   const judge = (tips: Map<number, ClaimTip>): ClaimCheck => {
     const record = tips.get(issue)?.record ?? null;
@@ -151,6 +162,11 @@ export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, no
     return standingOf(record, me, now) === 'mine' ? { verdict: 'OWN' } : { verdict: 'LOST', by: record };
   };
   const tips = store.read([issue]);
+  const tip = tips.get(issue);
+  if (tip && standingOf(tip.record, me, now) === 'expired' && isSameWork(tip.record, me)) {
+    const { won } = acquireClaims(store, [issue], me, now);
+    return won.length ? { verdict: 'OWN' } : judge(store.read([issue]));
+  }
   const first = judge(tips);
   if (first.verdict !== 'OWN' || renewClaims(store, [issue], me, now, 0, tips).length) return first;
   return judge(store.read([issue]));

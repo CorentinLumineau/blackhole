@@ -202,7 +202,7 @@ The commit message holds the lane, the holder and the time. The holder is a hash
 
 The lease is 2 hours after the last renewal, and another holder may take over after 4 more hours. The sum is above five hours on purpose: a campaign waiting for a five-hour usage window does not lose its work. A holder checks its claim before a push and before a merge, and stops when it lost it.
 
-Two campaigns of one lane that share one state branch are one line of work: a new cloud container continues what the last one left. It is another holder, since nothing tells a dead container from one still running, so it waits for the lease. Then it takes the claim over at once, without the grace.
+Two campaigns of one lane that share one state branch are one line of work: a new cloud container continues what the last one left. It is another holder, since nothing tells a dead container from one still running, so it waits for the lease. Then it takes the claim over at once, without the grace: at the next dispatch, or at the check before a merge, since a PR that only waits for its merge is not dispatched again.
 
 An issue that had a claim before keeps its history: whoever holds it next continues the branch of the last holder. An issue branch with no claim behind it still blocks, since it may belong to a tool that knows no claim ref.
 

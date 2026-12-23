@@ -401,7 +401,7 @@ When the orchestrator performs this direct review (bypassing a `reviewer` spawn)
 ## Suggestion Proportionality Gate
 
 `reviewer.md` § Suggestion Proportionality Gate defines a pre-finalize self-check the reviewer applies to its own draft
-findings — before returning `status: complete` — catching gold-plating (speculative
+suggestions and optional improvements, never to a finding an audit requires, before returning `status: complete`, catching gold-plating (speculative
 abstractions, disproportionate remediation complexity) and out-of-diff drift in the reviewer's
 own suggestions. Unlike confidence-filtering (above), there is no deterministic script backstop
 for this gate — the reviewer is solely responsible for self-applying it. Findings removed solely

@@ -231,10 +231,11 @@ export const issueOfPr = (issues: QueueIssues, pr: number | undefined): number |
   return hit ? Number(hit[0]) : undefined;
 };
 
-/** The queue issue whose campaign branch is `branch`, or undefined. */
-const issueOfBranch = (issues: QueueIssues, branch: string | null): number | undefined => {
+/** The queue issue whose campaign branch is `branch`, or undefined. An outside PR can use a campaign-like name, so a known `pr` must be that issue's. */
+const issueOfBranch = (issues: QueueIssues, branch: string | null, pr: number | undefined): number | undefined => {
   const issue = branch === null ? undefined : parseCampaignWorkerBranch(branch)?.issue;
-  return issue !== undefined && Object.hasOwn(issues, String(issue)) ? issue : undefined;
+  if (issue === undefined || !Object.hasOwn(issues, String(issue))) return undefined;
+  return pr === undefined || issues[String(issue)]!.pr === pr ? issue : undefined;
 };
 
 /** What a queue entry says about its parent. The four fields describe one parent, so they are only ever written together. */
@@ -370,8 +371,7 @@ const capture = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.error(`issue #${childIssue} is not in ${queuePath}`);
     return 1;
   }
-  childEntry.stacked_on = parentIssue;
-  childEntry.parent_tip_sha = tip;
+  recordStackEdge(queue, childIssue, { stacked_on: parentIssue, stacked_on_pr: parentEntry?.pr ?? null, parent_branch: parentBranch, parent_tip_sha: tip });
   const failure = writeQueue(queuePath, queue);
   if (failure !== null) {
     console.error(`state-write-guard refused install: ${failure}`);
@@ -663,15 +663,16 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
   const repoRoot = requireFlag(flags, 'repo-root');
   const repoSlug = requireFlag(flags, 'repo-slug');
   const childIssue = Number(requireFlag(flags, 'child-issue'));
-  const parentPr = typeof flags['parent-pr'] === 'string' ? Number(flags['parent-pr']) : undefined;
   const queue = readQueue(queuePath);
   const issues = queue.issues ?? {};
   const entry = issues[String(childIssue)];
   const explicitParentBranch = typeof flags['parent-branch'] === 'string' ? flags['parent-branch'] : null;
+  const isRecordedParent = explicitParentBranch !== null && entry?.parent_branch === explicitParentBranch;
+  const parentPr = typeof flags['parent-pr'] === 'string' ? Number(flags['parent-pr']) : isRecordedParent ? (entry.stacked_on_pr ?? undefined) : undefined;
   const parentIssue =
     typeof flags['parent-issue'] === 'string'
       ? Number(flags['parent-issue'])
-      : (issueOfPr(issues, parentPr) ?? issueOfBranch(issues, explicitParentBranch));
+      : (issueOfPr(issues, parentPr) ?? issueOfBranch(issues, explicitParentBranch, parentPr));
   const parentEntry = parentIssue !== undefined ? issues[String(parentIssue)] : undefined;
   const forge = forgeOf(flags);
   const allowForge = flags.apply === true || fetchRow !== undefined;
@@ -739,11 +740,25 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     console.error(`#${childIssue}: cannot resolve origin/${parentBranch}`);
     return 1;
   }
+  const childHead = revParse(repoRoot, `origin/${child.branch}`, git) ?? revParse(repoRoot, child.branch, git);
+  if (childHead !== null && childHead !== parentHead && isAncestor(repoRoot, childHead, parentHead, git)) {
+    console.error(`#${childIssue}: restack refused (cycle): ${parentBranch} is built on ${child.branch}`);
+    return 1;
+  }
 
   // The recorded tip is a merge base only for the parent it was recorded for: replayed onto another
   // parent it would take the first one's work out of the child.
   const sameParent = isValidBranchRef(entry.parent_branch) ? entry.parent_branch === parentBranch : matchingEdge;
-  const recordedTip = sameParent ? child.parentTipSha : null;
+  const lastTip = sameParent ? child.parentTipSha : null;
+  // A child that took in the rewritten parent by hand needs no replay. A parent cut back to an older commit is in the
+  // child too, but the commits it dropped are still there to take out.
+  const isMergedByHand =
+    lastTip !== null &&
+    childHead !== null &&
+    revParse(repoRoot, lastTip, git) !== null &&
+    isAncestor(repoRoot, parentHead, childHead, git) &&
+    !isAncestor(repoRoot, parentHead, lastTip, git);
+  const recordedTip = isMergedByHand ? null : lastTip;
   const retarget = (): boolean => retargetAndVerify(child, parentBranch, repoSlug, forge, nativeRetargetGuard(path.join(repoRoot, '.blackhole')));
   const push = { remote: 'origin', queue, retarget };
   const result =

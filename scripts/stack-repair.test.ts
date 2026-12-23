@@ -1913,4 +1913,74 @@ describe('a child that changes parent', () => {
       },
     );
   });
+
+  test('an outside PR whose branch looks like a campaign one is not taken for that issue', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 12 } }),
+      (h) => {
+        const outside = { stacked_on: null, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second };
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(h.edge()).toEqual(outside);
+        // Run again by branch alone: the recorded PR still says whose branch it is.
+        expect(h.cli('restack', '--parent-branch', second)).toBe(0);
+        expect(h.edge()).toEqual(outside);
+      },
+    );
+  });
+
+  test('a parent built on the child is refused, so the bases never form a cycle', () => {
+    withRepo(
+      () => ({ '2': { status: 'ready', pr: 42 }, '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        h.git('checkout', '-q', second);
+        h.git('merge', '-q', '--no-edit', childBranch);
+        h.git('push', '-q', 'origin', second);
+        h.git('checkout', '-q', childBranch);
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (cycle)');
+        expect(h.base()).toBe(first);
+        expect(h.edge().parent_branch).toBeUndefined();
+      },
+    );
+  });
+
+  test('a rewritten parent that conflicts is recorded once the worker has merged it', () => {
+    withRepo(onFirst, (h) => {
+      h.write('a.txt', 'child\n');
+      h.commit('child edits a');
+      h.git('push', '-q', 'origin', childBranch);
+      h.git('checkout', '-q', first);
+      h.write('a.txt', 'rewritten\n');
+      h.git('commit', '-qa', '--amend', '-m', 'first work, rewritten');
+      h.git('push', '-qf', 'origin', first);
+      const rewritten = h.git('rev-parse', first);
+      h.git('checkout', '-q', childBranch);
+      const restackOnFirst = ['restack', '--parent-pr', '41', '--parent-branch', first] as const;
+      expect(h.cli(...restackOnFirst)).toBe(1);
+      expect(h.output()).toContain('restack conflict in: a.txt');
+      h.git('merge', '-q', '-X', 'ours', '--no-edit', first);
+      h.git('push', '-q', 'origin', childBranch);
+      expect(h.cli(...restackOnFirst)).toBe(0);
+      expect(h.edge().parent_tip_sha).toBe(rewritten);
+      expect(h.published('a.txt')).toBe('child');
+    });
+  });
+
+  test('a parent cut back to an older commit still takes its dropped commit out of the child', () => {
+    withRepo(onFirst, (h) => {
+      h.git('push', '-qf', 'origin', `main:${first}`);
+      expect(h.cli('restack', '--parent-pr', '41', '--parent-branch', first)).toBe(0);
+      expect(['a.txt', 'c.txt'].map(h.published)).toEqual(['0', 'child']);
+    });
+  });
+
+  test('capture replaces every field of an earlier edge', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        expect(h.cli('capture', '--parent-issue', '3', '--parent-branch', second)).toBe(0);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      },
+    );
+  });
 });

@@ -457,7 +457,8 @@ forge refuses one, the refs and labels won for the others are given back, and `i
 row above for that issue, and plan the wave again. `--check` and `--release` take one issue: run them for each member.
 
 **Check before a push and before a merge.** `bun run scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`
-renews the claim and answers `OWN`. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
+renews the claim and answers `OWN`; an expired claim an earlier container of this lane left on the shared state
+branch is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
 
 **Release.** Run `bun run scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
