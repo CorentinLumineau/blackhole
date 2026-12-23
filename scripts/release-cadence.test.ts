@@ -19,7 +19,7 @@ import {
 } from './release-cadence.ts';
 import { MANIFEST_PATHS } from './release.ts';
 import * as forgeCli from './lib/forge-adapter/cli.ts';
-import { withTempDir, withTempDirAsync } from './lib/test-fixtures.ts';
+import { IS_WINDOWS, prependPath, withTempDir, withTempDirAsync, writeBunCliStub } from './lib/test-fixtures.ts';
 import {
   detectCutState,
   parseFirstParentLog,
@@ -965,7 +965,7 @@ describe('CLI argument refusal', () => {
 describe('dry-run text report', () => {
   const textArgs = { prepare: false, cut: false, force: false, json: false };
 
-  test('lists the class, pending count, proposed tag and no-cut reasons', async () => {
+  test('lists the class, pending count, proposed tag and that it would cut', async () => {
     const deps = mockDeps({ prs: nPrs(CADENCE_THRESHOLD), tagDate: oldTag });
     await dryRunStatus(textArgs, deps);
     expect(deps.bits.logs[1]).toStartWith('  Class: batch (');
@@ -1113,20 +1113,26 @@ describe('cutRelease state handling', () => {
   });
 });
 
-describe('default deps', () => {
+// Windows resolves the real git and gh before a stub on PATH, and the default deps would then act on this checkout.
+describe.skipIf(IS_WINDOWS)('default deps', () => {
+  const absentTag = 'v999.999.999';
+
   /** A `git` on PATH that records each argv and answers from a small table. */
   const withFakeGit = async (fn: (dir: string, calls: () => string[]) => unknown) => {
     await withTempDirAsync('cadence-defaults-', async (dir) => {
       const bin = path.join(dir, 'bin');
       const logFile = path.join(dir, 'git.log');
-      fs.mkdirSync(bin);
-      fs.writeFileSync(
-        path.join(bin, 'git'),
-        `#!/bin/sh\necho "$*" >> '${logFile}'\ncase "$1 $2" in\n  'remote get-url') echo 'git@github.com:acme/widgets.git';;\n  'log -1') echo '2026-11-01T00:00:00Z';;\n  'rev-parse HEAD') echo abc;;\nesac\n`,
-        { mode: 0o755 },
+      const answers = { 'remote get-url': 'git@github.com:acme/widgets.git', 'log -1': '2026-11-01T00:00:00Z', 'rev-parse HEAD': 'abc' };
+      writeBunCliStub(
+        bin,
+        'git',
+        `const argv = process.argv.slice(2);
+require('fs').appendFileSync(${JSON.stringify(logFile)}, argv.join(' ') + '\\n');
+const answer = ${JSON.stringify(answers)}[argv.slice(0, 2).join(' ')];
+if (answer) console.log(answer);`,
       );
       const saved = { PATH: process.env.PATH, CI: process.env.CI, GITHUB_REPOSITORY: process.env.GITHUB_REPOSITORY };
-      process.env.PATH = `${bin}${path.delimiter}${saved.PATH}`;
+      process.env.PATH = prependPath(bin);
       delete process.env.GITHUB_REPOSITORY;
       try {
         await fn(dir, () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf-8').trim().split('\n') : []));
@@ -1152,9 +1158,8 @@ describe('default deps', () => {
       expect(deps.notesExist('v1.3.0')).toBe(true);
       deps.writeNotes('v1.3.1', 'kept\n');
       expect(fs.readFileSync(path.join(dir, '.github', 'releases', 'v1.3.1.md'), 'utf-8')).toBe('kept\n');
-      expect(deps.now!().getTime()).toBeGreaterThan(0);
       fs.rmSync(path.join(dir, 'package.json'));
-      expect(() => deps.bumpVersionAndBuild('9.9.9')).toThrow();
+      expect(() => deps.bumpVersionAndBuild('9.9.9')).toThrow(path.join(dir, 'package.json'));
     });
   });
 
@@ -1163,13 +1168,13 @@ describe('default deps', () => {
       const deps = createDefaultReleaseCadenceDeps(dir);
       const error = spyOn(console, 'error').mockImplementation(() => {});
       try {
-        await exitsOne(() => deps.tagRelease('v1.1.0'));
-        await exitsOne(() => deps.validateRelease('v1.1.0'));
-        await exitsOne(() => deps.pushRelease('v1.1.0'));
+        await exitsOne(() => deps.tagRelease(absentTag));
+        await exitsOne(() => deps.validateRelease(absentTag));
+        await exitsOne(() => deps.pushRelease(absentTag));
         expect(calls().some((c) => c.startsWith('push'))).toBe(false);
         const said = error.mock.calls.map((c) => String(c[0])).join('\n');
-        expect(said).toContain('.github/releases/v1.1.0.md');
-        expect(said).toContain('Tag v1.1.0 does not exist locally');
+        expect(said).toContain(`.github/releases/${absentTag}.md`);
+        expect(said).toContain(`Tag ${absentTag} does not exist locally`);
       } finally {
         error.mockRestore();
       }
@@ -1221,7 +1226,7 @@ describe('default deps', () => {
         process.env.GITHUB_REPOSITORY = 'other/repo';
         deps.listVerifyRuns();
         expect(api.mock.calls[1][1]).toStartWith('repos/other/repo/');
-        expect(typeof deps.isVerified('abc')).toBe('boolean');
+        expect(deps.isVerified('abc')).toBe(true);
         api.mockReturnValue(gh('', 1, 'boom'));
         expect(() => deps.listVerifyRuns()).toThrow('boom');
         expect(deps.isVerified('abc')).toBe(false);
@@ -1236,20 +1241,20 @@ describe('default deps', () => {
   });
 });
 
-describe('release-cadence CLI', () => {
+describe.skipIf(IS_WINDOWS)('release-cadence CLI', () => {
   test('a dry run prints the status JSON, and a bad flag exits 1', () => {
     withTempDir('cadence-cli-', (bin) => {
-      fs.writeFileSync(path.join(bin, 'gh'), `#!/bin/sh\necho '{"workflow_runs":[]}'\n`, { mode: 0o755 });
+      writeBunCliStub(bin, 'gh', `console.log('{"workflow_runs":[]}');`);
       const run = (...args: string[]) =>
         childProcess.spawnSync('bun', ['run', CLI_SRC, ...args], {
           cwd: REPO,
           encoding: 'utf-8',
           timeout: 60_000,
-          env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GITHUB_REPOSITORY: 'acme/widgets' },
+          env: { ...process.env, PATH: prependPath(bin), GITHUB_REPOSITORY: 'acme/widgets' },
         });
       const dry = run('--json');
       expect(dry.status).toBe(0);
-      expect(JSON.parse(dry.stdout)).toMatchObject({ threshold: CADENCE_THRESHOLD, freshness: { ok: false } });
+      expect(JSON.parse(dry.stdout)).toMatchObject({ threshold: CADENCE_THRESHOLD, freshness: { ok: false, reason: 'no completed verify run on main' } });
       const bad = run('--nope');
       expect(bad.status).toBe(1);
       expect(bad.stderr).toContain('Unknown argument: --nope');
