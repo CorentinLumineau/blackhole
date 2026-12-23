@@ -324,6 +324,46 @@ describe('state branch store (ADR-049)', () => {
     });
   });
 
+  test('of two pushes the server holds at the same time, the loser of the ref merges and retries', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      const queue = (issues: Record<string, unknown>) => ({ '.blackhole/queue.json': JSON.stringify({ refreshed_at: 't', issues }, null, 2) });
+      write(a, queue({ '1': { status: 'ready' } }));
+      expect(pushState(a, 'init').status).toBe('pushed');
+      expect(pullState(b, { force: true }).status).toBe('restored');
+      write(a, queue({ '1': { status: 'ready' }, '2': { status: 'ready' } }));
+      write(b, queue({ '1': { status: 'ready' }, '3': { status: 'ready' } }));
+
+      // Both pushes sit in the hook before either moves the ref, so the server refuses the second one.
+      const root = path.dirname(a);
+      const arrived = path.join(root, 'arrived');
+      fs.mkdirSync(arrived);
+      fs.writeFileSync(path.join(root, 'remote.git', 'hooks', 'pre-receive'), `#!/bin/sh\ntouch "${arrived}/$$"\ni=0\nwhile [ "$(ls "${arrived}" | wc -l)" -lt 2 ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done\n`, { mode: 0o755 });
+      const script = path.join(root, 'push.ts');
+      fs.writeFileSync(script, `import { pushState } from ${JSON.stringify(path.join(import.meta.dir, 'state-branch.ts'))};\nconsole.log(pushState(process.argv[2], 'slot').status);\n`);
+      const both = spawnSync('sh', ['-c', '"$0" "$1" "$2" & first=$!; "$0" "$1" "$3"; second=$?; wait $first && exit $second', process.execPath, script, a, b], { encoding: 'utf-8' });
+      expect(both.stderr).toBe('');
+      expect(both.status).toBe(0);
+
+      const verify = clone('verify');
+      expect(pullState(verify).status).toBe('restored');
+      const merged = JSON.parse(fs.readFileSync(path.join(verify, '.blackhole/queue.json'), 'utf-8'));
+      expect(Object.keys(merged.issues).sort()).toEqual(['1', '2', '3']);
+    });
+  });
+
+  test('a push the server refuses with the branch unmoved fails at once', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, STATE);
+      fs.writeFileSync(path.join(path.dirname(a), 'remote.git', 'hooks', 'pre-receive'), '#!/bin/sh\necho "no state here" >&2\nexit 1\n', { mode: 0o755 });
+      const attempts: number[] = [];
+      expect(() => pushState(a, 'refused', 'origin', { onBeforePush: (n) => attempts.push(n) })).toThrow('no state here');
+      expect(attempts).toEqual([0]);
+    });
+  });
+
   test('refuses to push when state-write-guard rejects an invalid merged queue entry', () => {
     withRemote((clone) => {
       const a = clone('a');
