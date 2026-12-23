@@ -74,7 +74,7 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
 
 1.  **Establish Baseline (Run Tests Before)**:
     Before writing any code, run the project's tests to verify that they pass. The **Check scope** of
-    `phase-implement.md` § Quality gate (pre-PR) bounds every test, lint and coverage run in this file:
+    `phase-implement.md` § Quality gate (pre-PR) bounds every build, typecheck, test, lint and coverage run in this file:
     ```bash
     <project-test-command>   # e.g. bun test, npm test, pytest, etc.
     ```
@@ -112,12 +112,12 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
         search-before-write / canonical-naming / frontmatter per `doc-governance.md`
         § Doc Contract, whenever `docs_governance.enabled` resolves `true`.
     *   Ensure both the project lint command and the tests in Check scope pass locally.
-    *   On every PR follow `phase-implement.md` § Quality gate (pre-PR). On a self-hosted blackhole
-        repo (has `scripts/checks/build.check.ts`): `V-BUILD-01` build →
+    *   On every PR follow `phase-implement.md` § Quality gate (pre-PR). On a self-hosted blackhole repo, one that
+        has `scripts/checks/build.check.ts` at its own root (a vendored or submodule copy does not count): `V-BUILD-01` build →
         commit (source + regenerated output) → verify ordering; a hook, script or `src/` edit
         regenerates committed output — never run `bun run verify` before committing it.
         Before `git push`: `bun run build`; do not push or open the PR until
-        `git status --porcelain` is empty. Any other repo runs its declared checks instead.
+        `git status --porcelain` is empty. Any other repo runs its checks within Check scope instead.
     *   **Coverage-regression gate (`V-TEST-09`, BLOCK)**: capture touched-file line/function
         coverage at the § 1 baseline pass (before the first edit), then again after the final
         incremental step; a drop vs. the pre-change baseline on any file this diff touched blocks
@@ -509,7 +509,8 @@ narratively. This extends the 5-step gate above; it does not replace the single 
 section, run the narrowest check that exercises the affected consumers against the changed code
 (their tests, a typecheck, a build — through `with-test-lock`), and record it in the PR body under
 `## Blast-Radius Evidence` as one `executed: <command> → <result>` line per check, both parts
-non-empty. A consumer you could not exercise gets a `reasoned: <why>` line instead.
+non-empty. Check scope (`phase-implement.md` § Quality gate (pre-PR)) bounds these runs; a check
+it forbids locally is left to CI. A consumer you could not exercise gets a `reasoned: <why>` line instead.
 
 ## Context-Anxiety Countermeasures
 

@@ -224,13 +224,17 @@ In worktree:
 ```
 
 **Check scope**: `<lint-command>` and `<test-command>` are the checks the target repo's
-`AGENTS.md` / `CLAUDE.md` declare. Its CI-delegation rule, when it has one, bounds every local
-test, lint and coverage run, baseline and incremental included: where full suites run in CI only,
-run the narrow scoped checks the rule allows and leave the rest to CI.
+`AGENTS.md` / `CLAUDE.md` declare; when they declare none, detect them (package scripts, CI
+workflow) and run them. Its CI-delegation rule, when it has one, bounds every local build,
+typecheck, test, lint and coverage run, baseline and incremental included: where full suites run in
+CI only, run the narrow scoped checks the rule allows and leave the rest to CI. It narrows which
+tests run and never removes TDD on the changed code. When no test runner is found, the evidence
+says so.
 
 The build/verify sequence below is for self-hosted blackhole only, a repo that
-has `scripts/checks/build.check.ts`. Any other repo runs its declared checks within Check scope
-and nothing from this sequence.
+has `scripts/checks/build.check.ts` at its own root (a vendored or submodule copy does not count).
+Check scope does not narrow it. Any other repo runs its checks within Check scope and nothing from
+this sequence.
 
 Self-hosted, on **every PR**, whatever paths changed, run the full gate in this order **before opening the
 PR**. Hook source (`templates/hooks/**`), `scripts/**` (copied into `plugins/*/scripts`) and
