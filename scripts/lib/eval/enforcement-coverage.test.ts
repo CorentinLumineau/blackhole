@@ -108,6 +108,10 @@ describe('row citation to a unit test file', () => {
   it.each([
     ['imports it', "import { run } from '../scripts/impl.ts';\n"],
     ['spawns it', "const SCRIPT = path.join(import.meta.dir, 'impl.ts');\n"],
+    ['imports it on demand', "const mod = () => import('../scripts/impl');\n"],
+    ['requires it', "const mod = require('../scripts/impl');\n"],
+    ['spawns it by directory', "const SCRIPT = `${root}/scripts/impl`;\n"],
+    ['spawns it from a template', "const SCRIPT = `${root}/impl.ts`;\n"],
   ])('accepts a behavioural citation whose test %s', (_name, head) => {
     write('scripts/impl.ts', '');
     write('a.test.ts', `${head}it('V-AAA-01', () => { x(); });\n`);
@@ -118,6 +122,8 @@ describe('row citation to a unit test file', () => {
     ['never names it', ''],
     ['names it only in a comment', "// import './impl';\n"],
     ['names a longer module', "import './impl-other';\n"],
+    ['only passes its bare name', "run('impl');\n"],
+    ['only titles a block with it', "describe('impl', () => {});\n"],
   ])('refuses a behavioural citation whose test %s', (_name, head) => {
     write('impl.ts', '');
     write('a.test.ts', `${head}it('V-AAA-01', () => { x(); });\n`);
@@ -133,6 +139,11 @@ describe('row citation to a unit test file', () => {
     ['an empty describe', "describe('V-AAA-01', () => {});\n"],
     ['a describe with only skipped tests', "describe('V-AAA-01', () => {\n  it.skip('t', () => { x(); });\n});\n"],
     ['a constant outside any test', "const ROW = 'V-AAA-01';\n"],
+    ['a test without a body', "it('V-AAA-01');\n"],
+    ['a test that never runs', "it.if(false)('V-AAA-01', () => { x(); });\n"],
+    ['a block that never runs', "describe.if(false)('s', () => {\n  it('V-AAA-01', () => { x(); });\n});\n"],
+    ['an alias of a skipped block', "const off = describe.skip;\noff('s', () => {\n  it('V-AAA-01', () => { x(); });\n});\n"],
+    ['a conditional alias', "const maybe = win ? it.skip : it;\nmaybe('V-AAA-01', () => { x(); });\n"],
     ['a constant after a closed test', "it('t', () => {\n  x();\n});\nconst ROW = 'V-AAA-01';\n"],
   ])('refuses a needle that only appears in %s', (_name, source) => {
     write('a.test.ts', source);
@@ -144,6 +155,12 @@ describe('row citation to a unit test file', () => {
   it.each([
     ['a describe title over a live test', "describe('V-AAA-01', () => {\n  it('t', () => { x(); });\n});\n"],
     ['the title line of a multi-line it.each', "it.each([\n  ['a'],\n])('V-AAA-01 %s', (v) => {\n  x(v);\n});\n"],
+    ['an each table cast as const', "it.each([\n  ['a'],\n] as const)('V-AAA-01 %s', (v) => {\n  x(v);\n});\n"],
+    ['an each table built by a map', "it.each(\n  list.map((n) => [n]),\n)('%s', (v) => {\n  x('V-AAA-01', v);\n});\n"],
+    ['a tagged-template each table', "it.each`\n  a\n  ${1}\n`('V-AAA-01 $a', ({ a }) => {\n  x(a);\n});\n"],
+    ['a test after a template literal closing a brace in column zero', "it('t', () => {\n  const y = `\n}\n`;\n  f('V-AAA-01', y);\n});\n"],
+    ['a test under an alias of a live block', "const on = describe;\non('s', () => {\n  it('V-AAA-01', () => { x(); });\n});\n"],
+    ['a test whose body is a named function', "it('V-AAA-01', body);\n"],
     ['a test whose template literal reaches column zero', "it('t', () => {\n  const y = `\nz\n`;\n  f('V-AAA-01', y);\n});\n"],
   ])('accepts a needle in %s', (_name, source) => {
     write('a.test.ts', source);

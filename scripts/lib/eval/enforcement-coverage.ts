@@ -23,6 +23,7 @@ import {
   loadWorkerSpec,
   normalizeAssertions,
 } from './fixture-spec.ts';
+import { readTestProof } from './test-proof.ts';
 import { replayReviewerFixture, replayWorkerFixture } from './replay.ts';
 import {
   CLOSED_EXEMPTION_REASONS,
@@ -32,10 +33,7 @@ import {
 } from './types.ts';
 
 const TEST_FILE_RE = /\.(test|spec)\.[A-Za-z]+$/;
-const TITLE_RE = /^(\s*)(describe|it|test|xit|xdescribe|xtest)((?:\.[A-Za-z]+(?:\((?:[^()]|\([^()]*\))*\))?)*)\s*\(/;
-const NOT_PROOF_MODIFIERS = ['skip', 'todo', 'skipIf', 'failing'];
 const COMMENT_LINE_RE = /^\s*(\/\/|\/\*|\*)/;
-const EMPTY_BODY_RE = /(=>|function\s*\w*\s*\([^)]*\))\s*\{\s*\}\s*(,\s*[\d_]+\s*)?\)\s*;?\s*(\/\/.*)?$/;
 
 const escapeRe = (x: string): string => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const holdsToken = (text: string, id: string): boolean =>
@@ -48,64 +46,6 @@ function rowIdentifiers(row: InventoryRow): string[] {
 
 function needleNamesRow(row: InventoryRow, needle: string): boolean {
   return rowIdentifiers(row).some((id) => holdsToken(needle, id));
-}
-
-function notProofModifier(line: string): string | null {
-  const m = TITLE_RE.exec(line);
-  if (!m) return null;
-  if (m[2].startsWith('x')) return `${m[2]}(`;
-  const mod = [...m[3].matchAll(/\.([A-Za-z]+)/g)]
-    .map((x) => x[1])
-    .find((x) => NOT_PROOF_MODIFIERS.includes(x));
-  return mod ? `.${mod}` : null;
-}
-
-const STRING_LITERAL_RE = /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`/g;
-/** A line that closes a block; `])(` only carries an `each` table on to its title. */
-const CLOSER_RE = /^\s*[})\]](?![\])}]*\()/;
-
-const indentOf = (line: string): number => line.length - line.trimStart().length;
-
-/** A quoted import specifier or path whose last segment is the module, with or without its extension. */
-function namesModule(lines: string[], modulePath: string): boolean {
-  const stem = escapeRe(path.basename(modulePath).replace(/\.[cm]?[jt]sx?$/, ''));
-  const re = new RegExp(`['"\`](?:[^'"\`]*/)?${stem}(?:\\.[cm]?[jt]sx?)?['"\`]`);
-  return lines.some((line) => !COMMENT_LINE_RE.test(line) && re.test(line));
-}
-
-/** Last line of the `describe`/`it`/`test` block opened at `head`, read from indentation. */
-function blockEnd(lines: string[], head: number): number {
-  const bare = lines[head].replace(STRING_LITERAL_RE, '');
-  if (bare.split('(').length === bare.split(')').length) return head;
-  const indent = indentOf(lines[head]);
-  for (let i = head + 1; i < lines.length; i += 1) {
-    if (!lines[i].trim() || indentOf(lines[i]) > indent) continue;
-    if (CLOSER_RE.test(lines[i])) return i;
-    if (TITLE_RE.test(lines[i])) return i - 1;
-  }
-  return lines.length - 1;
-}
-
-const enclosingHeads = (lines: string[], at: number): number[] =>
-  lines.slice(0, at + 1).flatMap((line, i) => (TITLE_RE.test(line) && blockEnd(lines, i) >= at ? [i] : []));
-
-const isSkipped = (lines: string[], at: number): boolean =>
-  enclosingHeads(lines, at).some((head) => notProofModifier(lines[head]) !== null);
-
-function isLiveTest(lines: string[], head: number): boolean {
-  const kind = TITLE_RE.exec(lines[head])?.[2];
-  if (kind !== 'it' && kind !== 'test') return false;
-  const block = lines.slice(head, blockEnd(lines, head) + 1).filter((l) => !COMMENT_LINE_RE.test(l));
-  return !EMPTY_BODY_RE.test(block.join('\n')) && !isSkipped(lines, head);
-}
-
-/** Proof is a line inside a test that runs and does something, or the title of a `describe` holding one. */
-function isProofLine(lines: string[], at: number): boolean {
-  if (isSkipped(lines, at)) return false;
-  if (enclosingHeads(lines, at).some((head) => isLiveTest(lines, head))) return true;
-  if (TITLE_RE.exec(lines[at])?.[2] !== 'describe') return false;
-  const end = blockEnd(lines, at);
-  return lines.slice(at + 1, end + 1).some((_, i) => TITLE_RE.test(lines[at + 1 + i]) && isLiveTest(lines, at + 1 + i));
 }
 
 function checkTestFileProof(
@@ -136,16 +76,18 @@ function checkTestFileProof(
   const text = fs.readFileSync(abs, 'utf-8');
   const lines = text.split('\n');
   const liveHits: number[] = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    if (COMMENT_LINE_RE.test(lines[i])) continue;
-    if (lines[i].includes(needle)) liveHits.push(i);
+  let lineStart = 0;
+  for (const line of lines) {
+    if (!COMMENT_LINE_RE.test(line) && line.includes(needle)) liveHits.push(lineStart + line.indexOf(needle));
+    lineStart += line.length + 1;
   }
   if (liveHits.length === 0) {
     failures.push(`${row.id}: needle "${needle}" not found in live code of ${citation.path}`);
     return;
   }
 
-  if (!liveHits.some((hit) => isProofLine(lines, hit))) {
+  const proof = readTestProof(abs, text);
+  if (!liveHits.some((hit) => proof.isProofAt(hit))) {
     failures.push(`${row.id}: needle "${needle}" in ${citation.path} only appears in skipped/empty tests`);
   }
 
@@ -154,7 +96,7 @@ function checkTestFileProof(
       failures.push(`${row.id}: behavioural unit test citation "${citation.path}" must declare "executes"`);
     } else if (!fs.existsSync(path.join(repoRoot, citation.executes))) {
       failures.push(`${row.id}: executes target "${citation.executes}" does not exist`);
-    } else if (!namesModule(lines, citation.executes)) {
+    } else if (!proof.namesModule(citation.executes)) {
       failures.push(`${row.id}: cited test ${citation.path} neither imports nor spawns executes target "${citation.executes}"`);
     }
   }
