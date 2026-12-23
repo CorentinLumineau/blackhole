@@ -132,7 +132,7 @@ export const runPluginUpdateSignal = (
     pluginName: deps.pluginName ?? 'blackhole',
   });
   const signal = buildPluginUpdateSignal(
-    running, lsRemoteTags(pluginRepoRoot, deps.remote), new Date(), hostInstall, pluginUpdateStep(pluginRepoRoot),
+    running, lsRemoteTags(pluginRepoRoot, deps.remote), new Date(), hostInstall, pluginUpdateStep(pluginRepoRoot, deps.homeDir),
   );
   writePluginUpdateSignalAtomic(campaignDir, signal);
   return signal;

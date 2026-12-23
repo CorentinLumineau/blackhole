@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { checkPluginVersion, compareVersions, parseVersion, type PluginVersionCheck } from './plugin-drift.ts';
 
@@ -33,12 +34,17 @@ export const checkPluginReleaseUpdate = (running: string | null, lsRemoteOutput:
 const CLAUDE_UPDATE_STEP = 'run /plugin update, then /reload-plugins';
 
 /** How the install at `pluginRoot` takes a release, told apart by its layout. */
-export const pluginUpdateStep = (pluginRoot: string): string => {
+export const pluginUpdateStep = (pluginRoot: string, homeDir: string = os.homedir()): string => {
   const has = (rel: string) => fs.existsSync(path.join(pluginRoot, rel));
   if (path.basename(pluginRoot) === '.cursor') return 'run the README § Cursor copy commands again';
-  if (has('plugin.json') && !has('.claude-plugin')) return 'run git pull in the Blackhole clone the plugin links to';
+  if (has('plugin.json') && !has('.claude-plugin')) return 'run git pull in the Blackhole clone (copy plugins/blackhole again if the plugin is not a link)';
   if (has('.git')) return 'run git pull in the Blackhole clone';
-  if (path.basename(path.dirname(pluginRoot)) === 'skills') return 'run npx skills add CorentinLumineau/blackhole --skill blackhole -y';
+  const skillsDir = path.dirname(pluginRoot);
+  if (path.basename(skillsDir) === 'skills') {
+    // A global install sits directly in a home dot-directory (`~/.agents/skills/`).
+    const global = path.dirname(path.dirname(skillsDir)) === homeDir ? ' -g' : '';
+    return `run npx skills add CorentinLumineau/blackhole --skill blackhole -y${global}`;
+  }
   return CLAUDE_UPDATE_STEP;
 };
 
