@@ -27,10 +27,13 @@ const readSignal = (file: string): Record<string, unknown> | null => {
   }
 };
 
-/** Milliseconds since `at`; infinite when it is no time, or lies in the future of this clock. */
+/** A sync reads its clock before it writes, so an overlapping one may find a signal stamped shortly after its own `now`. */
+const CLOCK_SLACK_MS = 60 * 60_000;
+
+/** Milliseconds since `at`; infinite when it is no time, or lies clearly in the future of this clock. */
 const ageOf = (at: unknown, now: number): number => {
   const age = now - Date.parse(typeof at === 'string' ? at : '');
-  return age >= 0 ? age : Number.POSITIVE_INFINITY;
+  return age >= -CLOCK_SLACK_MS ? Math.max(age, 0) : Number.POSITIVE_INFINITY;
 };
 
 /** Why the figures of a `doc-health.json` cannot be taken as current; null when they can. */
@@ -56,6 +59,14 @@ export const transcriptDirs = (checkout: string, env: NodeJS.ProcessEnv = proces
     .readdirSync(projects)
     .filter((name) => name === own || name.startsWith(`${own}--claude-worktrees-`))
     .map((name) => path.join(projects, name));
+};
+
+/** The folders the last record was read from, so one made by hand from another place keeps its workers, and this checkout's own. */
+const workerSources = (record: Record<string, unknown> | null, own: string[]): string[] => {
+  const recorded = Array.isArray(record?.transcripts) ? record.transcripts.filter((d): d is string => typeof d === 'string' && fs.existsSync(d)) : [];
+  const all = [...new Set([...recorded, ...own])];
+  // A folder inside another one would count its workers twice.
+  return all.filter((dir) => !all.some((other) => dir.startsWith(other + path.sep)));
 };
 
 /**
@@ -94,7 +105,7 @@ export function refreshDailySignals({
   });
   attempt(WORKER_CONTEXT_FILE, () => {
     if (!isDue(WORKER_CONTEXT_FILE, 'recorded_at')) return;
-    const transcripts = transcriptDirs(repoRoot, env);
+    const transcripts = workerSources(readSignal(path.join(dir, WORKER_CONTEXT_FILE)), transcriptDirs(repoRoot, env));
     if (transcripts.length) runWorkerContextReport({ transcripts, campaignDir: dir, record: true });
   });
 }

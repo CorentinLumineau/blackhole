@@ -30,10 +30,11 @@ export const runWorkerContextReport = (opts: ReportOptions): WorkerContextReport
   const merged = Object.entries(queue?.issues ?? {})
     .filter(([key, issue]) => isSameRepoKey(key) && issue.status === 'merged')
     .map(([key]) => Number(key));
-  const report = buildWorkerContextReport([opts.transcripts].flat().flatMap((dir) => collectWorkerRows(dir, sinceMs)), merged);
+  const transcripts = [opts.transcripts].flat();
+  const report = buildWorkerContextReport(transcripts.flatMap((dir) => collectWorkerRows(dir, sinceMs)), merged);
   if (opts.record) {
     const target = path.join(opts.campaignDir, WORKER_CONTEXT_FILE);
-    writeJsonAtomic(target, { recorded_at: new Date().toISOString(), ...report });
+    writeJsonAtomic(target, { recorded_at: new Date().toISOString(), transcripts, ...report });
   }
   return report;
 };
