@@ -8,6 +8,15 @@ import { holdInForce } from './hold-rulings.ts';
 /** Looks up the answered decision that holds an issue or pull request, given its numbers (`holdInForce`). */
 export const answeredHolds = (decisions: OwnerDecision[]) => (...refs: number[]): OwnerDecision | undefined => holdInForce(decisions, refs);
 
+/** Whether an answered owner decision holds a pull request, by its own number or that of an issue whose entry names it. */
+export function answeredPrHolds(issues: Record<string, QueueIssue>, decisions: OwnerDecision[]): (pr: number) => boolean {
+  const holdOf = answeredHolds(decisions);
+  return (pr) => {
+    const links = Object.keys(issues).filter((key) => issues[key].pr === pr);
+    return links.length ? links.some((key) => holdOf(Number(key), pr)) : holdOf(pr) !== undefined;
+  };
+}
+
 /**
  * An in-memory view of the queue in which every entry an answered owner decision still holds carries
  * an `awaiting-user:` note, the token `drainStep` already reads as an owner gate. A decision ref binds

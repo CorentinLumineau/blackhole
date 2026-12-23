@@ -94,7 +94,7 @@ export const CLI_TMP_DIRS = ['/tmp', '/private/tmp'] as const;
  * Whether `file` lies in the sandbox or in the session's own scratchpad. The CLI tells a session to keep its temporary files
  * there, in a folder named after the directory the session runs in, so a run writes its file list outside the sandbox.
  */
-function isRunFile(file: string, sandbox: string): boolean {
+export function isRunFile(file: string, sandbox: string): boolean {
   const own = `claude-${process.getuid?.()}/${path.resolve(sandbox).replace(/[^A-Za-z0-9]/g, '-')}`;
   return isWithinRoot(file, sandbox) || CLI_TMP_DIRS.some((tmp) => /^[\w-]+\/scratchpad\/./.test(path.relative(path.join(tmp, own), file)) && isWithinRoot(file, path.join(tmp, own)));
 }

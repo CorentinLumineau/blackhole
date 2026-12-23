@@ -399,6 +399,11 @@ describe('wave-plan check multi-repo receipt', () => {
     expect(JSON.parse(cap(2).out).held).toEqual([{ id: 'o/a#3', issue: 3, reason: 'open-pr-cap', detail: ['2 of 2 pull requests open or on the way'] }]);
     expect(cap(0)).toMatchObject({ code: 2, out: '' });
 
+    const heldPr = { '80': { status: 'ready', phase: 'review', pr: 81, pareto: p(8, 5) } };
+    const withHeld = campaign({ issues: { ...issues, ...heldPr } }, { repo: 'o/a', wave_scheduling: { max_open_agent_prs: 3 } });
+    fs.writeFileSync(path.join(withHeld, 'owner-decisions.json'), JSON.stringify({ decisions: [{ date: '2026-12-17', text: 't', refs: [81], answer: 'hold' }] }));
+    expect(JSON.parse(run('plan', '--campaign-dir', withHeld).out).units.map((u: { issue: number }) => u.issue)).toEqual([1, 2, 3]);
+
     const milestone = {
       issues: { '1': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/a/x.ts'] }, '2': { status: 'ready', pareto: p(8, 5), touch_paths: ['src/b/y.ts'] } },
       initiatives: { ini: { topic: 't', status: 'active', milestones: [{ id: 'M1', issues: [1, 2], status: 'pending' }] } },

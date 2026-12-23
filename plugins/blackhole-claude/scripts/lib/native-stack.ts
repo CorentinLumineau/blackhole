@@ -4,7 +4,10 @@ import { readJsonFile } from './fs.ts';
 import { runGhApi, type GhSpawnResult } from './forge-adapter/cli.ts';
 import { isUnavailable } from './forge-adapter/dependencies.ts';
 import { listNativeStacks } from './forge-adapter/github.ts';
+import { guardNativeMember, type GuardVerdict, type NativeAction, type NativeStackRef } from './native-member-guard.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
+
+export { guardNativeMember, type GuardVerdict, type NativeAction, type NativeStackRef };
 
 // Single seam for GitHub native stacked PRs (ADR-078, issue #1626).
 // Slice 1 owns read-only per-repo feature detection; fail-closed to manual stacking whenever
@@ -109,44 +112,6 @@ export function probeStackApi(opts: ProbeStackApiOptions): StackApiProbeResult {
 /** Returns true only when `stackApi` explicitly verified `available`; fails closed otherwise. */
 export const useNativeStack = (stackApi: StackApiProbeResult | null | undefined): boolean =>
   stackApi?.status === 'available';
-
-// ---- Guards on a PR that belongs to an open native stack (ADR-078, ADR-051 D4 for Blackhole's own actions) ----
-
-/** `position` 1 is the bottom of the stack, `size` the top; derived from the base/head chain, never from API order. */
-export type NativeStackRef = { number: number; position: number; size: number; bottom?: number; unsupported?: boolean };
-
-export type NativeAction = 'retarget' | 'merge' | 'parent' | 'fold';
-
-export type GuardVerdict = { allowed: boolean; reason?: string };
-
-/**
- * Whether Blackhole may act on a PR that is a member of a native stack. A PR outside any stack
- * (`nativeStack` null or absent) is always allowed: that is the behaviour before native stacks.
- * `retarget` is refused for every member (the stack owns its bases, whatever the position, so the
- * position is not read); `merge` only at the bottom; `parent` (another PR stacking on this one)
- * only at the top; `fold` (dissolving native stack membership for fold delivery) only at the top.
- */
-export const guardNativeMember = (action: NativeAction, pr: { number: number; nativeStack?: NativeStackRef | null }): GuardVerdict => {
-  const stack = pr.nativeStack;
-  if (!stack) return { allowed: true };
-  if (stack.unsupported) return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number} whose shape is not a linear chain of open same-repo PRs; left to manual handling` };
-  switch (action) {
-    case 'retarget':
-      return { allowed: false, reason: `PR #${pr.number} is a member of native stack #${stack.number}; its base belongs to the stack and is never retargeted` };
-    case 'merge':
-      return stack.position === 1
-        ? { allowed: true }
-        : { allowed: false, reason: `PR #${pr.number} is position ${stack.position} of ${stack.size} in native stack #${stack.number}; merge the bottom PR${stack.bottom == null ? '' : ` #${stack.bottom}`} first` };
-    case 'parent':
-      return stack.position === stack.size
-        ? { allowed: true }
-        : { allowed: false, reason: `PR #${pr.number} is position ${stack.position} of ${stack.size} in native stack #${stack.number}; only the top PR can be a stack parent` };
-    case 'fold':
-      return stack.position === stack.size
-        ? { allowed: true }
-        : { allowed: false, reason: `PR #${pr.number} is position ${stack.position} of ${stack.size} in native stack #${stack.number}; only the top PR can fold the stack` };
-  }
-};
 
 /** The `stack_api` status the last `run-context.ts` wrote under `campaignDir`; absent, unreadable or malformed is `unknown`. */
 export const readRecordedStackApi = (campaignDir: string): StackApiStatus => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { spawn } from 'node:child_process';
+import { spawn, type SpawnOptions } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
@@ -202,6 +202,17 @@ const deaf = ((...args: Parameters<typeof spawn>) => {
   return child;
 }) as typeof spawn;
 
+/** Like `deaf`, but returns only once the wrapper has recorded its exit code, so the bound starts after the record. */
+const deafAfterRecord = ((file: string, args: string[], options: SpawnOptions) => {
+  const child = deaf(file, args, options);
+  const record = args[2];
+  const deadline = Date.now() + 10_000;
+  while (!fs.existsSync(record) || readRecordedExit(fs.readFileSync(record, 'utf8')) === undefined) {
+    if (Date.now() > deadline) throw new Error(`no exit code recorded in ${record}`);
+  }
+  return child;
+}) as typeof spawn;
+
 describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
   test('a lost exit event still returns the real exit code, long before the bound', async () => {
     for (const code of [3, 0]) {
@@ -225,7 +236,7 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
 
   test('a code recorded before the bound wins over the stall', async () => {
     const errs: string[] = [];
-    expect(await spawnBounded(['sh', '-c', 'exit 3'], 4_000, (l) => errs.push(l), { start: deaf, pollMs: 60_000 })).toBe(3);
+    expect(await spawnBounded(['sh', '-c', 'exit 3'], 50, (l) => errs.push(l), { start: deafAfterRecord, pollMs: 60_000 })).toBe(3);
     expect(errs.join('\n')).not.toContain('still running');
   }, 15_000);
 

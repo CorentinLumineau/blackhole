@@ -9,7 +9,7 @@ import type { QueueJson } from './types.ts';
 import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
 // The status page's Run panel (route, decisions, coordination) and its "Decisions waiting for
-// you" list. Pure: `campaign-status.ts` reads `run-context.json` and `pending-decisions.json`.
+// you" list. Pure: `collect.ts` reads `run-context.json` and `pending-decisions.json`.
 
 /** The Run panel's rows, always all of them, in this order: the coverage contract names them. */
 export const RUN_ROW_KEYS = ['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle', 'Parallel workers', 'Worker slots', 'Lanes'] as const;

@@ -231,6 +231,8 @@ export type WaveInput = {
     soloPaths?: readonly string[];
     /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
     openPrCap?: number;
+    /** Pull requests an answered owner decision holds (`answeredPrHolds`); they take no room under `openPrCap`. */
+    heldPrs?: readonly number[];
     /** When a unit of this repo was last dispatched, epoch ms; absent means never. */
     lastServed?: number }>;
   parallelMax: number;
@@ -434,10 +436,10 @@ export function planWave(input: WaveInput): WavePlan {
     return verdicts.get(u.id);
   };
   const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
-  /** The pull requests a repo has open, plus one per unit at work that has none yet. */
-  const pullRequestsOf = (issues: Issues): number => {
+  /** The pull requests a repo has open and the owner does not hold, plus one per unit at work that has none yet. */
+  const pullRequestsOf = ({ issues, heldPrs = [] }: WaveInput['campaigns'][number]): number => {
     const left = Object.entries(issues).filter(([, i]) => !isDone(i));
-    const open = new Set(left.filter(([, i]) => !noPr(i) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
+    const open = new Set(left.filter(([, i]) => !noPr(i) && !heldPrs.includes(i.pr as number) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
     return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
   };
   const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
@@ -450,7 +452,7 @@ export function planWave(input: WaveInput): WavePlan {
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
       running: liveIn(c.issues),
-      pullRequests: pullRequestsOf(c.issues),
+      pullRequests: pullRequestsOf(c),
     }));
     const waitingLine = () => {
       const open = lines.filter((l) => l.queue.length);

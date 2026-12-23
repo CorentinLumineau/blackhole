@@ -147,7 +147,7 @@
     },
     {
       "key": "sleep_mode",
-      "path": "scripts/campaign-status.ts",
+      "path": "scripts/lib/campaign-status/launch-cli.ts",
       "reason": "Handled behaviour, not a gate: names the leftover sleep_mode block the launch summary warns about and ignores (ADR-059 amendment)"
     },
     {

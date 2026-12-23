@@ -391,7 +391,7 @@ The queue entry's own `touch_paths` is set from the same plan when the planner r
 (`phase-plan.md`, `--plan-touch-paths <N>`), so Step 3's overlap deferral reads the plan's paths too. The same script re-checks a PR that already exists
 (`phase-loop.md` Step 0.4). When it names a
 parent — the **tip** of the chain rooted at the lowest-numbered other issue with an open PR and
-overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-stack.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
+overlapping paths, in any `merge_mode`; a member of an open native stack is offered as that parent only when it is the top of its stack (`scripts/lib/native-member-guard.ts` `guardNativeMember`, ADR-078), otherwise `stack-check.ts` defers — then:
 
 1. Cut the branch from the parent PR's `headRefName` returned as `<parentBranch>` (`<lane>/issue-<N>`
    when a lane is active, else `blackhole/issue-<N>`; `worktree-path.ts --base origin/<parentBranch>`,
@@ -481,7 +481,7 @@ An eligible initiative milestone (initiative `active`, milestone `pending` or `i
 
 - **Between repos** (several `--campaign-dir`): each repo with work gets one slot before any gets a second, the one served longest ago first (`pace-log.jsonl`). After that a slot goes to the repo with the most startable units per worker. Drain-first applies inside each repo.
 - **Inside a milestone**, only with a `scaling` block: slots no other unit can use go to parts of the milestone nobody started, when a part's `touch_paths` are known and touch neither the rest nor a hot file it shares. Each part is its own unit, plan and pull request, and stays apart for good. Unknown, default or broad paths keep an issue in the milestone's main unit; on a started issue they keep the whole milestone together.
-- **Open pull requests**: a new unit is held `open-pr-cap` once the repo's open pull requests, plus the units at work without one, reach `wave_scheduling.max_open_agent_prs`. `priority:P0` is exempt.
+- **Open pull requests**: a new unit is held `open-pr-cap` once the repo's open pull requests, without those an answered owner decision holds, plus the units at work without one, reach `wave_scheduling.max_open_agent_prs`. `priority:P0` is exempt.
 
 **`rest`** is printed when nothing runs and nothing can start:
 

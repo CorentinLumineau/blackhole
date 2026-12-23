@@ -565,7 +565,7 @@ describe('defaultClaudeRunner', () => {
 describe('sandboxRunEnv', () => {
   const sb = {
     stateDir: '/sb/state',
-    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl' },
+    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl', E2E_FORGE_SANDBOX: '/sb/repo' },
   };
 
   it('isolates gh and git from the host even when the caller env tries to override', () => {
@@ -576,7 +576,9 @@ describe('sandboxRunEnv', () => {
       GIT_CONFIG_GLOBAL: '/home/real/.gitconfig',
       GIT_AUTHOR_NAME: 'Real',
       PATH: '/usr/bin',
+      E2E_FORGE_SANDBOX: '/',
     });
+    expect(env.E2E_FORGE_SANDBOX).toBe('/sb/repo');
     expect(env.GH_CONFIG_DIR).toBe('/sb/state/gh-config');
     expect(env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
     expect(env.GIT_CONFIG_NOSYSTEM).toBe('1');

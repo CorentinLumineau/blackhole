@@ -4,17 +4,14 @@ import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { readDecisions, writeJsonAtomic } from './lib/campaign-status/record.ts';
-import { withAnsweredHolds } from './lib/owner-hold.ts';
+import { answeredPrHolds, withAnsweredHolds } from './lib/owner-hold.ts';
 import { currentPauses } from './lib/initiative-pauses.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { applyMilestoneDrops } from './lib/wave-group.ts';
-import { incidentArmed, parallelMaxOf } from './lib/campaign-status/budget.ts';
 import { readScaling, type ScaleInput } from './lib/scale.ts';
-import { appendPaceLog, buildPaceRecord, readLastServed, readPreviousScale, isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } from './lib/pace-log.ts';
 import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
-import { capWorkersByRoute, readRecordedWorkerCap } from './lib/run-context.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
 import { ownLanes, readLaneConfig } from './lib/lane.ts';
@@ -22,7 +19,7 @@ import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, same
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
-import { buildReceipt, checkProposal, type Proposal, type SizeContext } from './lib/wave-plan.ts';
+import type { Proposal, SizeContext } from './lib/wave-plan.ts';
 
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
 // (`planWave`, `queue-dag.md` § Scheduling algorithm). Read-only on queue state; `--write` also saves
@@ -56,12 +53,10 @@ const jsonFlag = (value: string | true | undefined, name: string): unknown => {
   }
 };
 
-const GATE_VERDICTS = { pace: isPaceVerdict, usage: isUsageRecordVerdict, resource: isResourceVerdict, 'gh-budget': isGhBudgetVerdict };
-
 /** A gate flag's verdict, or null when not given; a value that is not that gate's own verdict exits 2. */
-const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: keyof typeof GATE_VERDICTS): T | null => {
+const gateFlag = <T>(flags: ReturnType<typeof parseFlags>, name: string, isVerdict: (value: unknown) => boolean): T | null => {
   const value = jsonFlag(flags[name], name);
-  if (value !== null && !GATE_VERDICTS[name](value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
+  if (value !== null && !isVerdict(value)) return fail(2, `--${name} needs the ${name} verdict JSON\n${USAGE}`);
   return value as T | null;
 };
 
@@ -137,7 +132,11 @@ function peerView(dir: string, issues: Record<string, QueueIssue>, config: Confi
 }
 
 /** The `planWave` input from the campaign dirs and gate flags; a missing or unreadable queue, or an unreadable `run-context.json`, exits `noQueueCode`. `proposed` are the unit ids of a wave being checked: a log line of that same wave is not an earlier turn of its repos. */
-function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number, proposed: string[] = []) {
+async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueueCode: number, proposed: string[] = []) {
+  // `check-batch` starts without these three.
+  const { incidentArmed, parallelMaxOf } = await import('./lib/campaign-status/budget.ts');
+  const { isGhBudgetVerdict, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict, readLastServed, readPreviousScale } = await import('./lib/pace-log.ts');
+  const { capWorkersByRoute, readRecordedWorkerCap } = await import('./lib/run-context.ts');
   if (flags.catchup !== undefined && flags.catchup !== true) fail(2, `--catchup takes no value\n${USAGE}`);
   const parallelFlag = flags['parallel-max'] === undefined ? null : Number(flags['parallel-max']);
   if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
@@ -180,21 +179,25 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     const peer = peerView(dir, queue.issues ?? {}, config);
     // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
     const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
+    const issues = held.issues ?? {};
+    // The strict read of the decisions already passed in `heldQueue`.
+    const isHeld = answeredPrHolds(issues, readDecisions(dir));
     return {
       repo,
-      issues: held.issues ?? {},
+      issues,
       ...(Object.keys(peer.claims).length ? { peerClaims: peer.claims } : {}),
       userQueueOrder: queue.user_queue_order ?? [],
       hotFiles: config.wave_scheduling?.hot_files_max_one_per_wave ?? [],
       ownerGateLabel: ownerGateHoldLabelOf(config),
       openPrCap: openPrCapOf(config),
+      heldPrs: Object.values(issues).flatMap(({ pr }) => (typeof pr === 'number' && isHeld(pr) ? [pr] : [])),
       ...(config.default_touch_paths ? { defaultTouchPaths: config.default_touch_paths } : {}),
       soloPaths: sizingOf(config).solo_paths,
       ...(served.has(repo) ? { lastServed: served.get(repo) } : {}),
       ...(held.initiatives ? { initiatives: held.initiatives } : {}),
     };
   });
-  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage');
+  const usage = gateFlag<NonNullable<WaveInput['usage']>>(flags, 'usage', isUsageRecordVerdict);
   const isCatchup = flags.catchup === true || (usage !== null && typeof (usage as { floor_pct?: unknown }).floor_pct === 'number');
   const requested =
     parallelFlag !== null
@@ -230,10 +233,10 @@ function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, noQueue
     scaling,
     ceiling: ceilings.sort((a, b) => a.workers - b.workers)[0] ?? null,
     previousScale: readPreviousScale(path.join(dirs[0], 'pace-log.jsonl'), Date.now()),
-    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace'),
+    pace: gateFlag<NonNullable<WaveInput['pace']>>(flags, 'pace', isPaceVerdict),
     usage,
-    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource'),
-    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget'),
+    resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict),
+    ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict),
     sizing: sizingOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
@@ -256,7 +259,9 @@ function sizeContext(proposal: Proposal, dirOf: Map<string, string>, configs: Co
   return { sizing, plans };
 }
 
-function checkMain(argv: string[]): void {
+async function checkMain(argv: string[]): Promise<void> {
+  const { buildReceipt, checkProposal } = await import('./lib/wave-plan.ts');
+  const { appendPaceLog, buildPaceRecord, isPaceVerdict, isResourceVerdict, isUsageRecordVerdict } = await import('./lib/pace-log.ts');
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, [...PLAN_FLAGS.filter((f) => f !== 'write'), 'proposal', 'no-pace-log']);
   if (argv[0] !== 'check' || unknown.length || flags.proposal === undefined) {
@@ -267,7 +272,7 @@ function checkMain(argv: string[]): void {
   }
   const proposal = jsonFlag(flags.proposal, 'proposal') as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
-  const { input, dirs, dirOf, configs } = loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
+  const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
   if (result.expected.missingGates.length) {
     fail(3, `wave-plan: cannot check, a heavy step is a candidate and ${result.expected.missingGates.map((g) => `--${g}`).join(', ')} is missing`);
@@ -322,14 +327,14 @@ function recordMilestones(drops: NonNullable<ReturnType<typeof planWave>['milest
   }
 }
 
-function main(): void {
+async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   if (argv[0] === 'check-batch') return checkBatchMain(argv);
   if (argv[0] === 'check') return checkMain(argv);
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, PLAN_FLAGS);
   if (argv[0] !== 'plan' || unknown.length) fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
-  const { input, dirs, dirOf } = loadInput(argv, flags, 1);
+  const { input, dirs, dirOf } = await loadInput(argv, flags, 1);
   const plan = planWave(input);
   if (plan.missingGates.length) {
     fail(2, `wave-plan: a heavy step is a candidate, so the gate verdicts are required; missing ${plan.missingGates.map((g) => `--${g}`).join(', ')}\n${USAGE}`);
@@ -340,4 +345,4 @@ function main(): void {
   console.log(JSON.stringify(plan));
 }
 
-if (import.meta.main) main();
+if (import.meta.main) await main();

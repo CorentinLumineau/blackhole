@@ -1,5 +1,5 @@
 import * as path from 'path';
-import { MERGE_MODES } from '../stack-lifecycle.ts';
+import { MERGE_MODES } from '../merge-modes.ts';
 import type { CatchupArgs, LaunchOverrides, StatusArgs, StatusMode } from './types.ts';
 
 // Campaign state belongs to the project the command runs in, not to wherever this script is

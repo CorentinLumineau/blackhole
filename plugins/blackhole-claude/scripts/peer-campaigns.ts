@@ -6,8 +6,7 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { writeJsonAtomic } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { guardFor, probeIssue, runGit, type GitRunner } from './claim.ts';
-import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
+import type { GitRunner } from './claim.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { PUBLIC_SCHEMA_VERSIONS } from './lib/public-commands.ts';
@@ -536,6 +535,9 @@ export async function withForge(
     const configPath = path.join(campaignDir, 'config.json');
     const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as { repo?: string; forge?: string; catchup?: unknown };
     if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
+    // Only this leg reads the forge: every other caller starts without the claim and adapter code.
+    const { guardFor, probeIssue, runGit } = await import('./claim.ts');
+    const { adapterForCampaign } = await import('./lib/forge-adapter/for-campaign.ts');
     const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge as never });
     const { lane, leaseHours } = readLaneConfig(config);
     probeFor = async (issue) => {

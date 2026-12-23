@@ -33,6 +33,11 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
         encoding: 'utf-8',
       });
       expect(ghRes.status).toBe(0);
+
+      // The forge state lies outside the sandbox repository, so it stands for any host file.
+      const leak = spawnSync('gh', ['pr', 'edit', '1', '--body-file', sb.forgeStatePath], { cwd: sb.repoPath, env: sb.env, encoding: 'utf-8' });
+      expect(leak.status).toBe(1);
+      expect(leak.stderr).toContain('outside the sandbox');
       return 'done';
     });
 

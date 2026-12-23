@@ -1,8 +1,8 @@
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { isObject } from '../worker-json/predicates.ts';
-import { MERGE_MODES } from '../stack-lifecycle.ts';
+import { MERGE_MODES } from '../merge-modes.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
-import { usageCapsPatch } from './launch-summary.ts';
+import { usageCapsPatch } from './usage-caps.ts';
 import { decisionsMode } from './pending-decisions.ts';
 import type { LaunchOverrides } from './types.ts';
 
