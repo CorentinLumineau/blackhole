@@ -38,6 +38,16 @@ describe('parseConceptApproval', () => {
 });
 
 describe('conceptApprovalsFor', () => {
+  test('#2936 an approval does not count beside a refusal of the same id on its latest date', () => {
+    const approve = { date: '2026-12-01', text: 'Design #7? → Approve', id: 'PD-1', answer: 'Approve', refs: [7], concept_approval: { issue: 7, body_hash: 'hash-7' } };
+    const reject = { date: '2026-12-01', text: 'Design #7? → Reject', id: 'PD-1', answer: 'Reject', refs: [7] };
+    writeDecisions({ decisions: [reject, { date: '2026-12-01', text: 'other', answer: 'hold' }, approve] });
+    expect(conceptApprovalsFor(dir, 7)).toEqual([]);
+
+    writeDecisions({ decisions: [reject, { ...approve, date: '2026-12-02' }] });
+    expect(conceptApprovalsFor(dir, 7)).toHaveLength(1);
+  });
+
   test('returns empty list when owner-decisions.json is absent', () => {
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);
   });

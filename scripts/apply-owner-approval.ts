@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
-import { readShownIds } from './lib/campaign-status/pending-decisions.ts';
+import { readPendingDecisions, readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { isNotFound, runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { runOwnerApproval, type OwnerApprovalResult, type Rest } from './lib/owner-approval.ts';
@@ -69,9 +69,15 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
   const decisions = readDecisions(campaignDir);
   const meant = readShownIds(campaignDir)[decision];
   const row = [...decisions].reverse().find((d) => d.id === decision);
-  // A row whose refs name the PR was asked about it, whatever this clone printed under the id before.
-  if (meant !== undefined && row && !row.refs?.includes(Number(prText)) && row.text !== `${meant} → ${row.answer}`) {
-    throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
+  if (meant !== undefined && row && row.text !== `${meant} → ${row.answer}`) {
+    // A stale note is ignored for a row asked about this PR, unless the noted question is about it too.
+    const pr = Number(prText);
+    const noted =
+      readPendingDecisions(campaignDir).decisions.some((d) => d.question === meant && d.blocks.includes(pr)) ||
+      decisions.some((d) => d.id !== decision && d.text.startsWith(`${meant} → `) && d.refs?.includes(pr));
+    if (noted || !row.refs?.includes(pr)) {
+      throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
+    }
   }
   return runOwnerApproval({
     pr: Number(prText),

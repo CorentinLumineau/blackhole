@@ -1370,6 +1370,16 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
     });
   });
 
+  test('a stale id does not take another question approval of the same PR', () => {
+    slots((a, b) => {
+      park(b, offline, 9);
+      record(a, online, 'park', '--question', 'design for 9?', '--options', 'Approve|No', '--recommended', 'No', '--refs', '9');
+      resolve(a, online, 'PD-1', 'Approve');
+      pushState(b, 'turn end');
+      expect(apply(b, 'PD-1', 9)).toThrow('approve PR 9?');
+    });
+  });
+
   test('a stale printed question does not refuse an approval whose refs name the PR', () => {
     slots((a) => {
       write(a, { '.blackhole/.tmp/pd-shown.json': '{"PD-1":"something else?"}' });
@@ -1417,23 +1427,29 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
 });
 
 describe('holds across two slots (#2936)', () => {
-  const rows: Array<[number, string] | null> = [[7, 'hold'], [7, 'proceed'], [9, 'hold'], [9, 'proceed'], null];
-  const sequences = (length: number): Array<Array<[number, string] | null>> =>
-    length === 0 ? [[]] : sequences(length - 1).flatMap((head) => rows.map((row) => [...head, row]));
-  const sides = [0, 1, 2, 3].flatMap((n) => (n < 3 ? sequences(n) : []));
+  type Ruling = [number[], string] | null;
+  const rows: Ruling[] = [[[7], 'hold'], [[7], 'proceed'], [[9], 'hold'], [[9], 'proceed'], [[7, 9], 'hold'], [[7, 9], 'proceed'], null];
+  const sequences = (length: number): Ruling[][] => (length === 0 ? [[]] : sequences(length - 1).flatMap((head) => rows.map((row) => [...head, row])));
+  const sides = [0, 1, 2].flatMap(sequences);
+  const rulings = (slot: string, side: Ruling[]): OwnerDecision[] =>
+    side.map((row, i) => ({ date: '2026-12-21', text: `${slot}${i}`, ...(row ? { refs: row[0], answer: row[1] } : {}) }));
+  const merge = (local: OwnerDecision[], remote: OwnerDecision[]): OwnerDecision[] =>
+    (mergeDecisionFiles({}, { owner: { decisions: local } }, { owner: { decisions: remote } }).owner as { decisions: OwnerDecision[] }).decisions;
 
-  test('a number one slot still holds stays held, and one neither holds does not, whatever each slot recorded that day', () => {
-    const rulings = (slot: string, side: Array<[number, string] | null>) =>
-      side.map((row, i) => ({ date: '2026-12-21', text: `${slot}${i}`, ...(row ? { refs: [row[0]], answer: row[1] } : {}) }));
+  test('a number one slot still holds stays held, one neither holds does not, and alternating pushes settle', () => {
     for (const left of sides) {
       for (const right of sides) {
-        const [local, remote] = [rulings('l', left), rulings('r', right)];
-        const merged = mergeDecisionFiles({}, { owner: { decisions: local } }, { owner: { decisions: remote } }).owner as { decisions: OwnerDecision[] };
-        const holds = answeredHolds(merged.decisions);
+        const remote = rulings('r', right);
+        const first = merge(rulings('l', left), remote);
+        const other = merge(remote, first);
+        const settled = merge(first, other);
+        const holds = answeredHolds(settled);
+        const why = JSON.stringify({ left, right });
         for (const ref of [7, 9]) {
-          const held = [left, right].some((side) => side.filter((row) => row?.[0] === ref).at(-1)?.[1] === 'hold');
-          if (held !== (holds(ref) !== undefined)) throw new Error(`#${ref} with ${JSON.stringify({ left, right })}`);
+          const held = [left, right].some((side) => side.filter((row) => row?.[0].includes(ref)).at(-1)?.[1] === 'hold');
+          if (held !== (holds(ref) !== undefined)) throw new Error(`#${ref} with ${why}`);
         }
+        if (JSON.stringify(merge(other, settled)) !== JSON.stringify(settled)) throw new Error(`no convergence with ${why}`);
       }
     }
   });

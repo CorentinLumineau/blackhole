@@ -1,4 +1,5 @@
 import { isAffirmativeAnswer } from './campaign-status/record.ts';
+import { latestAnswers } from './concept-approval.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
 import { headArrivalPath, headArrivalTime } from './forge-adapter/github-rest.ts';
 
@@ -30,20 +31,15 @@ const ok = (r: RestResult): boolean => r.status >= 200 && r.status < 300;
 const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (v as Record<string, any>) : {});
 
 /** The recorded decision must be this id with an approving answer; checked before any forge call.
- * A date cannot order two answers of one day, so every answer on the id's latest date must approve.
  * A row that records `refs` must name `pr`, so an approval given for one PR never approves another;
  * a row with no `refs` predates the binding (resolved without `--refs`) and stays valid. */
 function requireApprovedDecision(decisions: OwnerDecision[], id: string, pr: number): void {
-  const rows = decisions.filter((d) => d.id === id);
-  const latest = rows.reduce((max, d) => (d.date > max ? d.date : max), '');
-  const today = rows.filter((d) => d.date === latest);
-  const row = today.at(-1);
+  const { latest: row, refusal } = latestAnswers(decisions, id, (d) => !!d.answer && isAffirmativeAnswer(d.answer));
   if (!row) {
     throw new Error(
       `decision ${id} is not recorded as resolved (rows resolved before ids were recorded carry no id; re-record it with campaign-record.ts resolve).`,
     );
   }
-  const refusal = today.find((d) => !d.answer || !isAffirmativeAnswer(d.answer));
   if (refusal) {
     throw new Error(`decision ${id} was answered "${refusal.answer ?? ''}", which is not an approval.`);
   }
