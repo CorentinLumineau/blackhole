@@ -101,7 +101,53 @@ describe('row citation to a unit test file', () => {
       'V-AAA-01: executes target "gone.ts" does not exist',
     ]);
     write('impl.ts', '');
+    write('a.test.ts', "import './impl';\nit('V-AAA-01', () => { x(); });\n");
     expect(failuresFor(unit('a.test.ts', 'V-AAA-01', { kind: 'behavioural', executes: 'impl.ts' }))).toEqual([]);
+  });
+
+  it.each([
+    ['imports it', "import { run } from '../scripts/impl.ts';\n"],
+    ['spawns it', "const SCRIPT = path.join(import.meta.dir, 'impl.ts');\n"],
+  ])('accepts a behavioural citation whose test %s', (_name, head) => {
+    write('scripts/impl.ts', '');
+    write('a.test.ts', `${head}it('V-AAA-01', () => { x(); });\n`);
+    expect(failuresFor(unit('a.test.ts', 'V-AAA-01', { kind: 'behavioural', executes: 'scripts/impl.ts' }))).toEqual([]);
+  });
+
+  it.each([
+    ['never names it', ''],
+    ['names it only in a comment', "// import './impl';\n"],
+    ['names a longer module', "import './impl-other';\n"],
+  ])('refuses a behavioural citation whose test %s', (_name, head) => {
+    write('impl.ts', '');
+    write('a.test.ts', `${head}it('V-AAA-01', () => { x(); });\n`);
+    expect(failuresFor(unit('a.test.ts', 'V-AAA-01', { kind: 'behavioural', executes: 'impl.ts' }))).toEqual([
+      'V-AAA-01: cited test a.test.ts neither imports nor spawns executes target "impl.ts"',
+    ]);
+  });
+
+  it.each([
+    ['a title under a skipped block', "describe.skip('s', () => {\n  it('V-AAA-01', () => { x(); });\n});\n"],
+    ['a body under a skipped outer block', "describe.skip('o', () => {\n  describe('i', () => {\n    it('t', () => {\n      f('V-AAA-01');\n    });\n  });\n});\n"],
+    ['an empty body over two lines', "it('V-AAA-01', () => {\n});\n"],
+    ['an empty describe', "describe('V-AAA-01', () => {});\n"],
+    ['a describe with only skipped tests', "describe('V-AAA-01', () => {\n  it.skip('t', () => { x(); });\n});\n"],
+    ['a constant outside any test', "const ROW = 'V-AAA-01';\n"],
+    ['a constant after a closed test', "it('t', () => {\n  x();\n});\nconst ROW = 'V-AAA-01';\n"],
+  ])('refuses a needle that only appears in %s', (_name, source) => {
+    write('a.test.ts', source);
+    expect(failuresFor(unit('a.test.ts', 'V-AAA-01'))).toEqual([
+      'V-AAA-01: needle "V-AAA-01" in a.test.ts only appears in skipped/empty tests',
+    ]);
+  });
+
+  it.each([
+    ['a describe title over a live test', "describe('V-AAA-01', () => {\n  it('t', () => { x(); });\n});\n"],
+    ['the title line of a multi-line it.each', "it.each([\n  ['a'],\n])('V-AAA-01 %s', (v) => {\n  x(v);\n});\n"],
+    ['a test whose template literal reaches column zero', "it('t', () => {\n  const y = `\nz\n`;\n  f('V-AAA-01', y);\n});\n"],
+  ])('accepts a needle in %s', (_name, source) => {
+    write('a.test.ts', source);
+    expect(failuresFor(unit('a.test.ts', 'V-AAA-01'))).toEqual([]);
   });
 });
 

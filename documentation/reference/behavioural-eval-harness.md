@@ -89,4 +89,6 @@ The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands
 
 ## Exemption-budget ratchet
 
+A unit-test citation in `fixtures/evals/coverage-map.json` counts only when its needle sits in a non-empty `it`/`test`, or titles a `describe` holding one, with no skipped ancestor. A `behavioural` citation's test must also import or spawn its `executes` file.
+
 `fixtures/evals/exemption-budget.json` holds `budget` (permanent exemptions), `pendingFixture` (rows still waiting for a fixture) and `minRows`. `V-EVAL-01` fails if a count rises or the row count drops below `minRows`; lower the numbers as fixtures land, never raise them. Exemption reasons come from the closed `reasons` list in the same file.
