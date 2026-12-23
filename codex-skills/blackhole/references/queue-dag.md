@@ -471,6 +471,20 @@ of the `parallel_max` dispatch, keyed by its lead; its other members are held as
 An eligible initiative milestone (initiative `active`, milestone `pending` or `in-flight`, every `depends_on` milestone over: `merged`, `closed`, or, unless it is a drain milestone, each issue it lists done or moved away) is planned as one unit whatever the mode: its runnable issues of one route chain and step take one slot keyed by the lowest member, and a member with another chain or step is held `milestone-mismatch`. While a parent is open, an unstarted issue of the milestone is held `milestone-dependency` with the parents in `detail`, unless it is `priority:P0`, the fix a `waiting-on-trunk-fix` note names, an issue that a milestone free to plan lists, or one that any of these depends on. `wave-plan.ts plan --record-milestones` appends each issue that left a milestone to its `dropped` array through the write guard without editing `issues`: permanent drops (`closed`, `moved`) close the milestone once every listed issue has left permanently, while `claimed-elsewhere` is transient and keeps the milestone pending (ADR-085).
 `wave-plan.ts check` refuses (R6) a proposal that splits a group. The effective mode is printed by `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/doctor.ts`. Consumer CI prerequisites for effective `milestone` mode: `documentation/runbooks/pr-sizing-consumer-gate.md`. Post-merge escape rates for grouped vs singleton PRs: `pr_sizing_escape` on `bun run "${BLACKHOLE_PLUGIN_ROOT:-codex-skills}"/scripts/campaign-status.ts --json`.
 
+**Sharing the slots** (`scripts/lib/wave-share.ts`):
+
+- **Between repos** (several `--campaign-dir`): each repo with work gets one slot before any gets a second, the one served longest ago first (`pace-log.jsonl`). After that a slot goes to the repo with the most startable units per worker. Drain-first applies inside each repo.
+- **Inside a milestone**, only with a `scaling` block: slots no other unit can use go to parts of the milestone nobody started, when a part's `touch_paths` are known and touch neither the rest nor a hot file it shares. Each part is its own unit, plan and pull request, and stays apart for good. Unknown, default or broad paths keep an issue in the milestone's main unit; on a started issue they keep the whole milestone together.
+- **Open pull requests**: a new unit is held `open-pr-cap` once the repo's open pull requests, plus the units at work without one, reach `wave_scheduling.max_open_agent_prs`. `priority:P0` is exempt.
+
+**`rest`** is printed when nothing runs and nothing can start:
+
+| `rest` | Meaning | Do |
+|--------|---------|----|
+| `wait-foreign` | Another lane or session holds work here | Do not end the run: arm one wake in 30 minutes, then forge sync and plan again |
+| `parked` | What is left waits for a person or another issue | `phase-loop.md` § Checklist, the decisions row |
+| `empty` | Nothing is left | `phase-loop.md` § Campaign complete |
+
 ### Step 6 — Persist
 
 When `depends_on` changed this turn, run [forge-sync.md](forge-sync.md) §6.5 write-back

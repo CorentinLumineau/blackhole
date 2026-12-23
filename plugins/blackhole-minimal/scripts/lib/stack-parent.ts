@@ -44,6 +44,10 @@ const hasWildcard = (glob: string): boolean => /[*?[{]/.test(glob);
 const isBroad = (glob: string): boolean =>
   hasWildcard(glob) && !staticPrefix(glob).includes('/');
 
+/** True when every path is one somebody narrowed: none is a config default (`default_touch_paths`) or broad, and there is at least one. */
+export const narrowPaths = (paths: string[], defaults: string[] = []): boolean =>
+  paths.length > 0 && paths.every((g) => !defaults.includes(g) && !isBroad(g));
+
 /** Overlap between two glob lists, by literal-prefix containment; used only when no concrete files are known. */
 export const touchPathsOverlap = (a: string[], b: string[]): boolean =>
   a.some((ga) =>

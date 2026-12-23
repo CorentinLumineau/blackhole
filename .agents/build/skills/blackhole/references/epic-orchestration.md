@@ -118,7 +118,8 @@ close the parent anyway.
 
 ## 7. Milestones as the unit
 
-Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR.
+Mirrors Mercure `x-initiative`: a milestone is one goal, one plan and one PR. Auto-scaling may cut parts that touch
+different paths off an initiative milestone, each with its own plan and PR (`queue-dag.md` § Steps 4-5).
 
 - **Effective `pr_sizing.mode: milestone`**: the planner returns one milestone plan per goal, not
   per child. Each child carries a one-line `goal` from its `Part of` / scope line; children that
