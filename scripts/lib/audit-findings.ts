@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as path from 'path';
+// The import puts the contract in every bundle's runtime closure; `loadContract` reads it by path.
+import '../../documentation/audits/mercure-audit-contract.json';
 import { readJsonFile } from './fs.ts';
 import { PARETO_FILING_FLOOR, formatParetoLine, paretoLabel, paretoPriority } from './pareto.ts';
 import { MERCURE_SEVERITY_TIERS } from './worker-json/constants.ts';
