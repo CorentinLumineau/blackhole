@@ -37,11 +37,11 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 
 | Role (setting) | Fixtures | Held low / medium / high | Cost per run (USD) low / medium / high | Output tokens low / medium / high |
 |---|---|---|---|---|
-| `router` (`low`) | 1, Haiku | 3/3, 3/3, 3/3 | 0.007 / 0.012 / 0.014 | 3634 / 6604 / 10135 |
+| `router` (`low`) | 1, Haiku | 3/3, 2/3, 3/3 | 0.010 / 0.011 / 0.014 | 4257 / 6728 / 10709 |
 | `reviewer` (`high`) | 4, Sonnet | 12/12, 12/12, 12/12 | 0.101 / 0.106 / 0.140 | 2194 / 2751 / 4591 |
-| `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 5/6 | 0.004 / 0.005 / 0.007 | 1550 / 2452 / 5585 |
+| `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 6/6 | 0.005 / 0.004 / 0.007 | 1605 / 1943 / 5221 |
 
-- No setting changes. `low` is enough for the router on its fixture. The reviewer held as often at `low` as at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
+- No setting changes. `low` is enough for the router on its fixture; its one lost run, at `medium`, kept the flag but returned an error because the sandbox denied its hash command. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
 - The reviewer runs on Opus in a campaign; no fixture does.
 - `implementer`: not measurable. Its sandbox denies the dispatch gate it must run first, so eight of nine runs returned `dispatch_refused`, which is right, and its one fixture counts that as a failure.

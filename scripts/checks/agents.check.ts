@@ -29,9 +29,9 @@ export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
  * spawn-time `agent({ model })` override changes the model but not that window (model-routing.md § Context window), so
  * agents that load a consumer repo's base context plus whole files or diffs run on `opus[1m]`; an absent `model` must
  * stay absent. `autoCompactWindow` is banned on every agent: a 100k cap sits below the base context some consumer repos
- * inject, and the agent then thrashes on auto-compaction until it dies. Effort levels: `eval:live --effort` held as often
- * at `low` as at `high` for the router and the reviewer (3 runs per fixture and level), on fixtures too easy to tell the
- * levels apart, so it moves no row; the other roles are unmeasured (behavioural-eval-harness.md § Effort measurement). */
+ * inject, and the agent then thrashes on auto-compaction until it dies. Effort levels: on the fixtures there
+ * are, `eval:live --effort` could not tell `low` from `high` for the router and the reviewer, so it moves no row; the
+ * other roles are unmeasured (behavioural-eval-harness.md § Effort measurement). */
 export const AGENT_1M_MODEL = 'opus[1m]';
 export type AgentFrontmatterPolicy = { effort: 'low' | 'medium' | 'high'; model?: string };
 
