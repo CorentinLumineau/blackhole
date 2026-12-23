@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { noteShownIdsLocked, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -563,15 +563,20 @@ export const mergeDecisionsOnDisk = (
     remote,
     (row) => moves.push(row),
   );
+  const told = moves.length ? readShownIds(path.join(repoRoot, STATE_DIR)) : {};
+  // A new id told here for another question keeps that note: an answer to that one can still come.
+  const isToldForOther = ({ to, question }: Renumbered): boolean => told[to] !== undefined && told[to] !== question;
   if (moves.length) {
     // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
     noteShownIdsLocked(
       path.join(repoRoot, STATE_DIR),
-      [...moves.map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
+      [...moves.filter((m) => !isToldForOther(m)).map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
     );
   }
-  for (const { from, to, question, taken } of moves) {
-    report(`Renumbered ${from} "${question}": it is now ${to}, ${taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge'}`);
+  for (const move of moves) {
+    const { from, to, question, taken } = move;
+    const why = taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge';
+    report(`Renumbered ${from} "${question}": it is now ${to}, ${why}${isToldForOther(move) ? ` (${to} was last told for "${told[to]}": \`resolve\` refuses it until \`decide\` has listed the current ids)` : ''}`);
   }
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
     merged[side] !== undefined &&
