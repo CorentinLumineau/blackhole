@@ -64,8 +64,9 @@ const ratioText = (ratio: number | null): string => (ratio === null ? 'n/a' : ra
 export function ratioLine(r: IssuesPerPr): string {
   if (!r.week) return `not read (${r.not_read})`;
   const { merged_prs, issues, ratio, closing_none, closing_several } = r.week;
-  if (!merged_prs) return 'nothing merged';
-  return `${ratioText(ratio)} (target ${r.target}): ${issues} issue${issues === 1 ? '' : 's'} in ${merged_prs} merged pull request${merged_prs === 1 ? '' : 's'}, ${closing_none} close none, ${closing_several} close several`;
+  const cut = r.opened_since ? `; pull requests opened before ${r.opened_since.slice(0, 10)} not counted` : '';
+  if (!merged_prs) return `nothing merged${cut}`;
+  return `${ratioText(ratio)} (target ${r.target}): ${issues} issue${issues === 1 ? '' : 's'} in ${merged_prs} merged pull request${merged_prs === 1 ? '' : 's'}, ${closing_none} close none, ${closing_several} close several${cut}`;
 }
 
 /** One table for a repository: a row for each day, then the window. */
@@ -75,7 +76,6 @@ export function ratioTable(repo: string, r: IssuesPerPr): string {
   if (r.week) {
     lines.push('', '| Day (UTC) | Merged PRs | Issues closed | Ratio | Closing none | Closing several |', '|---|---|---|---|---|---|');
     lines.push(...r.days.map((d) => row(d.day, d)), row(`${RATIO_WINDOW_DAYS} days`, r.week));
-    if (r.opened_since) lines.push('', `Pull requests opened before ${r.opened_since} are not counted.`);
   }
   return lines.join('\n');
 }

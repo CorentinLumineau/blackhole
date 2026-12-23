@@ -27,7 +27,9 @@ describe('issuesPerPr', () => {
     expect(cut).toMatchObject({ week: null, days: [] });
     expect(ratioLine(cut)).toBe('not read (the list of pull requests reaches back to 2026-12-22T00:00:00Z only)');
     expect(issuesPerPr({ prs: [pr(1, '2026-12-22T00:00:00Z', [1])], cut_at: '2026-12-01T00:00:00Z' }, NOW)).toMatchObject({ week: { merged_prs: 1 }, opened_since: '2026-12-01T00:00:00Z' });
-    expect(ratioTable('acme/widgets', issuesPerPr({ prs: [], cut_at: '2026-12-01T00:00:00Z' }, NOW))).toEndWith('\n\nPull requests opened before 2026-12-01T00:00:00Z are not counted.');
+    const line = (prs: MergedPr[]) => ratioLine(issuesPerPr({ prs, cut_at: '2026-12-01T00:00:00Z' }, NOW));
+    expect(line([])).toBe('nothing merged; pull requests opened before 2026-12-01 not counted');
+    expect(line([pr(1, '2026-12-22T00:00:00Z', [1])])).toEndWith('0 close several; pull requests opened before 2026-12-01 not counted');
   });
 
   test('no merge is no ratio, never 0', () => {
