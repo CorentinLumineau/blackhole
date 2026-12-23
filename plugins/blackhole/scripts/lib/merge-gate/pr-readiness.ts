@@ -1,8 +1,8 @@
 import type { OwnerGateConfig } from '../campaign-status/owner-gate.ts';
 import * as rest from '../forge-adapter/github-rest.ts';
-import type { LabelEvent, RestCheckRun, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
+import type { LabelEvent, RestCheckRun, RestRunJob, RestWorkflowRunRow } from '../forge-adapter/github-rest.ts';
 import type { ForgeCheck, ForgePr } from '../forge-adapter/types.ts';
-import { checksFromSnapshot, ciVerdict, isIgnoredCheck } from './ci-verdict.ts';
+import { checksFromSnapshot, ciVerdict, isIgnoredCheck, withoutSupersededRuns } from './ci-verdict.ts';
 
 // One call that says whether a PR can merge: head SHA, the gate workflow's run (or an explicit
 // `absent`, never read as pending), labels, mergeability, owner-approval freshness and the reasons
@@ -32,6 +32,7 @@ export type ReadinessReader = {
   listCheckRunsSnapshot: (repo: string, sha: string) => { check_runs: RestCheckRun[]; check_runs_total_count: number };
   listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
   listLabelEvents: (repo: string, pr: number) => LabelEvent[];
+  listRunJobs: (repo: string, runId: number) => RestRunJob[];
   viewCommitDate: (repo: string, sha: string) => string;
 };
 
@@ -40,6 +41,7 @@ export const githubReadinessReader: ReadinessReader = {
   listCheckRunsSnapshot: rest.listCheckRunsSnapshot,
   listWorkflowRunsForSha: rest.listWorkflowRunsForSha,
   listLabelEvents: rest.listLabelEvents,
+  listRunJobs: rest.listRunJobs,
   viewCommitDate: rest.viewCommitDate,
 };
 
@@ -62,7 +64,8 @@ export type ReadinessInput = {
   /** Check runs, or the workflow-run rows of the 403 fallback, or the failure. */
   gateSource:
     | { kind: 'check-runs'; snapshot: { check_runs: RestCheckRun[]; check_runs_total_count: number }; runs?: RestWorkflowRunRow[] }
-    | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[] }
+    /** `jobs` holds the jobs of failing runs, by run id; a run with no entry is judged by its own conclusion. */
+    | { kind: 'workflow-runs'; runs: RestWorkflowRunRow[]; jobs?: Map<number, RestRunJob[]> }
     | Failed;
   /** Latest `labeled` event time of the approved label and the head commit date, or the failure. */
   approval: { labeledAt: string | null; commitDate: string } | Failed;
@@ -98,10 +101,37 @@ const checksFromRuns = (runs: RestWorkflowRunRow[]): ForgeCheck[] => {
   );
 };
 
-/** Names of the non-gate checks that `ci-verdict.ts` counts as failing: ignored and provably replaced runs are out. */
-const failedNonGate = (checks: readonly ForgeCheck[], workflows: readonly string[], ignoredChecks: string[]): string[] => [
-  ...new Set(ciVerdict(checks.filter((c) => !matchesWorkflow(c.name, workflows)), { ignoredChecks }).failing),
-];
+/**
+ * Drops CANCELLED checks of a producer that also ran to success on this head. Concurrency cancels
+ * duplicate runs in either id order, and a cancelled job can carry a name no successful run has (an
+ * unexpanded expression), so the match is by producer alone. Failures and timeouts are untouched.
+ */
+const withoutCancelledDuplicates = (checks: readonly ForgeCheck[], runs: readonly RestWorkflowRunRow[]): ForgeCheck[] => {
+  const suites = rest.suiteProducers({ workflow_runs: runs });
+  const succeeded = new Set(runs.filter((r) => r.conclusion === 'success').map((r) => suites.get(r.check_suite_id ?? -1)));
+  return checks.filter((c) => !(c.conclusion === 'CANCELLED' && c.producer !== undefined && succeeded.has(c.producer)));
+};
+
+/** True when a run's jobs hold failures and `ignored_checks` covers every one of them. */
+const onlyIgnoredJobsFailed = (jobs: readonly RestRunJob[], ignoredChecks: string[]): boolean => {
+  const checks = jobs.map((j) => rest.mapRestCheckRun(j));
+  return ciVerdict(checks).failing.length > 0 && ciVerdict(checks, { ignoredChecks }).failing.length === 0;
+};
+
+/** The non-gate checks that `ci-verdict.ts` counts as failing: ignored, replaced and duplicate-cancelled runs are out. */
+const failedNonGate = (
+  checks: readonly ForgeCheck[],
+  workflows: readonly string[],
+  ignoredChecks: string[],
+  runs: readonly RestWorkflowRunRow[] = [],
+): ForgeCheck[] => {
+  const nonGate = checks.filter((c) => !matchesWorkflow(c.name, workflows));
+  const live = withoutSupersededRuns(withoutCancelledDuplicates(nonGate, runs));
+  return live.filter((c) => ciVerdict([c], { ignoredChecks }).failing.length > 0);
+};
+
+const failedReason = (failed: readonly ForgeCheck[]): string[] =>
+  failed.length > 0 ? [`checks-failed:${[...new Set(failed.map((c) => c.name))].join(',')}`] : [];
 
 const gateFromChecks = (checks: readonly ForgeCheck[], workflow: string): GateRun | 'absent' =>
   worstRun(
@@ -157,8 +187,7 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
         (c) => !isIgnoredCheck(c.name, ignoredChecks) && !matchesWorkflow(c.name, workflows) && c.status !== 'COMPLETED',
       );
       if (otherPending) reasons.push('checks-pending');
-      const failedChecks = failedNonGate(checks, workflows, ignoredChecks);
-      if (failedChecks.length > 0) reasons.push(`checks-failed:${failedChecks.join(',')}`);
+      reasons.push(...failedReason(failedNonGate(checks, workflows, ignoredChecks, gateSource.runs)));
     }
   } else {
     const agg = aggregateGateRuns(workflows.map((w) => gateFromRuns(gateSource.runs, w)));
@@ -168,8 +197,9 @@ export const evaluateReadiness = (input: ReadinessInput): PrReadiness => {
       (r) => !isIgnoredCheck(r.name, ignoredChecks) && !workflows.includes(r.name) && (STATUS[r.status] ?? 'queued') !== 'completed',
     );
     if (otherPending) reasons.push('checks-pending');
-    const failedChecks = failedNonGate(checksFromRuns(gateSource.runs), workflows, ignoredChecks);
-    if (failedChecks.length > 0) reasons.push(`checks-failed:${failedChecks.join(',')}`);
+    const { runs, jobs } = gateSource;
+    const failed = failedNonGate(checksFromRuns(runs), workflows, ignoredChecks, runs);
+    reasons.push(...failedReason(failed.filter((c) => !onlyIgnoredJobsFailed(jobs?.get(c.runId ?? -1) ?? [], ignoredChecks))));
   }
   if (gate_run !== 'absent') {
     if (gate_run.status !== 'completed' || gate_run.conclusion === 'skipped') reasons.push('gate-pending');
@@ -216,7 +246,18 @@ export const prReadiness = (
   else if (!isForbidden(checkRuns.error)) gateSource = checkRuns;
   else {
     const runs = attempt(() => reader.listWorkflowRunsForSha(repo, sha));
-    gateSource = isFailed(runs) ? runs : { kind: 'workflow-runs', runs };
+    if (isFailed(runs)) gateSource = runs;
+    else {
+      // `ignored_checks` names jobs too, which a run's name does not show. Unreadable jobs excuse nothing.
+      const jobs = new Map<number, RestRunJob[]>();
+      const ignored = gate.ignored_checks ?? [];
+      for (const { runId } of ignored.length > 0 ? failedNonGate(checksFromRuns(runs), gateWorkflowsOf(gate), ignored, runs) : []) {
+        if (runId === undefined) continue;
+        const read = attempt(() => reader.listRunJobs(repo, runId));
+        if (!isFailed(read)) jobs.set(runId, read);
+      }
+      gateSource = { kind: 'workflow-runs', runs, jobs };
+    }
   }
   let approval: ReadinessInput['approval'] = { labeledAt: null, commitDate: '' };
   if ((prRow.labels ?? []).includes(gate.approved_label)) {
