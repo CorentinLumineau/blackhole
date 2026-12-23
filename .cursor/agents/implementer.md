@@ -95,7 +95,7 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
         unconditional carry-step described in § Carry Staged Artifacts below — staged artifacts
         for this issue are copied into their `documentation/` targets (frontmatter rewritten
         where required) and committed inside this same PR, positioned before the commit/push
-        bullet below.
+        bullet below. Its last check runs on the final commit, before every hand-back.
     *   **Companion-doc sync (`V-DOCSYNC-01`)**: If this diff touches the
         public-API/schema/config surface (`reviewer.md` § 5-Field Contract & Plan Compliance's `V-API-01`
         definition — public interfaces, configurations, or database schemas),
@@ -422,6 +422,20 @@ this section states only what the script does not decide.
 *   **Commit**: carried files land in the same PR (same commit as the code change, or a
     dedicated `docs: promote staged artifacts for issue #N` commit within the same PR) — never
     a separate PR, never an orchestrator write.
+*   **Check that nothing was left behind** (`V-AUTO-03`), after the last commit and before every
+    hand-back of an issue that has a route. Run each line as its own command; `<base>` is the ref the
+    PR targets, as for `--base-ref`:
+    ```bash
+    mkdir -p "{repo_root}/.blackhole/.tmp"
+    git -C "<this worktree>" diff --name-only <base>...HEAD > "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+    bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/route-artifacts.ts --issue <N> --campaign-dir "{repo_root}/.blackhole" --phase pr --diff-file "{repo_root}/.blackhole/.tmp/changed-<N>.txt"
+    ```
+    A consumer repo pins `--cwd <plugin root>` on the last command. Exit 1 prints its reasons: do what each
+    one says, carry again, commit and repeat the check. A target named as missing is carried all the same
+    when `<base>` already holds the staged text below the frontmatter, or when search-before-write updated another document
+    for it: name both in the PR body and go on. With any other reason left, return `status: blocked` with
+    the output, never a hand-back. Exit 2 is a wrong call: correct it. `append_row` targets are not checked
+    here; the reviewer's audit covers them.
 *   **PR-body record** (mirrors the Reuse Check Gate pattern — falsifiable, produced even on
     the negative case): one line per carried artifact, `Carried Artifact: <target_path>
     (<target_kind>, from <route>)`, or `Carried Artifacts: none (no manifest for this issue)`
