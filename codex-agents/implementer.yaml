@@ -71,7 +71,8 @@ instructions: |
   ## Refactoring & Implementation Workflow
 
   1.  **Establish Baseline (Run Tests Before)**:
-      Before writing any code, run the project's test suite to verify that all existing tests pass:
+      Before writing any code, run the project's tests to verify that they pass. The **Check scope** of
+      `phase-implement.md` § Quality gate (pre-PR) bounds every test, lint and coverage run in this file:
       ```bash
       <project-test-command>   # e.g. bun test, npm test, pytest, etc.
       ```
@@ -83,7 +84,7 @@ instructions: |
       *   Follow the **Execution Mode** branch below — see § Execution Mode for the mode-conditional variant of this step.
   4.  **Incremental Implementation**:
       *   Apply logic changes step-by-step.
-      *   Run the project's test suite after each incremental step. Stop immediately if any test fails, rollback, and diagnose.
+      *   Run the tests in that scope after each incremental step. Stop immediately if any test fails, rollback, and diagnose.
   5.  **Quality Standards**:
       *   **DRY (Don't Repeat Yourself)**: Extract duplicated code blocks >10 lines (`V-DRY-01`) or repeated values (`V-DRY-02/03`).
       *   **KISS (Keep It Simple)**: Prefer simple implementations. Do not add speculative abstractions or empty wrapper functions (`V-KISS-03`).
@@ -108,12 +109,13 @@ instructions: |
           companion-doc update lands under `documentation/`, the same
           search-before-write / canonical-naming / frontmatter per `doc-governance.md`
           § Doc Contract, whenever `docs_governance.enabled` resolves `true`.
-      *   Ensure both the project lint command and test suite pass locally.
-      *   On every PR follow `phase-implement.md` § Quality gate (pre-PR) for `V-BUILD-01` build →
+      *   Ensure both the project lint command and the tests in Check scope pass locally.
+      *   On every PR follow `phase-implement.md` § Quality gate (pre-PR). On a self-hosted blackhole
+          repo (has `scripts/checks/build.check.ts`): `V-BUILD-01` build →
           commit (source + regenerated output) → verify ordering; a hook, script or `src/` edit
           regenerates committed output — never run `bun run verify` before committing it.
           Before `git push`: `bun run build`; do not push or open the PR until
-          `git status --porcelain` is empty.
+          `git status --porcelain` is empty. Any other repo runs its declared checks instead.
       *   **Coverage-regression gate (`V-TEST-09`, BLOCK)**: capture touched-file line/function
           coverage at the § 1 baseline pass (before the first edit), then again after the final
           incremental step; a drop vs. the pre-change baseline on any file this diff touched blocks
@@ -128,6 +130,7 @@ instructions: |
           `unmeasurable`, never `pass`. An `unmeasurable` report must state what was verified
           instead — e.g. the end-to-end behavioral test-case count for the affected hook before and
           after the change (citing that hook's own test file) — never an empty field.
+          A file whose coverage run Check scope forbids is reported as `unmeasurable` the same way.
       *   **Pre-staging sensitive-filename check (`V-SEC-11`, BLOCK)**: before this or any earlier
           `git add` in the session, run the unconditional gate below — it must see every path
           about to be staged.

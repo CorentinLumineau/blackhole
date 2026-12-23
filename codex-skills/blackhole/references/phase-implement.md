@@ -223,7 +223,16 @@ In worktree:
 <lint-command> && <test-command>
 ```
 
-On **every PR**, whatever paths changed, run the full gate in this order **before opening the
+**Check scope**: `<lint-command>` and `<test-command>` are the checks the target repo's
+`AGENTS.md` / `CLAUDE.md` declare. Its CI-delegation rule, when it has one, bounds every local
+test, lint and coverage run, baseline and incremental included: where full suites run in CI only,
+run the narrow scoped checks the rule allows and leave the rest to CI.
+
+The build/verify sequence below is for self-hosted blackhole only, a repo that
+has `scripts/checks/build.check.ts`. Any other repo runs its declared checks within Check scope
+and nothing from this sequence.
+
+Self-hosted, on **every PR**, whatever paths changed, run the full gate in this order **before opening the
 PR**. Hook source (`templates/hooks/**`), `scripts/**` (copied into `plugins/*/scripts`) and
 `src/**` all regenerate committed build-output trees (all trees per
 `scripts/lib/build/targets.ts`), so a diff that does not look like a build input can still dirty
