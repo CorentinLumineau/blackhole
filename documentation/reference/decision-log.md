@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-12-06
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -239,3 +239,6 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 2017 | root-cause | workflows/campaign-chains.js | Derive repo root, plan path and staged manifest path from campaignDir and pass them in the dispatch implement prompt. | The prompt gave only the campaign dir, so the implementer searched its own worktree for .blackhole/staged, found nothing and skipped the carry step; inferring the main clone per worker from git worktree metadata was rejected as more fragile. |
 | 2018 | root-cause | workflows/campaign-chains.js | Tell the decide-mode planner to skip the route-artifacts dispatch check, which the orchestrator runs after record-route. | decideOne calls planOne before the orchestrator records the route, so the planner's own dispatch check refused with no route recorded and reported partial; accepting a partial whose only refusal is the missing route was rejected as it would also hide real planner failures. |
 | 2020 | root-cause | scripts/lib/catchup.ts, scripts/usage-budget.ts | Mark an owner-pinned floor explicitly with --pinned-floor instead of inferring it from the floor's 0.05-pt distance to the freshly computed line. | workersAtFloor read a floor computed minutes earlier as owner-pinned because it sat within tolerance of the current line, turning a PACE-WAIT into a stop; widening or narrowing the tolerance was rejected since any threshold misreads some stale floor. |
+| 2820 | approach | fixtures/evals/workers | Each new role fixture asks for the decisions of its role as JSON and judges them one assertion per decision. | The sandbox denies spawning and most scripts, so a full run of the role would test the sandbox and not its judgment. |
+| 2820 | approach | documentation/reference/behavioural-eval-harness.md | The auditor has no fixture and no effort setting changes. | The auditor's result is a report and a draft PR that the sandbox cannot produce; three runs per level that all hold cannot rank the levels. |
+| 2820 | reuse | scripts/lib/eval/assertions.ts, scripts/lib/eval/trace-mutator.ts | resultRow and noResultRow join the existing ASSERTIONS table and its mutators. | The existing assertions could check one field of a result but not one row of a list in it. |
