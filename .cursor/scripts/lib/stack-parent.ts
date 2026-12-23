@@ -55,7 +55,7 @@ const looksLikeFile = (path: string): boolean => /[^/]\.[^/.]+$/.test(path);
  * it, and case is not looked at, since a disk may ignore it.
  */
 export const mayTouch = (declared: string, pattern: string): boolean => {
-  const clean = (name: string): string => path.posix.normalize(name).replace(/^\.$|^\/+|\/+$/g, '').toLowerCase();
+  const clean = (name: string): string => path.posix.normalize(name).replace(/^\/+|\/+$/g, '').replace(/^\.$/, '').toLowerCase();
   const [file, glob] = [clean(declared), clean(pattern)];
   const zone = literalDir(glob);
   if (hasWildcard(file) || !looksLikeFile(file)) {
