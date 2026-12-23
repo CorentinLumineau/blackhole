@@ -64,6 +64,7 @@ vcodes: [V-AUTO-02, V-AUTO-03]
     The route comes from the ledger's latest `routing_decisions` row, else the queue entry; `plan`
     is always promised, plus `design`/`analyze`/`investigate`/`research` per the `needs_*` flags.
 *   **Finding**: exit 1 — a promised route with no staged entry, an absent route or manifest, or a
-    staged `new_file` target missing from the diff whose staged text the base does not hold either — is `V-AUTO-03`, severity `BLOCK`, citing the
+    staged `new_file` target missing from the diff that the base does not hold with the staged text either,
+    or holds as an ADR still `proposed` while the staged copy is not — is `V-AUTO-03`, severity `BLOCK`, citing the
     stderr gap lines. Exit 0 `skipped` means `config.json` exists and governance is off: emit
     nothing. Exit 2 (relative, absent or config-less campaign dir) is a usage error, never a skip.

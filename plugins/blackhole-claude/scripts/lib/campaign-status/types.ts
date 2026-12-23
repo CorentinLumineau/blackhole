@@ -747,18 +747,23 @@ export type DocCarry = {
   unpromoted_merged?: number;
 };
 
+/** The figures of `.blackhole/doc-health.json`; `stale` says why they are missing or not current. */
+export type DocHealthSummary = {
+  doc_debt?: 'yes' | 'no';
+  lifecycle_debt?: number;
+  decision_log_silent_prs?: number;
+  stale?: string;
+};
+
 /**
  * The Run panel's Docs lifecycle counts from `planArchive` (`scripts/lib/doc-curate.ts`), the
  * open `docs-lifecycle: archive` issue number when one is filed, and synced `.blackhole/doc-health.json`
  * metrics when present.
  */
-export type DocLifecycle = {
+export type DocLifecycle = DocHealthSummary & {
   archivable: number;
   skipped: number;
   task: number | null;
-  doc_debt?: 'yes' | 'no';
-  lifecycle_debt?: number;
-  decision_log_silent_prs?: number;
 };
 
 /** One parked owner decision as the "Decisions waiting for you" panel lists it, most-blocking first. */

@@ -74,8 +74,7 @@ After crash or compaction recovery, **complete this checklist** before spawning 
 
 1. Complete `checkpoint-protocol.md` compaction steps (read checkpoint, forge sync, validate JSON).
 1b. Run §9 artifact-vs-queue drift scan for every `status: in-flight` issue; heal stale
-    worker state before any worker spawn (router, planner, implementer, reviewer). Use
-    `scripts/recovery-drift.ts` helpers (`detectArtifactDrift`).
+    worker state before any worker spawn (router, planner, implementer, reviewer).
 2. Run `git worktree prune` + `git fetch --prune` (`V-WORKTREE-01`).
 2a. At session start and resume, after the fetch so `origin/<target>` is current, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merged-branch-cleanup.ts --campaign-dir <abs .blackhole> --repo-root <abs repo-root> [--lane <lane>]` (§6(c)); copy any `failed` entry into `notes`.
 2b. For every in-flight issue with a `route` object present in `queue.json`, run §8
@@ -236,10 +235,7 @@ Run at orchestrator turn start, compaction recovery, and session resume — for 
 | `planner` | `.blackhole/plans/issue-N.md` exists | `phase: plan` + `status: in-flight` (no `pr`) |
 | `implementer` | `issues.N.pr` set and `gh pr view` shows open PR | `phase: implement` + `status: in-flight` |
 
-Pure detection helper: `scripts/recovery-drift.ts` → `detectArtifactDrift(issueId, issue, context)`.
-Context carries `{ planExists, routeStale, prOpen, checkpointWorkers, notes }`.
-
-When `routeStale` is true (§8), router drift heal is suppressed — staleness forces re-route
+When the route is stale (§8), router drift heal is suppressed — staleness forces re-route
 instead of advancing on a stale `route`.
 
 ### §9.3 Heal actions
@@ -261,8 +257,7 @@ Idempotent — safe on second resume:
 
 After heal, drift signals must be absent. A second turn-start pass must **not** spawn
 duplicate router/planner/implementer for the same `body_hash`/plan revision. Explicit guard:
-skip spawn when artifact + target phase already satisfied (`heal.skipSpawn` from
-`detectArtifactDrift`).
+skip spawn when artifact + target phase already satisfied.
 
 ### §9.5 Non-goal
 
