@@ -66,6 +66,11 @@ export const checkStateWrite = (args: {
     };
   }
   if (result.behind === 0) return { ok: true, kind };
+  // A pull --rebase refuses the dirty tree that tracked state normally leaves; fast-forward does not.
+  const diverged = !git(path, ['merge-base', '--is-ancestor', 'HEAD', `${remote}/${targetBranch}`]).ok;
+  const retry = diverged
+    ? `git pull --rebase ${remote} ${targetBranch}`
+    : `bun run scripts/repo-state-guard.ts fast-forward --target-branch ${targetBranch} --remote ${remote}`;
   return {
     ok: false,
     kind,
@@ -73,6 +78,6 @@ export const checkStateWrite = (args: {
     behind: result.behind,
     message:
       `${prefix} it is ${result.behind} commit(s) behind ${remote}/${targetBranch}. ` +
-      `Run git pull --rebase ${remote} ${targetBranch} in ${path}, then retry.`,
+      `Run ${retry} in ${path}, then retry.`,
   };
 };

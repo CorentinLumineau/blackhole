@@ -52,7 +52,9 @@ const main = (): number => {
   }
 
   if (command === 'fast-forward') {
-    const forwarded = fastForwardKeepingState(repoPath, targetBranch, str('remote'));
+    const forwarded = fastForwardKeepingState(repoPath, targetBranch, str('remote'), (dir) =>
+      console.log(`Local state copies are saved in ${dir}`),
+    );
     if (!forwarded.ok) {
       console.error(forwarded.message);
       return 1;
@@ -62,7 +64,6 @@ const main = (): number => {
     for (const { file, reason } of forwarded.kept) {
       console.log(`Kept local state over the incoming version: ${file}${reason ? ` (${reason})` : ''}`);
     }
-    if (forwarded.backupDir) console.log(`Local copies from before this run: ${forwarded.backupDir}`);
     return 0;
   }
 

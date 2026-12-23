@@ -4,6 +4,7 @@ import { DECISIONS_LOG } from './decision-events.ts';
 import { readJsonFile } from './fs.ts';
 import {
   git,
+  LEDGER_ARRAYS,
   mergeAppendOnlyLog,
   mergeFindingsLedgerJson,
   mergeQueueJson,
@@ -22,18 +23,68 @@ type LocalEdit = { file: string; inHead: boolean; backup: string | null };
 type Sides = { repoPath: string; base: string; upstream: string; file: string; localPath: string };
 type Merger = (sides: Sides) => string;
 
+type State = Record<string, unknown>;
+type Combine = (base: unknown, local: State, remote: State) => State;
+
+const asState = (value: unknown): State =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as State) : {};
+
+/** The incoming file is normally this clone's own checkpoint, taken after `base`, so `base` is not
+ * their common ancestor and a 3-way merge would undo a later local revert or removal. Only a copy
+ * stamped later than the local one comes from another writer; no stamp counts as not newer. */
+const isNewer = (remote: State, local: State): boolean =>
+  Date.parse(String(remote.refreshed_at)) > Date.parse(String(local.refreshed_at));
+
+/** Local entries whole, plus the incoming ids that neither the local copy nor `base` holds. */
+const addUpstreamOnly = (base: unknown, local: unknown, remote: unknown): State => ({
+  ...Object.fromEntries(Object.entries(asState(remote)).filter(([id]) => !(id in asState(base)))),
+  ...asState(local),
+});
+
+const combineQueue: Combine = (base, local, remote) => {
+  if (isNewer(remote, local)) return mergeQueueJson(base, local, remote);
+  const out: State = { ...local };
+  for (const section of ['issues', 'initiatives']) {
+    if (local[section] !== undefined || remote[section] !== undefined) {
+      out[section] = addUpstreamOnly(asState(base)[section], local[section], remote[section]);
+    }
+  }
+  return out;
+};
+
+/** A not-newer ledger goes through the merger against a base that equals the incoming row wherever
+ * the local row must win, so two rows minted under one id are still renumbered rather than dropped. */
+const combineLedger: Combine = (base, local, remote) => {
+  if (isNewer(remote, local)) return mergeFindingsLedgerJson(base, local, remote);
+  const localWins: State = { ...remote };
+  for (const { key, same } of LEDGER_ARRAYS) {
+    const rowsOf = (side: unknown): State[] => {
+      const rows = asState(side)[key];
+      return Array.isArray(rows) ? rows.map(asState) : [];
+    };
+    const inBase = new Set(rowsOf(base).map((row) => row.id));
+    const localById = new Map(rowsOf(local).map((row) => [row.id, row]));
+    localWins[key] = rowsOf(remote).filter((row) => {
+      const mine = localById.get(row.id);
+      return inBase.has(row.id) || (mine !== undefined && same(mine, row));
+    });
+  }
+  return mergeFindingsLedgerJson(localWins, local, remote);
+};
+
 const jsonMerger =
-  (entityKey: 'issues' | 'findings', merge: typeof mergeQueueJson): Merger =>
+  (entityKey: 'issues' | 'findings', combine: Combine): Merger =>
   ({ repoPath, base, upstream, file, localPath }) => {
     const remoteObj = tryBlobJson(repoPath, upstream, file);
     if (remoteObj === undefined) throw new Error('deleted upstream');
-    const merged = merge(tryBlobJson(repoPath, base, file), readJsonFile(localPath, file), remoteObj);
+    const localObj = asState(readJsonFile(localPath, file));
+    const merged = combine(tryBlobJson(repoPath, base, file), localObj, asState(remoteObj));
     return validateMergedJson(repoPath, file, entityKey, merged, remoteObj);
   };
 
 const MERGERS: Record<string, Merger> = {
-  [`${STATE_DIR}/queue.json`]: jsonMerger('issues', mergeQueueJson),
-  [`${STATE_DIR}/findings-ledger.json`]: jsonMerger('findings', mergeFindingsLedgerJson),
+  [`${STATE_DIR}/queue.json`]: jsonMerger('issues', combineQueue),
+  [`${STATE_DIR}/findings-ledger.json`]: jsonMerger('findings', combineLedger),
   [`${STATE_DIR}/${DECISIONS_LOG}`]: ({ repoPath, upstream, file, localPath }) =>
     mergeAppendOnlyLog(fs.readFileSync(localPath, 'utf-8'), git(repoPath, ['cat-file', 'blob', `${upstream}:${file}`])),
 };
@@ -49,19 +100,40 @@ const succeeds = (repoPath: string, args: string[]): boolean => {
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
+/** Present in a backup directory from the first move of a state file until every file is back, so
+ * its survival means a run was killed and the working copies may hold upstream content only. */
+const PENDING_MARKER = 'PENDING';
+const BACKUP_PREFIX = 'ff-backup-';
+
+const interruptedBackup = (scratch: string): string | undefined =>
+  (fs.existsSync(scratch) ? fs.readdirSync(scratch) : [])
+    .filter((name) => name.startsWith(BACKUP_PREFIX))
+    .map((name) => path.join(scratch, name))
+    .find((dir) => fs.existsSync(path.join(dir, PENDING_MARKER)));
+
 /** Fast-forwards HEAD to `<remote>/<targetBranch>` while keeping uncommitted `.blackhole/` files the
  * incoming commits also change. A file with a semantic merger ends up holding both sides (`merged`);
  * any other, or one the merger rejects, keeps the local copy (`kept`). The local copies stay under
- * `backupDir`, so neither an interrupted run nor a wrong merge loses them. Uncommitted files outside
- * `.blackhole/` are never moved: git refuses over them. */
+ * `backupDir`, reported through `onBackup` before any file moves, and a run that finds an
+ * interrupted one refuses. Uncommitted files outside `.blackhole/` are never moved: git refuses
+ * over them. */
 export const fastForwardKeepingState = (
   repoPath: string,
   targetBranch: string,
   remote = 'origin',
+  onBackup: (backupDir: string) => void = () => {},
 ): FastForwardResult => {
   const fail = (message: string): FastForwardResult => ({ ok: false, message });
   if (targetBranch.startsWith('-') || remote.startsWith('-')) {
     return fail(`invalid remote or branch name (${remote}, ${targetBranch})`);
+  }
+  const scratch = path.join(repoPath, STATE_DIR, '.tmp');
+  const interrupted = interruptedBackup(scratch);
+  if (interrupted) {
+    return fail(
+      `An interrupted fast-forward left the local state copies in ${interrupted}. Copy them back over ` +
+        `${repoPath} (${PENDING_MARKER} lists the files), delete ${path.join(interrupted, PENDING_MARKER)}, then retry.`,
+    );
   }
   const upstream = `${remote}/${targetBranch}`;
   const nothing: FastForwardResult = { ok: true, merged: [], kept: [], backupDir: null };
@@ -91,12 +163,18 @@ export const fastForwardKeepingState = (
   const blobOnDisk = (file: string): string | null =>
     fs.existsSync(path.join(repoPath, file)) ? git(repoPath, ['hash-object', '--', file]) : null;
   const dirty = incoming.filter((file) => blobOnDisk(file) !== blobAt(base, file));
+  const halfStaged = incoming.filter((file) => {
+    const staged = blobAt('', file);
+    return staged !== blobAt(base, file) && staged !== blobOnDisk(file);
+  });
+  if (halfStaged.length) {
+    return fail(`Staged and unstaged versions differ, stage or unstage first: ${halfStaged.join(', ')}`);
+  }
 
   let backupDir: string | null = null;
   if (dirty.length) {
-    const scratch = path.join(repoPath, STATE_DIR, '.tmp');
     fs.mkdirSync(scratch, { recursive: true });
-    backupDir = fs.mkdtempSync(path.join(scratch, 'ff-backup-'));
+    backupDir = fs.mkdtempSync(path.join(scratch, BACKUP_PREFIX));
   }
   const edits: LocalEdit[] = dirty.map((file) => {
     const source = path.join(repoPath, file);
@@ -108,6 +186,14 @@ export const fastForwardKeepingState = (
     return { file, backup, inHead: blobAt(base, file) !== null };
   });
 
+  const marker = backupDir && path.join(backupDir, PENDING_MARKER);
+  if (marker) {
+    onBackup(backupDir!);
+    const listed = edits.map(({ file, backup }) => (backup ? file : `${file} (deleted locally)`));
+    fs.writeFileSync(marker, `${listed.join('\n')}\n`);
+  }
+
+  let failure: string | undefined;
   try {
     for (const { file, inHead } of edits) {
       if (inHead) git(repoPath, ['restore', '--source=HEAD', '--staged', '--worktree', '--', file]);
@@ -118,7 +204,7 @@ export const fastForwardKeepingState = (
     }
     git(repoPath, ['merge', '--ff-only', '--quiet', upstream]);
   } catch (err) {
-    return fail(messageOf(err));
+    failure = messageOf(err);
   } finally {
     for (const { file, backup } of edits) {
       const target = path.join(repoPath, file);
@@ -128,6 +214,10 @@ export const fastForwardKeepingState = (
         fs.copyFileSync(backup, target);
       }
     }
+  }
+  if (failure !== undefined) {
+    if (marker) fs.rmSync(marker);
+    return fail(failure);
   }
 
   const merged: string[] = [];
@@ -146,5 +236,6 @@ export const fastForwardKeepingState = (
       kept.push({ file, reason: messageOf(err) });
     }
   }
+  if (marker) fs.rmSync(marker);
   return { ok: true, merged, kept, backupDir };
 };

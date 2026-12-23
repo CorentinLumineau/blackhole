@@ -1,7 +1,7 @@
 # Rebase & Conflict Preflight — Classification, Resolution, Escalation
 
 Owns the entire merge-conflict handling algorithm (issue #450): whether a PR's conflict against
-`main` can be resolved autonomously, and if so, how. No merge-eligibility logic lives here —
+`target_branch` can be resolved autonomously, and if so, how. No merge-eligibility logic lives here —
 `merge-gate.md` owns `mergeEligible()`; this doc runs strictly *after* that gate passes and
 *before* `phase-loop.md` § Merge protocol step 1. `phase-loop.md`, `implementer.md`, and
 `orchestrator.md` consult this doc by pointer; none of them restates the classification rule or

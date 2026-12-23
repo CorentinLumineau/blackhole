@@ -226,7 +226,7 @@ const agreeOn = (a: Record<string, unknown>, b: Record<string, unknown>, keys: s
   keys.every((key) => isDeepStrictEqual(a[key], b[key]));
 
 /** Rows of one ledger array: `counter` names its id counter, `same` tells one row edited twice from two rows under one id. */
-const LEDGER_ARRAYS = [
+export const LEDGER_ARRAYS = [
   {
     key: 'findings',
     prefix: 'F',

@@ -392,7 +392,9 @@ current directory and reads `repo` and `target_branch` from `.blackhole/config.j
 `--path`, `--target-branch`, `--kind tracked|local` and `--remote <name>` override. For a `tracked`
 repo it fetches only that branch and refuses (exit 1) when `origin/<branch>` has commits touching
 `.blackhole/` that HEAD lacks, with `Refusing to write tracked .blackhole state in <repo>: it is <n>
-commit(s) behind origin/<branch>. Run git pull --rebase origin <branch> in <path>, then retry.` A
+commit(s) behind origin/<branch>. Run bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/repo-state-guard.ts fast-forward
+--target-branch <branch> --remote origin in <path>, then retry.` (a diverged branch is told
+`git pull --rebase origin <branch>`, since there is nothing to fast-forward). A
 fetch failure also refuses, since an unverified state is not a fresh one, and so does every guarded write while
 `config.json` does not parse, since the branch to compare with is then unknown. Uncommitted edits and
 origin commits on other paths never count as behind. A `local` repo is never fetched and never
@@ -404,10 +406,15 @@ A main clone is refreshed with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scri
 `git merge --ff-only`, which refuses once upstream changes a state file the clone has modified. The
 command moves HEAD to `origin/<target_branch>` and keeps every uncommitted `.blackhole/` file the
 incoming commits also change. `queue.json`, `findings-ledger.json` and `decisions.jsonl` are merged
-entry by entry from the old HEAD, the local copy and the new HEAD (`Merged local and incoming state`).
-Any other file, or one whose merger refuses it, keeps the local copy (`Kept local state`). The
-pre-run local copies stay under `.blackhole/.tmp/ff-backup-*`. It exits 1 with nothing changed on a
-diverged branch or a conflicting dirty file outside `.blackhole/`.
+entry by entry (`Merged local and incoming state`). The incoming copy is normally this clone's own
+checkpoint, taken after the old HEAD, so for the queue and the ledger the local entry wins whole and
+only ids that neither the local copy nor the old HEAD holds are added; a 3-way merge against the old
+HEAD runs only when the incoming `refreshed_at` is later than the local one. Any other file, or one
+whose merger refuses it, keeps the local copy (`Kept local state`). The pre-run local copies stay
+under `.blackhole/.tmp/ff-backup-*`, printed before any file moves; a run that finds the `PENDING`
+marker of a killed one refuses and names its directory. It exits 1 with nothing changed on a diverged
+branch, a state file whose staged and unstaged versions differ, or a conflicting dirty file outside
+`.blackhole/`.
 
 ## Doc-Health Signal
 

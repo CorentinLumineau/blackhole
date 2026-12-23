@@ -19,7 +19,7 @@ concern. If a match exists, update it in place — do not create a new file (`V-
 ## Waiting Behind a Code Merge
 
 A document that waits for a code merge describes code that can still change. Once the code is merged, read the
-document again against `main` and correct it before it merges.
+document again against `target_branch` and correct it before it merges.
 
 ## Canonical Naming
 

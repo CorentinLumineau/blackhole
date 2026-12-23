@@ -152,7 +152,8 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    checkpoint flow lands them. `"decide_publish": "direct"` in `.blackhole/config.json` opts into
    committing only those two files and pushing them fast-forward to the target branch. That push
    is `refused` (the decision stays written locally) when HEAD is another branch, origin has newer
-   `.blackhole/` commits (run `git pull --rebase`), or HEAD carries unpushed commits, because a
+   `.blackhole/` commits (run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/repo-state-guard.ts fast-forward`, or
+   `git pull --rebase` on a diverged branch), or HEAD carries unpushed commits, because a
    push sends every commit on HEAD: push or rebase them first. `failed` (git error, or a `run-context.json` or `config.json` that cannot be read) never undoes
    the decision; after a rejected push the local commit stays on the target branch: run
    `git pull --rebase`, then push it. A decision file a gitignore rule covers is left out, and
