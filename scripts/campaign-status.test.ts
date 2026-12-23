@@ -940,6 +940,23 @@ const RELEASE_LINE_QUOTED = `> ${RELEASE_LINE}`;
 const status = (...args: string[]) =>
   Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', ...args], cwd: root, env: hermeticEnv(), stdout: 'pipe', stderr: 'pipe' });
 
+test('slot files that cannot be read are named by error code, without the local path, and the report still prints', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-slots-'));
+  const run = (slotsDir: string) => {
+    const proc = Bun.spawnSync({ cmd: ['bun', 'run', 'scripts/campaign-status.ts', '--json', '--no-gh', '--campaign-dir', FULL], cwd: root, env: hermeticEnv({ BLACKHOLE_SLOTS_DIR: slotsDir }), stdout: 'pipe', stderr: 'pipe' });
+    return (JSON.parse(proc.stdout.toString()) as { run: { parallel: { slots: unknown[]; slots_error: string | null } } }).run.parallel;
+  };
+  try {
+    fs.writeFileSync(path.join(dir, 'file'), '');
+    const { slots, slots_error } = run(path.join(dir, 'file'));
+    expect(slots).toEqual([]);
+    expect(slots_error).toMatch(/^E[A-Z]+$/);
+    expect(run(path.join(dir, 'none'))).toMatchObject({ slots: [], slots_error: null });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 describe('status --summary (the launch summary)', () => {
   const summary = (...args: string[]) => status('--summary', '--no-gh', ...args);
   // A temp HOME whose installed_plugins.json carries one blackhole row at `version`.
