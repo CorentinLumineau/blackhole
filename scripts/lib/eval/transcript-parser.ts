@@ -105,6 +105,25 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
   return { toolCalls, blocks, events };
 }
 
+/** The text of each tool result that is marked as failed. */
+export function failedReturns(jsonl: string): string[] {
+  const texts: string[] = [];
+  for (const line of jsonl.split('\n')) {
+    let obj: unknown;
+    try {
+      obj = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    for (const { type, is_error, content } of extractContentBlocks(obj)) {
+      if (type !== 'tool_result' || is_error !== true) continue;
+      const parts: unknown[] = Array.isArray(content) ? content.map((part) => (part as { text?: unknown } | null)?.text) : [content];
+      texts.push(parts.filter((part) => typeof part === 'string').join('\n'));
+    }
+  }
+  return texts;
+}
+
 export function lastResult(jsonl: string): StreamResultRecord | null {
   let last: StreamResultRecord | null = null;
   for (const line of jsonl.split('\n')) {
