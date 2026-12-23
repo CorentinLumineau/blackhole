@@ -79,6 +79,13 @@ describe('merge-batch head validation', () => {
     expect(call(['settle', '--members', bad, '--target-branch', 'main', '--batch', 'green', '--batch-heads', '{"1":""}']).code).toBe(2);
     expect(call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'green', '--batch-heads', JSON.stringify({ 1: 's1' })]).code).toBe(2);
   });
+  test('#2941 settle refuses only one of --integration-base-sha and --target-branch-tip', () => {
+    for (const flag of ['--integration-base-sha', '--target-branch-tip']) {
+      const r = call(['settle', '--members', cands, '--target-branch', 'main', '--batch', 'green', '--batch-heads', heads, flag, hex('b')]);
+      expect(r.code, flag).toBe(2);
+      expect(r.err, flag).toContain('must be passed together');
+    }
+  });
   test('settle without --target-branch exits 2', () => {
     expect(call(['settle', '--members', cands, '--batch', 'green', '--batch-heads', heads]).code).toBe(2);
   });

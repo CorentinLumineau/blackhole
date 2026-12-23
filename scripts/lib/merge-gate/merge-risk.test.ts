@@ -52,6 +52,23 @@ describe('classifyMergeRisk', () => {
     }
   });
 
+  test.each([
+    ['tls/server.key', 'M', 'secrets-env'],
+    ['certs/client.p12', 'M', 'secrets-env'],
+    ['certs/client.pfx', 'M', 'secrets-env'],
+    ['home/.ssh/config', 'M', 'secrets-env'],
+    ['home/.aws/credentials', 'M', 'secrets-env'],
+    ['src/jwt-verify.ts', 'M', 'auth-login'],
+    ['.github/workflows/release.yaml', 'M', 'github-workflows'],
+    ['.github/workflows/reusable/build.yml', 'M', 'github-workflows'],
+    ['users.csv', 'D', 'deletes-data'],
+    ['reports/export.sql', 'D', 'deletes-data'],
+  ])('#2941 the documented hold on %s (%s) is %s', (p, status, category) => {
+    const verdict = classifyMergeRisk({ files: [file(p, status)], headRef: 'blackhole/issue-1' });
+    expect(verdict.automerge).toBe(false);
+    expect(verdict.reasons.map((r) => r.category)).toContain(category);
+  });
+
   test('deleting a data file is deletes-data; deleting source is not', () => {
     const data = classifyMergeRisk({
       files: [{ path: 'data/users.csv', status: 'D' }],
