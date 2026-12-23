@@ -229,7 +229,7 @@ workflow) and run them. Its CI-delegation rule, when it has one, bounds every lo
 typecheck, test, lint and coverage run, baseline and incremental included: where full suites run in
 CI only, run the narrow scoped checks the rule allows and leave the rest to CI. It narrows which
 tests run and never removes TDD on the changed code. When no test runner is found, the evidence
-says so.
+says so. A file whose coverage run is forbidden is reported `unmeasurable` (`V-TEST-09`).
 
 The build/verify sequence below is for self-hosted blackhole only, a repo that
 has `scripts/checks/build.check.ts` at its own root (a vendored or submodule copy does not count).
@@ -251,7 +251,8 @@ bun run verify
 `V-BUILD-01` (`scripts/checks/build.check.ts`) runs inside `bun run verify` and calls
 `detectBuildOutputDrift` on `git status --porcelain`. Staged-but-uncommitted build output still
 reads as dirty porcelain, so verify fails with a false BLOCK if build output is not committed
-before verify. Commit source and regenerated mirrors in one commit, then verify.
+before verify. Commit source and regenerated mirrors in one commit, then verify. Do not push or
+open the PR until `git status --porcelain` is empty.
 
 **Claim check**: immediately before every push, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`.
 On `LOST` another campaign took the issue over: do not push, return `status: "blocked"` with `escalation_trigger: "claim_lost"`.
