@@ -12,6 +12,7 @@ import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
 import { milestoneUnits, proposeGroups, waitingOnMilestones, type MilestoneDrop } from './wave-group.ts';
+import { disjointParts, nextRepo } from './wave-share.ts';
 import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
@@ -214,7 +215,13 @@ export type WaveInput = {
   /** One entry per campaign dir, in flag order; `repo` names its units (`repo#issue`). */
   campaigns: Array<{ repo: string; issues: Issues; userQueueOrder?: number[]; hotFiles?: string[]; ownerGateLabel?: string | null; initiatives?: Record<string, Initiative>;
     /** Issue number (string key) to the live same-dir peer session claiming it; `planWave` holds such a unit as `peer-claim`. */
-    peerClaims?: Record<string, string> }>;
+    peerClaims?: Record<string, string>;
+    /** The config's `default_touch_paths`: an issue that still carries one has no known paths. */
+    defaultTouchPaths?: string[];
+    /** Open agent pull requests this repo may have (`readMaxOpenAgentPrs`); a new unit past it is held `open-pr-cap`. */
+    openPrCap?: number;
+    /** When a unit of this repo was last dispatched, epoch ms; absent means never. */
+    lastServed?: number }>;
   parallelMax: number;
   /** The auto-scaling block, a lower ceiling for this wave and the last decision (`decideScale`); absent keeps `parallelMax` as the cap. */
   scaling?: ScaleInput['scaling'];
@@ -252,6 +259,11 @@ export type WavePlan = {
   noNewStarts: boolean;
   pause: boolean;
   idle: boolean;
+  /**
+   * Set when nothing runs and nothing can start: `wait-foreign` while another lane or session holds work here (plan again
+   * later), `parked` when what is left waits for a person or another issue, `empty` when nothing is left.
+   */
+  rest?: 'wait-foreign' | 'parked' | 'empty';
   /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
   milestoneDrops?: Array<MilestoneDrop & { repo: string }>;
   missingGates: Array<'pace' | 'usage' | 'resource'>;
@@ -276,16 +288,17 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
 /**
  * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
  * campaign; a pause verdict (`stop` included) gives 0 and keeps the
- * merge actions. Fill order: actions (no slot), drain units, continuing units, new units, each in
- * `orderReady` order. A heavy step needs a test slot and is deferred while the resource gate defers.
- * Overlap, migration and hot-file holds compare only units of the same repo and name the blocking
- * peer (`repo#N`) in the hold's `detail`.
+ * merge actions. Fill order: actions (no slot), then per repo drain units, continuing units, new units, each in
+ * `orderReady` order; between repos `nextRepo` gives out each slot. A heavy step needs a test slot and is deferred
+ * while the resource gate defers. Overlap, migration and hot-file holds compare only units of the same repo and name
+ * the blocking peer (`repo#N`) in the hold's `detail`.
  */
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
   const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
-  const live = campaigns.reduce((n, c) => n + Object.values(c.issues).filter(holdsStamp).length, 0);
+  const liveIn = (issues: Issues): number => Object.values(issues).filter(holdsStamp).length;
+  const live = campaigns.reduce((n, c) => n + liveIn(c.issues), 0);
   const stop = stopReason(input);
   const pause = stop !== null;
   const lightOnly = resource?.verdict === 'defer';
@@ -336,6 +349,24 @@ export function planWave(input: WaveInput): WavePlan {
       held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
     }
   };
+  const shapeOf = (x: Cand): string => `${x.unit.kind}:${x.unit.step}:${x.unit.chain.join()}`;
+  // One unit out of the milestone members `mine`, led by the first; a member at another step or on another route waits.
+  const team = (c: WaveInput['campaigns'][number], mine: Cand[]) => {
+    if (mine.length < 2) return;
+    const lead = mine[0];
+    const same = (x: Cand) => shapeOf(x) === shapeOf(lead);
+    const members = mine.filter(same);
+    if (members.length >= 2) absorb(c, lead, members.map((x) => x.unit.issue));
+    for (const x of mine.filter((y) => !same(y))) mismatch(x, lead);
+  };
+  const mismatch = (x: Cand, lead: Cand) => {
+    cands.splice(cands.indexOf(x), 1);
+    held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
+  };
+  // With auto-scaling, the issues of a milestone nobody started yet, as they were before they were teamed (`splitMilestones`).
+  const unstarted: Array<{ c: WaveInput['campaigns'][number]; fresh: Cand[]; begun: number[] }> = [];
+  // Continuing members that were planned alone or in another group: a plan covers its own members, so they are not grouped again.
+  const apart = new Set<string>();
   const milestoneDrops: NonNullable<WavePlan['milestoneDrops']> = [];
   for (const c of campaigns) {
     if (!c.initiatives) continue;
@@ -347,20 +378,22 @@ export function planWave(input: WaveInput): WavePlan {
     for (const m of milestoneUnits(c.issues, c.initiatives, probe)) {
       for (const d of m.drops) milestoneDrops.push({ repo: c.repo, initiative: m.initiative, milestone: m.milestone, ...d });
       const mine = m.candidates.map((n) => cands.find((x) => x.unit.repo === c.repo && x.unit.issue === n && x.unit.kind !== 'drain')).filter((x): x is Cand => x !== undefined && x.issue.group_demoted !== true).sort((a, b) => a.unit.issue - b.unit.issue);
-      if (mine.length < 2) continue;
-      const lead = mine[0];
-      const same = (x: Cand) => x.unit.kind === lead.unit.kind && x.unit.step === lead.unit.step && x.unit.chain.join() === lead.unit.chain.join();
-      const members = mine.filter(same);
-      if (members.length >= 2) absorb(c, lead, members.map((x) => x.unit.issue));
-      for (const x of mine.filter((y) => !same(y))) {
-        cands.splice(cands.indexOf(x), 1);
-        held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'milestone-mismatch', detail: [lead.unit.id] });
+      if (!input.scaling) {
+        team(c, mine);
+        continue;
       }
+      const begun = mine.filter((x) => x.unit.kind === 'continue');
+      const fresh = mine.filter((x) => x.unit.kind === 'new');
+      for (const x of begun) apart.add(x.unit.id);
+      for (const group of Map.groupBy(begun, (x) => x.issue.group_id ?? x.unit.id).values()) team(c, group);
+      if (fresh.length) unstarted.push({ c, fresh: fresh.map((x) => ({ ...x, unit: { ...x.unit } })), begun: begun.map((x) => x.unit.issue) });
+      if (begun.length) for (const x of fresh) mismatch(x, begun[0]);
+      else team(c, fresh);
     }
   }
   if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
-      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members);
+      const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
@@ -379,21 +412,48 @@ export function planWave(input: WaveInput): WavePlan {
     if (!verdicts.has(u.id)) verdicts.set(u.id, verdictFor?.(u.repo, u.issue));
     return verdicts.get(u.id);
   };
-  const fill = (slots: number, testSlots: number, lightOnly: boolean) => {
+  const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
+  /** The pull requests a repo has open, plus one per unit at work that has none yet. */
+  const pullRequestsOf = (issues: Issues): number => {
+    const left = Object.entries(issues).filter(([, i]) => !isDone(i));
+    const open = new Set(left.filter(([, i]) => !noPr(i) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
+    return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
+  };
+  const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
+  const fill = (slots: number, testSlots: number, lightOnly: boolean, wants: Map<string, number> = new Map()) => {
     const units: WaveUnit[] = [];
     const held: WaveHold[] = [];
     const deferred: WavePlan['deferred'] = [];
     const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))]));
+    const lines = campaigns.map((c) => ({
+      c,
+      queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
+      running: liveIn(c.issues),
+      pullRequests: pullRequestsOf(c.issues),
+    }));
+    const waitingLine = () => {
+      const open = lines.filter((l) => l.queue.length);
+      const repo = nextRepo(open.map((l) => ({ repo: l.c.repo, running: l.running, wants: wants.get(l.c.repo) ?? 0, drain: l.queue[0].unit.kind === 'drain', lastServed: l.c.lastServed ?? 0 })));
+      return open.find((l) => l.c.repo === repo);
+    };
     let heavy = 0;
-    for (const kind of ['drain', 'continue', 'new'] as const) {
-      for (const { unit, issue, hot } of cands.filter((x) => x.unit.kind === kind)) {
+    for (let line = waitingLine(); line; line = waitingLine()) {
+      // The repo's turn lasts until one of its units takes the slot, or would have.
+      const before = line.running;
+      while (line.running === before && line.queue.length) {
+        const { unit, issue, hot } = line.queue.shift()!;
+        const kind = unit.kind;
+        const cap = line.c.openPrCap;
         const hold = (reason: string, detail?: string[]) => held.push({ id: unit.id, issue: unit.issue, reason, ...(detail ? { detail } : {}) });
         const paths = issue.touch_paths ?? [];
         const peers = kind === 'drain' ? [] : claimed.get(unit.repo)!;
         const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
         const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
         const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
-        if (units.length >= slots) hold('no-slot');
+        if (units.length >= slots) {
+          hold('no-slot');
+          line.running++;
+        } else if (kind === 'new' && cap !== undefined && line.pullRequests >= cap && !urgent(line.c.issues, unit)) hold('open-pr-cap', [`${line.pullRequests} of ${cap} pull requests open or on the way`]);
         else if (overlap) hold('overlap', [overlap.id]);
         else if (migration) hold('migration-slot', [migration.id]);
         else if (hotPeer) hold('hot-file', [hotPeer.id]);
@@ -403,18 +463,72 @@ export function planWave(input: WaveInput): WavePlan {
           else if (unit.weight === 'heavy' && (lightOnly || heavy >= testSlots)) deferred.push({ id: unit.id, issue: unit.issue, step: unit.step, reason: lightOnly ? 'resource-defer' : 'test-slots' });
           else {
             if (unit.weight === 'heavy') heavy++;
+            if (noPr(issue)) line.pullRequests++;
+            line.running++;
             units.push(unit);
             claimed.get(unit.repo)!.push({ id: unit.id, issue });
           }
         }
       }
     }
-    return { units, held, deferred };
+    return { units, held, deferred, heavy, prRoom: (repo: string) => { const l = lines.find((x) => x.c.repo === repo)!; return (l.c.openPrCap ?? Number.POSITIVE_INFINITY) - l.pullRequests; } };
+  };
+  /** The units that could start with no limit, in total and with the live ones per repo. */
+  const demand = () => {
+    const units = fill(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false).units;
+    return { ready: units.length, wants: new Map(campaigns.map((c) => [c.repo, liveIn(c.issues) + units.filter((u) => u.repo === c.repo).length])) };
+  };
+  /**
+   * Gives slots nothing else can use to parts of a milestone that do not touch the rest of it (`disjointParts`). Only issues
+   * nobody started: a plan covers every member of its unit. True when a part was cut off.
+   */
+  const splitMilestones = (wave: ReturnType<typeof fill>, slots: number, testSlots: number): boolean => {
+    let free = slots - wave.units.length;
+    let freeHeavy = lightOnly ? 0 : testSlots - wave.heavy;
+    const prRoom = new Map(campaigns.map((c) => [c.repo, wave.prRoom(c.repo)]));
+    let split = false;
+    for (const { c, fresh, begun } of unstarted) {
+      const numbers = fresh.map((x) => x.unit.issue);
+      // Milestone mode may have grouped one of them with an issue from outside: that unit is not this milestone's to cut.
+      const grouped = cands.some((x) => x.unit.repo === c.repo && x.unit.members?.some((n) => numbers.includes(n)) && !x.unit.members.every((n) => numbers.includes(n)));
+      if (grouped) continue;
+      const parts = disjointParts(c.issues, [...begun, ...numbers], { begun, defaultTouchPaths: c.defaultTouchPaths, hotFiles: c.hotFiles }).slice(1);
+      // Members the milestone's unit already had lead their part, so none of them now waits for one on another route.
+      const had = (x: Cand): boolean => !begun.length && shapeOf(x) === shapeOf(fresh[0]);
+      const cut = parts.map((p) => fresh.filter((x) => p.includes(x.unit.issue))).map((p) => [...p.filter(had), ...p.filter((x) => !had(x))]).filter((p) => {
+        const isHeavy = p[0].unit.weight === 'heavy';
+        if (free < 1 || prRoom.get(c.repo)! < 1 || (isHeavy && freeHeavy < 1)) return false;
+        free--;
+        prRoom.set(c.repo, prRoom.get(c.repo)! - 1);
+        if (isHeavy) freeHeavy--;
+        return true;
+      });
+      if (!cut.length) continue;
+      split = true;
+      const gone = cut.flat();
+      const stay = fresh.filter((x) => !gone.includes(x));
+      const back = begun.length ? gone : fresh;
+      // A part ranks right behind its milestone, so a lower issue the whole milestone held back does not pass it.
+      let next = cands.length;
+      for (const x of back) {
+        const row = held.findIndex((h) => h.id === x.unit.id && (h.reason === 'grouped' || h.reason === 'milestone-mismatch'));
+        if (row !== -1) held.splice(row, 1);
+        const at = cands.findIndex((y) => y.unit.id === x.unit.id);
+        if (at === -1) cands.splice(next++, 0, x);
+        else {
+          cands[at] = x;
+          next = at + 1;
+        }
+      }
+      if (!begun.length) team(c, stay);
+      for (const part of cut) team(c, part);
+    }
+    return split;
   };
 
-  const scale = decideScale({
+  const sized = (ready: number) => decideScale({
     live,
-    ready: fill(Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY, false).units.length,
+    ready,
     parallel_max: parallelMax,
     scaling: input.scaling ?? null,
     ceiling: input.ceiling ?? null,
@@ -427,14 +541,25 @@ export function planWave(input: WaveInput): WavePlan {
     ci: usage?.ci ?? null,
     free_slots: usage?.free_slots ?? null,
   });
+  let { ready, wants } = demand();
+  let scale = sized(ready);
   const slots = pause ? 0 : Math.max(0, scale.capacity - live);
   // With auto-scaling the gate was asked before the size of the wave was known, so only a verdict that cuts is a limit.
   const uncut = Boolean(input.scaling) && (resource?.verdict === 'go' || resource?.verdict === 'unavailable');
   const testSlots = resource && !uncut ? Math.min(slots, resource.batch_size) : slots;
-  const wave = fill(slots, testSlots, lightOnly);
+  let wave = fill(slots, testSlots, lightOnly, wants);
+  if (splitMilestones(wave, slots, testSlots)) {
+    ({ ready, wants } = demand());
+    scale = sized(ready);
+    wave = fill(slots, testSlots, lightOnly, wants);
+  }
   const { units, deferred } = wave;
   held.push(...wave.held);
-  return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
+  const stopped = held.some((h) => h.reason === 'no-slot' || h.reason === 'no-new-starts');
+  const still = !pause && !live && !stopped && !units.length && !actions.length && !deferred.length;
+  const left = campaigns.flatMap((c) => Object.values(c.issues).filter((i) => !isDone(i)));
+  const rest = !left.length ? 'empty' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : 'parked';
+  return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(still ? { rest } : {}), ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 
 /**

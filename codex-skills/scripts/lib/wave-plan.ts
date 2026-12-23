@@ -7,7 +7,7 @@ import { checkUnitSize, type PlanMeasure, type SizedUnit } from './unit-size.ts'
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
 //   R1 every proposed unit and action is one the plan can run now (known, not held)
 //   R2 no unit while a spawnable drain item is left out (`checkBatch`, per repo)
-//   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason
+//   R3 the units are a Pareto prefix of the plan, short only for a declared skip with a closed reason (`planFor` picks the plan)
 //   R4 at most `slots` units, and no heavy step the resource gate defers or the test slots lack
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
 //   R6 an oversized unit (judged by its lead issue's initiative budget, else the global one) is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
@@ -32,17 +32,36 @@ const list = (ids: string[]): string => ids.join(', ');
 /** What R6 judges against: the budgets, and the measured plan figures of each unit id (absent while the unit has no plan). */
 export type SizeContext = { sizing: PrSizing; plans?: Record<string, PlanMeasure> };
 
+// Fill order: the planned units, then the ones that found no slot. What ranks above a proposed unit and is not proposed itself.
+const passedOver = (plan: WavePlan, ids: string[]): string[] => {
+  const order = [...plan.units.map((u) => u.id), ...plan.held.filter((h) => h.reason === 'no-slot').map((h) => h.id)];
+  return order.slice(0, Math.max(-1, ...order.map((id, i) => (ids.includes(id) ? i : -1))) + 1).filter((id) => !ids.includes(id));
+};
+
+/**
+ * The plan a proposal is judged against. One that is the printed plan less its declared skips is judged against that plan:
+ * whatever would take the place of a skipped unit was never offered, so leaving it out breaks no order. Any other proposal
+ * is judged against the plan filled again without the skipped units.
+ */
+function planFor(input: WaveInput, ids: string[], skips: string[]): WavePlan {
+  const printed = planWave(input);
+  if (!skips.length) return printed;
+  const units = new Map(printed.units.map((u) => [u.id, u]));
+  const offered = ids.every((id) => units.has(id) && !(units.get(id)!.members ?? []).concat(units.get(id)!.issue).some((n) => skips.includes(`${units.get(id)!.repo}#${n}`)));
+  return offered && passedOver(printed, ids).every((id) => skips.includes(id)) ? printed : planWave({ ...input, skip: skips });
+}
+
 /** Judges a proposed batch against `planWave` (R1-R6); `ok` is false when any rule is violated. */
 export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeContext): Check {
   const skips = proposal.skips ?? [];
-  const expected = planWave({ ...input, sizing: input.sizing ?? size?.sizing, skip: skips.map((s) => s.id) });
+  const ids = proposal.units.map((u) => u.id);
+  const expected = planFor({ ...input, sizing: input.sizing ?? size?.sizing }, ids, skips.map((s) => s.id));
   const violations: Violation[] = [];
   const add = (rule: Violation['rule'], ids: string[], message: string) => violations.push({ rule, ids, message });
   const byId = new Map(expected.units.map((u) => [u.id, u]));
   const heldBy = new Map(expected.held.map((h) => [h.id, h.reason]));
   const leadOf = new Map(expected.held.filter((h) => h.reason === 'grouped').map((h) => [h.id, h.detail?.[0] ?? '']));
   const deferred = new Map(expected.deferred.map((d) => [d.id, d.reason]));
-  const ids = proposal.units.map((u) => u.id);
 
   const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
   if (dupes.length) add('R1', dupes, `unit proposed twice: ${list(dupes)}`);
@@ -70,10 +89,7 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   for (const s of skips) {
     if (!(SKIP_REASONS as readonly string[]).includes(s.reason)) add('R3', [s.id], `skip reason "${s.reason}" for ${s.id} is not one of ${SKIP_REASONS.join(', ')}`);
   }
-  // Fill order: the planned units, then the ones that found no slot.
-  const order = [...expected.units.map((u) => u.id), ...expected.held.filter((h) => h.reason === 'no-slot').map((h) => h.id)];
-  const last = Math.max(-1, ...order.map((id, i) => (ids.includes(id) ? i : -1)));
-  const passed = order.slice(0, last + 1).filter((id) => !ids.includes(id));
+  const passed = passedOver(expected, ids).filter((id) => !skips.some((s) => s.id === id));
   if (passed.length) add('R3', passed, `Pareto order: ${list(passed)} rank above a proposed unit and are neither proposed nor skipped with a reason`);
 
   if (ids.length > expected.slots) add('R4', ids, `${ids.length} units for ${expected.slots} slot(s)`);
@@ -138,7 +154,9 @@ export function buildReceipt(input: WaveInput, proposal: Proposal, expected: Wav
   });
   const actions = (proposal.actions ?? []).map(({ id, action }) => ({ id, action }));
   const held = (proposal.skips ?? []).map(({ id, reason }) => ({ id, reason }));
-  const { campaigns, parallelMax, pace, usage, resource, ghBudget } = input;
+  const { parallelMax, pace, usage, resource, ghBudget } = input;
+  // The turn a repo had last is history, not state: the same wave checked twice keeps its id.
+  const campaigns = input.campaigns.map(({ lastServed: _lastServed, ...c }) => c);
   // Added only when given, so a receipt id for a run without the flag is unchanged.
   const inputs_digest = sha256(JSON.stringify(canonical({ campaigns, parallelMax, pace, usage, resource, ...(ghBudget ? { ghBudget } : {}) })));
   const slots = { slots: expected.slots, test_slots: expected.testSlots, light_only: expected.lightOnly };

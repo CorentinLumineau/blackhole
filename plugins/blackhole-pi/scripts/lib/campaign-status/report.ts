@@ -14,6 +14,7 @@ import { workerCapOf } from '../run-context.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { conceptApprovalRows } from './concept-rows.ts';
 import { buildRunPanel, pendingRows, type DocCarryRead, type DocLifecycleRead, type PendingRead } from './run-state.ts';
+import type { ParallelInput } from './parallel-rows.ts';
 import { buildInitiativeReport } from './initiatives.ts';
 import { buildSecurityLookup, redactFindingSummary, redactItemNotes, type SecurityLookup } from './security-text.ts';
 import { reconcileMerged } from './merged.ts';
@@ -84,6 +85,8 @@ export type StatusReportInput = {
   docCarry?: DocCarryRead;
   /** Docs lifecycle counts and open archive task; absent or null ⇒ docs governance off or `documentation/` absent. */
   docLifecycle?: DocLifecycleRead;
+  /** The last scale decision, the shared slots and the lane; absent ⇒ not read. */
+  parallel?: ParallelInput;
   /** The recorded worker-context report; absent or null ⇒ none recorded. */
   workerContext?: WorkerContextRecord | null;
 };
@@ -496,6 +499,7 @@ export function buildStatusReport(input: StatusReportInput): StatusReport {
       pending: input.pending ?? [],
       docCarry: input.docCarry,
       docLifecycle: input.docLifecycle,
+      parallel: input.parallel ? { queue, read: input.parallel } : undefined,
     }),
     concept_approvals: conceptApprovalRows(input.pending ?? [], {
       titleOf: (n) => issues[String(n)]?.title ?? '',

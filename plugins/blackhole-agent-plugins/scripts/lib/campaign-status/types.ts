@@ -1,5 +1,6 @@
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
+import type { ScaleDecision } from '../scale.ts';
 import type { PrSizingEscapeRate } from './pr-sizing-escape.ts';
 import type { ConceptApprovalRow } from './concept-rows.ts';
 
@@ -685,6 +686,23 @@ export type RunPanel = {
   doc_lifecycle_error: string | null;
   /** The installed mercure when it is a newer minor than the one blackhole was reviewed against (`run-context.json` `companions.mercure`); null otherwise. */
   mercure_unreviewed: { installed: string; reviewed: string } | null;
+  /** Workers, shared slots and lanes (`parallel-rows.ts`); null when the caller did not read them. */
+  parallel: ParallelWork | null;
+};
+
+/** Who works in parallel now, and why the last wave had the size it had. */
+export type ParallelWork = {
+  /** Live dispatch stamps of this queue. */
+  running: number;
+  /** The newest logged `decideScale` result; null when no wave logged one. */
+  scale: (Pick<ScaleDecision, 'target' | 'live' | 'direction' | 'limited_by' | 'reason'> & { at: string }) | null;
+  /** The shared slots per account, as this host sees them. `host` is `this host` or a hash, never a host name. */
+  slots: Array<{ account: string; host: string; held: number; sessions: number; lapsed: number }>;
+  slots_error: string | null;
+  /** This campaign's configured lane; null for the default. */
+  lane: string | null;
+  /** The other lanes and sessions that hold open issues of this queue. */
+  others: Array<{ name: string; issues: number[] }>;
 };
 
 /**

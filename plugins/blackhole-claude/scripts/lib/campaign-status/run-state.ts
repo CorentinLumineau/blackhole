@@ -4,13 +4,15 @@ import { resolveBudgetSettings } from './budget.ts';
 import { workerCapOf } from '../run-context.ts';
 import { SECURITY_WITHHELD, type SecurityLookup } from './security-text.ts';
 import { decisionsMode, retiredSleepModeWarning, wakeBatch, type PendingDecision } from './pending-decisions.ts';
+import { buildParallelWork, parallelRows, type ParallelInput } from './parallel-rows.ts';
+import type { QueueJson } from './types.ts';
 import type { DocCarry, DocLifecycle, PendingRow, RunPanel } from './types.ts';
 
 // The status page's Run panel (route, decisions, coordination) and its "Decisions waiting for
 // you" list. Pure: `campaign-status.ts` reads `run-context.json` and `pending-decisions.json`.
 
-/** The Run panel's rows, always all five, in this order: the coverage contract names them. */
-export const RUN_ROW_KEYS = ['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle'] as const;
+/** The Run panel's rows, always all of them, in this order: the coverage contract names them. */
+export const RUN_ROW_KEYS = ['Run route', 'Decisions', 'Coordination', 'Doc carry', 'Docs lifecycle', 'Parallel workers', 'Worker slots', 'Lanes'] as const;
 
 /** `pending-decisions.json` as read: its decisions, or why it could not be read. */
 export type PendingRead = PendingDecision[] | { error: string };
@@ -145,6 +147,7 @@ export function buildRunPanel(input: {
   pending: PendingRead;
   docCarry?: DocCarryRead;
   docLifecycle?: DocLifecycleRead;
+  parallel?: { queue: QueueJson; read: ParallelInput };
 }): RunPanel {
   const settings = resolveBudgetSettings(input.config);
   const unreadable = !Array.isArray(input.pending);
@@ -165,6 +168,7 @@ export function buildRunPanel(input: {
     doc_lifecycle: dl !== null && !dlError ? (dl as DocLifecycle) : null,
     doc_lifecycle_error: dlError,
     mercure_unreviewed: readMercureUnreviewed(input.runContext),
+    parallel: input.parallel ? buildParallelWork(input.parallel.queue, input.parallel.read) : null,
   };
 }
 
@@ -232,6 +236,7 @@ export function runRows(p: RunPanel): Array<{ key: string; value: string }> {
     Coordination: coordinationValue(p),
     'Doc carry': docCarryValue(p),
     'Docs lifecycle': docLifecycleValue(p),
+    ...parallelRows(p.parallel),
   };
   return RUN_ROW_KEYS.map((key) => ({ key, value: values[key] }));
 }

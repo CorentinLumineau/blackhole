@@ -117,10 +117,11 @@ const capture = (cmd: string, args: string[]): string => {
 interface PsRow {
   pid: number;
   ppid: number;
+  pgid: number;
 }
 
 /** Every process descending from `root`, `root` included. bun's test workers lead their own process groups. */
-export const descendantPids = (rows: readonly PsRow[], root: number): number[] => {
+export const descendantPids = (rows: readonly Omit<PsRow, 'pgid'>[], root: number): number[] => {
   const found = [root];
   for (let i = 0; i < found.length; i++) {
     for (const row of rows) if (row.ppid === found[i] && !found.includes(row.pid)) found.push(row.pid);
@@ -133,8 +134,10 @@ const parsePs = (table: string): PsRow[] =>
     .split('\n')
     .slice(1)
     .map((row) => row.trim().split(/\s+/).map(Number))
-    .filter((cols) => cols.length >= 2 && cols.slice(0, 2).every(Number.isInteger))
-    .map(([pid, ppid]) => ({ pid, ppid }));
+    .filter((cols) => cols.length >= 3 && cols.slice(0, 3).every(Number.isInteger))
+    .map(([pid, ppid, pgid]) => ({ pid, ppid, pgid }));
+
+const psRows = (): PsRow[] => parsePs(capture('ps', ['-eo', 'pid,ppid,pgid']));
 
 const readProc = (rel: string): string => {
   try {
@@ -181,9 +184,22 @@ const killQuietly = (target: number, signal: NodeJS.Signals): void => {
 
 /** Signals the pass's process group, then every descendant outside it (bun's workers lead groups of their own). */
 const killTree = (leader: number, signal: NodeJS.Signals, pids?: readonly number[]): void => {
-  const targets = pids ?? descendantPids(parsePs(capture('ps', ['-eo', 'pid,ppid'])), leader);
+  const targets = pids ?? descendantPids(psRows(), leader);
   killQuietly(-leader, signal);
   for (const pid of targets) killQuietly(pid, signal);
+};
+
+/**
+ * Kills what a dead leader left in its group, with the descendants of each member. A live process with the leader's pid
+ * is a stranger that got the number again, so its group is left alone.
+ */
+const killOrphans = (leader: number, error: (line: string) => void): void => {
+  const rows = psRows();
+  if (rows.some((r) => r.pid === leader)) return;
+  const members = rows.filter((r) => r.pgid === leader).flatMap((r) => descendantPids(rows, r.pid));
+  if (members.length === 0) return;
+  error(`[test-ci] the pass died before its command did, killing what it left: pid ${members.join(', ')}`);
+  killTree(leader, 'SIGKILL', members);
 };
 
 /** `cmd` under a shell that writes its exit code to `record`. Windows has no `sh` to rely on and runs `cmd` as it is. */
@@ -238,7 +254,8 @@ const runBounded = async (
   { start = spawnChild, graceMs = KILL_GRACE_MS, pollMs = EXIT_POLL_MS, lostGraceMs = LOST_EXIT_GRACE_MS }: SpawnBoundedOptions,
 ): Promise<number> => {
   // A command that does not exist is started bare, so that it fails to start instead of failing inside the shell.
-  const [file, ...args] = Bun.which(cmd[0]) ? wrapCommand(cmd, record) : cmd;
+  const wrapped = process.platform !== 'win32' && Bun.which(cmd[0]) !== null;
+  const [file, ...args] = wrapped ? wrapCommand(cmd, record) : cmd;
   const child = start(file, args, { stdio: 'inherit', detached: true });
   const failed = new Promise<number>((resolve) =>
     child.once('error', (err) => {
@@ -278,8 +295,10 @@ const runBounded = async (
   clearTimeout(poll);
   process.off('SIGINT', onInt);
   process.off('SIGTERM', onTerm);
-  if (typeof outcome === 'number') return outcome;
   const code = recorded();
+  // Without a record the wrapper died before its command did, so the command may still run.
+  if (wrapped && code === undefined && outcome !== 'stalled') killOrphans(pgid, error);
+  if (typeof outcome === 'number') return outcome;
   if (code !== undefined || outcome === 'ended') {
     child.unref();
     const result = code === undefined ? 'no exit code was recorded, so its result is unknown and it fails' : `its recorded exit code is ${code}`;

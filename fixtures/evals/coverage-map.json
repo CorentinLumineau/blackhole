@@ -215,7 +215,7 @@
           "path": "fixtures/evals/workers/router-local-analyze-raise-only",
           "strength": "row",
           "kind": "behavioural",
-          "why": "Synthetic seed fixture (hand-authored, not a recorded session): replay guards the assertion and aggregation wiring only; it does not prove the reviewer prompt catches this V-code until re-recorded with bun run eval:record."
+          "why": "Recorded router session: the issue itself gives no security signal, its route already has security_review_required true, the local-analyze scan is clean, and the returned route keeps true."
         }
       ]
     },

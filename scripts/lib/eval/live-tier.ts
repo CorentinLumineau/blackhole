@@ -77,6 +77,33 @@ export function summariseTrials(trials: LiveTrialOutcome[]): LiveTrialSummaryRow
     }));
 }
 
+/** One fixture run by its own agent at one effort. `costUsd` is what the CLI estimates; null when it reported none. */
+export interface EffortRun {
+  fixture: string;
+  effort: string;
+  pass: boolean;
+  costUsd: number | null;
+  outputTokens: number | null;
+}
+
+const mean = (values: Array<number | null>, digits: number): string => {
+  const known = values.filter((v): v is number => v !== null);
+  return known.length ? (known.reduce((a, b) => a + b, 0) / known.length).toFixed(digits) : 'n/a';
+};
+
+/** One row per fixture and effort, in the order first run: how often the whole fixture held, and what a run and a passing run cost. */
+export function formatEffortReport(runs: EffortRun[]): string {
+  const groups = Map.groupBy(runs, (r) => `${r.fixture}|${r.effort}`);
+  const rows = [...groups.values()].map((g) => {
+    const passes = g.filter((r) => r.pass).length;
+    const costs = g.map((r) => r.costUsd);
+    const total = costs.every((c) => c !== null) ? costs.reduce<number>((a, b) => a + (b ?? 0), 0) : null;
+    const perPass = passes > 0 && total !== null ? (total / passes).toFixed(3) : 'n/a';
+    return `| \`${g[0]!.fixture}\` | ${g[0]!.effort} | ${passes}/${g.length} | ${mean(costs, 3)} | ${perPass} | ${mean(g.map((r) => r.outputTokens), 0)} |`;
+  });
+  return ['## Effort', '', '| Fixture | Effort | Held | Cost per run (USD) | Cost per held run (USD) | Output tokens |', '|---|---|---:|---:|---:|---:|', ...rows, ''].join('\n');
+}
+
 export type AblationEffect = 'rule-bound' | 'not-rule-bound' | 'inconclusive';
 
 export function ablationEffect(

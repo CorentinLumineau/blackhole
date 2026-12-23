@@ -72,7 +72,9 @@ import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { isForgeType, readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
-import { formatPaceLine, readLatestPaceRecord } from './lib/pace-log.ts';
+import { formatPaceLine, readLatestPaceRecord, readLatestScale } from './lib/pace-log.ts';
+import { slotsByAccount } from './lib/worker-slots.ts';
+import type { ParallelInput } from './lib/campaign-status/parallel-rows.ts';
 import { liveAccountWindows, readUsageHistory, USAGE_HISTORY_FILE } from './lib/usage-history.ts';
 import { forgeDeclaredCrossRepo } from './lib/pr-dependencies.ts';
 import type { CatchupArgs, LaunchOverrides, StatusReport } from './lib/campaign-status/types.ts';
@@ -118,6 +120,17 @@ export type {
 function readHostLines(campaignDir: string): { pace: string | null } {
   const latestPace = readLatestPaceRecord(path.join(campaignDir, 'pace-log.jsonl'));
   return { pace: latestPace ? formatPaceLine(latestPace) : null };
+}
+
+/** What the Run panel says on parallel work. A slot dir that cannot be read is said on its row and stops nothing. */
+function readParallelInput(campaignDir: string, config: { catchup?: unknown }): ParallelInput {
+  const scale = readLatestScale(path.join(campaignDir, 'pace-log.jsonl'));
+  const read = { scale: scale && { target: scale.target, live: scale.live, direction: scale.direction, limited_by: scale.limited_by, reason: scale.reason, at: scale.at }, lane: readLaneConfig(config).lane };
+  try {
+    return { ...read, slots: slotsByAccount(), slotsError: null };
+  } catch (error) {
+    return { ...read, slots: [], slotsError: (error as NodeJS.ErrnoException).code ?? 'not a slot file' };
+  }
 }
 
 /** The open PRs the board shows: those queue entries name while in flight, then the ones no entry names. */
@@ -201,6 +214,7 @@ export async function collectStatusReport(
     pending: readPending(campaignDir),
     docCarry: readDocCarry(campaignDir, config as Record<string, any>, queue, ledger),
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
+    parallel: readParallelInput(campaignDir, config as { catchup?: unknown }),
     workerContext: readWorkerContext(campaignDir),
     includeSecurityText: opts?.includeSecurityText === true,
   });

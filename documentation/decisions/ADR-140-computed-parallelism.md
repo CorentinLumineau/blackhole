@@ -1,6 +1,6 @@
 ---
 type: adr
-summary: "The worker count is computed every wave between a floor and a cap from tokens, host, CI queue, open pull requests and ready work, and the limiting term is recorded; repos share slots by weighted round robin, accounts by what expires first, hosts only through forge claims; a central scheduler and a fixed count are rejected"
+summary: "The worker count is computed every wave between a floor and a cap from tokens, host, CI queue, open pull requests and ready work, and the limiting term is recorded; repos share slots by weighted round robin, accounts by tokens left per hour to the reset, hosts only through forge claims; a central scheduler and a fixed count are rejected"
 status: accepted
 review_trigger: "on a new scaling term, a change to the scaling config block or schemas/scaling.json, or a host where available memory does not predict headroom"
 created: 2026-12-22
@@ -77,9 +77,10 @@ Without a `scaling` block, `parallel_max` is the cap and a campaign never runs m
 | Direction | Rule | Measured by |
 |-----------|------|-------------|
 | Inside one initiative | Milestones without an open dependency run together when their paths are disjoint. Drain work goes first | A plan with two disjoint milestones holds units of both; with shared paths, one is held `overlap` |
-| Across lanes on one repo | A unit is dispatched only on a won claim. When the best milestone is held by another lane, the next free one is planned. When only foreign work is left, the campaign waits and re-plans; it exits only when nothing is left | Two planners on one queue never hold the same unit; foreign-only gives `wait-foreign`, empty gives `empty` |
+| Inside one milestone | With a `scaling` block, slots nothing else can use go to parts of the milestone that nobody started and whose known paths touch nothing of the rest. A part keeps its own plan and pull request | Two members in different folders and one free slot give two units; with no free slot, unknown paths or no `scaling`, one unit. No other unit loses its slot |
+| Across lanes on one repo | A unit is dispatched only on a won claim. When the best milestone is held by another lane, the next free one is planned. When only foreign work is left, the campaign waits and re-plans; it does not exit | Two planners on one queue never hold the same unit; work held by another lane gives `wait-foreign`, only parked work `parked`, nothing left `empty` |
 | Across repos | Weighted round robin by startable units. Each repo with work gets one slot before any gets a second. With fewer slots than repos, the one served longest ago goes first | With slots at least equal to repos with work, none has zero; otherwise each is served within as many waves as there are repos |
-| Across accounts | Each lane sizes itself from its own account. When ready work is scarcer than the lanes' slots on a host, the account whose remaining tokens expire soonest per hour takes first | Of two accounts with equal remaining budget, the one with the nearer reset gets at least as many slots |
+| Across accounts | Each lane sizes itself from its own account: tokens left divided by the hours to the reset, so tokens about to expire give more workers | Of two accounts with equal remaining budget, the one with the nearer reset gets at least as many slots |
 | Across hosts | No shared scheduler. Hosts meet only at the claim ref, and each reads its own memory and load | Two hosts claiming one issue: exactly one wins |
 | Auto-scale | § 1 | Table tests per term, plus: pressure never raises the target, slack never raises it by more than 2 |
 
@@ -99,6 +100,8 @@ Each accepted wave appends the decision to `pace-log.jsonl`: target, live, slots
 | How to split repos | First flag takes all | Fixed quota per repo: idle slots when one repo is empty | **Weighted round robin,** which gives unused slots to whoever has work |
 | How fast to scale | Fixed count | Jump to the computed target: several workers start before the first shows its cost | **+2 per wave, down at once** |
 | Host signal | Memory and load gates only, all or nothing | Swap in use: stays high after the cause is gone | **Memory, load and kernel pressure** |
+| Which account goes first when work is scarce | First claim wins | Hold a lane back while another account has tokens expiring sooner: lanes would have to share usage readings and wait for each other, and a lane that stopped would block the rest | **First claim wins.** The account with expiring tokens already runs more workers, so it claims more |
+| Workers in one milestone | One, whatever is free: a milestone with ten separate issues uses one slot | Always one worker per issue: loses the shared plan and review, and takes slots from other work | **Split only into free slots, only along separate paths** |
 | Milestone lanes | No owner | Assign milestones to lanes in config: goes stale, idles a lane when its list is empty | **Claim the next free one** |
 | Default for existing users | Stays at 4 | Turn it on for all: spends more without being asked | **Opt in with `scaling`** |
 
@@ -119,4 +122,5 @@ Each accepted wave appends the decision to `pace-log.jsonl`: target, live, slots
 - With `scaling.cap` 12, an idle 32 GB host and tokens left, a campaign moves from 4 to 12 workers in four waves.
 - The memory allowance of 1000 MB per worker is an estimate, not a measurement. It is configurable as `scaling.mb_per_worker`.
 - More workers fill the open-PR cap sooner. New issues of that repo are then held as `open-pr-cap`, and other repos use the slots.
-- Two accounts on two hosts do not see each other's usage. The rule about expiring tokens applies within one host.
+- Two accounts do not see each other's usage, and two hosts on one account each size themselves from the same reading. Together they can overshoot for one wave; the next reading corrects both.
+- Whether two issues are separate is judged from paths named at ingest or in the plan. An issue that turns out to touch a shared file is caught by the overlap hold after planning, and by stacking once a pull request is open.

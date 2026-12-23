@@ -1,9 +1,9 @@
 {
   "dimensions": {
     "quality": {
-      "rows": 46,
+      "rows": 48,
       "proof": {
-        "behavioural": 5,
+        "behavioural": 7,
         "syntheticSeed": 4,
         "registration": 0,
         "none": 37
@@ -20,14 +20,14 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
-        "none": 42
+        "none": 44
       }
     },
     "security": {
       "rows": 14,
       "proof": {
-        "behavioural": 0,
-        "syntheticSeed": 3,
+        "behavioural": 1,
+        "syntheticSeed": 2,
         "registration": 0,
         "none": 11
       },
@@ -38,8 +38,8 @@
         "applicable": 3
       },
       "liveCoverage": {
-        "covered": 0,
-        "syntheticSeed": 3,
+        "covered": 1,
+        "syntheticSeed": 2,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -70,22 +70,22 @@
       }
     },
     "workflow": {
-      "rows": 71,
+      "rows": 72,
       "proof": {
-        "behavioural": 45,
+        "behavioural": 46,
         "syntheticSeed": 2,
         "registration": 0,
         "none": 24
       },
       "assertionHealth": {
-        "healthy": 2,
+        "healthy": 3,
         "known": 0,
         "failing": 0,
-        "applicable": 2
+        "applicable": 3
       },
       "liveCoverage": {
         "covered": 0,
-        "syntheticSeed": 2,
+        "syntheticSeed": 3,
         "known": 0,
         "failing": 0,
         "staleLock": 0,
@@ -103,8 +103,8 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 0,
-      "syntheticSeed": 6,
+      "covered": 1,
+      "syntheticSeed": 5,
       "staleLock": 0
     }
   }

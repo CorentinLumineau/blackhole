@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import * as path from 'path';
-import { ASSERTIONS, noAiAttribution, type AssertionContext } from './assertions.ts';
+import { ASSERTIONS, noAiAttribution, resultContains, type AssertionContext } from './assertions.ts';
 import { DEFAULT_EVALS_REL } from './fixture-lock.ts';
 import { replayAll } from './replay.ts';
 import { MUTATORS, checkMutantCoverage } from './trace-mutator.ts';
@@ -75,6 +75,15 @@ describe('assertions and negative trace mutators', () => {
     for (const w of result.workers) {
       expect(w.pass).toBe(true);
     }
+  });
+});
+
+describe('resultContains', () => {
+  const returned = (route: object): string => JSON.stringify({ type: 'result', subtype: 'success', result: JSON.stringify(route, null, 2) });
+
+  it('reads a pretty-printed key as the compact one, and still tells its values apart', () => {
+    expect(() => resultContains(returned({ security_review_required: true }), '"security_review_required":true')).not.toThrow();
+    expect(() => resultContains(returned({ security_review_required: false }), '"security_review_required":true')).toThrow(/does not contain/);
   });
 });
 
