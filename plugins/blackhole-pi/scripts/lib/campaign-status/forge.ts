@@ -1,5 +1,6 @@
 import { crossRepoBlockers, type CrossRepoBlocker, type CrossRepoDep, type CrossRepoLandingReader } from '../../forge-deps.ts';
 import { issueMatchesScope, type CampaignScope } from '../../forge-scope.ts';
+import { errorLine } from '../error-line.ts';
 import type { ForgeAdapter, ForgeIssue } from '../forge-adapter/types.ts';
 import { closedIssues } from './merged.ts';
 import type { ForgeCounts, MergedPr } from './types.ts';
@@ -45,7 +46,8 @@ export async function fetchMergedPrs(adapter: ForgeAdapter): Promise<MergedPr[] 
     return (await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }))
       .filter((p) => p.state === 'MERGED' && p.mergedAt)
       .map((p) => ({ number: p.number, title: p.title, mergedAt: p.mergedAt as string, closes: closedIssues(p.body), labels: p.labels }));
-  } catch {
+  } catch (error) {
+    console.error(`status: merged PRs not read, the report leaves them out: ${errorLine(errorText(error))}`);
     return null;
   }
 }

@@ -1,5 +1,6 @@
 import { runGhApiRestJson } from './cli.ts';
 import { runGtApiJson } from './gt-cli.ts';
+import { errorLine } from '../error-line.ts';
 import type { ForgeType } from './types.ts';
 
 export type PrLandingState = 'open' | 'merged' | 'closed-unmerged' | 'folded-into';
@@ -73,7 +74,8 @@ const fetchPrRow = (
   if (forge !== 'github' && forge !== 'gitea') return null;
   try {
     return fetchRow(forge, repo, pr);
-  } catch {
+  } catch (error) {
+    console.error(`PR #${pr} of ${repo} not read: ${errorLine(error)}`);
     return null;
   }
 };
