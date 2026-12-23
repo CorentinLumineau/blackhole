@@ -26,6 +26,21 @@ async function runStateWriteGuardCli(args: string[]) {
   return { exitCode, stdout, stderr };
 }
 
+// Every CLI that writes state loads the guard, so what the guard imports is paid at each of their starts.
+test('the guard loads no planner and no forge module', () => {
+  const transpiler = new Bun.Transpiler({ loader: 'ts' });
+  const loaded = new Set([scriptPath]);
+  for (const file of loaded) {
+    // scanImports leaves out `import type`, which costs nothing at run time.
+    for (const { path: to } of transpiler.scanImports(fs.readFileSync(file, 'utf-8'))) {
+      if (to.startsWith('.')) loaded.add(path.resolve(path.dirname(file), to));
+    }
+  }
+  const names = [...loaded].map((file) => path.relative(path.join(root, 'scripts'), file));
+  expect(names).toContain('lib/wave-receipt.ts');
+  expect(names.filter((name) => name.startsWith('lib/forge-adapter/') || ['lib/pareto-order.ts', 'lib/wave-plan.ts'].includes(name))).toEqual([]);
+});
+
 // Issue #489 regression: `jq empty <file>` exits 0 on a zero-byte file — it detects malformed
 // JSON, not absent JSON. A heredoc-authored `jq` program that failed to compile left a 0-byte
 // `.tmp` file (shell redirects truncate before the command runs); `jq empty` passed it, and the
