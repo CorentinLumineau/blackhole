@@ -3,9 +3,11 @@ import type { ForgeIssue } from './lib/forge-adapter/types.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import * as forgeCli from './lib/forge-adapter/cli.ts';
 import { findLedgerSchemaDrift } from './checks/ledger-schema.check.ts';
 import {
   classifyDeferredFinding,
+  fetchUntrackedIssue,
   installTriagedLedger,
   reconcileLedgerFromQueue,
   reconcileOpenFindings,
@@ -606,5 +608,43 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
     expect(code).toBe(0);
     expect(stdout).toContain('Due (dry run): copied-parser');
     expect(ledger()).toBe(before);
+  });
+});
+
+describe('fetchUntrackedIssue and --tag-pattern', () => {
+  test('reads the issue over REST, and null without a repo or on a forge error', () => {
+    const get = spyOn(forgeCli, 'runGhApiRestJson').mockReturnValue({ number: 9, state: 'open', title: 'T', body: 'B' } as never);
+    try {
+      expect(fetchUntrackedIssue(9, null)).toBeNull();
+      expect(get).not.toHaveBeenCalled();
+      expect(fetchUntrackedIssue(9, 'acme/widgets')).toEqual({ state: 'OPEN', title: 'T', body: 'B' });
+      expect(get.mock.calls[0]!.slice(0, 2)).toEqual(['GET', 'repos/acme/widgets/issues/9']);
+      get.mockImplementation(() => {
+        throw new Error('rate limited');
+      });
+      expect(fetchUntrackedIssue(9, 'acme/widgets')).toBeNull();
+    } finally {
+      get.mockRestore();
+    }
+  });
+
+  test('tags the listed findings and leaves the others', async () => {
+    const dir = makeTempDir('triage-tag');
+    const log = spyOn(console, 'log').mockImplementation(() => {});
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const ledger = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(ledger, JSON.stringify({ findings: [{ id: 'f1' }, { id: 'f2' }] }));
+      expect(await runPatternMode(['--tag-pattern', 'silent-catch', '--ids', ' f1 ,', '--ledger', ledger])).toBe(0);
+      const rows = JSON.parse(fs.readFileSync(ledger, 'utf-8')).findings;
+      expect(rows.map((r: { pattern?: string }) => r.pattern)).toEqual(['silent-catch', undefined]);
+      expect(log.mock.calls.map((c) => c[0])).toContain('Tagged f1 as silent-catch.');
+      expect(await runPatternMode(['--tag-pattern', 'x', '--ledger', ledger])).toBe(1);
+      expect(String(error.mock.calls.at(-1)![0])).toContain('--tag-pattern <slug> and --ids <a>,<b> go together');
+    } finally {
+      log.mockRestore();
+      error.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
