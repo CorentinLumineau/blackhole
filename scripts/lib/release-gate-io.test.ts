@@ -108,7 +108,7 @@ describe('defaultIo runHookReplay', () => {
     return dir;
   };
 
-  test('refuses a net verdict change no merged PR lists', () => {
+  test('reports a net verdict change no merged PR lists', () => {
     const result = defaultIo(flippedRepo()).runHookReplay('v1.0.0', 'Closes #1');
     expect(result.ok).toBe(false);
     expect(result.output).toContain('env-deny-nested-upper: verdict changed deny->allow');

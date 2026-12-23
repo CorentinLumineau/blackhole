@@ -429,9 +429,10 @@ describe('release-cadence.yml', () => {
     const gate = report.steps.find((s) => s.run?.includes('release.ts gate'))!;
     expect(gate.run).toContain('--summary "$GITHUB_STEP_SUMMARY"');
     expect(gate['continue-on-error']).toBe(true);
-    // A step timeout is a failure the next step reports; a job timeout would cancel the job instead.
-    expect(gate['timeout-minutes']).toBeLessThan(report['timeout-minutes']!);
-    expect(report.steps.some((s) => s.if === `steps.${gate.id}.outcome == 'failure'` && s.run?.includes('GITHUB_STEP_SUMMARY'))).toBe(true);
+    // A step timeout is a failure the last step reports; a job timeout would cancel the job instead.
+    const limits = report.steps.slice(0, -1).map((s) => s['timeout-minutes'] ?? Infinity);
+    expect(limits.reduce((a, b) => a + b, 0)).toBeLessThan(report['timeout-minutes']!);
+    expect(report.steps.some((s) => s.if === `always() && steps.${gate.id}.outcome != 'success'` && s.run?.includes('GITHUB_STEP_SUMMARY'))).toBe(true);
     expect(releaseYaml).not.toContain('secrets.');
     expect(releaseYaml).not.toContain('ANTHROPIC');
   });
