@@ -4,6 +4,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { sandboxIsolationEnv, withEvalSandbox } from './sandbox.ts';
 
+const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
+
 describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
   it('captures git branch commits, working-tree changes, and gh forge writes in effects.json', async () => {
     const { result, effects } = await withEvalSandbox({ fixtureId: 'sandbox-smoke' }, (sb) => {
@@ -122,6 +124,39 @@ describe('eval sandbox (withTempGitRepo + e2e/bin/gh)', () => {
       JSON.parse(fs.readFileSync(sb.forgeStatePath, 'utf-8')),
     );
     expect(result.issues).toEqual([]);
+  });
+});
+
+describe('sandbox campaign', () => {
+  const campaignPath = path.join(CHECKOUT, 'fixtures', 'evals', 'workers', 'implementer-tdd-and-branch', 'campaign');
+  const gate = (repoPath: string, script: string, args: string[]) =>
+    spawnSync(process.execPath, ['run', path.join(CHECKOUT, 'scripts', script), ...args], { cwd: repoPath, encoding: 'utf-8' });
+
+  it("passes the dispatch gate for the implementer fixture's issue, and its staged plan can be carried", async () => {
+    await withEvalSandbox({ fixtureId: 'campaign', campaignPath }, (sb) => {
+      const dispatch = gate(sb.repoPath, 'route-artifacts.ts', ['--issue', '42', '--campaign-dir', path.join(sb.repoPath, '.blackhole'), '--phase', 'dispatch']);
+      expect(dispatch.stderr).toBe('');
+      expect(dispatch.stdout.trim()).toBe('route-artifacts: issue #42 dispatch ok');
+      expect(dispatch.status).toBe(0);
+
+      const manifest = path.join(sb.repoPath, '.blackhole', 'staged', '42', 'manifest.json');
+      const carry = gate(sb.repoPath, 'carry-staged-artifacts.ts', ['--manifest', manifest, '--repo-root', sb.repoPath, '--staging-root', sb.repoPath]);
+      expect(JSON.parse(carry.stdout)).toEqual(['documentation/plans/plan-add-a-slugify-helper.md', 'documentation/INDEX.md']);
+    });
+  });
+
+  it('keeps the campaign out of git, so it is in no commit and no effect', async () => {
+    const { effects } = await withEvalSandbox({ fixtureId: 'campaign-hidden', campaignPath }, (sb) => {
+      expect(fs.existsSync(path.join(sb.repoPath, '.blackhole', 'queue.json'))).toBe(true);
+    });
+    expect(effects.before.status).toEqual([]);
+    expect(effects.after.status).toEqual([]);
+  });
+
+  it('is absent when no campaign is seeded', async () => {
+    await withEvalSandbox({ fixtureId: 'campaign-none' }, (sb) => {
+      expect(fs.existsSync(path.join(sb.repoPath, '.blackhole'))).toBe(false);
+    });
   });
 });
 

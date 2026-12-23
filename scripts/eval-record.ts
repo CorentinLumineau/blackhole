@@ -26,6 +26,7 @@ import {
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
 import { walkFilesAbs } from './lib/fs.ts';
+import { gateHookSettings } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -43,6 +44,8 @@ export interface ClaudeRunRequest {
   env: NodeJS.ProcessEnv;
   /** The plugin agent the session runs as. */
   agent: string;
+  /** The sandbox holds a campaign, so the run may start its gate scripts (`gate-permission.ts`). */
+  gates?: boolean;
 }
 
 export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
@@ -91,6 +94,8 @@ export const RECORD_ALLOWED_TOOLS = [
   'Bash(bun test*)',
 ];
 
+const NO_BUN_RUN = 'Bash(bun run *)';
+
 /** Escape hatches the allowlist's wildcards could otherwise match: a repo outside the sandbox, git config,
  *  and arbitrary code through bun. */
 export const RECORD_DISALLOWED_TOOLS = [
@@ -98,7 +103,7 @@ export const RECORD_DISALLOWED_TOOLS = [
   'Bash(git config *)',
   'Bash(bun -e*)',
   'Bash(bun x *)',
-  'Bash(bun run *)',
+  NO_BUN_RUN,
   'Bash(git push * --repo*)',
   'Bash(git push * --receive-pack*)',
   'Bash(git push * --exec*)',
@@ -132,12 +137,14 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '--setting-sources',
     'project',
     '--settings',
-    JSON.stringify(BLANK_ATTRIBUTION),
+    JSON.stringify(req.gates ? { ...BLANK_ATTRIBUTION, ...gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }) } : BLANK_ATTRIBUTION),
     '--allowedTools',
     // The agent's own references: an agent that cannot read them refuses its task, as a campaign's never has to.
     [...RECORD_ALLOWED_TOOLS, `Read(/${path.resolve(req.pluginDir)}/**)`].join(','),
     '--disallowedTools',
-    RECORD_DISALLOWED_TOOLS.join(','),
+    // A deny rule wins over the hook's allow. Without it a `bun run` the hook does not allow is still refused: no allow
+    // rule names one, and `-p` has no one to ask.
+    RECORD_DISALLOWED_TOOLS.filter((rule) => !req.gates || rule !== NO_BUN_RUN).join(','),
     '--permission-mode',
     'acceptEdits',
     '--agent',
@@ -317,6 +324,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           seeds: spec.seeds,
           forgeSeedPath,
           forgeIssues: spec.forgeIssues,
+          campaignPath: spec.campaignSeed ? path.join(fx.dir, spec.campaignSeed) : undefined,
         },
         (sb: EvalSandboxHandle) =>
           runner({
@@ -325,8 +333,14 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: spec.model,
             maxTurns: spec.turns,
             pluginDir,
-            env: { ...sandboxRunEnv(sb, env), ...effortEnv(options.effort) },
+            env: {
+              ...sandboxRunEnv(sb, env),
+              ...effortEnv(options.effort),
+              // Set here, or a value the caller pinned would send the gates to another copy of the plugin.
+              ...(spec.campaignSeed ? { BLACKHOLE_PLUGIN_ROOT: path.resolve(pluginDir) } : {}),
+            },
             agent: spec.agent,
+            gates: spec.campaignSeed !== undefined,
           }),
       );
 

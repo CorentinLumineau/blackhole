@@ -440,6 +440,62 @@ describe('buildClaudeArgs (hermetic recording)', () => {
   });
 });
 
+describe('a fixture with a campaign', () => {
+  const requests = async (campaign: boolean): Promise<{ request: Parameters<ClaudeRunner>[0]; dir: string }> => {
+    const dir = makeRecordableRepo();
+    const fixture = path.join(dir, DEFAULT_EVALS_REL, 'workers', 'demo-worker');
+    if (campaign) {
+      const spec = JSON.parse(fs.readFileSync(path.join(fixture, 'fixture.json'), 'utf-8'));
+      fs.writeFileSync(path.join(fixture, 'fixture.json'), JSON.stringify({ ...spec, campaignSeed: 'campaign' }));
+      writeFile(fixture, 'campaign/config.json', '{}');
+    }
+    let request: Parameters<ClaudeRunner>[0] | undefined;
+    const runner: ClaudeRunner = (req) => {
+      request = req;
+      return { status: 0, stdout: `${JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: '{}', num_turns: 1 })}\n`, stderr: '' };
+    };
+    try {
+      await runCli(['--repo-root', dir], { runner, skipAuthCheck: true, env: { PATH: process.env.PATH, HOME: dir, BLACKHOLE_PLUGIN_ROOT: '/host/plugin' } });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    if (!request) throw new Error('the runner was not called');
+    return { request, dir };
+  };
+
+  it('runs with the gates open and the plugin under test as the plugin root', async () => {
+    const { request, dir } = await requests(true);
+    expect(request.gates).toBe(true);
+    expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe(path.join(dir, 'plugins', 'blackhole-claude'));
+  });
+
+  it('is the only one that does', async () => {
+    const { request } = await requests(false);
+    expect(request.gates).toBe(false);
+    expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe('/host/plugin');
+  });
+
+  const base = { cwd: '/sb', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
+  const flag = (gates: boolean, name: string): string => {
+    const args = buildClaudeArgs({ ...base, gates });
+    return args[args.indexOf(name) + 1];
+  };
+
+  it.skipIf(process.platform === 'win32')('swaps the one deny rule for the hook, adds no allow rule and keeps the attribution blank', () => {
+    expect(flag(true, '--disallowedTools').split(',')).toEqual(RECORD_DISALLOWED_TOOLS.filter((rule) => rule !== 'Bash(bun run *)'));
+    expect(flag(true, '--allowedTools')).toBe(flag(false, '--allowedTools'));
+    const { hooks, ...rest } = JSON.parse(flag(true, '--settings'));
+    expect(rest).toEqual(JSON.parse(flag(false, '--settings')));
+    expect(hooks.PreToolUse).toHaveLength(1);
+    expect(hooks.PreToolUse[0].hooks[0].command).toEndWith('--sandbox /sb --plugin-dir /repo/plugins/blackhole-claude');
+  });
+
+  it('keeps the whole deny list and installs no hook otherwise', () => {
+    expect(flag(false, '--disallowedTools').split(',')).toEqual([...RECORD_DISALLOWED_TOOLS]);
+    expect(JSON.parse(flag(false, '--settings')).hooks).toBeUndefined();
+  });
+});
+
 describe('sandboxRunEnv', () => {
   const sb = {
     stateDir: '/sb/state',

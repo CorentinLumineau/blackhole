@@ -61,6 +61,7 @@ function makeFakeForge(opts: {
       if (filter?.state === 'open') return all.filter((i) => i.state === 'OPEN');
       return all;
     },
+    issueView: async (n) => (opts.issues ?? []).find((i) => i.number === n) ?? null,
     issueCreate: async () => {
       throw new Error('not expected');
     },
