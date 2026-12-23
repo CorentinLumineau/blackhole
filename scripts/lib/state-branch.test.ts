@@ -1627,4 +1627,81 @@ describe('a malformed state file never replaces a good copy (#2957)', () => {
       expect(fs.existsSync(path.join(b, QUEUE))).toBe(false);
     });
   });
+
+  test('a fresh clone that pulled a 0-byte queue neither installs it on push nor drops it from the branch', () => {
+    seeded((a, clone) => {
+      const goodTip = remoteTip(a);
+      corruptRemote(clone, QUEUE, '');
+      const corrupt = remoteTip(a);
+      const b = clone('b');
+      pullState(b);
+      expect(() => pushState(b, 'nothing edited')).toThrow(goodTip);
+      expect(fs.existsSync(path.join(b, QUEUE))).toBe(false);
+      expect(remoteTip(a)).toBe(corrupt);
+      write(b, { [QUEUE]: good });
+      expect(pushState(b, 'repair').status).toBe('pushed');
+    });
+  });
+
+  test('a push that merges a moved remote does not install its 0-byte queue either', () => {
+    seeded((a, clone) => {
+      const b = clone('b');
+      pullState(b);
+      fs.rmSync(path.join(b, QUEUE));
+      corruptRemote(clone, QUEUE, '');
+      expect(() => pushState(b, 'moved')).toThrow(`git show`);
+      expect(fs.existsSync(path.join(b, QUEUE))).toBe(false);
+    });
+  });
+});
+
+describe('decision files are written under decisions.lock', () => {
+  const OWNER = '.blackhole/owner-decisions.json';
+  const pretty = `${JSON.stringify({ decisions: [] }, null, 2)}\n`;
+  /** For each rename onto owner-decisions.json during `fn`, whether decisions.lock was held. */
+  const lockedAtInstall = (repo: string, fn: () => void): boolean[] => {
+    const held: boolean[] = [];
+    const rename = fs.renameSync;
+    const spy = spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      if (to === path.join(repo, OWNER)) held.push(fs.existsSync(path.join(repo, '.blackhole/.tmp/decisions.lock')));
+      rename(from, to);
+    });
+    try {
+      fn();
+    } finally {
+      spy.mockRestore();
+    }
+    return held;
+  };
+  const seeded = (fn: (a: string, clone: (name: string) => string) => void) =>
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { [OWNER]: pretty, '.blackhole/config.json': '{}' });
+      pushState(a, 'seed');
+      fn(a, clone);
+    });
+
+  test('by pull', () => {
+    seeded((_a, clone) => {
+      const b = clone('b');
+      expect(lockedAtInstall(b, () => pullState(b))).toEqual([true]);
+    });
+  });
+
+  test('by a push restoring a lost file', () => {
+    seeded((a) => {
+      fs.rmSync(path.join(a, OWNER));
+      expect(lockedAtInstall(a, () => pushState(a, 'restore'))).toEqual([true]);
+    });
+  });
+
+  test('by a push taking a change made only on the remote', () => {
+    seeded((a, clone) => {
+      corruptRemote(clone, OWNER, '{"decisions":[]}');
+      const held = lockedAtInstall(a, () => pushState(a, 'take'));
+      expect(held.length).toBeGreaterThan(0);
+      expect(held).not.toContain(false);
+      expect(fs.readFileSync(path.join(a, OWNER), 'utf-8')).toBe('{"decisions":[]}');
+    });
+  });
 });

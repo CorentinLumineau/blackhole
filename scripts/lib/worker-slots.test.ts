@@ -56,6 +56,12 @@ describe('acquireSlot', () => {
     expect(acquireSlot(store, req('b', 2, 1), T0).acquired).toBe(false);
   });
 
+  test('a slot written without a lease length keeps a long lease (#2957)', () => {
+    const slot = { session: 'old', repo: 'blackhole', issue: 1, since: new Date(T0).toISOString(), lease_until: new Date(minutes(8 * 60)).toISOString() };
+    expect(liveSlots([slot], T0)).toEqual([slot]);
+    expect(liveSlots([{ ...slot, lease_until: new Date(minutes(30 * 24 * 60)).toISOString() }], T0)).toEqual([]);
+  });
+
   test('a mutex directory left by a crashed holder is broken once stale', () => {
     const lock = path.join(dir, 'acct@host.lock');
     fs.mkdirSync(lock);

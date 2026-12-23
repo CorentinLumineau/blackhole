@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { cleanupDirEntries, makeTempDir } from './fs.ts';
-import { acquireLock, processAlive, type LockOptions } from './file-lock.ts';
+import { acquireLock, processAlive, withDirMutex, type LockOptions } from './file-lock.ts';
 
 const LEASE = 600_000;
 const opts = (over: Partial<LockOptions> = {}): LockOptions => ({ now: () => 1_000_000, pidAlive: () => true, leaseMs: LEASE, ...over });
@@ -88,6 +88,54 @@ describe('acquireLock', () => {
   test('an unparseable fresh lock is treated as held', () => {
     fs.writeFileSync(lockPath, '{"pid":');
     expect(acquireLock(lockPath, { now: () => Date.now(), pidAlive: () => false, leaseMs: LEASE })).toBeNull();
+  });
+});
+
+describe('withDirMutex', () => {
+  test('two waiters breaking one stale guard never both enter (#2957)', async () => {
+    const dir = makeTempDir('dir-mutex');
+    const lock = path.join(dir, 'guard');
+    const inside = path.join(dir, 'inside');
+    fs.mkdirSync(lock);
+    fs.utimesSync(lock, new Date(0), new Date(0));
+    const code = `import * as fs from 'fs';
+      import { withDirMutex } from ${JSON.stringify(path.join(import.meta.dir, 'file-lock.ts'))};
+      withDirMutex(${JSON.stringify(lock)}, () => {
+        fs.writeFileSync(${JSON.stringify(inside)}, '');
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
+        fs.rmSync(${JSON.stringify(inside)});
+      });`;
+    let rival: Bun.Subprocess | undefined;
+    const realRmdir = fs.rmdirSync;
+    // The rival arrives after this process judged the guard stale and before it removes it.
+    const rmdir = spyOn(fs, 'rmdirSync').mockImplementation((target) => {
+      if (target === lock && !rival) {
+        rival = Bun.spawn([process.execPath, '-e', code]);
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+      }
+      realRmdir(target);
+    });
+    let overlapped: boolean;
+    try {
+      overlapped = withDirMutex(lock, () => fs.existsSync(inside));
+    } finally {
+      rmdir.mockRestore();
+    }
+    expect(await rival!.exited).toBe(0);
+    expect(overlapped).toBe(false);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }, 20_000);
+
+  test('a stale break claim left by a crashed breaker does not block the guard', () => {
+    const dir = makeTempDir('dir-mutex');
+    const lock = path.join(dir, 'guard');
+    for (const left of [lock, `${lock}.break`]) {
+      fs.mkdirSync(left);
+      fs.utimesSync(left, new Date(0), new Date(0));
+    }
+    expect(withDirMutex(lock, () => 'ran')).toBe('ran');
+    expect(fs.readdirSync(dir)).toEqual([]);
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });
 
