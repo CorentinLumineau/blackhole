@@ -601,7 +601,11 @@ const lastGoodJson = (repoRoot: string, tip: string, rel: string): unknown | und
     return tryBlobJson(repoRoot, tip, rel);
   } catch {
     const good = lastParsingTip(repoRoot, tip, rel);
-    return good ? tryBlobJson(repoRoot, good, rel) : undefined;
+    if (good) return tryBlobJson(repoRoot, good, rel);
+    if (git(repoRoot, ['rev-parse', '--is-shallow-repository']) === 'true') {
+      throw new Error(`${rel} is malformed on ${STATE_BRANCH} and this shallow clone may lack its last good copy: run \`git fetch --unshallow\`, then push again`);
+    }
+    return undefined;
   }
 };
 
@@ -849,8 +853,8 @@ const writeTree = (repoRoot: string, entries: TreeEntry[]): string => {
   const indexFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'blackhole-state-')), 'index');
   try {
     const env = { GIT_INDEX_FILE: indexFile };
-    const lines = entries.map(({ hash, rel }) => `100644 ${hash}\t${rel}`);
-    git(repoRoot, ['update-index', '--add', '--index-info'], env, `${lines.join('\n')}\n`);
+    const lines = entries.map(({ hash, rel }) => `100644 ${hash}\t${rel}\n`);
+    git(repoRoot, ['update-index', '--add', '--index-info'], env, lines.join(''));
     return git(repoRoot, ['write-tree'], env);
   } finally {
     fs.rmSync(path.dirname(indexFile), { recursive: true, force: true });

@@ -1672,6 +1672,35 @@ describe('a malformed state file never replaces a good copy (#2957)', () => {
     });
   });
 
+  test('pull names the last good commit of a branch that holds nothing but a damaged file', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      write(a, { [QUEUE]: good });
+      pushState(a, 'seed');
+      const goodTip = remoteTip(a);
+      corruptRemote(clone, QUEUE, '');
+      expect(pullState(clone('b'))).toMatchObject({ status: 'restored', malformed: [{ rel: QUEUE, goodTip }] });
+    });
+  });
+
+  test.each([true, false])('a shallow clone that cannot reach the last good copy refuses to push over it (pull first: %p)', (pulls) => {
+    seeded((a, clone) => {
+      withIssue(a, '5');
+      pushState(a, 'issue');
+      const damaged = corruptRemote(clone, QUEUE, '');
+      const dir = path.dirname(a);
+      const b = path.join(dir, 'shallow');
+      runGit(dir, ['clone', '--quiet', '--depth', '1', '--no-single-branch', `file://${path.join(dir, 'remote.git')}`, b]);
+      write(b, { [QUEUE]: JSON.stringify({ issues: { '1': { status: 'ready' } } }) });
+      if (pulls) pullState(b, { force: true });
+      expect(() => pushState(b, 'stale')).toThrow('git fetch --unshallow');
+      expect(remoteTip(a)).toBe(damaged);
+      runGit(b, ['fetch', '--quiet', '--unshallow']);
+      expect(pushState(b, 'complete').status).toBe('pushed');
+      expect(issuesIn(onBranch(b))).toEqual(['1', '2', '5']);
+    });
+  });
+
   test('a file no commit of the branch holds intact is replaced by the local copy', () => {
     withRemote((clone) => {
       const a = clone('a');
