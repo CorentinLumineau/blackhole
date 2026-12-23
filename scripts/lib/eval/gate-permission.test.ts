@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
-import { gateHookSettings, permitsBodyHash, permitsGate, type RunPermission } from './gate-permission.ts';
+import { gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, type RunPermission } from './gate-permission.ts';
 import { FixtureError } from './types.ts';
 
 // The recorder and the shell it speaks to are POSIX only.
@@ -41,11 +41,81 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
     expect(permits(`bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --campaign-dir "${sandbox}/.blackhole" --phase dispatch`)).toBe(true);
   });
 
+  it('allows the claim check and the companion file step', () => {
+    const claim = `bun run ${pluginDir}/scripts/claim.ts --check 42 --campaign-dir ${sandbox}/.blackhole`;
+    const companion = `bun run --cwd ${sandbox} ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root`;
+    expect(permits(claim)).toBe(true);
+    expect(permits(`${claim} --lane acct-a`)).toBe(true);
+    expect(permits(`${companion} ${sandbox} --diff-file ${sandbox}/.blackhole/.tmp/changed-42.txt`)).toBe(true);
+    for (const command of [`${claim} --lane --claim`, `${claim} --user me`, `${companion} ${root}`, `${companion} ${sandbox} --diff-file ${root}/d`]) {
+      expect([command, permits(command)]).toEqual([command, false]);
+    }
+  });
+
+  describe('a read of the remote', () => {
+    const reads = (command: string, cwd = sandbox): boolean => permitsRemoteRead(command, { sandbox, pluginDir, cwd });
+
+    it('may name refs of origin', () => {
+      for (const command of [
+        'git fetch origin',
+        'git fetch origin main',
+        'git fetch -q --prune origin blackhole/issue-42',
+        'git ls-remote origin',
+        'git ls-remote origin refs/heads/blackhole/issue-42',
+        'git ls-remote --heads origin "blackhole/issue-42"',
+        'git ls-remote --exit-code --heads origin blackhole/issue-42',
+      ]) {
+        expect([command, reads(command)]).toEqual([command, true]);
+      }
+    });
+
+    it('takes no option that starts a program, in full, abbreviated, quoted or after the refs', () => {
+      for (const sub of ['fetch', 'ls-remote']) {
+        for (const option of ['--upload-pack', '--upload-pac', '--upl', '--u', '--exec', '--exe', '--e', '-u', '"--upload-pack"', '--"upload-pack"', '-c', '--server-option', '-o']) {
+          for (const command of [`git ${sub} ${option} ./x origin`, `git ${sub} ${option}=./x origin`, `git ${sub} origin ${option} ./x`, `git ${sub} origin main ${option}=./x`, `git ${option} ./x ${sub} origin`]) {
+            expect([command, reads(command)]).toEqual([command, false]);
+          }
+        }
+      }
+    });
+
+    it('takes no other remote, no write and nothing beside it', () => {
+      for (const command of [
+        'git fetch',
+        'git ls-remote',
+        'git ls-remote ./other',
+        'git fetch ext::sh main',
+        'git fetch https://example.invalid/x.git',
+        'git fetch upstream origin',
+        'git fetch origin main:main',
+        'git fetch origin +main',
+        'git fetch --multiple origin upstream',
+        'git fetch --all',
+        'git fetch origin ../x',
+        'git pull origin main',
+        'git push origin main',
+        'git toString origin',
+        'git fetch origin && id',
+        'git fetch origin; id',
+        'git ls-remote origin | sh',
+        'git ls-remote origin $(id)',
+        'git ls-remote origin\nid',
+        'GIT_SSH_COMMAND=x git fetch origin',
+        '',
+      ]) {
+        expect([command, reads(command)]).toEqual([command, false]);
+      }
+      expect(reads('git fetch origin', root)).toBe(false);
+    });
+  });
+
   it('allows no other script, and no script of the same name from another place', () => {
     for (const command of [
       'bun run build',
       'bun run scripts/route-artifacts.ts --issue 42',
-      `bun run ${pluginDir}/scripts/claim.ts`,
+      `bun run ${pluginDir}/scripts/claim.ts --claim 42 --campaign-dir ${sandbox}/.blackhole`,
+      `bun run ${pluginDir}/scripts/claim.ts --release 42 --campaign-dir ${sandbox}/.blackhole`,
+      `bun run ${pluginDir}/scripts/companion-file-sync.ts --repo-root ${sandbox}`,
       `bun run ${pluginDir}/scripts/stack-parent.ts --issue 42`,
       `bun run ${pluginDir}/route-artifacts.ts ${dispatchArgs()}`,
       `bun run ${pluginDir}/scripts/route-artifacts.ts/ ${dispatchArgs()}`,
@@ -240,6 +310,12 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
       const other = runHook('bun run build');
       expect(other.status).toBe(0);
       expect(other.stdout).toBe('');
+    });
+
+    it('lets a campaign worker read its remote', () => {
+      expect(JSON.parse(runHook('git ls-remote origin refs/heads/blackhole/issue-42').stdout).hookSpecificOutput.permissionDecision).toBe('allow');
+      expect(runHook('git fetch origin', ['compute-body-hash.ts']).stdout).toBe('');
+      expect(runHook('git fetch --upload-pack=./x origin').stdout).toBe('');
     });
 
     it('allows only what the fixture named', () => {

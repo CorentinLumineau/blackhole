@@ -6,8 +6,8 @@ import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
 import { isWithinRoot } from '../carry-staged-artifacts.ts';
 import { FixtureError, type PluginScript } from './types.ts';
 
-// The commands a recorded run may start through `bun run`: the two campaign scripts an implementer cannot skip, and
-// the script a router hashes an issue with. The fixture says which of the two its run may start.
+// The commands a recorded run may start beside the session's own rules: the campaign scripts an implementer cannot skip
+// and the two git commands that read its remote, or the script a router hashes an issue with. The fixture says which.
 // Run as a script this is the run's PreToolUse hook. It prints an allow decision for such a command and nothing
 // for any other, so the session's own rules decide those, and a hook that crashes allows nothing.
 
@@ -20,14 +20,28 @@ export interface GateScope {
   cwd: string;
 }
 
-/** The two campaign gates, for a run whose sandbox holds a campaign, or one script a fixture names. */
+/** The steps of a campaign worker, for a run whose sandbox holds a campaign, or one script a fixture names. */
 export type RunPermission = 'campaign-gates' | PluginScript;
 
-/** The flags each gate may be given: a path in the sandbox, or a value of this form. */
+/** The flags each script may be given: a path in the sandbox, or a value of this form. `claim.ts` may only check. */
 const GATES: Record<string, Record<string, 'path' | RegExp>> = {
   'route-artifacts.ts': { '--issue': /^[1-9]\d*$/, '--campaign-dir': 'path', '--phase': /^(?:dispatch|pr)$/, '--diff-file': 'path' },
   'carry-staged-artifacts.ts': { '--manifest': 'path', '--repo-root': 'path', '--staging-root': 'path' },
+  'claim.ts': { '--check': /^[1-9]\d*$/, '--campaign-dir': 'path', '--lane': /^[a-z0-9][a-z0-9-]*$/ },
+  'lib/companion-file-sync.ts': { '--repo-root': 'path', '--diff-file': 'path' },
 };
+
+/**
+ * The git commands that only read a remote, each with the options it may take. A list of what is accepted: both also take
+ * options that start a program (`--upload-pack`, `--exec`), and git accepts any unique start of an option's name.
+ */
+const REMOTE_READS: Record<string, readonly string[]> = {
+  fetch: ['-q', '--quiet', '-p', '--prune'],
+  'ls-remote': ['-q', '--quiet', '--heads', '--refs', '--exit-code'],
+};
+
+/** A ref name. It cannot start as an option does, and holds no `:`, which would write a local ref. */
+const REF = /^\w[\w@+./-]*$/;
 
 /** The ways an agent writes the plugin root: the expression the build compiles in, and the variable it reads. */
 const PLUGIN_ROOT_FORMS = [PLUGIN_ROOT_SHELL_EXPR.slice(1, -1), '${BLACKHOLE_PLUGIN_ROOT}', '$BLACKHOLE_PLUGIN_ROOT'];
@@ -92,6 +106,14 @@ export function permitsGate(command: string, scope: GateScope): boolean {
   return !hasStartupFile(path.resolve(scope.cwd), scope.sandbox) && !hasStartupFile(cwd, scope.sandbox);
 }
 
+/** Whether `command` reads refs of the sandbox's `origin`, and does nothing else. The remote is named, so no URL can stand in for it. */
+export function permitsRemoteRead(command: string, scope: GateScope): boolean {
+  const words = plainWords(command.replace(/^ +| +$/g, ''));
+  if (!words || words[0] !== 'git' || !Object.hasOwn(REMOTE_READS, words[1] ?? '') || !isWithinRoot(scope.cwd, scope.sandbox)) return false;
+  const [remote, ...refs] = words.slice(2).filter((word) => !REMOTE_READS[words[1]].includes(word));
+  return remote === 'origin' && refs.every((ref) => REF.test(ref));
+}
+
 /** The issue as the forge returns it: a payload the model types again is one it can change. */
 const READ_ISSUE = /^gh issue view [1-9]\d* --json [A-Za-z]+(?:,[A-Za-z]+)*$/;
 
@@ -110,7 +132,7 @@ export function permitsBodyHash(command: string, scope: GateScope): boolean {
 }
 
 const RULES: Record<RunPermission, (command: string, scope: GateScope) => boolean> = {
-  'campaign-gates': permitsGate,
+  'campaign-gates': (command, scope) => permitsGate(command, scope) || permitsRemoteRead(command, scope),
   'compute-body-hash.ts': permitsBodyHash,
 };
 
@@ -136,6 +158,6 @@ if (import.meta.main) {
   const input = JSON.parse(await Bun.stdin.text()) as { cwd: string; tool_input: { command: string } };
   const scope = { sandbox: String(flags.sandbox), pluginDir: String(flags['plugin-dir']), cwd: input.cwd };
   if (permitsRun(input.tool_input.command, scope, String(flags.permit).split(','))) {
-    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'script of the plugin under test' } }));
+    console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'step of the worker under test' } }));
   }
 }
