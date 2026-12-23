@@ -3,6 +3,7 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 import { parseCheckpointFrontmatter } from './lib/campaign-status/checkpoint.ts';
 import { groupIssuesByPhase } from './lib/campaign-status/queue.ts';
+import { waitReason } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import {
   extractWorkerJson,
@@ -88,11 +89,9 @@ const AGENT_FROM_TYPE: Record<string, CampaignAgent> = {
 const AGENT_PATTERN =
   /\b(?:blackhole:)?(orchestrator|router|planner|implementer|reviewer|investigator|hunter|auditor)\b/i;
 
-const USER_GATE_PATTERN = /awaiting-user|awaiting-plan|awaiting-design/i;
-
 const COALESCE_MS = 5_000;
 
-export const DOORBELL_MESSAGE = `Blackhole: pending resume-request.json. Run coordinator turn flow — ${STATUS_COMMAND} (full dashboard), then resume orchestrator with interrupt:false if work remains and queue is not user-blocked. Ack resume-request.json after resume.`;
+export const DOORBELL_MESSAGE = `Blackhole: pending resume-request.json. Run coordinator turn flow — ${STATUS_COMMAND} (full dashboard), then resume orchestrator with interrupt:false if an issue can still progress without the owner. Ack resume-request.json after resume.`;
 
 export function resolveCampaignAgent(input: HookInput): CampaignAgent | null {
   if (input.subagent_type && input.subagent_type in AGENT_FROM_TYPE) {
@@ -116,21 +115,11 @@ export function checkpointInFlightWorkersNonEmpty(checkpointBody: string): boole
   return checkpointWorkers(checkpointBody).length > 0;
 }
 
-export function hasUserGate(issues: QueueJson['issues'] = {}): boolean {
-  for (const issue of Object.values(issues)) {
-    const notes = issue.notes ?? '';
-    if (!USER_GATE_PATTERN.test(notes)) continue;
-    if (issue.status === 'blocked' || issue.status === 'in-flight') {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function hasWorkRemaining(queue: QueueJson, checkpointBody = ''): boolean {
   const issues = queue.issues ?? {};
   const { ready, inFlight } = groupIssuesByPhase(issues);
-  if (ready.length > 0 || inFlight.length > 0) return true;
+  // No label is read: the default owner label is also the park label, which outlives the park.
+  if ([...ready, ...inFlight].some(({ issue }) => !waitReason(issue, issues, null).owner)) return true;
   if (checkpointReadySetNonEmpty(checkpointBody)) return true;
   if (checkpointInFlightWorkersNonEmpty(checkpointBody)) return true;
   return false;
@@ -287,10 +276,6 @@ export function evaluateResumeHook(
   }
   const checkpoint = parseCheckpointFrontmatter(checkpointBody);
   const orchestratorTurnId = checkpoint.orchestrator_turn_id ?? null;
-
-  if (hasUserGate(queue.issues)) {
-    return { action: 'none' };
-  }
 
   const staleBarrier =
     WORKER_AGENTS.has(agent) && detectStaleBarrier(input, agent, checkpointBody);

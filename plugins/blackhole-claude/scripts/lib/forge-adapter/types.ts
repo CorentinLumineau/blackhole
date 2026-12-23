@@ -10,6 +10,8 @@ export interface ForgeIssue {
   labels: Array<{ name: string }>;
   milestone: { title: string } | null;
   state: 'OPEN' | 'CLOSED';
+  /** Set when the number is a pull request's: the issue read of a forge answers for both, a list never holds one. */
+  pullRequest?: boolean;
   /** Assignee logins; absent when the channel does not report them. */
   assignees?: string[];
   /** Last update time; absent when the channel does not report it. */

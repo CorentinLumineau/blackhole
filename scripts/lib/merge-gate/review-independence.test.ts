@@ -98,6 +98,10 @@ describe('findAuthorClosedWithoutRecheck', () => {
   });
 });
 
+test.each(['CRITICAL', 'HIGH', 'MEDIUM'])('#2959 a %s row closed by ruling needs a recheck', (severity) => {
+  expect(findAuthorClosedWithoutRecheck([row({ severity })], 6910, HEAD)).toHaveLength(1);
+});
+
 describe('promotionGap', () => {
   const git = (dir: string, ...args: string[]): string =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], {

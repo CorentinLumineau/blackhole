@@ -24,6 +24,16 @@ export const MILESTONE_STATUSES: readonly string[] = statesOf('milestone');
 export const DONE_STATUSES: string[] = [...terminalOf('issue')];
 
 const isDone = (issue: QueueIssue) => DONE_STATUSES.includes(issue.status ?? '');
+
+/**
+ * The `depends_on` numbers `issue` still waits on. A dependency the queue lists is met when its entry is finished; one it
+ * does not list is met only when the forge sync read it as closed or merged (`landed_deps`), so an unread one stays unmet.
+ */
+export const unmetDependencies = (issue: QueueIssue, issues: Record<string, QueueIssue>): number[] =>
+  (issue.depends_on ?? []).filter((d) => {
+    const entry = issues[String(d)];
+    return entry ? !isDone(entry) : !issue.landed_deps?.includes(d);
+  });
 const SECTIONED_ACTIVE_STATUSES = ['in-flight', 'blocked', 'ready'];
 
 // The dashboard tracks same-repo issues, keyed by a bare issue number. A cross-repo key such as

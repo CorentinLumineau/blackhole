@@ -48,22 +48,28 @@ export type ReviewPromotionOutput = {
   findingsCount: number;
 };
 
-import { OUTCOME_STATUSES, severityRank } from './worker-json/constants.ts';
+import { OUTCOME_STATUSES, normalizeSeverity, severityRank } from './worker-json/constants.ts';
 import { deriveConcernSlug, reviewTargetPath } from './concern-slug.ts';
 
 const findingKey = (f: LedgerFinding): string => `${f.vcode}\0${f.file}\0${f.line}`;
 
-const isRecheckFixed = (finding: LedgerFinding): boolean => {
+const isRecheckFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   const recheck = finding.recheck ?? [];
   if (recheck.length === 0) return false;
   return recheck[recheck.length - 1]!.verdict === 'fixed';
 };
 
-const isRecheckNotFixed = (finding: LedgerFinding): boolean => {
+const isRecheckNotFixed = (finding: Pick<LedgerFinding, 'recheck'>): boolean => {
   const recheck = finding.recheck ?? [];
   if (recheck.length === 0) return false;
   return recheck[recheck.length - 1]!.verdict === 'not_fixed';
 };
+
+/** True when nothing is left to do on a ledger row. A `deferred` row is not closed: it is non-blocking and stays disclosed. */
+export function isClosedFinding(finding: { status?: string; recheck?: LedgerFinding['recheck'] }): boolean {
+  if ((finding.status === 'resolved' || finding.status === 'fixed-in-pr') && !isRecheckNotFixed(finding)) return true;
+  return (OUTCOME_STATUSES as readonly string[]).includes(finding.status ?? '') || isRecheckFixed(finding);
+}
 
 /** Select final-iteration review findings for promotion (ADR-021 D3). */
 export function selectReviewFindings(
@@ -79,10 +85,7 @@ export function selectReviewFindings(
 
   const byKey = new Map<string, LedgerFinding>();
   for (const finding of candidates) {
-    if (finding.status === 'resolved' && !isRecheckNotFixed(finding)) continue;
-    if (finding.status === 'fixed-in-pr' && !isRecheckNotFixed(finding)) continue;
-    if ((OUTCOME_STATUSES as readonly string[]).includes(finding.status)) continue;
-    if (isRecheckFixed(finding)) continue;
+    if (isClosedFinding(finding)) continue;
 
     const key = findingKey(finding);
     const existing = byKey.get(key);
@@ -126,8 +129,9 @@ export function renderReviewMarkdown(input: ReviewPromotionInput): ReviewPromoti
   // stay visible for disclosure but never count toward the verdict.
   const blocking = findings.filter((f) => f.status !== 'deferred');
   const deferred = findings.filter((f) => f.status === 'deferred');
-  const blockers = blocking.filter((f) => f.severity === 'BLOCK').length;
-  const warns = blocking.filter((f) => f.severity === 'WARN').length;
+  // Fail closed: an open row whose severity names no tier blocks.
+  const blockers = blocking.filter((f) => !['WARN', 'INFO'].includes(normalizeSeverity(f.severity))).length;
+  const warns = blocking.filter((f) => normalizeSeverity(f.severity) === 'WARN').length;
   const verdict: 'LGTM' | 'CHANGES REQUESTED' = blockers > 0 ? 'CHANGES REQUESTED' : 'LGTM';
   // One derivation feeds both the frontmatter `summary:` (the source `documentation/INDEX.md` is
   // regenerated from) and `indexRow`, so the two can never disagree.

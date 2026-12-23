@@ -1,5 +1,5 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES } from './campaign-status/queue.ts';
+import { DONE_STATUSES, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
@@ -150,8 +150,8 @@ const isCandidate = (issue: QueueIssue, ownerGateLabel: string | null = DEFAULT_
 };
 
 /**
- * Wave 0: no unmet dependency. Wave N: 1 + the highest wave of an unmet dependency. A dependency is
- * met when it is merged or closed; one the queue does not list counts as unmet at wave 0. An issue
+ * Wave 0: no unmet dependency (`unmetDependencies`). Wave N: 1 + the highest wave of an unmet one;
+ * one the queue does not list counts at wave 0. An issue
  * on a dependency cycle takes wave 0 for the edge that closes the cycle, and is reported in `cycles`.
  */
 export function waveOf(issues: Issues): { waves: Record<number, number>; cycles: number[] } {
@@ -166,8 +166,8 @@ export function waveOf(issues: Issues): { waves: Record<number, number>; cycles:
     }
     visiting.add(n);
     let wave = 0;
-    for (const dep of issues[String(n)]?.depends_on ?? []) {
-      if (isDone(issues[String(dep)])) continue;
+    const issue = issues[String(n)];
+    for (const dep of issue ? unmetDependencies(issue, issues) : []) {
       wave = Math.max(wave, visit(dep) + 1);
     }
     visiting.delete(n);
@@ -337,7 +337,7 @@ export function planWave(input: WaveInput): WavePlan {
       const step = drainStep(issue);
       if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
-      else if (!(issue.depends_on ?? []).every((d) => isDone(c.issues[String(d)]))) hold(n, 'unmet-dependency');
+      else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
         const chain = chainFor(issue.route);
         const next = stepAfterPhase(chain.steps, issue.phase);

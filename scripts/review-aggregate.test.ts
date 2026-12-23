@@ -716,6 +716,73 @@ describe('recheck-aware dedup and lgtm (issue #485)', () => {
   });
 });
 
+describe('#2959 a settled ledger row of a legacy tier is no blocker', () => {
+  const row = (over: Partial<Finding>): Finding => baseFinding({ id: 'F-00010', severity: 'HIGH', file: 'src/a.ts', line: 3, ...over });
+  const aggregate = (priorFindings: Finding[], findings: Finding[] = []) =>
+    aggregateReview({ reviewer: { status: 'complete', findings }, issueRef: 470, priorFindings });
+
+  test.each(['fixed', 'archived', 'superseded', 'retracted', 'wontfix', 'noted', 'deferred_to_issue', 'deferred', 'intentional', 'wrong', 'not-worth'])(
+    '#2959 a %s HIGH row does not count',
+    (status) => {
+      expect(aggregate([row({ status })])).toMatchObject({ status: 'approved', blockers_count: 0, lgtm: true });
+    },
+  );
+
+  test('#2959 a row whose last recheck says fixed does not count', () => {
+    expect(aggregate([row({ status: 'open', recheck: [{ verdict: 'fixed' }] } as Partial<Finding>)])).toMatchObject({ blockers_count: 0, lgtm: true });
+  });
+
+  test.each<[string, Partial<Finding>]>([
+    ['open', { status: 'open' }],
+    ['resolved but re-checked not fixed', { status: 'resolved', recheck: [{ verdict: 'not_fixed' }] } as Partial<Finding>],
+  ])('#2959 a HIGH row that is %s still blocks', (_name, over) => {
+    expect(aggregate([row(over)])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 a reviewer finding cannot settle itself', () => {
+    const own = row({ id: 'V1', status: 'deferred', recheck: [{ verdict: 'fixed' }] } as Partial<Finding>);
+    expect(aggregate([], [own])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 an open row is not absorbed by a deferred row at the same place', () => {
+    const rows = [row({ status: 'deferred' }), row({ id: 'F-00011', status: 'open' })];
+    expect(aggregate(rows)).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 another defect at the place of a deferred row still blocks', () => {
+    const fresh = row({ id: 'V1', summary: 'another defect' });
+    expect(aggregate([row({ status: 'deferred' })], [fresh])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+});
+
+describe('#2959 a row this round re-checked as not fixed is live', () => {
+  const row = (over: Record<string, unknown>): Finding => ({ ...baseFinding({ id: 'F-00010', severity: 'BLOCK', file: 'src/a.ts', line: 3 }), ...over }) as Finding;
+  const aggregate = (priorFindings: Finding[], recheck: Array<{ finding_id: string; verdict: 'fixed' | 'not_fixed' }>, findings: Finding[] = []) =>
+    aggregateReview({ reviewer: { status: 'complete', findings, recheck: recheck.map((r) => ({ ...r, evidence: 'x' })) }, issueRef: 470, priorFindings });
+  const still = { finding_id: 'F-00010', verdict: 'not_fixed' as const };
+
+  test.each(['intentional', 'wrong', 'not-worth', 'resolved', 'fixed-in-pr', 'fixed'])('#2959 a %s row blocks', (status) => {
+    expect(aggregate([row({ status })], [still])).toMatchObject({ status: 'changes_requested', blockers_count: 1 });
+  });
+
+  test('#2959 an open row with an older fixed recheck blocks', () => {
+    expect(aggregate([row({ status: 'open', recheck: [{ verdict: 'fixed' }] })], [still])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 not_fixed wins over fixed for the same row', () => {
+    expect(aggregate([row({ status: 'open' })], [{ finding_id: 'F-00010', verdict: 'fixed' }, still])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+
+  test('#2959 a not_fixed recheck that names no prior row is never approved', () => {
+    const result = aggregate([], [still]);
+    expect(result).toMatchObject({ status: 'changes_requested', unresolved_recheck: [{ finding_id: 'F-00010', verdict: 'not_fixed' }] });
+  });
+
+  test('#2959 a row with no status is not absorbed by a deferred row at its place', () => {
+    expect(aggregate([row({ status: 'deferred' }), row({ id: 'F-00011' })], [])).toMatchObject({ blockers_count: 1, lgtm: false });
+  });
+});
+
 describe('independent verification downgrades (V-SEC-07, issue #439)', () => {
   test('refuted verdict downgrades a matching BLOCK finding to WARN before the confidence gate runs', () => {
     const result = aggregateReview({
@@ -1601,5 +1668,35 @@ describe('playbooks give BLOCK verification one trigger (#2905)', () => {
 
   test.each(['review-core.md', 'worker-schemas.md'])('%s does not limit it to security-mode PRs', (name) => {
     expect(ref(name)).not.toMatch(/does not run on non-security-mode|security-mode verification spawn ran|not a security-mode PR's verification spawn/);
+  });
+});
+
+describe('#2959 severity is normalised before blockers are counted', () => {
+  const row = (severity: unknown, extra: Partial<Finding> = {}) => baseFinding({ id: 'F-00001', vcode: 'V-SEC-01', severity: severity as string, status: 'open', ...extra });
+  const asPrior = (severity: unknown, extra: Partial<Finding> = {}) =>
+    aggregateReview({ reviewer: { status: 'complete', findings: [] }, issueRef: 1, priorFindings: [row(severity, extra)] });
+  const asReviewer = (severity: unknown) => aggregateReview({ reviewer: { status: 'complete', findings: [row(severity)] }, issueRef: 1 });
+
+  test.each(['CRITICAL', 'HIGH'])('#2959 %s blocks, as a prior row and as a reviewer finding', (severity) => {
+    for (const out of [asPrior(severity), asReviewer(severity)]) {
+      expect(out).toMatchObject({ status: 'changes_requested', lgtm: false, blockers_count: 1 });
+      expect(out.findings[0]!.severity).toBe('BLOCK');
+    }
+  });
+
+  test('#2959 MEDIUM does not block', () => {
+    expect(asPrior('MEDIUM')).toMatchObject({ lgtm: true, blockers_count: 0 });
+    expect(asPrior('MEDIUM').findings[0]!.severity).toBe('WARN');
+  });
+
+  test.each(['block', null, undefined, 'major'])('#2959 an unknown severity %p on a live row is an error', (severity) => {
+    for (const out of [asPrior(severity), asReviewer(severity)]) {
+      expect(out).toMatchObject({ status: 'error', lgtm: false });
+      expect(out.error).toContain('severity');
+    }
+  });
+
+  test('#2959 a closed prior row keeps its own words', () => {
+    expect(asPrior('major', { status: 'intentional' })).toMatchObject({ status: 'approved', lgtm: true });
   });
 });

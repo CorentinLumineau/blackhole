@@ -11,6 +11,8 @@ import { claimHolder, type ClaimStore } from './lib/claim-ref.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
+import { planWave } from './lib/pareto-order.ts';
+import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeIssue } from './lib/forge-adapter/types.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
@@ -1176,5 +1178,68 @@ describe('forge-sync dates an ai-review label against the head (#2939)', () => {
   test('a forge that cannot date a label keeps it as it stands', async () => {
     const r = await runForgeSync(campaign(), { adapter: forge(row('aaa')), now: NOW });
     expect((r.queue.issues['1'] as { pr_facts?: { verdict: string | null } }).pr_facts?.verdict).toBe('NEEDS_CHANGES');
+  });
+});
+
+describe('#2956 a dependency the queue does not list is read from the forge', () => {
+  const dependsOn = (n: number) => issue(10, { body: `Depends on #${n}` });
+  const run = (script: Parameters<typeof fakeForge>[0], readLanding?: (pr: number) => PrLanding | null) =>
+    runForgeSync(campaign(), { adapter: fakeForge(script), now: NOW, ...(readLanding ? { readLanding } : {}) });
+  const plan = () =>
+    planWave({ campaigns: [{ repo: 'acme/widgets', issues: (read('queue.json') as unknown as QueueJson).issues! }], parallelMax: 3 });
+  const scored = () => issue(10, { body: 'Depends on #5\nPareto: gain=5 effort=2 priority=45' });
+
+  test('#2956 a closed one is met: the issue starts, and it is read once across syncs', async () => {
+    const script = { issues: [scored()], issueViews: { 5: issue(5, { state: 'CLOSED' }) }, prs: { all: [] } };
+    await run(script);
+    expect(plan().units.map((u) => u.issue)).toEqual([10]);
+    expect(plan().held).toEqual([]);
+    const again = fakeForge(script);
+    await runForgeSync(campaign(), { adapter: again, now: NOW });
+    expect(again.calls.filter((c) => c === 'issueView:5')).toEqual([]);
+    expect(plan().units.map((u) => u.issue)).toEqual([10]);
+  });
+
+  test.each(['ready', 'merged'])('#2956 a later issue on the same closed dependency is released while the first is %s', async (first) => {
+    const views = { issueViews: { 5: issue(5, { state: 'CLOSED' }) }, prs: { all: [] } };
+    await run({ issues: [scored()], ...views });
+    if (first === 'merged') {
+      const queue = read('queue.json') as unknown as QueueJson;
+      Object.assign(queue.issues!['10'], { status: 'merged', phase: 'done' });
+      fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify(queue));
+    }
+    await runForgeSync(campaign(), { adapter: fakeForge({ issues: [scored(), issue(11, { body: 'Depends on #5\nPareto: gain=5 effort=2 priority=45' })], ...views }), now: NOW });
+    expect((read('queue.json') as unknown as QueueJson).issues!['11'].landed_deps).toEqual([5]);
+    expect(plan().held).toEqual([]);
+    expect(plan().units.map((u) => u.issue)).toContain(11);
+  });
+
+  test('#2956 an open one is held and named', async () => {
+    await run({ issues: [scored()], issueViews: { 5: issue(5) }, prs: { all: [] } });
+    expect(plan().held).toEqual([{ id: 'acme/widgets#10', issue: 10, reason: 'unmet-dependency', detail: ['acme/widgets#5'] }]);
+  });
+
+  test('#2956 one that could not be read is held', async () => {
+    const errors = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await run({ issues: [scored()], prs: { all: [] } });
+      expect(plan().held.map((h) => h.reason)).toEqual(['unmet-dependency']);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test('#2956 a pull request closed without merging is not met, a merged one is', async () => {
+    const view = issue(5, { state: 'CLOSED', pullRequest: true });
+    await run({ issues: [dependsOn(5)], issueViews: { 5: view }, prs: { all: [] } }, () => ({ state: 'closed-unmerged', mergedAt: null, mergeCommitSha: null }));
+    expect((read('queue.json') as unknown as QueueJson).issues!['10'].landed_deps).toBeUndefined();
+    await run({ issues: [dependsOn(5)], issueViews: { 5: view }, prs: { all: [] } }, () => ({ state: 'merged', mergedAt: NOW, mergeCommitSha: 'abc' }));
+    expect((read('queue.json') as unknown as QueueJson).issues!['10'].landed_deps).toEqual([5]);
+  });
+
+  test('#2956 a recorded one that is open again is unmet again', async () => {
+    await run({ issues: [dependsOn(5)], issueViews: { 5: issue(5, { state: 'CLOSED' }) }, prs: { all: [] } });
+    await run({ issues: [dependsOn(5), issue(5, { milestone: { title: 'other' } })], prs: { all: [] } });
+    expect((read('queue.json') as unknown as QueueJson).issues!['10'].landed_deps).toBeUndefined();
   });
 });

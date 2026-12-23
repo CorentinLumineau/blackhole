@@ -50,6 +50,7 @@ type GiteaApiIssueRow = {
   state?: string;
   updated_at?: string | null;
   assignees?: Array<{ login?: string }> | null;
+  pull_request?: unknown;
 };
 
 /** Gitea REST pull request row, as `gt api` prints it. */
@@ -165,6 +166,7 @@ function mapIssue(row: GiteaApiIssueRow): ForgeIssue {
     labels: row.labels ?? [],
     milestone: row.milestone ?? null,
     state: (row.state ?? 'open').toUpperCase() === 'CLOSED' ? 'CLOSED' : 'OPEN',
+    ...(row.pull_request ? { pullRequest: true } : {}),
     ...(assignees ? { assignees } : {}),
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   };

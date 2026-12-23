@@ -191,7 +191,7 @@ Before spawning the background `orchestrator`, run `bun run scripts/doctor.ts` f
 Per `coordinator-dashboard.md`, print the **full** dashboard markdown to the user (not a one-line summary):
 
 1. **Before spawning orchestrator** — run `bun run scripts/campaign-status.ts` and print the complete output, then publish or refresh the status page (`status-page.md` § Refresh procedure) unless `status_page.enabled` is `false`. This holds on every `run` start, first bootstrap and routine resume alike. The printed dashboard is not the page.
-2. **After orchestrator background turn completes** — run `bun run scripts/campaign-status.ts`, print the complete output, then resume the orchestrator if work remains and the queue is not blocked on user input. The coordinator does **not** monitor individual worker completions — the orchestrator's in-turn barrier owns that; resume only on orchestrator idle, not per-worker idle (#152 auto-resume is out of scope).
+2. **After orchestrator background turn completes** — run `bun run scripts/campaign-status.ts`, print the complete output, then resume the orchestrator if an issue can still progress without the owner (one issue waiting on the owner holds no other back). The coordinator does **not** monitor individual worker completions — the orchestrator's in-turn barrier owns that; resume only on orchestrator idle, not per-worker idle (#152 auto-resume is out of scope).
 3. **On user status request** — run `bun run scripts/campaign-status.ts` and print the complete output; do not spawn workers.
 
 **Anti-pattern:** "Turn N complete" without printing the dashboard.

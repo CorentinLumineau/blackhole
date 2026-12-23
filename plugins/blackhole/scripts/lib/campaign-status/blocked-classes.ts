@@ -1,4 +1,4 @@
-import { DONE_STATUSES } from './queue.ts';
+import { unmetDependencies } from './queue.ts';
 import { laneOfLabel, ownLanes } from '../lane.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { isPeerHold } from '../peer-campaigns.ts';
@@ -56,11 +56,7 @@ export function waitReason(
   }
   if (notes.startsWith('merge-conflict-semantic')) return { waitsOn: 'merge-conflict', owner: false };
   if (/overlap with #\d+/.test(notes)) return { waitsOn: 'overlap', owner: false };
-  const unmet = (issue.depends_on ?? []).some((d) => {
-    const dep = issues[String(d)];
-    return dep != null && !DONE_STATUSES.includes(dep.status ?? '');
-  });
-  return { waitsOn: unmet ? 'dependency' : 'other', owner: false };
+  return { waitsOn: unmetDependencies(issue, issues).length ? 'dependency' : 'other', owner: false };
 }
 
 /** The first `in-progress:*` / `agent:*` label naming a lane other than the campaign's own, or null. Without a lane the own set is the legacy `claude` and `blackhole`. */
