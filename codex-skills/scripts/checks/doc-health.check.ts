@@ -3,7 +3,7 @@ import * as path from 'path';
 import { parseMdFrontmatter, parseFrontmatterFields } from '../lib/build/content.ts';
 import { parseIndexTableRows, walkMdFilesAbs } from '../lib/check-common.ts';
 import { BUNDLED_DOC_CONTRACT, resolveDocContract, type ArchiveRule, type DocContract } from '../lib/doc-contract.ts';
-import { buildDocIndexRows, diffDocIndexRows, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, type DocIndexDiff } from '../lib/doc-index-generate.ts';
+import { buildDocIndexRows, diffDocIndex, FOREIGN_INDEX_NOTE, isArchivedDocPath, isRegenerableRootIndex, MISORDERED_INDEX, type DocIndexDiff } from '../lib/doc-index-generate.ts';
 import { findAdrsMissingIndexRow } from '../lib/adr-index-presence.ts';
 import { adrStatusDetail, docTypeDetail, nonEnumStatusDetail } from '../lib/doc-status-vocabulary.ts';
 import { malformedTriggerDetail } from '../lib/review-trigger-grammar.ts';
@@ -84,14 +84,14 @@ export const parseRootIndexRows = parseIndexTableRows;
 export { appendIndexRowIfAbsent, type RootIndexRow } from '../lib/check-common.ts';
 
 // Issue #832 (ADR-031 Phase 2): V-DOCHEALTH-01/02/04 all consume one shared diff
-// (`diffDocIndexRows`, doc-index-generate.ts) between the committed INDEX.md rows and the
+// (`diffDocIndex`, doc-index-generate.ts) between the committed INDEX.md rows and the
 // generator's own frontmatter-derived rows, computed once per call — retargeted off the former
 // raw file-tree-walk set comparison so a doc's frontmatter is the single source of truth for
 // what its INDEX.md row should say. `null` (INDEX.md absent) is the pre-existing SKIP branch.
-const docIndexDiff = (docsDir: string, rule?: ArchiveRule): ReturnType<typeof diffDocIndexRows> | null => {
+const docIndexDiff = (docsDir: string, rule?: ArchiveRule): DocIndexDiff | null => {
   const indexAbs = path.join(docsDir, 'INDEX.md');
   if (!fs.existsSync(indexAbs)) return null;
-  return diffDocIndexRows(parseRootIndexRows(fs.readFileSync(indexAbs, 'utf-8')), buildDocIndexRows(docsDir, rule));
+  return diffDocIndex(fs.readFileSync(indexAbs, 'utf-8'), buildDocIndexRows(docsDir, rule));
 };
 
 // V-DOCHEALTH-01 (blocking): every INDEX.md row resolves to an existing, eligible file.
@@ -190,9 +190,8 @@ export const findStaleIndexRows = (diff: DocIndexDiff): string[] => diff.stale;
 export const evaluateStaleIndexContent = (docsDir: string, rule?: ArchiveRule): CheckResult => {
   const diff = docIndexDiff(docsDir, rule);
   const stale = diff ? findStaleIndexRows(diff) : [];
-  return stale.length
-    ? { id: 'V-DOCHEALTH-04', ok: false, detail: `INDEX.md row content stale vs. frontmatter: ${stale.join(', ')}` }
-    : { id: 'V-DOCHEALTH-04', ok: true };
+  const detail = stale.length ? `INDEX.md row content stale vs. frontmatter: ${stale.join(', ')}` : diff?.misordered && MISORDERED_INDEX;
+  return detail ? { id: 'V-DOCHEALTH-04', ok: false, detail } : { id: 'V-DOCHEALTH-04', ok: true };
 };
 
 // Own tree: consumer file or bundled default only, so an installed mercure never changes `verify`.
