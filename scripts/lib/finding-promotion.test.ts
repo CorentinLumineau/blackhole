@@ -10,7 +10,7 @@ const row = (overrides: Partial<PatternRow> & { id: string }): PatternRow => ({
   status: 'open',
   file: 'src/a.ts',
   line: 3,
-  summary: `summary of ${overrides.id}`,
+  summary: `free text of ${overrides.id}`,
   pattern: 'copied-parser',
   ...overrides,
 });
@@ -138,6 +138,43 @@ describe('recurrence rule', () => {
   });
 });
 
+describe('a ledger that changes during a promotion', () => {
+  const change = (patch: (ledger: { next_id: number; findings: PatternRow[] }) => void) => {
+    const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf-8'));
+    patch(ledger);
+    fs.writeFileSync(ledgerPath, JSON.stringify(ledger));
+  };
+
+  test('keeps what another writer changed or added between the read and the stamp', async () => {
+    write([row({ id: 'F-00001' }), row({ id: 'F-00002' }), row({ id: 'F-00003', pattern: undefined })]);
+    const { adapter } = fakeAdapter();
+    await promote({
+      issueList: async (filter) => {
+        change((ledger) => { ledger.next_id = 142; ledger.findings[2]!.status = 'resolved'; });
+        return adapter.issueList(filter);
+      },
+      issueCreate: async (params) => {
+        change((ledger) => { ledger.findings.push(row({ id: 'F-00004' })); });
+        return adapter.issueCreate(params);
+      },
+    });
+    expect(read().map((f) => [f.id, f.status, f.promotion_issue])).toEqual([
+      ['F-00001', 'open', 901],
+      ['F-00002', 'open', 901],
+      ['F-00003', 'resolved', undefined],
+      ['F-00004', 'open', 901],
+    ]);
+    expect(JSON.parse(fs.readFileSync(ledgerPath, 'utf-8')).next_id).toBe(142);
+  });
+
+  test('a pattern that was not written by --tag-pattern and is no slug files nothing', async () => {
+    write([row({ id: 'F-00001', pattern: 'Free Text' }), row({ id: 'F-00002', pattern: 'Free Text' })]);
+    const { adapter, created } = fakeAdapter();
+    await expect(promote(adapter)).rejects.toThrow('kebab-case');
+    expect(created).toEqual([]);
+  });
+});
+
 describe('the filed issue', () => {
   const bodyOf = async (findings: PatternRow[]) => {
     write(findings);
@@ -154,17 +191,20 @@ describe('the filed issue', () => {
     expect(body).toContain('A written rule alone is never the answer.');
   });
 
-  test('lists each finding with its location and ends with the Pareto line', async () => {
-    const body = await bodyOf([row({ id: 'F-00001', summary: 'asks `@someone`\nto look' }), row({ id: 'F-00002', file: 'src/b.ts', line: null })]);
-    expect(body).toContain('- `F-00001` (`V-DRY-01`) at `src/a.ts:3`: `asks @someone to look`');
-    expect(body).toContain('- `F-00002` (`V-DRY-01`) at `src/b.ts`: `summary of F-00002`');
+  test('lists each finding with its place in the repository and ends with the Pareto line', async () => {
+    const body = await bodyOf([row({ id: 'F-00001', file: 'src/`@someone`\na.ts' }), row({ id: 'F-00002', file: 'src/b.ts', line: null })]);
+    expect(body).toContain('\n- `F-00001` (`V-DRY-01`) at `src/@someone a.ts:3`\n');
+    expect(body).toContain('\n- `F-00002` (`V-DRY-01`) at `src/b.ts`\n');
     expect(body.endsWith('Pareto: gain=6 effort=4 priority=42')).toBe(true);
   });
 
-  test('keeps the summary of a security finding out of the public body', async () => {
-    const body = await bodyOf([row({ id: 'F-00001', vcode: 'V-SEC-01', summary: 'leaks-the-token' }), row({ id: 'F-00002', vcode: 'V-SEC-01', summary: 'leaks-the-key' })]);
-    expect(body).toContain('F-00002');
-    expect(body).not.toContain('leaks-the');
+  test('never publishes a summary, a path outside the repository or the place of a security finding', async () => {
+    const outside = ['/srv/someone/a.ts', '~/a.ts', 'C:\\someone\\a.ts', '\\\\host\\a.ts', '../someone/a.ts', 'src/../../someone/a.ts'];
+    const rows = outside.map((file, i) => row({ id: `F-0001${i}`, file }));
+    const body = await bodyOf([...rows, row({ id: 'F-00002', vcode: 'V-SEC-01', file: 'src/open-door.ts' })]);
+    for (const { id } of rows) expect(body).toContain(`\n- \`${id}\` (\`V-DRY-01\`)\n`);
+    expect(body).toContain('\n- `F-00002` (`V-SEC-01`)\n');
+    expect(body).not.toMatch(/free text|someone|open-door/);
   });
 
   test('carries the campaign scope labels, the campaign label and the Pareto label', async () => {

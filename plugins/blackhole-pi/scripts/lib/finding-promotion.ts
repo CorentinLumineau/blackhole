@@ -16,7 +16,6 @@ export type PatternRow = {
   status?: string | null;
   file?: string | null;
   line?: number | null;
-  summary?: string;
   pattern?: string;
   promotion_issue?: number | null;
   [key: string]: unknown;
@@ -32,8 +31,12 @@ const RECURRENCE_THRESHOLD = 2;
 // The title dedup must see every issue ever filed; an adapter's default page cap would hide old ones.
 const TITLE_SEARCH_LIMIT = 100_000;
 const SCORE = { gain: 6, effort: 4 };
-const SUMMARY_MAX = 200;
+const SPAN_MAX = 200;
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+const requireSlug = (pattern: string): void => {
+  if (!SLUG.test(pattern)) throw new Error(`pattern ${JSON.stringify(pattern)} is not a kebab-case slug`);
+};
 
 const LADDER = [
   '1. Types: make the wrong form fail to type-check.',
@@ -67,18 +70,23 @@ const isDue = (rows: PatternRow[], pattern: string): boolean => {
 const stamp = (rows: PatternRow[], pattern: string, issue: number): PatternRow[] =>
   rows.map((r) => (r.pattern === pattern && !r.promotion_issue ? { ...r, promotion_issue: issue } : r));
 
-// Ledger text is untrusted and the issue may be public: one line, inside a code span so that no
-// mention or markup in it takes effect.
+// Ledger text is untrusted: one line, inside a code span so that no mention or markup in it takes effect.
 const codeSpan = (text: string): string => {
   const flat = text.replace(/`/g, '').replace(/\s+/g, ' ').trim();
-  return `\`${flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat}\``;
+  return `\`${flat.length > SPAN_MAX ? `${flat.slice(0, SPAN_MAX - 1)}…` : flat}\``;
 };
 
+/** A path inside the repository: an absolute one, or one that leaves it, names the machine the finding was made on. */
+const isRepoPath = (file: string): boolean => !/^(?:[\\/~]|[a-z]:)/i.test(file) && !file.split(/[\\/]/).includes('..');
+
+/**
+ * The issue may be public and nobody reads it before it is filed, so it never carries a summary, which is free text,
+ * nor the place of a security finding, which may still be open. The id leads back to both in the ledger.
+ */
 const findingLine = (row: PatternRow): string => {
-  const at = row.file ? ` at ${codeSpan(row.line ? `${row.file}:${row.line}` : row.file)}` : '';
-  // A security finding's summary describes the weakness, so it stays in the ledger.
-  const summary = row.summary && !row.vcode?.startsWith('V-SEC-') ? `: ${codeSpan(row.summary)}` : '';
-  return `- ${codeSpan(row.id)} (${codeSpan(row.vcode ?? '')})${at}${summary}`;
+  const isPublishable = row.file && isRepoPath(row.file) && !row.vcode?.startsWith('V-SEC-');
+  const at = isPublishable ? ` at ${codeSpan(row.line ? `${row.file}:${row.line}` : row.file!)}` : '';
+  return `- ${codeSpan(row.id)} (${codeSpan(row.vcode ?? '')})${at}`;
 };
 
 const issueBody = (pattern: string, rows: PatternRow[]): string =>
@@ -111,10 +119,14 @@ const readLedger = (ledgerPath: string): Ledger => {
   return ledger as Ledger;
 };
 
-/** Installs `findings` through the write guard; an unchanged ledger is left untouched. */
-const writeLedger = (ledgerPath: string, ledger: Ledger, findings: PatternRow[]): void => {
-  const current = readLedger(ledgerPath).findings;
-  if (JSON.stringify(current) === JSON.stringify(findings)) return;
+/**
+ * Applies `update` to the ledger as it is on disk now and installs it through the write guard: another writer may have
+ * changed rows since the caller read them. An unchanged ledger is left untouched.
+ */
+const updateLedger = (ledgerPath: string, update: (rows: PatternRow[]) => PatternRow[]): void => {
+  const ledger = readLedger(ledgerPath);
+  const findings = update(ledger.findings);
+  if (JSON.stringify(ledger.findings) === JSON.stringify(findings)) return;
   const result = installStateFile({
     livePath: ledgerPath,
     archiveDir: path.join(path.dirname(ledgerPath), 'archive'),
@@ -124,24 +136,31 @@ const writeLedger = (ledgerPath: string, ledger: Ledger, findings: PatternRow[])
   if (!result.ok) throw new Error(`state-write-guard refused install: ${result.reason}`);
 };
 
+/** Gives the rows of an already promoted pattern the number the others carry. */
+const stampKnown = (rows: PatternRow[]): PatternRow[] =>
+  patternsOf(rows).reduce((acc, pattern) => {
+    const issue = promotionOf(acc, pattern);
+    return issue ? stamp(acc, pattern, issue) : acc;
+  }, rows);
+
 /**
  * Names the lesson of the rows `ids`; all or nothing. A row moved to another pattern loses
  * `promotion_issue`, which belongs to the pattern it leaves.
  */
 export function tagPattern(ledgerPath: string, ids: string[], pattern: string): void {
-  if (!SLUG.test(pattern)) throw new Error(`pattern ${JSON.stringify(pattern)} is not a kebab-case slug`);
+  requireSlug(pattern);
   if (ids.length === 0) throw new Error('--ids names no finding');
-  const ledger = readLedger(ledgerPath);
-  const known = new Set(ledger.findings.map((f) => String(f.id)));
-  const unknown = ids.filter((id) => !known.has(id));
-  if (unknown.length) throw new Error(`no finding with id ${unknown.join(', ')}`);
   const wanted = new Set(ids);
-  const findings = ledger.findings.map((row) => {
-    if (!wanted.has(String(row.id)) || row.pattern === pattern) return row;
-    const { promotion_issue: _old, ...rest } = row;
-    return { ...rest, pattern };
+  updateLedger(ledgerPath, (rows) => {
+    const known = new Set(rows.map((row) => String(row.id)));
+    const unknown = ids.filter((id) => !known.has(id));
+    if (unknown.length) throw new Error(`no finding with id ${unknown.join(', ')}`);
+    return rows.map((row) => {
+      if (!wanted.has(String(row.id)) || row.pattern === pattern) return row;
+      const { promotion_issue: _old, ...rest } = row;
+      return { ...rest, pattern };
+    });
   });
-  writeLedger(ledgerPath, ledger, findings);
 }
 
 export type PromotionResult = {
@@ -168,17 +187,12 @@ export async function promoteFindings({
   dryRun?: boolean;
 }): Promise<PromotionResult> {
   if (!fs.existsSync(ledgerPath)) throw new Error(`Ledger file not found: ${ledgerPath}`);
-  const ledger = readLedger(ledgerPath);
-  let findings = ledger.findings;
-  for (const pattern of patternsOf(findings)) {
-    const issue = promotionOf(findings, pattern);
-    if (issue) findings = stamp(findings, pattern, issue);
-  }
-
+  const findings = stampKnown(readLedger(ledgerPath).findings);
   const due = patternsOf(findings).filter((p) => !promotionOf(findings, p) && isDue(findings, p));
   const result: PromotionResult = { due, filed: [], reused: [] };
+  due.forEach(requireSlug);
   if (dryRun) return result;
-  writeLedger(ledgerPath, ledger, findings);
+  updateLedger(ledgerPath, stampKnown);
   if (due.length === 0) return result;
 
   const issues = await adapter.issueList({ state: 'all', limit: TITLE_SEARCH_LIMIT });
@@ -187,8 +201,7 @@ export async function promoteFindings({
     const existing = issues.find((i) => i.title === title);
     const number = existing?.number ?? (await adapter.issueCreate({ title, body: issueBody(pattern, findings), labels: issueLabels(config) })).number;
     result[existing ? 'reused' : 'filed'].push({ pattern, number });
-    findings = stamp(findings, pattern, number);
-    writeLedger(ledgerPath, ledger, findings);
+    updateLedger(ledgerPath, (rows) => stamp(rows, pattern, number));
   }
   return result;
 }

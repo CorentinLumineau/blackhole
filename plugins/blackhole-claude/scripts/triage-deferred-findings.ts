@@ -396,7 +396,7 @@ function main(): number {
 // `--ledger`: this script's default ledger sits in its own checkout, and the playbooks run it from
 // the plugin root. The repository and forge of `--promote` likewise come from the campaign that
 // holds the ledger, never from the working directory, or a consumer's findings would be filed on
-// the plugin's repository. An unknown flag is refused, so a misspelt `--dry-run` cannot file.
+// the plugin's repository. A token that no flag takes is refused, so a misspelt `--dry-run` cannot file.
 const PATTERN_FLAGS = ['tag-pattern', 'ids', 'promote'];
 const USAGE = [
   'Usage: bun run scripts/triage-deferred-findings.ts [--dry-run] [--offline] [--ledger <path>] [--queue <path>]',
@@ -412,6 +412,9 @@ export async function runPatternMode(
   try {
     const unknown = unknownFlagKeys(flags, [...PATTERN_FLAGS, 'ledger', 'dry-run']);
     if (unknown.length) throw new Error(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
+    const stray = argv.filter((token, i) => !token.startsWith('--') && !argv[i - 1]?.startsWith('--'));
+    if ('promote' in flags && flags.promote !== true) stray.push(flags.promote);
+    if (stray.length) throw new Error(`unexpected argument(s): ${stray.join(', ')}`);
     const ledgerPath = flags.ledger;
     if (typeof ledgerPath !== 'string' || !path.isAbsolute(ledgerPath)) throw new Error('--ledger <absolute path> is required');
     const dryRun = 'dry-run' in flags;
@@ -438,8 +441,9 @@ export async function runPatternMode(
     if (due.length === 0) console.log('No pattern is due for promotion.');
     else if (dryRun) console.log(`Due (dry run): ${due.join(', ')}`);
     for (const { pattern, number } of reused) console.log(`Promotion of ${pattern} reuses #${number}.`);
-    for (const { pattern, number } of filed) {
-      console.log(`Filed #${number} to promote ${pattern}.`);
+    for (const { pattern, number } of filed) console.log(`Filed #${number} to promote ${pattern}.`);
+    // A reused issue too: the run that filed it may have died before this line.
+    for (const { number } of [...filed, ...reused]) {
       if (config.scope_milestone) console.log(`Set milestone ${config.scope_milestone} on #${number}.`);
     }
     return 0;

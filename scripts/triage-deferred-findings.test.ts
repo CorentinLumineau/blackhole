@@ -532,7 +532,6 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
       ['--tag-pattern', 'copied-parser', '--ledger', ledgerPath],
       ['--ids', 'F-00001', '--ledger', ledgerPath],
       ['--promote', '--tag-pattern', 'copied-parser', '--ids', 'F-00001', '--ledger', ledgerPath],
-      ['--promote', '--dryrun', '--ledger', ledgerPath],
       ['--promote', '--ledger', ledgerPath],
     ];
     config({ forge: 'github' });
@@ -552,6 +551,27 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
     });
     expect(code).toBe(0);
     expect(seen).toEqual([{ repo: 'owner/consumer', forge: 'github' }]);
+  });
+
+  test('--promote files nothing when an argument is not one it takes, so a misspelt --dry-run is safe', async () => {
+    config({ repo: 'owner/consumer', forge: 'github', scope_milestone: 'v2' });
+    await run(['--tag-pattern', 'copied-parser', '--ids', 'F-00001,F-00002', '--ledger', ledgerPath]);
+    const filed: string[] = [];
+    const promote = (...extra: string[]) =>
+      runPatternMode(['--promote', ...extra], () => ({
+        issueList: async () => [],
+        issueCreate: async ({ title, body, labels }) => {
+          filed.push(title);
+          return { number: 7, title, body, labels: labels ?? [], state: 'OPEN', milestone: null };
+        },
+      }));
+    for (const slip of [['--dryrun'], ['dry-run'], ['-dry-run'], ['-n']]) {
+      expect({ slip, code: await promote(...slip, '--ledger', ledgerPath) }).toEqual({ slip, code: 1 });
+      expect({ slip, code: await promote('--ledger', ledgerPath, ...slip) }).toEqual({ slip, code: 1 });
+    }
+    expect(filed).toEqual([]);
+    expect(await promote('--ledger', ledgerPath)).toBe(0);
+    expect(filed).toEqual(['[Kaizen] promote: copied-parser']);
   });
 
   test('--promote with an unusable forge says why', async () => {
