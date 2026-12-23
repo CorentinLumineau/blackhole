@@ -193,11 +193,13 @@ const killTree = (leader: number, signal: NodeJS.Signals, pids?: readonly number
  * Kills what a dead leader left in its group, with the descendants of each member. A live process with the leader's pid
  * is a stranger that got the number again, so its group is left alone.
  */
-const killOrphans = (leader: number): void => {
+const killOrphans = (leader: number, error: (line: string) => void): void => {
   const rows = psRows();
   if (rows.some((r) => r.pid === leader)) return;
   const members = rows.filter((r) => r.pgid === leader).flatMap((r) => descendantPids(rows, r.pid));
-  if (members.length > 0) killTree(leader, 'SIGKILL', members);
+  if (members.length === 0) return;
+  error(`[test-ci] the pass died before its command did, killing what it left: pid ${members.join(', ')}`);
+  killTree(leader, 'SIGKILL', members);
 };
 
 /** `cmd` under a shell that writes its exit code to `record`. Windows has no `sh` to rely on and runs `cmd` as it is. */
@@ -295,7 +297,7 @@ const runBounded = async (
   process.off('SIGTERM', onTerm);
   const code = recorded();
   // Without a record the wrapper died before its command did, so the command may still run.
-  if (wrapped && code === undefined && outcome !== 'stalled') killOrphans(pgid);
+  if (wrapped && code === undefined && outcome !== 'stalled') killOrphans(pgid, error);
   if (typeof outcome === 'number') return outcome;
   if (code !== undefined || outcome === 'ended') {
     child.unref();
