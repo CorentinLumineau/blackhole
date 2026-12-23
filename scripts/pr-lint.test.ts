@@ -24,8 +24,9 @@ case "$*" in
     if [ -n "$FAKE_TITLE_FAIL" ]; then exit 1; fi
     printf '%s\\n' "$FAKE_TITLE" ;;
   *"/issues/"*) printf '%s\\n' "$FAKE_LABELS" ;;
-  *"/files"*removed*) printf '%s\\n' "\${FAKE_KEPT_FILES:-\${FAKE_FILES:-a.txt}}" ;;
-  *"/files"*) printf '%s\\n' "\${FAKE_FILES:-a.txt}" ;;
+  *"/files"*)
+    printf '%s\\n' "\${FAKE_FILES:-a.txt}" | while IFS= read -r f; do printf 'modified\\t%s\\n' "$f"; done
+    if [ -n "$FAKE_REMOVED" ]; then printf 'removed\\t%s\\n' "$FAKE_REMOVED"; fi ;;
   *"/commits"*) printf '%s\\n' "$FAKE_COMMITS" ;;
   *"/pulls/"*) jq -n --arg b "$FAKE_BODY" --arg h "$FAKE_HEAD" '{body: $b, base: {ref: "main"}, head: {ref: $h}, user: {type: "Bot"}}' ;;
   *default_branch*) echo main ;;
@@ -297,7 +298,7 @@ describe.skipIf(IS_WINDOWS)('pr-lint review trace', () => {
   });
 
   test.each([
-    ['only deletes the document', { FAKE_FILES: DOC, FAKE_KEPT_FILES: 'scripts/x.ts' }],
+    ['only deletes the document', { FAKE_REMOVED: DOC }],
     ['has a branch about releases', { FAKE_HEAD: 'claude/release-notes' }],
   ])('a PR that %s is warned', (_name, env) => {
     expect(lint(['ready'], env).out).toContain('::warning::Review trace: no review document');

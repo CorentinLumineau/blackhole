@@ -15,7 +15,8 @@ base=$(jq -r '.base.ref' <<<"$pr")
 default_branch=$(gh api "repos/$REPO" -q .default_branch)
 
 # All changed files, paginated (REST, 100 per page, up to GitHub's 3000-file cap).
-files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[].filename')
+file_rows=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[] | "\(.status)\t\(.filename)"')
+files=$(cut -f2- <<<"$file_rows")
 
 # Issues the body closes. GitHub resolves a closing keyword only on a PR targeting the default
 # branch, so a stacked PR has none and links with 'Part of #N'. Guard against preceding hyphens
@@ -78,8 +79,8 @@ rm -rf "$golden_tmp"
 # are exempt by branch name, not by a bot author: coding agents open PRs as bots too. A warning, because the document is promoted only once CI is green: a failing check would hold back that promotion.
 if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)release[-/]v?[0-9]'; then
   review_tmp=$(mktemp -d)
-  # A deleted document is no trace, so `files`, which lists it too, does not serve here.
-  gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files?per_page=100" -q '.[] | select(.status != "removed") | .filename' >"$review_tmp/files"
+  # A deleted document is no trace.
+  awk '!/^removed\t/ { sub(/^[^\t]*\t/, ""); print }' <<<"$file_rows" >"$review_tmp/files"
   printf '%s\n' "$body" >"$review_tmp/body"
   : >"$review_tmp/issues"
   for n in ${closing_issues:-${ref:-}}; do

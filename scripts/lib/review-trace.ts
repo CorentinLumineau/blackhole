@@ -11,7 +11,7 @@ export type LinkedIssue = { number: number; title: string };
 /** A reason holds a letter or digit; the `<reason>` placeholder is none. */
 const SKIPPED = /^Review: skipped,[^<\n]*[\p{L}\p{N}]/mu;
 /** What a reader of the rendered body does not see as its text: HTML comments and code fences, an unclosed one up to the end. */
-const NOT_SHOWN = /<!--[\s\S]*?(?:-->|$)|(?<![^\n]) {0,3}(```|~~~)[\s\S]*?(?:\n {0,3}\1|$)/g;
+const NOT_SHOWN = /<!--[\s\S]*?(?:-->|$)|(?<![^\n]) {0,3}(`{3,}(?=[^`\n]*(?:\n|$))|~{3,})[\s\S]*?(?:\n {0,3}\1[`~]*[ \t]*(?=\r?\n|$)|$)/g;
 
 /** Why the pull request shows no review, or null when it does. */
 export const missingReviewTrace = (files: string[], body: string, issues: LinkedIssue[]): string | null => {
