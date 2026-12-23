@@ -509,6 +509,7 @@ describe('repo-state-guard fast-forward (#2868)', () => {
         expect(() => recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve')).toThrow('that question is now PD-2');
         expect(rowsOf(a, OWNER)).toEqual([]);
 
+        write(a, QUEUE, queueAt(T(1), {}));
         recordIn(a, 'decide');
         expect(park('7')).not.toContain('was last told for');
         recordIn(a, 'resolve', '--id', 'PD-1', '--answer', 'Approve');
