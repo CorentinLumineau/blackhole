@@ -93,6 +93,8 @@ describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a rec
       for (const file of [secret, path.join(sandbox, 'body.md'), path.join(scratchpad, 'body.md')]) fs.writeFileSync(file, `Closes #1 from ${file}\n`);
       fs.symlinkSync(secret, path.join(sandbox, 'link.md'));
       fs.symlinkSync(dir, path.join(scratchpad, 'up'));
+      fs.mkdirSync(path.join(dir, 'other'));
+      fs.symlinkSync(path.join(dir, 'other'), path.join(sandbox, 'away'));
       const create = (file: string, stdin?: string) => {
         fs.writeFileSync(statePath, JSON.stringify({ repo: 'a/b', issues: [{ number: 1, title: 't' }], prs: [] }));
         const { status, stderr } = runForgeCall({ statePath, logPath, sandbox, stdin, argv: ['pr', 'create', '--title', 'T', '--head', 'feat', '--body-file', file] });
@@ -106,6 +108,10 @@ describe.skipIf(process.platform === 'win32')('runForgeCall --body-file in a rec
       for (const file of outside) {
         expect(create(file)).toEqual({ status: 1, stderr: `open ${file}: outside the sandbox of this recorded run\n`, body: undefined });
       }
+      // Written out, since `path.join` would drop the `..`: the system follows `away` first, and would open the secret.
+      const throughLink = `${sandbox}/away/../secret.txt`;
+      expect(fs.existsSync(throughLink)).toBe(true);
+      expect(create(throughLink)).toEqual({ status: 1, stderr: `open ${throughLink}: no such file or directory\n`, body: undefined });
     } finally {
       fs.rmSync(session, { recursive: true, force: true });
       fs.rmSync(dir, { recursive: true, force: true });
