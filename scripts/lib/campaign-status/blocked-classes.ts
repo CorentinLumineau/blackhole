@@ -15,18 +15,8 @@ export const MERGE_ORDER_CYCLE = /merge-order cycle with #(\d+)/;
 
 export const MERGE_ORDER_CYCLE_WAIT = 'merge-order-cycle';
 
-/** The issues of the merge-order cycle that `start` is on, lowest first: each note names the next one. Empty when its note names none. */
-export function cycleMembers(start: number, issues: Record<string, QueueIssue>): number[] {
-  const members = new Set<number>();
-  let at = start;
-  while (!members.has(at)) {
-    const next = MERGE_ORDER_CYCLE.exec(issues[String(at)]?.notes ?? '')?.[1];
-    if (next === undefined && members.size === 0) return [];
-    members.add(at);
-    if (next !== undefined) at = Number(next);
-  }
-  return [...members].sort((a, b) => a - b);
-}
+/** Someone else is already on the item: the investigator, or the orchestrator that runs the refused gate again. Whoever set the note clears it. */
+export const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 
 /** Default label name for owner-gated issues when `decisions.owner_gate.pending_label` is unset. */
 export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';

@@ -1,4 +1,4 @@
-import { DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
+import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
@@ -32,8 +32,6 @@ const DELIVERED = /^(?:delivered-at-LGTM|needs-chef|needs-owner)/;
 // `awaiting-owner-on-return` repeats `PARK_REASON` (campaign-status/pending-decisions.ts), which cannot be imported here: it closes a load cycle through state-write-guard -> wave-receipt -> wave-plan; pareto-order.test.ts pins the two equal.
 const OWNER_GATE = /awaiting-user|awaiting-plan|linked-pr-landed|awaiting-owner-on-return/;
 const TRUNK_GATE = /waiting-on-trunk-fix/;
-// Someone else is already on it: the investigator, or the orchestrator that runs the refused gate again.
-const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 const SESSION_HOLD = /^another session:/;
 const CI_RED = /\bci-red\b/;
 const REBASE = /\brestack\b|merge-conflict-semantic/;

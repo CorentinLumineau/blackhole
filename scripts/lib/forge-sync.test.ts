@@ -1465,6 +1465,22 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(sync({ queue: q, issues: [issue(8), issue(9)] }).queue.issues['8']).toMatchObject({ status: 'blocked' });
   });
 
+  test.each(['awaiting-user: do not merge, was a merge-order cycle with #9', 'awaiting-design-approval (also on a merge-order cycle with #9)', 'blocked-escalated:Transient:merge-order cycle with #9'])('an owner gate that only mentions a cycle stays when the other issue lands: %s', (notes) => {
+    const r = sync({ queue: queueOf({ '8': { notes } }), issues: [issue(8), issue(9, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+  });
+
+  test('a merge-order cycle that also carries the owner label waits for the owner', () => {
+    const q = queueOf({ '8': { notes: 'merge-order cycle with #9', labels: ['needs-owner'] } });
+    const r = sync({ queue: q, issues: [issue(8, { labels: [{ name: 'needs-owner' }] }), issue(9, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked' });
+  });
+
+  test.each(['investigator-escalated', 'dispatch-refused'])('an entry noted %s keeps its note when a blocker lands', (notes) => {
+    const r = sync({ queue: queueOf({ '8': { depends_on: [7], notes } }), issues: [issue(8), issue(7, { state: 'CLOSED' })] });
+    expect(r.queue.issues['8']).toMatchObject({ status: 'blocked', notes });
+  });
+
   test('a blocker already done in the queue and closed on the forge releases without a closed-list read', () => {
     const q = queueOf({ '8': { depends_on: [7], notes: 'blocked' }, '7': { status: 'merged' } });
     const r = sync({ queue: q, issues: [issue(8)] });

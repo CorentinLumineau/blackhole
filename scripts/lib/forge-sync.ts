@@ -5,7 +5,7 @@ import { auditKey, isAuditIssue, issueMatchesScope, openAuditIssue, type Campaig
 import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { parseFoldMarker, type PrLanding } from './forge-adapter/pr-landing.ts';
 import { reviewOf } from './campaign-status/pr-signals.ts';
-import { MERGE_ORDER_CYCLE, foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
+import { BEING_RESOLVED, MERGE_ORDER_CYCLE_WAIT, foreignLaneLabel, isOwnLaneBranch, waitReason } from './campaign-status/blocked-classes.ts';
 import { closedIssues } from './campaign-status/merged.ts';
 import { latestClosingPrActivity } from './forge-adapter/claim.ts';
 import { STALE_PR_HOURS, supersededBy } from './pr-state.ts';
@@ -373,9 +373,9 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
   return [...out].sort((a, b) => a - b);
 }
 
-/** A `blocked` entry the recheck may look at: no lane or peer hold and none of the notes that carry their own decision. */
+/** A `blocked` entry the recheck may look at: no lane or peer hold, nobody at work on it, and none of the notes that carry their own decision. */
 /** A `blocked` entry in phase `done` is a split parent: it only tracks its children, so there is nothing to release. */
-const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim());
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
 const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => rechecks(e) && waitReason(e, queue).owner;
@@ -594,8 +594,9 @@ export function syncQueue(input: SyncInput): SyncResult {
       } else if (rc?.read?.has(key) && (!decision || !fresh || decision.id === entry.recheck_decision)) {
         issues[key] = { ...entry, recheck_at: rc.readAt };
       }
-      // The other side of a cycle landing ends the wait without an answer.
-      if (issues[key].status === 'ready' || !MERGE_ORDER_CYCLE.test(entry.notes ?? '')) continue;
+      // The other side of a cycle landing ends the wait without an answer, unless the owner label holds the entry too.
+      const onlyCycle = waitReason(entry, issues).waitsOn === MERGE_ORDER_CYCLE_WAIT && !waitReason({ ...entry, notes: null }, issues).owner;
+      if (issues[key].status === 'ready' || !onlyCycle) continue;
     }
     const blockers = blockersOf(key, entry);
     if (blockers.length > 0 && blockers.every(landedOnForge)) {

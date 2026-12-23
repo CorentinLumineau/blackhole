@@ -187,9 +187,23 @@ describe('issue 2911: the blocked return of a merge-order cycle', () => {
     expect(out[0].blocks).toEqual([4, 5, 6, 7]);
   });
 
-  test('is asked on the issue that is still blocked when the other one is not', () => {
-    const out = blockedReturnDecisions({ ...cycle({ '9': 8 }), '8': { status: 'ready' } as QueueIssue }, [], NOW_ISO);
-    expect(out.map((d) => d.id)).toEqual(['BR-9']);
+  test.each<[string, Record<string, QueueIssue>]>([
+    ['no longer blocked', { '8': { status: 'ready' } }],
+    ['merged', { '8': { status: 'merged', notes: 'merge-order cycle with #9' } }],
+    ['gone from the queue', {}],
+  ])('offers only the issue that is still blocked when the other one is %s', (_name, other) => {
+    const out = blockedReturnDecisions({ ...cycle({ '9': 8 }), ...other }, [], NOW_ISO);
+    expect(out.map((d) => [d.id, d.options.map((o) => o.label), d.blocks])).toEqual([['BR-9', ['Merge #9 first', 'Hold'], [9]]]);
+  });
+
+  test.each<[number, number]>([[8, 9], [9, 8]])('#%i on the cycle and #%i at an approval gate are two questions', (on, gated) => {
+    const out = blockedReturnDecisions({ ...cycle({ [on]: gated }), [gated]: { status: 'blocked', notes: 'awaiting-design-approval' } }, [], NOW_ISO);
+    expect(out.map((d) => [d.id, d.options[0].label, d.blocks]).sort()).toEqual([[`BR-${on}`, `Merge #${on} first`, [on]], [`BR-${gated}`, 'Approve', [gated]]].sort());
+  });
+
+  test('a cycle with one issue at an approval gate still asks once for the others', () => {
+    const out = blockedReturnDecisions({ ...cycle({ '4': 6, '5': 4 }), '6': { status: 'blocked', notes: 'awaiting-design-approval' } }, [], NOW_ISO);
+    expect(out.map((d) => [d.id, d.blocks])).toEqual([['BR-4', [4, 5]], ['BR-6', [6]]]);
   });
 });
 
