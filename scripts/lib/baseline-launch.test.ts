@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { declaredLists, findSeededBaselines, isSeededBaselineFile } from './baseline-launch.ts';
+import { declaredLists, findSeededBaselines } from './baseline-launch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
@@ -12,22 +12,30 @@ const change = (status: string[], head: Record<string, string>, base: Record<str
 
 const added = (file: string, content: string): string[] => change([`A\t${file}`], { [file]: content });
 
+const refused = (file: string): string => `${file}: a new baseline must start empty (settings go under "meta")`;
+
 describe('a new baseline file', () => {
   test.each([
     ['config/x-baseline.json', '{"entries":["a.ts"]}'],
     ['config/x-baseline.json', '{"version":1,"no-any":37}'],
     ['config/x-baseline.json', '{"entries":{"a.ts":"too long to split now"}}'],
+    ['config/x-baseline.json', '{"scripts/a.ts":"too long to split now"}'],
+    ['config/x-baseline.json', '{"entries":{"a.ts":true,"b.ts":true}}'],
+    ['config/x-baseline.json', '{"no-any":"37"}'],
+    ['config/x-baseline.yml', 'entries:\n  a.ts:\n  b.ts:\n'],
     ['config/x-baseline.yml', 'entries:\n  - a.ts\n'],
     ['config/x-baseline.txt', '# known\na.ts\n'],
     ['e2e/coverage-baseline.json', '{"lines":80,"uncovered":["a.ts"]}'],
     ['fixtures/evals/x-baseline.json', '{"entries":["a.ts"]}'],
   ])('%s that accepts something is refused: %s', (file, content) => {
-    expect(added(file, content)).toEqual([`${file}: a new baseline must start empty`]);
+    expect(added(file, content)).toEqual([refused(file)]);
   });
 
   test.each([
     ['config/x-baseline.json', '{"version":1,"schema_version":2,"note":"why","entries":[],"by_rule":{}}'],
-    ['config/x-baseline.json', '{"no-any":0}'],
+    ['config/x-baseline.json', '{"no-any":0,"no-empty":false}'],
+    ['config/x-baseline.json', '{"meta":{"tool":"eslint","max_lines":300},"entries":[]}'],
+    ['fixtures/evals/score-baseline.json', '{"dimensions":{"quality":{"rows":46,"proof":{"none":37}}}}'],
     ['config/x-baseline.yml', 'version: 1\nentries: []\n'],
     ['config/x-baseline.txt', '# nothing is accepted\n\n'],
     ['e2e/coverage-baseline.json', '{"lines":80,"branches":70}'],
@@ -37,8 +45,8 @@ describe('a new baseline file', () => {
     expect(added(file, content)).toEqual([]);
   });
 
-  test('a baseline that cannot be read is an error, not a pass', () => {
-    expect(() => isSeededBaselineFile('x-baseline.json', '{')).toThrow();
+  test('a baseline that cannot be read is a finding that names it', () => {
+    expect(added('x-baseline.json', '{')).toEqual([expect.stringContaining('x-baseline.json: cannot be read as a baseline: ')]);
   });
 
   test('a file that was there before, grown or renamed, is not new', () => {
@@ -72,6 +80,36 @@ describe('a new list in code', () => {
     expect(change(['M\tscripts/a.ts'], { 'scripts/a.ts': grown }, { 'scripts/a.ts': list })).toEqual([]);
     expect(change(['M\tscripts/a.ts', 'A\tscripts/b.ts'], { 'scripts/a.ts': '', 'scripts/b.ts': grown }, { 'scripts/a.ts': list })).toEqual([]);
     expect(change(['R090\tscripts/a.ts\tscripts/b.ts'], { 'scripts/b.ts': grown }, { 'scripts/a.ts': list })).toEqual([]);
+  });
+
+  test.each([
+    "const NAMES = ['a.ts'];\nconst X_BASELINE = new Set(NAMES);",
+    "const X_BASELINE = NAMES;\nconst NAMES = ['a.ts'];",
+    "const X_BASELINE = ['a.ts'].map((f) => f);",
+    "const X_BASELINE = [].concat(['a.ts']);",
+    'const X_BASELINE = 37;',
+    "const X_BASELINE = { 'a.ts': REASON };",
+    'const X_BASELINE = { ...KNOWN };',
+    "const config = { X_BASELINE: ['a.ts'] };",
+    "class A { static X_BASELINE = ['a.ts']; }",
+  ])('is filled: %s', (source) => {
+    expect([...declaredLists(source)]).toEqual([['X_BASELINE', true]]);
+  });
+
+  test.each([
+    'const X_BASELINE = { version: 1, entries: [] };',
+    "const X_BASELINE = { 'no-any': 0, 'no-empty': false };",
+    "const X_BASELINE = 'config/x-baseline.json';",
+    "const X_BASELINE = loadBaseline('config/x-baseline.json');",
+    'const X_BASELINE = readBaseline(3);',
+    'const X_BASELINE = X_BASELINE;',
+    'const X_BASELINE = new Set(IMPORTED);',
+  ])('is not known to be filled: %s', (source) => {
+    expect([...declaredLists(source)]).toEqual([['X_BASELINE', false]]);
+  });
+
+  test.each(['EXEMPT_PATHS', 'A_EXEMPT_FILES', 'EXEMPT_REL_PATHS'])('%s is a baseline name', (name) => {
+    expect([...declaredLists(`const ${name} = ['a.ts'];`)]).toEqual([[name, true]]);
   });
 
   test('every way to fill a list is read, and nothing else is a list', () => {
@@ -113,7 +151,7 @@ describe('the command', () => {
       commit('empty-baseline.json', '[]');
       expect(run(dir, 'main')).toEqual({ code: 0, err: '' });
       commit('new-baseline.json', '["a.ts"]');
-      expect(run(dir, 'main')).toEqual({ code: 1, err: 'new-baseline.json: a new baseline must start empty\n' });
+      expect(run(dir, 'main')).toEqual({ code: 1, err: `${refused('new-baseline.json')}\n` });
       const unknown = run(dir, 'no-such-branch');
       expect(unknown.code).toBe(1);
       expect(unknown.err).toContain('could not compare with no-such-branch');

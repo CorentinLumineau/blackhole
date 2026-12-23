@@ -125,7 +125,7 @@ fi
 
 # A baseline or exemption list that this PR adds must start empty.
 if ! seeded=$(bun run scripts/lib/baseline-launch.ts --base "$baseline_ref" 2>&1); then
-  while IFS= read -r l; do [ -z "$l" ] || err "Baseline: $l"; done <<<"$seeded"
+  while IFS= read -r l; do [ -z "$l" ] || err "Baseline: $l"; done <<<"${seeded:-baseline-launch.ts failed without a message}"
 fi
 
 [ "$fail" -eq 0 ] && echo "pr-lint: OK"

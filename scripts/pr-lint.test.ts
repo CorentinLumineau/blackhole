@@ -43,6 +43,7 @@ case "$*" in
     exit 1 ;;
   *baseline-launch*)
     case "$*" in *"--base "?*) ;; *) echo "baseline-launch called without --base" >&2; exit 1 ;; esac
+    if [ "$FAKE_SEEDED" = silent ]; then exit 1; fi
     if [ -n "$FAKE_SEEDED" ]; then echo "$FAKE_SEEDED" >&2; exit 1; fi ;;
   *group-closes*|*e2e-inventory*|*e2e/golden*) exec "${process.execPath}" "$@" ;;
 esac
@@ -110,6 +111,12 @@ describe.skipIf(IS_WINDOWS)('pr-lint new baselines', () => {
     const r = lint(['ready'], { FAKE_SEEDED: 'scripts/a.ts: A_ALLOWLIST is new and must start empty' });
     expect(r.code).toBe(1);
     expect(r.out).toContain('::error::Baseline: scripts/a.ts: A_ALLOWLIST is new and must start empty');
+  });
+
+  test('a comparison that dies without a word fails the lint', () => {
+    const r = lint(['ready'], { FAKE_SEEDED: 'silent' });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('::error::Baseline: baseline-launch.ts failed without a message');
   });
 });
 
