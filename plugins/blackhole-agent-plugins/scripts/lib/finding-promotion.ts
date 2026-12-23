@@ -82,14 +82,21 @@ const codeSpan = (text: string): string => {
  */
 const isRepoPath = (file: string): boolean => /^[\w.@+-]+(?:\/[\w.@+-]+)*$/.test(file) && !file.split('/').includes('..');
 
+const isLedgerId = (id: unknown): boolean => /^(?:F-)?\d+$/.test(String(id));
+const isVcode = (vcode: string): boolean => /^V-[A-Z0-9]+(?:-[A-Z0-9]+)*$/.test(vcode);
+
 /**
  * The issue may be public and nobody reads it before it is filed, so it never carries a summary, which is free text,
- * nor the place of a security finding, which may still be open. The id leads back to both in the ledger.
+ * nor the place of a security finding, which may still be open. The id leads back to both in the ledger. A row is not
+ * checked when it is read: a value that lacks its ledger shape is left out, and without a valid code the place is too,
+ * because the finding may be a security one.
  */
 const findingLine = (row: PatternRow): string => {
-  const isPublishable = row.file && isRepoPath(row.file) && !row.vcode?.startsWith('V-SEC-');
-  const at = isPublishable ? ` at ${codeSpan(row.line ? `${row.file}:${row.line}` : row.file!)}` : '';
-  return `- ${codeSpan(row.id)} (${codeSpan(row.vcode ?? '')})${at}`;
+  const id = isLedgerId(row.id) ? codeSpan(String(row.id)) : 'an id that is not in the ledger format';
+  if (!row.vcode || !isVcode(row.vcode)) return `- ${id}`;
+  const isPublishable = row.file && isRepoPath(row.file) && !row.vcode.startsWith('V-SEC-');
+  const at = isPublishable ? ` at ${codeSpan(Number.isInteger(row.line) ? `${row.file}:${row.line}` : row.file!)}` : '';
+  return `- ${id} (${codeSpan(row.vcode)})${at}`;
 };
 
 const issueBody = (pattern: string, rows: PatternRow[]): string =>

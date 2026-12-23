@@ -207,6 +207,23 @@ describe('the filed issue', () => {
     expect(body).not.toMatch(/free text|someone|open-door/);
   });
 
+  test('publishes an id, a code and a line only in the shape the ledger gives them', async () => {
+    const secret = '/srv/someone';
+    const body = await bodyOf([
+      row({ id: 'F-00001' }),
+      row({ id: 'F-00002', line: secret as unknown as number }),
+      row({ id: 'F-00003', vcode: `see ${secret}`, file: 'src/open-door.ts' }),
+      row({ id: 'F-00004', vcode: ' v-sec-01', file: 'src/open-door.ts' }),
+      row({ id: `F-00005 ${secret}` }),
+      row({ id: 6 as unknown as string }),
+    ]);
+    expect(body).toContain('\n- `F-00002` (`V-DRY-01`) at `src/a.ts`\n');
+    expect(body).toContain('\n- `F-00003`\n- `F-00004`\n');
+    expect(body).toContain('\n- an id that is not in the ledger format (`V-DRY-01`) at `src/a.ts:3`\n');
+    expect(body).toContain('\n- `6` (`V-DRY-01`) at `src/a.ts:3`\n');
+    expect(body).not.toMatch(/someone|open-door/);
+  });
+
   test('carries the campaign scope labels, the campaign label and the Pareto label', async () => {
     write([row({ id: 'F-00001' }), row({ id: 'F-00002' })]);
     const { adapter, created } = fakeAdapter();
