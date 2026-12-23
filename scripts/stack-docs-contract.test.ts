@@ -73,9 +73,10 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(body).not.toContain('head sha from step 0.8');
   });
 
-  test('the independence check is given the reviewed head in both docs', () => {
-    for (const doc of [body, section(ref('merge-gate.md'), '## Review independence (unconditional)')]) {
-      expect(doc).toMatch(/check-review-independence\.ts[^`]*--reviewed-head <sha>[^`]*--repo-root/);
-    }
+  test('the independence check is given the reviewed head, and phase-loop routes to that invocation', () => {
+    expect(body).toMatch(/check-review-independence\.ts` as `merge-gate\.md` § Review independence/);
+    expect(section(ref('merge-gate.md'), '## Review independence (unconditional)')).toMatch(
+      /check-review-independence\.ts[^`]*--reviewed-head <sha>[^`]*--repo-root/,
+    );
   });
 });
