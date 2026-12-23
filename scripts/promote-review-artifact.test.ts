@@ -334,3 +334,9 @@ describe('promote-review-artifact CLI', () => {
     expect(stderr).toContain('Usage:');
   });
 });
+
+test.each(['CRITICAL', 'HIGH', 'block'])('#2959 an open %s row makes the artifact CHANGES REQUESTED', (severity) => {
+  const finding = { id: 'F-00001', vcode: 'V-SEC-01', severity, phase: 'review', issue_ref: 1, pr_ref: 2, file: 'a.ts', line: 1, summary: 's', status: 'open' };
+  const out = renderReviewMarkdown({ issueNumber: 1, issueTitle: 't', prNumber: 2, branchName: 'b', headSha: 'abc', ledger: { findings: [finding] }, today: '2026-08-12' });
+  expect(out.verdict).toBe('CHANGES REQUESTED');
+});

@@ -92,3 +92,7 @@ describe('findAuthorClosedWithoutRecheck', () => {
     ).toEqual([]);
   });
 });
+
+test.each(['CRITICAL', 'HIGH', 'MEDIUM'])('#2959 a %s row closed by ruling needs a recheck', (severity) => {
+  expect(findAuthorClosedWithoutRecheck([row({ severity })], 6910, HEAD)).toHaveLength(1);
+});

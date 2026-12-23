@@ -1596,3 +1596,33 @@ describe('playbooks give BLOCK verification one trigger (#2905)', () => {
     expect(ref(name)).not.toMatch(/does not run on non-security-mode|security-mode verification spawn ran|not a security-mode PR's verification spawn/);
   });
 });
+
+describe('#2959 severity is normalised before blockers are counted', () => {
+  const row = (severity: unknown, extra: Partial<Finding> = {}) => baseFinding({ id: 'F-00001', vcode: 'V-SEC-01', severity: severity as string, status: 'open', ...extra });
+  const asPrior = (severity: unknown, extra: Partial<Finding> = {}) =>
+    aggregateReview({ reviewer: { status: 'complete', findings: [] }, issueRef: 1, priorFindings: [row(severity, extra)] });
+  const asReviewer = (severity: unknown) => aggregateReview({ reviewer: { status: 'complete', findings: [row(severity)] }, issueRef: 1 });
+
+  test.each(['CRITICAL', 'HIGH'])('#2959 %s blocks, as a prior row and as a reviewer finding', (severity) => {
+    for (const out of [asPrior(severity), asReviewer(severity)]) {
+      expect(out).toMatchObject({ status: 'changes_requested', lgtm: false, blockers_count: 1 });
+      expect(out.findings[0]!.severity).toBe('BLOCK');
+    }
+  });
+
+  test('#2959 MEDIUM does not block', () => {
+    expect(asPrior('MEDIUM')).toMatchObject({ lgtm: true, blockers_count: 0 });
+    expect(asPrior('MEDIUM').findings[0]!.severity).toBe('WARN');
+  });
+
+  test.each(['block', null, undefined, 'major'])('#2959 an unknown severity %p on a live row is an error', (severity) => {
+    for (const out of [asPrior(severity), asReviewer(severity)]) {
+      expect(out).toMatchObject({ status: 'error', lgtm: false });
+      expect(out.error).toContain('severity');
+    }
+  });
+
+  test('#2959 a closed prior row keeps its own words', () => {
+    expect(asPrior('major', { status: 'intentional' })).toMatchObject({ status: 'approved', lgtm: true });
+  });
+});
