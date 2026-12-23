@@ -5,7 +5,8 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { GIT_NETWORK_TIMEOUT_MS } from './git-network.ts';
-import { validateStateWrite } from './state-write-guard.ts';
+import { installStateFile, validateStateWrite } from './state-write-guard.ts';
+import { receiptId } from './wave-plan.ts';
 import { git, listStateFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
@@ -1096,5 +1097,148 @@ describe('state branch store (ADR-049)', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+type Json = Record<string, any>;
+const readState = (repo: string, name: string): Json => JSON.parse(fs.readFileSync(path.join(repo, '.blackhole', name), 'utf-8'));
+const writeState = (repo: string, name: string, value: unknown) => write(repo, { [`.blackhole/${name}`]: `${JSON.stringify(value, null, 2)}\n` });
+
+/** Two clones of one remote that both start from `seed`: `a` pushed it, `b` pulled it. */
+const twoSlots = (seed: Record<string, unknown>, fn: (a: string, b: string, fresh: () => string) => void) =>
+  withRemote((clone) => {
+    const a = clone('a');
+    for (const [name, value] of Object.entries(seed)) writeState(a, name, value);
+    pushState(a, 'seed');
+    const b = clone('b');
+    pullState(b);
+    let n = 0;
+    fn(a, b, () => {
+      const repo = clone(`verify-${n++}`);
+      expect(pullState(repo).status).toBe('restored');
+      return repo;
+    });
+  });
+
+describe('unpublished dispatches against a moved remote (#2936)', () => {
+  const ready = { status: 'ready', phase: 'implement' };
+  const receiptFor = (issue: number) => {
+    const body = { inputs_digest: 'd'.repeat(64), units: [{ id: `acme#${issue}`, role: 'implementer', step: 'implement', steps: ['implement'] }], actions: [], held: [] };
+    return { ...body, receipt_id: receiptId(body), slots: { slots: 4, test_slots: 1, light_only: false }, at: '2026-12-04T00:00:00.000Z' };
+  };
+  const dispatch = (repo: string, issue: number) => {
+    const receipt = receiptFor(issue);
+    writeState(repo, 'wave-receipt.json', receipt);
+    const queue = readState(repo, 'queue.json');
+    queue.issues[issue] = { ...queue.issues[issue], status: 'in-flight', dispatch: { receipt_id: receipt.receipt_id, role: 'implementer', step: 'implement', at: '2026-12-04T00:00:01.000Z' } };
+    const installed = installStateFile({ livePath: path.join(repo, '.blackhole/queue.json'), archiveDir: path.join(repo, '.blackhole/archive'), content: JSON.stringify(queue), entityKey: 'issues' });
+    expect(installed).toEqual({ ok: true });
+  };
+
+  test.each([
+    ['one receipt', [1]],
+    ['two receipts', [1, 2]],
+  ])('the push merges and publishes the stamps of %s', (_name, issues) => {
+    const seed = { 'config.json': { repo: 'acme' }, 'queue.json': { issues: { '1': ready, '2': ready, '3': ready } } };
+    twoSlots(seed, (a, b, fresh) => {
+      for (const issue of issues) dispatch(a, issue);
+      const queueB = readState(b, 'queue.json');
+      queueB.issues['3'].notes = 'from b';
+      writeState(b, 'queue.json', queueB);
+      pushState(b, 'b');
+
+      expect(pushState(a, 'a').status).toBe('pushed');
+      const published = readState(fresh(), 'queue.json').issues;
+      for (const issue of issues) expect(published[issue].status).toBe('in-flight');
+      expect(published['3'].notes).toBe('from b');
+    });
+  });
+});
+
+describe('decision files written by two slots (#2936)', () => {
+  const row = (text: string, extra: Json = {}) => ({ date: '2026-12-20', text, ...extra });
+  const parked = (id: string, question: string, blocks: number[] = []) => ({ id, question, options: [{ label: 'Yes' }, { label: 'No' }], recommended: 0, blocks, created_at: '2026-12-20T00:00:00.000Z' });
+  const answered = (id: string, question: string, answer: string, refs: number[], date = '2026-12-21') => ({ date, text: `${question} → ${answer}`, refs, id, answer });
+
+  test('owner decisions of both slots survive, on the branch and on both disks', () => {
+    twoSlots({ 'owner-decisions.json': { decisions: [row('base')] } }, (a, b, fresh) => {
+      writeState(a, 'owner-decisions.json', { decisions: [row('base'), row('PR-7: Hold')] });
+      pushState(a, 'a');
+      writeState(b, 'owner-decisions.json', { decisions: [row('base'), row('PR-9: Approve')] });
+      pushState(b, 'b');
+      const texts = (repo: string) => readState(repo, 'owner-decisions.json').decisions.map((d: Json) => d.text);
+      expect(texts(fresh())).toEqual(['base', 'PR-7: Hold', 'PR-9: Approve']);
+      expect(texts(b)).toEqual(['base', 'PR-7: Hold', 'PR-9: Approve']);
+      expect(pushState(a, 'a again').status).toBe('unchanged');
+      expect(texts(a)).toEqual(['base', 'PR-7: Hold', 'PR-9: Approve']);
+    });
+  });
+
+  test.each([
+    ['an older local answer goes before a newer published one', '2026-12-21', 'Hold', '2026-12-22', 'Proceed', 'Proceed'],
+    ['a newer local answer goes after an older published one', '2026-12-22', 'Proceed', '2026-12-21', 'Hold', 'Proceed'],
+    ['on one date a published hold is not released', '2026-12-21', 'Proceed', '2026-12-21', 'Hold', 'Hold'],
+    ['on one date a local hold is not released', '2026-12-21', 'Hold', '2026-12-21', 'Proceed', 'Hold'],
+  ])('%s', (_name, localDate, localAnswer, remoteDate, remoteAnswer, last) => {
+    twoSlots({ 'owner-decisions.json': { decisions: [row('base')] } }, (a, b) => {
+      writeState(a, 'owner-decisions.json', { decisions: [row('base'), { date: remoteDate, text: 'remote', refs: [7], answer: remoteAnswer }] });
+      pushState(a, 'a');
+      writeState(b, 'owner-decisions.json', { decisions: [row('base'), { date: localDate, text: 'local', refs: [7], answer: localAnswer }] });
+      pushState(b, 'b');
+      expect(readState(b, 'owner-decisions.json').decisions.at(-1).answer).toBe(last);
+    });
+  });
+
+  test('parked decisions merge by id, and a removal on either side stays removed', () => {
+    const seed = { 'pending-decisions.json': { next_id: 4, decisions: [parked('PD-1', 'one?'), parked('PD-2', 'two?'), parked('PD-3', 'three?', [1])] } };
+    twoSlots(seed, (a, b, fresh) => {
+      writeState(a, 'pending-decisions.json', { next_id: 5, decisions: [parked('PD-2', 'two?', [8]), parked('PD-3', 'three?', [1, 2]), parked('PD-4', 'from a?')] });
+      pushState(a, 'a');
+      writeState(b, 'pending-decisions.json', { next_id: 4, decisions: [parked('PD-1', 'one?'), parked('PD-3', 'three?', [1, 3])] });
+      pushState(b, 'b');
+      const file = readState(fresh(), 'pending-decisions.json');
+      expect(file.decisions.map((d: Json) => d.id)).toEqual(['PD-3', 'PD-4']);
+      expect([...file.decisions[0].blocks].sort()).toEqual([1, 2, 3]);
+      expect(file.next_id).toBe(5);
+    });
+  });
+
+  test('two questions parked under one id are both kept, the local one renumbered', () => {
+    twoSlots({ 'pending-decisions.json': { next_id: 1, decisions: [] } }, (a, b, fresh) => {
+      writeState(a, 'pending-decisions.json', { next_id: 2, decisions: [parked('PD-1', 'from a?')] });
+      pushState(a, 'a');
+      writeState(b, 'pending-decisions.json', { next_id: 2, decisions: [parked('PD-1', 'from b?')] });
+      pushState(b, 'b');
+      const file = readState(fresh(), 'pending-decisions.json');
+      expect(file.decisions.map((d: Json) => [d.id, d.question])).toEqual([['PD-1', 'from a?'], ['PD-2', 'from b?']]);
+      expect(file.decisions[1].renumbered_from).toEqual(['PD-1']);
+      expect(file.next_id).toBe(3);
+    });
+  });
+
+  test('an id answered locally before publishing is renumbered in the recorded decision too', () => {
+    const seed = { 'pending-decisions.json': { next_id: 1, decisions: [] }, 'owner-decisions.json': { decisions: [] } };
+    twoSlots(seed, (a, b, fresh) => {
+      writeState(a, 'pending-decisions.json', { next_id: 2, decisions: [parked('PD-1', 'from a?')] });
+      pushState(a, 'a');
+      writeState(b, 'pending-decisions.json', { next_id: 2, decisions: [] });
+      writeState(b, 'owner-decisions.json', { decisions: [answered('PD-1', 'from b?', 'Yes', [9])] });
+      pushState(b, 'b');
+      const repo = fresh();
+      expect(readState(repo, 'pending-decisions.json')).toMatchObject({ next_id: 3, decisions: [{ id: 'PD-1', question: 'from a?' }] });
+      expect(readState(repo, 'owner-decisions.json').decisions).toMatchObject([{ id: 'PD-2', text: 'from b? → Yes', renumbered_from: ['PD-1'] }]);
+    });
+  });
+
+  test('a question one slot answered is not asked again by a slot that parked it too', () => {
+    const seed = { 'pending-decisions.json': { next_id: 1, decisions: [] }, 'owner-decisions.json': { decisions: [] } };
+    twoSlots(seed, (a, b, fresh) => {
+      writeState(a, 'pending-decisions.json', { next_id: 2, decisions: [] });
+      writeState(a, 'owner-decisions.json', { decisions: [answered('PD-1', 'same?', 'Yes', [9])] });
+      pushState(a, 'a');
+      writeState(b, 'pending-decisions.json', { next_id: 2, decisions: [parked('PD-1', 'same?', [9])] });
+      pushState(b, 'b');
+      expect(readState(fresh(), 'pending-decisions.json').decisions).toEqual([]);
+    });
   });
 });
