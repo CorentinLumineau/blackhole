@@ -80,15 +80,16 @@ type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; referen
 type GlabPipelineRow = { id: number; sha: string; ref?: string };
 type GlabJobRow = { name: string; status: string; allow_failure?: boolean };
 
-/** The ref of a merged-results or merge-train pipeline. */
-const MERGED_RESULT_REF = /^refs\/merge-requests\/\d+\/(?:merge|train)$/;
+/** The ref of a merged-results (`merge`) or merge-train (`train`) pipeline. */
+const MERGED_RESULT_REF = /^refs\/merge-requests\/\d+\/(merge|train)$/;
 
 const JOB_CONCLUSION: Record<string, ForgeCheck['conclusion']> = {
   success: 'SUCCESS',
   failed: 'FAILURE',
   canceled: 'CANCELLED',
   skipped: 'SKIPPED',
-  // It waits for a person to start it, so it is not running and nothing waits for its result.
+  // It has not run and starts only when a person starts it, so it is neither running nor failed. One that is not
+  // `allow_failure` still blocks the merge on GitLab's side when the project requires a finished pipeline.
   manual: 'SKIPPED',
 };
 const JOB_NOT_STARTED = new Set(['created', 'pending', 'preparing', 'scheduled', 'waiting_for_resource']);
@@ -566,17 +567,22 @@ export class GitLabForgeAdapter implements ForgeAdapter {
 
   /**
    * The newest pipeline that ran on `head`, or null. A merged-results pipeline runs on a merge commit made of the target
-   * branch and the head, so that commit's parents tell which head it tested; only the newest one is asked, because an
-   * older one tested the same head or an earlier one.
+   * branch and the head, so that commit's parents tell which head it tested; only the newest one of each ref is asked,
+   * because an older one tested the same head or an earlier one. A merge train that squashes, rebases or fast-forwards
+   * has no commit with the head as a parent: its pipeline counts when an older one is proven to be the head's, since a
+   * train starts from the head of its moment and no later push came.
    */
   private headPipeline(pipelines: GlabPipelineRow[], head: string): GlabPipelineRow | null {
-    let mergedResultRead = false;
+    const asked = new Set<string>();
+    let unprovenTrain: GlabPipelineRow | null = null;
     for (const pipeline of pipelines.slice().sort((a, b) => b.id - a.id)) {
-      if (pipeline.sha === head) return pipeline;
-      if (mergedResultRead || !MERGED_RESULT_REF.test(pipeline.ref ?? '')) continue;
-      mergedResultRead = true;
+      if (pipeline.sha === head) return unprovenTrain ?? pipeline;
+      const kind = MERGED_RESULT_REF.exec(pipeline.ref ?? '')?.[1];
+      if (!kind || asked.has(kind)) continue;
+      asked.add(kind);
       const commit = runGlabJson<{ parent_ids?: string[] }>(['api', `projects/${encodeURIComponent(this.repo)}/repository/commits/${pipeline.sha}`]);
-      if (commit.parent_ids?.includes(head)) return pipeline;
+      if (commit.parent_ids?.includes(head)) return unprovenTrain ?? pipeline;
+      if (kind === 'train') unprovenTrain = pipeline;
     }
     return null;
   }
@@ -584,7 +590,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   /** The jobs of the head commit's pipeline. A merge request whose pipelines all ran on another commit has one queued check. */
   async prChecks(number: number): Promise<ForgeCheck[]> {
     const project = encodeURIComponent(this.repo);
-    const pipelines = runGlabJson<GlabPipelineRow[]>(['api', `projects/${project}/merge_requests/${number}/pipelines`]);
+    const pipelines = runGlabJson<GlabPipelineRow[]>(['api', `projects/${project}/merge_requests/${number}/pipelines?per_page=${API_PAGE}`]);
     if (pipelines.length === 0) return [];
     const { sha: head } = runGlabJson<GlabMrRow>(['api', `projects/${project}/merge_requests/${number}`]);
     if (!head) throw new Error(`merge request !${number} has no head commit, so no pipeline can be matched to it`);
