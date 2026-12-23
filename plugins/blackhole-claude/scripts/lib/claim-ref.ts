@@ -32,7 +32,8 @@ export const CLAIM_RENEW_MS = 30 * 60_000;
  * `shared`: its state travels on the state branch, so another machine can continue its work.
  */
 export type ClaimHolder = { lane: string; holder: string; host?: string; shared?: true };
-export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string };
+/** `replaced`: the holders whose claim was taken over, latest last. */
+export type ClaimRecord = ClaimHolder & { v: 1; state: 'held' | 'free'; at: string; replaced?: string[] };
 export type ClaimTip = { oid: string; record: ClaimRecord };
 /** `parent` is the tip the writer read, null when it read none. */
 export type ClaimWrite = { issue: number; parent: string | null; record: ClaimRecord };
@@ -111,7 +112,13 @@ export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: num
   return idle > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
 }
 
-const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number): ClaimRecord => ({ v: 1, state, ...me, at: new Date(now).toISOString() });
+const MAX_REPLACED = 20;
+
+/** The next record on top of `before`; a holder that claims again leaves the replaced ones. */
+const recordOf = (state: ClaimRecord['state'], me: ClaimHolder, now: number, before?: ClaimRecord): ClaimRecord => {
+  const replaced = [...new Set([...(before?.replaced ?? []), ...(before ? [before.holder] : [])])].filter((h) => h !== me.holder).slice(-MAX_REPLACED);
+  return { v: 1, state, ...me, ...(replaced.length ? { replaced } : {}), at: new Date(now).toISOString() };
+};
 
 export type AcquireOutcome = {
   won: number[];
@@ -142,7 +149,7 @@ export function acquireClaims(store: ClaimStore, issues: number[], me: ClaimHold
     const want = issues.filter((n) => !lost.some((l) => l.issue === n));
     const before = new Map(want.flatMap((n) => (tips.has(n) ? [[n, (tips.get(n) as ClaimTip).record] as const] : [])));
     if (!want.length) return { won: [], lost, before };
-    const { landed, reason } = store.write(want.map((issue) => ({ issue, parent: tips.get(issue)?.oid ?? null, record: recordOf('held', me, now) })), { atomic: true });
+    const { landed, reason } = store.write(want.map((issue) => ({ issue, parent: tips.get(issue)?.oid ?? null, record: recordOf('held', me, now, tips.get(issue)?.record) })), { atomic: true });
     if (landed.length === want.length) return { won: want, lost, before };
     last = { tips, want, reason: reason ?? 'the push failed' };
   }
@@ -154,7 +161,7 @@ function rewrite(store: ClaimStore, tips: Map<number, ClaimTip>, issues: number[
   const writes = issues.flatMap((issue) => {
     const tip = tips.get(issue);
     if (!tip || standingOf(tip.record, me, now) !== 'mine' || now - Date.parse(tip.record.at) < olderThan) return [];
-    return [{ issue, parent: tip.oid, record: recordOf(state, me, now) }];
+    return [{ issue, parent: tip.oid, record: recordOf(state, me, now, tip.record) }];
   });
   return writes.length ? store.write(writes, { atomic: false }).landed : [];
 }
@@ -170,7 +177,8 @@ export type ClaimCheck = { verdict: 'OWN' } | { verdict: 'NONE' } | { verdict: '
 /**
  * Whether `me` still holds `issue`, asked before a push and before a merge; an own claim is renewed, so it cannot expire in
  * between. An expired claim it is the successor of is taken over: a PR that only waits for its merge is never dispatched
- * again, so nothing else would claim it for a new container.
+ * again, so nothing else would claim it for a new container. A holder that was itself replaced gets nothing back this way:
+ * its work is the older one, and only a new dispatch may give it the issue again.
  */
 export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, now: number): ClaimCheck {
   const judge = (tips: Map<number, ClaimTip>): ClaimCheck => {
@@ -180,7 +188,7 @@ export function checkClaim(store: ClaimStore, issue: number, me: ClaimHolder, no
   };
   const tips = store.read([issue]);
   const tip = tips.get(issue);
-  if (tip && standingOf(tip.record, me, now) === 'expired' && isSuccessor(tip.record, me)) {
+  if (tip && standingOf(tip.record, me, now) === 'expired' && isSuccessor(tip.record, me) && !tip.record.replaced?.includes(me.holder)) {
     const { won } = acquireClaims(store, [issue], me, now);
     return won.length ? { verdict: 'OWN' } : judge(store.read([issue]));
   }
@@ -203,7 +211,8 @@ function parseRecord(message: string, committed: string): ClaimRecord {
   try {
     const r = JSON.parse(message) as Partial<ClaimRecord>;
     if (r.v === 1 && (r.state === 'held' || r.state === 'free') && LANE_NAME.test(r.lane ?? '') && /^[0-9a-f]{12}$/.test(r.holder ?? '') && Number.isFinite(Date.parse(r.at ?? ''))) {
-      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), at: r.at as string };
+      const replaced = Array.isArray(r.replaced) ? r.replaced.filter((h) => /^[0-9a-f]{12}$/.test(h)) : [];
+      return { v: 1, state: r.state, lane: r.lane as string, holder: r.holder as string, ...(/^[0-9a-f]{12}$/.test(r.host ?? '') ? { host: r.host } : {}), ...(r.shared === true ? { shared: true } : {}), ...(replaced.length ? { replaced } : {}), at: r.at as string };
     }
   } catch {
     // Not JSON: read as unknown below.

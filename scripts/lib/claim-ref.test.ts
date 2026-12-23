@@ -262,6 +262,19 @@ describe('gitClaimStore on a real remote', () => {
     expect(checkClaim(c, 8, foreign, late + CLAIM_GRACE_MS)).toMatchObject({ verdict: 'LOST', by: { holder: gone.holder } });
   });
 
+  test('a replaced holder gets its claim back from a new dispatch only, never from the check', () => {
+    const [a, b] = [clone('a'), clone('b')];
+    const [old, next] = ['a', 'b'].map((h): ClaimHolder => ({ lane: 'claude', holder: h.repeat(12), shared: true }));
+    const step = CLAIM_LEASE_MS + 1;
+    acquireClaims(a, [7], old, T0);
+    expect(acquireClaims(b, [7], next, T0 + step).won).toEqual([7]);
+    expect(renewClaims(b, [7], next, T0 + step + 1)).toEqual([7]);
+    expect(checkClaim(a, 7, old, T0 + 3 * step)).toMatchObject({ verdict: 'LOST', by: { holder: next.holder } });
+    expect(acquireClaims(a, [7], old, T0 + 3 * step).won).toEqual([7]);
+    expect(checkClaim(a, 7, old, T0 + 3 * step + 1)).toEqual({ verdict: 'OWN' });
+    expect(checkClaim(b, 7, next, T0 + 5 * step)).toMatchObject({ verdict: 'LOST' });
+  });
+
   test('a copy of a clone is another holder than its original', () => {
     clone('a');
     const holderOf = (name: string): string => claimHolder(path.join(dir, name, '.blackhole'), 'claude').holder;
