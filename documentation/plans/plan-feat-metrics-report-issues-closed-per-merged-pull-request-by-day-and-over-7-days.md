@@ -67,3 +67,4 @@ Done means the acceptance criteria of the two tasks above.
 - 2026-12-23 — widen — `scripts/lib/e2e/coverage.ts` — a new script needs a tier route, and this one reads the clock, so it has no golden.
 - 2026-12-23 — widen — `scripts/lib/e2e/coverage.test.ts` — it pins the set of tier routes.
 - 2026-12-23 — widen — `scripts/lib/campaign-status/data.ts`, `scripts/lib/campaign-status/data.test.ts`, `src/references/status-page.md` — the published page is drawn from its datasets, so the line needs a row there.
+- 2026-12-23 — widen — `scripts/lib/campaign-status/budget.test.ts` — it lists every row of the budget dataset.
