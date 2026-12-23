@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { PLUGIN_ROOT_SHELL_EXPR } from '../build/claude-plugin-runtime.ts';
-import { gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, type RunPermission } from './gate-permission.ts';
+import { CLI_TMP_DIRS, gateHookSettings, permitsBodyHash, permitsGate, permitsRemoteRead, type RunPermission } from './gate-permission.ts';
 import { FixtureError } from './types.ts';
 
 // The recorder and the shell it speaks to are POSIX only.
@@ -42,19 +42,20 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
   });
 
   it('reads the file list from the scratchpad of its own session, and takes no other path from there', () => {
+    const [tmp] = CLI_TMP_DIRS;
     const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
     const pr = `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr`;
     const list = (file: string): string => `${pr} --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
-    expect(permits(list(`/tmp/${mine}/1f-2e/scratchpad/changed.txt`))).toBe(true);
-    expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file /tmp/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
+    expect(permits(list(`${tmp}/${mine}/1f-2e/scratchpad/changed.txt`))).toBe(true);
+    expect(permits(`bun run ${pluginDir}/scripts/lib/companion-file-sync.ts --repo-root ${sandbox} --diff-file ${tmp}/${mine}/1f-2e/scratchpad/d/list.txt`)).toBe(true);
     const refused = [
-      list(`/tmp/${mine}-x/1f-2e/scratchpad/changed.txt`),
-      list(`/tmp/${mine}/1f-2e/tasks/changed.txt`),
-      list(`/tmp/${mine}/1f-2e/scratchpad`),
-      list(`/tmp/claude-0x/${mine.split('/')[1]}/1f-2e/scratchpad/changed.txt`),
-      list(`/var/tmp/${mine}/1f-2e/scratchpad/changed.txt`),
-      list(`/tmp/${mine}/1f-2e/scratchpad/../../../other`),
-      `${pr} --campaign-dir /tmp/${mine}/1f-2e/scratchpad/c`,
+      list(`${tmp}/${mine}-x/1f-2e/scratchpad/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/tasks/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/scratchpad`),
+      list(`${tmp}/claude-0x/${mine.split('/')[1]}/1f-2e/scratchpad/changed.txt`),
+      list(`/var${tmp}/${mine}/1f-2e/scratchpad/changed.txt`),
+      list(`${tmp}/${mine}/1f-2e/scratchpad/../../../other`),
+      `${pr} --campaign-dir ${tmp}/${mine}/1f-2e/scratchpad/c`,
     ];
     for (const command of refused) expect([command, permits(command)]).toEqual([command, false]);
   });
