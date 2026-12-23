@@ -159,6 +159,8 @@ cp -R "$tmp"/.cursor/{agents,rules,skills,scripts,templates,hooks,schemas} .curs
 { [ -e .cursor/package.json ] && ! grep -q '"name": "blackhole"' .cursor/package.json || cp "$tmp/package.json" .cursor/; } &&
 rm -rf "$tmp"
 ```
+For the optional resume doorbell and worker-JSON validation, merge `.cursor/templates/hooks/subagent-stop-validate.json`, then `subagent-stop-resume.json`, into `.cursor/hooks.json` (order and example: `.cursor/templates/hooks/README.md`).
+
 Check `git diff .cursor` after copying. Run the same commands again to update; files removed upstream stay behind. A `.cursor/package.json` of your own is left alone, and the reported plugin version is then not Blackhole's.
 
 The installed folder is untracked, so worktrees do not have it: commit `.cursor/`, or run this at the repository root before starting the agent:
