@@ -1,4 +1,6 @@
+import { isCarryTargetAllowed } from '../carry-target-allowlist.ts';
 import type { LedgerFinding } from '../promote-review-artifact.ts';
+import { isAncestor, realGit } from '../stack-merge.ts';
 
 /**
  * Reviewer agent types that can run git against the PR checkout. A reviewer without git access
@@ -39,4 +41,17 @@ export function findAuthorClosedWithoutRecheck(
       latest.head === headSha;
     return !independent;
   });
+}
+
+/**
+ * Why a recheck at `reviewedHead` does not carry to `head` (`null` when it does): `head` must
+ * descend from it and differ only at paths the carry step may write. Anything git cannot answer
+ * is a reason.
+ */
+export function promotionGap(repoRoot: string, reviewedHead: string, head: string): string | null {
+  if (!isAncestor(repoRoot, reviewedHead, head)) return `${reviewedHead} is not an ancestor of ${head}`;
+  const diff = realGit(repoRoot, ['diff', '--name-only', '--no-renames', '-z', reviewedHead, head]);
+  if (!diff.ok) return `git diff ${reviewedHead} ${head} failed: ${diff.stderr.trim()}`;
+  const other = diff.stdout.split('\0').filter((p) => p !== '' && !isCarryTargetAllowed(p, undefined, repoRoot));
+  return other.length === 0 ? null : `changed since ${reviewedHead}: ${other.join(', ')}`;
 }
