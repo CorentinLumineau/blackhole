@@ -137,6 +137,33 @@ describe('aggregateReview', () => {
     expect(result.blockers_count).toBe(1);
   });
 
+  test('#2941 a later lower severity on the same dedup key never replaces a BLOCK', () => {
+    const result = aggregateReview({
+      reviewer: {
+        status: 'complete',
+        findings: [baseFinding({ severity: 'BLOCK', summary: 'high' }), baseFinding({ severity: 'WARN', summary: 'low' })],
+      },
+      issueRef: 46,
+    });
+    expect(result.findings).toHaveLength(1);
+    expect(result.findings[0].severity).toBe('BLOCK');
+    expect(result.lgtm).toBe(false);
+  });
+
+  test('#2941 a same-root-cause merge keeps the highest severity, in either order', () => {
+    for (const severities of [['WARN', 'BLOCK'], ['BLOCK', 'WARN']] as const) {
+      const result = aggregateReview({
+        reviewer: { status: 'complete', findings: severities.map((severity, i) => baseFinding({ severity, line: 10 + i })) },
+        issueRef: 46,
+        priorFindings: [baseFinding({ id: 'F-00001', file: 'src/other.ts', status: 'resolved' })],
+        convergence: { reviewIteration: 1 },
+      });
+      const merged = result.findings.filter((f) => f.file === 'src/a.ts');
+      expect(merged.map((f) => [f.severity, f.locations?.length]), severities.join()).toEqual([['BLOCK', 2]]);
+      expect(result.lgtm).toBe(false);
+    }
+  });
+
   test('dedup merges prior findings with reviewer output', () => {
     const result = aggregateReview({
       reviewer: {

@@ -129,3 +129,24 @@ describe('formatMergeNextItem', () => {
     );
   });
 });
+
+describe('mergeNextOrder merge holds (#2937)', () => {
+  test('#2937 merge_after orders the list and is named; merge_hold is named', () => {
+    const issues = {
+      '1': { status: 'in-flight', pr: 11, merge_after: [2] },
+      '2': { status: 'in-flight', pr: 12 },
+      '3': { status: 'in-flight', pr: 13, merge_hold: true },
+      '4': { status: 'in-flight', pr: 14, merge_after: [5, 6, 7], depends_on: [5] },
+      '5': { status: 'in-flight' },
+      '6': { status: 'closed' },
+    };
+    const { items, cycles } = mergeNextOrder(issues, []);
+    expect(cycles).toEqual([]);
+    expect(items.map((i) => [i.issue, i.blocker])).toEqual([
+      [2, 'none'],
+      [3, 'merge_hold'],
+      [4, 'waits on #5 (depends on, no PR yet); waits on #7 (merges after, not in queue)'],
+      [1, 'waits on #2 (merges after)'],
+    ]);
+  });
+});
