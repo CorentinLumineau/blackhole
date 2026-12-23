@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { githubRunReader, recordAgentWait, type ReadRuns } from './lib/agent-wait.ts';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readScope } from './forge-scope.ts';
 import { REVIEW_LABEL } from './lib/campaign-status/pr-signals.ts';
 import { approvalGap, type ApprovalGap } from './lib/merge-gate/pr-readiness.ts';
@@ -400,11 +400,15 @@ async function main(): Promise<void> {
     console.error(`Unknown flag(s): ${unknown.join(', ')}\n${USAGE}`);
     process.exit(2);
   }
+  const dryRun = booleanFlag(flags, 'dry-run', (message) => {
+    console.error(`${message}\n${USAGE}`);
+    return process.exit(2);
+  });
   const dir = typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole';
   const campaignDir = path.resolve(process.cwd(), dir);
   try {
-    const result = await runForgeSync(campaignDir, { dryRun: flags['dry-run'] === true, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
-    if (flags['dry-run'] === true) console.log(JSON.stringify(result.queue, null, 2));
+    const result = await runForgeSync(campaignDir, { dryRun, lane: typeof flags.lane === 'string' ? flags.lane : undefined });
+    if (dryRun) console.log(JSON.stringify(result.queue, null, 2));
     const config = readJsonFile(path.join(campaignDir, 'config.json'), 'config.json') as Config;
     console.log(summaryLine(result, readScope(config)));
   } catch (error) {

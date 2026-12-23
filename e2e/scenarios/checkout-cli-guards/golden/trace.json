@@ -61,6 +61,6 @@
     ],
     "exit": 2,
     "stdout": "",
-    "stderr": "Usage: bun run scripts/backfill-adr-frontmatter.ts [--dry-run] [--verify]\n"
+    "stderr": "--dry-run takes no value\nUsage: bun run scripts/backfill-adr-frontmatter.ts [--dry-run] [--verify]\n"
   }
 ]
