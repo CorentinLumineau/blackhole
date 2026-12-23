@@ -77,7 +77,8 @@ configured backend's CLI is installed and authenticated (`bun run doctor` works 
 checkout only). In a checkout whose `.claude/` playbooks are newer than the installed plugin, it
 also warns about every script those playbooks run that `$BLACKHOLE_PLUGIN_ROOT` lacks
 (`D-SCRIPTS-01`): the plugin cache is version-keyed, so refresh the installed plugin before the
-run hits `Module not found`.
+run hits `Module not found`. The same check warns when an install folder is untracked and
+`$BLACKHOLE_PLUGIN_ROOT` is not an absolute path.
 
 ---
 
@@ -148,12 +149,23 @@ project has `components.json`; `DESIGN.md` stays authoritative — see
 ### Cursor
 Run at the root of your repository. It copies the built `.cursor/` bundle, scripts included, and also works when your repository already tracks a `.cursor/` folder (only same-named files are overwritten):
 ```bash
-git clone --depth 1 https://github.com/CorentinLumineau/blackhole /tmp/blackhole
-mkdir -p .cursor
-cp -R /tmp/blackhole/.cursor/{agents,rules,skills,scripts,templates,hooks,schemas} /tmp/blackhole/package.json .cursor/
-rm .cursor/rules/release-milestone-governance.mdc
+tmp=$(mktemp -d) &&
+git clone --depth 1 https://github.com/CorentinLumineau/blackhole "$tmp" &&
+rm -f "$tmp/.cursor/rules/release-milestone-governance.mdc" &&
+mkdir -p .cursor &&
+cp -R "$tmp"/.cursor/{agents,rules,skills,scripts,templates,hooks,schemas} .cursor/ &&
+{ [ -e .cursor/package.json ] && ! grep -q '"name": "blackhole"' .cursor/package.json || cp "$tmp/package.json" .cursor/; } &&
+rm -rf "$tmp"
 ```
-Cursor auto-discovers `.cursor/agents/`, `.cursor/rules/` and `.cursor/skills/`. Run the same commands again to update. A `.cursor` git submodule of this repository loads root files whose commands do not resolve: remove it (`git submodule deinit -f .cursor && git rm -f .cursor`) and copy instead.
+Check `git diff .cursor` after copying. Run the same commands again to update; files removed upstream stay behind. A `.cursor/package.json` of your own is left alone, and the reported plugin version is then not Blackhole's.
+
+The installed folder is untracked, so worktrees do not have it: commit `.cursor/`, or run this at the repository root before starting the agent:
+
+```bash
+export BLACKHOLE_PLUGIN_ROOT="$PWD/.cursor"
+```
+
+Cursor auto-discovers `.cursor/agents/`, `.cursor/rules/` and `.cursor/skills/`. A `.cursor` git submodule of this repository loads root files whose commands do not resolve: remove it (`git submodule deinit -f .cursor && git rm -f .cursor`) and copy instead.
 
 Cursor Cloud Agents on **this** repository clone Mercure and Blackhole from GitHub (never a
 stale marketplace cache) via `scripts/cloud-agent-plugins.sh`. See
@@ -178,7 +190,9 @@ Both trees are committed, so no local build is needed to install.
 ```bash
 npx skills add CorentinLumineau/blackhole --skill blackhole -y
 ```
-Project-scoped by default; add `-g`/`--global` for a user-level install, then export `BLACKHOLE_PLUGIN_ROOT="$HOME/.agents/skills/blackhole"` in your shell profile (the skill's commands default to the project path). The repo slug and skill
+Project-scoped by default; add `-g`/`--global` for a user-level install, then export `BLACKHOLE_PLUGIN_ROOT="$HOME/.agents/skills/blackhole"` in your shell profile (the skill's commands default to the project path). A project-scoped install is untracked, so worktrees do not have it: commit `.agents/skills/blackhole/`, or run `export BLACKHOLE_PLUGIN_ROOT="$PWD/.agents/skills/blackhole"` at the repository root before starting the agent.
+
+The repo slug and skill
 id are both `blackhole` — always pass `--skill blackhole` explicitly. Version pinning via
 `@X.Y.Z` on the repo slug is not supported by the current CLI; check out a release tag instead.
 
@@ -254,7 +268,7 @@ bun run install:verify   # read-only workstation install audit (Cursor/Claude/Ge
 | Build outputs | `.cursor/`, `.claude/`, `skills/`, `.agents/build/`, `plugins/` | Generated — `bun run build`, never hand-edit |
 | Claude marketplace bundle | `plugins/blackhole-claude/` | Isolated, redistributable Claude Code plugin — ships `agents/` unlike the Gemini bundle (ADR-009); `marketplace.json` `source` points here |
 | Maintainer-only Claude content | `.claude/` (repo root) | Auto-discovered locally, never redistributed — freed up by the bundle split (ADR-009, issue #262) |
-| Campaign runtime | `.blackhole/` (`queue.json`, `findings-ledger.json`, `config.json`, `plans/`) | Live state, sole protocol SSOT; bootstrap adds `.blackhole/*` to `.git/info/exclude` when no rule ignores it and nothing under it is tracked |
+| Campaign runtime | `.blackhole/` (`queue.json`, `findings-ledger.json`, `config.json`, `plans/`) | Live state, sole protocol SSOT; bootstrap adds `.blackhole/*` to `.git/info/exclude` when no rule ignores it and nothing under it is tracked, and removes that line once it is tracked |
 | Ephemeral handoff | `.agents/orchestrator/`, `.agents/worker_*/` | Per-session, gitignored, not protocol state |
 
 Full repository map and build-pipeline diagram: [documentation/architecture.md](documentation/architecture.md).

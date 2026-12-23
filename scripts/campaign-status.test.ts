@@ -2135,6 +2135,17 @@ describe('status before the first sync (#2955)', () => {
       expect(dashboard).not.toContain('checkpoint may have stopped');
     });
   });
+
+  test('a queue without a ledger still reports stale state (#2955)', () => {
+    withTempDir('status-no-ledger', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ repo: 'a/b', target_branch: 'main' }));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'queue.json'), JSON.stringify({ refreshed_at: '2026-01-01T00:00:00Z', issues: {} }));
+      const dashboard = run(dir, '--no-gh').stdout;
+      expect(dashboard).toContain('checkpoint may have stopped');
+      expect(dashboard).not.toContain('Not synced yet');
+    });
+  });
 });
 describe('unreadable status inputs', () => {
   const campaign = (dir: string) => {

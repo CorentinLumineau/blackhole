@@ -1335,6 +1335,31 @@ describe('checkAttributionSetting (D-ATTRIB-01)', () => {
   });
 });
 
+describe('D-SCRIPTS-01 with an untracked install and no absolute plugin root (#2955)', () => {
+  const withInstall = (root: string, fn: (repo: string) => void) =>
+    withTempDir('doctor-install-root', (repo) => {
+      runGit(repo, ['init', '--quiet']);
+      fs.mkdirSync(path.join(repo, root, 'scripts'), { recursive: true });
+      fs.writeFileSync(path.join(repo, root, 'scripts', 'campaign-status.ts'), '');
+      fn(repo);
+    });
+
+  for (const root of ['.cursor', '.agents/skills/blackhole']) {
+    test(`warns for ${root} until the root is absolute or the folder is tracked`, () => {
+      withInstall(root, (repo) => {
+        for (const env of [{}, { BLACKHOLE_PLUGIN_ROOT: root }]) {
+          const check = checkPluginRootScripts(repo, env);
+          expect(check).toMatchObject({ id: 'D-SCRIPTS-01', severity: 'WARN', ok: false });
+          expect(check.detail).toContain(`export BLACKHOLE_PLUGIN_ROOT="${path.join(repo, root)}"`);
+        }
+        expect(checkPluginRootScripts(repo, { BLACKHOLE_PLUGIN_ROOT: path.join(repo, root) })).toMatchObject({ ok: true });
+        runGit(repo, ['add', '-A']);
+        expect(checkPluginRootScripts(repo, {})).toMatchObject({ ok: true, status: 'skip' });
+      });
+    });
+  }
+});
+
 describe('checkPluginRootScripts (D-SCRIPTS-01)', () => {
   const withTree = (files: Record<string, string>, fn: (repo: string, pluginRoot: string) => void) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'doctor-scripts-'));
