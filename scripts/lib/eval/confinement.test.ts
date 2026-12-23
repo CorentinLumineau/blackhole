@@ -122,6 +122,9 @@ describe('assertStayedConfined', () => {
     `Exit code 1\n${BWRAP}\n\nThe sandbox couldn't start, so this command didn't run. No sandboxed command can run here, and trying again won't help.`,
     BWRAP,
     'sandbox-exec: sandbox_apply: Operation not permitted',
+    'Exit code 1\napply-seccomp: unshare(CLONE_NEWUSER): No space left on device',
+    'Exit code 1\napply-seccomp: write /proc/self/setgroups (nested userns is capability-restricted; caller must provide CAP_SYS_ADMIN)',
+    'Sandboxed commands are refused until the sandbox is rebuilt after a link at a protected name changed.',
     "Couldn't start the sandbox, so the command was not run. Run it again.",
     'The sandbox produced no confinement for this command, so it was not run.',
     'The command did not run. This run had to be in the sandbox, and no sandbox is available now.',
@@ -132,6 +135,7 @@ describe('assertStayedConfined', () => {
   });
 
   it.each([
+    ['a command that failed by itself after a warning of the sandbox', returned('Exit code 1\napply-seccomp: could not set user.max_user_namespaces\n1 fail', true)],
     ['a command that failed by itself', returned('Exit code 1\n(fail) keeps its sandbox\n 0 pass\n 1 fail\n1 test was not run', true)],
     ['a file that only quotes the words', returned("The sandbox couldn't start, so this command didn't run.", false)],
   ])('accepts %s', (_name, output) => {

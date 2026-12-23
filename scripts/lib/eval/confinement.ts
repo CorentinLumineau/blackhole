@@ -37,8 +37,11 @@ const SANDBOX_LOST = new RegExp(
 
 const NOT_RUN = "(?:not run|n['\u2019]t run|never ran|not started|nothing ran|no confinement)";
 
-/** A failed tool result that shows a command its sandbox did not run: the error of the sandbox program, or a sentence of the CLI. */
-const COMMAND_REFUSED = new RegExp(`^(?:bwrap|sandbox-exec): |sandbox[^\\n]{0,200}${NOT_RUN}|${NOT_RUN}[^\\n]{0,200}sandbox`, 'im');
+/**
+ * A failed tool result that shows a command its sandbox did not run: the error of a sandbox program, or a sentence of the CLI. On
+ * Linux `apply-seccomp` starts after `bwrap` and before the command; its `could not set` line is a warning, and the command runs.
+ */
+const COMMAND_REFUSED = new RegExp(`^(?:bwrap|sandbox-exec|apply-seccomp(?!: could not set)): |sandboxed commands are refused|sandbox[^\\n]{0,200}${NOT_RUN}|${NOT_RUN}[^\\n]{0,200}sandbox`, 'im');
 
 /**
  * Names the sandbox puts in the working directory while a command runs, to keep it from creating them. git would list them as
