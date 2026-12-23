@@ -189,9 +189,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:41aa09fc561a3d0a8aecec9690ee6d42d747b26bb22e4b37ab9e205c7ed8e830",
+      "inputHash": "sha256:6b91d6816692d0e0615756014cc5534064ffd26a57c03ed6ff72aee03078043a",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:51bcf18c1ae09582a8ff8cb61e312b208668e6755b8eebe4281bdab9588f2772",
+        "composed:src/agents/router.md": "sha256:8d02cfc5b6cdd6c47ec0bbaaed186305ea4caf2034faa870afa5c67d76f1bb89",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
