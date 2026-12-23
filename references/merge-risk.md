@@ -10,7 +10,7 @@ file owns only the merge method and the low-risk automerge gate. Consulted by `p
 is merged with `--merge` (a merge commit) when the repo allows it, because the child then already
 contains the parent's tip and recovery (`merge-gate.md` § 7) is a retarget with no commit, no push
 and no CI rerun. When the repo allows no merge commit, it stays `--squash` and `merge-gate.md` § 7's
-replay is mandatory. `bun run scripts/stack-repair.ts merge-method --queue <abs queue.json>
+replay is mandatory. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-repair.ts merge-method --queue <abs queue.json>
 --repo-slug <owner/repo> --forge <config.forge> --issue <N>` prints the choice as JSON (`method`,
 `flag`, `reason`); with unreadable repo settings and open stacked children it prints `hold: true`
 and exits 3 instead of choosing squash; `phase-loop.md` step 4 runs it.
@@ -21,7 +21,7 @@ owner) with label `needs-chef` and a short comment saying why. This is a PR-qual
 fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.6).
 
 **Own PR:** head ref is `<lane>/issue-N` or `<lane>/issue-N-<slug>` (`V-BRANCH-03`; `blackhole/` when no lane is set). An omitted head ref is treated as own
-(the merge protocol already only considers campaign issues). Any other head is a hold.
+(the merge protocol already only considers campaign issues). Any other head is a hold, and so is a head in a fork whatever its branch name.
 
 **Low-risk:** the changed-file list (and optional unified diff) touches **none** of:
 
@@ -39,15 +39,16 @@ Mechanical check (exit `0` automerge, `1` hold, `2` usage or empty/malformed dif
 here:
 
 ```
-bun run scripts/merge-risk.ts --name-status <abs> [--patches <abs unified diff>] --head-ref <branch> [--config <abs .blackhole/config.json>]
-bun run scripts/merge-risk.ts --files <abs json> [--config <abs .blackhole/config.json>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs unified diff>] --head-ref <branch> --head-is-fork <true|false> [--config <abs .blackhole/config.json>]
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merge-risk.ts --files <abs json> [--config <abs .blackhole/config.json>]
 ```
 
 `--config` resolves `release.version_bump` through `readVersionBump` and `release.hold_paths`
 through `readReleaseHoldPaths` (`config-template.md`); without `--config` the model is `at-cut`
 with no extra held paths, and an invalid value for either key is a usage error (exit 2).
 
-`--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef? }`.
+`--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef?, headIsFork? }`.
+`--head-is-fork` (`headIsFork`) is required with a head ref: `gh api repos/<owner>/<repo>/pulls/<n> --jq '.head.repo.full_name != .base.repo.full_name'`.
 `--name-status` is `git diff --name-status origin/<target_branch>...HEAD` (or, for GitHub API
 without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" and .previous_filename then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
 `--patches` is `gh pr diff <n>`; without it, `deletes-data` is path/status only. An empty or

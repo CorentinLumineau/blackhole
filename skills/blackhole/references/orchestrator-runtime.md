@@ -29,8 +29,8 @@ step 8), so a long turn keeps its claims live.
 
 
 **Wave check (mandatory before every fan-out, V-WAVE-01).** The spawn round is one fixed order: run
-the gates (steps 1-2), `bun run scripts/wave-plan.ts plan` for the wave, then write the batch as a
-proposal and run `bun run scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` with the same gate
+the gates (steps 1-2), `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/wave-plan.ts plan` for the wave, then write the batch as a
+proposal and run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/wave-plan.ts check --proposal '<json|file>' --pace <json|file> --usage <json|file>` with the same gate
 flags (`--pace`, `--usage`, `--resource`, `--gh-budget` when step 1 computed a verdict, and one `--campaign-dir` per campaign). The plan output
 is verbatim passable as the proposal; a unit carries its `chain` (`ROUTE_CHAINS`,
 `scripts/lib/wave-shape.ts`), and a unit left out of the Pareto order needs a `skips` row with the
@@ -48,27 +48,27 @@ cannot check (queue or gate unread) and is never read as clear. A batch never re
 call without a receipt, whoever built it. `check-batch` is the drain-first sub-check that
 `wave-plan.ts check` runs (R2), never a spawn gate of its own: no fan-out spawns without a receipt.
 
-1. Every spawn round, run `bun run scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
+1. Every spawn round, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/pace-gate.ts --current <planned batch> --max <parallel_max>`,
    which reads the cached statusline `rate_limits` (a `STOP-NEW` verdict carries `wake_at`, epoch seconds, the time every
    stopping cause clears: treat it as the usage-stop drain-and-wake of `phase-stop.md` § Usage stop, never a relaunch loop), and
-   `bun run scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/usage-budget.ts --parallel-max <parallel_max> [--usage '<usage-probe JSON>']`,
    whose `--usage` is the harness usage probe's output (#1201; without it the same cache is read).
-   First run `bun run scripts/gh-budget.ts`, a free GitHub REST rate-limit read, ahead of any bulk forge scan (`ci-capacity-read.ts`, run or job scans).
+   First run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/gh-budget.ts`, a free GitHub REST rate-limit read, ahead of any bulk forge scan (`ci-capacity-read.ts`, run or job scans).
    `back-off` targets one worker, `stop` spawns nothing and runs no bulk forge scan until the verdict's `reset` (epoch seconds), and `unavailable` or a non-zero exit changes nothing and
    logs the reason. Fixed thresholds and the optional consumer `scripts/gh-budget.sh` override (called with `--json`, stdout verdict first): `config-template.md`
    § Retired config keys.
-   When `ci_capacity.enabled` is `true`, then run `bun run scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
+   When `ci_capacity.enabled` is `true`, then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-capacity-read.ts` (it bounds its own forge calls to 60 s) and pass its
    stdout, when it printed any, as `usage-budget.ts --ci-capacity '<reading JSON>'`. It reads the consumer's
    runners and queued jobs in the configured `ci_capacity.lanes`; no output, a non-zero exit or a warning
    means no reading, so log the warning and keep the usage `workers` (fail-open, never a pause). A CI cap
    shows in the verdict's `reasons` (`ci capacity: ...`) and can only lower `workers`.
    When the owner pacing decision sets a worker cap shared by every campaign session on this account and host, take a slot per
-   worker with `bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N>` (exit 1: cap held; exit 2: the pool cannot be read or written, report the message; spawn nothing for it on either),
+   worker with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N>` (exit 1: cap held; exit 2: the pool cannot be read or written, report the message; spawn nothing for it on either),
    renew it by repeating `acquire` for the same session, repo and issue while a worker outlives the 40-minute lease (only a repeat `acquire` extends it),
    release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    `decideScale` (`scripts/lib/scale.ts`) takes the **smallest** limit on the total, live workers included, and `plan` prints it as `scale` with the reason; pass every gate's stdout unchanged.
-   With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
+   With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/wave-plan.ts plan --pace '<pace-gate JSON>' --usage
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
@@ -93,12 +93,12 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    - bump `failed_attempts` or any retry counter
    - route to `stop --abandon`, or kill or abort a worker
 2. When the round includes a heavy step (`STEP_WEIGHT` in `scripts/lib/wave-shape.ts` is the one
-   light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run scripts/resource-gate.ts --requested <target>` and spawn
+   light/heavy table: implementers, fix rounds, CI fixes and rebases), run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/resource-gate.ts --requested <target>` and spawn
    at most its `batch_size`; it can only cut the target, never raise it: `go` keeps it, `degrade`
    cuts it to one, `defer` spawns none this turn (log the reasons and retry next turn),
    `unavailable` keeps it and logs the reason. A non-zero exit (bad flags)
    is handled as `unavailable`, with its stderr line logged. Fixed thresholds: `config-template.md` § Retired config keys.
-3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
+3. Record the round: `wave-plan.ts check` already appended the row on exit 0, so this call is an idempotent re-record (deduped by `receipt_id`) that adds the gate verdicts the check did not see; `wave-plan.ts check --no-pace-log` opts out of the automatic append. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/pace-log.ts --receipt .blackhole/wave-receipt.json --pace '<pace-gate JSON>'
    [--resource '<resource-gate JSON>'] [--usage '<usage-budget JSON>'] [--gh-budget '<gh-budget JSON>']` (`--planned <n>` for a round
    with no receipt) appends the pace verdict, resource verdict, usage verdict (with its 5-hour %,
    weekly %, `workers` and `wake_at`), planned batch, the receipt id, unit ids, `light_only` and held reasons, effective concurrency (the smallest of the gates) and reasons to
@@ -114,7 +114,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    usage gate are handled the same way; the usage drain-and-wake verdicts add the wake below.
 4. Log `WAVE <N>: issues [...]` before the first spawn.
 5. Take the keep-awake hold for the workers now in flight:
-   `bun scripts/campaign-record.ts keep-awake --workers <n>` (`keep-awake.md`); idempotent, and an
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-record.ts keep-awake --workers <n>` (`keep-awake.md`); idempotent, and an
    inhibitor problem is reported in one line, never a reason not to spawn.
 6. Record each worker in `campaign-checkpoint.md` `## In-flight workers` with role, issue `#N`, spawn turn id, and (issue #422, gated by `docs_governance.enabled`) the rulings ledger's `rulings_revision` at spawn time — see `checkpoint-protocol.md` § In-flight workers row format.
 
@@ -148,7 +148,7 @@ below, classify each worker into exactly one of:
    `<agent id>` is the identifier the spawn call returned
    (Claude desktop `task id`, Cursor background `Task` id, etc.) — record it on the matching
    `## In-flight workers` row when the spawn succeeds so a dropped return can still locate the
-   file. Run `bun run scripts/validate-worker-json.ts --recover-transcript <path> --role <role>`.
+   file. Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/validate-worker-json.ts --recover-transcript <path> --role <role>`.
    Exit `0` → parse stdout as the recovered return JSON, tag `notes: recovered-via-transcript`,
    done.
    When neither an
@@ -197,7 +197,7 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
 
 1. **Phase**: leave `queue.json`'s `phase` at `partial_result.phase_reached` — never advance on
    a partial return, however much work looks done.
-2. **Status & notes**: set `status: blocked`, `notes:` the line that `bun run scripts/validate-worker-json.ts
+2. **Status & notes**: set `status: blocked`, `notes:` the line that `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/validate-worker-json.ts
    --role <role> --file <return JSON> --print partial-notes` prints — reusing the
    existing free-form `notes` convention (`queue-dag.md`), same pattern as
    `awaiting-ruling-recheck`/`blocked-escalated:Permanent:<reason>`, not a new queue schema
@@ -246,7 +246,7 @@ On **every orchestrator turn start** (including compaction recovery and session 
 after reading checkpoint and forge sync:
 
 1. **Main-clone freshness refresh, turn-start safety net (issue #792)**: run
-   `bun run scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main clone, before
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main clone, before
    any of steps 2-5 below run. State-kind handling, `Merged` and `Kept local state` lines and the non-zero exit
    are those of `phase-loop.md` Merge protocol step 4.5; resolve a blocker before proceeding with
    this turn's recovery sequence. This runs **first**
@@ -277,7 +277,7 @@ after reading checkpoint and forge sync:
    - bump `failed_attempts` or any retry counter
    - kill, abort or `--abandon` a worker
 
-8. **Peer heartbeat** (ADR-057): run `bun run scripts/peer-campaigns.ts heartbeat --turn <n>`
+8. **Peer heartbeat** (ADR-057): run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/peer-campaigns.ts heartbeat --turn <n>`
    (`--host-session <id>` where the host has a cross-session transport, `claude-code-native.md`
    § Cross-session budget transport), then `detect`: a live peer naming this `solo` session as
    its `manager_session` makes it act as manager (`multitask-mode.md` § Shared usage budget),
@@ -308,16 +308,16 @@ implementer until worktree scope matches a single issue.
 6. **Fresh-session experiment** (issue #1916, opt-in): when `experiment.fresh_session_every_turns`
    resolves to an integer (`config-template.md` contract note), on the **first turn after** a
    coordinator-spawned fresh session run
-   `bun run scripts/fresh-session-experiment.ts --session-resumed --orchestrator-turn-id <n>`.
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/fresh-session-experiment.ts --session-resumed --orchestrator-turn-id <n>`.
    After the normal checkpoint write order (`checkpoint-protocol.md`) on turn end — only when
    `## In-flight workers` is empty — run
-   `bun run scripts/fresh-session-experiment.ts --turn-end --orchestrator-turn-id <n>`. Exit code
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/fresh-session-experiment.ts --turn-end --orchestrator-turn-id <n>`. Exit code
    `10` means **handoff required**: append one `## Notes` line
    `fresh-session handoff: epoch <e> ended after <t> session turns — coordinator starts a fresh orchestrator session`
    and end the turn without spawning workers again. The coordinator starts a new orchestrator
    session; recovery uses the existing compaction path (read checkpoint → forge sync → validate).
    Render or refresh the comparison table with
-   `bun run scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/fresh-session-experiment.ts --comparison-table` (full protocol:
    `documentation/runbooks/orchestrator-fresh-session-experiment.md`). Absent config ⇒ skip both
    commands entirely.
 

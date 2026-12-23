@@ -30,6 +30,7 @@ import {
   type StateStore,
   type Surface,
 } from './lib/run-context.ts';
+import { ensureStateIgnored } from './lib/repo-state-kind.ts';
 
 // Writes .blackhole/run-context.json (the context, the route, the host's usage source with the
 // windows its reading shows, the keep-awake hold's state and the companion plugins' drift) and prints the resolved route (ADR-046). Exit 1 when the
@@ -170,6 +171,8 @@ const main = () => {
       companions: { mercure },
     };
     writeJsonAtomic(path.join(campaignDir, 'run-context.json'), record, { ensureDir: true });
+    const excluded = path.basename(campaignDir) === '.blackhole' ? ensureStateIgnored(path.dirname(campaignDir)) : null;
+    if (excluded) console.log(`Ignoring .blackhole/* in ${excluded} (local to this clone, not committed)`);
     writePluginUpdateSignalAtomic(campaignDir, buildPluginUpdateSignal(releaseUpdateCheck.running, lsRemoteTagsOutput));
   }
 

@@ -40,3 +40,36 @@ test('doc-governance.md keeps each spec and plan in a file of its own', () => {
   const naming = between(read('src/references/doc-governance.md'), '## Canonical Naming', '\n## ');
   expect(naming).toContain('A spec or a plan never shares a file with another concern');
 });
+
+describe('Claude Code entry command (#2955)', () => {
+  test('every surface names the command that loads the skill, since the model cannot load it', () => {
+    for (const rel of ['README.md', 'AGENTS.md', '.claude/CLAUDE.md', 'src/references/claude-code-native.md']) {
+      expect({ rel, named: read(rel).includes('/blackhole:blackhole run') }).toEqual({ rel, named: true });
+    }
+    const quickstart = between(read('README.md'), '## Quickstart', '# Cursor');
+    expect(quickstart).toContain('/blackhole:blackhole run');
+    expect(quickstart).not.toMatch(/# Claude Code\s+\/goal/);
+  });
+});
+
+test('coordinator.md syncs the forge after writing config.json and before the dashboard (#2955)', () => {
+  const step = between(read('src/agents/coordinator.md'), '6. Copy the committed template', 'Before spawning the background');
+  const order = ['.blackhole/config.json', 'scripts/forge-sync.ts', 'scripts/campaign-status.ts'].map((s) => step.indexOf(s));
+  expect(order.every((i, n) => i >= 0 && (n === 0 || i > order[n - 1]))).toBe(true);
+});
+
+describe('the copyable config template (#2955)', () => {
+  const doc = read('src/references/config-template.md');
+  const block = JSON.parse(between(doc, 'Committed template:', '\n```\n').split('```json')[1]) as Record<string, unknown>;
+
+  test('carries no example scope and no pr_sizing block, so a copy takes all open issues', () => {
+    expect(Object.keys(block)).not.toContain('scope_milestone');
+    expect(Object.keys(block)).not.toContain('scope_labels');
+    expect(JSON.stringify(block)).not.toContain('pr_sizing');
+  });
+
+  test('the form says All open issues leaves both scope keys out', () => {
+    const step = between(read('src/agents/coordinator.md'), '6. Copy the committed template', 'Before spawning the background');
+    expect(step).toMatch(/All open issues.{0,80}leaves both `scope_milestone` and `scope_labels` out/);
+  });
+});

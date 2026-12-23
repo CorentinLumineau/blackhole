@@ -105,7 +105,7 @@ In decide mode the planner returns before the route is recorded, so the orchestr
 | C3 | The `AskUserQuestion` tool, used in the foreground main chat |
 | C4 | Dedicated per-issue git worktrees (`wt-<issue>`, or an Agent isolation worktree when `route.worker_isolation` is set: `phase-implement.md` § Blocked worktrees), per `blackhole-protocol.md` § Branch & Worktree Hygiene |
 
-On Claude Code, the main chat runs the orchestrator directly (`/goal` or attaching this skill) —
+On Claude Code, the main chat runs the orchestrator directly (the user types `/blackhole:blackhole run`; `/goal` is an optional loop set after that) —
 no coordinator, no background orchestrator agent. Fan-out for a wave's background-safe phases
 uses the `Workflow` tool when available; if a specific fan-out does not meet the `Workflow` tool's
 trigger conditions, fall back to the `Agent` tool with the same in-turn barrier discipline Pattern

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { checkStateWrite, detectStateKind } from './repo-state-kind.ts';
+import { checkStateWrite, detectStateKind, ensureStateIgnored } from './repo-state-kind.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const put = (repo: string, rel: string, content: string) => {
@@ -143,6 +143,55 @@ describe('repo state kind', () => {
         expect(result).toMatchObject({ ok: false, reason: 'fetch_failed' });
         expect(result.ok ? '' : result.message).toContain('invalid remote or branch name');
       }
+    });
+  });
+});
+
+describe('the info/exclude rule once state is tracked (#2955)', () => {
+  const OTHER = '# mine\r\nbuild/\n\u00e9\n';
+  const withRepo = (fn: (repo: string, exclude: () => string, dir: string) => void) =>
+    withTempDir('repo-state-exclude-', (dir) => {
+      const repo = path.join(dir, 'repo');
+      runGit(dir, ['init', '--quiet', '-b', 'main', repo]);
+      runGit(repo, ['config', 'user.email', 't@example.com']);
+      runGit(repo, ['config', 'user.name', 'T']);
+      put(repo, '.git/info/exclude', OTHER);
+      put(repo, 'README.md', 'x\n');
+      commitAll(repo, 'init');
+      put(repo, '.blackhole/queue.json', '{}');
+      fn(repo, () => fs.readFileSync(path.join(repo, '.git/info/exclude'), 'utf-8'), dir);
+    });
+  const track = (repo: string, file: string) => runGit(repo, ['add', '-f', file]);
+
+  test('is removed, leaving every other line byte for byte', () => {
+    withRepo((repo, exclude) => {
+      ensureStateIgnored(repo);
+      fs.appendFileSync(path.join(repo, '.git/info/exclude'), '.blackhole/*.log\n');
+      track(repo, '.blackhole/queue.json');
+      expect(ensureStateIgnored(repo)).toBeNull();
+      expect(exclude()).toBe(`${OTHER}.blackhole/*.log\n`);
+    });
+  });
+
+  test('stays when only the status artifact is committed', () => {
+    withRepo((repo, exclude) => {
+      ensureStateIgnored(repo);
+      put(repo, '.blackhole/status-artifact.json', '{}');
+      track(repo, '.blackhole/status-artifact.json');
+      ensureStateIgnored(repo);
+      expect(exclude()).toBe(`${OTHER}.blackhole/*\n`);
+    });
+  });
+
+  test('is not added from a linked worktree while another checkout tracks the state', () => {
+    withRepo((repo, exclude, dir) => {
+      const linked = path.join(dir, 'linked');
+      runGit(repo, ['worktree', 'add', '--quiet', '-b', 'other', linked]);
+      track(repo, '.blackhole/queue.json');
+      commitAll(repo, 'state');
+      expect(detectStateKind(linked)).toBe('local');
+      expect(ensureStateIgnored(linked)).toBeNull();
+      expect(exclude()).toBe(OTHER);
     });
   });
 });

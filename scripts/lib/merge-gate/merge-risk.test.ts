@@ -207,6 +207,14 @@ describe('classifyMergeRisk', () => {
     expect(verdict.comment).toContain('not a blackhole campaign PR');
   });
 
+  test('a head in a fork is a hold even on a lane-shaped branch', () => {
+    const input = { files: [file('README.md')], headRef: 'blackhole/issue-9' };
+    const verdict = classifyMergeRisk({ ...input, headIsFork: true });
+    expect(verdict).toMatchObject({ low_risk: true, own_pr: false, automerge: false });
+    expect(verdict.comment).toContain('its head branch is in a fork');
+    expect(classifyMergeRisk({ ...input, headIsFork: false }).automerge).toBe(true);
+  });
+
   test('an omitted head ref is treated as a campaign PR', () => {
     expect(classifyMergeRisk({ files: [file('README.md')] }).own_pr).toBe(true);
     expect(classifyMergeRisk({ files: [file('README.md')] }).automerge).toBe(true);
@@ -414,13 +422,13 @@ describe('merge-risk CLI', () => {
 
   test('exits 0 on a low-risk snapshot, 1 on high-risk, 2 on a malformed call', () => {
     const green = path.join(tmp, 'green.json');
-    fs.writeFileSync(green, JSON.stringify({ files: [{ path: 'src/foo.ts', status: 'M' }], headRef: 'blackhole/issue-1' }));
+    fs.writeFileSync(green, JSON.stringify({ files: [{ path: 'src/foo.ts', status: 'M' }], headRef: 'blackhole/issue-1', headIsFork: false }));
     const greenRun = run(['--files', green]);
     expect(greenRun.status).toBe(0);
     expect(JSON.parse(greenRun.stdout).automerge).toBe(true);
 
     const red = path.join(tmp, 'red.json');
-    fs.writeFileSync(red, JSON.stringify({ files: [{ path: '.github/workflows/ci.yml', status: 'M' }], headRef: 'blackhole/issue-1' }));
+    fs.writeFileSync(red, JSON.stringify({ files: [{ path: '.github/workflows/ci.yml', status: 'M' }], headRef: 'blackhole/issue-1', headIsFork: false }));
     const redRun = run(['--files', red]);
     expect(redRun.status).toBe(1);
     expect(JSON.parse(redRun.stdout).automerge).toBe(false);
@@ -435,7 +443,7 @@ describe('merge-risk CLI', () => {
     const diff = path.join(tmp, 'pr.diff');
     fs.writeFileSync(names, 'M\tsrc/cleanup.ts\n');
     fs.writeFileSync(diff, 'diff --git a/src/cleanup.ts b/src/cleanup.ts\n+ DROP TABLE users;\n');
-    const result = run(['--name-status', names, '--patches', diff, '--head-ref', 'blackhole/issue-3']);
+    const result = run(['--name-status', names, '--patches', diff, '--head-ref', 'blackhole/issue-3', '--head-is-fork', 'false']);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).reasons.map((r: { category: string }) => r.category)).toContain('deletes-data');
   });
@@ -447,7 +455,7 @@ describe('merge-risk CLI', () => {
       JSON.stringify({
         files: [{ path: 'package.json', status: 'M' }],
         patches: [{ path: 'package.json', patch: '-  "version": "1.0.0"\n+  "version": "1.0.1"\n' }],
-        headRef: 'blackhole/issue-1',
+        headRef: 'blackhole/issue-1', headIsFork: false,
       }),
     );
     const config = (value: unknown) => {
@@ -464,7 +472,7 @@ describe('merge-risk CLI', () => {
 
   test('--config forwards valid release.hold_paths and rejects invalid release.hold_paths (exit 2)', () => {
     const snap = path.join(tmp, 'held.json');
-    fs.writeFileSync(snap, JSON.stringify({ files: [{ path: 'ops/tag.sh', status: 'M' }], headRef: 'blackhole/issue-1' }));
+    fs.writeFileSync(snap, JSON.stringify({ files: [{ path: 'ops/tag.sh', status: 'M' }], headRef: 'blackhole/issue-1', headIsFork: false }));
     const writeCfg = (name: string, value: unknown) => {
       const file = path.join(tmp, name);
       fs.writeFileSync(file, JSON.stringify(value));
@@ -486,27 +494,27 @@ describe('merge-risk CLI', () => {
   test('empty, whitespace-only, or malformed diffs fail closed with exit 2', () => {
     const emptyNs = path.join(tmp, 'empty.txt');
     fs.writeFileSync(emptyNs, '');
-    const rEmptyNs = run(['--name-status', emptyNs, '--head-ref', 'blackhole/issue-1']);
+    const rEmptyNs = run(['--name-status', emptyNs, '--head-ref', 'blackhole/issue-1', '--head-is-fork', 'false']);
     expect(rEmptyNs.status).toBe(2);
     expect(rEmptyNs.stdout).toBe('');
     expect(rEmptyNs.stderr).toContain('empty diff snapshot');
 
     const wsNs = path.join(tmp, 'ws.txt');
     fs.writeFileSync(wsNs, '   \r\n\t\n');
-    const rWsNs = run(['--name-status', wsNs, '--head-ref', 'blackhole/issue-1']);
+    const rWsNs = run(['--name-status', wsNs, '--head-ref', 'blackhole/issue-1', '--head-is-fork', 'false']);
     expect(rWsNs.status).toBe(2);
     expect(rWsNs.stdout).toBe('');
     expect(rWsNs.stderr).toContain('empty diff snapshot');
 
     const nameOnlyNs = path.join(tmp, 'name-only.txt');
     fs.writeFileSync(nameOnlyNs, '.github/workflows/ci.yml\n');
-    const rMalformedNs = run(['--name-status', nameOnlyNs, '--head-ref', 'blackhole/issue-1']);
+    const rMalformedNs = run(['--name-status', nameOnlyNs, '--head-ref', 'blackhole/issue-1', '--head-is-fork', 'false']);
     expect(rMalformedNs.status).toBe(2);
     expect(rMalformedNs.stdout).toBe('');
     expect(rMalformedNs.stderr).toContain('line 1');
 
     const emptyJson = path.join(tmp, 'empty.json');
-    fs.writeFileSync(emptyJson, JSON.stringify({ files: [], headRef: 'blackhole/issue-1' }));
+    fs.writeFileSync(emptyJson, JSON.stringify({ files: [], headRef: 'blackhole/issue-1', headIsFork: false }));
     const rEmptyJson = run(['--files', emptyJson]);
     expect(rEmptyJson.status).toBe(2);
     expect(rEmptyJson.stdout).toBe('');

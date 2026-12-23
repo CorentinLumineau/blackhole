@@ -31,7 +31,8 @@ Narrow local command per change type; CI runs the full suites. Durations measure
 | `/blackhole run` | Start or resume the campaign loop |
 | `@blackhole status` | Sync forge, show queue dashboard, refresh the status page (`bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/campaign-status.ts --json` / `--html`, [status-page.md](.cursor/skills/blackhole/references/status-page.md)) |
 | `@coordinator run the campaign` | Multitask Mode entry (Cursor, Gemini) |
-| `/goal run blackhole until empty` | Native background loop (Claude Code) |
+| `/blackhole:blackhole run` | Claude Code entry (the skill is owner-invoked, so prose cannot load it) |
+| `/goal run blackhole until empty` | Optional native loop (Claude Code), set after the skill is loaded |
 | `/skill:blackhole run` | Unharnessed entry (Pattern C, workers via `scripts/unharnessed-worker.ts`; `run until empty` creates the goal loop) |
 
 ## Skill namespace

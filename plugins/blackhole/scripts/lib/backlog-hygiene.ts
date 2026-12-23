@@ -71,10 +71,10 @@ export type CloseProposal = {
 
 export type CloseCandidate = {
   number: number;
-  title: string;
   labels: string[];
-  body: string;
-  mergedPrs: Array<{ number: number; title: string }>;
+  /** Title, body excerpt and merged PR titles, fenced (`fenceForgeData`). */
+  text: string;
+  mergedPrs: number[];
 };
 
 export type GateContext = {
@@ -231,10 +231,11 @@ function protectedIssueReason(issue: ForgeIssue, queue: QueueJson | null, peerCl
   return null;
 }
 
-const wrapUntrusted = (issue: ForgeIssue): string =>
-  `--- UNTRUSTED-FORGE-DATA (issue #${issue.number}) ---\n${(issue.body ?? '').slice(0, BODY_EXCERPT)}\n--- END UNTRUSTED-FORGE-DATA ---`;
+/** Forge text for a prompt. `<` is escaped, so the text cannot close the fence it stands in. */
+export const fenceForgeData = (data: unknown): string =>
+  `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c')}\n</UNTRUSTED-FORGE-DATA>`;
 
-/** Selects open, unprotected, in-scope issues for classifier review, with wrapped bodies and matching merged PRs. */
+/** Selects open, unprotected, in-scope issues for classifier review, with fenced text and matching merged PRs. */
 export function closeCandidates(input: {
   issues: ForgeIssue[];
   prs: ForgePr[];
@@ -257,10 +258,9 @@ export function closeCandidates(input: {
 
     out.push({
       number: issue.number,
-      title: issue.title,
       labels: issue.labels.map((l) => l.name),
-      body: wrapUntrusted(issue),
-      mergedPrs: related,
+      text: fenceForgeData({ issue: issue.number, title: issue.title, body: (issue.body ?? '').slice(0, BODY_EXCERPT), merged_prs: related }),
+      mergedPrs: related.map((p) => p.number),
     });
   }
 
