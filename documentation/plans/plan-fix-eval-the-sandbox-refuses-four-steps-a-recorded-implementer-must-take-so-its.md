@@ -68,3 +68,9 @@ None.
 
 ## Sprint Contract
 Done means the acceptance criteria of the three tasks above.
+
+## Scope Amendments
+
+- 2026-12-23 — widen — `fixtures/evals/clean/clean-utility-refactor/**` — its recording was out of date on `main`, which made the score comparison report a loss.
+- 2026-12-23 — correct — `--diff-file` may also lie in the scratchpad of the run's own session, where the CLI tells it to keep temporary files. It is only read, and every other path argument must still resolve inside the sandbox.
+- 2026-12-23 — correct — the fixture takes 60 turns, not 50: the new recording needed 54. Its prompt says that the sandbox denies `git -C`.

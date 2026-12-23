@@ -40,12 +40,12 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 | `router` (`low`) | 1, Haiku | 3/3, 2/3, 3/3 | 0.010 / 0.011 / 0.014 | 4257 / 6728 / 10709 |
 | `reviewer` (`high`) | 4, Sonnet | 12/12, 12/12, 12/12 | 0.101 / 0.106 / 0.140 | 2194 / 2751 / 4591 |
 | `reviewer` (`high`) | 2, Haiku | 5/6, 5/6, 6/6 | 0.005 / 0.004 / 0.007 | 1605 / 1943 / 5221 |
-| `implementer` (`medium`) | 1, Sonnet | 1/3, 2/3, 2/3 | 0.289 / 0.402 / 0.517 | 5769 / 9577 / 14487 |
+| `implementer` (`medium`) | 1, Sonnet | 3/3, 3/3, 3/3 | 0.374 / 0.378 / 0.498 | 8334 / 8893 / 13223 |
 
 - No setting changes. `low` is enough for what the router's fixture asserts. The fixture does not assert `body_hash`, and two of the three runs at `low` returned a wrong one (the text was hashed with a trailing newline), against none at `medium` and `high`. The sandbox denies the script that computes it in a campaign. The one lost run, at `medium`, kept the flag but returned an error because its hash command was denied. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
 - The reviewer runs on Opus in a campaign; no fixture does.
-- `implementer`: the dispatch gate came before any change in nine of nine runs. The lost runs do not measure effort: the sandbox still refuses `git ls-remote`, `git fetch`, `claim.ts --check` and `lib/companion-file-sync.ts`, which its instructions ask for, and a run ends after 25 turns. One run at `low` finished the work, opened the pull request and still returned `blocked`, because it could not read the remote branch. Compare the levels only once a run can take those steps.
+- `implementer`: the dispatch gate came before any change in nine of nine runs. All nine held, and none ended on the limit of 60 turns. `low` and `medium` cost about the same, `high` about a third more, for the same result. The fixture is one small function, so it cannot show what a higher level buys on a larger issue, and the setting stays. Its prompt says that the sandbox denies `git -C`, which the implementer's instructions ask for: a run without that sentence can stop as `blocked`.
 - `coordinator`, `orchestrator`, `planner`, `investigator`, `hunter` and `auditor` have no live fixture.
 
 ## Provenance
