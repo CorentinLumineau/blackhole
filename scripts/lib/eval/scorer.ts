@@ -77,7 +77,7 @@ const blankDimension = (): DimensionScore => ({
   rows: 0,
   proof: { behavioural: 0, syntheticSeed: 0, registration: 0, none: 0 },
   assertionHealth: { healthy: 0, known: 0, failing: 0, applicable: 0 },
-  liveCoverage: { covered: 0, syntheticSeed: 0, known: 0, failing: 0, staleLock: 0, none: 0 },
+  liveCoverage: { covered: 0, syntheticSeed: 0, known: 0, failing: 0, staleLock: 0, notReRecorded: 0, none: 0 },
 });
 
 export interface ScoreInput {
@@ -85,6 +85,8 @@ export interface ScoreInput {
   workers: WorkerReplayResult[];
   reviewers: ReviewerReplayResult[];
   lockFresh: Record<string, boolean>;
+  /** Fixtures whose recording predates their current prompt (`FixtureLockCheckItem.notReRecorded`). */
+  notReRecorded?: ReadonlySet<string>;
 }
 
 /**
@@ -154,10 +156,12 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
         : 'healthy';
     dim.assertionHealth[status] += 1;
 
+    const reRecorded = (fixture: string): boolean => !input.notReRecorded?.has(fixture);
     const allFresh = outcomes.every((o) => input.lockFresh[o.fixture] === true);
     if (!allFresh) dim.liveCoverage.staleLock += 1;
     else if (status === 'healthy') {
-      if (outcomes.some((o) => !o.syntheticSeed)) dim.liveCoverage.covered += 1;
+      if (outcomes.some((o) => !o.syntheticSeed && reRecorded(o.fixture))) dim.liveCoverage.covered += 1;
+      else if (outcomes.some((o) => !reRecorded(o.fixture))) dim.liveCoverage.notReRecorded += 1;
       else dim.liveCoverage.syntheticSeed += 1;
     } else dim.liveCoverage[status] += 1;
   }
@@ -167,9 +171,10 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
   const revPassing = input.reviewers.filter((r) => r.pass).length;
   const revFailing = input.reviewers.filter((r) => !r.pass).length;
   const cleanBlocks = clean.reduce((sum, r) => sum + r.cleanBlocksCount, 0);
-  const revCovered = input.reviewers.filter(
+  const revRecorded = input.reviewers.filter(
     (r) => r.pass && input.lockFresh[r.id] === true && !isSyntheticSeed(r.provenance),
-  ).length;
+  );
+  const revNotReRecorded = revRecorded.filter((r) => input.notReRecorded?.has(r.id)).length;
   const revSyntheticSeed = input.reviewers.filter(
     (r) => r.pass && input.lockFresh[r.id] === true && isSyntheticSeed(r.provenance),
   ).length;
@@ -187,9 +192,10 @@ export function scoreDimensions(input: ScoreInput): EvalScoreReport {
         cleanBlocks,
       },
       liveCoverage: {
-        covered: revCovered,
+        covered: revRecorded.length - revNotReRecorded,
         syntheticSeed: revSyntheticSeed,
         staleLock: revStale,
+        notReRecorded: revNotReRecorded,
       },
     },
   };
@@ -302,7 +308,7 @@ export function formatScoreReport(score: EvalScoreReport): string {
     ),
     table(
       'Live coverage (lock-fresh recorded fixtures; syntheticSeed tracked separately):',
-      ['covered', 'syntheticSeed', 'known', 'failing', 'staleLock', 'none'],
+      ['covered', 'syntheticSeed', 'known', 'failing', 'staleLock', 'notReRecorded', 'none'],
       (d, c) => d.liveCoverage[c as keyof DimensionScore['liveCoverage']],
     ),
     table(
@@ -312,7 +318,7 @@ export function formatScoreReport(score: EvalScoreReport): string {
     ),
     `Reviewer dimension (${r.fixtures} fixtures: ${r.incidents} incidents, ${r.clean} clean):`,
     `  assertionHealth: passing=${r.assertionHealth.passing} failing=${r.assertionHealth.failing} cleanBlocks=${r.assertionHealth.cleanBlocks}`,
-    `  liveCoverage:    covered=${r.liveCoverage.covered} syntheticSeed=${r.liveCoverage.syntheticSeed} staleLock=${r.liveCoverage.staleLock}`,
+    `  liveCoverage:    covered=${r.liveCoverage.covered} syntheticSeed=${r.liveCoverage.syntheticSeed} staleLock=${r.liveCoverage.staleLock} notReRecorded=${r.liveCoverage.notReRecorded}`,
   ].join('\n\n');
 }
 
@@ -331,5 +337,6 @@ export function collectScoreInputs(repoRoot: string): ScoreInput {
     workers: replayed.workers,
     reviewers: replayed.reviewers,
     lockFresh,
+    notReRecorded: new Set(Object.entries(lockCheck.fixtures).filter(([, f]) => f.notReRecorded).map(([id]) => id)),
   };
 }

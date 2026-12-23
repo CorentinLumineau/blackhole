@@ -20,7 +20,7 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 |---|---|
 | `bun run eval:inventory [--check]` | Regenerates (or checks) `documentation/reference/enforcement-inventory.json` from the V-code table. Run after adding or removing a row in `src/references/blackhole-vcodes.md`. |
 | `bun run eval:replay` | Offline replay of every committed reviewer and worker fixture (what `V-EVAL-03` runs). |
-| `bun run eval:lock write` / `check` | Refreshes or checks `fixtures/evals/fixtures.lock.json` (`V-EVAL-02`). Run `write` after editing `src/agents/*.md`, an audit module or a declared V-code row. |
+| `bun run eval:lock write` / `check` | Refreshes or checks `fixtures/evals/fixtures.lock.json` (`V-EVAL-02`). Run `write` after editing `src/agents/*.md`, an audit module or a declared V-code row. `write` refreshes the lock, not a recording: see Recorded fixtures. |
 | `bun run eval:score [--compare]` | Per-dimension scorer; reports `assertionHealth` and `liveCoverage` separately against `fixtures/evals/score-baseline.json`. |
 | `bun run eval:record` | Records fixtures from real sessions. Resumable and quota-aware; exits 2 on infrastructure failure (quota, auth, timeout). |
 | `bun run eval:live` | Live tier: scores recorded fixtures against a real model with 95% Clopper-Pearson intervals. Run by hand when quota allows; it is not in CI and no scheduled workflow runs it. |
@@ -50,6 +50,10 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 ## Provenance
 
 `provenance: synthetic-seed` marks a hand-authored fixture. It exercises the replay, assertion and aggregation wiring; it does not prove the prompt catches the V-code. Re-record with `bun run eval:record` to replace it. Coverage-map rows citing a seed fixture say so in their `why`.
+
+## Recorded fixtures
+
+A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`.
 
 ## Exemption-budget ratchet
 

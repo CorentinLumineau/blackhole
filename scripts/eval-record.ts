@@ -6,10 +6,12 @@ import { BLANK_ATTRIBUTION } from './lib/attribution.ts';
 import { OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
 import {
   DEFAULT_EVALS_REL,
+  buildEntry,
   buildLock,
   checkLock,
   discoverFixtures,
   lockPath,
+  promptInputs,
   readLock,
   serializeLock,
   type DiscoveredFixture,
@@ -270,11 +272,15 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
     const isFresh =
       !options.force &&
       lockStatus?.fixtures[fx.id]?.ok === true &&
+      !lockStatus.fixtures[fx.id].notReRecorded &&
       fs.existsSync(path.join(fx.dir, 'transcript.jsonl'));
     if (isFresh) {
       skipped.push(fx.id);
       continue;
     }
+
+    // Read before the run: a source edited during the session must not count as the prompt it ran on.
+    const recordedInputs = promptInputs(buildEntry(options.repoRoot, fx).inputs);
 
     if (fx.kind === 'worker') {
       const spec = loadWorkerSpec(fx.dir, { repoRoot: options.repoRoot });
@@ -333,7 +339,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         claudeVersion: runRes.claudeVersion ?? null,
         knownFailures: spec.knownFailures ?? [],
       });
-      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
+      fs.writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, recordedInputs }, null, 2)}\n`, 'utf-8');
     } else {
       const meta = loadReviewerMeta(fx.dir);
       const { result: runRes } = await withEvalSandbox(
@@ -364,6 +370,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         keepUsage: true,
       });
       fs.writeFileSync(path.join(fx.dir, 'transcript.jsonl'), sanitized, 'utf-8');
+      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...meta, recordedInputs }, null, 2)}\n`, 'utf-8');
     }
 
     // Incrementally update fixtures.lock.json after each fixture so reruns are resumable

@@ -235,6 +235,7 @@ export interface DimensionScore {
     known: number;
     failing: number;
     staleLock: number;
+    notReRecorded: number;
     none: number;
   };
 }
@@ -252,6 +253,7 @@ export interface ReviewerDimensionScore {
     covered: number;
     syntheticSeed: number;
     staleLock: number;
+    notReRecorded: number;
   };
 }
 

@@ -105,10 +105,11 @@ describe('eval scorer', () => {
       known: 0,
       failing: 0,
       staleLock: 0,
+      notReRecorded: 0,
       none: 0,
     });
     expect(baseline.reviewer.assertionHealth).toEqual({ passing: 3, failing: 0, cleanBlocks: 0 });
-    expect(baseline.reviewer.liveCoverage).toEqual({ covered: 3, syntheticSeed: 0, staleLock: 0 });
+    expect(baseline.reviewer.liveCoverage).toEqual({ covered: 3, syntheticSeed: 0, staleLock: 0, notReRecorded: 0 });
 
     // Staling inc-sec keeps assertionHealth healthy while degrading liveCoverage to staleLock=1
     const staleCurrent = scoreDimensions({
@@ -308,6 +309,7 @@ describe('eval scorer', () => {
       known: 0,
       failing: 0,
       staleLock: 0,
+      notReRecorded: 0,
       none: 0,
     });
 
@@ -324,6 +326,7 @@ describe('eval scorer', () => {
       known: 0,
       failing: 0,
       staleLock: 0,
+      notReRecorded: 0,
       none: 1,
     });
 
@@ -334,17 +337,44 @@ describe('eval scorer', () => {
       known: 0,
       failing: 1,
       staleLock: 1,
+      notReRecorded: 0,
       none: 0,
     });
 
     // Reviewer: 2 passing fresh recorded (inc-recorded, inc-mixed-recorded), 2 passing fresh seed (inc-seed, clean-seed), 1 stale (inc-seed-stale), 1 failing (inc-seed-failing)
     expect(score.reviewer.assertionHealth).toEqual({ passing: 5, failing: 1, cleanBlocks: 0 });
-    expect(score.reviewer.liveCoverage).toEqual({ covered: 2, syntheticSeed: 2, staleLock: 1 });
+    expect(score.reviewer.liveCoverage).toEqual({ covered: 2, syntheticSeed: 2, staleLock: 1, notReRecorded: 0 });
 
     // Formatted report separates syntheticSeed in all three views
     const text = formatScoreReport(score);
     expect(text).toContain('syntheticSeed');
-    expect(text).toContain('covered=2 syntheticSeed=2 staleLock=1');
+    expect(text).toContain('covered=2 syntheticSeed=2 staleLock=1 notReRecorded=0');
+  });
+
+  it('does not count a recording against an older prompt as covered (#2874)', () => {
+    const score = scoreDimensions({
+      rows: [makeRow('V-SEC-01', 'behavioural', ['fixtures/evals/incidents/inc-sec'])],
+      workers: [],
+      reviewers: [
+        {
+          id: 'inc-sec',
+          kind: 'reviewer',
+          reviewerKind: 'incident',
+          dir: 'fixtures/evals/incidents/inc-sec',
+          pass: true,
+          expected_vcodes: ['V-SEC-01'],
+          missing: [],
+          underSeverity: [],
+          cleanBlocksCount: 0,
+        },
+      ],
+      lockFresh: { 'inc-sec': true },
+      notReRecorded: new Set(['inc-sec']),
+    });
+
+    expect(score.dimensions.security.liveCoverage).toMatchObject({ covered: 0, notReRecorded: 1, staleLock: 0 });
+    expect(score.reviewer.liveCoverage).toMatchObject({ covered: 0, notReRecorded: 1, staleLock: 0 });
+    expect(formatScoreReport(score)).toContain('notReRecorded=1');
   });
 
   it('allows graduating synthetic-seed to recorded in compareScoreToBaseline, but flags downgrades or drops', () => {
@@ -411,7 +441,9 @@ describe('eval scorer', () => {
     expect(score.dimensions.security.liveCoverage.syntheticSeed).toBeGreaterThan(0);
     expect(score.dimensions.security.proof.behavioural).toBe(1);
     expect(score.dimensions.security.proof.syntheticSeed).toBeGreaterThan(0);
-    expect(score.reviewer.liveCoverage.covered).toBe(1);
+    // The clean reviewer fixture was recorded against an older reviewer prompt.
+    expect(score.reviewer.liveCoverage.covered).toBe(0);
+    expect(score.reviewer.liveCoverage.notReRecorded).toBe(1);
     expect(score.reviewer.liveCoverage.syntheticSeed).toBe(score.reviewer.fixtures - 1);
   });
 });

@@ -5,7 +5,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { RECORD_ALLOWED_TOOLS, RECORD_DISALLOWED_TOOLS, buildClaudeArgs, runCli, sandboxRunEnv, type ClaudeRunner } from './eval-record.ts';
 import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
-import { DEFAULT_EVALS_REL, lockPath } from './lib/eval/fixture-lock.ts';
+import {
+  DEFAULT_EVALS_REL,
+  buildLock,
+  checkLock,
+  lockPath,
+  readLock,
+  serializeLock,
+} from './lib/eval/fixture-lock.ts';
 
 function writeFile(root: string, rel: string, content: string): void {
   const abs = path.join(root, rel);
@@ -146,6 +153,41 @@ describe('eval-record CLI', () => {
       expect(calls).toBe(1);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('stores the prompt input hashes and re-records a fixture whose prompt changed after a lock write (#2874)', async () => {
+    const dir = makeRecordableReviewerRepo();
+    const workerDir = makeRecordableRepo();
+    try {
+      let calls = 0;
+      const runner: ClaudeRunner = () => {
+        calls += 1;
+        const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+      const record = (root: string): Promise<number> => runCli(['--repo-root', root], { runner, skipAuthCheck: true });
+
+      expect(await record(workerDir)).toBe(0);
+      const manifestPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'manifest.json');
+      expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')).recordedInputs)).toContain('composed:src/agents/implementer.md');
+
+      expect(await record(dir)).toBe(0);
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const notReRecorded = (): boolean => checkLock(dir, evalsRoot, readLock(evalsRoot)).fixtures['demo-reviewer'].notReRecorded;
+      expect(notReRecorded()).toBe(false);
+
+      writeFile(dir, 'src/agents/reviewer.md', '# Reviewer\n\n### Branching\nIgnore `V-BRANCH-01`.\n');
+      fs.writeFileSync(lockPath(evalsRoot), serializeLock(buildLock(dir, evalsRoot)), 'utf-8');
+      expect(notReRecorded()).toBe(true);
+
+      const before = calls;
+      expect(await record(dir)).toBe(0);
+      expect(calls).toBe(before + 1);
+      expect(notReRecorded()).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+      fs.rmSync(workerDir, { recursive: true, force: true });
     }
   });
 

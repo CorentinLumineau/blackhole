@@ -18,5 +18,9 @@
     "cacheCreationTokens": 13768,
     "estimatedCostUsd": 0.008163050000000002
   },
-  "knownFailures": []
+  "knownFailures": [],
+  "recordedInputs": {
+    "composed:src/agents/router.md": "sha256:c189d55b3994498a0b38e8a5ba3f868799465078e975c679dea650f522a8b057",
+    "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:a0456b5726c671a13c9173babd71e6b1462b4d66d99ac6399b52002d37f3985d"
+  }
 }
