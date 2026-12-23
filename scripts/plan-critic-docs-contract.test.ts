@@ -24,7 +24,7 @@ test('issue 2869: the low-ROI halt is limited, asked once through the park path,
   for (const part of ['Quick and Standard tracks only', '`BLOCK` or `HIGH`', '`user_queue_order`', '`low_roi_asked`', '`adoption`', '`failing_checks: ["low_roi"]`']) expect(step).toContain(part);
   expect(ref('worker-schemas.md')).toMatch(/^- `low_roi` — /m);
   const handling = ref('phase-plan.md').match(/^`failing_checks` includes `low_roi`.*$/m)?.[0] ?? '';
-  for (const part of ['`low_roi_asked: true`', '`askOrPark()`', '`ask --owner-gated`', '"Keep: plan it anyway|Archive: close the issue"', 'notes: awaiting-owner-on-return', 'notes: awaiting-user-clarification: low ROI', 'close the issue on the forge']) expect(handling).toContain(part);
+  for (const part of ['`low_roi_asked: true`', '`askOrPark()`', '`ask --owner-gated`', '"Keep: plan it anyway|Archive: close the issue"', 'notes: awaiting-owner-on-return', 'notes: awaiting-user-clarification: low ROI', 'close the issue on the forge', 'Keep sets `status: ready`, `notes: null`']) expect(handling).toContain(part);
   expect(handling).not.toContain('user_queue_order');
   expect(ref('queue-dag.md')).toMatch(/^\| `low_roi_asked` \|/m);
 });
