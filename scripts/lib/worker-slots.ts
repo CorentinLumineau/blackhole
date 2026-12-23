@@ -23,10 +23,15 @@ export type Slot = {
   since: string;
   /** ISO time after which any session may reclaim the slot. */
   lease_until: string;
+  /** Length of the lease that ends at `lease_until`; absent means `DEFAULT_SLOT_LEASE_MINUTES`. */
+  lease_minutes?: number;
 };
 
 /** The on-disk shape of one account@host slot file. */
 export type SlotFile = { version: 1; slots: Slot[] };
+
+/** How far ahead of this reading a writer's clock may have run and its lease still be trusted. */
+const CLOCK_SKEW_MS = 5 * 60_000;
 
 /** Outcome of `acquireSlot`: the slot taken (null at cap), the live and the reclaimed slots. */
 export type AcquireResult = { acquired: boolean; slot: Slot | null; cap: number; live: Slot[]; reclaimed: Slot[] };
@@ -40,7 +45,8 @@ const isSlot = (v: unknown): v is Slot => {
     Number.isInteger(s.issue) &&
     typeof s.since === 'string' &&
     typeof s.lease_until === 'string' &&
-    !Number.isNaN(Date.parse(s.lease_until))
+    !Number.isNaN(Date.parse(s.lease_until)) &&
+    (s.lease_minutes === undefined || Number.isInteger(s.lease_minutes))
   );
 };
 
@@ -78,8 +84,12 @@ const key = (s: SlotStore): string => `${s.account}@${s.host}`;
 const filePath = (s: SlotStore): string => path.join(s.dir, `${key(s)}.json`);
 const mutexPath = (s: SlotStore): string => path.join(s.dir, `${key(s)}.lock`);
 
-/** Slots whose lease has not lapsed at `nowMs`. */
-export const liveSlots = (slots: Slot[], nowMs: number): Slot[] => slots.filter((s) => Date.parse(s.lease_until) > nowMs);
+/** Slots whose lease has not lapsed at `nowMs`. A lease ending further off than its own length was dated by a clock running ahead. */
+export const liveSlots = (slots: Slot[], nowMs: number): Slot[] =>
+  slots.filter((s) => {
+    const left = Date.parse(s.lease_until) - nowMs;
+    return left > 0 && left <= (s.lease_minutes ?? DEFAULT_SLOT_LEASE_MINUTES) * 60_000 + CLOCK_SKEW_MS;
+  });
 
 const readSlots = (s: SlotStore): Slot[] => {
   const text = readTextIfPresent(filePath(s));
@@ -112,12 +122,13 @@ export function acquireSlot(
     const live = liveSlots(all, nowMs);
     const reclaimed = all.filter((s) => !live.includes(s));
     const mine = live.find((s) => same(s, req));
-    const leaseUntil = new Date(nowMs + (req.leaseMinutes ?? DEFAULT_SLOT_LEASE_MINUTES) * 60_000).toISOString();
+    const leaseMinutes = req.leaseMinutes ?? DEFAULT_SLOT_LEASE_MINUTES;
+    const leaseUntil = new Date(nowMs + leaseMinutes * 60_000).toISOString();
     if (!mine && live.length >= req.cap) {
       if (reclaimed.length) writeSlots(store, live);
       return { acquired: false, slot: null, cap: req.cap, live, reclaimed };
     }
-    const slot: Slot = { session: req.session, repo: req.repo, issue: req.issue, since: mine?.since ?? new Date(nowMs).toISOString(), lease_until: leaseUntil };
+    const slot: Slot = { session: req.session, repo: req.repo, issue: req.issue, since: mine?.since ?? new Date(nowMs).toISOString(), lease_until: leaseUntil, lease_minutes: leaseMinutes };
     const next = [...live.filter((s) => s !== mine), slot];
     writeSlots(store, next);
     return { acquired: true, slot, cap: req.cap, live: next, reclaimed };
