@@ -697,3 +697,17 @@ describe('GitLabForgeAdapter claim and release', () => {
     });
   });
 });
+
+describe('GitLab issueView', () => {
+  test('reads one issue by iid, answers null on 404 and throws otherwise', async () => {
+    const spy = spyOn(glabCli, 'runGlabText').mockImplementation((args: string[]) => {
+      if (args[1]!.endsWith('/issues/7')) return JSON.stringify({ iid: 7, title: 't', state: 'opened' });
+      throw new Error(args[1]!.endsWith('/issues/8') ? 'glab: HTTP 404: 404 Not Found' : 'glab: HTTP 500');
+    });
+    const adapter = new GitLabForgeAdapter('group/project');
+    expect(await adapter.issueView(7)).toMatchObject({ number: 7, state: 'OPEN' });
+    expect(await adapter.issueView(8)).toBeNull();
+    await expect(adapter.issueView(9)).rejects.toThrow('HTTP 500');
+    spy.mockRestore();
+  });
+});

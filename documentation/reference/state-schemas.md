@@ -18,6 +18,8 @@ Blackhole publishes JSON Schema 2020-12 files for the state other tools may read
 | `schemas/queue.json` | `<repo>/.blackhole/queue.json`: issues, initiatives, milestones, claims |
 | `schemas/findings-ledger.json` | `<repo>/.blackhole/findings-ledger.json`: findings and routing decisions |
 | `schemas/campaign-session.json` | `<git common dir>/blackhole/campaigns/<session>.json`: one heartbeat per campaign session |
+| `schemas/agent-wait.json` | `<repo>/.blackhole/agent-wait.json`: CI wait of each merged pull request, per issue |
+| `schemas/scaling.json` | the input and the answer of `scripts/scale.ts`: how many workers may run, and why |
 | `schemas/deviations.json` | `<repo>/documentation/reference/deviations.json`: differences from a reference that were chosen on purpose, committed by pull requests |
 | `schemas/lifecycle.json` | every state machine of the campaign as data: states, final states and allowed moves |
 

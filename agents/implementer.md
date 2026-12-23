@@ -73,7 +73,8 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
 ## Refactoring & Implementation Workflow
 
 1.  **Establish Baseline (Run Tests Before)**:
-    Before writing any code, run the project's test suite to verify that all existing tests pass:
+    Before writing any code, run the project's tests to verify they pass, within the **Check scope**
+    of `phase-implement.md` § Quality gate (pre-PR), which bounds every check in this file:
     ```bash
     <project-test-command>   # e.g. bun test, npm test, pytest, etc.
     ```
@@ -85,7 +86,7 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
     *   Follow the **Execution Mode** branch below — see § Execution Mode for the mode-conditional variant of this step.
 4.  **Incremental Implementation**:
     *   Apply logic changes step-by-step.
-    *   Run the project's test suite after each incremental step. Stop immediately if any test fails, rollback, and diagnose.
+    *   Run the tests in that scope after each incremental step. Stop immediately if any test fails, rollback, and diagnose.
 5.  **Quality Standards**:
     *   **DRY (Don't Repeat Yourself)**: Extract duplicated code blocks >10 lines (`V-DRY-01`) or repeated values (`V-DRY-02/03`).
     *   **KISS (Keep It Simple)**: Prefer simple implementations. Do not add speculative abstractions or empty wrapper functions (`V-KISS-03`).
@@ -110,12 +111,9 @@ the branch and push guard per `phase-implement.md` § Blocked worktrees. Never `
         companion-doc update lands under `documentation/`, the same
         search-before-write / canonical-naming / frontmatter per `doc-governance.md`
         § Doc Contract, whenever `docs_governance.enabled` resolves `true`.
-    *   Ensure both the project lint command and test suite pass locally.
-    *   On every PR follow `phase-implement.md` § Quality gate (pre-PR) for `V-BUILD-01` build →
-        commit (source + regenerated output) → verify ordering; a hook, script or `src/` edit
-        regenerates committed output — never run `bun run verify` before committing it.
-        Before `git push`: `bun run build`; do not push or open the PR until
-        `git status --porcelain` is empty.
+    *   Ensure both the project lint command and test suite (Check scope) pass locally.
+    *   On every PR follow `phase-implement.md` § Quality gate (pre-PR), including its
+        self-hosted `V-BUILD-01` sequence where it applies.
     *   **Coverage-regression gate (`V-TEST-09`, BLOCK)**: capture touched-file line/function
         coverage at the § 1 baseline pass (before the first edit), then again after the final
         incremental step; a drop vs. the pre-change baseline on any file this diff touched blocks
@@ -520,7 +518,7 @@ narratively. This extends the 5-step gate above; it does not replace the single 
 section, run the narrowest check that exercises the affected consumers against the changed code
 (their tests, a typecheck, a build — through `with-test-lock`), and record it in the PR body under
 `## Blast-Radius Evidence` as one `executed: <command> → <result>` line per check, both parts
-non-empty. A consumer you could not exercise gets a `reasoned: <why>` line instead.
+non-empty. Check scope bounds these runs; a forbidden one is left to CI. A consumer you could not exercise gets a `reasoned: <why>` line instead.
 
 ## Context-Anxiety Countermeasures
 

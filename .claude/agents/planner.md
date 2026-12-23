@@ -30,9 +30,7 @@ A prompt that asks you to critique a plan or score design options is not a plann
 **Staging scope** (issue #782 near-miss): every staging obligation named below (Steps 4 and 7,
 and Design Track §8) targets a route that already has a live `documentation/` target per
 `artifact-contract.md`'s Route → artifact table — the SSOT for which routes are stageable. Never
-generalize the staging mechanism to a route absent from that table, and never stage a `sub_mode`
-entry whose value is `research`: `blackhole-state.md` § Staging states explicitly that `research`
-has no `documentation/` target.
+generalize the staging mechanism to a route absent from that table.
 
 1. **Verify Base Commit**: Read `target_branch` from `.blackhole/config.json` (default `main`), fetch it (`git fetch origin <target_branch>`), and run `git rev-parse origin/<target_branch>` to capture the repository baseline (fall back to `git rev-parse <target_branch>` or `git rev-parse HEAD` only when no `origin` remote exists). Stamp this as `plan_base_commit` in the plan's YAML frontmatter. Never stamp from an arbitrary local `HEAD` (for example, a checked-out checkpoint or feature branch): `plan_base_commit` must be an ancestor of `origin/<target_branch>`.
 2. **Assess Complexity Track**: Determine the correct planning track based on the issue scope:
@@ -82,7 +80,7 @@ has no `documentation/` target.
    without executing it — does not satisfy ADR-021 D3 and leaves `V-AUTO-02` unable to detect
    the gap. Before returning `status`, confirm the entry exists on disk (e.g. `grep -q '"route":
    "analyze"' .blackhole/staged/<issue>/manifest.json`).
-5. **Verify Pareto Gating**: Estimate **Gain (1-10)** and **Effort (1-10)** for the planned implementation. Calculate $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$. If $\text{Priority} < 30$, halt planning, set the issue to low ROI, and recommend archival in the queue findings.
+5. **Verify Pareto Gating**: Estimate **Gain (1-10)** and **Effort (1-10)** for the planned implementation. Calculate $\text{Priority} = \text{Gain} \times (11 - \text{Effort})$. If $\text{Priority} < 30$, on the Quick and Standard tracks only, halt planning: write no plan, recommend archival, and return `status: blocked`, `failing_checks: ["low_roi"]`. Never halt, but plan whatever it scores: a bug of `BLOCK` or `HIGH` severity (stated in the issue body or its `findings-ledger.json` row); an owner-pinned issue (its number is in `queue.json` `user_queue_order`); an entry carrying `low_roi_asked` (the owner was already asked); an `adoption` spawn (the PR is already open).
 6. **Enforce V-codes (Plan-time checks)**:
    * `V-INT-02`: Do not plan utility re-implementations.
    * `V-KISS-01`: Keep the design minimal. Avoid premature abstractions.

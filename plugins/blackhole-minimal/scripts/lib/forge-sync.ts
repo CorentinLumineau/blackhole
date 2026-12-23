@@ -56,7 +56,7 @@ export type SyncInput = {
   livePeerSessions?: string[];
   /** PR number → its landing read for a PR outside the `prs` window (`readPrLanding`); null is an unreadable PR, absent a PR not read. */
   landings?: Record<number, PrLanding | null>;
-  /** Queue keys the forge read covered with a whole open list (shorter than its limit): such an entry on neither list is closed, not unread. An entry written after the read is never in it. */
+  /** Queue keys the forge says do not exist (`readIssues`): such an entry is closed. An entry absent from `issues` and from this set is unread and kept. */
   closeIfUnlisted?: ReadonlySet<string>;
   /** The improvement loops of the checkout: a loop's issue counts for the initiative of its loop. */
   loops?: Loop[];

@@ -65,6 +65,7 @@ import { readLaunchPeers } from './lib/campaign-status/launch-peers.ts';
 import type { StatusArtifact, StatusPageInput } from './lib/campaign-status/status-page-row.ts';
 import type { RateLimits } from './lib/rate-limit-cache.ts';
 import { parseUsage } from './usage-budget.ts';
+import { readAgentWait, type AgentWaitReading } from './lib/agent-wait.ts';
 import { buildStatusReport } from './lib/campaign-status/report.ts';
 import { CampaignNotFoundError, loadCampaignState } from './lib/campaign-status/state.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
@@ -120,6 +121,16 @@ export type {
 function readHostLines(campaignDir: string): { pace: string | null } {
   const latestPace = readLatestPaceRecord(path.join(campaignDir, 'pace-log.jsonl'));
   return { pace: latestPace ? formatPaceLine(latestPace) : null };
+}
+
+/** The recorded CI waits. The record is a cache: one that cannot be read is said on stderr and stops nothing. */
+function readAgentWaitOrNull(campaignDir: string): AgentWaitReading[] | null {
+  try {
+    return readAgentWait(campaignDir);
+  } catch (error) {
+    console.error(`status: CI wait not read: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }
 
 /** What the Run panel says on parallel work. A slot dir that cannot be read is said on its row and stops nothing. */
@@ -216,6 +227,7 @@ export async function collectStatusReport(
     docLifecycle: readDocLifecycle(campaignDir, config as Record<string, any>, queue, ledger, openIssues),
     parallel: readParallelInput(campaignDir, config as { catchup?: unknown }),
     workerContext: readWorkerContext(campaignDir),
+    agentWait: readAgentWaitOrNull(campaignDir),
     includeSecurityText: opts?.includeSecurityText === true,
   });
   return { report, state, host, crossRepoBlockers };

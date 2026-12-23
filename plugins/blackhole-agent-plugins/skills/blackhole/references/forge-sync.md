@@ -28,7 +28,7 @@ issues (#333, #334)`, closed issues merged, or drift fixed. No prompt.
 
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-sync.ts` (logic in `scripts/lib/forge-sync.ts`) runs steps 4, 5, 6 and 7
 below as code: it reads the open issues (and the closed ones when a live queue entry is missing
-from the open list) and the open and merged PRs through the configured forge's adapter, then
+from the open list, and by number each live entry on neither list, § 5) and the open and merged PRs through the configured forge's adapter, then
 writes `queue.json` through the state write guard (`blackhole-state.md` § Write protocol). It:
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
@@ -164,7 +164,7 @@ For each issue in `queue.json`:
 
 | Forge state | Queue action |
 |-------------|--------------|
-| Issue closed, or absent from the open list when that list was read whole (shorter than its limit; never on GitLab, whose unpaged list is clamped) | Set `status: merged` or `closed`; `phase: done` |
+| Issue closed, or not found (read by number when a live entry is on neither list and the open list was read whole: shorter than its limit, never on GitLab, whose unpaged list is clamped) | Set `status: merged` or `closed`; `phase: done`. A read by number that answers open keeps the entry and syncs it as open; one that fails leaves it unchanged and is named on stderr |
 | PR merged (linked) | Set `pr`, `status: merged`, `phase: done` |
 | PR open, linked | Set `pr`, `phase: review` if was `implement` |
 | Entry's own `pr` merged without closing the issue (a `Part of #N` PR), issue still open | `status: blocked`, `notes: linked-pr-landed #P`, `pr` kept; parked once as an owner decision (close the issue, or re-route the remainder) and never re-dispatched |
