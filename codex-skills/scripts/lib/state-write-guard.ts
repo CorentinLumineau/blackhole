@@ -109,7 +109,7 @@ export const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const
  * `group_lead` and `group_members`. An entry with no group fields is judged only through the members that
  * name it, so a member that lost its fields, or a group dissolved on one side, is refused.
  */
-const groupError = (entries: unknown): string | null => {
+export const groupError = (entries: unknown): string | null => {
   const queue = asRecord(entries);
   if (!queue) return null;
   for (const [num, raw] of Object.entries(queue)) {
@@ -200,7 +200,7 @@ const milestoneGraphError = (name: string, milestones: Array<Record<string, unkn
  * resolve to a milestone that lists the issue. The reverse is not judged: a milestone may list an issue that is absent
  * from the queue or not yet claimed, and an issue may be listed by several milestones of one initiative.
  */
-const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
+export const initiativeError = (queueRoot: Record<string, unknown>): string | null => {
   const section = queueRoot.initiatives;
   const initiatives = new Map<string, Array<Record<string, unknown>>>();
   if (section !== undefined) {

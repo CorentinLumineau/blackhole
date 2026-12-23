@@ -130,6 +130,38 @@ describe('repo-state-guard fast-forward (#2868)', () => {
 
   const head = (repo: string) => spawnSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf-8' }).stdout.trim();
 
+  test('an issue the incoming copy finished stays finished, and the run says so (#2889)', () => {
+    withTempDir('state-ff-finished-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      const queue = (five: string, six: string) => `${JSON.stringify({ issues: { '5': { status: five }, '6': { status: 'ready', notes: six } } })}\n`;
+      upstream({ [QUEUE]: queue('ready', 'base') });
+      expect(run(['fast-forward'], a).status).toBe(0);
+      upstream({ [QUEUE]: queue('closed', 'base') });
+      write(a, QUEUE, queue('ready', 'edited here'));
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(0);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '5': { status: 'closed' }, '6': { status: 'ready', notes: 'edited here' } });
+      expect(result.stdout).toContain('Merged queue.json: #5 stays closed, as the incoming copy finished it');
+    });
+  });
+
+  test('an upstream-only member of a group the local copy does not hold joins no group (#2889)', () => {
+    withTempDir('state-ff-group-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      const queue = (issues: Record<string, unknown>) => `${JSON.stringify({ issues })}\n`;
+      const grouped = { status: 'ready', group_id: 'g', group_lead: 1, group_members: [1, 2] };
+      upstream({ [QUEUE]: queue({ '1': { status: 'ready' } }) });
+      expect(run(['fast-forward'], a).status).toBe(0);
+      upstream({ [QUEUE]: queue({ '1': grouped, '2': grouped }) });
+      write(a, QUEUE, queue({ '1': { status: 'ready', notes: 'here' } }));
+
+      const result = run(['fast-forward'], a);
+      expect(result.stdout).toContain('Merged local and incoming state: .blackhole/queue.json');
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': { status: 'ready', notes: 'here' }, '2': { status: 'ready' } });
+    });
+  });
+
   test('upstream left the locally modified state file alone: fast-forwards and keeps it', () => {
     withTempDir('state-ff-untouched-', (dir) => {
       const { a, upstream } = fixture(dir);

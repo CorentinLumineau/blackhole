@@ -385,7 +385,7 @@ current directory and reads `repo` and `target_branch` from `.blackhole/config.j
 `--path`, `--target-branch`, `--kind tracked|local` and `--remote <name>` override. For a `tracked`
 repo it fetches only that branch and refuses (exit 1) when `origin/<branch>` has commits touching
 `.blackhole/` that HEAD lacks, with `Refusing to write tracked .blackhole state in <repo>: it is <n>
-commit(s) behind origin/<branch>. Run bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/repo-state-guard.ts fast-forward
+commit(s) behind origin/<branch>. Run bun run "<plugin root>/scripts/repo-state-guard.ts" fast-forward
 --target-branch <branch> --remote origin in <path>, then retry.` (a diverged branch is told
 `git pull --rebase origin <branch>`, since there is nothing to fast-forward). A
 fetch failure also refuses, since an unverified state is not a fresh one, and so does every guarded write while
@@ -402,7 +402,10 @@ incoming commits also change. `queue.json`, `findings-ledger.json` and `decision
 entry by entry (`Merged local and incoming state`). The incoming copy is normally this clone's own
 checkpoint, taken after the old HEAD, so for the queue and the ledger the local entry wins whole and
 only ids that neither the local copy nor the old HEAD holds are added; a 3-way merge against the old
-HEAD runs only when the incoming `refreshed_at` is later than the local one. Any other file, or one
+HEAD runs only when the incoming `refreshed_at` is later than the local one. In both cases an issue
+either copy finished stays finished. Where the combined queue would break a group or an initiative
+reference, those fields are taken whole from one copy, or dropped when neither fits (`settleCoupled`);
+each such choice is printed. Any other file, or one
 whose merger refuses it, keeps the local copy (`Kept local state`). The pre-run local copies stay
 under `.blackhole/.tmp/ff-backup-*`, printed before any file moves; a run that finds the `PENDING`
 marker of a killed one refuses and names its directory. It exits 1 with nothing changed on a diverged
