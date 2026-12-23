@@ -116,8 +116,7 @@ The full 6-step form follows:
    use gated-batch across all open issues anyway". Only proceed to step 3 with
    `merge_mode: gated-batch` + unscoped after explicit confirmation.
 
-3. **Dependency setup** — only when step 2's answer is "Gated batch", after
-   step 6's forge sync: present
+3. **Dependency setup** — only when step 2's answer is "Gated batch", after step 6's sync: present
    the planned `merge_after` ordering for the in-scope issue set (derived
    from `depends_on` edges already synced via `forge-sync.md` into the queue
    DAG) via `AskQuestion`: "Confirm the ordering as shown" | "Adjust an
@@ -177,23 +176,18 @@ The full 6-step form follows:
    (`bands_done.length`), waves consumed vs. cap (`waves` / `kaizen.max_waves`),
    and `exhausted` status.
 
-6. Copy the committed template to `.blackhole/config.json` if it does not yet
-   exist, set `repo` to the `owner/name` of `git remote get-url origin` and
-   `target_branch` to the default branch of origin
-   (`git symbolic-ref --short refs/remotes/origin/HEAD`, else ask the owner),
-   then write the confirmed `scope_labels`/`scope_milestone`/
-   `merge_mode`/`parallel_max`/`kaizen` values, the `usage_budget` block step 4
-   printed (and any adjusted `merge_after` arrays from step 3) into it atomically (`blackhole-state.md` § Write
-   protocol). A scope answer of All open issues leaves both `scope_milestone`
-   and `scope_labels` out. Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-sync.ts`, so the queue exists
-   before the dashboard, and ask step 3's ordering question when it applies. Record the confirmed scope in words, then each answer of the form
+6. Copy the committed template to `.blackhole/config.json` if it does not yet exist, with `repo` and `target_branch` read from origin
+   (`git remote get-url origin`, `git symbolic-ref --short refs/remotes/origin/HEAD`, else ask), then write the confirmed
+   `scope_labels`/`scope_milestone`/`merge_mode`/`parallel_max`/`kaizen` values and the `usage_budget` block step 4 printed
+   into it atomically (`blackhole-state.md` § Write protocol). A scope answer of All open issues leaves both `scope_milestone`
+   and `scope_labels` out. Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/forge-sync.ts`, so the queue exists before the dashboard, and ask step 3's
+   ordering question when it applies. Record the confirmed scope in words, then each answer of the form
    as a decision (`status-page.md` § What the orchestrator records):
    `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts scope --kind in --text "<the step-1 filter in words, e.g. Open issues in milestone v2.0>" --filter`,
-   plus one `scope` line per thing the owner named as parked, deferred, blocked
-   upstream or out, and `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts decision --text "<answer>"`
-   per answer. Re-run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts`, print the full dashboard and publish the
-   status page (`status-page.md` § Refresh procedure; see § Campaign
-   visibility, item 1), then proceed to spawn/resume the orchestrator.
+   plus one `scope` line per thing the owner named as parked, deferred, blocked upstream or out, and
+   `bun "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-record.ts decision --text "<answer>"` per answer. Re-run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts`, print the
+   full dashboard and publish the status page (`status-page.md` § Refresh procedure; see § Campaign visibility, item 1),
+   then proceed to spawn/resume the orchestrator.
 
 Before spawning the background `orchestrator`, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doctor.ts` from the campaign repo root. If the command exits non-zero, report the failing BLOCK checks to the user and **do not** spawn the orchestrator until they are resolved. WARN checks may be reported but do not block the campaign.
 
