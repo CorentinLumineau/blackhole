@@ -27,8 +27,8 @@ const SUPPRESSION =
   /@ts-(?:ignore|expect-error|nocheck)|(?:eslint|oxlint|biome)-(?:disable|ignore)|#\s*type:\s*ignore|#\s*noqa|\/\/\s*nolint|(?:c8|v8|istanbul)\s+ignore|pragma:\s*no cover/;
 const TSCONFIG = /(?:^|\/)tsconfig[^/]*\.json$/;
 const LINT_CONFIG = /(?:^|\/)(?:\.?eslintrc[^/]*|eslint\.config\.[cm]?[jt]s|\.?oxlintrc[^/]*|biome\.jsonc?)$/;
-const FLOOR_CONFIG = /(?:^|\/)(?:(?:vite|vitest|jest|stryker)[^/]*\.conf(?:ig)?\.(?:json|[cm]?[jt]s)|bunfig\.toml|\.nycrc[^/]*|\.coveragerc|pyproject\.toml|package\.json|[^/]*coverage[^/]*\.(?:json|ya?ml|toml))$/;
-const BASELINE = /(?:^|\/)[^/]*baseline[^/]*\.(?:json|ya?ml|txt)$/;
+export const FLOOR_CONFIG = /(?:^|\/)(?:(?:vite|vitest|jest|stryker)[^/]*\.conf(?:ig)?\.(?:json|[cm]?[jt]s)|bunfig\.toml|\.nycrc[^/]*|\.coveragerc|pyproject\.toml|package\.json|[^/]*coverage[^/]*\.(?:json|ya?ml|toml))$/;
+export const BASELINE_FILE = /(?:^|\/)[^/]*baseline[^/]*\.(?:json|ya?ml|txt)$/;
 const IGNORE_FILE = /(?:^|\/)\.(?:eslint|oxlint|prettier|biome|coverage|stryker)ignore$/;
 const IGNORE_KEY = /["']?\b(ignores|ignorePatterns|\w*PathIgnorePatterns|exclude|omit)["']?\s*[:=]/;
 const STRICT_FLAG = /"(strict\w*|no(?:Implicit|Unchecked|Unused|Fallthrough|PropertyAccess)\w*|exactOptionalPropertyTypes|useUnknownInCatchVariables)"\s*:\s*(true|false)/g;
@@ -95,7 +95,7 @@ const configFindings = (d: FileDiff): GuardFinding[] => {
     const pattern = /eslint/.test(d.path) ? ESLINT_LEVEL : RULE_LEVEL;
     out.push(...as('rule-severity-lowered', [...worsened(d, pattern, lower, 0, level), ...newlyOff(d, pattern, level)]));
   }
-  if (BASELINE.test(d.path)) {
+  if (BASELINE_FILE.test(d.path)) {
     // A baseline lists accepted debt, so more entries or a higher count accept more of it. The
     // numbers of a coverage baseline are floors instead: they may be added and may only rise.
     const entries = (lines: string[]): number => (isFloorConfig ? lines.filter((l) => !valuesOf([l], COUNT).size) : lines).length;
@@ -128,7 +128,7 @@ export type GuardInput = {
 export function findGamedChanges({ nameStatus, diff, metricPaths }: GuardInput): GuardFinding[] {
   const files = filesFromNameStatus(nameStatus);
   const diffs = patchesFromUnifiedDiff(diff).map(({ path, patch }): FileDiff => {
-    const isConfig = [TSCONFIG, LINT_CONFIG, FLOOR_CONFIG].some((p) => p.test(path)) && !BASELINE.test(path);
+    const isConfig = [TSCONFIG, LINT_CONFIG, FLOOR_CONFIG].some((p) => p.test(path)) && !BASELINE_FILE.test(path);
     return { path, added: changedLines(patch, '+', isConfig), removed: changedLines(patch, '-', isConfig) };
   });
   const out: GuardFinding[] = [];

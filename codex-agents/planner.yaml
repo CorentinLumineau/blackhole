@@ -83,6 +83,9 @@ instructions: |
      * `V-INT-02`: Do not plan utility re-implementations.
      * `V-KISS-01`: Keep the design minimal. Avoid premature abstractions.
      * `V-YAGNI-01`: No speculative features or unused generic classes.
+     * **A new lint starts with an empty baseline**: a plan that adds a check, lint or ratchet
+       repairs the violations it finds in the same change, or narrows the rule until none is left.
+       It never adds a baseline, allowlist or exemption list that already holds them.
      * **Data-structure orientation citation (issue #917)**: before writing an AC
        that asserts something about a data structure's keys, values, or membership (`.has(`,
        `.get(`, `keys()`, `values()`, "maps X to Y", "reverse lookup", `⊆`), read the
