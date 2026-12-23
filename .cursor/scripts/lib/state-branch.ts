@@ -8,6 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
+import { isHold } from './owner-hold.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -21,9 +22,11 @@ export const STATE_DIR = '.blackhole';
 
 const QUEUE_STATE_FILE = `${STATE_DIR}/queue.json`;
 const LEDGER_STATE_FILE = `${STATE_DIR}/findings-ledger.json`;
+const OWNER_DECISIONS_STATE_FILE = `${STATE_DIR}/owner-decisions.json`;
+const PENDING_DECISIONS_STATE_FILE = `${STATE_DIR}/pending-decisions.json`;
 const BASE_TIP_REL = path.join(STATE_DIR, '.tmp', 'state-branch-base');
 /** Files a push merges entry by entry. One missing on a disk was lost, not deleted: the branch keeps it. */
-const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, `${STATE_DIR}/${DECISIONS_LOG}`];
+const MERGED_FILES = [QUEUE_STATE_FILE, LEDGER_STATE_FILE, OWNER_DECISIONS_STATE_FILE, PENDING_DECISIONS_STATE_FILE, `${STATE_DIR}/${DECISIONS_LOG}`];
 const DEFAULT_MAX_PUSH_RETRIES = 3;
 const NON_FAST_FORWARD_RE = /non-fast-forward|fetch first|\[rejected\]/i;
 
@@ -289,6 +292,13 @@ const isRow = (value: unknown): value is Record<string, unknown> => isPlainObjec
 const agreeOn = (a: Record<string, unknown>, b: Record<string, unknown>, keys: string[]): boolean =>
   keys.every((key) => isDeepStrictEqual(a[key], b[key]));
 
+type RowArray = {
+  key: string;
+  prefix: string;
+  counter: string;
+  same: (a: Record<string, unknown>, b: Record<string, unknown>) => boolean;
+};
+
 /** Rows of one ledger array: `counter` names its id counter, `same` tells one row edited twice from two rows under one id. */
 export const LEDGER_ARRAYS = [
   {
@@ -312,7 +322,7 @@ export const LEDGER_ARRAYS = [
  * one takes the next free id, with its old id added to `renumbered_from` for the texts that cite it.
  */
 const mergeLedgerRows = (
-  { key, prefix, counter, same }: (typeof LEDGER_ARRAYS)[number],
+  { key, prefix, counter, same }: RowArray,
   base: Record<string, unknown> | undefined,
   local: Record<string, unknown>,
   remote: Record<string, unknown>,
@@ -393,6 +403,121 @@ export const mergeFindingsLedgerJson = (
   return merged;
 };
 
+type Row = Record<string, unknown>;
+
+/** One copy of the two decision files; a file the copy does not hold is undefined. */
+export type DecisionFiles = { pending?: unknown; owner?: unknown };
+
+const PENDING_ARRAY: RowArray = { key: 'decisions', prefix: 'PD', counter: 'next_id', same: (a, b) => a.question === b.question };
+
+const decisionRows = (file: unknown, name: string): Row[] => {
+  if (file === undefined) return [];
+  if (!isPlainObject(file) || !Array.isArray(file.decisions)) throw new Error(`cannot merge ${name} without a "decisions" array`);
+  return file.decisions.filter(isPlainObject);
+};
+
+/** `[id, question]` of each row that records the answer to a parked question (`campaign-record.ts resolve`). */
+const answeredIn = (rows: Row[]): Array<[string, string]> =>
+  rows.flatMap((row): Array<[string, string]> => {
+    const suffix = ` → ${String(row.answer)}`;
+    return typeof row.id === 'string' && typeof row.text === 'string' && row.text.endsWith(suffix) ? [[row.id, row.text.slice(0, -suffix.length)]] : [];
+  });
+
+const questionsOf = (pending: Row[], owner: Row[]): Map<string, unknown> =>
+  new Map<string, unknown>([...answeredIn(owner), ...pending.map((d): [string, unknown] => [String(d.id), d.question])]);
+
+/**
+ * Both append-only rulings lists as one, each keeping its own order, since readers take the latest row for a number
+ * (`answeredHolds`). Rows only one side holds are interleaved by date. A date cannot order two answers of one day,
+ * so the hold goes last: a held item is never released on a guess.
+ */
+const unionRulings = (local: Row[], remote: Row[]): Row[] => {
+  const holds = (rows: Row[], row: Row): boolean => rows.some((r) => isDeepStrictEqual(r, row));
+  const goesBefore = (mine: Row, theirs: Row): boolean =>
+    String(mine.date) < String(theirs.date) || (mine.date === theirs.date && isHold(theirs) && !isHold(mine));
+  const out = [...remote];
+  let at = 0;
+  for (const row of local) {
+    const shared = out.findIndex((r) => isDeepStrictEqual(r, row));
+    if (shared >= 0) {
+      at = Math.max(at, shared + 1);
+      continue;
+    }
+    while (at < out.length && !goesBefore(row, out[at]!) && !holds(local, out[at]!)) at += 1;
+    out.splice(at, 0, row);
+    at += 1;
+  }
+  return out;
+};
+
+/**
+ * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
+ * slots can mint one id for two questions: the published one keeps it and the local one takes the next free id in
+ * both files. A question answered on either side leaves the parked list.
+ */
+export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, remote: DecisionFiles): DecisionFiles => {
+  const sides = [base, local, remote].map((side) => ({
+    pending: decisionRows(side.pending, 'pending-decisions.json'),
+    owner: decisionRows(side.owner, 'owner-decisions.json'),
+  }));
+  const [was, mine, theirs] = sides as [(typeof sides)[number], (typeof sides)[number], (typeof sides)[number]];
+  const known = new Set([...was.pending, ...was.owner].map((row) => row.id));
+  const localQuestions = questionsOf(mine.pending, mine.owner);
+  const remoteQuestions = questionsOf(theirs.pending, theirs.owner);
+
+  const counters = [local.pending, remote.pending].map((file) => (isPlainObject(file) && Number.isFinite(file.next_id) ? (file.next_id as number) : 1));
+  const taken = sides.flatMap(({ pending, owner }) => [...pending, ...owner].map((row) => Number(/^PD-(\d+)$/.exec(String(row.id))?.[1] ?? 0) + 1));
+  let next = [...counters, ...taken].reduce((max, n) => Math.max(max, n), 1);
+  const renamed = new Map<unknown, string>();
+  for (const [id, question] of localQuestions) {
+    if (known.has(id) || !remoteQuestions.has(id) || remoteQuestions.get(id) === question) continue;
+    renamed.set(id, `PD-${next++}`);
+  }
+  const rename = (row: Row): Row => {
+    const id = renamed.get(row.id);
+    return id ? { ...row, id, renumbered_from: [...(Array.isArray(row.renumbered_from) ? row.renumbered_from : []), row.id] } : row;
+  };
+
+  const out: DecisionFiles = {};
+  if (local.owner !== undefined) {
+    out.owner = { ...(local.owner as Row), decisions: unionRulings(mine.owner.map(rename), theirs.owner) };
+  }
+  if (local.pending !== undefined) {
+    const localRows = mine.pending.map(rename);
+    const answered = [...answeredIn(mine.owner.map(rename)), ...answeredIn(theirs.owner)];
+    // Removal is an answer, so it beats an edit of the other side, unlike a ledger row.
+    const removed = new Set(
+      remote.pending === undefined ? [] : was.pending.map((d) => d.id).filter((id) => [localRows, theirs.pending].some((rows) => !rows.some((d) => d.id === id))),
+    );
+    const open = (rows: Row[]): Row[] => rows.filter((d) => !removed.has(d.id) && !answered.some(([id, question]) => id === d.id && question === d.question));
+    const localFile = { ...(local.pending as Row), decisions: open(localRows), next_id: next };
+    const remoteFile = { ...(remote.pending as Row | undefined), decisions: open(theirs.pending) };
+    const merged = mergeLedgerRows(PENDING_ARRAY, base.pending as Row | undefined, localFile, remoteFile);
+    const decisions = (merged.decisions as Row[]).map((d) => {
+      const blocks = [localFile, remoteFile].flatMap((file) => file.decisions.filter((x) => x.id === d.id).flatMap((x) => (x.blocks as number[] | undefined) ?? []));
+      return { ...d, blocks: [...new Set(blocks)] };
+    });
+    out.pending = { ...localFile, ...merged, decisions };
+  }
+  return out;
+};
+
+const mergeDecisionsOnDisk = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
+  const files = [
+    ['pending', PENDING_DECISIONS_STATE_FILE],
+    ['owner', OWNER_DECISIONS_STATE_FILE],
+  ] as const;
+  const read = (at: (rel: string) => unknown): DecisionFiles => Object.fromEntries(files.map(([side, rel]) => [side, at(rel)]));
+  const merged = mergeDecisionFiles(
+    read((rel) => (baseTip ? tryBlobJson(repoRoot, baseTip, rel) : undefined)),
+    read((rel) => (fs.existsSync(path.join(repoRoot, rel)) ? readJsonFile(path.join(repoRoot, rel), rel) : undefined)),
+    read((rel) => tryBlobJson(repoRoot, remoteTip, rel)),
+  );
+  for (const [side, rel] of files) {
+    if (merged[side] !== undefined) writeAtomic(path.join(repoRoot, rel), `${JSON.stringify(merged[side], null, 2)}\n`);
+  }
+};
+
 /** Two append-only logs as one: every line of either once, in time order (each line opens with its `ts`). */
 export const mergeAppendOnlyLog = (local: string, remote: string): string => {
   const lines = [...new Set([...remote.split('\n'), ...local.split('\n')])].filter((l) => l.trim());
@@ -457,7 +582,6 @@ const countObjEntities = (obj: unknown, entityKey: 'issues' | 'findings'): numbe
 };
 
 export const validateMergedJson = (
-  repoRoot: string,
   rel: string,
   entityKey: 'issues' | 'findings',
   mergedObj: Record<string, unknown>,
@@ -471,14 +595,6 @@ export const validateMergedJson = (
     const tmpPath = path.join(tmpDir, `${baseName}.tmp`);
     fs.writeFileSync(livePath, `${JSON.stringify(remoteObj, null, 2)}\n`, 'utf-8');
     fs.writeFileSync(tmpPath, serialized, 'utf-8');
-    // Carry this worktree's wave-receipt.json into the validation directory so legitimate local
-    // in-flight transitions remain authorized when validating against the remote snapshot.
-    if (entityKey === 'issues') {
-      const receiptSrc = path.join(repoRoot, STATE_DIR, 'wave-receipt.json');
-      if (fs.existsSync(receiptSrc)) {
-        fs.copyFileSync(receiptSrc, path.join(tmpDir, 'wave-receipt.json'));
-      }
-    }
     // The merge removes an entity only for a deletion it detected against the base, so a shrink below
     // the remote is deliberate; a collapse to zero stays refused by the guard.
     const allowShrink = countObjEntities(mergedObj, entityKey) < countObjEntities(remoteObj, entityKey);
@@ -535,7 +651,6 @@ const mergeLocalWithRemote = (
     }
     const merged = merge(baseObj, localObj, remoteObj);
     const validated = validateMergedJson(
-      repoRoot,
       rel,
       entityKey,
       merged,
@@ -543,6 +658,8 @@ const mergeLocalWithRemote = (
     );
     writeAtomic(abs, validated);
   }
+
+  mergeDecisionsOnDisk(repoRoot, baseTip, remoteTip);
 
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   const logPath = path.join(repoRoot, logRel);
@@ -687,7 +804,7 @@ const buildStateTree = (repoRoot: string, files: string[]): string => {
  * Commits the current state files on top of the remote tip and pushes them (fast-forward only).
  * When the remote tip has moved since the last pull/push or `git push` is rejected as
  * non-fast-forward, fetches the latest remote tip, runs a deterministic entity-level JSON merge
- * for `.blackhole/queue.json` and `.blackhole/findings-ledger.json`, validates the merged payload
+ * for `.blackhole/queue.json`, `.blackhole/findings-ledger.json` and the two decision files, validates the queue and ledger
  * with `state-write-guard.ts`, takes the other files changed only on the remote, and retries up to `maxRetries` (default 3) times.
  */
 export const pushState = (

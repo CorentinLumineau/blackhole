@@ -6,13 +6,15 @@ import { drainStep } from './pareto-order.ts';
 
 const HOLD_ANSWER = /^hold\b/i;
 
+export const isHold = (d: { answer?: unknown }): boolean => typeof d.answer === 'string' && HOLD_ANSWER.test(d.answer.trim());
+
 /** Looks up the answered decision that holds an issue or pull request, given its numbers: the latest decision naming one of them wins, so a later non-hold answer releases it. */
 export function answeredHolds(decisions: OwnerDecision[]): (...refs: number[]) => OwnerDecision | undefined {
   const latest = new Map<number, number>();
   decisions.forEach((d, at) => d.refs?.forEach((ref) => latest.set(ref, at)));
   return (...refs) => {
     const d = decisions[Math.max(...refs.map((ref) => latest.get(ref) ?? -1))];
-    return d && typeof d.answer === 'string' && HOLD_ANSWER.test(d.answer.trim()) ? d : undefined;
+    return d && isHold(d) ? d : undefined;
   };
 }
 
