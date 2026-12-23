@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { validateStateWrite } from './state-write-guard.ts';
+import { GROUP_FIELDS, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
 // linked git worktree sharing a repo with concurrent slots, campaign state is committed to a
@@ -87,6 +87,27 @@ const mergeRecord3Way = (
   return out;
 };
 
+/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [['initiative', 'milestone_id'], GROUP_FIELDS];
+
+/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. */
+const mergeQueueEntry = (
+  base: Record<string, unknown>,
+  local: Record<string, unknown>,
+  remote: Record<string, unknown>,
+): Record<string, unknown> => {
+  const out = mergeRecord3Way(base, local, remote);
+  for (const fields of COUPLED_ENTRY_FIELDS) {
+    const tupleOf = (side: Record<string, unknown>) => {
+      const held = fields.filter((f) => side[f] !== undefined).map((f) => [f, side[f]]);
+      return { tuple: held.length ? Object.fromEntries(held) : undefined };
+    };
+    for (const f of fields) delete out[f];
+    Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
+  }
+  return out;
+};
+
 const compareIssueKeys = (a: string, b: string): number => {
   const na = Number(a);
   const nb = Number(b);
@@ -129,7 +150,8 @@ const mergeInitiative = (b: unknown, l: unknown, r: unknown): unknown => {
 };
 
 const mergeInitiatives = (b: unknown, l: unknown, r: unknown): unknown => {
-  if (!isPlainObject(l) || !isPlainObject(r)) return undefined;
+  // A side written without the section has nothing to merge, and deleted nothing.
+  if (!isPlainObject(l) || !isPlainObject(r)) return [r, l].find(isPlainObject);
   const base = isPlainObject(b) ? b : {};
   const out: Record<string, unknown> = {};
   for (const id of new Set([...Object.keys(r), ...Object.keys(l)])) {
@@ -182,7 +204,7 @@ export const mergeQueueJson = (
       } else if (isDeepStrictEqual(r, b)) {
         mergedIssues[key] = l;
       } else if (isPlainObject(b) && isPlainObject(l) && isPlainObject(r)) {
-        mergedIssues[key] = mergeRecord3Way(b, l, r);
+        mergedIssues[key] = mergeQueueEntry(b, l, r);
       } else {
         mergedIssues[key] = l;
       }

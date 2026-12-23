@@ -32,8 +32,9 @@ key) and `findings-ledger.json` (by finding `id`) entity by entity against the r
 before committing, then retries, at most 3 times. Entities that only the remote holds are kept,
 a field changed on one side wins, and an entity (an issue removed with `--allow-shrink`,
 findings rotated to `archive/`) or a field deleted on one side stays deleted unless the other side
-edited it. With no base, the merge is two-way and cannot see deletions, so what only one side holds
-is kept.
+edited it. In a queue entry, `initiative` with `milestone_id`, and `group_id` with `group_lead` and
+`group_members`, each count as one field. With no base, the merge is two-way and cannot see
+deletions, so what only one side holds is kept.
 Two machines can give one id to two different findings (or routing decisions). Both rows are kept: the remote one keeps the id,
 and the local one takes the next free id and adds its old one to `renumbered_from`.
 `decisions.jsonl` keeps every line of both sides, in time order, on a push and on a pull, also with `--force`. Every other file follows the same rule as a whole: the side that changed it since the base wins, a file changed on both sides
