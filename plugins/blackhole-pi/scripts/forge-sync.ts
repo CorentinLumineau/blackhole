@@ -39,7 +39,7 @@ import { reconcileLedgerFromQueue, type LedgerFinding, type QueueReconcileSummar
 // Builds or refreshes `.blackhole/queue.json` from the forge (`forge-sync.md` § Queue builder script):
 // open and closed issues plus open and merged PRs, read through the configured forge's adapter.
 // Works from a fresh checkout holding only `config.json`: it also creates an empty findings ledger,
-// so `scripts/campaign-status.ts` can render the page right after. Nothing is written when a forge read fails.
+// so `scripts/campaign-status.ts` can render the page right after. Nothing is written when a forge list read fails.
 //
 // Single writer: the orchestrator is the only writer of `queue.json` (`blackhole-state.md`
 // § Single-writer invariant). Run this from the orchestrator's own turn, or when no orchestrator
@@ -50,16 +50,31 @@ const USAGE = 'Usage: bun run scripts/forge-sync.ts [--campaign-dir <dir>] [--la
 
 type Config = { repo?: string; forge?: string; scope_milestone?: string; scope_labels?: string[]; audit_scope_labels?: string[]; default_touch_paths?: string[]; touch_paths_by_label?: Record<string, string[]>; size_label_prefix?: string; catchup?: unknown; decisions?: unknown; merge_mode?: string };
 
-/** Open issues, plus closed ones only when a live queue entry is missing from the open list; `openListComplete` when the open list fit its limit. */
-async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; openListComplete: boolean }> {
+/**
+ * Open issues, plus closed ones only when a live queue entry is missing from the open list. A list is read by page, so a
+ * close between two pages can hide an open issue: a live entry on neither list is read by number. `gone` holds the queue
+ * keys the forge says do not exist; an entry whose read failed is in neither result, so the sync leaves it as it is.
+ */
+async function readIssues(adapter: ForgeAdapter, queue: QueueJson | null): Promise<{ issues: ForgeIssue[]; gone: Set<string> }> {
   const open = (await adapter.issueList({ state: 'open', limit: ISSUE_LIMIT })).filter((i) => i.state === 'OPEN');
   const openNums = new Set(open.map((i) => String(i.number)));
   const live = Object.entries(queue?.issues ?? {}).filter(([n, e]) => !DONE_STATUSES.includes(e.status ?? '') && !openNums.has(n));
+  const gone = new Set<string>();
+  if (live.length === 0) return { issues: open, gone };
+  const issues = [...open, ...(await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED')];
   // glab issue list takes one unpaged call that GitLab clamps to 100 rows, so its length proves nothing about completeness.
-  const openListComplete = adapter.forge !== 'gitlab' && open.length < ISSUE_LIMIT;
-  if (live.length === 0) return { issues: open, openListComplete };
-  const closed = (await adapter.issueList({ state: 'closed', limit: ISSUE_LIMIT })).filter((i) => i.state === 'CLOSED');
-  return { issues: [...open, ...closed], openListComplete };
+  if (adapter.forge === 'gitlab' || open.length >= ISSUE_LIMIT) return { issues, gone };
+  const listed = new Set(issues.map((i) => String(i.number)));
+  for (const [n] of live.filter(([key]) => !listed.has(key))) {
+    try {
+      const issue = await adapter.issueView(Number(n));
+      if (issue) issues.push(issue);
+      else gone.add(n);
+    } catch (error) {
+      console.error(`forge-sync: #${n} not read, so its entry stays as it is until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+    }
+  }
+  return { issues, gone };
 }
 
 export type ForgeSyncResult = SyncResult & {
@@ -288,7 +303,7 @@ export async function runForgeSync(
   const first = readQueue(queuePath);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   const scope = readScope(config);
-  const { issues, openListComplete } = await readIssues(adapter, first.queue);
+  const { issues, gone } = await readIssues(adapter, first.queue);
   const prs = await adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT });
   const now = opts.now ?? new Date().toISOString();
   const laneConfig = readLaneConfig(config);
@@ -307,7 +322,6 @@ export async function runForgeSync(
   const tips = readClaims(store);
   const claims = tips && claimView(tips, me, Date.parse(now));
   const landings = await readLandings(prsOutsideWindow(first.queue, issues, prs), opts.readLanding ?? ((n) => (config.repo ? readPrLanding(adapter.forge, config.repo, n) : null)));
-  const closeIfUnlisted = openListComplete ? new Set(Object.keys(first.queue?.issues ?? {})) : undefined;
   const localBranches = opts.localBranches === undefined ? readLocalBranches(campaignDir) : (opts.localBranches ?? undefined);
   const blockedRecheck = await readOwnerDecisions(adapter, campaignDir, first.queue, issues, now);
   const openPrs = await readOpenPrs(adapter, first.queue, now, lane);
@@ -315,7 +329,7 @@ export async function runForgeSync(
   const updatedAt = new Map(prs.map((p) => [p.number, p.updatedAt] as const));
   const sync = (queue: QueueJson | null): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted, localBranches, blockedRecheck, claims, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;

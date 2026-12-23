@@ -1341,6 +1341,12 @@ describe('syncQueue — blocked-entry recheck', () => {
     expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
   });
 
+  test('issue 2869: a released entry keeps its low-ROI marker', () => {
+    const q = queueOf({ '78': { notes: 'awaiting-owner-on-return', low_roi_asked: true } });
+    const r = sync({ queue: q, issues: [issue(78)], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'ready', low_roi_asked: true });
+  });
+
   test('a decision still pending keeps the entry blocked', () => {
     const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck({ pendingIds: new Set(['PD-5']) }) });
     expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes: 'awaiting-owner-on-return' });

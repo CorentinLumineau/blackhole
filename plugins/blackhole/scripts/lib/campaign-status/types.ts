@@ -36,6 +36,8 @@ export type QueueIssue = {
   phase?: string;
   status?: string;
   pr?: number | null;
+  /** The owner was asked about a planner low-ROI halt (`queue-dag.md` § Per-issue fields). */
+  low_roi_asked?: boolean;
   /** The linked PR as the last forge sync read it; absent while `pr` is null. */
   pr_facts?: PrFacts;
   /** The campaign's own review verdict, the fallback when the PR carries no `ai-review:*` label; the forge sync preserves it (`queue-dag.md` § Per-issue fields). */

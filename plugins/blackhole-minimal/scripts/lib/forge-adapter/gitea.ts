@@ -188,6 +188,15 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     return this.listRest<GiteaApiIssueRow>('issues', query, filter.limit ?? 200, 'issue').map(mapIssue);
   }
 
+  async issueView(number: number): Promise<ForgeIssue | null> {
+    try {
+      return mapIssue(runGtApiJson<GiteaApiIssueRow>('GET', `repos/${this.apiSlug()}/issues/${number}`).data);
+    } catch (error) {
+      if (isUnavailable(String(error))) return null;
+      throw error;
+    }
+  }
+
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
     const body: Record<string, unknown> = { title: params.title, body: params.body };
     if (params.labels?.length) body.labels = this.labelIds(params.labels);
