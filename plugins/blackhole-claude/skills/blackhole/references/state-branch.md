@@ -81,7 +81,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 | Exit | Meaning |
 |------|---------|
 | `0` | Restored, already matching, or no `blackhole/state` branch yet (a first run) |
-| `1` | A local file differs from the branch; nothing was written. The disk may be newer than the last push: keep it unless the user says otherwise, then `--force` takes the branch copy. Also `1`: the tip holds a malformed queue, ledger or decision file, which is never installed (`--force` included). The other files are restored and the message names the last commit where it parses; the next push publishes the local copy over it |
+| `1` | A local file differs from the branch; nothing was written. The disk may be newer than the last push: keep it unless the user says otherwise, then `--force` takes the branch copy. Also `1`: the tip holds a malformed queue, ledger or decision file, which is never installed (`--force` included). The other files are restored and the message names the last commit where it parses, which may hold entries newer than the local copy; the next push merges the local copy with that one and publishes the result |
 | `2` | Malformed call |
 
 ## What travels
