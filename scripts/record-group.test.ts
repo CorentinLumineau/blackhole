@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { acquireClaims, checkClaim, claimGit, claimHolder, gitClaimStore, type ClaimStore } from './lib/claim-ref.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { receiptId } from './lib/wave-plan.ts';
 
@@ -24,6 +25,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+const git = (...args: string[]) => claimGit(dir, args);
 const read = (name: string): string => fs.readFileSync(path.join(dir, name), 'utf-8');
 const run = async (args: string[]) => {
   const proc = Bun.spawn(['bun', 'run', script, ...args], { cwd: root, stdout: 'pipe', stderr: 'pipe' });
@@ -93,7 +95,30 @@ describe('record-group CLI', () => {
     expect(read('queue.json')).toBe(before);
   });
 
+  test('--split takes one member out, frees its claim alone, and a rerun writes nothing', async () => {
+    git('init', '-q', '--bare', 'origin.git');
+    git('init', '-q', '.');
+    git('remote', 'add', 'origin', path.join(dir, 'origin.git'));
+    const campaign = path.join(dir, '.blackhole');
+    fs.mkdirSync(campaign);
+    const member = { status: 'in-flight', phase: 'review', pr: 90, group_id: 'grp-11', group_lead: 11, group_members: [11, 12, 13] };
+    fs.writeFileSync(path.join(campaign, 'queue.json'), JSON.stringify({ refreshed_at: 'x', issues: { '11': member, '12': member, '13': member } }));
+    const store = gitClaimStore(dir) as ClaimStore;
+    const me = claimHolder(campaign, 'claude');
+    acquireClaims(store, [11, 12, 13], me, Date.now());
+
+    const r = await run(['--campaign-dir', campaign, '--split', '12']);
+    expect(r.stderr).toBe('');
+    expect(JSON.parse(r.stdout)).toMatchObject({ split: { issue: 12, lead: 11, members: [11, 13] }, written: true });
+    expect([11, 12, 13].map((n) => checkClaim(store, n, me, Date.now()).verdict)).toEqual(['OWN', 'NONE', 'OWN']);
+    expect(JSON.parse(fs.readFileSync(path.join(campaign, 'queue.json'), 'utf-8')).issues['12']).toMatchObject({ status: 'ready', pr: null, group_demoted: true });
+    expect(JSON.parse((await run(['--campaign-dir', campaign, '--split', '12'])).stdout).written).toBe(false);
+  });
+
   test('bad usage exits 2', async () => {
+    expect((await run(['--campaign-dir', dir, '--split', 'x'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--split', '12', '--demote', '11'])).code).toBe(2);
+    expect((await run(['--campaign-dir', dir, '--lane', 'a'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote', 'x'])).code).toBe(2);
     expect((await run(['--campaign-dir', dir, '--demote'])).code).toBe(2);
     expect((await run([])).code).toBe(2);

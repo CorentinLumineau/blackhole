@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { probeIssue, runClaim, UsageError, type GitRunner } from './claim.ts';
+import { claimHolder } from './lib/claim-ref.ts';
 import { claimRecord, memoryStore } from './lib/claim-ref-fake.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 
@@ -157,6 +158,67 @@ describe('runClaim', () => {
     });
   });
 
+  describe('a group claimed as one', () => {
+    const T0 = 1_766_000_000_000;
+    const rival = { lane: 'claude', holder: 'bbbbbbbbbbbb' };
+    const claimGroup = async (answers: Record<number, string>, setup: (refs: ReturnType<typeof memoryStore>['refs']) => void = () => {}, lane: string | null = 'acct-a') => {
+      writeConfig(lane ? { catchup: { lane } } : {});
+      const { store, refs } = memoryStore();
+      setup(refs);
+      const calls: string[] = [];
+      const adapter = {
+        viewerLogin: async () => 'me',
+        claim: async (n: number) => {
+          calls.push(`claim ${n}`);
+          if (answers[n] === 'DOWN') throw new Error('gh down');
+          return { verdict: answers[n] ?? (lane ? 'CLAIMED' : 'CLEAR') };
+        },
+        release: async (n: number) => (calls.push(`release ${n}`), { verdict: 'RELEASED' }),
+      } as unknown as ForgeAdapter;
+      const out = await runClaim(args('--claim', '12,11,13', '--now', String(T0)), { adapter, git: noGit, store }).catch((e: Error) => e);
+      return { out, calls, held: [11, 12, 13].filter((n) => refs.get(n)?.record.state === 'held') };
+    };
+
+    test('wins every issue and labels each one', async () => {
+      const { out, calls, held } = await claimGroup({});
+      expect(out).toEqual({ verdict: 'CLAIMED', issue: 11, issues: [11, 12, 13], lane: 'acct-a', user: 'me' });
+      expect(calls).toEqual(['claim 11', 'claim 12', 'claim 13']);
+      expect(held).toEqual([11, 12, 13]);
+    });
+
+    test('a member whose ref a rival holds gives the others back, and nothing is labelled', async () => {
+      const { out, calls, held } = await claimGroup({}, (refs) => refs.set(12, { oid: 'x', record: claimRecord(rival, T0) }));
+      expect(out).toMatchObject({ verdict: 'HELD', issue: 12, held_by: 'claude@bbbbbbbb', issues: [11, 12, 13] });
+      expect(calls).toEqual([]);
+      expect(held).toEqual([12]);
+    });
+
+    test.each(['HELD', 'CLOSED'])('a member the forge answers %s for takes the labels and refs of the others back', async (verdict) => {
+      const { out, calls, held } = await claimGroup({ 12: verdict });
+      expect(out).toMatchObject({ verdict, issue: 12 });
+      expect(calls).toEqual(['claim 11', 'claim 12', 'release 11']);
+      expect(held).toEqual([]);
+    });
+
+    test('a label write that fails does the same and reports the failure', async () => {
+      const { out, calls, held } = await claimGroup({ 13: 'DOWN' });
+      expect((out as Error).message).toBe('gh down');
+      expect(calls.slice(3)).toEqual(['release 11', 'release 12']);
+      expect(held).toEqual([]);
+    });
+
+    test('a claim this campaign had before the call survives a failed one', async () => {
+      const { calls, held } = await claimGroup({ 11: 'ALREADY-OWN', 12: 'HELD' }, (refs) => refs.set(11, { oid: 'x', record: claimRecord(claimHolder(dir, 'acct-a'), T0) }));
+      expect(calls).toEqual(['claim 11', 'claim 12']);
+      expect(held).toEqual([11]);
+    });
+
+    test('without a lane it probes each issue', async () => {
+      expect((await claimGroup({}, undefined, null)).out).toEqual({ verdict: 'SKIP', reason: 'no lane configured', issues: [11, 12, 13], probed: true });
+      expect(await claimGroup({ 12: 'HELD' }, undefined, null)).toMatchObject({ out: { verdict: 'HELD', issue: 12 }, held: [] });
+    });
+  });
+
   test('claim with the configured lane calls claim and prints the verdict', async () => {
     writeConfig({ catchup: { lane: 'acct-a', claim_lease_hours: 6 } });
     const f = fakeAdapter();
@@ -195,6 +257,8 @@ describe('runClaim', () => {
     [[]],
     [['--claim', '1', '--release', '2']],
     [['--claim', 'abc']],
+    [['--claim', '1,abc']],
+    [['--release', '1,2']],
     [['--claim', '1', '--nope', 'x']],
     [['--claim', '1', '--lane', 'Bad Lane']],
   ])('bad usage %p is a UsageError', async (extra) => {
