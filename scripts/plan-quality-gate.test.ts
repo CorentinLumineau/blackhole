@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
-import { extractSection, findMissingAcMapping } from './plan-quality-gate.ts';
+import { checkMemberAcMapping, extractSection, findMissingAcMapping, planAdvisories, planBudget } from './plan-quality-gate.ts';
 
 // Issue #716 (R-11) — the CLI wrapping plan-quality-gate.check.ts's exported detectors
 // (findMissingCriticalFiles, findVagueMitigations) plus this file's own findMissingAcMapping
@@ -357,5 +357,32 @@ describe('plan-quality-gate CLI — --budget (plan_over_budget advisory)', () =>
   test('a retired max_files in config is ignored and the fixed budget still flags 13 files', async () => {
     const { json } = await gate(13, ['--budget'], { wave_scheduling: { pr_sizing: { max_files: 20 } } });
     expect(json.plan_budget.over).toEqual(['max_files']);
+  });
+});
+
+describe('plan-quality-gate exports', () => {
+  test('checkMemberAcMapping needs two members that each carry a criterion', () => {
+    expect(checkMemberAcMapping('## Objective\nx')).toBeNull();
+    expect(checkMemberAcMapping('## Member Criteria\n### #1\n- AC1: a\n### #2\n- AC1: b\n')).toBe(true);
+    expect(checkMemberAcMapping('## Member Criteria\n### #1\n- AC1: a\n### #2\nnothing\n')).toBe(false);
+    expect(checkMemberAcMapping('## Member Criteria\n### #1\n- AC1: a\n')).toBe(false);
+  });
+
+  test('planBudget measures paths, domains and tasks and names the exceeded budgets', () => {
+    const paths = Array.from({ length: 13 }, (_, i) => `- \`scripts/f${i}.ts\``).join('\n');
+    const text = `## Touch-Paths\n${paths}\n\n## Task Breakdown\n- [ ] one\n- [ ] two\n`;
+    expect(planBudget(text, {})).toEqual({ files: 13, domains: 1, tasks: 2, over: ['max_files'] });
+    expect(planBudget(text, { wave_scheduling: { pr_sizing: { initiatives: { x: { max_files: 20 } } } } }, { initiative: 'x' }).over).toEqual([]);
+  });
+
+  test('planAdvisories keeps only the checks that found something, reading Task Steps when there is no breakdown', () => {
+    expect(planAdvisories('## Task Breakdown\n1. **Plain** — **AC**: ok\n')).toEqual({});
+    const sweep = planAdvisories('## Task Breakdown\n1. **Sweep** — `grep -rn "old" docs/` returns zero matches.\n2. **Keep** — retain "old".\n');
+    expect(sweep).toEqual({
+      ac_sweep_conflict: ['"Sweep" sweeps `old` to zero matches, "Keep" retains it'],
+      ac_sweep_scope: ['"Sweep" sweeps to zero matches without a scope path and an exemption clause'],
+    });
+    expect(planAdvisories('## Task Breakdown\n1. **Bump** — `A_COUNT` from `1` to `2`.\n').ac_facts_literal_bump).toEqual(['"Bump" fixes A_COUNT from 1 to 2: derive the live value instead']);
+    expect(Object.keys(planAdvisories('## Touch-Paths\n- `src/references/blackhole-vcodes.md`\n## Task Steps\n1. Mint a row.\n'))).toEqual(['touch_paths_ssot_gap']);
   });
 });

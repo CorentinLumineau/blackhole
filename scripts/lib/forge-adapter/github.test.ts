@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import { EventEmitter } from 'events';
 import { readFileSync } from 'node:fs';
-import { GitHubForgeAdapter } from './github.ts';
+import { GitHubForgeAdapter, listNativeStacks } from './github.ts';
 import { classifyUpdateBranchFailure, mapRestCheckRun, mapRestStatus, repoSlugFromOrigin, suiteProducers } from './github-rest.ts';
 
 function fakeSpawnChild(reply: {
@@ -915,5 +915,123 @@ describe('GitHubForgeAdapter concurrency', () => {
     expect(issues.map((i) => i.number)).toEqual([1]);
     expect(openPrs.map((p) => p.number)).toEqual([10]);
     expect(closedPrs.map((p) => p.number)).toEqual([20]);
+  });
+});
+
+describe('GitHubForgeAdapter bounded reads, bodies and runs', () => {
+  let spawnSpy: ReturnType<typeof spyOn<typeof childProcess, 'spawn'>> | undefined;
+  let calls: Array<{ method: string; endpoint: string; body: unknown }> = [];
+
+  afterEach(() => {
+    spawnSpy?.mockRestore();
+    calls = [];
+  });
+
+  const mockApi = (reply: (method: string, endpoint: string) => { status?: number; stdout?: unknown; stderr?: string }): void => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
+      const argv = args as string[];
+      const [method, endpoint] = argv[1] === '-X' ? [argv[2], argv[3]] : ['GET', argv.at(-1) as string];
+      const call = { method, endpoint, body: undefined as unknown };
+      calls.push(call);
+      const r = reply(method, endpoint);
+      return fakeSpawnChild({
+        status: r.status ?? 0,
+        stdout: typeof r.stdout === 'string' ? r.stdout : JSON.stringify(r.stdout ?? {}),
+        stderr: r.stderr ?? '',
+        onStdin: (data) => {
+          if (data) call.body = JSON.parse(data);
+        },
+      });
+    });
+  };
+
+  const full = (row: (i: number) => unknown) => Array.from({ length: 100 }, (_, i) => row(i));
+  const sent = () => calls.map((c) => `${c.method} ${c.endpoint}`);
+
+  test('pull request comments and close go to the issue and pull endpoints', async () => {
+    mockApi((method) => ({ stdout: method === 'GET' ? [] : {} }));
+    const adapter = new GitHubForgeAdapter('owner/repo');
+    await adapter.prComment(4, 'hi');
+    expect(await adapter.prComments(4)).toEqual([]);
+    await adapter.prClose(4);
+    expect(calls[0]).toEqual({ method: 'POST', endpoint: 'repos/owner/repo/issues/4/comments', body: { body: 'hi' } });
+    expect(calls[2]).toEqual({ method: 'PATCH', endpoint: 'repos/owner/repo/pulls/4', body: { state: 'closed' } });
+  });
+
+  test('upsertStateComment posts a comment when no marker exists', async () => {
+    mockApi((method) => ({ stdout: method === 'GET' ? [] : {} }));
+    expect(await new GitHubForgeAdapter('owner/repo').upsertStateComment(3, 'blackhole:state', 'blackhole:state wave=1')).toBe('created');
+    expect(calls[1]).toEqual({ method: 'POST', endpoint: 'repos/owner/repo/issues/3/comments', body: { body: 'blackhole:state wave=1' } });
+  });
+
+  test('setPhase fails on a label create error that is not "already exists"', async () => {
+    mockApi((method, endpoint) =>
+      method === 'POST' && endpoint.endsWith('/labels') ? { status: 1, stderr: 'HTTP 403: nope' } : { stdout: issueRow(7, { labels: [] }) },
+    );
+    await expect(new GitHubForgeAdapter('owner/repo').setPhase({ type: 'issue', number: 7 }, 'plan')).rejects.toThrow('HTTP 403: nope');
+  });
+
+  test('getSubIssues and getDependencies refuse to truncate past ten pages', async () => {
+    mockApi(() => ({ stdout: full((i) => ({ number: i + 1, id: i + 1, repository_url: 'https://api/repos/owner/repo' })) }));
+    const adapter = new GitHubForgeAdapter('owner/repo');
+    await expect(adapter.getSubIssues(5)).rejects.toThrow('issue #5 lists more than 1000 sub-issues');
+    expect(calls).toHaveLength(10);
+    await expect(adapter.getDependencies({ issue: 6 })).rejects.toThrow('issue #6 lists more than 1000 blockers');
+  });
+
+  test('a pull request body dependency line is written back to the pull request', async () => {
+    mockApi((_method, endpoint) => (endpoint.includes('dependencies') ? { stdout: [] } : { stdout: prRow(8, { body: 'Intro' }) }));
+    await new GitHubForgeAdapter('owner/repo').setDependencies({ pr: 8 }, [{ repo: 'other/repo', number: 2, kind: 'issue' }]);
+    const patch = calls.find((c) => c.method === 'PATCH');
+    expect(patch?.endpoint).toBe('repos/owner/repo/pulls/8');
+    expect((patch?.body as { body: string }).body).toContain('other/repo#2');
+  });
+
+  test('getPrHeadSha returns the head sha and refuses a pull request without one', async () => {
+    mockApi((_m, endpoint) => ({ stdout: endpoint.endsWith('/1') ? prRow(1) : prRow(2, { head: { ref: 'feat', sha: '' } }) }));
+    const adapter = new GitHubForgeAdapter('owner/repo');
+    expect(await adapter.getPrHeadSha(1)).toBe('abc123');
+    await expect(adapter.getPrHeadSha(2)).rejects.toThrow('pr 2 missing headRefOid');
+  });
+
+  test('getFailedRunLog joins only the logs of the failed jobs', async () => {
+    mockApi((_m, endpoint) => {
+      if (endpoint.endsWith('/logs')) return { stdout: `log ${endpoint.split('/').at(-2)}` };
+      if (endpoint.includes('/jobs?')) {
+        return { stdout: { jobs: [{ id: 1, name: 'ok', conclusion: 'success' }, { id: 2, name: 'unit', conclusion: 'failure' }, { id: 3, name: 'e2e', conclusion: 'failure' }] } };
+      }
+      return { stdout: { workflow_runs: [{ id: 9, name: 'ci' }] } };
+    });
+    const adapter = new GitHubForgeAdapter('owner/repo');
+    expect(await adapter.listWorkflowRuns('sha1')).toEqual([{ id: 9, name: 'ci' }] as never);
+    expect(await adapter.getFailedRunLog(9)).toBe('=== unit ===\nlog 2\n=== e2e ===\nlog 3');
+    expect(sent()).toContain('GET repos/owner/repo/actions/runs?head_sha=sha1&per_page=20');
+    expect(sent()).not.toContain('GET repos/owner/repo/actions/jobs/1/logs');
+  });
+
+  test('listNativeStacks refuses to truncate past ten pages', () => {
+    const sync = spyOn(childProcess, 'spawnSync').mockImplementation(
+      () => ({ status: 0, stdout: JSON.stringify(full(() => ({ pull_requests: [] }))), stderr: '' }) as never,
+    );
+    try {
+      expect(() => listNativeStacks('owner/repo')).toThrow('owner/repo lists more than 1000 native stacks');
+      expect(sync).toHaveBeenCalledTimes(10);
+    } finally {
+      sync.mockRestore();
+    }
+  });
+
+  test.each([
+    ['git@github.com:acme/app.git', 'acme/app'],
+    ['https://gitlab.com/acme/app.git', null],
+  ])('resolveDefaultRepo reads origin %s', (origin, slug) => {
+    const sync = spyOn(childProcess, 'spawnSync').mockImplementation(() => ({ status: 0, stdout: `${origin}\n`, stderr: '' }) as never);
+    try {
+      const adapter = new GitHubForgeAdapter('owner/repo');
+      if (slug) expect(adapter.resolveDefaultRepo()).toBe(slug);
+      else expect(() => adapter.resolveDefaultRepo()).toThrow('origin is not a GitHub remote; pass --repo owner/name');
+    } finally {
+      sync.mockRestore();
+    }
   });
 });

@@ -199,3 +199,15 @@ describe('readClaimLabels', () => {
     expect(readClaimLabels({ claim_labels: ['a', 'a'] })).toEqual(['a']);
   });
 });
+
+describe('release-claims CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'release-claims.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('an unknown flag is a usage fault', () => {
+    const run = cli(['--nope']);
+    expect(run.exitCode).toBe(2);
+    expect(run.stderr.toString()).toContain('release-claims: unknown flag(s): --nope');
+    expect(run.stdout.toString()).toBe('');
+  });
+});

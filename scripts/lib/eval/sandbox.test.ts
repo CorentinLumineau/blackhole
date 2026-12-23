@@ -194,3 +194,21 @@ describe('sandboxIsolationEnv', () => {
     });
   });
 });
+
+describe('sandbox seeds and forge seed', () => {
+  it('commits declared seed files and starts the forge from the seed file', async () => {
+    const forgeSeed = path.join(CHECKOUT, 'package.json');
+    await withEvalSandbox({ fixtureId: 'seeded', seeds: ['package.json'], forgeSeedPath: forgeSeed }, (sb) => {
+      expect(fs.readFileSync(path.join(sb.repoPath, 'package.json'), 'utf-8')).toBe(fs.readFileSync(forgeSeed, 'utf-8'));
+      const log = spawnSync('git', ['log', '-1', '--format=%s'], { cwd: sb.repoPath, env: sb.env, encoding: 'utf-8' });
+      expect(log.stdout.trim()).toBe('seed eval fixture');
+      expect(fs.readFileSync(sb.env.E2E_FORGE_STATE as string, 'utf-8')).toBe(fs.readFileSync(forgeSeed, 'utf-8'));
+    });
+  }, 60_000);
+
+  it('refuses a seed that does not exist', async () => {
+    await expect(withEvalSandbox({ fixtureId: 'seeded', seeds: ['no/such/file'] }, () => {})).rejects.toThrow(
+      'seed "no/such/file" does not exist',
+    );
+  }, 60_000);
+});

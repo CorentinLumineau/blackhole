@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -13,6 +13,7 @@ import {
   findInvalidAdrStatuses,
   findSupersededLifecycleViolations,
   parseIndexStatusMap,
+  runChecks,
 } from './checks/adr-status.check.ts';
 import { lookupIndexStatus } from './lib/check-common.ts';
 
@@ -322,5 +323,49 @@ describe('findAdrNumberingCollisions', () => {
       .map((f) => extractAdrNumber(f))
       .filter((n): n is number => n !== null);
     expect(findAdrNumberingCollisions(numbers).duplicates).toEqual([]);
+  });
+});
+
+describe('runChecks verdicts over a decision log', () => {
+  const adr = (status: string, body = status) => `---\nstatus: ${status}\n---\n\n## Status\n\n${body}\n`;
+  const verdicts = (files: Record<string, string>, index: Array<[string, string]>) => {
+    const decisions = path.join('documentation', 'decisions');
+    const table = ['| path | status |', '|---|---|', ...index.map(([f, s]) => `| ${f} | ${s} |`)].join('\n');
+    const realRead = fs.readFileSync;
+    const list = spyOn(fs, 'readdirSync').mockImplementation((() => Object.keys(files)) as never);
+    const readSpy = spyOn(fs, 'readFileSync').mockImplementation(((file: string, enc: BufferEncoding) => {
+      if (!String(file).includes(decisions)) return realRead(file, enc);
+      const name = path.basename(String(file));
+      return name === 'INDEX.md' ? table : files[name];
+    }) as never);
+    try {
+      return Object.fromEntries(runChecks().map((r) => [r.id, r]));
+    } finally {
+      list.mockRestore();
+      readSpy.mockRestore();
+    }
+  };
+
+  test('each rule fails with the offending file or number', () => {
+    const res = verdicts(
+      {
+        'ADR-001-a.md': adr('proposed'),
+        'ADR-001-b.md': adr('accepted', 'superseded'),
+        'ADR-003-c.md': adr('superseded'),
+      },
+      [['ADR-001-a.md', 'proposed'], ['ADR-001-b.md', 'superseded'], ['ADR-003-c.md', 'accepted']],
+    );
+    expect(res['V-ADR-01']).toMatchObject({ ok: false, detail: expect.stringContaining('ADR-001-a.md') });
+    expect(res['V-ADR-02']).toMatchObject({ ok: false, detail: expect.stringContaining('ADR-001-b.md') });
+    expect(res['V-ADR-03']).toMatchObject({ ok: false, detail: expect.stringContaining('ADR-001-b.md') });
+    expect(res['V-ADR-04']).toMatchObject({ ok: false, detail: expect.stringContaining('ADR-003-c.md') });
+    expect(res['V-ADR-05']).toEqual({ id: 'V-ADR-05', ok: false, detail: 'duplicate ADR numbers: 1' });
+  });
+
+  test('a numbering gap alone passes with detail, a contiguous log passes silently', () => {
+    const gap = verdicts({ 'ADR-002-a.md': adr('accepted') }, [['ADR-002-a.md', 'accepted']]);
+    expect(gap['V-ADR-05']).toEqual({ id: 'V-ADR-05', ok: true, detail: 'sequence gaps (WARN detail only): 1' });
+    const clean = verdicts({ 'ADR-001-a.md': adr('accepted') }, [['ADR-001-a.md', 'accepted']]);
+    expect(Object.values(clean).filter((r) => r.id.startsWith('V-ADR-0')).map((r) => r.ok)).toEqual([true, true, true, true, true]);
   });
 });

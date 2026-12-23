@@ -6,6 +6,7 @@ import { makeTempDir } from './fs.ts';
 import {
   buildMercureVcodeSnapshot,
   parseMercureVcodeTable,
+  resolveVerifiedMercureCommit,
   stabilizeSnapshotTimestamp,
 } from './mercure-vcode-snapshot.ts';
 import { computeSemanticHash, findUpstreamingCandidates, normalizeRuleSummary } from './vcode-parity.ts';
@@ -226,5 +227,39 @@ describe('buildMercureVcodeSnapshot', () => {
       'V-TEST-10',
       'V-UNFALSIFIABLE-01',
     ]);
+  });
+});
+
+describe('mercure-vcode-snapshot edges and command line', () => {
+  const dirs: string[] = [];
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const temp = (): string => {
+    const dir = makeTempDir('mercure-snapshot-edge');
+    dirs.push(dir);
+    return dir;
+  };
+
+  test('a work tree with no commit cannot be verified', () => {
+    const repo = temp();
+    execSync('git init -q -b main', { cwd: repo });
+    expect(() => resolveVerifiedMercureCommit(repo)).toThrow(`cannot resolve git HEAD in ${repo}`);
+  });
+
+  test('a references directory that is absent reports zero files', () => {
+    expect(() => buildMercureVcodeSnapshot(temp())).toThrow('found 0: (none)');
+  });
+
+  const cli = (...args: string[]) => {
+    const r = Bun.spawnSync(['bun', 'run', path.join(import.meta.dir, 'mercure-vcode-snapshot.ts'), ...args], { timeout: 60_000 });
+    return { code: r.exitCode, stderr: r.stderr.toString() };
+  };
+
+  test('exits 2 without --mercure-root and 1 when the root is unusable', () => {
+    expect(cli()).toEqual({ code: 2, stderr: 'Usage: bun run scripts/lib/mercure-vcode-snapshot.ts --mercure-root <path>\n' });
+    const res = cli('--mercure-root', temp());
+    expect(res.code).toBe(1);
+    expect(res.stderr).toStartWith('mercure-vcode-snapshot: expected 8 v-codes-*.md files under ');
   });
 });
