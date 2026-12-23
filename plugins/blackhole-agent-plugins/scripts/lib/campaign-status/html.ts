@@ -3,6 +3,7 @@ import { SECTION_CAP } from './dashboard.ts';
 import { classPreview } from './blocked-classes.ts';
 import { BOARD_COLUMNS } from './board.ts';
 import { budgetRows } from './budget.ts';
+import { ratioLine } from './issues-per-pr.ts';
 import { runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
@@ -256,7 +257,7 @@ function hostSection(r: StatusReport): string {
   const forge = r.forge.ok
     ? `Forge: ${r.forge.openIssues} open issues · ${r.forge.openPrs} open PRs`
     : `Forge: unavailable (${r.forge.error ?? 'request failed'})`;
-  const lines = [forge, `Queue health: ${r.queue_health}`, r.host.pace ?? 'Pace: no record yet', ...r.host.notes];
+  const lines = [forge, `Queue health: ${r.queue_health}`, r.host.pace ?? 'Pace: no record yet', `Issues per merged pull request, last 7 days: ${ratioLine(r.issues_per_pr)}`, ...r.host.notes];
   return section('Host and environment', lineList(lines));
 }
 

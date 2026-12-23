@@ -7,6 +7,7 @@ import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { formatStackMergeOrder, stackMergeOrder } from '../stack-parent.ts';
 import { budgetRows, parallelMaxOf } from './budget.ts';
+import { ratioLine } from './issues-per-pr.ts';
 import { DECIDE_HINT, runRows } from './run-state.ts';
 import { SCOPE_LABELS } from './record.ts';
 import { formatScopeLabel } from './scope-label.ts';
@@ -346,7 +347,7 @@ export function renderStackMergeOrderSection(issues: Record<string, QueueIssue>)
 
 /** The campaign facts the page leads with, from the same report as `--json`: what the text dashboard repeats. */
 export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'moves' | 'scope_record' | 'decisions' | 'forge_checked'> &
-  Partial<Pick<StatusReport, 'agent_wait' | 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
+  Partial<Pick<StatusReport, 'agent_wait' | 'issues_per_pr' | 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
 
 const DECISIONS_SHOWN = 3;
 
@@ -370,6 +371,7 @@ export function renderViewSection(view: DashboardView, scopeLabel: string): stri
     `**Headline:** ${view.headline.text}${view.headline.source === 'generated' ? ' _(generated)_' : ''}`,
     `**Board:** ${c.done} done · ${c.in_review} in review · ${c.on_you} on you · ${c.blocked} blocked · ${c.parked} parked · ${c.not_started} not started${view.forge_checked ? '' : ' · forge not checked'}`,
     `**CI wait (7 days):** ${agentWaitText(view.agent_wait)}`,
+    `**Issues per merged pull request (7 days):** ${view.issues_per_pr ? ratioLine(view.issues_per_pr) : 'not read'}`,
     '',
   ];
   const concepts = view.concept_approvals ?? [];
