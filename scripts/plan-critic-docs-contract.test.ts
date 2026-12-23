@@ -17,3 +17,17 @@ test('the dispatch section gives the due step, an isolated prompt, one revision 
   expect(at).not.toContain(-1);
   expect(at).toEqual([...at].sort((a, b) => a - b));
 });
+
+test('issue 2869: the low-ROI halt spares BLOCK/HIGH bugs and owner pins and has a return the orchestrator parks', () => {
+  const planner = readFileSync(join(import.meta.dir, '..', 'src', 'agents', 'planner.md'), 'utf8');
+  const step = planner.match(/^5\. \*\*Verify Pareto Gating\*\*.*$/m)![0];
+  for (const part of ['`BLOCK` or `HIGH`', '`user_queue_order`', '`failing_checks: ["low_roi"]`']) expect(step).toContain(part);
+  expect(ref('worker-schemas.md')).toMatch(/^- `low_roi` — /m);
+  const handling = ref('phase-plan.md').match(/^`failing_checks` includes `low_roi`.*$/m)?.[0] ?? '';
+  for (const part of ['`notes: awaiting-user-clarification: low ROI`', '`user_queue_order`', 'close the issue']) expect(handling).toContain(part);
+});
+
+test('issue 2869: the planner prompt does not deny research a documentation target', () => {
+  const planner = readFileSync(join(import.meta.dir, '..', 'src', 'agents', 'planner.md'), 'utf8');
+  expect(planner).not.toMatch(/`research`\s+has\s+no/);
+});

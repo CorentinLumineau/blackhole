@@ -24,6 +24,7 @@
 ## Planner return format
 
 See [worker-schemas.md](worker-schemas.md) planner contract. On `status: blocked`, set queue `notes: awaiting-user-clarification` or `awaiting-plan-approval` per failing checks, or `awaiting-design-approval` when `track: design` (`failing_checks` includes `design_pending_approval`) — and also, regardless of track, when `failing_checks` includes `ui_pending_approval` (ADR-017; no new `QUEUE_NOTES` token — `awaiting-design-approval` is reused for both the design-track block and the plan-time UI gate block). Independently of `status`, a non-empty `ruling_conflicts[]` on the planner return sets `notes: awaiting-ruling-recheck` instead of advancing the phase (issue #422 — `worker-schemas.md` § Rulings ledger (read-input); `orchestrator.md` § Ruling Re-Check Gate).
+`failing_checks` includes `low_roi`: keep `phase: plan`, set `status: blocked`, `notes: awaiting-user-clarification: low ROI` (an owner gate, so the issue is not dispatched again) and ask the owner to archive or keep it. Keep: append the number to `user_queue_order`, which exempts it from the halt, and set `status: ready`. Archive: close the issue on the forge.
 See [multitask-mode.md](multitask-mode.md) § Claude Code harness notes for how to verify a blocked/idle worker's status without chat polling.
 
 ## Reformulation posting
