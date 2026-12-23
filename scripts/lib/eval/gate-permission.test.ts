@@ -396,7 +396,8 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
 });
 
 describe('permitsRun', () => {
-  const scope = { sandbox: '/tmp/s', pluginDir: '/tmp/p', cwd: '/tmp/s' };
+  const sandboxDir = path.join(os.tmpdir(), 's');
+  const scope = { sandbox: sandboxDir, pluginDir: path.join(os.tmpdir(), 'p'), cwd: sandboxDir };
 
   it('allows nothing for an empty or unknown permission, including an inherited property name', () => {
     for (const permissions of [[], ['everything'], ['toString']]) {
