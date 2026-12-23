@@ -1,4 +1,5 @@
 import * as path from 'path';
+import { scriptCommand } from '../script-command.ts';
 import { MERGE_MODES } from '../merge-modes.ts';
 import type { CatchupArgs, LaunchOverrides, StatusArgs, StatusMode } from './types.ts';
 
@@ -12,7 +13,7 @@ export const defaultCampaignDir = (): string => path.join(projectRoot(), '.black
 const resolveFromRoot = (p: string): string => (path.isAbsolute(p) ? p : path.join(projectRoot(), p));
 
 /** The status command by absolute path: it resolves from any cwd, inside or outside a checkout (ADR-056). */
-export const STATUS_COMMAND = `bun run "${path.resolve(import.meta.dir, '..', '..', 'campaign-status.ts')}"`;
+export const STATUS_COMMAND = scriptCommand('campaign-status.ts');
 
 const USAGE =
   `Usage: ${STATUS_COMMAND} [config-summary | activity [--window <days>d] [--json] | target [--stated <repo>] [--json] | usage-caps --enabled <true|false> [--stop-workers-at <6-100>] [--target-at-reset <1-100|none>] | release-contract --answer <confirm|edit|keep> [--release-json <json>]] [--json | --html [--out <path>] | --data <dir> | --db-batch <dir> [--versions <dir>] | --stale-check | --record-refresh <file> | --summary [--mode run|catchup] [--usage <json>] [--now <epoch s>] [--json] [--unattended] [catchup only: --usage-file <path> --floor <pct> --weekly-target <pct> --five-hour-target <pct> --no-spawn-at <pct> --lane <name>] [catchup, or run with --unattended: --stop-workers-at <pct> --parallel-max <n>] [run with --unattended only: --merge-mode <immediate|gated-batch|leave-open> --scope-milestone <name> --scope-labels <a,b> --usage-budget <on|off> --kaizen <on|off> --staging <on|off>]] [--campaign-dir <dir>] [--no-gh]`;

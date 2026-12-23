@@ -1,4 +1,5 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
+import { scriptCommand } from './script-command.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
 import { dedupeRefs, refKey } from './forge-adapter/dependencies.ts';
@@ -419,7 +420,7 @@ export async function syncPrDependencies(
       native: native[String(plan.issue)] ?? false,
       restack: plan.restack && {
         ...plan.restack,
-        command: `bun run scripts/stack-repair.ts restack --queue ${opts.queuePath} --repo-slug ${opts.repo} --repo-root <abs> --forge ${adapter.forge} --child-issue ${plan.issue} --parent-issue ${plan.restack.parent} --parent-pr ${plan.restack.parentPr} --apply`,
+        command: `${scriptCommand('stack-repair.ts')} restack --queue ${opts.queuePath} --repo-slug ${opts.repo} --repo-root <abs> --forge ${adapter.forge} --child-issue ${plan.issue} --parent-issue ${plan.restack.parent} --parent-pr ${plan.restack.parentPr} --apply`,
       },
       unresolved: plan.unresolved.map((r) => refKey(r, adapter.forge)),
     });

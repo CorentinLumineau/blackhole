@@ -366,3 +366,26 @@ describe('merge-base-guard CLI — plan-base mode (issue #2362)', () => {
     });
   });
 });
+
+describe('merge-base-guard CLI: which commit proves a landing', () => {
+  const landing = (repo: string, pr: string) =>
+    postMerge(['--pr', pr, '--target-branch', 'main', '--repo-root', repo, '--attempts', '1', '--interval-ms', '1']);
+
+  test('a commit that only mentions the PR does not land it, the one that merged it does', () => {
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['commit', '--allow-empty', '-m', 'fix(pr): resolve merge conflict on PR #12 (#15)']);
+      git(repo, ['push', 'origin', 'main']);
+      expect(landing(repo, '12').status).toBe(1);
+      expect(landing(repo, '15').status).toBe(0);
+    });
+  });
+
+  test('a GitLab merge is found by the merge request line of its body', () => {
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['commit', '--allow-empty', '-m', "Merge branch 'x' into 'main'", '-m', 'fix(x): thing', '-m', 'See merge request group/project!12']);
+      git(repo, ['push', 'origin', 'main']);
+      expect(landing(repo, '12').status).toBe(0);
+      expect(landing(repo, '1').status).toBe(1);
+    });
+  });
+});

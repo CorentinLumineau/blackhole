@@ -26,12 +26,12 @@ const FALLBACK: Required<Manifest> = {
 };
 
 /**
- * An installed plugin ships `.claude-plugin/plugin.json` but no `package.json` (the build copies
- * only agents/hooks/rules/scripts/skills/templates), so the source-repo `package.json` is
- * preferred and the shipped manifest is the fallback; built-in defaults keep the read total.
+ * An installed plugin ships `.claude-plugin/plugin.json` (Claude) or a root `plugin.json`
+ * (Antigravity) but no `package.json`, so the source-repo `package.json` is preferred and the shipped
+ * manifest is the fallback; built-in defaults keep the read total.
  */
 const readManifest = (rootDir: string): Manifest => {
-  for (const rel of ['package.json', path.join('.claude-plugin', 'plugin.json')]) {
+  for (const rel of ['package.json', path.join('.claude-plugin', 'plugin.json'), 'plugin.json']) {
     const file = path.join(rootDir, rel);
     if (fs.existsSync(file)) return readJsonFile(file, file) as Manifest;
   }

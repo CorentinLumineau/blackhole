@@ -561,7 +561,7 @@ describe('design-aggregate CLI', () => {
   const cli = (args: string[], stdin = '') =>
     Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'design-aggregate.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
 
-  test('prints the aggregation of a well-formed input file and refuses the others', () => {
+  test('prints the aggregation of a well-formed input file and refuses the others (V-AUTO-01 verdict)', () => {
     withTempDir('design-aggregate-cli-', (dir) => {
       const input = path.join(dir, 'input.json');
       fs.writeFileSync(input, JSON.stringify(baseInput()));

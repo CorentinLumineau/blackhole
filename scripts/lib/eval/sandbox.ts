@@ -4,7 +4,7 @@ import * as path from 'path';
 import { GIT_REPO_ENV_VARS } from '../git-env-guard.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import { RUN_TMP_PREFIX, SANDBOX_PLACEHOLDERS, bunBinary } from './confinement.ts';
-import { scrubText } from './transcript-sanitizer.ts';
+import { scrubValue } from './transcript-sanitizer.ts';
 import {
   type EffectsDocument,
   type ForgeIssueSeed,
@@ -190,7 +190,7 @@ export function buildEffects(
     summary: diffSnapshots(before, after),
   };
   if (!scratchDir) return raw;
-  return JSON.parse(scrubText(JSON.stringify(raw), { scratch: scratchDir })) as EffectsDocument;
+  return scrubValue(raw, { scratch: scratchDir }) as EffectsDocument;
 }
 
 export interface EvalSandboxOptions {

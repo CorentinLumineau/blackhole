@@ -304,7 +304,8 @@ function findingsSection(r: StatusReport): string {
       ` <code>${escapeHtml(f.vcode ?? '')}</code> ${escapeHtml(f.summary)}` +
       `${f.issue_ref != null ? ` <span class="meta">#${escapeHtml(f.issue_ref)}</span>` : ''}</li>`,
   );
-  return section('Open findings', `<ul class="lines">${rows.join('')}</ul>`, r.ledger_open.length);
+  const parked = r.ledger_manual_triage > 0 ? `<p class="meta">${r.ledger_manual_triage} parked for manual triage</p>` : '';
+  return section('Open findings', `${parked}<ul class="lines">${rows.join('')}</ul>`, r.ledger_open.length);
 }
 
 const STYLE = `

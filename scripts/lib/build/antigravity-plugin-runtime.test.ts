@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { withTempDir } from '../test-fixtures.ts';
+import { AGENT_NAMES } from './facts.ts';
+import { ROLE_PROMPTS_DIR } from './paths.ts';
 import {
   ANTIGRAVITY_PLUGIN_ROOT_NOTE,
   ANTIGRAVITY_PLUGIN_ROOT_SHELL_EXPR,
@@ -222,6 +224,8 @@ describe('antigravityPluginRuntimeErrors', () => {
       finalizeAntigravityPluginBundle(destRoot);
       fs.mkdirSync(path.join(destRoot, 'hooks', 'patterns'), { recursive: true });
       fs.writeFileSync(path.join(destRoot, 'hooks', 'patterns', 'file-patterns.json'), '{}');
+      fs.mkdirSync(path.join(destRoot, ROLE_PROMPTS_DIR), { recursive: true });
+      for (const name of AGENT_NAMES) fs.writeFileSync(path.join(destRoot, ROLE_PROMPTS_DIR, `${name}.md`), name);
 
       expect(antigravityPluginRuntimeErrors(destRoot)).toEqual([]);
     });

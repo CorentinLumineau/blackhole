@@ -15,7 +15,7 @@ export const DEFAULT_EVAL_THRESHOLD = 2 / 3;
 export const FLAKE_BUDGET = 0.1;
 
 /** Trees whose change after the attested commit makes the attestation stale (tests and version manifests excepted). */
-const GATED_DIRS = ['src/', 'templates/', 'scripts/', 'fixtures/'];
+const GATED_DIRS = ['src/', 'templates/', 'scripts/', 'fixtures/', 'workflows/', 'schemas/'];
 const MANIFESTS = new Set(VERSIONED_MANIFESTS.map((m) => m.path));
 const EPSILON = 1e-9;
 

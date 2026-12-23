@@ -405,7 +405,7 @@ export function merge_stacks(opts: MergeStacksOptions): MergeStacksResult {
 
   const max = opts.pollAttempts ?? 12;
   const interval = opts.pollIntervalMs ?? 5_000;
-  const sleep = opts.sleep ?? (() => {});
+  const sleep = opts.sleep ?? Bun.sleepSync;
 
   for (let attempt = 1; attempt <= max; attempt++) {
     if (attempt > 1) sleep(interval);
