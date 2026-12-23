@@ -259,7 +259,7 @@ after reading checkpoint and forge sync:
 
 1. **Main-clone freshness refresh, turn-start safety net (issue #792)**: run
    `bun run scripts/repo-state-guard.ts fast-forward` in the orchestrator's own main clone, before
-   any of steps 2-5 below run. State-kind handling, `Kept local state` lines and the non-zero exit
+   any of steps 2-5 below run. State-kind handling, `Merged` and `Kept local state` lines and the non-zero exit
    are those of `phase-loop.md` Merge protocol step 4.5; resolve a blocker before proceeding with
    this turn's recovery sequence. This runs **first**
    in this list. This step is a secondary net alongside `phase-loop.md`'s post-merge refresh

@@ -159,11 +159,50 @@ describe('repo-state-guard fast-forward (#2868)', () => {
       expect(read(a, 'code.txt')).toBe('c2\n');
       expect(read(a, QUEUE)).toBe('local newer\n');
       expect(read(a, PLAN)).toBe('local plan\n');
-      expect(result.stdout).toContain(QUEUE);
-      expect(result.stdout).toContain(PLAN);
+      // Unparseable queue.json and a file with no semantic merger both stay local, and say so.
+      expect(result.stdout).toContain(`Kept local state over the incoming version: ${QUEUE} (`);
+      expect(result.stdout).toContain(`Kept local state over the incoming version: ${PLAN}`);
+      const backups = fs.readdirSync(path.join(a, '.blackhole/.tmp'));
+      expect(backups).toHaveLength(1);
+      expect(read(a, `.blackhole/.tmp/${backups[0]}/${QUEUE}`)).toBe('local newer\n');
       // The upstream version stays readable as the new HEAD, so upstream-only entries can be carried over.
       const committed = spawnSync('git', ['show', `HEAD:${QUEUE}`], { cwd: a, encoding: 'utf-8' });
       expect(committed.stdout).toBe('checkpoint\n');
+    });
+  });
+
+  test('state both sides changed is merged: rows added upstream and rows edited locally both survive', () => {
+    withTempDir('state-ff-merge-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      const LEDGER = '.blackhole/findings-ledger.json';
+      const LOG = '.blackhole/decisions.jsonl';
+      const issue = (notes: string) => ({ status: 'ready', phase: 'plan', notes });
+      const row = (id: string, issueRef: number, summary: string) => ({ id, issue_ref: issueRef, vcode: 'V-KISS-01', file: 'x.ts', line: 1, summary, status: 'open' });
+      const queue = (issues: Record<string, unknown>) => `${JSON.stringify({ issues }, null, 2)}\n`;
+      const ledger = (next_id: number, findings: unknown[]) => `${JSON.stringify({ next_id, findings }, null, 2)}\n`;
+      const log = (...ts: string[]) => ts.map((t) => `{"ts":"${t}"}\n`).join('');
+
+      upstream({ [QUEUE]: queue({ '1': issue('base') }), [LEDGER]: ledger(2, [row('F-00001', 1, 'base')]), [LOG]: log('1') });
+      expect(run(['fast-forward'], a).status).toBe(0);
+
+      upstream({
+        [QUEUE]: queue({ '1': issue('base'), '2': issue('upstream B') }),
+        [LEDGER]: ledger(3, [row('F-00001', 1, 'base'), row('F-00002', 2, 'upstream row')]),
+        [LOG]: log('1', '2'),
+      });
+      write(a, QUEUE, queue({ '1': issue('local A') }));
+      write(a, LEDGER, ledger(3, [{ ...row('F-00001', 1, 'base'), status: 'resolved' }, row('F-00002', 1, 'local row')]));
+      write(a, LOG, log('1', '3'));
+
+      const result = run(['fast-forward'], a);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+      expect(JSON.parse(read(a, QUEUE)).issues).toEqual({ '1': issue('local A'), '2': issue('upstream B') });
+      const findings = JSON.parse(read(a, LEDGER)).findings as Array<{ summary: string; status: string }>;
+      expect(findings.map((f) => `${f.summary}:${f.status}`).sort()).toEqual(['base:resolved', 'local row:open', 'upstream row:open']);
+      expect(read(a, LOG)).toBe(log('1', '2', '3'));
+      for (const file of [QUEUE, LEDGER, LOG]) expect(result.stdout).toContain(`Merged local and incoming state: ${file}`);
+      expect(result.stdout).not.toContain('Kept local state');
     });
   });
 
