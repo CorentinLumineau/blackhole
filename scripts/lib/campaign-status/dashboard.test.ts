@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
 import { crossRepoBlockers } from '../../forge-deps.ts';
 import type { PrLanding } from '../forge-adapter/pr-landing.ts';
 import {
@@ -568,6 +570,26 @@ describe('formatDashboard — Blocked section omits forge-resolved owner items (
     });
     return formatDashboard({ checkpoint, queue, ledger: {}, forge, view });
   };
+
+  const merged = '2026-11-12T11:00:00.000Z';
+  const reading = (pr: number, agent_wait_ms: number | null) =>
+    ({ issue: pr, pr, merged_at: merged, source: 'github-actions-runs', heads: 1, agent_wait_ms, reason: agent_wait_ms === null ? 'no_ci_runs' : null }) as const;
+  test.each([
+    ['no record', null, 'no reading'],
+    ['no merged pull request', [], 'no reading (no merged pull request recorded)'],
+    ['only unread waits', [reading(1, null), reading(2, null), reading(3, null)], 'no reading; 3 merged pull requests without one'],
+    ['some unread waits', [reading(1, 14 * 60_000), reading(2, 14 * 60_000), reading(3, null)], 'median 14 min over 2 of 3 merged pull requests'],
+    ['a wait just under a minute', [reading(1, 59_900)], 'median 59 s over 1 merged pull request'],
+    ['one short wait', [reading(1, 42_000)], 'median 42 s over 1 merged pull request'],
+    ['a measured zero', [reading(1, 0)], 'median 0 s over 1 merged pull request'],
+  ])('the CI wait line with %s', (_, agentWait, text) => {
+    expect(render({}, { agentWait }).split('\n').filter((l) => l.startsWith('**CI wait'))).toEqual([`**CI wait (7 days):** ${text}`]);
+  });
+
+  test('the dashboard reference describes the CI wait field', () => {
+    const reference = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/references/coordinator-dashboard.md'), 'utf-8');
+    expect(reference).toMatch(/^\| `agent_wait` \| .*`median_ms`.*`pull_requests`.*`without_reading`/m);
+  });
 
   test('omits an owner-gated blocked issue whose PR merged, and omits ### Blocked when no other blocked rows remain', () => {
     const out = render(

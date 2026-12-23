@@ -12,6 +12,8 @@ export type FakeForge = {
   checks?: Record<number, ForgeCheck[]>;
   /** The comments `issueComments` answers, by issue number; a number left out rejects. */
   comments?: Record<number, IssueComment[]>;
+  /** What `issueView` answers, by issue number; null is an issue the forge says is gone, a number left out rejects. */
+  issueViews?: Record<number, ForgeIssue | null>;
 };
 
 export type FakeForgeAdapter = ForgeAdapter & { calls: string[] };
@@ -30,6 +32,11 @@ export function fakeForge(script: FakeForge = {}): FakeForgeAdapter {
     async issueList() {
       calls.push('issueList');
       return script.issues ?? missing('issueList');
+    },
+    async issueView(n: number) {
+      calls.push(`issueView:${n}`);
+      const row = script.issueViews?.[n];
+      return row === undefined ? missing(`issueView ${n}`) : row;
     },
     async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}) {
       calls.push(`prList:${filter.state ?? 'open'}:${filter.limit ?? ''}`);

@@ -5,6 +5,7 @@
       "proof": {
         "behavioural": 7,
         "syntheticSeed": 4,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 37
       },
@@ -20,6 +21,7 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
+        "notReRecorded": 0,
         "none": 44
       }
     },
@@ -28,6 +30,7 @@
       "proof": {
         "behavioural": 1,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 11
       },
@@ -43,6 +46,7 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
+        "notReRecorded": 0,
         "none": 11
       }
     },
@@ -51,6 +55,7 @@
       "proof": {
         "behavioural": 1,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 13
       },
@@ -66,6 +71,7 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
+        "notReRecorded": 0,
         "none": 14
       }
     },
@@ -74,6 +80,7 @@
       "proof": {
         "behavioural": 46,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 24
       },
@@ -89,6 +96,7 @@
         "known": 0,
         "failing": 0,
         "staleLock": 0,
+        "notReRecorded": 0,
         "none": 69
       }
     }
@@ -103,9 +111,10 @@
       "cleanBlocks": 0
     },
     "liveCoverage": {
-      "covered": 1,
+      "covered": 0,
       "syntheticSeed": 5,
-      "staleLock": 0
+      "staleLock": 0,
+      "notReRecorded": 1
     }
   }
 }

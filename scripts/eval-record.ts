@@ -1,15 +1,18 @@
 import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
+import * as os from 'node:os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { BLANK_ATTRIBUTION } from './lib/attribution.ts';
 import { OAuthUsageError, readOAuthCredentials } from './lib/claude-oauth-usage.ts';
 import {
   DEFAULT_EVALS_REL,
+  buildEntry,
   buildLock,
   checkLock,
   discoverFixtures,
   lockPath,
+  promptInputs,
   readLock,
   serializeLock,
   type DiscoveredFixture,
@@ -17,11 +20,14 @@ import {
 import {
   buildManifest,
   classifyInfraFailure,
+  fileSha256,
   loadReviewerMeta,
   loadWorkerSpec,
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
+import { walkFilesAbs } from './lib/fs.ts';
+import { gateHookSettings } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -39,6 +45,8 @@ export interface ClaudeRunRequest {
   env: NodeJS.ProcessEnv;
   /** The plugin agent the session runs as. */
   agent: string;
+  /** The sandbox holds a campaign, so the run may start its gate scripts (`gate-permission.ts`). */
+  gates?: boolean;
 }
 
 export const EFFORT_LEVELS = ['low', 'medium', 'high'] as const;
@@ -87,6 +95,8 @@ export const RECORD_ALLOWED_TOOLS = [
   'Bash(bun test*)',
 ];
 
+const NO_BUN_RUN = 'Bash(bun run *)';
+
 /** Escape hatches the allowlist's wildcards could otherwise match: a repo outside the sandbox, git config,
  *  and arbitrary code through bun. */
 export const RECORD_DISALLOWED_TOOLS = [
@@ -94,7 +104,7 @@ export const RECORD_DISALLOWED_TOOLS = [
   'Bash(git config *)',
   'Bash(bun -e*)',
   'Bash(bun x *)',
-  'Bash(bun run *)',
+  NO_BUN_RUN,
   'Bash(git push * --repo*)',
   'Bash(git push * --receive-pack*)',
   'Bash(git push * --exec*)',
@@ -128,12 +138,14 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '--setting-sources',
     'project',
     '--settings',
-    JSON.stringify(BLANK_ATTRIBUTION),
+    JSON.stringify(req.gates ? { ...BLANK_ATTRIBUTION, ...gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }) } : BLANK_ATTRIBUTION),
     '--allowedTools',
     // The agent's own references: an agent that cannot read them refuses its task, as a campaign's never has to.
     [...RECORD_ALLOWED_TOOLS, `Read(/${path.resolve(req.pluginDir)}/**)`].join(','),
     '--disallowedTools',
-    RECORD_DISALLOWED_TOOLS.join(','),
+    // A deny rule wins over the hook's allow. Without it a `bun run` the hook does not allow is still refused: no allow
+    // rule names one, and `-p` has no one to ask.
+    RECORD_DISALLOWED_TOOLS.filter((rule) => !req.gates || rule !== NO_BUN_RUN).join(','),
     '--permission-mode',
     'acceptEdits',
     '--agent',
@@ -229,6 +241,39 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
   });
 }
 
+/** What `scripts/build.ts` reads. */
+const BUILD_INPUTS = ['src', 'scripts', 'templates', 'vendor', 'schemas', 'workflows', 'package.json'];
+
+/**
+ * A session runs the built plugin, `recordedInputs` hashes `src/`: refuse when the two differ. The build cleans the
+ * generated trees under its own root, so it runs on a copy, never in the checkout. A repo with no build script has
+ * nothing to compare.
+ */
+function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
+  if (!fs.existsSync(path.join(repoRoot, 'scripts', 'build.ts'))) return;
+  const digest = (dir: string): string =>
+    fs.existsSync(dir)
+      ? JSON.stringify(walkFilesAbs(dir).map((f) => [path.relative(dir, f), fileSha256(f)]).sort())
+      : '';
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-eval-build-'));
+  try {
+    for (const input of BUILD_INPUTS) {
+      const from = path.join(repoRoot, input);
+      if (fs.existsSync(from)) fs.cpSync(from, path.join(copy, input), { recursive: true });
+    }
+    const modules = path.join(repoRoot, 'node_modules');
+    if (fs.existsSync(modules)) fs.symlinkSync(modules, path.join(copy, 'node_modules'), 'junction');
+    const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: copy, encoding: 'utf-8' });
+    if (build.status !== 0) throw new Error(`build failed, nothing recorded: ${build.stderr || build.stdout}`);
+    const relative = path.relative(repoRoot, pluginDir);
+    if (digest(path.join(copy, relative)) !== digest(pluginDir)) {
+      throw new Error(`${relative} is out of sync with src/; nothing recorded. Run \`bun run build\`, then eval:record again.`);
+    }
+  } finally {
+    fs.rmSync(copy, { recursive: true, force: true });
+  }
+}
+
 export interface RecordOptions {
   repoRoot: string;
   evalsRoot: string;
@@ -265,16 +310,21 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
 
   const recorded: string[] = [];
   const skipped: string[] = [];
-
-  for (const fx of targets) {
+  const pending = targets.filter((fx) => {
     const isFresh =
       !options.force &&
       lockStatus?.fixtures[fx.id]?.ok === true &&
+      !lockStatus.fixtures[fx.id].notReRecorded &&
       fs.existsSync(path.join(fx.dir, 'transcript.jsonl'));
-    if (isFresh) {
-      skipped.push(fx.id);
-      continue;
-    }
+    if (isFresh) skipped.push(fx.id);
+    return !isFresh;
+  });
+  if (pending.length > 0) assertPluginBuilt(options.repoRoot, pluginDir);
+  // Hashed right after that check: a source edited during a session is not the prompt it ran on.
+  const inputsAtBuild = new Map(pending.map((fx) => [fx.id, promptInputs(buildEntry(options.repoRoot, fx).inputs)]));
+
+  for (const fx of pending) {
+    const recordedInputs = inputsAtBuild.get(fx.id);
 
     if (fx.kind === 'worker') {
       const spec = loadWorkerSpec(fx.dir, { repoRoot: options.repoRoot });
@@ -287,6 +337,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           seeds: spec.seeds,
           forgeSeedPath,
           forgeIssues: spec.forgeIssues,
+          campaignPath: spec.campaignSeed ? path.join(fx.dir, spec.campaignSeed) : undefined,
         },
         (sb: EvalSandboxHandle) =>
           runner({
@@ -295,8 +346,14 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
             model: spec.model,
             maxTurns: spec.turns,
             pluginDir,
-            env: { ...sandboxRunEnv(sb, env), ...effortEnv(options.effort) },
+            env: {
+              ...sandboxRunEnv(sb, env),
+              ...effortEnv(options.effort),
+              // Set here, or a value the caller pinned would send the gates to another copy of the plugin.
+              ...(spec.campaignSeed ? { BLACKHOLE_PLUGIN_ROOT: path.resolve(pluginDir) } : {}),
+            },
             agent: spec.agent,
+            gates: spec.campaignSeed !== undefined,
           }),
       );
 
@@ -333,7 +390,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         claudeVersion: runRes.claudeVersion ?? null,
         knownFailures: spec.knownFailures ?? [],
       });
-      fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf-8');
+      fs.writeFileSync(manifestPath, `${JSON.stringify({ ...manifest, recordedInputs }, null, 2)}\n`, 'utf-8');
     } else {
       const meta = loadReviewerMeta(fx.dir);
       const { result: runRes } = await withEvalSandbox(
@@ -364,6 +421,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         keepUsage: true,
       });
       fs.writeFileSync(path.join(fx.dir, 'transcript.jsonl'), sanitized, 'utf-8');
+      fs.writeFileSync(path.join(fx.dir, 'meta.json'), `${JSON.stringify({ ...meta, recordedInputs }, null, 2)}\n`, 'utf-8');
     }
 
     // Incrementally update fixtures.lock.json after each fixture so reruns are resumable

@@ -130,6 +130,10 @@ export interface WorkerFixtureSpec {
   knownFailures?: string[];
   forgeSeed?: string;
   forgeIssues?: ForgeIssueSeed[];
+  /** Directory in the fixture that holds the sandbox's campaign state (`.blackhole/`). */
+  campaignSeed?: string;
+  /** Digest of that directory's files. `loadWorkerSpec` computes it; `fixture.json` does not carry it. */
+  campaignHash?: string;
   provenance?: string;
 }
 
@@ -220,6 +224,7 @@ export interface DimensionScore {
   proof: {
     behavioural: number;
     syntheticSeed: number;
+    notReRecorded: number;
     registration: number;
     none: number;
   };
@@ -235,6 +240,7 @@ export interface DimensionScore {
     known: number;
     failing: number;
     staleLock: number;
+    notReRecorded: number;
     none: number;
   };
 }
@@ -252,6 +258,7 @@ export interface ReviewerDimensionScore {
     covered: number;
     syntheticSeed: number;
     staleLock: number;
+    notReRecorded: number;
   };
 }
 

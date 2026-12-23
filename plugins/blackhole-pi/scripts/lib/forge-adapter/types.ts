@@ -246,6 +246,8 @@ export interface ForgeAdapter {
   authStatus(): Promise<ForgeAuthStatus>;
 
   issueList(filter: IssueListFilter): Promise<ForgeIssue[]>;
+  /** One issue by number; null only when the forge says it is not in this repo (HTTP 404/410, or moved). Any other failure throws. */
+  issueView(number: number): Promise<ForgeIssue | null>;
   issueCreate(params: IssueCreateParams): Promise<ForgeIssue>;
   issueEdit(number: number, params: IssueEditParams): Promise<void>;
   issueClose(number: number, reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void>;

@@ -1,3 +1,4 @@
+import type { AgentWaitSummary } from '../agent-wait.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
 import type { ScaleDecision } from '../scale.ts';
@@ -35,6 +36,8 @@ export type QueueIssue = {
   phase?: string;
   status?: string;
   pr?: number | null;
+  /** The owner was asked about a planner low-ROI halt (`queue-dag.md` § Per-issue fields). */
+  low_roi_asked?: boolean;
   /** The linked PR as the last forge sync read it; absent while `pr` is null. */
   pr_facts?: PrFacts;
   /** The campaign's own review verdict, the fallback when the PR carries no `ai-review:*` label; the forge sync preserves it (`queue-dag.md` § Per-issue fields). */
@@ -545,6 +548,8 @@ export type StatusReport = {
   pending_decisions: PendingRow[];
   /** The runtime worker-context report `scripts/worker-context-report.ts --record` wrote; null when none is recorded. Additive. */
   worker_context: WorkerContextRecord | null;
+  /** CI wait of the pull requests merged in the last 7 days; null when there is no readable record. Additive. */
+  agent_wait: AgentWaitSummary | null;
   /** Post-merge BLOCK findings on grouped vs singleton merged PRs since campaign start (`pr-sizing-escape.ts`). Additive. */
   pr_sizing_escape: PrSizingEscapeRate;
 };

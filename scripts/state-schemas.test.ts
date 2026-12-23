@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { readAgentWait, writeAgentWait, AGENT_WAIT_SCHEMA_VERSION, AGENT_WAIT_SOURCE, type AgentWaitReading } from './lib/agent-wait.ts';
 import { INITIATIVE_STATUSES, MILESTONE_STATUSES, QUEUE_PHASES, QUEUE_STATUSES } from './lib/campaign-status/queue.ts';
 import { MINIMAL_ALLOWED_TOP_LEVEL, root } from './lib/build/paths.ts';
 import { copySchemasDir } from './lib/build/trees.ts';
@@ -19,6 +20,8 @@ const queue: Schema = readJson('schemas/queue.json');
 const ledger: Schema = readJson('schemas/findings-ledger.json');
 const session: Schema = readJson('schemas/campaign-session.json');
 const scaling: Schema = readJson('schemas/scaling.json');
+const agentWait: Schema = readJson('schemas/agent-wait.json');
+const deviations: Schema = readJson('schemas/deviations.json');
 
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -65,10 +68,20 @@ const tableFields = (rel: string, heading: string): string[] => {
 
 describe('published state schemas', () => {
   test('each carries integer version keys and never closes an object to unknown keys', () => {
-    for (const s of [queue, ledger, session, scaling]) {
+    for (const s of [queue, ledger, session, scaling, agentWait, deviations]) {
       expect(Number.isInteger(s.schema_version)).toBe(true);
       expect(s.backward_compatible_since).toBeLessThanOrEqual(s.schema_version);
       expect(JSON.stringify(s)).not.toContain('"additionalProperties":false');
+    }
+  });
+
+  test('the deviation journal conforms, and an entry that could match everything or nothing does not', () => {
+    const entry = { id: 'D-001', topic: 'a-b', reference: 'r', reason: 'w', paths: ['a/*.ts'], keywords: ['k'], decided_on: '2026-12-23', source: 'issue 1' };
+    const errors = (value: object) => errorsOf(deviations, value, deviations);
+    expect(errors(readJson('documentation/reference/deviations.json'))).toEqual([]);
+    expect(errors({ schema_version: 1, deviations: [entry] })).toEqual([]);
+    for (const bad of [{ keywords: [] }, { keywords: [' '] }, { paths: [] }, { reason: undefined }]) {
+      expect(errors({ schema_version: 1, deviations: [{ ...entry, ...bad }] })).not.toEqual([]);
     }
   });
 
@@ -91,6 +104,21 @@ describe('published state schemas', () => {
       expect(Object.keys(decision.properties).sort()).toEqual(Object.keys(out).sort());
     }
     expect(errorsOf(inputSchema, { live: 0, ready: 0, parallel_max: 4, pace: 'slow' }, scaling)).not.toEqual([]);
+  });
+
+  test('a written agent wait record validates, and the writer refuses a number with a reason', () => {
+    const read: AgentWaitReading = { issue: 1, pr: 2, merged_at: '2026-01-01T00:00:00Z', source: AGENT_WAIT_SOURCE, heads: 1, agent_wait_ms: 60000, reason: null };
+    const unread: AgentWaitReading = { ...read, issue: 3, heads: 0, agent_wait_ms: null, reason: 'no_ci_runs' };
+    withTempDir('agent-wait', (dir) => {
+      writeAgentWait(dir, [read, unread]);
+      const written = JSON.parse(fs.readFileSync(path.join(dir, 'agent-wait.json'), 'utf-8'));
+      expect(written.schema_version).toBe(AGENT_WAIT_SCHEMA_VERSION);
+      expect(agentWait.schema_version).toBe(AGENT_WAIT_SCHEMA_VERSION);
+      expect(errors(agentWait, written)).toEqual([]);
+      expect(() => writeAgentWait(dir, [{ ...read, reason: 'no_ci_runs' }])).toThrow('not both');
+      expect(() => writeAgentWait(dir, [{ ...unread, reason: null }])).toThrow('not both');
+      expect(readAgentWait(dir)).toEqual([read, unread]);
+    });
   });
 
   test('the enums are the ones the write guard and the session registry enforce', () => {
@@ -178,14 +206,14 @@ describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['campaign-session.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'lifecycle.json', 'queue.json', 'scaling.json']);
     });
   });
 
   test('every installable bundle ships them unchanged', () => {
-    const source = fs.readFileSync(path.join(root, 'schemas/queue.json'), 'utf-8');
+    const sources = ['queue.json', 'agent-wait.json'].map((name) => [name, fs.readFileSync(path.join(root, 'schemas', name), 'utf-8')] as const);
     for (const bundle of ['.cursor', 'codex-skills', 'plugins/blackhole', 'plugins/blackhole-claude', 'plugins/blackhole-agent-plugins', 'plugins/blackhole-pi', 'plugins/blackhole-minimal']) {
-      expect(fs.readFileSync(path.join(root, bundle, 'schemas/queue.json'), 'utf-8')).toBe(source);
+      for (const [name, source] of sources) expect(fs.readFileSync(path.join(root, bundle, 'schemas', name), 'utf-8')).toBe(source);
     }
     expect(MINIMAL_ALLOWED_TOP_LEVEL).toContain('schemas');
   });

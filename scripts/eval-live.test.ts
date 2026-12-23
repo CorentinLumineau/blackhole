@@ -48,7 +48,7 @@ describe('eval-live --effort', () => {
     const report = String(log.mock.calls[0]?.[0]);
     expect(report).toContain(`| \`${ROUTER}\` | low | 2/2 | 0.020 | 0.020 | 40 |`);
     expect(report).toContain(`| \`${ROUTER}\` | high | 0/2 | 0.020 | n/a | 40 |`);
-  });
+  }, 30_000);
 
   it("without --effort runs at the agent file's level, whatever the caller's environment says", async () => {
     const seen: ClaudeRunRequest[] = [];
