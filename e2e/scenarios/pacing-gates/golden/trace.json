@@ -16,7 +16,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"hours_to_reset\":2,\"weekly_fit\":null,\"verdict\":\"GO\",\"workers\":2,\"wake_at\":null,\"reasons\":[\"4 workers fit the five_hour headroom, clamped to 2\"],\"five_hour_pct\":20,\"weekly_pct\":30}\n"
+    "stdout": "{\"schema_version\":1,\"hours_to_reset\":2,\"weekly_fit\":null,\"verdict\":\"GO\",\"workers\":2,\"wake_at\":null,\"reasons\":[\"4 workers fit the five_hour headroom, clamped to 2\"],\"five_hour_pct\":20,\"weekly_pct\":30}\n"
   },
   {
     "step": 2,
@@ -33,7 +33,7 @@
       "1767225600"
     ],
     "exit": 0,
-    "stdout": "{\"status\":\"ok\",\"floor_pct\":51.43,\"elapsed_h\":96,\"target_pct\":90,\"shortfall_pct\":21.43,\"used_pct\":30,\"five_hour_pct\":20,\"five_hour_line_pct\":48,\"five_hour_target_pct\":80,\"five_hour_gap_pct\":28,\"resets_at\":1767484800,\"plan\":\"unknown\",\"source\":\"usage-file\",\"reason\":null}\n"
+    "stdout": "{\"schema_version\":1,\"status\":\"ok\",\"floor_pct\":51.43,\"elapsed_h\":96,\"target_pct\":90,\"shortfall_pct\":21.43,\"used_pct\":30,\"five_hour_pct\":20,\"five_hour_line_pct\":48,\"five_hour_target_pct\":80,\"five_hour_gap_pct\":28,\"resets_at\":1767484800,\"plan\":\"unknown\",\"source\":\"usage-file\",\"reason\":null}\n"
   },
   {
     "step": 3,

@@ -1,0 +1,108 @@
+---
+type: reference
+summary: "The commands another tool may run: inputs, JSON output fields, exit codes, schema_version and how long an old version is supported"
+status: current
+review_trigger: "on a change to a public command's flags, output or exit codes"
+created: 2026-12-23
+last_updated: 2026-12-23
+related:
+  - documentation/reference/state-schemas.md
+---
+
+# Public commands
+
+These are the scripts another tool may run. Every other script, flag and output is private and may change
+in any release. Run one as `bun run <plugin root>/scripts/<name>.ts`. The state files a tool may read are
+listed in [state-schemas.md](state-schemas.md).
+
+## Version and compatibility window
+
+Each JSON output carries an integer `schema_version`, per command. A reader ignores keys it does not know
+and accepts the versions it was written for.
+
+- Any change to the printed keys or their types, or to the meaning of a key or an exit code, raises that
+  command's `schema_version`. `scripts/public-commands.test.ts` pins each shape. `scale.ts` is the
+  exception: `schemas/scaling.json` states its rule (an added field keeps the version).
+- A version stays supported for at least one minor release after the release that replaces it: a key or
+  exit code that is removed, renamed or given a new meaning keeps its old form that long, printed beside
+  the new one.
+- Output without `schema_version` comes from a release older than this document.
+
+## Unsupported host
+
+`pace-floor.ts` and `usage-budget.ts` exit `3` on a `--host` value they do not know, print nothing on stdout
+and name the accepted values on stderr. Test the exit code, not the message. Releases older than this
+document exit `2` with a message containing `--host must be`.
+
+## `pace-floor.ts`
+
+The catchup pace line.
+
+- Inputs: `--usage <file>`, `--cache <path>`, `--host <name>`, `--group <name>`, `--config <path>`,
+  `--now <epoch s>`, `--weekly-target <pct>`, `--five-hour-target <pct>`.
+- Output, one line, `schema_version` 1: `status` (`ok`, `unreadable`, `no-weekly`), `floor_pct`,
+  `elapsed_h`, `target_pct`, `shortfall_pct`, `used_pct`, `five_hour_pct`, `five_hour_line_pct`,
+  `five_hour_target_pct`, `five_hour_gap_pct`, `resets_at`, `plan`, `source`, `reason`. A value that was not
+  read is null.
+- Exit: `0` on every status, `2` on bad input, `3` on an unsupported host.
+
+## `usage-budget.ts`
+
+The usage gate: may workers start, and how many.
+
+- Inputs: `--parallel-max <n>`, `--usage '<json>'` or `--usage-file <path>` or `--cache <path>`,
+  `--host <name>`, `--group <name>`, `--config <path>`, `--now <epoch s>`, `--floor <pct>`,
+  `--pinned-floor`, `--weekly-target <pct>`, `--five-hour-target <pct>`, `--no-spawn-at <pct>`,
+  `--stop-workers-at <pct>`, `--ci-capacity '<json>'` or `--ci-capacity-file <path>`, `--slot-cap <n>`,
+  `--slots-dir <path>`. `--floor` or `--parallel-max` is required.
+- Output, one line, `schema_version` 1: `verdict` (`GO`, `NO-SPAWN`, `STOP-WORKERS`, `NO-NEW-STARTS`,
+  `STOP-CAMPAIGN`, `PACE-WAIT`, `SKIP`, `unavailable`), `workers`, `reasons`, `wake_at`, `hours_to_reset`,
+  `weekly_fit`, `five_hour_pct`, `weekly_pct`. With `--floor`: `floor_pct`. With a `scaling` config block, a
+  CI reading or a slot cap: `fit`, `ci` (the reading: `idle_runners`, `queued_jobs`, optional
+  `busy_runners` and `queue_allowance`; or null), `free_slots`.
+- Exit: `0` on any verdict, `2` on bad input, `3` on an unsupported host.
+
+## `peer-campaigns.ts detect`
+
+Which other campaign sessions work in this clone. Reads only. Its `heartbeat` and `release` subcommands are
+private.
+
+- Inputs: `--campaign-dir <dir>`, `--issue <n>` or `--issues <a,b,c>`.
+- Output, `schema_version` 1: `verdict` (`solo`, `peers`, `unknown`), `reach` (`clone`, `clone+forge`),
+  `unreadable`, `unreadable_files`, `peers[]` (`session`, `worktree`, `host`, `host_session`, `role`,
+  `manager_session`, `turn`, `heartbeat_at`, `claims`, `campaign_dir`, `heartbeat_age_minutes`, `names_me`,
+  `coordinated`). With `--issue` or `--issues`: `forge_peers[]` (`issue`, `held_by`), `forge_checked`,
+  `forge_failed`.
+- Exit: `0` with a verdict, `1` when the git common dir or `config.json` cannot be read, `2` on bad input.
+
+## `initiative-design.ts`
+
+The initiative proposal for the queue's ready issues, and the writes after owner sign-off.
+
+- Inputs: `--campaign-dir <dir>`, `--initiative <id>`. To write: `--apply --activate` (with `--topic <t>`,
+  `--perpetual`, `--brief <file>`, `--stop-rules <file>`, `--drain <file>`) or `--resume` (with `--brief`,
+  `--stop-rules`).
+- Output, `schema_version` 1:
+  - proposal: `candidates`, `milestones[]` (`id`, `issues`, `touch_paths`, `depends_on`, `pr`, `status`,
+    `topic`, `priority`, `effort`, `unscored`, `budget` with `ok` and `findings`), `excluded[]` (`issue`,
+    `reason`), `cycles`;
+  - `--apply`: `applied`, `initiative`, `milestones` (ids), or the proposal when nothing could be applied
+    because of a cycle or an over-budget milestone;
+  - `--resume`: `resumed`, `initiative`, `was`.
+- Exit: `0` done, `1` when the proposal has a cycle or an over-budget milestone or a write is refused, `2`
+  on bad input.
+
+## `scale.ts`
+
+How many workers to run now.
+
+- Input: `--input '<json>'` or `--input <file>`, `$defs.input` of `schemas/scaling.json`.
+- Output, one line, `schema_version` 1: `$defs.decision` of the same schema.
+- Exit: `0` with a decision, `2` on a missing or invalid input.
+
+## `lib/state-write-guard.ts`
+
+Checks a new state file before the caller renames it over the live one. It prints no JSON.
+
+- Inputs: `--tmp <path> --entity-key <key>` with `--live <path>` and `--allow-shrink`, or `--check <file>`.
+- Exit: `0` accepted, `1` refused (reason on stderr), `2` on bad input.

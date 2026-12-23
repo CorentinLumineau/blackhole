@@ -529,6 +529,7 @@
 | reference/lifecycle.md | Every state machine of the campaign with its states, moves, guards and diagrams, generated from scripts/lib/lifecycle.ts | reference | current | on a change to scripts/lib/lifecycle.ts |
 | reference/mercure-audit-contract.md | Vendored Mercure audit contract: snapshot shape, version policy, re-sync, findings adapter, dedup and conformance check | reference | current | on release |
 | reference/product-principles.md | Owner-rulings ledger of durable product preferences binding on future diffs | reference | current | on new ruling |
+| reference/public-commands.md | The commands another tool may run: inputs, JSON output fields, exit codes, schema_version and how long an old version is supported | reference | current | on a change to a public command's flags, output or exit codes |
 | reference/state-schemas.md | Published JSON Schemas for the campaign queue, findings ledger, session heartbeat and lifecycle: where to find them, version rule, read-only use, and how to tell an issue is held | reference | current | on a change to schemas/ or to the queue, ledger or session record fields |
 | reference/stitch-contribution-rules.md | Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be mergeable in blackhole | reference | current | on rule update |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
