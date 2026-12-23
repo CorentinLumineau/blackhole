@@ -168,13 +168,7 @@ describe('eval-record CLI', () => {
       };
       const record = (root: string): Promise<number> => runCli(['--repo-root', root], { runner, skipAuthCheck: true });
 
-      const specPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'fixture.json');
-      const spec = JSON.parse(fs.readFileSync(specPath, 'utf-8'));
-      fs.writeFileSync(specPath, JSON.stringify({ ...spec, provenance: 'synthetic-seed' }));
       expect(await record(workerDir)).toBe(0);
-      expect(JSON.parse(fs.readFileSync(specPath, 'utf-8'))).toEqual(spec);
-      const workerEvals = path.join(workerDir, DEFAULT_EVALS_REL);
-      expect(checkLock(workerDir, workerEvals, readLock(workerEvals)).fixtures['demo-worker']).toMatchObject({ ok: true, notReRecorded: false });
       const manifestPath = path.join(workerDir, DEFAULT_EVALS_REL, 'workers', 'demo-worker', 'manifest.json');
       expect(Object.keys(JSON.parse(fs.readFileSync(manifestPath, 'utf-8')).recordedInputs)).toContain('composed:src/agents/implementer.md');
 
@@ -198,6 +192,33 @@ describe('eval-record CLI', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
       fs.rmSync(workerDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['worker', 'synthetic-seed', undefined],
+    ['worker', 'field-report', 'field-report'],
+    ['reviewer', 'synthetic-seed', undefined],
+    ['reviewer', 'field-report', 'field-report'],
+  ])('recording a %s fixture labelled %s leaves the label %p and changes no other field', async (kind, provenance, left) => {
+    const dir = kind === 'worker' ? makeRecordableRepo() : makeRecordableReviewerRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const [id, rel] = kind === 'worker' ? ['demo-worker', 'workers/demo-worker/fixture.json'] : ['demo-reviewer', 'incidents/demo-reviewer/meta.json'];
+      const file = path.join(evalsRoot, rel);
+      const read = () => JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const seed = kind === 'worker' ? { campaignSeed: 'campaign' } : {};
+      writeFile(path.dirname(file), 'campaign/config.json', '{}\n');
+      const before = { ...read(), ...seed };
+      fs.writeFileSync(file, JSON.stringify({ ...before, provenance }));
+      const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+      const runner: ClaudeRunner = () => ({ status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' });
+      expect(await runCli(['--repo-root', dir], { runner, skipAuthCheck: true })).toBe(0);
+      const { recordedInputs: _inputs, ...after } = read();
+      expect(after).toEqual({ ...before, ...(left ? { provenance: left } : {}) });
+      expect(checkLock(dir, evalsRoot, readLock(evalsRoot)).fixtures[id]).toMatchObject({ ok: true, notReRecorded: false });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
