@@ -38,6 +38,21 @@ describe('GitLab lists longer than one page', () => {
     expect(issues.map((i) => i.number)).toEqual(numbered(expected).map((r) => r.iid));
   });
 
+  test.each([
+    ['all', ['--all']],
+    ['open', ['--opened']],
+    ['closed', ['--closed']],
+    [undefined, []],
+  ] as const)('issueList asks glab for the issues in state %s with %j', async (state, flags) => {
+    let asked: string[] = [];
+    serveLists((args) => {
+      asked = args.filter((arg) => ['--all', '--opened', '--closed'].includes(arg));
+      return [];
+    });
+    await new GitLabForgeAdapter('group/project').issueList({ state });
+    expect(asked).toEqual([...flags]);
+  });
+
   test('prList reads merged and closed requests past their first page', async () => {
     serveLists((args) => numbered(args.includes('--merged') ? 130 : 110));
     expect(await new GitLabForgeAdapter('group/project').prList({ state: 'closed', limit: 400 })).toHaveLength(240);
