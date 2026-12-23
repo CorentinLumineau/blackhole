@@ -24,6 +24,6 @@ describe('audit route docs', () => {
   });
 
   it('the auditor may write files but never delete', () => {
-    expect(agent).toMatch(/disallowedTools: \[Delete\]/);
+    expect(agent).toMatch(/disallowedTools: \[Delete, Skill\]/);
   });
 });

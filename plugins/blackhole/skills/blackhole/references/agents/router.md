@@ -3,7 +3,7 @@ name: router
 description: Backlog campaign router agent. Classifies issues into the complete route{} object (ADR-004) in one pass, persists routing decisions to the ledger, and re-validates flags at re-route checkpoints.
 permissionMode: default
 effort: low
-disallowedTools: [Write, Edit, Delete]
+disallowedTools: [Write, Edit, Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.

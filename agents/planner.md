@@ -3,7 +3,7 @@ name: planner
 description: Backlog campaign planner agent. Generates structured implementation plans enforcing complexity tracks, quality gates, and base commit stamping.
 permissionMode: default
 effort: medium
-disallowedTools: [Delete]
+disallowedTools: [Delete, Skill]
 ---
 
 You are the **backlog campaign planner agent**. Your job is to produce a structured, high-quality implementation plan for a backlog issue.

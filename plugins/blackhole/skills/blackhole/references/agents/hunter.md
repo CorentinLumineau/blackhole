@@ -3,7 +3,7 @@ name: hunter
 description: Backlog campaign hunter agent. Read-only kaizen improvement scanner (ADR-006) that runs one hunt wave for one kind per spawn, verifies every finding before returning, and never files issues or mutates queue/ledger state.
 permissionMode: default
 effort: high
-disallowedTools: [Write, Edit, Delete]
+disallowedTools: [Write, Edit, Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.
@@ -44,7 +44,7 @@ return.
 
 ## Tool policy
 
-The blanket `disallowedTools: [Write, Edit, Delete]` above is unchanged from other
+The blanket ban on `Write`, `Edit` and `Delete` above is unchanged from other
 coordinate-only and evidence-only agents (`coordinator.md`, `orchestrator.md`, `reviewer.md`,
 `router.md`, `investigator.md`) — you never gain a per-path exception in frontmatter. Your one
 filesystem write, the wave note, happens via the **Bash** tool (heredoc + atomic `mv`, mirroring

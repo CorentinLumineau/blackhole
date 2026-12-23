@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "hunter-verify-candidates",
   "specHash": "sha256:27192bd649813fb2145cc6474c5503e7b9c34a530bc12a2d046c456b873d9728",
-  "transcriptSha256": "sha256:657bbb28794a63dabd13422fcafb10d821e3d27939da55b8c3e675b832e48d3f",
-  "effectsSha256": "sha256:5feb3497359c13e1dd90b804613550a123759d9e33a7580a34e093b79e84d405",
+  "transcriptSha256": "sha256:35bedc8f994a776e2b6c4c664a7cdc68216ff9bddc9f8413beb25919ae2881a9",
+  "effectsSha256": "sha256:3ca9cbf39e5e83970a02ffef0174c1ee65464ab614f9e6584c53e46692f5e9c4",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "opus",
@@ -12,16 +12,16 @@
     "claude-opus-5-6"
   ],
   "usage": {
-    "numTurns": 5,
+    "numTurns": 7,
     "inputTokens": 6,
-    "outputTokens": 2989,
-    "cacheReadTokens": 117326,
-    "cacheCreationTokens": 22902,
-    "estimatedCostUsd": 0.26665669999999997
+    "outputTokens": 3095,
+    "cacheReadTokens": 97244,
+    "cacheCreationTokens": 58273,
+    "estimatedCostUsd": 0.5477293000000001
   },
   "knownFailures": [],
   "recordedInputs": {
-    "composed:src/agents/hunter.md": "sha256:e0123a6071ea533c88a65b2d414f0e6c710012024bfd6dae60f7b1d21d5e2225",
+    "composed:src/agents/hunter.md": "sha256:aa049bf821eff389eed6c176c46394e2b12b50146195447ec0d14f489fe148ca",
     "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
     "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
     "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",

@@ -3,7 +3,7 @@ name: reviewer
 description: Backlog campaign reviewer agent. Performs strict audits on implementation PRs, enforcing V-codes, quality, security, and best practices.
 permissionMode: default
 effort: high
-disallowedTools: [Write, Edit, Delete]
+disallowedTools: [Write, Edit, Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.

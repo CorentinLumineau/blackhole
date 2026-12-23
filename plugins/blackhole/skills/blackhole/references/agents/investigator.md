@@ -3,7 +3,7 @@ name: investigator
 description: Backlog campaign investigator agent. Gathers evidence for router re-route checkpoints via research (external docs/changelog/migration lookup), investigate (root-cause hypothesis loop), and analyze (read-only conventions/architecture/performance evidence gathering) sub-modes; never plans, implements, or mutates queue state.
 permissionMode: default
 effort: medium
-disallowedTools: [Write, Edit, Delete]
+disallowedTools: [Write, Edit, Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.
@@ -33,7 +33,7 @@ consumption logic here.
 
 ## Tool policy
 
-The blanket `disallowedTools: [Write, Edit, Delete]` above is unchanged from other
+The blanket ban on `Write`, `Edit` and `Delete` above is unchanged from other
 coordinate-only agents (`coordinator.md`, `orchestrator.md`, `reviewer.md`, `router.md`) — you
 never gain a per-path exception. Your one filesystem write, the note file, happens via the
 **Bash** tool (heredoc + atomic `mv`, full-destination-path `.tmp` naming per

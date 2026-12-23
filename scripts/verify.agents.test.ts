@@ -50,6 +50,30 @@ disallowedTools: [Write, Edit]`;
     expect(errors.some((e) => e.includes('Delete'))).toBe(true);
   });
 
+  test('fail: reviewer that names a denied tool only outside disallowedTools → error cites the missing tool', () => {
+    const fmBody = `name: reviewer
+description: Reviews without the Skill tool
+disallowedTools: [Write, Edit, Delete]`;
+    const expected = AGENT_TOOL_POLICY_DENY_MATRIX['reviewer.md']!;
+    expect(validateAgentToolPolicyFrontmatter('reviewer.md', fmBody, expected)).toEqual(['reviewer.md: disallowedTools missing Skill']);
+    expect(validateAgentToolPolicyFrontmatter('reviewer.md', fmBody.replace('Delete]', 'Delete, Skill]'), expected)).toEqual([]);
+  });
+
+  test('fail: disallowedTools in another form than one bracketed line → error names the form, not a missing key', () => {
+    const expected = AGENT_TOOL_POLICY_DENY_MATRIX['router.md']!;
+    const errors = (list: string) => validateAgentToolPolicyFrontmatter('router.md', `name: router\n${list}`, expected);
+    const unreadable = ['router.md: disallowedTools must be one line of unquoted names in brackets'];
+    expect(errors('disallowedTools: Write, Edit, Delete, Skill')).toEqual(unreadable);
+    expect(errors('disallowedTools:\n  - Write\n  - Skill')).toEqual(unreadable);
+    expect(errors('disallowedTools: ["Write", "Edit", "Delete", "Skill"]')).toEqual(unreadable);
+    expect(errors('description: no list')).toEqual(['router.md: missing disallowedTools']);
+  });
+
+  test('the agents that start no other work and use no skill deny Skill', () => {
+    const denying = Object.entries(AGENT_TOOL_POLICY_DENY_MATRIX).flatMap(([file, tools]) => (tools?.includes('Skill') ? [file] : []));
+    expect(denying.sort()).toEqual(['auditor.md', 'hunter.md', 'investigator.md', 'planner.md', 'reviewer.md', 'router.md']);
+  });
+
   test('pass: implementer frontmatter with no disallowedTools key (expected === null)', () => {
     const fmBody = `name: implementer
 description: Implementation worker`;

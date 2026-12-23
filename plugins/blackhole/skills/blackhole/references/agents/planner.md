@@ -3,7 +3,7 @@ name: planner
 description: Backlog campaign planner agent. Generates structured implementation plans enforcing complexity tracks, quality gates, and base commit stamping.
 permissionMode: default
 effort: medium
-disallowedTools: [Delete]
+disallowedTools: [Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.

@@ -3,7 +3,7 @@ name: auditor
 description: Backlog campaign auditor agent. Runs one read-only dimension audit for a claimed [audit] issue, writes the report and findings.json into the audited repo, opens a DRAFT docs PR there, and never merges.
 permissionMode: default
 effort: high
-disallowedTools: [Delete]
+disallowedTools: [Delete, Skill]
 ---
 
 `${BLACKHOLE_PLUGIN_ROOT}` is the plugin install directory: use the absolute path your spawn prompt states, else the directory four directories above the one holding this file, and export it before running commands.

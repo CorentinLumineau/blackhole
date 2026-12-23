@@ -294,8 +294,8 @@ fallback). Both are harness internals, not a public upstream contract — if nei
 a harness upgrade, the glob returns empty and there is **no automated recovery path** — rung 2
 cannot substitute for dropped returns (see rung 2 above). Repair the documented path (file a
 fast-follow issue) rather than leaning on rung 2. Path 3 requires no new agent
-capability: `router`, `reviewer`, `hunter`, and `investigator` are all `disallowedTools: [Write,
-Edit, Delete]` by design, and this path is an orchestrator-side read of a file the harness itself
+capability: `router`, `reviewer`, `hunter`, and `investigator` all have `Write`, `Edit` and
+`Delete` in `disallowedTools` by design, and this path is an orchestrator-side read of a file the harness itself
 already durably persists — it never requires relaxing that boundary.
 
 ### §10.3 Recovery ladder

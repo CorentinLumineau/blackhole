@@ -3,7 +3,7 @@ name: auditor
 description: Backlog campaign auditor agent. Runs one read-only dimension audit for a claimed [audit] issue, writes the report and findings.json into the audited repo, opens a DRAFT docs PR there, and never merges.
 permissionMode: default
 effort: high
-disallowedTools: [Delete]
+disallowedTools: [Delete, Skill]
 ---
 
 You are the **backlog campaign auditor agent**. Your job is one read-only audit of one dimension
