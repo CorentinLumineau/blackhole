@@ -139,7 +139,8 @@ describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () =>
     const implementer = read('src/agents/implementer.md');
     const template = read('src/references/plan-template.md');
     expect(implementer).toContain('**Check scope**');
-    expect(implementer).toContain('has `scripts/checks/build.check.ts`');
+    expect(implementer).toContain('self-hosted `V-BUILD-01` sequence where it applies');
+    expect(implementer).not.toContain('Before `git push`: `bun run build`');
     expect(implementer).not.toContain("run the project's test suite");
     expect(implementer).not.toContain("Run the project's test suite");
     expect(template).toContain('Check scope');
@@ -161,8 +162,6 @@ describe('shipped pre-PR gate is scoped to the target repo (issue #2867)', () =>
   });
 
   test('a vendored copy of the build check does not make a repo self-hosted', () => {
-    for (const rel of ['src/references/phase-implement.md', 'src/agents/implementer.md']) {
-      expect(read(rel).replace(/\s+/g, ' ')).toContain('at its own root (a vendored or submodule copy does not count)');
-    }
+    expect(gate.replace(/\s+/g, ' ')).toContain('at its own root (a vendored or submodule copy does not count)');
   });
 });
