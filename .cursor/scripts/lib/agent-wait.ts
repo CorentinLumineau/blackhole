@@ -199,9 +199,9 @@ export async function recordAgentWait({
 
 export type AgentWaitSummary = { median_ms: number | null; pull_requests: number; without_reading: number };
 
-/** The median wait over the distinct pull requests merged in the 7 days before `now`. */
-export function summarizeAgentWait(readings: AgentWaitReading[], now: string): AgentWaitSummary {
-  const since = Date.parse(now) - SUMMARY_WINDOW_MS;
+/** The median wait over the distinct pull requests merged in the window before `now`, 7 days by default. */
+export function summarizeAgentWait(readings: AgentWaitReading[], now: string, windowMs = SUMMARY_WINDOW_MS): AgentWaitSummary {
+  const since = Date.parse(now) - windowMs;
   const byPr = new Map<number, number | null>();
   for (const r of readings) {
     if (Date.parse(r.merged_at) >= since) byPr.set(r.pr, byPr.get(r.pr) ?? r.agent_wait_ms);

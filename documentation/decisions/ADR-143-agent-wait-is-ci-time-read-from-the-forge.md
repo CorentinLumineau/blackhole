@@ -31,6 +31,7 @@ What exists today: the forge keeps the run records of every head CI ran on. Work
 4. **The record.** `.blackhole/agent-wait.json`, shaped by `schemas/agent-wait.json`: one reading per issue and pull request, with the merge time, the source, the number of heads and either the number or the reason there is none.
 5. **No reading is null, never 0.** Reasons: `no_ci_runs` (a repository without CI, or CI outside Actions), `forge_not_read` (Gitea and GitLab for now), `fork_head`, `truncated`, `unfinished_runs`.
 6. **The source is named in each reading** (`github-actions-runs`). A comparison over time uses readings of one source only, so adding a source later does not look like a regression.
+7. **The regression rule.** The loop compares the median of the last 7 days with the 7 days before and files one P1 issue when it is more than 25 % higher; `agent_wait` in `config.json` changes both numbers. Each window needs five pull requests with a number, or nothing is compared. One rise stays visible for two windows, so no second issue is filed while one is open or within two windows of the last one. A second, separate rise in that time is therefore not filed.
 
 A machine needs nothing installed: no wrapper and no hook is involved.
 
