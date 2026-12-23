@@ -153,14 +153,21 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       const subject = `#${n}`;
       const title = oneLine(i.title ?? '');
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
+      // The note must still name the halt: the marker outlives it, and a later gate on the entry is a plain approval.
+      const lowRoi = i.low_roi_asked === true && /\blow ROI\b/.test(i.notes ?? '');
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
-        options: [
-          { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
-          { label: 'Hold', consequence: `${subject} stays blocked` },
-        ],
-        recommended: 0,
+        options: lowRoi
+          ? [
+              { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
+              { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
+            ]
+          : [
+              { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
+              { label: 'Hold', consequence: `${subject} stays blocked` },
+            ],
+        recommended: lowRoi ? 1 : 0,
         blocks: uniqueSorted([n, ...dependents(queue, [n])]),
         gate: 'blocked-return',
         created_at: nowIso,

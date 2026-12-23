@@ -154,6 +154,21 @@ describe('blockedReturnDecisions', () => {
   });
 });
 
+describe('issue 2869: the blocked return of a low-ROI halt', () => {
+  const entry = (notes: string) => ({ '50': { status: 'blocked', title: 'Small win', notes, low_roi_asked: true } }) as Record<string, QueueIssue>;
+
+  test('is asked as Keep or Archive, Archive recommended, never Approve', () => {
+    const br = blockedReturnDecisions(entry('awaiting-user-clarification: low ROI'), [], NOW_ISO)[0]!;
+    expect(br.options.map((o) => o.label)).toEqual(['Keep', 'Archive']);
+    expect(br.options[br.recommended]!.label).toBe('Archive');
+  });
+
+  test('a later, unrelated gate on the same entry keeps Approve / Hold', () => {
+    const br = blockedReturnDecisions(entry('awaiting-plan-approval'), [], NOW_ISO)[0]!;
+    expect(br.options.map((o) => o.label)).toEqual(['Approve', 'Hold']);
+  });
+});
+
 describe('campaign-record decide with the owner gate', () => {
   test('block absent: the forge is not read and the report says nothing about gated PRs', () => {
     const before = reads.length;
