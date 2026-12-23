@@ -346,9 +346,21 @@ export function renderStackMergeOrderSection(issues: Record<string, QueueIssue>)
 
 /** The campaign facts the page leads with, from the same report as `--json`: what the text dashboard repeats. */
 export type DashboardView = Pick<StatusReport, 'headline' | 'stage_counts' | 'moves' | 'scope_record' | 'decisions' | 'forge_checked'> &
-  Partial<Pick<StatusReport, 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
+  Partial<Pick<StatusReport, 'agent_wait' | 'budget' | 'run' | 'pending_decisions' | 'concept_approvals' | 'waiting_on_owner'>>;
 
 const DECISIONS_SHOWN = 3;
+
+const waitText = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)} s` : `${Math.round(ms / 60_000)} min`);
+
+/** A median that was not read is "no reading", never 0: a 0 is a measured wait. */
+function agentWaitText(wait: StatusReport['agent_wait'] | undefined): string {
+  if (!wait) return 'no reading';
+  const { median_ms, pull_requests, without_reading } = wait;
+  if (pull_requests === 0) return 'no reading (no merged pull request)';
+  const merged = `${pull_requests} merged pull request${pull_requests === 1 ? '' : 's'}`;
+  if (median_ms === null) return `no reading; ${merged} without one`;
+  return `median ${waitText(median_ms)} over ${merged}${without_reading ? `; ${without_reading} without a reading` : ''}`;
+}
 
 // The page's header in text: headline, board counts, the owner's moves, the scope and the latest decisions.
 export function renderViewSection(view: DashboardView, scopeLabel: string): string[] {
@@ -356,6 +368,7 @@ export function renderViewSection(view: DashboardView, scopeLabel: string): stri
   const lines = [
     `**Headline:** ${view.headline.text}${view.headline.source === 'generated' ? ' _(generated)_' : ''}`,
     `**Board:** ${c.done} done · ${c.in_review} in review · ${c.on_you} on you · ${c.blocked} blocked · ${c.parked} parked · ${c.not_started} not started${view.forge_checked ? '' : ' · forge not checked'}`,
+    `**CI wait (7 days):** ${agentWaitText(view.agent_wait)}`,
     '',
   ];
   const concepts = view.concept_approvals ?? [];
