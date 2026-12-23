@@ -1,0 +1,14 @@
+{
+  "id": "silent-catches",
+  "metric_cmd": "bun run scripts/metrics/silent-catch.ts",
+  "setup_cmd": "bun install --frozen-lockfile --ignore-scripts",
+  "direction": "lower",
+  "min_delta": 3,
+  "runs": 1,
+  "guard_cmds": ["bun test scripts/metrics"],
+  "guard_metrics": [],
+  "metric_paths": ["scripts/metrics/**", "scripts/lib/argv-flags.ts", "package.json", "bun.lock", "bunfig.toml", "tsconfig.json"],
+  "max_budget": { "attempts": 3, "minutes": 5 },
+  "initiative": { "id": "silent-failures", "milestone": "M1" },
+  "scope_version": 1
+}

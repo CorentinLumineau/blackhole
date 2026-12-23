@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "refreshed_at": "2026-12-23T23:26:51.097Z",
+  "doc_debt": "yes",
+  "detail": "over 400-line ceiling: plans/plan-adr-082-state-label-repair.md, plans/plan-retrospective-v0.21.0-remediation.md, plans/plan-implementation-workers-default-to-the-shared-checkout-not-their-worktree-a-near.md, plans/plan-stale-plugin-cache-vetoes-calls-the-repo-s-current-code-allows-deny-wins-across.md, plans/plan-discovery-planners-declare-staged-artifacts-in-plan-prose-but-never-write-manife.md, plans/plan-mandatory-stacking.md, plans/plan-campaign-config-confirmation-gate.md, plans/plan-adr-007-drift-proof-toolchain-reseating.md, plans/plan-pr-merge-gate-dependency-ordering.md, plans/plan-fix-takeover-give-an-adopted-other-lane-pr-a-route-and-a-retroactive-plan-before.md, plans/plan-refactor-scripts-shared-argv-parser-for-homogeneous-flag-value-sites-leg-2-of-86.md, plans/plan-discovery-the-enforcing-pretooluse-guard-is-the-installed-plugin-copy-which-lack.md, plans/plan-chore-config-hardcode-never-set-tuning-keys.md, audits/mercure-parity-surface.md, audits/mercure-sync.md, runbooks/e2e-suite.md, decisions/ADR-044-hook-source-enumeration-and-provable-ordering.md, decisions/ADR-012-shared-artifact-substrate.md, decisions/ADR-043-main-clone-git-mutation-guard.md, decisions/ADR-021-durable-artifact-staging.md, decisions/ADR-004-adaptive-phase-routing.md, decisions/ADR-063-zero-token-automatic-release-pipeline.md, milestones/_active/catchup-mode/milestone-3.md, milestones/_active/catchup-mode/milestone-4.md; INDEX.md row count 875 exceeds 200; tree file count 973 exceeds 500; review_trigger not in grammar (use \"on issue-close #N\"): decisions/ADR-079-forge-native-dependencies-and-sub-issues-mirror.md, decisions/ADR-084-adopted-pr-route-and-retroactive-plan.md, decisions/ADR-137-usage-history-rows-keyed-by-account.md; V-DOCHEALTH-03: doc contract fell back to bundled (mercure is installed but has no contract file: /Users/morphism/.claude/plugins/cache/mercure/mercure/9.18.0/schemas/doc-contract.json)",
+  "decision_log_silent_prs": 26,
+  "lifecycle_debt": 0,
+  "doc_contract": {
+    "source": "bundled",
+    "path": null,
+    "schema_version": 1,
+    "fellBackBecause": "mercure is installed but has no contract file: /Users/morphism/.claude/plugins/cache/mercure/mercure/9.18.0/schemas/doc-contract.json"
+  },
+  "doc_contract_hash": "8732a4a50815d62ad5f071cc74f2690e901d25a5cf0c77d308ea58002156f917"
+}

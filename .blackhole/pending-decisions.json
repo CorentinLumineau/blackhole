@@ -1,0 +1,33 @@
+{
+  "next_id": 2,
+  "decisions": [
+    {
+      "id": "PD-1",
+      "question": "Activate the read-only initiative-design proposal (milestones M1.. clustering the ready issues #3003, #3029, #3012, #3008, #2465, #2596, #1244, #2689) as an ADR-085 initiative?",
+      "options": [
+        {
+          "label": "Approve",
+          "consequence": "activate the proposal with initiative-design.ts --apply --activate, then claim milestones through initiative-claim.ts"
+        },
+        {
+          "label": "Decline",
+          "consequence": "keep claiming lone Pareto issues without an initiative"
+        }
+      ],
+      "recommended": 1,
+      "evidence": "queue.json has no initiatives section; initiative-design.ts proposal printed in the antigravity catchup slot of 2026-12-24",
+      "blocks": [
+        3003,
+        3029,
+        3012,
+        3008,
+        2465,
+        2596,
+        1244,
+        2689
+      ],
+      "gate": "initiative-signoff",
+      "created_at": "2026-12-23T23:27:14.002Z"
+    }
+  ]
+}
