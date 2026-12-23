@@ -237,7 +237,7 @@ Check scope does not narrow it. Any other repo runs its checks within Check scop
 this sequence.
 
 Self-hosted, on **every PR**, whatever paths changed, run the full gate in this order **before opening the
-PR**. Hook source (`templates/hooks/**`), `scripts/**` (copied into `plugins/*/scripts`) and
+PR**, and `bun run build` again before every later `git push` (a fix round included). Hook source (`templates/hooks/**`), `scripts/**` (copied into `plugins/*/scripts`) and
 `src/**` all regenerate committed build-output trees (all trees per
 `scripts/lib/build/targets.ts`), so a diff that does not look like a build input can still dirty
 the tree; when the tree is already clean the build is a no-op:
