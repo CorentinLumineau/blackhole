@@ -104,19 +104,6 @@ export function formatEffortReport(runs: EffortRun[]): string {
   return ['## Effort', '', '| Fixture | Effort | Held | Cost per run (USD) | Cost per held run (USD) | Output tokens |', '|---|---|---:|---:|---:|---:|', ...rows, ''].join('\n');
 }
 
-export type AblationEffect = 'rule-bound' | 'not-rule-bound' | 'inconclusive';
-
-export function ablationEffect(
-  base: { passes: number; k: number },
-  ablated: { passes: number; k: number },
-): AblationEffect {
-  if (verdict(base.passes, base.k) !== 'PASS') return 'inconclusive';
-  const ablatedVerdict = verdict(ablated.passes, ablated.k);
-  if (ablatedVerdict === 'FAIL') return 'rule-bound';
-  if (ablatedVerdict === 'PASS') return 'not-rule-bound';
-  return 'inconclusive';
-}
-
 export function formatLiveReport(rows: LiveTrialSummaryRow[]): string {
   const lines = [
     '## Live Tier Evaluation Summary',

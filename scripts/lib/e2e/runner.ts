@@ -264,20 +264,32 @@ export const assertNoUnscripted = (scenario: Scenario, index: number, logPath: s
 };
 
 /** The declared output files, parsed; a path that was not written fails the scenario naming it. */
-const readOutputs = (scenario: Scenario, repoPath: string): Record<string, unknown> =>
+const readOutputs = (scenario: Scenario, repoPath: string, lenient: boolean): Record<string, unknown> =>
   Object.fromEntries(
     (scenario.outputs ?? []).map((rel) => {
       const file = path.join(repoPath, rel);
-      if (!fs.existsSync(file)) throw new Error(`e2e scenario ${scenario.id}: declared output ${rel} was not written`);
+      if (!fs.existsSync(file)) {
+        if (lenient) return [rel, null];
+        throw new Error(`e2e scenario ${scenario.id}: declared output ${rel} was not written`);
+      }
       return [rel, readJsonFile(file, rel)];
     }),
   );
 
-/** `shimDir` is where the `gh` shim lives; a runner whose PATH would reach any other `gh` refuses to start. */
-export async function runScenario(scenarioDir: string, options: { shimDir?: string; stepTimeoutMs?: number } = {}): Promise<ScenarioOutput> {
+/**
+ * `shimDir` is where the `gh` shim lives; a runner whose PATH would reach any other `gh` refuses to start.
+ * `stub` names scripts whose steps exit as expected without running: the falsifiability proof's mutation. A stubbed
+ * run records a failing later step instead of throwing, since what depended on the missing effect is the evidence.
+ */
+export async function runScenario(
+  scenarioDir: string,
+  options: { shimDir?: string; stepTimeoutMs?: number; stub?: ReadonlySet<string> } = {},
+): Promise<ScenarioOutput> {
   const scenario = loadScenario(scenarioDir);
   const shimDir = options.shimDir ?? DEFAULT_SHIM_DIR;
   const stepTimeoutMs = options.stepTimeoutMs ?? STEP_TIMEOUT_MS;
+
+  const lenient = options.stub !== undefined;
 
   return withTempGitRepo(`e2e-${scenario.id}-`, async (repoPath) => {
     const stateDir = fs.mkdtempSync(path.join(path.dirname(repoPath), 'e2e-forge-'));
@@ -311,17 +323,22 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         const index = i + 1;
         if ('forge_event' in step) {
           const result = runForgeEvent(scenario, step, { statePath, logPath, repoPath });
-          if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
+          if (result.status !== 0 && !lenient) throw failure(scenario, index, result.status, result.stderr, logPath);
           trace.push({ step: index, kind: 'forge_event', name: step.forge_event, args: result.args, exit: 0, stdout: '' });
           continue;
         }
         if ('git_commit' in step) {
           const result = runGitCommit(repoPath, step);
-          if (result.status !== 0) throw failure(scenario, index, result.status, result.stderr, logPath);
+          if (result.status !== 0 && !lenient) throw failure(scenario, index, result.status, result.stderr, logPath);
           trace.push({ step: index, kind: 'git_commit', name: step.branch, args: [step.git_commit, step.branch], exit: 0, stdout: result.stdout });
           continue;
         }
         const args = step.args ?? [];
+        const expectedExit = step.expect_exit ?? 0;
+        if (options.stub?.has(step.run)) {
+          trace.push({ step: index, kind: 'run', name: step.run, args, exit: expectedExit, stdout: '' });
+          continue;
+        }
         const argv = args.map((arg) => arg.split(REPO_PLACEHOLDER).join(repoPath));
         const ran = spawnSync('bun', ['run', path.join(CHECKOUT_ROOT, 'scripts', `${step.run}.ts`), ...argv], {
           cwd: repoPath,
@@ -334,9 +351,10 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
           throw new Error(`e2e scenario ${scenario.id}, step ${index} (${step.run}) did not exit within ${stepTimeoutMs} ms`);
         }
         const exit = ran.status ?? 1;
-        const expectedExit = step.expect_exit ?? 0;
-        if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
-        assertNoUnscripted(scenario, index, logPath);
+        if (!lenient) {
+          if (exit !== expectedExit) throw failure(scenario, index, exit, ran.stderr, logPath);
+          assertNoUnscripted(scenario, index, logPath);
+        }
         trace.push({ step: index, kind: 'run', name: step.run, args, exit, stdout: ran.stdout, ...(exit === 0 ? {} : { stderr: ran.stderr }) });
       }
 
@@ -348,7 +366,7 @@ export async function runScenario(scenarioDir: string, options: { shimDir?: stri
         'queue.json': JSON.parse(clean(queueText)),
         'forge-writes.jsonl': readLog(logPath).map((row) => JSON.parse(clean(JSON.stringify(row))) as unknown),
         'trace.json': JSON.parse(clean(JSON.stringify(trace))),
-        ...(scenario.outputs?.length ? { 'outputs.json': JSON.parse(clean(JSON.stringify(readOutputs(scenario, repoPath)))) as Record<string, unknown> } : {}),
+        ...(scenario.outputs?.length ? { 'outputs.json': JSON.parse(clean(JSON.stringify(readOutputs(scenario, repoPath, lenient)))) as Record<string, unknown> } : {}),
       };
     } finally {
       fs.rmSync(stateDir, { recursive: true, force: true });

@@ -4,7 +4,7 @@ summary: "Blackhole gets a behaviour e2e suite in four new tiers on top of verif
 status: accepted
 review_trigger: "on a new agent role, V-code, hook pattern, script entrypoint, queue transition, build target or user-visible behaviour; on a change to the forge CLI surface the shim serves; on a pinned-model change"
 created: 2026-11-17
-last_updated: 2026-12-17
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/decisions/ADR-048-github-rest-forge-channel.md
@@ -199,11 +199,10 @@ their k, never folded into a deterministic figure.
 | Harness target | `COMMITTED_TARGET_TREES` | Tree loads and its agents, skills, hooks resolve; Claude also in T5 | T4 + T5 |
 | User-visible behaviour | new `e2e/behaviours.md` catalog | One T2 scenario; safety-critical ones also a T5 case | T2 + T5 |
 
-**Anti-gaming.** A `covers` tag counts only when attached to an assertion with a concrete
-expected value. `bun run e2e --prove-falsifiable` inverts each tagged assertion's expectation and
-requires the scenario to fail; a tag whose assertion still passes is reported unbacked. A
-`#trigger` tag counts only if the same unit also has a `#near-miss` tag with the opposite
-expectation.
+**Anti-gaming.** A `covers` tag counts only when attached to an assertion that names a golden.
+`bun run scripts/e2e-inventory.ts --prove-falsifiable` requires evidence linking each tag to that golden
+(`e2e/behaviours.md` § Tagging); a tag without it is reported. A `#trigger` tag counts only if the same
+unit also has a `#near-miss` tag, and a T5 unit counts only eval-case tags.
 
 `scripts/checks/e2e-coverage.check.ts` (new **V-E2E-01, BLOCK**) fails on an unmapped unit, a
 dangling tag, an unbacked tag, or a ratchet baseline (`e2e/coverage-baseline.json`) that grew.

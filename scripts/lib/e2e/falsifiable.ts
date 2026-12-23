@@ -1,17 +1,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { makeTempDir, readJsonFile } from '../fs.ts';
-import type { Assertion, ScenarioCoverage } from './coverage.ts';
+import { isDeepStrictEqual } from 'node:util';
+import { readJsonFile } from '../fs.ts';
+import { parseTag, type ScenarioCoverage, type Tag } from './coverage.ts';
 import { compareGolden, GOLDEN_FILES, type ScenarioOutput } from './golden.ts';
 import { listScenarios, runScenario } from './runner.ts';
 
-// Mutation pass for tagged e2e assertions (ADR-053 § Coverage / Anti-gaming, #2430).
-// Runs each scenario that carries at least one `covers` tag, then perturbs each tagged
-// assertion's golden (or inverts its expectation) and requires the check to fail.
-// An assertion that still passes after mutation cannot fail and is reported with scenario id and tag.
-
-export const FALSIFIABLE_PROBE_KEY = '__falsifiable_probe__';
-const INVERTED_EXIT_SENTINEL = -999;
+// Proof that each `covers` tag is linked to the behaviour its golden records (ADR-053 § Coverage / Anti-gaming).
+// Editing the golden proves nothing, since a full comparison rejects any edit. Each tag kind instead needs evidence
+// an unrelated or empty golden does not hold (e2e/behaviours.md § Tagging).
 
 export type FalsifiabilityFailure = {
   scenarioId: string;
@@ -27,318 +24,160 @@ export type FalsifiabilityReport = {
 };
 
 export type FalsifiabilityOptions = {
-  runScenario?: (scenarioDir: string) => Promise<ScenarioOutput>;
-  compareGolden?: (scenarioDir: string, actual: ScenarioOutput) => string[];
-  evaluateExpect?: (expectSpec: unknown, actual: ScenarioOutput) => boolean;
-};
-
-type TraceEntry = { name?: string; exit?: number; stdout?: string };
-
-const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  typeof v === 'object' && v !== null && !Array.isArray(v);
-
-/** Deterministic, host-independent mutation that is guaranteed not to equal `value`. */
-export const perturbGoldenValue = (value: unknown): unknown => {
-  if (Array.isArray(value)) return [...value, { [FALSIFIABLE_PROBE_KEY]: true }];
-  if (isPlainObject(value)) {
-    return { ...value, [FALSIFIABLE_PROBE_KEY]: value[FALSIFIABLE_PROBE_KEY] === true ? false : true };
-  }
-  if (typeof value === 'string') return `${value}${FALSIFIABLE_PROBE_KEY}`;
-  if (typeof value === 'number') return value + 1;
-  if (typeof value === 'boolean') return !value;
-  return { [FALSIFIABLE_PROBE_KEY]: true };
-};
-
-/** Perturbs a golden file's serialized text without introducing host-dependent values. */
-export const perturbGoldenText = (file: string, text: string): string => {
-  if (file.endsWith('.jsonl')) {
-    const trimmed = text.trimEnd();
-    const probeLine = JSON.stringify({ [FALSIFIABLE_PROBE_KEY]: true });
-    return trimmed ? `${trimmed}\n${probeLine}\n` : `${probeLine}\n`;
-  }
-  try {
-    return `${JSON.stringify(perturbGoldenValue(JSON.parse(text)), null, 2)}\n`;
-  } catch {
-    return `${JSON.stringify({ [FALSIFIABLE_PROBE_KEY]: true }, null, 2)}\n`;
-  }
-};
-
-const EXPECTED_TRACE_KEYS = new Set(['exit', 'step', 'stdout_has', 'forge_write']);
-
-/** Evaluates a declarative `expect` object against a scenario's output. */
-export const evaluateExpect = (expectSpec: unknown, actual: ScenarioOutput): boolean => {
-  if (expectSpec === false) return false;
-  if (!isPlainObject(expectSpec)) return true;
-
-  const hasExit = typeof expectSpec.exit === 'number';
-  const hasStdout = typeof expectSpec.stdout_has === 'string';
-  const hasForgeWrite = typeof expectSpec.forge_write === 'string';
-  if (!hasExit && !hasStdout && !hasForgeWrite) return true;
-
-  if (hasExit || hasStdout) {
-    const trace = actual['trace.json'];
-    if (!Array.isArray(trace)) return false;
-    const stepFilter = typeof expectSpec.step === 'string' ? expectSpec.step : null;
-    const candidates = (trace as TraceEntry[]).filter((e) => (stepFilter === null ? true : e.name === stepFilter));
-    if (candidates.length === 0) return false;
-    const matched = candidates.some(
-      (e) =>
-        (!hasExit || e.exit === expectSpec.exit) &&
-        (!hasStdout || (typeof e.stdout === 'string' && e.stdout.includes(expectSpec.stdout_has as string))),
-    );
-    if (!matched) return false;
-  }
-
-  if (hasForgeWrite) {
-    const writes = actual['forge-writes.jsonl'];
-    if (!Array.isArray(writes)) return false;
-    const extraEntries = Object.entries(expectSpec).filter(([k]) => !EXPECTED_TRACE_KEYS.has(k));
-    const matched = writes.some((row) => {
-      if (!isPlainObject(row) || row.op !== expectSpec.forge_write) return false;
-      return extraEntries.every(([k, v]) => JSON.stringify(row[k]) === JSON.stringify(v));
-    });
-    if (!matched) return false;
-  }
-
-  return true;
-};
-
-/** Inverts concrete constraints in an `expect` spec; vacuous expectations stay vacuous so they still pass and are flagged. */
-export const invertExpect = (expectSpec: unknown): unknown => {
-  if (!isPlainObject(expectSpec)) return expectSpec;
-  const inverted: Record<string, unknown> = { ...expectSpec };
-  if (typeof expectSpec.exit === 'number') {
-    inverted.exit = expectSpec.exit === INVERTED_EXIT_SENTINEL ? INVERTED_EXIT_SENTINEL - 1 : INVERTED_EXIT_SENTINEL;
-  }
-  if (typeof expectSpec.stdout_has === 'string' && expectSpec.stdout_has.length > 0) {
-    inverted.stdout_has = `${expectSpec.stdout_has}${FALSIFIABLE_PROBE_KEY}`;
-  }
-  if (typeof expectSpec.forge_write === 'string' && expectSpec.forge_write.length > 0) {
-    inverted.forge_write = `${expectSpec.forge_write}${FALSIFIABLE_PROBE_KEY}`;
-  }
-  return inverted;
-};
-
-/**
- * Produces one single-clause mutation per constraint key so a vacuous or unrecognized clause
- * (e.g. `stdout_has: ""` or `always: true`) cannot hide behind a falsifiable sibling clause.
- */
-export const invertExpectClauses = (expectSpec: unknown): Array<{ clause: string; inverted: unknown }> => {
-  if (!isPlainObject(expectSpec)) return [{ clause: 'expect', inverted: expectSpec }];
-  const keys = Object.keys(expectSpec);
-  if (keys.length === 0) return [{ clause: 'expect', inverted: expectSpec }];
-
-  const hasForgeWrite = typeof expectSpec.forge_write === 'string';
-  const variants: Array<{ clause: string; inverted: unknown }> = [];
-  for (const key of keys) {
-    if (key === 'step' && (typeof expectSpec.exit === 'number' || typeof expectSpec.stdout_has === 'string')) continue;
-    const val = expectSpec[key];
-    if (key === 'exit' && typeof val === 'number') {
-      variants.push({
-        clause: key,
-        inverted: { ...expectSpec, exit: val === INVERTED_EXIT_SENTINEL ? INVERTED_EXIT_SENTINEL - 1 : INVERTED_EXIT_SENTINEL },
-      });
-    } else if (key === 'stdout_has' && typeof val === 'string') {
-      variants.push({
-        clause: key,
-        inverted: { ...expectSpec, stdout_has: val.length > 0 ? `${val}${FALSIFIABLE_PROBE_KEY}` : '' },
-      });
-    } else if (key === 'forge_write' && typeof val === 'string') {
-      variants.push({
-        clause: key,
-        inverted: { ...expectSpec, forge_write: val.length > 0 ? `${val}${FALSIFIABLE_PROBE_KEY}` : '' },
-      });
-    } else if (hasForgeWrite || !EXPECTED_TRACE_KEYS.has(key) || key === 'step') {
-      variants.push({
-        clause: key,
-        inverted: { ...expectSpec, [key]: perturbGoldenValue(val) },
-      });
-    }
-  }
-  return variants.length > 0 ? variants : [{ clause: 'expect', inverted: expectSpec }];
+  runScenario?: (scenarioDir: string, options?: { stub?: ReadonlySet<string> }) => Promise<ScenarioOutput>;
 };
 
 export const formatFailure = (failure: FalsifiabilityFailure): string =>
   `${failure.scenarioId} assertion ${failure.assertionIndex} (${failure.tag}): ${failure.reason}`;
 
-const isSafeGoldenName = (goldenDir: string, name: string): boolean => {
-  if (!name || path.isAbsolute(name)) return false;
-  const resolved = path.resolve(goldenDir, name);
-  const rel = path.relative(goldenDir, resolved);
-  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+type ProvableScenario = ScenarioCoverage & { outputs?: string[] };
+type TraceEntry = { kind?: string; name?: string; stdout?: string; stderr?: string };
+type Queue = { issues?: Record<string, { status?: string }> };
+
+type Evidence = {
+  scenarioDir: string;
+  golden: (typeof GOLDEN_FILES)[number];
+  content: unknown;
+  /** Script names of the scenario's `run` steps. */
+  runs: string[];
+  /** Whether the golden differs once these scripts are stubbed out of the scenario. */
+  changesWithout: (scripts: string[]) => Promise<boolean>;
 };
 
-export const needsUncheckedRun = (scenario: ScenarioCoverage & { outputs?: string[] }): boolean => {
-  const validGoldens = new Set<string>(GOLDEN_FILES.filter((f) => f !== 'outputs.json' || Boolean(scenario.outputs?.length)));
-  return (scenario.assert ?? []).some(
-    (entry) => 'expect' in entry || typeof entry.golden !== 'string' || !validGoldens.has(entry.golden),
-  );
+const printed = (entry: TraceEntry): string => `${entry.stdout ?? ''}${entry.stderr ?? ''}`;
+
+const traceRuns = (content: unknown): TraceEntry[] => (content as TraceEntry[]).filter((e) => e.kind === 'run');
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const proveVcode = ({ golden, content }: Evidence, { id, case: kase }: Tag): string | null => {
+  const code = new RegExp(`(?<![A-Z0-9-])${escapeRegExp(id)}(?![A-Z0-9])`);
+  const entries = golden === 'trace.json' ? traceRuns(content) : [];
+  if (kase === 'trigger') {
+    if (golden !== 'trace.json') return code.test(JSON.stringify(content)) ? null : `${golden} never mentions ${id}`;
+    return entries.some((e) => code.test(printed(e))) ? null : `no step output in ${golden} reports ${id}`;
+  }
+  const reporters = new Set(entries.filter((e) => code.test(printed(e))).map((e) => e.name));
+  const quiet = entries.some((e) => reporters.has(e.name) && !code.test(printed(e)));
+  return quiet ? null : `no script that reports ${id} also runs without reporting it in ${golden}`;
 };
 
-const runScenarioForProof = async (
+const proveHook = ({ golden, content }: Evidence, { id, case: kase }: Tag): string | null => {
+  const line = new RegExp(`^\\s*${escapeRegExp(id)}:.*\\b[1-9]\\d* ${kase}\\b`, 'm');
+  const reported = golden === 'trace.json' && traceRuns(content).some((e) => line.test(printed(e)));
+  return reported ? null : `no step output in ${golden} reports a ${id} ${kase}`;
+};
+
+const proveTransition = ({ scenarioDir, golden, content }: Evidence, { id }: Tag): string | null => {
+  const [from, to] = id.split('->');
+  const seedFile = path.join(scenarioDir, 'seed', '.blackhole', 'queue.json');
+  const seed = fs.existsSync(seedFile) ? (readJsonFile(seedFile, seedFile) as Queue) : {};
+  const moved =
+    golden === 'queue.json' &&
+    Object.entries((content as Queue).issues ?? {}).some(([n, issue]) => issue.status === to && seed.issues?.[n]?.status === from);
+  return moved ? null : `no queue entry moves ${id} from seed to golden queue.json`;
+};
+
+/** A printing step shows in the trace itself, so only the other goldens need a stubbed rerun. */
+const proveProducedBy = async ({ golden, content, changesWithout }: Evidence, scripts: string[]): Promise<string | null> => {
+  const changes =
+    golden === 'trace.json'
+      ? traceRuns(content).some((e) => scripts.includes(e.name ?? '') && printed(e) !== '')
+      : await changesWithout(scripts);
+  return changes ? null : `${golden} is unchanged without ${scripts.join(', ')}`;
+};
+
+const proveTag = async (evidence: Evidence, tag: Tag): Promise<string | null> => {
+  switch (tag.kind) {
+    case 'vcode':
+      return proveVcode(evidence, tag);
+    case 'hook':
+      return proveHook(evidence, tag);
+    case 'transition':
+      return proveTransition(evidence, tag);
+    case 'script':
+      return evidence.runs.includes(tag.id) ? proveProducedBy(evidence, [tag.id]) : `no step runs ${tag.id}`;
+    case 'behaviour':
+      return proveProducedBy(evidence, [...new Set(evidence.runs)]);
+  }
+};
+
+const isEmpty = (content: unknown): boolean =>
+  content === null || content === undefined || (typeof content === 'object' && Object.keys(content).length === 0);
+
+const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+const proveScenario = async (
   scenarioDir: string,
-  scenario: ScenarioCoverage & { outputs?: string[] },
-  runner: (dir: string) => Promise<ScenarioOutput>,
-  useDefaultRunner: boolean,
-): Promise<ScenarioOutput> => {
-  if (!useDefaultRunner || !needsUncheckedRun(scenario)) return runner(scenarioDir);
-  const tmpRoot = makeTempDir('e2e-falsifiable-run-');
-  try {
-    const copyDir = path.join(tmpRoot, path.basename(scenarioDir));
-    fs.cpSync(scenarioDir, copyDir, { recursive: true });
-    const scenarioFile = path.join(copyDir, 'scenario.json');
-    const raw = readJsonFile(scenarioFile, scenarioFile) as Record<string, unknown>;
-    delete raw.assert;
-    fs.writeFileSync(scenarioFile, `${JSON.stringify(raw, null, 2)}\n`);
-    return await runner(copyDir);
-  } finally {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
-};
-
-const pushTagFailures = (
-  failures: FalsifiabilityFailure[],
-  scenarioId: string,
-  assertionIndex: number,
-  tags: string[],
-  reason: string,
-): void => {
-  for (const tag of tags) failures.push({ scenarioId, assertionIndex, tag, reason });
-};
-
-const proveGoldenAssertion = (
-  scenarioDir: string,
-  goldenName: string,
-  actual: ScenarioOutput,
-  baselineDiffs: string[] | null,
-  compare: (dir: string, actual: ScenarioOutput) => string[],
-): string | null => {
-  const goldenDir = path.join(scenarioDir, 'golden');
-  if (!isSafeGoldenName(goldenDir, goldenName)) {
-    return `golden path "${goldenName}" is invalid or escapes golden/`;
-  }
-  if (baselineDiffs && baselineDiffs.length > 0) {
-    return `baseline golden mismatch before perturbation: ${baselineDiffs[0]}`;
-  }
-  const tmpDir = makeTempDir('e2e-falsifiable-golden-');
-  try {
-    const tmpGoldenDir = path.join(tmpDir, 'golden');
-    if (fs.existsSync(goldenDir)) fs.cpSync(goldenDir, tmpGoldenDir, { recursive: true });
-    else fs.mkdirSync(tmpGoldenDir, { recursive: true });
-
-    const targetPath = path.join(tmpGoldenDir, goldenName);
-    if (fs.existsSync(targetPath) && fs.statSync(targetPath).isDirectory()) {
-      return `golden path "${goldenName}" points to a directory`;
-    }
-    fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-    const existing = fs.existsSync(targetPath) ? fs.readFileSync(targetPath, 'utf8') : '';
-    fs.writeFileSync(targetPath, perturbGoldenText(goldenName, existing));
-
-    const perturbedDiffs = compare(tmpDir, actual);
-    return perturbedDiffs.length === 0 ? `perturbed golden "${goldenName}" still passed` : null;
-  } catch (error) {
-    return `perturbed golden "${goldenName}" could not be compared: ${error instanceof Error ? error.message : String(error)}`;
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true });
-  }
-};
-
-const proveTaggedAssertionsForScenario = async (
-  scenarioDir: string,
-  scenario: ScenarioCoverage & { outputs?: string[] },
-  tagged: Array<{ index: number; assertion: Assertion; tags: string[] }>,
-  options: FalsifiabilityOptions,
-): Promise<FalsifiabilityFailure[]> => {
-  const failures: FalsifiabilityFailure[] = [];
-  const runner = options.runScenario ?? runScenario;
-  const compare = options.compareGolden ?? compareGolden;
-  const evalExpect = options.evaluateExpect ?? evaluateExpect;
-
-  const backed: Array<{ index: number; assertion: Assertion; tags: string[] }> = [];
-  for (const item of tagged) {
-    const hasGolden = typeof item.assertion.golden === 'string' && item.assertion.golden.length > 0;
-    const hasExpect = item.assertion.expect !== undefined;
-    if (!hasGolden && !hasExpect) {
-      pushTagFailures(failures, scenario.id, item.index, item.tags, 'assertion has neither golden nor expect and cannot fail');
-      continue;
-    }
-    backed.push(item);
-  }
-  if (backed.length === 0) return failures;
-
+  scenario: ProvableScenario,
+  runner: NonNullable<FalsifiabilityOptions['runScenario']>,
+): Promise<(assertion: { golden?: string }, raw: string) => Promise<string | null>> => {
   let actual: ScenarioOutput;
   try {
-    actual = await runScenarioForProof(scenarioDir, scenario, runner, options.runScenario === undefined);
+    actual = await runner(scenarioDir);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    for (const item of backed) {
-      pushTagFailures(failures, scenario.id, item.index, item.tags, `scenario failed to run: ${message}`);
-    }
-    return failures;
+    return async () => `scenario failed to run: ${messageOf(error)}`;
   }
+  let mismatch: string | undefined;
+  try {
+    const diffs = compareGolden(scenarioDir, actual);
+    if (diffs.length) mismatch = `golden mismatch: ${diffs[0]}`;
+  } catch (error) {
+    mismatch = `golden could not be compared: ${messageOf(error)}`;
+  }
+  const runs = (scenario.steps ?? []).flatMap((step) => step.run ?? []);
+  const stubbedRuns = new Map<string, Promise<ScenarioOutput>>();
+  const goldens: readonly string[] = GOLDEN_FILES.filter((f) => actual[f] !== undefined);
 
-  let baselineDiffs: string[] | null = null;
-  let baselineError: string | null = null;
-  const needsGolden = backed.some((item) => typeof item.assertion.golden === 'string' && item.assertion.golden.length > 0);
-  if (needsGolden) {
+  return async (assertion, raw) => {
+    const tag = parseTag(raw, scenario.id);
+    if (!tag) return 'malformed tag';
+    if (!goldens.includes(assertion.golden ?? '')) return 'assertion names no golden file of this scenario';
+    if (mismatch) return mismatch;
+    const golden = assertion.golden as Evidence['golden'];
+    const content = actual[golden];
+    if (isEmpty(content)) return `golden "${golden}" is empty`;
+    const changesWithout = async (scripts: string[]) => {
+      const key = scripts.join(' ');
+      const stubbed = stubbedRuns.get(key) ?? runner(scenarioDir, { stub: new Set(scripts) });
+      stubbedRuns.set(key, stubbed);
+      return !isDeepStrictEqual((await stubbed)[golden], content);
+    };
     try {
-      baselineDiffs = compare(scenarioDir, actual);
+      return await proveTag({ scenarioDir, golden, content, runs, changesWithout }, tag);
     } catch (error) {
-      baselineError = error instanceof Error ? error.message : String(error);
+      return `proof could not run: ${messageOf(error)}`;
     }
-  }
-
-  for (const item of backed) {
-    const { assertion, index, tags } = item;
-    if (typeof assertion.golden === 'string' && assertion.golden.length > 0) {
-      if (baselineError !== null) {
-        pushTagFailures(failures, scenario.id, index, tags, `baseline golden could not be compared: ${baselineError}`);
-      } else {
-        const reason = proveGoldenAssertion(scenarioDir, assertion.golden, actual, baselineDiffs, compare);
-        if (reason) pushTagFailures(failures, scenario.id, index, tags, reason);
-      }
-    }
-    if (assertion.expect !== undefined) {
-      if (!evalExpect(assertion.expect, actual)) {
-        pushTagFailures(failures, scenario.id, index, tags, 'baseline expectation already fails before inversion');
-      } else {
-        const survived = invertExpectClauses(assertion.expect).filter(({ inverted }) => evalExpect(inverted, actual));
-        if (survived.length > 0) {
-          const clauses = survived.map((s) => s.clause).join(', ');
-          const detail = clauses === 'expect' ? 'inverted expectation still passed' : `inverted expectation clause(s) [${clauses}] still passed`;
-          pushTagFailures(failures, scenario.id, index, tags, detail);
-        }
-      }
-    }
-  }
-
-  return failures;
+  };
 };
 
-/** Runs the falsifiability mutation pass across every scenario with tagged assertions under `<root>/e2e/scenarios`. */
+/** Runs the proof across every scenario with tagged assertions under `<root>/e2e/scenarios`. */
 export const proveFalsifiable = async (
   root: string,
   options: FalsifiabilityOptions = {},
 ): Promise<FalsifiabilityReport> => {
   const scenariosDir = path.join(root, 'e2e', 'scenarios');
-  const ids = listScenarios(scenariosDir);
   let checkedAssertions = 0;
   let checkedTags = 0;
   const failures: FalsifiabilityFailure[] = [];
 
-  for (const id of ids) {
+  for (const id of listScenarios(scenariosDir)) {
     const scenarioDir = path.join(scenariosDir, id);
-    const scenarioFile = path.join(scenarioDir, 'scenario.json');
-    const scenario = readJsonFile(scenarioFile, `${id}/scenario.json`) as ScenarioCoverage & { outputs?: string[] };
+    const scenario = readJsonFile(path.join(scenarioDir, 'scenario.json'), `${id}/scenario.json`) as ProvableScenario;
     const tagged = (scenario.assert ?? [])
       .map((assertion, i) => ({ index: i + 1, assertion, tags: assertion.covers ?? [] }))
       .filter((entry) => entry.tags.length > 0);
     if (tagged.length === 0) continue;
 
-    checkedAssertions += tagged.length;
-    checkedTags += tagged.reduce((sum, entry) => sum + entry.tags.length, 0);
-    const scenarioFailures = await proveTaggedAssertionsForScenario(scenarioDir, scenario, tagged, options);
-    failures.push(...scenarioFailures);
+    const prove = await proveScenario(scenarioDir, scenario, options.runScenario ?? runScenario);
+    for (const { index, assertion, tags } of tagged) {
+      checkedAssertions += 1;
+      for (const tag of tags) {
+        checkedTags += 1;
+        const reason = await prove(assertion, tag);
+        if (reason) failures.push({ scenarioId: scenario.id, assertionIndex: index, tag, reason });
+      }
+    }
   }
 
   return { checkedAssertions, checkedTags, failures };

@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-12-17
+last_updated: 2026-12-23
 ---
 
 # Scenario e2e suite
@@ -18,7 +18,7 @@ that alters dispatch shows up as a golden diff.
 ```bash
 bun run e2e                      # every scenario, one line each: "ok <id>" or "FAIL <id>" plus the diffs
 bun run e2e singleton-dispatch   # one scenario
-bun test scripts/e2e.test.ts     # the same scenarios inside the test suite, plus the placeholders
+bun test scripts/e2e.test.ts     # the same scenarios inside the test suite
 ```
 
 Exit codes: `0` all scenarios match, `1` a scenario differs or could not run, `2` bad usage or an unknown id.
@@ -167,8 +167,8 @@ the normaliser is unstable and the fix goes there before any golden is committed
   must be non-empty and say why the behaviour change is intended. pr-lint fails naming each id that lacks its line.
 - **Falsifiable tags** (`.github/workflows/e2e-falsifiable.yml`, on PRs that change `e2e/scenarios/**`,
   `e2e/coverage-baseline.json`, `e2e/behaviours.md` or the scenario runner): `bun run scripts/e2e-inventory.ts
-  --prove-falsifiable` mutates each `covers`-tagged assertion's golden and fails naming every assertion that still
-  passes. A tag that cannot fail must move to a golden that holds the behaviour, never be loosened.
+  --prove-falsifiable` fails naming every `covers` tag whose golden does not show it, by the rules in
+  `e2e/behaviours.md` § Tagging. Such a tag moves to a golden that holds the behaviour; the proof is never loosened.
 
 ## Hook replay
 
@@ -380,9 +380,3 @@ scrubbing its values.
 - Three dispatch scenarios ship: `ingest-new-issue`, `singleton-dispatch` (`mode: issue` rollback on the same groupable seed as `grouped-dispatch`: `wave-plan` keeps #11 a unit of its own, and two PRs close the two epic siblings) and `grouped-dispatch` (effective `milestone`, one wave unit and one PR closing both issues).
 - Two aggregate scenarios (`review-changes-loop`, `design-aggregate-verdict`) run `review-aggregate` and `design-aggregate` on seeded worker returns and golden their stdout in `trace.json`; no forge call is made.
 - `forge-sync-queue-status-edges` takes nine queue status edges in one `forge-sync` step, `sleep-park-resume` takes `blocked -> ready` through the owner-decision comment, and `carry-staged-artifacts` goldens only the carried-path stdout; `ready -> in-flight` is written by the orchestrator, not a script, so no scenario takes it.
-
-## Placeholders
-
-`scripts/e2e.test.ts` holds `test.failing` and `test.todo` entries for grouped dispatch that later milestones make
-true. The milestone that makes one true flips it to a plain `test`; bun reports an unexpectedly passing
-`test.failing` as a failure, which forces that edit.

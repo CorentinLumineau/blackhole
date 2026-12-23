@@ -1,6 +1,4 @@
-// Runs every committed e2e scenario (`e2e/scenarios/`) against its golden, and holds the placeholders for the
-// grouping behaviour later milestones deliver. A milestone that makes a placeholder true must flip it to a plain
-// `test`: bun reports an unexpectedly passing `test.failing` as a failure, which forces that edit.
+// Runs every committed e2e scenario (`e2e/scenarios/`) against its golden, and pins the behaviour of some.
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -109,14 +107,13 @@ describe('bun run e2e', () => {
 const skipE2eFalsifiable = process.env.CI_SKIP_E2E_FALSIFIABLE === '1';
 
 describe('bun run scripts/e2e-inventory.ts --prove-falsifiable', () => {
-  test.skipIf(skipE2eFalsifiable)('every committed tagged assertion fails when its golden is perturbed', async () => {
+  test.skipIf(skipE2eFalsifiable)('every committed tag is shown by its golden', async () => {
     const { code, lines } = await captureLog(() => runInventoryCli(['--prove-falsifiable']));
     expect(code).toBe(0);
     expect(lines.join('\n')).toMatch(/^falsifiable: [1-9]\d* assertion\(s\), [1-9]\d* tag\(s\) verified$/);
-  }, 60_000);
+  }, 180_000);
 });
 
-// Placeholders: each names behaviour a later milestone of the grouping epic makes true.
 describe('grouped-dispatch pins milestone-mode behaviour', () => {
   test('two issues of one epic open one PR closing both and wave-plan groups them', async () => {
     const out = await runScenario(path.join(SCENARIOS_DIR, 'grouped-dispatch'));

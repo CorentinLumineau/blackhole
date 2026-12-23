@@ -17,7 +17,7 @@ export function runCli(argv: string[]): number {
   }
   const forms = parseScriptUsage(fs.readFileSync(usageFile, 'utf-8'));
   const drifts = scanScriptCalls(fs.readFileSync(mdFile, 'utf-8'), { [script]: forms }, mdFile).drifts;
-  for (const drift of drifts) console.log(drift);
+  for (const drift of drifts) console.log(`V-SCRIPTCALL-01 ${drift}`);
   return drifts.length ? 1 : 0;
 }
 
