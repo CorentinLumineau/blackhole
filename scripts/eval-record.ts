@@ -26,6 +26,7 @@ import {
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
+import { assertConfines, confinedSettings } from './lib/eval/confinement.ts';
 import { walkFilesAbs } from './lib/fs.ts';
 import { gateHookSettings, type RunPermission } from './lib/eval/gate-permission.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
@@ -38,6 +39,10 @@ const USAGE =
 
 export interface ClaudeRunRequest {
   cwd: string;
+  /** What the sandbox keeps outside its repository: the remote and the fake forge. */
+  stateDir: string;
+  /** The programs the sandbox adds to PATH. */
+  toolsDir: string;
   prompt: string;
   model: string;
   maxTurns: number;
@@ -68,9 +73,9 @@ export interface ClaudeRunResponse {
 export type ClaudeRunner = (req: ClaudeRunRequest) => Promise<ClaudeRunResponse> | ClaudeRunResponse;
 
 /** Tools a recorded worker may use unprompted: `-p` has no one to approve a prompt and user settings
- *  (the usual allowlist) are not loaded. The run executes on the host, so each rule names only what an
- *  implementer needs inside the sandbox repo. File reads and edits take no rule: `acceptEdits` covers
- *  edits in the working directory only. */
+ *  (the usual allowlist) are not loaded. Each rule names only what an implementer needs inside the sandbox
+ *  repo; `confinedSettings` limits what an allowed command can reach. File reads and edits take no rule:
+ *  `acceptEdits` covers edits in the working directory only. */
 export const RECORD_ALLOWED_TOOLS = [
   'Bash(git status*)',
   'Bash(git log*)',
@@ -138,7 +143,7 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
     '--setting-sources',
     'project',
     '--settings',
-    JSON.stringify(req.bunRun?.length ? { ...BLANK_ATTRIBUTION, ...gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }, req.bunRun) } : BLANK_ATTRIBUTION),
+    JSON.stringify({ ...BLANK_ATTRIBUTION, ...confinedSettings(req), ...(req.bunRun?.length ? gateHookSettings({ sandbox: req.cwd, pluginDir: req.pluginDir }, req.bunRun) : {}) }),
     '--allowedTools',
     // The agent's own references: an agent that cannot read them refuses its task, as a campaign's never has to.
     [...RECORD_ALLOWED_TOOLS, `Read(/${path.resolve(req.pluginDir)}/**)`].join(','),
@@ -154,6 +159,9 @@ export function buildClaudeArgs(req: ClaudeRunRequest): string[] {
 }
 
 export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
+  const ver = spawnSync('claude', ['--version'], { encoding: 'utf-8', timeout: 5_000 });
+  const claudeVersion = ver.status === 0 ? (ver.stdout ?? '').trim() : null;
+  assertConfines(claudeVersion);
   const args = buildClaudeArgs(req);
   const res = spawnSync('claude', args, {
     cwd: req.cwd,
@@ -167,13 +175,7 @@ export function defaultClaudeRunner(req: ClaudeRunRequest): ClaudeRunResponse {
     const kind = classifyInfraFailure(msg) ?? 'cli';
     throw new EvalInfraError(kind, msg);
   }
-  const ver = spawnSync('claude', ['--version'], { encoding: 'utf-8', timeout: 5_000 });
-  return {
-    status: res.status ?? 1,
-    stdout: res.stdout ?? '',
-    stderr: res.stderr ?? '',
-    claudeVersion: ver.status === 0 ? (ver.stdout ?? '').trim() : null,
-  };
+  return { status: res.status ?? 1, stdout: res.stdout ?? '', stderr: res.stderr ?? '', claudeVersion };
 }
 
 export function verifyOAuthAvailable(
@@ -238,6 +240,8 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
     E2E_FORGE_STATE: sb.env.E2E_FORGE_STATE,
     E2E_FORGE_LOG: sb.env.E2E_FORGE_LOG,
     E2E_FORGE_SANDBOX: sb.env.E2E_FORGE_SANDBOX,
+    TMPDIR: sb.env.TMPDIR,
+    CLAUDE_CODE_TMPDIR: sb.env.CLAUDE_CODE_TMPDIR,
     ...sandboxIsolationEnv(sb.stateDir),
   });
 }
@@ -344,6 +348,8 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         (sb: EvalSandboxHandle) =>
           runner({
             cwd: sb.repoPath,
+            stateDir: sb.stateDir,
+            toolsDir: sb.toolsDir,
             prompt: spec.prompt,
             model: spec.model,
             maxTurns: spec.turns,
@@ -400,6 +406,8 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
         (sb: EvalSandboxHandle) =>
           runner({
             cwd: sb.repoPath,
+            stateDir: sb.stateDir,
+            toolsDir: sb.toolsDir,
             prompt: buildReviewerPrompt(fx.dir),
             model: meta.model ?? 'sonnet',
             maxTurns: 8,
