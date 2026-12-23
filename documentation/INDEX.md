@@ -257,6 +257,7 @@
 | plans/plan-feat-merge-gate-one-verification-run-per-merge-batch-where-the-consumer-gate-all.md | Opt-in batched verification at the merge gate: one consumer run per merge batch with per-PR fallback | plan | archived | on issue-close #1853 |
 | plans/plan-feat-metrics-file-one-p1-issue-when-the-median-agent-wait-regresses.md | feat(metrics): file one P1 issue when the median agent wait regresses | plan | archived | on issue-close #2853 |
 | plans/plan-feat-metrics-record-how-long-workers-wait-for-builds-tests-and-ci.md | feat(metrics): record how long workers wait for builds, tests and CI | plan | archived | on issue-close #2831 |
+| plans/plan-feat-metrics-report-issues-closed-per-merged-pull-request-by-day-and-over-7-days.md | feat(metrics): report issues closed per merged pull request, by day and over 7 days | plan | archived | on issue-close #2916 |
 | plans/plan-feat-pilot-comparison-read-merged-pr-facts-directly-from-forge-adapter.md | Let pilot-comparison read merged PR facts from the forge adapter when --prs is omitted | plan | archived | on issue-close #2378 |
 | plans/plan-feat-planner-plan-quality-gate-cli-invoked-at-plan-time-retire-the-duplicated-pr.md | Wire scripts/checks/plan-quality-gate.check.ts's exported checks into a plan-time CLI planner.md invokes (R-11) | plan | current | on ADR acceptance |
 | plans/plan-feat-planner-turn-an-epic-into-milestone-plans-one-plan-and-one-pr-per-milestone.md | Plan for turning an epic into milestone plans, one plan and one PR per milestone (issue #1852) | plan | archived | on issue-close #1852 |
