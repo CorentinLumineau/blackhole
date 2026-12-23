@@ -286,7 +286,8 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 ```
 
 A consumer repo pins `--cwd "$BLACKHOLE_PLUGIN_ROOT"` on the last command. A target that `<base>` already holds with
-the staged text below the frontmatter, as after an earlier PR of the issue, passes. Exit 1 prints its
+the staged text below the frontmatter, as after an earlier PR of the issue, passes, unless it is an ADR
+`<base>` still holds as `proposed` and the staged copy does not. Exit 1 prints its
 reasons: do what each one says, carry again, commit and repeat the check. A target named as missing is
 carried all the same when search-before-write updated another document for it: name both in the PR body
 and go on. With any other reason left, return `status: blocked`
