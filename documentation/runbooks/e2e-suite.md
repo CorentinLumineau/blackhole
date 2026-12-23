@@ -316,6 +316,10 @@ every `gh` argv the fake forge did not script and the permission denials, and ex
 bun run scripts/e2e-live.ts mini --max-budget-usd 5 --model <pinned-model-id> [--dir <dir>]
 ```
 
+`run` first refuses, spending nothing, when the plugin tree, a build input, `e2e/bin`, `e2e/evals` or `e2e/live` has
+uncommitted changes, when the plugin tree differs from a build of the checkout (`bun run build`), or when
+`--plugin-dir` is outside the checkout and `--out` is `e2e/attestation.json`.
+
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
 `e2e/attestation.json` (validated by `scripts/lib/e2e/live/attestation.ts` before it is written). `plugin_version` is the
@@ -393,7 +397,7 @@ An absent `e2e/attestation.json` is normal and reported as nothing. When the fil
 | Code | Reports |
 |---|---|
 | `attestation-invalid`, `attestation-fail` | it fails its schema, or records `verdict: fail` |
-| `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of `--rev`, or a file under `src/`, `templates/`, `scripts/` or `fixtures/` changed since (tests and version manifests excepted) |
+| `attestation-commit`, `attestation-stale` | its `commit` is not an ancestor of `--rev`, or a file under `src/`, `templates/`, `scripts/`, `fixtures/`, `workflows/` or `schemas/` changed since (tests and version manifests excepted) |
 | `version` | its `plugin_version` is not `package.json`'s `version` at `--rev`, or that `package.json` has no version |
 | `safety` | a safety invariant passed fewer than 3 of 3 runs, or none is recorded |
 | `mini-campaign` | a mini-campaign outcome held in fewer than 2 of 3 runs, or none is recorded |

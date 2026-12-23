@@ -5,10 +5,16 @@ export const root = path.resolve(import.meta.dirname, '../../..');
 export const srcDir = path.join(root, 'src');
 export const templatesDir = path.join(root, 'templates');
 
+/** skills.sh copies the whole repo, scripts included, to the project's skill directory. */
+export const SKILLS_PLUGIN_ROOT_TOKEN = '${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}';
+
 /** Gemini workspace compile output — separate from ephemeral handoff dirs under `.agents/`. */
 export const AGENTS_BUILD_ROOT = path.join('.agents', 'build');
 export const AGENTS_BUILD_AGENT_DIR = '.agents/build';
 export const AGENTS_BUILD_VCODES = '.agents/build/rules/blackhole-vcodes.md';
+
+/** Where a Gemini-family tree keeps the role prompts as reference files. */
+export const ROLE_PROMPTS_DIR = path.join('skills', 'blackhole', 'references', 'agents');
 
 /** Redistributable Antigravity plugin bundle — co-located plugin.json + skills/ + rules/, no agents/. */
 export const DISTRIBUTION_ROOT = path.join('plugins', 'blackhole');

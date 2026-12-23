@@ -12,7 +12,7 @@ PR open. The `reviewer` never authors this artifact (`reviewer.md` denies `Write
     renderer SSOT: `scripts/lib/promote-review-artifact.ts` (ledger rows for `issue_ref`, final
     iteration selection, `recheck[]` resolution per plan).
     **Consumer worktree** (issue #687): the script lives in the vendored plugin — invoke with
-    `bun run --cwd <plugin-root> scripts/promote-review-artifact.ts --ledger
+    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/promote-review-artifact.ts --ledger
     <consumer>/.blackhole/findings-ledger.json …` or `scripts/consumer-promote-review.sh` from the
     consumer repo (resolves `vendor/blackhole` or `BLACKHOLE_PLUGIN_ROOT`).
 *   **Stage**: write CLI outputs under `.blackhole/staged/<issue>/` and append one manifest entry

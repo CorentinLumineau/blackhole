@@ -14,6 +14,7 @@ import {
   writeInventory,
 } from './lib/eval/enforcement-inventory.ts';
 import { DEFAULT_EVALS_REL, buildLock, lockPath, serializeLock } from './lib/eval/fixture-lock.ts';
+import { SCORE_BASELINE_PATH, collectScoreInputs, scoreDimensions } from './lib/eval/scorer.ts';
 
 function writeFile(root: string, rel: string, content: string): void {
   const abs = path.join(root, rel);
@@ -150,6 +151,22 @@ describe('verify enforcement-coverage.check.ts', () => {
       const lockFail = checkFixtureStalenessLocks(dir);
       expect(lockFail.ok).toBe(false);
       expect(lockFail.detail).toContain('sqli');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes V-EVAL-02 while naming old recordings and scores below the baseline', () => {
+    const dir = makeCheckedRepo();
+    try {
+      const baseline = scoreDimensions(collectScoreInputs(dir));
+      baseline.reviewer.liveCoverage.covered += 1;
+      writeFile(dir, SCORE_BASELINE_PATH, JSON.stringify(baseline));
+      expect(checkFixtureStalenessLocks(dir)).toEqual({
+        id: 'V-EVAL-02',
+        ok: true,
+        detail: `advisory: not re-recorded: sqli; advisory: eval score below ${SCORE_BASELINE_PATH}: reviewer: liveCoverage.covered dropped from 1 to 0`,
+      });
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

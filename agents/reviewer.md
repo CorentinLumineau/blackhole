@@ -141,7 +141,7 @@ Perform a systematic check on the PR diff and return findings mapped to V-codes:
 *   **Sensitive-Filename Staging Audit (`V-SEC-11`, `BLOCK`)**: independently recompute the
     implementer's Sensitive-Filename Staging Gate (`implementer.md` § Sensitive-Filename
     Staging Gate) rather than trusting its self-report. Resolve `file-patterns.json` via the
-    same two-candidate path order that gate uses (`/hooks/patterns/file-patterns.json`,
+    same two-candidate path order that gate uses (`${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}/templates/hooks/pretooluse/patterns/file-patterns.json`,
     then `templates/hooks/pretooluse/patterns/file-patterns.json` repo-root-relative), then test
     every file path in the PR diff against each `sensitiveFiles[]` entry
     (`new RegExp(entry.pattern, entry.flags)`, not a glob). Evidence that satisfies this check:

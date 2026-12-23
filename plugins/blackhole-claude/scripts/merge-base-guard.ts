@@ -136,7 +136,9 @@ function runPostMerge(args: Record<string, string>): void {
       if (ref === null) unavailable(`branch ${branch} does not resolve in ${repoRoot}`);
       const log = git(repoRoot, ['log', ref, '-F', `--grep=#${prNumber}`, '--format=%H %s']);
       requireOk(log, `git log ${ref} in ${repoRoot}`);
-      return log.stdout ?? '';
+      const gitlab = git(repoRoot, ['log', ref, '-E', `--grep=^See merge request [^ ]*!${prNumber}$`, `--format=%H See merge request !${prNumber}`]);
+      requireOk(gitlab, `git log ${ref} in ${repoRoot}`);
+      return `${log.stdout ?? ''}\n${gitlab.stdout ?? ''}`;
     },
     wait: (ms) => Bun.sleepSync(ms),
   });

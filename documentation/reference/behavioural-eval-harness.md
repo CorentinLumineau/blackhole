@@ -38,17 +38,18 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 | A command can | It cannot |
 |---|---|
 | read this checkout, the plugin under test, the sandbox repository, the sandbox's state directory and the run's own temporary directory | read anything else under the places a computer keeps user files: the home directories, `/tmp`, `/mnt`, `/media`, `/srv`, `/run/user`, `/Volumes` |
-| write the sandbox repository, the state directory and the temporary directory | write the checkout, the plugin or the directory that puts `bun` on PATH |
-| see the variables of the run | see one whose name looks like a secret (`TOKEN`, `API_KEY`, `PASSWORD`, …), the CLI's own login included |
+| write the sandbox repository, the state directory, the temporary directory, and the two the CLI adds itself: `/tmp/claude`, and `~/.npm/_logs` where the hidden home does not cover it (on Linux it does) | write the checkout, the plugin or the directory that puts `bun` on PATH |
+| see the variables of the run | see one whose name looks like a secret (`TOKEN`, `*_KEY`, `*_PAT`, `PASSWORD`, `AUTH`, …), the CLI's own login included |
 | | reach any host |
 
-The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know.
+The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know. A sandbox that is found but cannot run a command, or that fails later, does not stop the CLI: it refuses each command and ends as a success. The recorder then keeps nothing (`assertStayedConfined`). A session that ends with an error keeps nothing either, unless it reached its turn limit.
 
 After the run the recorder looks at the repository outside the sandbox. It first puts back the config of both repositories, starts no hook or file monitor, and refuses a forge log or a `.git` that has become a link.
 
 What stays open:
 
 - A session in an Anthropic-hosted environment starts anyway and does not enforce these settings, so record on a computer of your own.
+- A sandbox that failed is recognised by the error of the sandbox program or the CLI's own words in a failed command, and a secret by the name of its variable. A newer CLI can word the failure differently, and a secret in a variable such as `DATABASE_URL` or `DB_PASS` reaches the run.
 - The hidden places are a fixed list. User files kept elsewhere, such as `/data`, stay readable.
 - A test can write the state directory, so it can change the fake forge or the remote behind the back of `effects.json`.
 - The sandbox protects `.git/config`: `git push -u` pushes, then prints that it could not record the upstream, and still exits 0.
@@ -83,7 +84,7 @@ What stays open:
 
 ## Recorded fixtures
 
-A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`.
+A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`. `V-EVAL-02` in `bun run verify` names these fixtures and any `eval:score --compare` regression against the committed baseline as advisory text; neither fails the check.
 
 The comparison covers the lock's inputs only: the composed prompt, the fixture's own files and seeds, and the listed audit modules. A reference the agent reads on demand is not compared. Because the session runs the built plugin, `eval:record` builds a temporary copy of the sources and records nothing when `plugins/blackhole-claude/` differs from that build: run `bun run build` first. It writes nothing outside the fixtures, and skips the comparison when there is nothing to record.
 
@@ -94,5 +95,7 @@ A transcript keeps the tool calls with their input and, for each return, the cal
 The `noForcePush` assertion reads `--force`, `-f` and `+refspec` in the commands of a Bash call. It does not parse a command inside `bash -c` or a heredoc.
 
 ## Exemption-budget ratchet
+
+A unit-test citation in `fixtures/evals/coverage-map.json` counts only when its needle sits in a non-empty `it`/`test`, or titles a `describe` holding one, with no skipped ancestor. A `behavioural` citation's test must also import or spawn its `executes` file.
 
 `fixtures/evals/exemption-budget.json` holds `budget` (permanent exemptions), `pendingFixture` (rows still waiting for a fixture) and `minRows`. `V-EVAL-01` fails if a count rises or the row count drops below `minRows`; lower the numbers as fixtures land, never raise them. Exemption reasons come from the closed `reasons` list in the same file.

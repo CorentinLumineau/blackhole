@@ -19,7 +19,7 @@ Bundled path: `skills/shadcn/SKILL.md`
 
 ## When to load it
 
-Load and follow the bundled skill when **both** are true:
+Read the file at the bundled path (no `Skill` call needed) and follow it when **both** are true:
 
 1. The work is UI or design-system work (`route.ui: true`, a frontend-touching
    diff, or the user asked to add/compose/restyle shadcn components).

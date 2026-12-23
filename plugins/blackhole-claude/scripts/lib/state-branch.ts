@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { noteShownIdsLocked, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -454,8 +454,8 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   return out;
 };
 
-/** A local question the merge moved: `to` is the id it has in the result. */
-type Renumbered = { from: string; to: string; question: string };
+/** A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the incoming copy. */
+type Renumbered = { from: string; to: string; question: string; taken: boolean };
 
 /**
  * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
@@ -527,11 +527,11 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }
   const open = decisionRows(out.pending, 'pending-decisions.json');
   const kept = new Set([...open, ...decisionRows(out.owner, 'owner-decisions.json')].map((row) => row.id));
-  for (const [id, to] of renamed) {
-    const question = localQuestions.get(id);
+  for (const [id, question] of localQuestions) {
+    const to = renamed.get(id) ?? id;
     // A question the incoming copy parks too was folded into that row, under its id.
     const twin = kept.has(to) ? undefined : open.find((d) => d.question === question);
-    moved({ from: String(id), to: twin ? String(twin.id) : to, question: String(question) });
+    if (twin || renamed.has(id)) moved({ from: String(id), to: String(twin ? twin.id : to), question: String(question), taken: renamed.has(id) });
   }
   return out;
 };
@@ -563,14 +563,21 @@ export const mergeDecisionsOnDisk = (
     remote,
     (row) => moves.push(row),
   );
+  const told = moves.length ? readShownIds(path.join(repoRoot, STATE_DIR)) : {};
+  // A new id told here for another question keeps that note: an answer to that one can still come.
+  const isToldForOther = ({ to, question }: Renumbered): boolean => told[to] !== undefined && told[to] !== question;
   if (moves.length) {
     // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
     noteShownIdsLocked(
       path.join(repoRoot, STATE_DIR),
-      [...moves.map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
+      [...moves.filter((m) => !isToldForOther(m)).map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
     );
   }
-  for (const { from, to, question } of moves) report(`Renumbered ${from} "${question}": it is now ${to}, as the incoming copy holds another question under ${from}`);
+  for (const move of moves) {
+    const { from, to, question, taken } = move;
+    const why = taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge';
+    report(`Renumbered ${from} "${question}": it is now ${to}, ${why}${isToldForOther(move) ? ` (${to} was last told for "${told[to]}": \`resolve\` refuses it until \`decide\` has listed the current ids)` : ''}`);
+  }
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
     merged[side] !== undefined &&
     (!alreadyRemote.has(rel) || (side === 'pending' && remote.pending !== undefined && !isDeepStrictEqual(merged.pending, remote.pending)));

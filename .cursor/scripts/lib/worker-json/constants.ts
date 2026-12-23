@@ -143,3 +143,10 @@ export const isLegacyStatus = (status: unknown): status is string =>
   typeof status === 'string' && Object.hasOwn(LEGACY_STATUS_ALIASES, status);
 export const normalizeStatus = (status: string): string =>
   isLegacyStatus(status) ? LEGACY_STATUS_ALIASES[status] : status;
+
+/**
+ * `manual-triage` records that the rule could not decide, so it is never final: such a row is
+ * examined on every pass, and a better rule or a target that changed state settles it.
+ */
+export const isManualTriage = (f: { status?: unknown; reconciliation_rule?: unknown }): boolean =>
+  f.status === 'open' && f.reconciliation_rule === 'manual-triage';

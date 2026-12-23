@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "description": "Optional Cursor SubagentStop hook — validates blackhole worker JSON against worker-schemas.md.",
+  "hooks": {
+    "subagentStop": [
+      {
+        "command": "bun run \"${BLACKHOLE_PLUGIN_ROOT:-.cursor}\"/scripts/validate-worker-json.ts --hook",
+        "matcher": "planner|implementer|reviewer|router|investigator|hunter|auditor",
+        "failClosed": true
+      }
+    ]
+  },
+  "_note": "Merge the hooks block into your project's .cursor/hooks.json (fragment, not a full hooks file). Requires bun on PATH; defaults to .cursor/scripts/ (override with BLACKHOLE_PLUGIN_ROOT)."
+}
