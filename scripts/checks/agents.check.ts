@@ -88,10 +88,8 @@ export const validateAgentToolPolicyFrontmatter = (
     }
   } else if (expected) {
     const denied = /^disallowedTools:[ \t]*\[([\w, ]*)\]\s*$/m.exec(fmBody)?.[1].split(',').map((tool) => tool.trim());
-    if (!/^disallowedTools:/m.test(fmBody)) {
-      errors.push(`${file}: missing disallowedTools`);
-    } else if (!denied) {
-      errors.push(`${file}: disallowedTools must be one line of unquoted names in brackets`);
+    if (!denied) {
+      errors.push(`${file}: ${/^disallowedTools:/m.test(fmBody) ? 'disallowedTools must be one line of unquoted names in brackets' : 'missing disallowedTools'}`);
     } else {
       for (const tool of expected) {
         if (!denied.includes(tool)) {
