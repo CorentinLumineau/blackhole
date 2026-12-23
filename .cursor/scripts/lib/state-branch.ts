@@ -454,8 +454,8 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   return out;
 };
 
-/** A local question the merge moved: `to` is the id it has in the result. */
-type Renumbered = { from: string; to: string; question: string };
+/** A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the incoming copy. */
+type Renumbered = { from: string; to: string; question: string; taken: boolean };
 
 /**
  * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
@@ -527,11 +527,11 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }
   const open = decisionRows(out.pending, 'pending-decisions.json');
   const kept = new Set([...open, ...decisionRows(out.owner, 'owner-decisions.json')].map((row) => row.id));
-  for (const [id, to] of renamed) {
-    const question = localQuestions.get(id);
+  for (const [id, question] of localQuestions) {
+    const to = renamed.get(id) ?? id;
     // A question the incoming copy parks too was folded into that row, under its id.
     const twin = kept.has(to) ? undefined : open.find((d) => d.question === question);
-    moved({ from: String(id), to: twin ? String(twin.id) : to, question: String(question) });
+    if (twin || renamed.has(id)) moved({ from: String(id), to: String(twin ? twin.id : to), question: String(question), taken: renamed.has(id) });
   }
   return out;
 };
@@ -570,7 +570,9 @@ export const mergeDecisionsOnDisk = (
       [...moves.map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
     );
   }
-  for (const { from, to, question } of moves) report(`Renumbered ${from} "${question}": it is now ${to}, as the incoming copy holds another question under ${from}`);
+  for (const { from, to, question, taken } of moves) {
+    report(`Renumbered ${from} "${question}": it is now ${to}, ${taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge'}`);
+  }
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
     merged[side] !== undefined &&
     (!alreadyRemote.has(rel) || (side === 'pending' && remote.pending !== undefined && !isDeepStrictEqual(merged.pending, remote.pending)));
