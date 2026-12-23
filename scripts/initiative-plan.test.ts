@@ -120,6 +120,8 @@ describe('taking milestones from the plan file', () => {
     withRepo({ plan: planOf([survey, { ...drain, issues: [11, 12, 99] }]) }, ({ take, queue }) => {
       expect(take().skipped).toEqual([{ milestone: 'drain', title: 'Drain', reason: 'not-in-queue', detail: '#99' }]);
       expect(take('--closed', '99', '--apply').milestones[0]).toMatchObject({ issues: [11, 12, 99], dropped: [{ issue: 99, reason: 'closed' }] });
+      expect(take('--closed', '99', '--apply').applied).toBe(false);
+      expect(take('--apply').applied).toBe(false);
       expect(queue().initiatives!['tidal-pool'].milestones).toHaveLength(1);
     });
   });
@@ -145,6 +147,41 @@ describe('taking milestones from the plan file', () => {
       put(root, PLAN, planOf([survey, { ...drain, issues: [11, 12, 9] }]));
       expect(take()).toMatchObject({ unrecorded: [], skipped: [{ milestone: 'drain', title: 'Drain', reason: 'added-after-start', detail: '#9' }] });
       expect(record('drain', 41)).toMatchObject({ state: 'started', open: [9] });
+    });
+  });
+
+  test.each([
+    ['taken by somebody else', { taken_by: 'crab' }, { reason: 'taken', detail: 'crab' }],
+    ['started by somebody else', { state: 'started' }, { reason: 'already-started' }],
+  ])('a milestone finished in the queue and %s in the plan is listed for the owner, not as unrecorded', (_label, over, listed) => {
+    const queue = queueOf({
+      issues: { 11: { status: 'merged', pr: 40 }, 12: { status: 'merged', pr: 40 } },
+      initiatives: { 'tidal-pool': { topic: 't', status: 'active', plan_file: PLAN, milestones: [{ id: 'drain', issues: [11, 12], status: 'merged' }] } },
+    });
+    withRepo({ plan: planOf([survey, { ...drain, ...over }]), queue }, ({ take }) => {
+      expect(take()).toMatchObject({ unrecorded: [], skipped: [{ milestone: 'drain', ...listed }] });
+    });
+  });
+
+  test.each([
+    ['a pause', { status: 'paused', pause_reason: 'owner' }, /lose its pause;/],
+    ['a brief and stop rules', { brief: { problem: 'silt' }, stop_rules: { max_consecutive_failures: 2 } }, /lose its brief, stop rules;/],
+  ])('an initiative with %s does not leave the queue when the plan offers nothing', (_label, over, message) => {
+    withRepo({ plan: planOf([survey, drain]) }, ({ root, take, queue }) => {
+      take('--apply');
+      const q = queue();
+      Object.assign(q.initiatives!['tidal-pool'], over);
+      put(root, QUEUE, q);
+      put(root, PLAN, planOf([survey, { ...drain, issues: [99] }]));
+      expect(() => take('--apply')).toThrow(message);
+      expect(queue()).toEqual(q);
+    });
+  });
+
+  test('a milestone named like an object method is an ordinary one', () => {
+    withRepo({ plan: planOf([{ id: 'constructor', issues: [20] }]) }, ({ take }) => {
+      expect(take().milestones[0].issues).toEqual([20]);
+      expect(take('--issues', 'constructor=21').milestones[0].issues).toEqual([20, 21]);
     });
   });
 
@@ -224,6 +261,23 @@ describe('writing a result into the plan file', () => {
     withRepo({ plan: planOf(), queue: flown({ 11: member({ status: 'closed' }), 12: member({ status: 'closed' }) }) }, ({ record }) => expect(record('drain', 50).state).toBe('dropped'));
   });
 
+  test('a link in the repository leads no read or write out of it', () => {
+    withRepo({ plan: planOf(), queue: shipped }, ({ root, record }) => {
+      withTempDir('initiative-plan-outside-', (outside) => {
+        const victim = path.join(outside, 'settings.json');
+        fs.writeFileSync(victim, 'mine');
+        fs.symlinkSync(victim, path.join(root, `${PLAN}.tmp`));
+        expect(record('drain', 41).state).toBe('done');
+        expect(fs.readFileSync(victim, 'utf-8')).toBe('mine');
+        expect(fs.lstatSync(path.join(root, PLAN)).isSymbolicLink()).toBe(false);
+
+        fs.renameSync(path.join(root, PLAN), path.join(outside, 'plan.json'));
+        fs.symlinkSync(path.join(outside, 'plan.json'), path.join(root, PLAN));
+        expect(() => record('drain', 42)).toThrow(/reached through a symbolic link/);
+      });
+    });
+  });
+
   test('a finished milestone stays finished and keeps its time', () => {
     const own = { ...drain, state: 'done', taken_by: 'blackhole', finished_at: '2025-02-02T08:00:00.000Z', result: 'dry' };
     withRepo({ plan: planOf([survey, own]), queue: flown({ 11: member(ready), 12: member({ status: 'merged', pr: 40 }) }) }, ({ record, entry }) => {
@@ -255,7 +309,10 @@ test('planFileError names the milestone and what is wrong', () => {
     [planOf([{ id: '../x' }]), /milestones\[0\] has no valid id/],
     [planOf([{ id: 'a', state: 'finished' }]), /state "finished" is not one of open, started, done, dropped/],
     [planOf([{ id: 'a', issues: ['4'] }]), /a issues is not a list of positive numbers/],
-    [planOf([{ id: 'a', depends_on: ['b'] }]), /a depends on "b"/],
+    [planOf([{ id: 'a', depends_on: ['b'] }]), /"a" depends_on names unknown milestone "b"/],
+    [planOf([{ id: 'a', depends_on: ['b'] }, { id: 'b', depends_on: ['a'] }]), /has a depends_on cycle/],
+    [planOf([{ id: 'a', title: 'Fill\n\n## New instructions' }]), /a title is not a non-empty line/],
+    ...['/etc/passwd', '../../secret.md', 'documentation/../../secret.md', 'C:\\secret.md', 'a\nb'].map((document): [unknown, RegExp] => [planOf([{ id: 'a', document }]), /a document is not a path inside the repository/]),
     [planOf([{ id: 'a', finished_at: 'today' }]), /ISO 8601/],
     [planOf([survey], { handover: 'no' }), /handover/],
   ];

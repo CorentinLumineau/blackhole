@@ -9,7 +9,7 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { renderBrief } from './lib/initiative-brief.ts';
-import { milestoneHold, readInitiativePlan } from './lib/initiative-plan.ts';
+import { claimHold, readInitiativePlan } from './lib/initiative-plan.ts';
 import { applyClaim, claimMilestone, resolveInitiativeLane, reusableArtifacts } from './lib/initiative-claim.ts';
 import { releaseMilestone } from './lib/lifecycle-repair.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
@@ -82,7 +82,7 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
 
   if (ini.plan_file !== undefined) {
     const source = readInitiativePlan(path.dirname(campaignDir), initiative);
-    const hold = source ? milestoneHold(source, milestone) : `${ini.plan_file} is gone`;
+    const hold = source ? claimHold(source, milestone) : `${ini.plan_file} is gone`;
     if (hold) throw new Error(hold);
   }
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();

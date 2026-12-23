@@ -142,7 +142,7 @@ if (import.meta.main) {
     }
     if (current?.status === 'done') refuse(`initiative ${id} is done; nothing applied. Design under a new id, with --perpetual when it takes whatever becomes ready later`);
     if (current?.status === 'paused') refuse(`initiative ${id} is paused (${current.pause_reason}); nothing applied. --resume sets it active again`);
-    if (current?.plan_file !== undefined && (!settingsOnly || settings.perpetual)) refuse(`initiative ${id} takes its milestones from ${current.plan_file}; use initiative-plan.ts --apply`);
+    if (current?.plan_file !== undefined && (!settingsOnly || settings.perpetual)) refuse(`initiative ${id} takes its milestones from ${current.plan_file}, so it gets none from here, drains included; use initiative-plan.ts --apply`);
     if (proposal.milestones.length === 0 && !settingsOnly && !drains.length) refuse('nothing to apply: no ready issue is free to cluster');
     const topic = typeof flags.topic === 'string' ? flags.topic : id;
     const next = settingsOnly ? { ...raw, initiatives: { ...raw.initiatives, [id]: { ...raw.initiatives![id], status: 'active', ...settings } } } : applyInitiative(raw, id, topic, proposal, settings, drains);

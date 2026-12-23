@@ -94,8 +94,8 @@ describe('published state schemas', () => {
     const example = JSON.parse(/### Plan file[^]*?```json\n([^]*?)```/.exec(adr)![1]);
     expect(Object.keys(milestone.properties)).toEqual(expect.arrayContaining(example.milestones.flatMap(Object.keys)));
     const [m] = example.milestones;
-    const good = [example, { ...example, house: 'kept' }, { schema_version: 1, milestones: [{ id: 'a' }] }];
-    const bad = [{ milestones: [m] }, { ...example, milestones: [] }, ...[{ id: '../x' }, { state: 'finished' }, { issues: ['4'] }, { title: ' ' }, { taken_by: '' }, { finished_at: 'today' }].map((over) => ({ ...example, milestones: [{ ...m, ...over }] }))];
+    const good = [example, { ...example, house: 'kept' }, { schema_version: 1, milestones: [{ id: 'a' }, { id: 'b', document: 'docs/v1..v2 notes.md' }] }];
+    const bad = [{ milestones: [m] }, { ...example, milestones: [] }, ...[{ id: '../x' }, { state: 'finished' }, { issues: ['4'] }, { title: ' ' }, { taken_by: '' }, { finished_at: 'today' }, { title: 'a\nb' }, { document: '/etc/passwd' }, { document: '../x.md' }, { document: 'a/../../x.md' }, { document: 'C:/x.md' }, { document: 'a\\..\\x.md' }, { document: ' ' }].map((over) => ({ ...example, milestones: [{ ...m, ...over }] }))];
     for (const plan of good) expect([errors(initiativePlan, plan), planFileError(plan)]).toEqual([[], null]);
     for (const plan of bad) expect([errors(initiativePlan, plan).length > 0, planFileError(plan) !== null]).toEqual([true, true]);
   });

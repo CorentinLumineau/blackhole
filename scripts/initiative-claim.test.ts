@@ -57,6 +57,10 @@ describe('runInitiativeClaim', () => {
     await expect(claim()).rejects.toThrow(/x\/plan\.json is gone/);
     put(plan_file, { schema_version: 1, milestones: [{ id: 'M1', taken_by: 'crab' }] });
     await expect(claim()).rejects.toThrow(/M1 is taken by crab/);
+    for (const state of ['done', 'dropped']) {
+      put(plan_file, { schema_version: 1, milestones: [{ id: 'M1', state, taken_by: 'blackhole' }] });
+      await expect(claim()).rejects.toThrow(`M1 is ${state} in`);
+    }
     expect(f.calls).toEqual([]);
     put(plan_file, { schema_version: 1, milestones: [{ id: 'M1' }] });
     expect(await claim()).toMatchObject({ claimed: [1] });

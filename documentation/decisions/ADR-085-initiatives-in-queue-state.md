@@ -158,8 +158,14 @@ joins it with the queue. Example, after the first milestone shipped:
 - **Several pull requests**: a milestone that lands in more than one is `started` until every issue is done. When the last
   ones merge side by side none of them can say so. The next run lists the milestone as `unrecorded`, and the campaign does
   not end before it is recorded. An issue the plan adds after the start also keeps it `started`.
-- **Two campaigns**: the claim and the write-back both re-read the file and stop when it shows the milestone over, started
-  or taken by somebody else, or no longer has it.
+- **Two campaigns**: the claim and the write-back both re-read the file and stop when somebody else took, started or finished
+  the milestone, or the file no longer has it. The claim also stops on a milestone the campaign itself finished. It reads the
+  main clone, so it is as fresh as the last fast-forward; the write-back reads the branch of the pull request.
+- **Trust**: the texts of the plan reach agents, so each is one line and the playbook treats it as data. `document` stays
+  inside the repository. A plan file behind a symbolic link is not read or written.
+- **No drains**: a linked initiative gets its milestones from the plan only, so `initiative-design.ts --drain` is refused too.
+- **Nothing left to take**: when nothing has started either, the initiative leaves the queue, unless it is paused or has a
+  brief or stop rules. Then the command fails, because a later run would create it active and without them.
 - **End**: `done` is final in the queue, so a linked initiative is `perpetual` while the plan holds a milestone the queue
   could not take, and ends like any other once it could take them all.
 - **No plan file**: nothing changes. When other initiatives have one and this name does not, the command fails, because a

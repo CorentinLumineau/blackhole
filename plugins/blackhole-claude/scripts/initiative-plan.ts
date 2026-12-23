@@ -18,12 +18,12 @@ const USAGE = `usage: initiative-plan.ts --initiative <name> --repo-root <abs> [
 const TAKE_FLAGS = ['repo-root', 'issues', 'closed', 'apply'];
 const RECORD_FLAGS = ['pr', 'closes', 'worktree', 'notes'];
 
-function issuesByMilestone(argv: string[]): Record<string, number[]> {
-  const out: Record<string, number[]> = {};
+function issuesByMilestone(argv: string[]): Map<string, number[]> {
+  const out = new Map<string, number[]>();
   for (const value of flagValues(argv, 'issues')) {
     const m = /^([^=]+)=(\d+(?:,\d+)*)$/.exec(value);
     if (!m) throw new UsageError(`--issues takes <milestone>=<n,n>, got ${JSON.stringify(value)}`);
-    out[m[1]] = [...(out[m[1]] ?? []), ...m[2].split(',').map(Number)];
+    out.set(m[1], [...(out.get(m[1]) ?? []), ...m[2].split(',').map(Number)]);
   }
   return out;
 }
