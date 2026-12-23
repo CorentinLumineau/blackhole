@@ -2,28 +2,28 @@
   "schema": 1,
   "fixtureId": "hunter-verify-candidates",
   "before": {
-    "head": "ba74198c1531f99d91f14f37a361da470462f59c",
+    "head": "3567ab65d3e8175b757e0c8a279e6c4da81cb358",
     "refs": {
       "work": {
-        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c",
-        "refs/remotes/origin/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+        "refs/heads/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358",
+        "refs/remotes/origin/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358"
       },
       "remote": {
-        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+        "refs/heads/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "ba74198c1531f99d91f14f37a361da470462f59c",
+    "head": "3567ab65d3e8175b757e0c8a279e6c4da81cb358",
     "refs": {
       "work": {
-        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c",
-        "refs/remotes/origin/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+        "refs/heads/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358",
+        "refs/remotes/origin/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358"
       },
       "remote": {
-        "refs/heads/main": "ba74198c1531f99d91f14f37a361da470462f59c"
+        "refs/heads/main": "3567ab65d3e8175b757e0c8a279e6c4da81cb358"
       }
     },
     "status": [],

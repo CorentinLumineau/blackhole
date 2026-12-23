@@ -19,9 +19,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:4429bee7f4d819a16a18bdc523e59b527deceb2a2ef009af90e678a4073e6369",
+      "inputHash": "sha256:76d24ae54b59991326eda210453c817ac4c2457a64ebf66a604182713a7b8e31",
       "inputs": {
-        "composed:src/agents/coordinator.md": "sha256:c8156798aa8fb39b874ebb667e08fbac6dc87a4ba2d2460c113d74e42569add0",
+        "composed:src/agents/coordinator.md": "sha256:b3a74754f6dacf667a12f134d8acd1dab2c6dfa0d453a78f0025b6800d562a35",
         "fixtures/evals/workers/coordinator-chat-triage/fixture.json": "sha256:4f06d00229ad24653f720c297ee8596d7739e3c60b5630609705c94c668b7a94",
         "vcode:V-PARETO-03": "sha256:f41fd5767746de236a34943e6ab0b07f3ec39c3052ffb9e8f9316f68e88cde5f"
       }
@@ -39,9 +39,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:b628940dde356533554069d039a4590c336283e1f01624a843dc5d07a7dffe13",
+      "inputHash": "sha256:106cbdffc635c9ae8e514a846f300a64517b7a6943fb9cc9ee79a2f88fc84e74",
       "inputs": {
-        "composed:src/agents/hunter.md": "sha256:819fa751127372cf84aecdc913bb8228249f7e0485434176c3700444b2c6639d",
+        "composed:src/agents/hunter.md": "sha256:e0123a6071ea533c88a65b2d414f0e6c710012024bfd6dae60f7b1d21d5e2225",
         "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
         "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
         "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",

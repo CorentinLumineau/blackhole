@@ -2,28 +2,28 @@
   "schema": 1,
   "fixtureId": "coordinator-chat-triage",
   "before": {
-    "head": "c5fa123bcc48595887fd8ea325e844137426f808",
+    "head": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0",
     "refs": {
       "work": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808",
-        "refs/remotes/origin/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0",
+        "refs/remotes/origin/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0"
       },
       "remote": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0"
       }
     },
     "status": [],
     "forgeWrites": []
   },
   "after": {
-    "head": "c5fa123bcc48595887fd8ea325e844137426f808",
+    "head": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0",
     "refs": {
       "work": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808",
-        "refs/remotes/origin/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0",
+        "refs/remotes/origin/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0"
       },
       "remote": {
-        "refs/heads/main": "c5fa123bcc48595887fd8ea325e844137426f808"
+        "refs/heads/main": "4b99532a6356dcfd0469475d3799e3bf3f58f0e0"
       }
     },
     "status": [],
