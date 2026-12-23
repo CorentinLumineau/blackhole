@@ -317,9 +317,8 @@ bun run scripts/e2e-live.ts mini --max-budget-usd 5 --model <pinned-model-id> [-
 ```
 
 `run` first refuses, spending nothing, when the plugin tree, a build input, `e2e/bin`, `e2e/evals` or `e2e/live` has
-uncommitted changes, when the plugin
-tree differs from a build of the checkout (`bun run build`), or when `--plugin-dir` is outside the checkout and `--out`
-is `e2e/attestation.json`.
+uncommitted changes, when the plugin tree differs from a build of the checkout (`bun run build`), or when
+`--plugin-dir` is outside the checkout and `--out` is `e2e/attestation.json`.
 
 `run` calls `claude plugin eval` when `e2e/evals/` exists (half the cap, `--max-cost-usd`; exit 2 records `cost-cap`),
 then k = 3 mini-campaign runs in fresh sandboxes (the other half of the cap, split per run), and writes
