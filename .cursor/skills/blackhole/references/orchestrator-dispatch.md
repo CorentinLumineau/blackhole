@@ -250,9 +250,9 @@ after the transient 2-retry cap (`merge-gate.md` § CI-wait poller Reclassificat
 Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/ci-diagnosis.ts --pr <n>` foreground, then apply `ci-diagnosis.md` § Fix-loop
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
 routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `review_iteration += 1`,
-STOP merge steps 3–5). Full classification taxonomy, environment repair rerun, and implementer
+STOP merge steps 3–5); `environment` and `undiagnosed` follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
 On this loop-back, beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).

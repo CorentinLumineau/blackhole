@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusReport } from './report.ts';
-import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerGateHoldLabelOf } from './blocked-classes.ts';
+import { classifyBlocked, classPreview, foreignLaneLabel, groupBlockedRows, ownerGateHoldLabelOf, waitReason } from './blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './types.ts';
 
 const blocked = (title: string, notes: string, extra: Partial<QueueIssue> = {}): QueueIssue => ({
@@ -187,4 +187,9 @@ describe('ownerGateHoldLabelOf', () => {
     expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: '  ' } } })).toBeNull();
     expect(ownerGateHoldLabelOf({ decisions: { owner_gate: { pending_label: 'x' } } })).toBe('x');
   });
+});
+
+test('#2956 an unread dependency outside the queue is a dependency wait, a landed one is not', () => {
+  expect(waitReason({ status: 'ready', depends_on: [5] }, {}).waitsOn).toBe('dependency');
+  expect(waitReason({ status: 'ready', depends_on: [5], landed_deps: [5] }, {}).waitsOn).toBe('other');
 });

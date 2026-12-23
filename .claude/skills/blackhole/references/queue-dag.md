@@ -123,6 +123,7 @@ The published JSON Schema is `schemas/queue.json` at the plugin root. A field ad
 | `dispatch` | `{receipt_id, role, step, at}` \| absent | Optional live worker stamp, written through the state guard at spawn and cleared at triage. A stamped entry is held `running` and is never dispatched again. The guard accepts a new or changed stamp only when `wave-receipt.json` holds the unit for that `role` and `step` and the stamp carries that receipt's `receipt_id` (V-WAVE-02) |
 | `ac_count` | number \| absent | Optional; the number of acceptance criteria in the issue body (`parseAcCount`, the length of `acceptanceItems` in `scripts/lib/acceptance-criteria.ts`, whose JSDoc holds the counting rules). Refreshed by the forge sync |
 | `depends_on` | number[] | Issue numbers that must be merged/closed first; bidirectional sync with forge issue bodies via [forge-sync.md](forge-sync.md) §6.5 write-back |
+| `landed_deps` | number[] \| absent | The `depends_on` numbers outside the queue that the forge sync read as closed or merged ([forge-sync.md](forge-sync.md)); any other number outside the queue is unmet |
 | `forge_deps` | object \| absent | Optional; `{synced: string[], body_cross: string[]}` written only by `scripts/pr-deps-sync.ts --apply` ([forge-sync.md](forge-sync.md) § 6.8): the PR's forge dependency view after the last sync (`#<issue>` keys — GitHub/Gitea edges join issue to issue —, `owner/repo#N` cross-repo) and the cross-repo body lines it pushed. The base of the two-way merge that tells a forge-removed edge from a newly queued one `forge_deps.read_at` (ISO) is when a pre-PR issue's blockers were last read; those with no PR yet are mirrored too, native only, oldest read first (§ 6.8). |
 | `forge_parent` | `{synced: number \| null, read_at?: ISO8601}` \| absent | Optional; written only by `scripts/pr-deps-sync.ts --apply`: the parent issue the forge listed this issue under at the last sync (null: none) and when it was read. Base of the three-way merge between `epic_parent` and the forge's native sub-issue link; a forge-added parent becomes `epic_parent` only, never `depends_on` ([forge-sync.md](forge-sync.md) § 6.8) |
 | `low_roi_asked` | boolean \| absent | Optional; set by the orchestrator when it takes a planner `low_roi` halt (`phase-plan.md` § Planner return format) and never cleared. The planner does not halt an entry that carries it, and the forge sync keeps it |
@@ -317,7 +318,7 @@ An issue is **ready** when ALL hold:
 
 1. `status` is `ready` (not `blocked`, `in-flight`, `merged`, `closed`)
 2. `notes` does not contain `awaiting-user` or `awaiting-plan` (user gates) or `waiting-on-trunk-fix` (Trunk-red below)
-3. Every `depends_on` issue has `status: merged` or `closed` on forge
+3. Every `depends_on` issue has `status: merged` or `closed` on forge (in the queue, or listed in `landed_deps`)
 4. No active `migration_slot` holder unless this issue holds the slot
 5. Issue is open on forge **within campaign scope** (`gh issue view --json state` plus
    `issueMatchesScope` when `scope_milestone` / `scope_labels` are configured; an issue labelled per

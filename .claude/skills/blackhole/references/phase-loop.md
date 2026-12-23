@@ -164,7 +164,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
       table here.
    4. **Still-red Permanent**: when CI remains red after the 2-retry cap and
       transient classes are exhausted, invoke `ci-diagnosis.md` — fetch
-      failing-step logs, classify, and route per that doc's fix-loop protocol.
+      failing-step logs, classify, and route per its classification taxonomy (the fix loop on `genuine` only; `undiagnosed` never enters it).
       Do not advance to merge step 3 until diagnosis resolves or escalates.
 2.5. **Review artifact promotion (ADR-021 D3, issue #445)** — when `docs_governance.enabled`
    resolves `true`, spawn `implementer` (or run the

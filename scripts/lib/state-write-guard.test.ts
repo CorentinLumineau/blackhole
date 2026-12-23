@@ -1633,6 +1633,10 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, pr_facts: { state: 'OPEN' } } } })).toEqual({ ok: true });
   });
 
+  test('#2956 a forge-sync advance tolerates landed_deps recorded in the same write', () => {
+    expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, landed_deps: [5] } } })).toEqual({ ok: true });
+  });
+
   test('a forge-sync advance also tolerates reconcile field rewrites (e.g. labels) in the same write', () => {
     expect(
       verdict({

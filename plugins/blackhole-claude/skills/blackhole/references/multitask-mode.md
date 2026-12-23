@@ -72,7 +72,7 @@ Orchestrator turn completes (notification)
   ↓
 Coordinator: bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/campaign-status.ts → print full dashboard to user
   ↓
-If queue work remains and not blocked on user: resume orchestrator
+If an issue can still progress without the owner: resume orchestrator
   ↓
 END TURN
 ```

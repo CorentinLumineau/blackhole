@@ -62,7 +62,7 @@ fix commits resolved it:
 
 `--prior-file` rows passed to `review-aggregate.ts` are the PR's whole ledger rows (`review-core.md`
 § Aggregate invocation) and must carry the ledger `id` field (issue
-#485) for a `recheck[]` `verdict: fixed` entry to resolve against them; a missing or mismatched
+#485) for a `recheck[]` entry to resolve against them; a missing or mismatched
 `id` surfaces in `unresolved_recheck` (`worker-schemas.md` § Review aggregate), not silently.
 
 ### `verification` (optional — independent security verification mode, issue #439)

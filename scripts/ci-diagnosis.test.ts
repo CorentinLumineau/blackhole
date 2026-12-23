@@ -349,3 +349,44 @@ describe('ci-diagnosis CLI', () => {
     expect(stderr).toContain('--pr');
   });
 });
+
+describe('#2959 a red head is read from every run that did not pass', () => {
+  const runner = (runs: { conclusion: string | null }[], jobs: GhJob[]): GhRunner => ({
+    getPrHeadSha: async () => 'abc',
+    listWorkflowRuns: async () => runs.map((r, i) => ({ id: 9001 + i, name: 'ci', head_sha: 'abc', ...r })),
+    listJobs: async (runId) => (runId === 9001 ? jobs : []),
+    getJobLog: async () => readLogFixture('log-genuine.txt'),
+    getFailedRunLog: async () => '',
+  });
+  const job = (conclusion: string | null, id = 1): GhJob => ({ id, name: `job-${id}`, conclusion, run_id: 9001 });
+
+  test.each<[string, string | null, string]>([
+    ['a run still in progress with a failed job', null, 'failure'],
+    ['a cancelled run with a failed job', 'cancelled', 'failure'],
+  ])('#2959 %s is diagnosed', async (_name, run, conclusion) => {
+    const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: run }], [job(conclusion), job('success', 2), job(null, 3)]));
+    expect(out.failing_jobs.map((j) => [j.id, j.conclusion])).toEqual([[1, conclusion]]);
+    expect(out.run_ids).toEqual([9001]);
+    expect(out.classification).toBe('genuine');
+  });
+
+  test.each(['timed_out', 'failure'])('#2959 a job that timed out in a %s run is the environment, not the code', async (run) => {
+    const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: run }], [job('timed_out')]));
+    expect(out.failing_jobs.map((j) => j.conclusion)).toEqual(['timed_out']);
+    expect(out.classification).toBe('environment');
+  });
+
+  test('#2959 a failed job beside a timed-out one is still diagnosed from the logs', async () => {
+    const out = await diagnoseCi(1, 'o/r', runner([{ conclusion: 'failure' }], [job('timed_out'), job('failure', 2)]));
+    expect(out.classification).toBe('genuine');
+  });
+
+  test.each<[string, { conclusion: string | null }[], GhJob[]]>([
+    ['a red commit status with no run', [], []],
+    ['a startup failure with no job', [{ conclusion: 'startup_failure' }], []],
+    ['only cancelled jobs', [{ conclusion: 'cancelled' }], [job('cancelled')]],
+  ])('#2959 %s is undiagnosed, never genuine', async (_name, runs, jobs) => {
+    const out = await diagnoseCi(1, 'o/r', runner(runs, jobs));
+    expect(out).toMatchObject({ classification: 'undiagnosed', failing_jobs: [], failing_checks: [] });
+  });
+});
