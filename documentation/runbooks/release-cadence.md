@@ -87,7 +87,9 @@ script still evaluates Verify freshness itself:
    `VERSIONED_MANIFESTS` match, commit with `[skip release]`, annotated tag, push `main` + tag.
 5. The `publish` job calls `.github/workflows/release.yml` (`workflow_call`) for the new tag,
    which publishes the GitHub Release from the notes file. A tag pushed with `GITHUB_TOKEN`
-   starts no `push: tags` run by itself, so this call is what publishes a cadence release.
+   starts no `push: tags` run by itself, so this call is what publishes a cadence release. When the
+   run cuts nothing, the job publishes an earlier tag that has no release instead (see
+   [A tag without a release](#a-tag-without-a-release)).
 
 The live gate (`evaluateCadence` calling `decideCut` with `intervalOnly: true`) fires only at `CADENCE_THRESHOLD` pending PRs or on a `force` dispatch (ADR-063,
 owner ruling 2026-12-03). The `immediate` (`templates/hooks/**`, `fix(hooks)`, `*(security)`,
@@ -119,9 +121,10 @@ A `force=true` dispatch queued behind a running cut can be replaced by a later c
 
 ## Failures
 
-A persistently-failing cut files or comments on a `blackhole/backlog` issue titled
-`release-cadence cut is failing on main`. The next run that pushes a tag closes it; a run that
-cuts nothing (below the threshold, or skipped) leaves it open.
+A failing `cut` or `publish` job files or comments on a `blackhole/backlog` issue titled
+`release-cadence cut is failing on main` (the `report-failure` job); the comment says which of the two
+failed. The next run that pushes a tag closes it; a run that cuts nothing (below the threshold, skipped,
+or only publishing an earlier tag) leaves it open.
 
 A cut that starts after `main` moved past the SHA it was created on skips with a notice
 (exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). `pushRelease` pushes `main` and the tag atomically
@@ -134,6 +137,20 @@ locally nor on origin) is resumed before the `[skip release]` gate: `cutRelease`
 it even when fewer than the threshold of PRs are pending. When an untagged prepare commit (`chore(release): prepare <tag> [skip release]`) is already on
 `main` with matching release notes and `package.json`, `cutRelease` resumes by validating, tagging, and
 pushing without re-preparing or re-committing.
+
+### A tag without a release
+
+When the tag is on origin and its `publish` job failed, a later run that cuts nothing hands the tag to
+its own `publish` job (output `unpublished` of the cut). Nobody has to re-run anything. It looks at one
+tag: the one of the prepare commit at HEAD, else the latest `v*` tag.
+
+- The tag must be older than 30 minutes, the timeout of `release.yml`: a younger one may still be publishing.
+- A due cut goes first. The older version then stays without a release, and the log names it. To publish it
+  anyway, run the failed `publish` job of its run again.
+- A draft release is left alone.
+- **A release that you delete comes back** on a later run, as long as its tag is the latest one. To withdraw a release for good,
+  delete its tag too.
+- When the publish keeps failing, every run tries again and comments on the tracking issue.
 
 Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = Gain × (11 − Effort)).
 

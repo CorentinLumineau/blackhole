@@ -15,6 +15,7 @@ import {
   parseFirstParentLog,
   pendingCommitsForCut,
   pendingToMergedPr,
+  TAG_PUBLISH_GRACE_MS,
   type CutClass,
   type CutDecision,
   type PendingCommit,
@@ -111,6 +112,9 @@ export type CadenceJsonStatus = {
   threshold: number;
 };
 
+/** `draft` is a release someone may be holding, so it is neither published nor missing. */
+export type ReleaseState = 'published' | 'draft' | 'none';
+
 /** The tag reads throw when git fails: `null` and `false` only ever mean absent, so the cut never runs on a guess. */
 export type ReleaseCadenceDeps = {
   env: NodeJS.ProcessEnv;
@@ -122,9 +126,13 @@ export type ReleaseCadenceDeps = {
   listVerifyRuns: () => VerifyRun[];
   latestVTag: () => string | null;
   tagDateIso: (tag: string) => string | null;
+  /** When the tag itself was made. `tagDateIso` gives its commit's date, which is older for a tag set later. */
+  tagCreatedIso: (tag: string) => string | null;
   tagExists: (tag: string) => boolean;
   remoteTagExists: (tag: string) => boolean;
-  releaseExists: (tag: string) => boolean;
+  releaseState: (tag: string) => ReleaseState;
+  /** Hands a tag to the workflow's `publish` job. */
+  reportUnpublished: (tag: string) => void;
   isVerified: (sha: string) => boolean;
   headSha: () => string;
   readPkgVersion: () => string;
@@ -207,12 +215,12 @@ function ghErrorText(err: unknown): string {
   return `${String(e?.message ?? '')} ${String(e?.stderr ?? '')}`;
 }
 
-/** True only for a published (non-draft) release; any gh failure other than not-found rethrows so the cut fails closed. */
-export function releaseExistsVia(run: (cmd: string) => string, tag: string): boolean {
+/** Any gh failure other than not-found rethrows so the cut fails closed. */
+export function releaseStateVia(run: (cmd: string) => string, tag: string): ReleaseState {
   try {
-    return run(`gh release view ${tag} --json isDraft --jq .isDraft`).trim() === 'false';
+    return run(`gh release view ${tag} --json isDraft --jq .isDraft`).trim() === 'false' ? 'published' : 'draft';
   } catch (err) {
-    if (/release not found/i.test(ghErrorText(err))) return false;
+    if (/release not found/i.test(ghErrorText(err))) return 'none';
     throw err;
   }
 }
@@ -342,9 +350,13 @@ export function createDefaultReleaseCadenceDeps(
     listVerifyRuns: () => listVerifyRuns(git, process.env),
     latestVTag: () => parseLatestVTagList(git("git tag -l 'v*' --sort=-version:refname")),
     tagDateIso: (tag) => git(`git log -1 --format=%cI ${tag}`) || null,
+    tagCreatedIso: (tag) => git(`git for-each-ref --format='%(creatordate:iso-strict)' refs/tags/${tag}`) || null,
     tagExists: (tag) => git(`git tag -l ${tag}`).trim().length > 0,
     remoteTagExists: (tag) => remoteTagExists(git, tag),
-    releaseExists: (tag) => releaseExistsVia(runGh, tag),
+    releaseState: (tag) => releaseStateVia(runGh, tag),
+    reportUnpublished: (tag) => {
+      if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `unpublished=${tag}\n`);
+    },
     isVerified: (sha) => defaultCommitVerified(sha, git, process.env),
     headSha: () => git('git rev-parse HEAD'),
     readPkgVersion: () => {
@@ -510,6 +522,31 @@ async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?:
   }
 }
 
+/**
+ * ADR-063 M8: a pushed tag whose publish failed goes to the `publish` job of this run. A new cut goes first, since a tag
+ * that can never publish must not block later releases, so `cut` only names the version it leaves behind.
+ */
+function handOverUnpublished(tag: string, cut: string | null, deps: ReleaseCadenceDeps): void {
+  if (!deps.remoteTagExists(tag)) return;
+  const state = deps.releaseState(tag);
+  if (state === 'published') return;
+  if (state === 'draft') {
+    deps.log(`The GitHub Release of ${tag} is a draft — left alone.`);
+    return;
+  }
+  const age = (deps.now?.() ?? new Date()).getTime() - Date.parse(deps.tagCreatedIso(tag) ?? '');
+  if (!(age > TAG_PUBLISH_GRACE_MS)) {
+    deps.log(`Tag ${tag} has no GitHub Release yet and is not known to be older than 30 minutes — it may still be publishing.`);
+    return;
+  }
+  if (cut) {
+    deps.log(`Tag ${tag} is left without a GitHub Release: ${cut} was cut instead.`);
+    return;
+  }
+  deps.log(`Tag ${tag} has no GitHub Release — handing it to the publish job.`);
+  deps.reportUnpublished(tag);
+}
+
 export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promise<void> {
   if (!cadenceEnvAllowsCut(deps.env)) {
     deps.log("RELEASE_CADENCE_ENABLED is 'false' (kill switch) — skipping cadence cut.");
@@ -520,6 +557,22 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   const headSubject = deps.git('git log -1 --format=%s');
   const latestTag = deps.latestVTag();
+  const prepared = orphanReleaseTag(headSubject);
+  const earlierTag = prepared && deps.remoteTagExists(prepared) ? prepared : latestTag;
+
+  const cut = await attemptCut(args, deps, headSubject, latestTag);
+  if (!earlierTag) return;
+  try {
+    handOverUnpublished(earlierTag, cut, deps);
+  } catch (error) {
+    // The new tag is on origin: failing here would keep it from being published too.
+    if (!cut) throw error;
+    deps.log(`Could not tell whether ${earlierTag} has a GitHub Release: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** The tag this run pushed, or null when it cut nothing. */
+async function attemptCut(args: CliArgs, deps: ReleaseCadenceDeps, headSubject: string, latestTag: string | null): Promise<string | null> {
   const commits = deps.pendingCommits(latestTag);
   const pendingShipped = pendingCommitsForCut(commits).length;
   const pkgVersion = deps.readPkgVersion();
@@ -532,7 +585,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     headSubject,
     localTagExists: (t) => deps.tagExists(t),
     remoteTagExists: (t) => deps.remoteTagExists(t),
-    releaseExists: (t) => deps.releaseExists(t),
+    releaseExists: (t) => deps.releaseState(t) !== 'none',
     notesExist: (t) => deps.notesExist(t),
     openPendingCount: pendingShipped,
   });
@@ -541,8 +594,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   switch (m8) {
     case 'tag-without-release':
-      deps.log(`Tag ${latestTag} exists without a GitHub Release — finishRelease (workflow slice 2b)`);
-      return;
+      return null;
     case 'conflict':
       deps.error('Manifest version disagrees with release tags — refusing to cut. Fix the repo state manually.');
       process.exit(1);
@@ -553,10 +605,11 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
         donePrepare &&
         (deps.tagExists(donePrepare) || deps.remoteTagExists(donePrepare))
       ) {
-        if (deps.releaseExists(donePrepare)) {
+        if (deps.releaseState(donePrepare) === 'published') {
           deps.log(`Release ${donePrepare} is already released (tag and GitHub Release exist) — nothing to cut.`);
-          return;
+          return null;
         }
+        if (deps.remoteTagExists(donePrepare)) return null;
         const doneVer = versionFromTag(donePrepare, pkgVersion);
         if (doneVer && deps.notesExist(donePrepare) && deps.readPkgVersion() === doneVer) {
           deps.error('Tag already exists. Refusing to retag.');
@@ -566,7 +619,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
           deps.log(
             `HEAD contains [skip release] and only ${pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
           );
-          return;
+          return null;
         }
       }
       deps.error('Tag already exists. Refusing to retag.');
@@ -581,7 +634,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
         await tagReleaseOnceOrFail(orphan, deps, rev);
         deps.log('');
         deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
-        return;
+        return orphan;
       }
       break;
     }
@@ -599,20 +652,20 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     tagAndPush(orphan, deps);
     deps.log('');
     deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
-    return;
+    return orphan;
   }
 
   const now = deps.now?.() ?? new Date();
   if (shouldSkipCadenceForParisSunday(now, args.force)) {
     deps.log('Europe/Paris is Sunday — skipping cadence cut (no Sunday work).');
-    return;
+    return null;
   }
 
   if (headHasSkipRelease(headSubject) && pendingShipped < CADENCE_THRESHOLD) {
     deps.log(
       `HEAD contains [skip release] and only ${pendingShipped} shipped PR(s) are pending (threshold ${CADENCE_THRESHOLD}) — skipping cadence cut.`,
     );
-    return;
+    return null;
   }
 
   // An untagged prepared release always resumes: its notes and version bump are already on main,
@@ -632,7 +685,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   const first = evaluateCadence(deps, gateForce);
   if (!first.decision.cut) {
     deps.log(`No cut (${first.decision.class}): ${first.decision.reason}`);
-    return;
+    return null;
   }
   if (!first.anchor.latestTag) {
     deps.error('No v* tag found — refusing to cut. Create a baseline release first.');
@@ -641,7 +694,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
 
   if (!first.freshness.ok) {
     deps.log(`Verify freshness not satisfied: ${first.freshness.reason} — skipping cadence cut.`);
-    return;
+    return null;
   }
 
   const second = evaluateCadence(deps, gateForce);
@@ -649,7 +702,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
     deps.log(
       `Post-lock re-check: ${second.decision.class} — ${second.decision.reason}; another run may have released.`,
     );
-    return;
+    return null;
   }
 
   const allCommits = deps.pendingCommits(second.anchor.latestTag);
@@ -664,7 +717,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
       process.exit(1);
     }
     const prepared = await prepareCadenceRelease(args, deps, { skipPolicyCheck: true });
-    if (!prepared) return;
+    if (!prepared) return null;
 
     try {
       deps.git(`git add ${quotedGitPaths(releaseCommitPaths(prepared))}`);
@@ -681,6 +734,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   deps.log('');
   deps.log(`✓ Release ${tag} cut — existing release.yml will publish the GitHub Release`);
   deps.log(`  Policy: ${second.decision.class} — ${second.decision.reason} (threshold ${CADENCE_THRESHOLD})`);
+  return tag;
 }
 
 async function main(): Promise<void> {

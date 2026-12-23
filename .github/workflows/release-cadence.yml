@@ -52,10 +52,13 @@ jobs:
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.cut.outputs.tag }}
+      # A tag of an earlier run that has no GitHub Release. Never merged into `tag`, which
+      # closes the failing-cut issue.
+      unpublished: ${{ steps.cut.outputs.unpublished }}
     permissions:
       contents: write        # git push main + release tag
       pull-requests: read    # gh api repos/.../pulls
-      issues: write          # file/comment the persistent-failure tracking issue
+      issues: write          # close the persistent-failure tracking issue
       actions: read          # Verify runs on main (freshness check)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,19 +145,47 @@ jobs:
             });
             core.notice(`Closed tracking issue #${existing.number}`);
 
-      - name: Report failing cut
-        if: failure()
+  # A tag pushed with GITHUB_TOKEN does not trigger release.yml's `push: tags`,
+  # so the cadence calls it directly for the tag it just pushed, or for an earlier one
+  # whose publish failed.
+  publish:
+    needs: cut
+    if: needs.cut.outputs.tag != '' || needs.cut.outputs.unpublished != ''
+    name: publish-release
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}
+
+  report-failure:
+    needs: [cut, publish]
+    if: failure()
+    name: report-failure (tracking issue)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write          # file/comment the persistent-failure tracking issue
+    steps:
+      - name: Report the failing job
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
+        env:
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          TAG: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}
         with:
           script: |
             const title = "release-cadence cut is failing on main";
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const publishFailed = process.env.PUBLISH_RESULT === "failure";
+            const tag = process.env.TAG;
             const body = [
-              `The release-cadence cut job failed.`,
+              publishFailed
+                ? `The publish job of the release cadence failed: ${tag} is tagged and has no GitHub Release.`
+                : `The release-cadence cut job failed. No release will be cut until this is fixed.`,
               ``,
               `Failing run: ${runUrl}`,
               ``,
-              `No release will be cut until this is fixed — see documentation/runbooks/release-cadence.md.`,
+              `See documentation/runbooks/release-cadence.md.`,
               ``,
               `Pareto: gain=8 effort=3 priority=64`,
             ].join("\n");
@@ -189,15 +220,3 @@ jobs:
               labels: ["blackhole/backlog"],
             });
             core.notice(`Opened tracking issue #${created.data.number}`);
-
-  # A tag pushed with GITHUB_TOKEN does not trigger release.yml's `push: tags`,
-  # so the cadence calls it directly for the tag it just pushed.
-  publish:
-    needs: cut
-    if: needs.cut.outputs.tag != ''
-    name: publish-release
-    permissions:
-      contents: write
-    uses: ./.github/workflows/release.yml
-    with:
-      tag: ${{ needs.cut.outputs.tag }}

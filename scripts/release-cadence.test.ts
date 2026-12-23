@@ -130,7 +130,9 @@ function mockDeps(bits: MockBits = {}): ReleaseCadenceDeps & { bits: Required<Pi
     tagDateIso: () => bits.tagDate ?? '2026-11-01T00:00:00Z',
     tagExists: (tag) => localTags.has(tag),
     remoteTagExists: (tag) => remoteTags.has(tag),
-    releaseExists: () => false,
+    tagCreatedIso: () => null,
+    releaseState: () => 'none',
+    reportUnpublished: () => undefined,
     isVerified: (sha) => (bits.commitVerified ? bits.commitVerified(sha) : true),
     headSha: () => headSha,
     readPkgVersion: () => bits.pkgVersion ?? '0.30.1',
@@ -409,8 +411,9 @@ describe('release-cadence.yml', () => {
 
   test('publish job calls release.yml for the new tag (a GITHUB_TOKEN tag push triggers no run)', () => {
     expect(yaml).toContain('uses: ./.github/workflows/release.yml');
-    expect(yaml).toContain('tag: ${{ needs.cut.outputs.tag }}');
-    expect(yaml).toContain("if: needs.cut.outputs.tag != ''");
+    expect(yaml).toContain('tag: ${{ needs.cut.outputs.tag || needs.cut.outputs.unpublished }}');
+    expect(yaml).toContain("if: needs.cut.outputs.tag != '' || needs.cut.outputs.unpublished != ''");
+    expect(yaml).toContain('unpublished: ${{ steps.cut.outputs.unpublished }}');
     expect(releaseYaml).toContain('workflow_call:');
     expect(releaseYaml).toContain('tag_name: ${{ inputs.tag || github.ref_name }}');
   });
@@ -606,6 +609,17 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     const cut = jobBlock('cut');
     const step = cut.slice(cut.indexOf('- name: Close the failing-cut issue')).split('\n        uses:')[0] ?? '';
     expect(step.split('\n').slice(1).map((line) => line.trim())).toEqual(["if: steps.cut.outputs.tag != ''"]);
+  });
+
+  test('a failed cut and a failed publish are both reported on the tracking issue', () => {
+    type Job = { needs?: string[]; if?: string; permissions?: Record<string, string>; steps: { if?: string; with?: { script?: string } }[] };
+    const { jobs } = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
+    const report = jobs['report-failure'];
+    expect(report.needs).toEqual(['cut', 'publish']);
+    expect(report.if).toBe('failure()');
+    expect(report.permissions).toEqual({ issues: 'write' });
+    expect(report.steps[0].with?.script).toContain('const title = "release-cadence cut is failing on main"');
+    expect(jobs.cut.steps.some((s) => s.if === 'failure()')).toBe(false);
   });
 
   test('no checkout sets ref', () => {

@@ -4,7 +4,7 @@ summary: "One release model for blackhole and the monorepo, zero model tokens: b
 status: accepted
 review_trigger: "on a change to the release workflows, the cut policy constants, the marketplace catalogs, branch protection on main, the consumer release contract, or the monorepo release cadence"
 created: 2026-11-25
-last_updated: 2026-12-22
+last_updated: 2026-12-23
 related:
   - documentation/decisions/ADR-060-cadence-primary-release-policy.md
   - documentation/decisions/ADR-030-plugin-cache-version-bump-gate.md
@@ -507,3 +507,10 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   sentences. The workflow no longer passes `CLAUDE_CODE_OAUTH_TOKEN` to the cut or installs the
   Claude Code CLI, and the line checker of model-written notes is gone. No Actions secret is set
   in this repository.
+
+- **2026-12-23, owner decision on #2760: the resume half of M8 is on.** A later cadence run publishes a
+  pushed tag that has no GitHub Release, by handing it to the `publish` job; `release.yml` stays the only
+  publisher. Six limits hold: the tag travels in its own output `unpublished`, so the run does not close the
+  failing-cut issue; the tag is older than 30 minutes; a due cut goes first and the log names the version it
+  leaves; a draft is left alone; a deleted release comes back unless its tag is deleted too; a failed
+  `publish` is reported on the tracking issue.

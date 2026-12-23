@@ -18,6 +18,8 @@ export const RELEASE_THRESHOLD = CADENCE_THRESHOLD;
 export const RELEASE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Minimum gap after the last tag before a batch or age cut. */
 export const RELEASE_COOLDOWN_MS = 6 * 60 * 60 * 1000;
+/** How old a tag without a Release must be to count as unpublished: the timeout of `release.yml`, which may still be publishing it. */
+export const TAG_PUBLISH_GRACE_MS = 30 * 60 * 1000;
 
 /** Paths whose change ships to a consumer; a prefix ending in `/` matches a tree, else an exact file. */
 export const SHIPPED_PATHS: readonly string[] = [
@@ -275,9 +277,9 @@ export function detectCutState(input: DetectCutStateInput): CutState {
 
   if (
     input.latestTag &&
+    input.openPendingCount === 0 &&
     (input.localTagExists(input.latestTag) || input.remoteTagExists(input.latestTag)) &&
-    !input.releaseExists(input.latestTag) &&
-    input.openPendingCount === 0
+    !input.releaseExists(input.latestTag)
   ) {
     return 'tag-without-release';
   }
