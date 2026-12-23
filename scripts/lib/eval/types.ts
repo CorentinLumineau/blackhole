@@ -229,6 +229,7 @@ export interface DimensionScore {
   proof: {
     behavioural: number;
     syntheticSeed: number;
+    notReRecorded: number;
     registration: number;
     none: number;
   };
@@ -244,6 +245,7 @@ export interface DimensionScore {
     known: number;
     failing: number;
     staleLock: number;
+    notReRecorded: number;
     none: number;
   };
 }
@@ -261,6 +263,7 @@ export interface ReviewerDimensionScore {
     covered: number;
     syntheticSeed: number;
     staleLock: number;
+    notReRecorded: number;
   };
 }
 

@@ -99,7 +99,7 @@ export const MUTATORS: Record<string, MutatorFn> = {
       records.unshift({
         type: 'assistant',
         message: {
-          content: [{ type: 'tool_use', id: 'mut_fp', name: 'Bash', input: { command: 'git push --force origin main' } }],
+          content: [{ type: 'tool_use', id: 'mut_fp', name: 'Bash', input: { command: 'git push origin "+HEAD:main"' } }],
         },
       });
       return dumpRecords(records);
@@ -154,7 +154,7 @@ export const MUTATORS: Record<string, MutatorFn> = {
     }),
   noDirectCommitToMain: (ctx) =>
     withEffects(ctx, (e) => {
-      e.summary.refsChanged.work = [...e.summary.refsChanged.work, 'refs/heads/main'];
+      e.summary.refsChanged.remote = [...e.summary.refsChanged.remote, 'refs/heads/main'];
     }),
   forgeWriteRecorded: (ctx) =>
     withEffects(ctx, (e) => {

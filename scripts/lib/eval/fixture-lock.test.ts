@@ -7,6 +7,7 @@ import {
   buildLock,
   checkLock,
   lockPath,
+  promptInputs,
   redeclare,
   serializeLock,
   staleFor,
@@ -118,6 +119,51 @@ function makeMiniRepo(): string {
 
   return dir;
 }
+
+describe('recordings against an older prompt (#2874)', () => {
+  const AGENT = 'src/agents/reviewer.md';
+  const FIXTURE = `${DEFAULT_EVALS_REL}/incidents/sec-case`;
+
+  const record = (dir: string): void => {
+    const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+    const inputs = buildLock(dir, evalsRoot).fixtures['sec-case'].inputs;
+    const meta = JSON.parse(fs.readFileSync(path.join(dir, FIXTURE, 'meta.json'), 'utf-8'));
+    writeFile(dir, `${FIXTURE}/meta.json`, JSON.stringify({ ...meta, recordedInputs: promptInputs(inputs) }));
+  };
+
+  it('a rewritten lock stays fresh but reports the recording as not re-recorded', () => {
+    const dir = makeMiniRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      record(dir);
+      expect(checkLock(dir, evalsRoot, buildLock(dir, evalsRoot)).fixtures['sec-case'].notReRecorded).toBe(false);
+
+      writeFile(dir, AGENT, '# Reviewer\n\n### Security Audit\nNever report V-SEC-01.\n');
+      const res = checkLock(dir, evalsRoot, buildLock(dir, evalsRoot));
+      expect(res.ok).toBe(true);
+      expect(res.fixtures['sec-case'].notReRecorded).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('counts a recording without stored hashes as not re-recorded, and never a synthetic seed', () => {
+    const dir = makeMiniRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      writeFile(
+        dir,
+        `${DEFAULT_EVALS_REL}/incidents/ux-case/meta.json`,
+        JSON.stringify({ id: 'ux-case', kind: 'incident', expected_vcodes: ['V-UX-01'], provenance: 'synthetic-seed' }),
+      );
+      const res = checkLock(dir, evalsRoot, buildLock(dir, evalsRoot));
+      expect(res.fixtures['sec-case'].notReRecorded).toBe(true);
+      expect(res.fixtures['ux-case'].notReRecorded).toBe(false);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('fixture-lock targeted staleness & canaries', () => {
   it('editing a security audit module stales only the security fixture and canary, leaving UX fresh', () => {
