@@ -1,10 +1,11 @@
-import { repoPathFromOrigin } from '../forge-detection.ts';
+import * as path from 'path';
+import { readOriginUrl, repoPathFromOrigin } from '../forge-detection.ts';
 import type { GateOption } from './types.ts';
 
 // The launch target: which repository and campaign directory a `run` or `catchup` start resolved
 // to. A start with no scope argument resolves from the working directory, so the target is printed
 // first and, when the session's stated target names another repository, asked about before any
-// config write (`launch-gate.md` § Target check). Pure: `campaign-status.ts target` does the I/O.
+// config write (`launch-gate.md` § Target check). Pure, except `readLaunchTarget`.
 
 export type LaunchTarget = {
   /** `owner/repo` (the whole path for a nested group), or null when neither config.json nor the origin remote names one. */
@@ -22,6 +23,12 @@ export function resolveLaunchTarget(input: { campaignDir: string; configRepo: st
   if (input.configRepo) return { repo: input.configRepo, campaignDir: input.campaignDir, source: 'config' };
   const fromOrigin = repoPathFromOrigin(input.originUrl)?.path;
   return fromOrigin ? { repo: fromOrigin, campaignDir: input.campaignDir, source: 'origin' } : { repo: null, campaignDir: input.campaignDir, source: 'none' };
+}
+
+/** The resolved launch target: `config.json`'s `repo`, else the campaign's repository origin remote. */
+export function readLaunchTarget(campaignDir: string, configRepo: string | undefined): LaunchTarget {
+  const absolute = path.resolve(campaignDir);
+  return resolveLaunchTarget({ campaignDir: absolute, configRepo, originUrl: configRepo ? null : readOriginUrl(path.dirname(absolute)) });
 }
 
 /** A stated target as a lower-case repository path: an origin URL's path after the host, else the text itself. */

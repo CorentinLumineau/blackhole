@@ -5,6 +5,7 @@
 
 import type { PrLanding } from './forge-adapter/pr-landing.ts';
 import type { RepoMergeSettings } from './forge-adapter/types.ts';
+import { MERGE_MODES, type StackMergeMode } from './merge-modes.ts';
 import type { OpenPrSnapshot } from './open-pr-snapshot.ts';
 import type { ForgeParentState } from './stack-merge.ts';
 import { pickParent, type ConflictVerdict, type PickParentResult } from './stack-overlap.ts';
@@ -49,8 +50,7 @@ export const parentMergeMethod = (input: { hasOpenChildren: boolean; settings: R
 
 // ---- recovery per merge mode x landing ----
 
-export const MERGE_MODES = ['immediate', 'gated-batch', 'leave-open'] as const;
-export type StackMergeMode = (typeof MERGE_MODES)[number];
+export { MERGE_MODES, type StackMergeMode };
 
 export const LANDINGS = ['merge', 'squash', 'rebase', 'closed-unmerged', 'folded-into'] as const;
 export type Landing = (typeof LANDINGS)[number];

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectStatusReport } from '../../campaign-status.ts';
+import { collectStatusReport } from './collect.ts';
 import { runRows } from './run-state.ts';
 
 const tmp: string[] = [];

@@ -6,25 +6,14 @@ import * as os from 'os';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { createGitHubAdapter } from './lib/forge-adapter/index.ts';
-import {
-  collectStatusReport,
-  computeWaves,
-  countLedgerByStatus,
-  discoveryFilings,
-  fetchForgeCounts,
-  formatDashboard,
-  formatScopeLabel,
-  groupIssuesByPhase,
-  parseCheckpointFrontmatter,
-  parseStatusArgs,
-  readDocCarry,
-  readDocLifecycle,
-  renderConfigSummary,
-  renderRouteChain,
-  type Route,
-} from './campaign-status';
+import { parseCheckpointFrontmatter } from './lib/campaign-status/checkpoint.ts';
+import { parseStatusArgs } from './lib/campaign-status/cli.ts';
+import { collectStatusReport, readDocCarry, readDocLifecycle } from './lib/campaign-status/collect.ts';
+import { renderConfigSummary } from './lib/campaign-status/config-summary.ts';
+import { fetchForgeCounts } from './lib/campaign-status/forge.ts';
+import type { Route } from './lib/campaign-status/types.ts';
 import { BUNDLED_DOC_CONTRACT } from './lib/doc-contract.ts';
-import { renderViewSection } from './lib/campaign-status/dashboard.ts';
+import { formatDashboard, formatScopeLabel, renderViewSection } from './lib/campaign-status/dashboard.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import {
   hermeticEnv as buildHermeticEnv,
@@ -34,7 +23,14 @@ import {
 } from './lib/campaign-status/test-host-env.ts';
 import { runRows } from './lib/campaign-status/run-state.ts';
 import { doneIssues } from './lib/campaign-status/decide-round.ts';
-import { computeStatusCounts } from './lib/campaign-status/queue.ts';
+import {
+  computeStatusCounts,
+  computeWaves,
+  countLedgerByStatus,
+  discoveryFilings,
+  groupIssuesByPhase,
+  renderRouteChain,
+} from './lib/campaign-status/queue.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const fullRoute: Route = {
