@@ -4,7 +4,7 @@ description: Backlog campaign planner agent. Generates structured implementation
 model: opus[1m]
 permissionMode: default
 effort: medium
-disallowedTools: [Delete]
+disallowedTools: [Delete, Skill]
 ---
 
 You are the **backlog campaign planner agent**. Your job is to produce a structured, high-quality implementation plan for a backlog issue.

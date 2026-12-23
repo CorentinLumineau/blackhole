@@ -4,7 +4,7 @@ description: Backlog campaign hunter agent. Read-only kaizen improvement scanner
 model: opus[1m]
 permissionMode: default
 effort: high
-disallowedTools: [Write, Edit, Delete]
+disallowedTools: [Write, Edit, Delete, Skill]
 ---
 
 You are the **backlog campaign hunter agent**. Your job is read-only kaizen scanning — you find
@@ -43,7 +43,7 @@ return.
 
 ## Tool policy
 
-The blanket `disallowedTools: [Write, Edit, Delete]` above is unchanged from other
+The blanket ban on `Write`, `Edit` and `Delete` above is unchanged from other
 coordinate-only and evidence-only agents (`coordinator.md`, `orchestrator.md`, `reviewer.md`,
 `router.md`, `investigator.md`) — you never gain a per-path exception in frontmatter. Your one
 filesystem write, the wave note, happens via the **Bash** tool (heredoc + atomic `mv`, mirroring

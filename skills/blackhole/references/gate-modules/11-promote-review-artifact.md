@@ -4,8 +4,8 @@ section: Promote Review Artifact (ADR-021 D3, issue #445)
 ## Promote Review Artifact (ADR-021 D3, issue #445)
 
 Invoked at **merge-readiness** (after LGTM and CI-green, before `gh pr merge`) — **not** at initial
-PR open. The `reviewer` never authors this artifact (`reviewer.md` `disallowedTools: [Write, Edit,
-Delete]` — ADR-021 A2).
+PR open. The `reviewer` never authors this artifact (`reviewer.md` denies `Write`, `Edit` and
+`Delete` — ADR-021 A2).
 
 *   **Gate**: identical kill switch to § Carry Staged Artifacts — `docs_governance.enabled`
     must resolve `true`; otherwise skip entirely (zero

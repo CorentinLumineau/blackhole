@@ -50,6 +50,20 @@ disallowedTools: [Write, Edit]`;
     expect(errors.some((e) => e.includes('Delete'))).toBe(true);
   });
 
+  test('fail: reviewer that names a denied tool only outside disallowedTools → error cites the missing tool', () => {
+    const fmBody = `name: reviewer
+description: Reviews without the Skill tool
+disallowedTools: [Write, Edit, Delete]`;
+    const expected = AGENT_TOOL_POLICY_DENY_MATRIX['reviewer.md']!;
+    expect(validateAgentToolPolicyFrontmatter('reviewer.md', fmBody, expected)).toEqual(['reviewer.md: disallowedTools missing Skill']);
+    expect(validateAgentToolPolicyFrontmatter('reviewer.md', fmBody.replace('Delete]', 'Delete, Skill]'), expected)).toEqual([]);
+  });
+
+  test('the agents that start no other work and use no skill deny Skill', () => {
+    const denying = Object.entries(AGENT_TOOL_POLICY_DENY_MATRIX).flatMap(([file, tools]) => (tools?.includes('Skill') ? [file] : []));
+    expect(denying.sort()).toEqual(['auditor.md', 'hunter.md', 'investigator.md', 'planner.md', 'reviewer.md', 'router.md']);
+  });
+
   test('pass: implementer frontmatter with no disallowedTools key (expected === null)', () => {
     const fmBody = `name: implementer
 description: Implementation worker`;

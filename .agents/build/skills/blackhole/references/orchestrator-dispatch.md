@@ -379,7 +379,7 @@ section does not duplicate that content; it owns only the `hunter` spawn contrac
     `hunter`'s own agent definition (`hunter.md`) already declares this; this contract line
     only restates the boundary at spawn time, per every other worker spawn's convention.
 4.  **Tool Guidance**: None beyond `hunter`'s existing tool policy
-    (`disallowedTools: [Write, Edit, Delete]`, same blanket restriction as every other
+    (no `Write`, `Edit` or `Delete`, same blanket restriction as every other
     coordinate/evidence-only agent in this file).
 5.  **Stop Condition**: `status: complete` with `findings[]` populated (or empty array if
     nothing found), exactly one wave per spawn — `hunter` never loops internally across

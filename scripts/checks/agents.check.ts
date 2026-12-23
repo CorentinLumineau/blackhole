@@ -11,17 +11,18 @@ import { findOnDemandStubDrift, IMPLEMENTER_GATE_STUB_SHAPE, ONDEMAND_GATE_MODUL
 
 const srcDir = path.join(root, 'src');
 
-// V-TOOLS-01: Deny-list tool policy — no tools: allowlist; correct disallowedTools per role
+// V-TOOLS-01: Deny-list tool policy — no tools: allowlist; correct disallowedTools per role. An agent that uses no skill denies
+// `Skill`: Claude Code then leaves the list of all skills, about 15,000 tokens, out of every request of that agent.
 export const AGENT_TOOL_POLICY_DENY_MATRIX: Record<string, string[] | null> = {
   'coordinator.md': ['Write', 'Edit', 'Delete'],
   'orchestrator.md': ['Write', 'Edit', 'Delete'],
-  'planner.md': ['Delete'],
+  'planner.md': ['Delete', 'Skill'],
   'implementer.md': null,
-  'reviewer.md': ['Write', 'Edit', 'Delete'],
-  'router.md': ['Write', 'Edit', 'Delete'],
-  'investigator.md': ['Write', 'Edit', 'Delete'],
-  'hunter.md': ['Write', 'Edit', 'Delete'],
-  'auditor.md': ['Delete'],
+  'reviewer.md': ['Write', 'Edit', 'Delete', 'Skill'],
+  'router.md': ['Write', 'Edit', 'Delete', 'Skill'],
+  'investigator.md': ['Write', 'Edit', 'Delete', 'Skill'],
+  'hunter.md': ['Write', 'Edit', 'Delete', 'Skill'],
+  'auditor.md': ['Delete', 'Skill'],
 };
 
 /** Claude Code agent frontmatter: every agent has a row and declares `effort` (campaign spawns pass none, so this is the
@@ -86,11 +87,12 @@ export const validateAgentToolPolicyFrontmatter = (
       errors.push(`${file}: must NOT have disallowedTools (implementer requires full tool access)`);
     }
   } else if (expected) {
-    if (!fmBody.includes('disallowedTools:')) {
+    const denied = /^disallowedTools:\s*\[(.*)\]\s*$/m.exec(fmBody)?.[1].split(',').map((tool) => tool.trim());
+    if (!denied) {
       errors.push(`${file}: missing disallowedTools`);
     } else {
       for (const tool of expected) {
-        if (!fmBody.includes(tool)) {
+        if (!denied.includes(tool)) {
           errors.push(`${file}: disallowedTools missing ${tool}`);
         }
       }
