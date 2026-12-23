@@ -11,6 +11,7 @@ import {
   needsAgentsSymlinkRepair,
   needsArchitectureRepair,
   needsJourneysSummaryRepair,
+  readDiffFile,
   repairAgentsSymlink,
   repairJourneysSummary,
   resolveProjectName,
@@ -420,3 +421,88 @@ describe('companion template plugin-root resolution', () => {
   });
 });
 
+
+describe('companion-file-sync edges', () => {
+  test('templatePath falls back to the repo path when no root holds the template', () => {
+    const repo = makeFixtureRepo();
+    try {
+      expect(templatePath(repo, 'NOPE.md', { env: {}, installRoot: repo })).toBe(
+        path.join(repo, 'templates', 'companion-files', 'NOPE.md.template'),
+      );
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test.skipIf(!supportsSymlinks())('an absolute AGENTS.md link to CLAUDE.md needs no repair', () => {
+    const repo = makeFixtureRepo();
+    try {
+      fs.writeFileSync(path.join(repo, 'CLAUDE.md'), 'x');
+      fs.symlinkSync(path.join(repo, 'CLAUDE.md'), path.join(repo, 'AGENTS.md'));
+      expect(needsAgentsSymlinkRepair(repo)).toBe(false);
+      expect(repairAgentsSymlink(repo)).toEqual([]);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('readDiffFile keeps trimmed paths and drops blanks and comments', () => {
+    const repo = makeFixtureRepo();
+    try {
+      const file = path.join(repo, 'diff.txt');
+      fs.writeFileSync(file, '# changed\r\n src/a.ts \r\n\r\nREADME.md\n');
+      expect(readDiffFile(file)).toEqual(['src/a.ts', 'README.md']);
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('companion-file-sync CLI — repair, template lookup and usage', () => {
+  const scriptPath = path.join(root, 'scripts', 'lib', 'companion-file-sync.ts');
+  const run = (...args: string[]) => {
+    const r = Bun.spawnSync(['bun', 'run', scriptPath, ...args], { cwd: path.join(root, 'scripts'), timeout: 60_000 });
+    return { code: r.exitCode, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
+  };
+
+  test('--diff-file repairs ARCHITECTURE.md for a code change', () => {
+    const repo = makeFixtureRepo();
+    try {
+      fs.writeFileSync(path.join(repo, 'diff.txt'), 'src/a.ts\n');
+      const { code, stdout } = run('--repo-root', repo, '--diff-file', path.join(repo, 'diff.txt'));
+      expect(code).toBe(0);
+      expect(JSON.parse(stdout).repairs.map((r: { file: string }) => r.file)).toEqual(['ARCHITECTURE.md']);
+      expect(fs.readFileSync(path.join(repo, 'ARCHITECTURE.md'), 'utf-8')).toContain('my-project');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test('--template-path prints the template file and exits 1 for an unknown name', () => {
+    const repo = makeFixtureRepo();
+    try {
+      const found = run('--repo-root', repo, '--template-path', 'ARCHITECTURE.md');
+      expect(found.code).toBe(0);
+      expect(found.stdout.trim()).toEndWith(path.join('templates', 'companion-files', 'ARCHITECTURE.md.template'));
+      expect(run('--repo-root', repo, '--template-path', 'NOPE.md')).toEqual({ code: 1, stdout: '', stderr: 'no companion template named NOPE.md\n' });
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test.each([[[] as string[]], [['--repo-root', '.']]])('%j prints usage and exits 2', (args) => {
+    const res = run(...args);
+    expect(res.code).toBe(2);
+    expect(res.stderr).toStartWith('Usage: ');
+  });
+});
+
+test('resolveProjectName falls back to the folder name without an owner/repo config', () => {
+  const repo = makeFixtureRepo();
+  try {
+    fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), '{"repo":"solo"}');
+    expect(resolveProjectName(repo)).toBe(path.basename(repo));
+  } finally {
+    fs.rmSync(repo, { recursive: true, force: true });
+  }
+});

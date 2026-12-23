@@ -3,7 +3,7 @@ import type { Manifest } from './carry-staged-artifacts.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes } from './route-artifacts.ts';
+import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, evaluateCampaignDispatch, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes, routeNeedsPlanGate } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -264,5 +264,113 @@ describe('route-artifacts CLI refuses unified-diff --diff-file', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('dispatchVerdict refusals', () => {
+  const base = { manifest: null, docsGovernance: false };
+  test('no route, park flags and missing investigator notes are refused', () => {
+    expect(dispatchVerdict({ ...base, route: null })).toEqual({ ok: false, reasons: ['no route recorded'] });
+    expect(dispatchVerdict({ ...base, route: { needs_clarification: true, needs_split: true, needs_research: true, needs_analysis: true }, investigatorNotes: { analysis: true } })).toEqual({
+      ok: false,
+      reasons: ['needs_clarification: park', 'needs_split: park', 'needs_research: investigator output missing'],
+    });
+  });
+
+  test('a current body hash overrides the route hash only when they agree', () => {
+    const verdict = (currentBodyHash: string | null, routeHash?: string) =>
+      dispatchVerdict({ ...base, route: { needs_design: true, body_hash: routeHash }, currentBodyHash, approvals: [{ issue: 9, body_hash: 'h2' }] }).ok;
+    expect(verdict('h2')).toBe(true);
+    expect(verdict('h2', 'h2')).toBe(true);
+    expect(verdict('h2', 'h1')).toBe(false);
+    expect(verdict(' ')).toBe(false);
+    expect(verdict(null)).toBe(false);
+  });
+
+  test('an approval recorded for another issue does not count', () => {
+    expect(dispatchVerdict({ ...base, issue: 8, route: { needs_design: true, body_hash: 'h1' }, approvals: [{ issue: 9, body_hash: 'h1' }] }).ok).toBe(false);
+  });
+});
+
+test('routeNeedsPlanGate is set by ui or security review only', () => {
+  expect(routeNeedsPlanGate(null)).toBe(false);
+  expect(routeNeedsPlanGate({ needs_design: true })).toBe(false);
+  expect(routeNeedsPlanGate({ ui: true })).toBe(true);
+  expect(routeNeedsPlanGate({ security_review_required: true })).toBe(true);
+});
+
+describe('evaluateCampaignDispatch', () => {
+  const withCampaign = (files: Record<string, unknown>, run: (dir: string) => void) => {
+    const dir = makeTempDir('route-artifacts-lib');
+    try {
+      for (const [rel, data] of Object.entries(files)) {
+        const file = path.join(dir, rel);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data));
+      }
+      run(dir);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const ledger = (route: Record<string, unknown>) => ({ routing_decisions: [{ id: 'R-1', issue_ref: 7, route }] });
+  const planEntry = { ...entry('plan', 'documentation/plans/p.md'), staged_path: '.blackhole/staged/7/plan.md' };
+
+  test('without docs governance it reads notes from plans/, ignoring empty ones', () => {
+    withCampaign(
+      {
+        'config.json': { docs_governance: { enabled: false } },
+        'findings-ledger.json': ledger({ needs_research: true, needs_investigation: true }),
+        'plans/issue-7-research.md': 'found',
+        'plans/issue-7-investigation.md': '  \n',
+      },
+      (dir) => {
+        expect(evaluateCampaignDispatch(dir, 7)).toEqual({
+          ok: false,
+          reasons: ['needs_investigation: investigator output missing'],
+          route: { needs_research: true, needs_investigation: true },
+          docsGovernance: false,
+          manifest: null,
+        });
+      },
+    );
+  });
+
+  test('with docs governance it names the command that stages an existing working copy', () => {
+    withCampaign(
+      {
+        'config.json': { docs_governance: { enabled: true } },
+        'queue.json': { issues: { '7': { route: { needs_analysis: true, needs_research: true } } } },
+        'plans/issue-7.md': 'plan',
+        'plans/issue-7-analysis.md': 'notes',
+      },
+      (dir) => {
+        expect(evaluateCampaignDispatch(dir, 7).reasons).toEqual([
+          'route "plan" has no staged manifest entry',
+          'route "analyze" has no staged manifest entry',
+          'route "research" has no staged manifest entry',
+          'its working copy exists: run scripts/stage-document.ts plan --issue 7',
+          'its working copy exists: run scripts/stage-document.ts note --kind analyze --issue 7',
+        ]);
+      },
+    );
+  });
+
+  test('refuses a staged plan older than the working copy', () => {
+    const files = {
+      'config.json': { docs_governance: { enabled: true } },
+      'findings-ledger.json': ledger({}),
+      'staged/7/manifest.json': { issue: 7, updated_at: 'x', entries: [planEntry] },
+      'plans/issue-7.md': '---\nsize: s\n---\nnew body\n',
+      'staged/7/plan.md': 'old body\n',
+    };
+    withCampaign(files, (dir) => {
+      expect(evaluateCampaignDispatch(dir, 7).reasons).toEqual([
+        'the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue 7',
+      ]);
+    });
+    withCampaign({ ...files, 'staged/7/plan.md': 'new body\n' }, (dir) => {
+      expect(evaluateCampaignDispatch(dir, 7)).toMatchObject({ ok: true, reasons: [] });
+    });
   });
 });

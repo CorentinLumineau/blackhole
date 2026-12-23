@@ -1377,6 +1377,13 @@ describe('review-aggregate CLI slop check on a real repo (ADR-134)', () => {
     expect(result).toEqual({ error: expect.stringContaining('--base-ref no-such-base does not resolve') });
   });
 
+  test('commitMessages returns an error when the head does not resolve', () => {
+    const repo = setup();
+    const result = commitMessages(repo, 'main', 'no-such-head');
+    fs.rmSync(repo, { recursive: true, force: true });
+    expect(result).toEqual({ error: expect.stringContaining('git log main..no-such-head failed:') });
+  });
+
   test('a verified out-of-set value keeps BLOCK', async () => {
     const out = await runOn(setup(), [slopRow('rounded-[7px]')]);
     expect(out.findings[0].severity).toBe('BLOCK');

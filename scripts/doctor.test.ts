@@ -353,6 +353,43 @@ describe('runDoctorChecks repo root', () => {
     });
   });
 
+  test('a failing verify in a checkout is a BLOCK with its stderr as detail', () => {
+    withCheckout((checkout) => {
+      fs.writeFileSync(
+        path.join(checkout, 'package.json'),
+        JSON.stringify({ name: 'blackhole', scripts: { verify: 'echo boom >&2; exit 1' } }),
+      );
+      const checks = withEnv({ DOCTOR_SKIP_VERIFY: undefined, CAMPAIGN_CONFIG: undefined }, () => runDoctorChecks(checkout));
+      expect(checks[0]).toMatchObject({ id: 'D-VERIFY-01', severity: 'BLOCK', ok: false });
+      expect(checks[0].detail).toContain('boom');
+    });
+  }, 60_000);
+
+  const forgeChecks = (configForge: string, env: Record<string, string | undefined>): DoctorCheck[] =>
+    withTempDir('doctor-forge-', (repo) => {
+      fs.mkdirSync(path.join(repo, '.blackhole'));
+      fs.writeFileSync(
+        path.join(repo, '.blackhole', 'config.json'),
+        JSON.stringify({ ...JSON.parse(validConfig), forge: configForge }),
+      );
+      return withEnv({ CAMPAIGN_CONFIG: undefined, ...env }, () => runDoctorChecks(repo));
+    });
+
+  test('an unresolvable forge blocks the forge row and skips the auth row', () => {
+    const checks = forgeChecks('sourcehut', {});
+    expect(checks.find((c) => c.id === 'D-FORGE-01')).toMatchObject({ severity: 'BLOCK', ok: false });
+    expect(checks.map((c) => c.id)).not.toContain('D-GH-01');
+  }, 60_000);
+
+  test('a forge CLI that is not logged in blocks the auth row only', () => {
+    withTempDir('doctor-gh-stub-', (bin) => {
+      fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho "not logged in" >&2\nexit 1\n', { mode: 0o755 });
+      const checks = forgeChecks('github', { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+      expect(checks.find((c) => c.id === 'D-FORGE-01')?.ok).toBe(true);
+      expect(checks.find((c) => c.id === 'D-GH-01')).toMatchObject({ severity: 'BLOCK', ok: false });
+    });
+  }, 60_000);
+
   test('inside a checkout, verify still runs', () => {
     withCheckout((checkout) => {
       const checks = withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () =>

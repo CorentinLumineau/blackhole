@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './lib/fs.ts';
+import { parseMergeRiskSnapshot } from './lib/merge-gate/merge-risk.ts';
 
 const script = path.join(import.meta.dir, 'merge-risk.ts');
 
@@ -98,5 +99,33 @@ describe('merge-risk CLI', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('parseMergeRiskSnapshot', () => {
+  test('keeps string fields, previousPath only when a string, patches and headRef when present', () => {
+    expect(
+      parseMergeRiskSnapshot({
+        files: [{ path: 'a', status: 'R', previousPath: 'b', extra: 1 }, { path: 'c', status: 'M', previousPath: 3 }],
+        patches: [{ path: 'a', patch: '+x' }],
+        headRef: 'claude/x',
+      }),
+    ).toEqual({
+      files: [{ path: 'a', status: 'R', previousPath: 'b' }, { path: 'c', status: 'M' }],
+      patches: [{ path: 'a', patch: '+x' }],
+      headRef: 'claude/x',
+    });
+    expect(parseMergeRiskSnapshot({ files: [], patches: 'no', headRef: 1 })).toEqual({ files: [], patches: undefined, headRef: undefined });
+  });
+
+  test.each([
+    [null, 'merge-risk snapshot must be an object'],
+    [{ files: {} }, 'merge-risk snapshot.files must be an array'],
+    [{ files: [null] }, 'files[0] must be an object'],
+    [{ files: [{ path: 'a' }] }, 'files[0] needs string path and status'],
+    [{ files: [], patches: ['x'] }, 'patches[0] must be an object'],
+    [{ files: [], patches: [{ path: 'a', patch: 2 }] }, 'patches[0] needs string path and patch'],
+  ])('rejects %j', (raw, message) => {
+    expect(() => parseMergeRiskSnapshot(raw)).toThrow(message as string);
   });
 });

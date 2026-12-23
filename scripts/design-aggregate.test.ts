@@ -541,3 +541,38 @@ describe('resolveAdrAmendmentTruth (CLI-layer ground-truth resolver)', () => {
     });
   });
 });
+
+describe('aggregateDesign — malformed input is blocked with its reason', () => {
+  const primary = (overrides: Record<string, unknown>) => ({ ...basePrimaryInput(), ...overrides });
+  test.each([
+    ['missing or invalid weights', { weights: [] }],
+    ['weights must declare at least one column', { weights: {} }],
+    ['missing primary input', { primary: null }],
+    ['primary.refactoring_impact must be an array', { primary: primary({ refactoring_impact: 'none' }) }],
+    ['primary.per_option_scores has a malformed column-score entry', { primary: primary({ per_option_scores: { A: { Risk: 'high' }, B: { Risk: 1 } } }) }],
+  ])('%s', (reason, overrides) => {
+    const result = aggregateDesign(baseInput(overrides as never));
+    expect(result.status).toBe('blocked');
+    expect(JSON.stringify(result)).toContain(reason);
+  });
+});
+
+describe('design-aggregate CLI', () => {
+  const cli = (args: string[], stdin = '') =>
+    Bun.spawnSync([process.execPath, 'run', path.join(import.meta.dirname, 'design-aggregate.ts'), ...args], { stdin: Buffer.from(stdin), timeout: 60_000 });
+
+  test('prints the aggregation of a well-formed input file and refuses the others', () => {
+    withTempDir('design-aggregate-cli-', (dir) => {
+      const input = path.join(dir, 'input.json');
+      fs.writeFileSync(input, JSON.stringify(baseInput()));
+      const ok = cli(['--input-file', input, '--repo-root', dir]);
+      expect(ok.exitCode).toBe(0);
+      expect(JSON.parse(ok.stdout.toString())).toEqual(aggregateDesign(baseInput()) as never);
+      fs.writeFileSync(input, '{"weights":{}}');
+      const bad = cli(['--input-file', input]);
+      expect(bad.exitCode).toBe(1);
+      expect(bad.stderr.toString()).toContain('invalid DesignAggregateInput JSON shape');
+      expect(cli([]).exitCode).toBe(1);
+    });
+  });
+});

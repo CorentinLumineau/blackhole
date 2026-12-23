@@ -7,7 +7,9 @@ import {
   METRIC_ID,
   measureSilentCatch,
   scanTypeScriptSource,
+  sortFindings,
 } from "./silent-catch.ts";
+import { withTempDir } from "../lib/test-fixtures.ts";
 
 describe("blackhole silent-catch AST scanner", () => {
   test("detects empty catch, return null, fallback assignment, and fallback return", () => {
@@ -70,5 +72,106 @@ describe("blackhole silent-catch AST scanner", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("silent-catch classification", () => {
+  const kindsOf = (body: string, file = "f.ts") =>
+    scanTypeScriptSource(`function f(items: any, errors: any) { for (;;) { try { work(); } ${body} } }`, file).map((f) => f.kind);
+
+  test.each([
+    ["catch { continue; }", "ts_catch_continue"],
+    ["catch { break; }", "ts_catch_continue"],
+    ["catch { return; }", "ts_catch_return_null"],
+    ["catch { return undefined; }", "ts_catch_return_null"],
+    ["catch { cleanup(); return []; }", "ts_catch_return_fallback"],
+    ["catch (e) { retries++; }", "ts_catch_silent_other"],
+    ["catch (e) { cleanup(); }", "ts_catch_silent_other"],
+    ["catch ({ message }) { send(message); }", "ts_catch_silent_other"],
+    ["catch (e) { queue.push(1); }", "ts_catch_silent_other"],
+    ["catch (e) { track(e); }", "ts_catch_silent_other"],
+    ["catch (e) { const later = () => { throw e; }; }", "ts_catch_silent_other"],
+    ["catch (e) { state = e; }", "ts_catch_fallback_assign"],
+  ])("%s is silent", (body, kind) => {
+    expect(kindsOf(body)).toEqual([kind]);
+  });
+
+  test.each([
+    "catch (e) { captureException(1); }",
+    "catch (e) { sentry.captureException(e); }",
+    "catch (e) { collectFailure(e); }",
+    "catch (e) { this.logger.error(e); }",
+    "catch (e) { process.stderr.write(''); process.stderr.error(e); }",
+    "catch (e) { return Response.json({}, { status: 500 }); }",
+    "catch (e) { process.exit(1); }",
+    "catch (e) { errors.push('x'); }",
+    "catch (e) { rows.push({ e }); }",
+    "catch (e) { myTelemetry.info('x'); }",
+    "catch (e) { return String(e); }",
+    "catch (e) { return { 'error': 1 }; }",
+    "catch (e) { const error = 1; return { error }; }",
+    "catch (e) { lastError = e; }",
+    "catch (e) { state = { err: true }; }",
+  ])("%s surfaces the error", (body) => {
+    expect(kindsOf(body)).toEqual([]);
+  });
+
+  test("parses JSX and plain JS by extension", () => {
+    const jsx = "const a = <div>{(() => { try { go(); } catch {} })()}</div>;\n";
+    for (const file of ["a.tsx", "a.jsx"]) expect(scanTypeScriptSource(jsx, file)).toEqual([{ path: file, line: 1, kind: "ts_catch_empty" }]);
+    expect(scanTypeScriptSource("try { go(); } catch {}\n", "a.mjs")).toEqual([{ path: "a.mjs", line: 1, kind: "ts_catch_empty" }]);
+  });
+
+  test("sorts by path, then line, then kind, without mutating its input", () => {
+    const rows = [
+      { path: "b", line: 1, kind: "z" },
+      { path: "a", line: 2, kind: "a" },
+      { path: "a", line: 1, kind: "b" },
+      { path: "a", line: 1, kind: "a" },
+    ];
+    expect(sortFindings(rows).map((r) => `${r.path}${r.line}${r.kind}`)).toEqual(["a1a", "a1b", "a2a", "b1z"]);
+    expect(rows[0].path).toBe("b");
+  });
+});
+
+describe("silent-catch file discovery", () => {
+  const silent = "try { go(); } catch {}\n";
+  const write = (root: string, rel: string) => {
+    fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    fs.writeFileSync(path.join(root, rel), silent);
+  };
+  const layout = ["src/a.ts", "src/a.test.ts", "tests/t.ts", "node_modules/x/i.ts", "types.d.ts"];
+  const paths = (root: string, includeTests: boolean) => measureSilentCatch({ root, includeTests }).findings.map((f) => f.path);
+
+  test("walks a plain directory, skipping excluded dirs and tests unless asked", () => {
+    withTempDir("bh-sc-walk-", (root) => {
+      for (const rel of layout) write(root, rel);
+      expect(paths(root, false)).toEqual(["src/a.ts"]);
+      expect(paths(root, true)).toEqual(["src/a.test.ts", "src/a.ts", "tests/t.ts"]);
+      expect(measureSilentCatch({ root, repo: "r" })).toMatchObject({ repo: "r", commit_sha: "unknown" });
+    });
+  });
+
+  test("lists tracked files that still exist in a git checkout, and walks when git cannot list", () => {
+    withTempDir("bh-sc-git-", (root) => {
+      const git = (...args: string[]) => expect(Bun.spawnSync(["git", "-C", root, ...args]).exitCode).toBe(0);
+      git("init", "-q");
+      for (const rel of ["kept.ts", "gone.ts", "node_modules/x.ts", "untracked.ts"]) write(root, rel);
+      git("add", "-f", "kept.ts", "gone.ts", "node_modules/x.ts");
+      fs.rmSync(path.join(root, "gone.ts"));
+      expect(paths(root, false)).toEqual(["kept.ts"]);
+      fs.rmSync(path.join(root, ".git"), { recursive: true });
+      fs.mkdirSync(path.join(root, ".git"));
+      expect(paths(root, false)).toEqual(["kept.ts", "untracked.ts"]);
+    });
+  });
+
+  test("the CLI prints the report for --root", () => {
+    withTempDir("bh-sc-cli-", (root) => {
+      write(root, "a.ts");
+      const run = Bun.spawnSync([process.execPath, "run", path.join(import.meta.dirname, "silent-catch.ts"), "--root", root]);
+      expect(run.exitCode).toBe(0);
+      expect(JSON.parse(run.stdout.toString())).toMatchObject({ value: 1, findings: [{ path: "a.ts", line: 1, kind: "ts_catch_empty" }] });
+    });
   });
 });

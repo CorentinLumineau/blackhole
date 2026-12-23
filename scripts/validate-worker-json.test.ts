@@ -10,6 +10,8 @@ import {
   readTranscriptTail,
   resolveRole,
   validateWorker,
+  receiptErrors,
+  reverifyDispatch,
   type Role,
 } from './validate-worker-json';
 import { receiptId } from './lib/wave-plan.ts';
@@ -1912,6 +1914,56 @@ describe('validate-worker-json --receipt (V-WAVE-02)', () => {
     const investigating = { id: 'acme#77', step: 'investigate', chain: ['investigate', 'plan', 'implement', 'review'] };
     const wave = await asRole('investigator', 'investigator-complete-investigate.json', writeReceipt([investigating]));
     expect(wave.exitCode).toBe(0);
+  });
+
+  describe('receiptErrors and reverifyDispatch', () => {
+    const queue = (dispatch: unknown) => fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify({ issues: { '77': { dispatch } } }));
+
+    test('accepts roles the receipt never binds and roles it holds', () => {
+      const receipt = writeReceipt([IMPLEMENT_77]);
+      expect(receiptErrors('router', path.join(dir, 'absent.json'), 77, dir)).toEqual([]);
+      expect(receiptErrors('implementer', receipt, 77, dir)).toEqual([]);
+      expect(receiptErrors('investigator', receipt, 77, dir)).toEqual([]);
+    });
+
+    test('refuses a missing receipt, but never an investigator', () => {
+      const absent = path.join(dir, 'absent.json');
+      expect(receiptErrors('implementer', absent, 77, dir)).toEqual([`V-WAVE-02: issue #77 return refused: no wave receipt at ${absent}`]);
+      expect(receiptErrors('investigator', absent, 77, dir)).toEqual([]);
+    });
+
+    test('refuses when the campaign config cannot name the unit', () => {
+      const receipt = writeReceipt([IMPLEMENT_77]);
+      fs.writeFileSync(path.join(dir, 'config.json'), '{broken');
+      const [message] = receiptErrors('implementer', receipt, 77, dir);
+      expect(message).toStartWith('V-WAVE-02: issue #77 return refused:');
+      expect(message).toContain('config.json');
+    });
+
+    test('a live queue stamp for the role covers a unit the receipt lacks', () => {
+      const receipt = writeReceipt([REVIEW_77]);
+      queue({ role: 'implementer' });
+      expect(receiptErrors('implementer', receipt, 77, dir)).toEqual([]);
+      queue({ role: 'planner' });
+      expect(receiptErrors('implementer', receipt, 77, dir)).toEqual([
+        `V-WAVE-02: issue #77 implementer return refused: the wave receipt ${receipt} holds no implementer unit for it`,
+      ]);
+      expect(receiptErrors('implementer', receipt, 77, null)).toHaveLength(1);
+    });
+
+    test('says why a live stamp could not be looked up', () => {
+      const receipt = writeReceipt([REVIEW_77]);
+      expect(receiptErrors('implementer', receipt, 77, dir)[0]).toContain(', and a live stamp could not be looked up: ');
+    });
+
+    test('reverifyDispatch only judges returns that claim completion or name a PR', () => {
+      for (const payload of [null, [], 'x', { status: 'blocked' }]) expect(reverifyDispatch(dir, 77, payload)).toEqual([]);
+      for (const payload of [{ status: 'complete' }, { status: 'partial', pr_number: 4 }]) {
+        const errors = reverifyDispatch(dir, 77, payload);
+        expect(errors.length).toBeGreaterThan(0);
+        for (const e of errors) expect(e).toStartWith('V-AUTO-03: issue #77 dispatch refused: ');
+      }
+    });
   });
 
   test('without --receipt the check does not run', async () => {
