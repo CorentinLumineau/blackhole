@@ -10,7 +10,7 @@ import { ISSUE_FIELDS, PR_FIELDS, jsonFields, prStateWord, project, type GhCommi
 
 /** Keys `mapRestIssue` reads; the fake's rows carry exactly these (contract-tested against a recorded real row). */
 export const ISSUE_ROW_KEYS = ['number', 'title', 'body', 'labels', 'milestone', 'state', 'updated_at', 'assignees'] as const;
-/** Keys `mapRestPr` reads. */
+/** Keys `mapRestPr` reads. A row of the pull list has no `mergeable`: GitHub computes it for the single read only. */
 export const PR_ROW_KEYS = ['number', 'title', 'body', 'head', 'base', 'draft', 'created_at', 'updated_at', 'state', 'merged_at', 'labels', 'mergeable'] as const;
 
 export type FakeReview = {
@@ -602,7 +602,7 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
       .map((p) => prRow(p, state.repo))
       .filter((row) => wantedState(params, row.merged_at ? 'closed' : row.state))
       .filter((row) => head === null || (row.head.ref === headRef && (row.head.repo?.full_name ?? state.repo).split('/')[0] === headOwner));
-    return ok(state, page(rows, params));
+    return ok(state, page(rows.map(({ mergeable: _single, ...listed }) => listed), params));
   }
   if (method === 'GET' && kind === 'pulls' && path.length === 5) {
     return prIndex < 0 ? notFound(state) : ok(state, prRow(state.prs[prIndex], state.repo));

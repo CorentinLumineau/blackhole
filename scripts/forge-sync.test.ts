@@ -13,7 +13,7 @@ import { ISSUE_LIMIT } from './lib/pareto-score.ts';
 import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import { planWave } from './lib/pareto-order.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import type { ForgeIssue } from './lib/forge-adapter/types.ts';
+import type { ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
 import type { PrLanding } from './lib/forge-adapter/pr-landing.ts';
 import { staleAgentPrWarnBody } from './lib/open-pr-cap.ts';
 import type { DetectedPeer, DetectResult } from './lib/peer-campaigns.ts';
@@ -131,11 +131,43 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(status(2).status).not.toBe('closed');
     });
 
-    test('stays live on GitLab, whose unpaged list is clamped below the limit', async () => {
+    test('closes on GitLab too when the forge says the issue is gone', async () => {
       await seed();
-      const r = await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'gitlab', issues: [issue(1)], prs: { all: [] } }), now: NOW });
-      expect(r.closed).toEqual([]);
-      expect(status(2).status).not.toBe('closed');
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ forge: 'gitlab', issues: [issue(1)], issueViews: { 2: null }, prs: { all: [] } }), now: NOW });
+      expect(r.closed).toEqual([2]);
+      expect(status(2)).toMatchObject({ status: 'closed', phase: 'done' });
+    });
+  });
+
+  describe('mergeability of a linked open PR', () => {
+    const linked = (extra: Partial<ForgePr>) => prRow(10, { headRefName: 'blackhole/issue-1-export', body: 'Closes #1', ...extra });
+    const facts = () => (read('queue.json').issues as Record<string, { pr_facts?: { state: string; mergeable: boolean | null } }>)['1'].pr_facts;
+    const sync = async (list: ForgePr[], views?: Record<number, ForgePr>) => {
+      const adapter = fakeForge({ forge: 'github', issues: [issue(1), issue(2)], prs: { all: list }, views });
+      await runForgeSync(campaign(), { adapter, now: NOW });
+      return adapter.calls.filter((c) => c.startsWith('prView'));
+    };
+
+    test('is read from the PR itself when the list does not carry it, for the PRs the queue holds only', async () => {
+      const views = { 10: linked({ mergeable: false }), 11: prRow(11, { mergeable: false }) };
+      expect(await sync([linked({}), prRow(11)], views)).toEqual(['prView:10']);
+      expect(facts()).toMatchObject({ state: 'open', mergeable: false });
+    });
+
+    test('is taken from the list when it is there', async () => {
+      expect(await sync([linked({ mergeable: false })])).toEqual([]);
+      expect(facts()).toMatchObject({ mergeable: false });
+    });
+
+    test('stays unknown, and the sync goes on, when that read fails', async () => {
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        expect(await sync([linked({})])).toEqual(['prView:10']);
+        expect(facts()).toMatchObject({ state: 'open', mergeable: null });
+        expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith('forge-sync: mergeability of PR #10 not read'))).toHaveLength(1);
+      } finally {
+        errors.mockRestore();
+      }
     });
   });
 
