@@ -46,6 +46,7 @@ describe('docHealthStaleness', () => {
     ['one from before `lifecycle_debt`', { refreshed_at: daysAgo(111.5) }, 'incomplete, 111 days old'],
     ['one without a time', { lifecycle_debt: 0 }, 'of unknown age'],
     ['one from the future', { refreshed_at: daysAgo(-3), lifecycle_debt: 0 }, 'of unknown age'],
+    ['one stamped by an overlapping sync', { refreshed_at: daysAgo(-0.01), lifecycle_debt: 0 }, null],
   ])('%s', (_name, signal, expected) => {
     expect(docHealthStaleness(signal, NOW)).toBe(expected);
   });
@@ -101,6 +102,20 @@ describe('refreshDailySignals', () => {
       write(repo.workerContext, JSON.stringify({ ...read(repo.workerContext), recorded_at: daysAgo(1.1) }));
       repo.refresh();
       expect(read(repo.workerContext)).toMatchObject({ workers: 3 });
+    });
+  });
+
+  test('a record made by hand from other folders keeps being read from them, each worker once', () => {
+    withTempDir('daily-signals-', (dir) => {
+      const repo = checkout(dir);
+      const elsewhere = path.join(dir, 'elsewhere');
+      worker(elsewhere, '1111111111111111');
+      worker(path.join(repo.projectDir, 'nested'), '2222222222222222');
+      worker(repo.projectDir, '0123456789abcdef');
+      const gone = path.join(dir, 'gone');
+      write(repo.workerContext, JSON.stringify({ recorded_at: daysAgo(1.1), workers: 9, transcripts: [elsewhere, gone, path.join(repo.projectDir, 'nested')] }));
+      repo.refresh();
+      expect(read(repo.workerContext)).toMatchObject({ workers: 3, transcripts: [elsewhere, repo.projectDir] });
     });
   });
 
