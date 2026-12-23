@@ -33,6 +33,11 @@ Each committed target tree is a generated copy of `src/` that every source chang
 
 This supersedes ADR-025 and replaces the D3 disposition of ADR-038.
 
+## Alternatives Considered
+
+- **Keep them and stop verifying them.** Rejected: an unverified tree ships drift to whoever installs it.
+- **Generate them at release time only.** Rejected: the Codex marketplace resolves the repository itself, and the build and validator code would remain.
+
 ## Consequences
 
 - A user of a removed path has no updates after v1.18.0. To stay on it, pin the tag v1.18.0; to keep receiving releases, install through Claude Code, Cursor, Antigravity or skills.sh.
