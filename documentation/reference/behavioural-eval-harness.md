@@ -38,11 +38,13 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 | A command can | It cannot |
 |---|---|
 | read this checkout, the plugin under test, the sandbox repository, the sandbox's state directory and the run's own temporary directory | read anything else under the places a computer keeps user files: the home directories, `/tmp`, `/mnt`, `/media`, `/srv`, `/run/user`, `/Volumes` |
-| write the sandbox repository, the state directory and the temporary directory | write the checkout or the plugin |
+| write the sandbox repository, the state directory and the temporary directory | write the checkout, the plugin or the directory that puts `bun` on PATH |
 | see the variables of the run | see one whose name looks like a secret (`TOKEN`, `API_KEY`, `PASSWORD`, …), the CLI's own login included |
 | | reach any host |
 
 The CLI refuses to start when a sandbox tool (`bwrap`, `socat`) is missing or the platform has none (native Windows), and the recorder refuses a CLI older than `MIN_CLAUDE_VERSION`, because an older one could ignore a setting it does not know.
+
+After the run the recorder looks at the repository outside the sandbox. It first puts back the config of both repositories, starts no hook or file monitor, and refuses a forge log or a `.git` that has become a link.
 
 What stays open:
 

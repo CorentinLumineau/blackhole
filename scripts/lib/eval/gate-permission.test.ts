@@ -63,14 +63,14 @@ describe.skipIf(process.platform === 'win32')('gate permission of a recorded run
   it('reads the file list from the temporary directory the run was given, in the scratchpad of its own session only', () => {
     const mine = `claude-${process.getuid?.()}/${sandbox.replace(/[^A-Za-z0-9]/g, '-')}`;
     const list = (file: string): string => `bun run ${pluginDir}/scripts/route-artifacts.ts --issue 42 --phase pr --campaign-dir ${sandbox}/.blackhole --diff-file ${file}`;
-    const own = list(`/tmp/bh-x/${mine}/1f-2e/scratchpad/changed.txt`);
+    const own = list(`/run-tmp/${mine}/1f-2e/scratchpad/changed.txt`);
     const saved = process.env.CLAUDE_CODE_TMPDIR;
     try {
       delete process.env.CLAUDE_CODE_TMPDIR;
       expect(permits(own)).toBe(false);
-      process.env.CLAUDE_CODE_TMPDIR = '/tmp/bh-x';
+      process.env.CLAUDE_CODE_TMPDIR = '/run-tmp';
       expect(permits(own)).toBe(true);
-      expect(permits(list('/tmp/bh-x/changed.txt'))).toBe(false);
+      expect(permits(list('/run-tmp/changed.txt'))).toBe(false);
     } finally {
       if (saved === undefined) delete process.env.CLAUDE_CODE_TMPDIR;
       else process.env.CLAUDE_CODE_TMPDIR = saved;

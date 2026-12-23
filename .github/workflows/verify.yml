@@ -200,7 +200,7 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
           # Code whose behaviour depends on the operating system. scripts/verify.plugin-validate-ci.test.ts names what makes a
           # script count, and fails when one is missing here.
-          PLATFORM: '^(\.github/(workflows/verify\.yml|actions/.+)|package\.json|bun\.lock|bunfig\.toml|templates/hooks/.+|e2e/bin/.+|scripts/.+\.sh|scripts/(doctor|peer-campaigns|plugin-update-signal|resource-gate|usage-probe|worktree-path|lib/(carry-staged-artifacts|carry-target-allowlist|claim-ref|claude-oauth-usage|file-lock|git-env-guard|merged-branch-cleanup|platform-adapter|resource-gate|state-protection|test-ci|test-fixtures|campaign-status/keep-awake|e2e/normalize|eval/gate-permission|eval/sandbox))(\.[a-z-]+)*\.ts)$'
+          PLATFORM: '^(\.github/(workflows/verify\.yml|actions/.+)|package\.json|bun\.lock|bunfig\.toml|templates/hooks/.+|e2e/bin/.+|scripts/.+\.sh|scripts/(doctor|peer-campaigns|plugin-update-signal|resource-gate|usage-probe|worktree-path|lib/(carry-staged-artifacts|carry-target-allowlist|claim-ref|claude-oauth-usage|file-lock|git-env-guard|merged-branch-cleanup|platform-adapter|resource-gate|state-protection|test-ci|test-fixtures|campaign-status/keep-awake|e2e/normalize|eval/confinement|eval/gate-permission|eval/sandbox))(\.[a-z-]+)*\.ts)$'
         run: |
           set -uo pipefail
           out() { echo "macos=$1" >> "$GITHUB_OUTPUT"; }

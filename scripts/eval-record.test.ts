@@ -376,6 +376,7 @@ describe('buildClaudeArgs (hermetic recording)', () => {
   const args = buildClaudeArgs({
     cwd: '/sb',
     stateDir: '/sb-state',
+    toolsDir: '/sb-tools',
     prompt: 'do it',
     model: 'sonnet',
     maxTurns: 10,
@@ -499,7 +500,7 @@ describe('a fixture whose run may start a plugin script', () => {
     expect(request.env.BLACKHOLE_PLUGIN_ROOT).toBe('/host/plugin');
   });
 
-  const base = { cwd: '/sb', stateDir: '/sb-state', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
+  const base = { cwd: '/sb', stateDir: '/sb-state', toolsDir: '/sb-tools', prompt: 'p', model: 'sonnet', maxTurns: 1, pluginDir: '/repo/plugins/blackhole-claude', env: {}, agent: 'implementer' };
   const flag = (permitted: boolean, name: string): string => {
     const args = buildClaudeArgs({ ...base, bunRun: permitted ? ['compute-body-hash.ts'] : [] });
     return args[args.indexOf(name) + 1];
@@ -524,6 +525,7 @@ describe('defaultClaudeRunner', () => {
   const request = (cwd: string, env: NodeJS.ProcessEnv) => ({
     cwd,
     stateDir: cwd,
+    toolsDir: cwd,
     env,
     prompt: 'p',
     model: 'sonnet',
@@ -578,7 +580,7 @@ describe('defaultClaudeRunner', () => {
 describe('sandboxRunEnv', () => {
   const sb = {
     stateDir: '/sb/state',
-    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl', E2E_FORGE_SANDBOX: '/sb/repo', TMPDIR: '/tmp/bh-x', CLAUDE_CODE_TMPDIR: '/tmp/bh-x' },
+    env: { PATH: '/shim:/usr/bin', E2E_FORGE_STATE: '/sb/state/f.json', E2E_FORGE_LOG: '/sb/state/l.jsonl', E2E_FORGE_SANDBOX: '/sb/repo', TMPDIR: '/run-tmp', CLAUDE_CODE_TMPDIR: '/run-tmp' },
   };
 
   it('isolates gh and git from the host even when the caller env tries to override', () => {
@@ -593,7 +595,7 @@ describe('sandboxRunEnv', () => {
       TMPDIR: '/home/real/tmp',
       CLAUDE_CODE_TMPDIR: '/home/real/tmp',
     });
-    expect([env.TMPDIR, env.CLAUDE_CODE_TMPDIR]).toEqual(['/tmp/bh-x', '/tmp/bh-x']);
+    expect([env.TMPDIR, env.CLAUDE_CODE_TMPDIR]).toEqual(['/run-tmp', '/run-tmp']);
     expect(env.E2E_FORGE_SANDBOX).toBe('/sb/repo');
     expect(env.GH_CONFIG_DIR).toBe('/sb/state/gh-config');
     expect(env.GIT_CONFIG_GLOBAL).toBe('/dev/null');

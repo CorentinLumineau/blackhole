@@ -41,6 +41,8 @@ export interface ClaudeRunRequest {
   cwd: string;
   /** What the sandbox keeps outside its repository: the remote and the fake forge. */
   stateDir: string;
+  /** The programs the sandbox adds to PATH. */
+  toolsDir: string;
   prompt: string;
   model: string;
   maxTurns: number;
@@ -347,6 +349,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           runner({
             cwd: sb.repoPath,
             stateDir: sb.stateDir,
+            toolsDir: sb.toolsDir,
             prompt: spec.prompt,
             model: spec.model,
             maxTurns: spec.turns,
@@ -404,6 +407,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
           runner({
             cwd: sb.repoPath,
             stateDir: sb.stateDir,
+            toolsDir: sb.toolsDir,
             prompt: buildReviewerPrompt(fx.dir),
             model: meta.model ?? 'sonnet',
             maxTurns: 8,

@@ -32,8 +32,10 @@ export const bunBinary = (): string => fs.realpathSync(process.execPath);
 export interface ConfinedRun {
   /** The sandbox repository, where the session starts. */
   cwd: string;
-  /** The remote, the fake forge and the tools of the sandbox. */
+  /** The remote and the fake forge of the sandbox. */
   stateDir: string;
+  /** The programs the sandbox adds to PATH; a command may not change them. */
+  toolsDir: string;
   pluginDir: string;
   env: NodeJS.ProcessEnv;
 }
@@ -45,7 +47,7 @@ const CHECKOUT_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
  * sandbox and the run's own temporary directory, write only in the last two, and reach no host. The CLI does not start when
  * the sandbox cannot.
  */
-export function confinedSettings({ cwd, stateDir, pluginDir, env }: ConfinedRun): { sandbox: Record<string, unknown> } {
+export function confinedSettings({ cwd, stateDir, toolsDir, pluginDir, env }: ConfinedRun): { sandbox: Record<string, unknown> } {
   const homes = [os.homedir(), os.tmpdir(), env.HOME].filter((dir): dir is string => !!dir);
   const own = [cwd, stateDir, env.CLAUDE_CODE_TMPDIR].filter((dir): dir is string => !!dir);
   return {
@@ -57,7 +59,7 @@ export function confinedSettings({ cwd, stateDir, pluginDir, env }: ConfinedRun)
       autoAllowBashIfSandboxed: false,
       filesystem: {
         denyRead: [...new Set([...USER_FILE_ROOTS, ...homes])],
-        allowRead: [...new Set([CHECKOUT_ROOT, path.resolve(pluginDir), bunBinary(), ...own])],
+        allowRead: [...new Set([CHECKOUT_ROOT, path.resolve(pluginDir), bunBinary(), toolsDir, ...own])],
         allowWrite: own,
       },
       credentials: { envVars: Object.keys(env).filter((name) => SECRET_NAME.test(name)).sort().map((name) => ({ name, mode: 'deny' })) },

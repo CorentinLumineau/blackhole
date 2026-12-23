@@ -17,7 +17,7 @@ interface Sandbox {
 const CHECKOUT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 describe('confinedSettings', () => {
-  const run = { cwd: '/sb/repo', stateDir: '/sb/state', pluginDir: '/plugins/under-test' };
+  const run = { cwd: '/sb/repo', stateDir: '/sb/state', toolsDir: '/sb/tools', pluginDir: '/plugins/under-test' };
   const settings = (env: NodeJS.ProcessEnv = {}): Sandbox => confinedSettings({ ...run, env }).sandbox as unknown as Sandbox;
 
   it('does not start unconfined, and never leaves the sandbox on request', () => {
@@ -35,9 +35,9 @@ describe('confinedSettings', () => {
   });
 
   it('opens the checkout and the plugin to read, and only what belongs to the run to write', () => {
-    const { allowRead, allowWrite } = settings({ CLAUDE_CODE_TMPDIR: '/tmp/bh-x' }).filesystem;
-    expect(allowWrite).toEqual(['/sb/repo', '/sb/state', '/tmp/bh-x']);
-    expect(allowRead).toEqual([CHECKOUT, path.resolve('/plugins/under-test'), bunBinary(), ...allowWrite]);
+    const { allowRead, allowWrite } = settings({ CLAUDE_CODE_TMPDIR: '/run-tmp' }).filesystem;
+    expect(allowWrite).toEqual(['/sb/repo', '/sb/state', '/run-tmp']);
+    expect(allowRead).toEqual([CHECKOUT, path.resolve('/plugins/under-test'), bunBinary(), '/sb/tools', ...allowWrite]);
   });
 
   it('unsets each variable that looks like a secret, by name only', () => {
