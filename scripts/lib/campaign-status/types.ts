@@ -378,7 +378,7 @@ export type StatusItem = {
 /** Blocked issues sharing one wait reason: an `awaiting-*` gate token, or `dependency` / `overlap` / `merge-conflict` / `other`. */
 export type BlockedGroup = {
   waits_on: string;
-  /** True when only the owner can clear it (an `awaiting-*` gate or a `blocked-escalated:` note). */
+  /** True when only the owner can clear it (an `awaiting-*` gate, a `blocked-escalated:` note or a merge-order cycle). */
   owner: boolean;
   count: number;
   issues: StatusItem[];
