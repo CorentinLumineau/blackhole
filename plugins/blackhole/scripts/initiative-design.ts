@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { Initiative, InitiativeMilestone, QueueJson } from './lib/campaign-status/types.ts';
@@ -9,7 +10,7 @@ import { campaignLoops, currentPauses } from './lib/initiative-pauses.ts';
 import { applyInitiative, designInitiative, reservedIssues, withoutEndedDrainClaims } from './lib/initiative-design.ts';
 import { withAnsweredHolds } from './lib/owner-hold.ts';
 import { drainMilestones, drainMilestonesError, openDrainIds } from './lib/pr-drain.ts';
-import { PR_SIZING_DEFAULTS } from './lib/pr-sizing.ts';
+import { PR_SIZING_DEFAULTS, readPrSizing } from './lib/pr-sizing.ts';
 import { PUBLIC_SCHEMA_VERSIONS } from './lib/public-commands.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { resumed, stopRulesError } from './lib/stop-rules.ts';
@@ -122,7 +123,11 @@ if (import.meta.main) {
     const taken = drains.find((d) => existing.some((m) => m.id === d.id));
     if (taken) fail(`initiative ${selected} already has a milestone ${taken.id}; number new drain milestones after its last one`);
     const planned = [...existing, ...drains];
-    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), PR_SIZING_DEFAULTS, planned, selected !== null ? openDrainIds(planned) : []);
+    const configPath = path.join(dir, 'config.json');
+    const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as { default_touch_paths?: string[] }) : {};
+    // The budgets of a design are the fixed ones; only the protected zones come from the config.
+    const sizing = { ...PR_SIZING_DEFAULTS, solo_paths: readPrSizing(config).solo_paths };
+    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths);
     const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {

@@ -713,6 +713,16 @@ describe('planWave grouping', () => {
     expect(plan.held.find((h) => h.id === 'r#3')?.reason).toBe('overlap');
   });
 
+  test('a proposed group reads the protected zones of its own campaign', () => {
+    const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'] }) });
+    const plan = (sizing: PrSizing, soloPaths?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloPaths }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
+    const zoned = { ...milestone, solo_paths: ['db/**'] };
+    expect(plan(milestone)).toEqual([[1, 2]]);
+    expect(plan(milestone, ['db/**'])).toEqual([[1], [2]]);
+    expect(plan(zoned)).toEqual([[1], [2]]);
+    expect(plan(zoned, [])).toEqual([[1, 2]]);
+  });
+
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
   });
@@ -755,6 +765,37 @@ describe('milestone units', () => {
       expect(out.units.find((u) => u.id === 'r#3')?.members).not.toContain(8);
       expect(out.units.find((u) => u.id === 'r#3')?.members).not.toContain(9);
     }
+  });
+
+  describe('a member that needs a pull request of its own', () => {
+    const zones: PrSizing = { ...PR_SIZING_DEFAULTS, solo_paths: ['db/**'] };
+    const units = (four: QueueIssue, sizing?: PrSizing, campaign: object = {}, others: { 3?: QueueIssue; 5?: QueueIssue } = {}) => {
+      const issues = { '3': item({ touch_paths: ['a/x.ts'], ...others[3] }), '4': item({ touch_paths: ['b/y.ts'], ...four }), '5': item({ touch_paths: ['c/z.ts'], ...others[5] }) };
+      return planWave({ campaigns: [{ repo: 'r', issues, initiatives: initiatives(), ...campaign }], parallelMax: 4, sizing }).units.map((u) => [u.issue, u.members]).sort((a, b) => (a[0] as number) - (b[0] as number));
+    };
+    const together = [[3, [3, 4, 5]]];
+    const apart = [[3, [3, 5]], [4, undefined]];
+
+    test('is planned alone beside the rest of its milestone', () => {
+      expect(units({}, zones)).toEqual(together);
+      expect(units({ route: { security_review_required: true } } as QueueIssue)).toEqual(apart);
+      expect(units({ touch_paths: ['db/u.ts'] }, zones)).toEqual(apart);
+      expect(units({ touch_paths: ['src/**'] }, zones, { defaultTouchPaths: ['src/**'] })).toEqual(apart);
+    });
+
+    test('stays with the issues it was already planned with, and with nobody else', () => {
+      const secure = { route: { security_review_required: true } } as QueueIssue;
+      const recorded = (lead: number): QueueIssue => ({ group_id: `grp-${lead}`, group_lead: lead }) as QueueIssue;
+      expect(units({ ...secure, ...recorded(3) }, undefined, {}, { 3: recorded(3), 5: recorded(3) })).toEqual(together);
+      expect(units({ ...secure, ...recorded(3) }, undefined, {}, { 3: recorded(3) })).toEqual([[3, [3, 4]], [5, undefined]]);
+      expect(units({ ...secure, ...recorded(4) })).toEqual(apart);
+      expect(units(recorded(4))).toEqual(together);
+    });
+
+    test('is judged by the zones of its own campaign', () => {
+      expect(units({ touch_paths: ['db/u.ts'] }, zones, { soloPaths: [] })).toEqual(together);
+      expect(units({ touch_paths: ['db/u.ts'] }, PR_SIZING_DEFAULTS, { soloPaths: ['db/**'] })).toEqual(apart);
+    });
   });
 
   test('the unit merges its members touch paths and migration slot into the lead', () => {
