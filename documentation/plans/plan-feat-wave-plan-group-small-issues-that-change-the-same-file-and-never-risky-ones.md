@@ -71,3 +71,7 @@ New optional config key `wave_scheduling.pr_sizing.solo_paths`, default `[]`. No
 
 ## Sprint Contract
 Done means the acceptance criteria of the three tasks above.
+
+## Scope Amendments
+
+- 2026-12-23 — widen — `e2e/scenarios/initiatives-and-peers/golden/trace.json` — its seed has two small issues that name the same file; the design pass now puts them in one milestone.
