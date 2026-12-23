@@ -8,7 +8,7 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { noteShownIdsLocked, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -454,12 +454,15 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   return out;
 };
 
+/** A local question the merge moved: `to` is the id it has in the result. */
+type Renumbered = { from: string; to: string; question: string };
+
 /**
  * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
  * slots can mint one id for two questions: the published one keeps it and the local one takes the next free id in
- * both files, told through `report`. A question answered on either side leaves the parked list.
+ * both files, told through `moved`. A question answered on either side leaves the parked list.
  */
-export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, remote: DecisionFiles, report: (line: string) => void = () => {}): DecisionFiles => {
+export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, remote: DecisionFiles, moved: (row: Renumbered) => void = () => {}): DecisionFiles => {
   const sides = [base, local, remote].map((side) => ({
     pending: decisionRows(side.pending, 'pending-decisions.json'),
     owner: decisionRows(side.owner, 'owner-decisions.json'),
@@ -476,7 +479,6 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   for (const [id, question] of localQuestions) {
     if (known.has(id) || !remoteQuestions.has(id) || remoteQuestions.get(id) === question) continue;
     renamed.set(id, `PD-${next}`);
-    report(`Renumbered ${id} "${String(question)}": it is now PD-${next}, as the incoming copy holds another question under ${id}`);
     next += 1;
   }
   const rename = (row: Row): Row => {
@@ -523,6 +525,14 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
     const decisions = folded.map((d) => (d.id === undefined ? { id: `PD-${fresh++}`, ...d } : d));
     out.pending = { ...localFile, ...merged, decisions, next_id: fresh };
   }
+  const open = decisionRows(out.pending, 'pending-decisions.json');
+  const kept = new Set([...open, ...decisionRows(out.owner, 'owner-decisions.json')].map((row) => row.id));
+  for (const [id, to] of renamed) {
+    const question = localQuestions.get(id);
+    // A question the incoming copy parks too was folded into that row, under its id.
+    const twin = kept.has(to) ? undefined : open.find((d) => d.question === question);
+    moved({ from: String(id), to: twin ? String(twin.id) : to, question: String(question) });
+  }
   return out;
 };
 
@@ -531,6 +541,7 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
  * files it wrote. A file in `alreadyRemote` has no local change and its disk copy is the remote one: its local side is
  * the base, since read as local the remote rows would be renumbered as this copy's own. Of such files only the parked
  * list is ever written, and only when an answer recorded here changes it: the rest of the remote copy stands as it is.
+ * Each renumbering is told through `report` and noted for `readShownIds`.
  */
 export const mergeDecisionsOnDisk = (
   repoRoot: string,
@@ -545,12 +556,21 @@ export const mergeDecisionsOnDisk = (
   ] as const;
   const read = (at: (rel: string) => unknown): DecisionFiles => Object.fromEntries(files.map(([side, rel]) => [side, at(rel)]));
   const remote = read((rel) => lastGoodJson(repoRoot, remoteTip, rel));
+  const moves: Renumbered[] = [];
   const merged = mergeDecisionFiles(
     read((rel) => baseJson(repoRoot, baseTip, rel)),
     read((rel) => (alreadyRemote.has(rel) ? baseJson(repoRoot, baseTip, rel) : fs.existsSync(path.join(repoRoot, rel)) ? readJsonFile(path.join(repoRoot, rel), rel) : undefined)),
     remote,
-    report,
+    (row) => moves.push(row),
   );
+  if (moves.length) {
+    // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
+    noteShownIdsLocked(
+      path.join(repoRoot, STATE_DIR),
+      [...moves.map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
+    );
+  }
+  for (const { from, to, question } of moves) report(`Renumbered ${from} "${question}": it is now ${to}, as the incoming copy holds another question under ${from}`);
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
     merged[side] !== undefined &&
     (!alreadyRemote.has(rel) || (side === 'pending' && remote.pending !== undefined && !isDeepStrictEqual(merged.pending, remote.pending)));
