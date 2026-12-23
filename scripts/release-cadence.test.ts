@@ -616,7 +616,8 @@ describe('release-cadence.yml interval trigger (2026-12-03)', () => {
     const { jobs } = Bun.YAML.parse(yaml) as { jobs: Record<string, Job> };
     const report = jobs['report-failure'];
     expect(report.needs).toEqual(['cut', 'publish']);
-    expect(report.if).toBe('failure()');
+    expect(report.if).toBe("always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')");
+    expect(report.steps[0].with?.script).toContain('["failure", "cancelled"].includes(process.env.PUBLISH_RESULT)');
     expect(report.permissions).toEqual({ issues: 'write' });
     expect(report.steps[0].with?.script).toContain('const title = "release-cadence cut is failing on main"');
     expect(jobs.cut.steps.some((s) => s.if === 'failure()')).toBe(false);

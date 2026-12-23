@@ -160,7 +160,8 @@ jobs:
 
   report-failure:
     needs: [cut, publish]
-    if: failure()
+    # A job that runs into its timeout ends as `cancelled`, which failure() does not see.
+    if: always() && (needs.cut.result == 'failure' || needs.publish.result == 'failure' || needs.publish.result == 'cancelled')
     name: report-failure (tracking issue)
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -176,7 +177,7 @@ jobs:
           script: |
             const title = "release-cadence cut is failing on main";
             const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
-            const publishFailed = process.env.PUBLISH_RESULT === "failure";
+            const publishFailed = ["failure", "cancelled"].includes(process.env.PUBLISH_RESULT);
             const tag = process.env.TAG;
             const body = [
               publishFailed

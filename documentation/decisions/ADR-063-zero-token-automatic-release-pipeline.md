@@ -512,5 +512,6 @@ Questions that concern only the monorepo are in its adoption record (A and B the
   pushed tag that has no GitHub Release, by handing it to the `publish` job; `release.yml` stays the only
   publisher. Six limits hold: the tag travels in its own output `unpublished`, so the run does not close the
   failing-cut issue; the tag is older than 30 minutes; a due cut goes first and the log names the version it
-  leaves; a draft is left alone; a deleted release comes back unless its tag is deleted too; a failed
-  `publish` is reported on the tracking issue.
+  leaves; a draft is left alone; a deleted release comes back; a failed `publish` is reported on the
+  tracking issue. The decision assumed that deleting the tag too keeps a release away. It does not while the
+  prepared release commit is the newest one, because the older resume rule tags it again; a draft does.

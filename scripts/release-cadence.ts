@@ -337,8 +337,8 @@ function writeNotesFile(repoRoot: string, tag: string, markdown: string): void {
 export function createDefaultReleaseCadenceDeps(
   repoRoot = root,
   runGh: (cmd: string) => string = defaultRunGh,
+  git: (cmd: string) => string = defaultGit,
 ): ReleaseCadenceDeps {
-  const git = defaultGit;
   const releaseDeps: ReleaseDeps = { execGit: git };
   return {
     env: process.env,
@@ -526,7 +526,7 @@ async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?:
  * ADR-063 M8: a pushed tag whose publish failed goes to the `publish` job of this run. A new cut goes first, since a tag
  * that can never publish must not block later releases, so `cut` only names the version it leaves behind.
  */
-function handOverUnpublished(tag: string, cut: string | null, deps: ReleaseCadenceDeps): void {
+function handOverUnpublished(tag: string, cut: string | null, args: CliArgs, deps: ReleaseCadenceDeps): void {
   if (!deps.remoteTagExists(tag)) return;
   const state = deps.releaseState(tag);
   if (state === 'published') return;
@@ -534,13 +534,18 @@ function handOverUnpublished(tag: string, cut: string | null, deps: ReleaseCaden
     deps.log(`The GitHub Release of ${tag} is a draft — left alone.`);
     return;
   }
-  const age = (deps.now?.() ?? new Date()).getTime() - Date.parse(deps.tagCreatedIso(tag) ?? '');
+  const now = deps.now?.() ?? new Date();
+  const age = now.getTime() - Date.parse(deps.tagCreatedIso(tag) ?? '');
   if (!(age > TAG_PUBLISH_GRACE_MS)) {
     deps.log(`Tag ${tag} has no GitHub Release yet and is not known to be older than 30 minutes — it may still be publishing.`);
     return;
   }
   if (cut) {
     deps.log(`Tag ${tag} is left without a GitHub Release: ${cut} was cut instead.`);
+    return;
+  }
+  if (shouldSkipCadenceForParisSunday(now, args.force)) {
+    deps.log(`Tag ${tag} has no GitHub Release — Europe/Paris is Sunday, so a later run publishes it.`);
     return;
   }
   deps.log(`Tag ${tag} has no GitHub Release — handing it to the publish job.`);
@@ -563,7 +568,7 @@ export async function cutRelease(args: CliArgs, deps: ReleaseCadenceDeps): Promi
   const cut = await attemptCut(args, deps, headSubject, latestTag);
   if (!earlierTag) return;
   try {
-    handOverUnpublished(earlierTag, cut, deps);
+    handOverUnpublished(earlierTag, cut, args, deps);
   } catch (error) {
     // The new tag is on origin: failing here would keep it from being published too.
     if (!cut) throw error;
@@ -585,7 +590,7 @@ async function attemptCut(args: CliArgs, deps: ReleaseCadenceDeps, headSubject: 
     headSubject,
     localTagExists: (t) => deps.tagExists(t),
     remoteTagExists: (t) => deps.remoteTagExists(t),
-    releaseExists: (t) => deps.releaseState(t) !== 'none',
+    releaseExists: (t) => deps.releaseState(t) === 'published',
     notesExist: (t) => deps.notesExist(t),
     openPendingCount: pendingShipped,
   });

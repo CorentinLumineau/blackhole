@@ -144,12 +144,15 @@ When the tag is on origin and its `publish` job failed, a later run that cuts no
 its own `publish` job (output `unpublished` of the cut). Nobody has to re-run anything. It looks at one
 tag: the one of the prepare commit at HEAD, else the latest `v*` tag.
 
-- The tag must be older than 30 minutes, the timeout of `release.yml`: a younger one may still be publishing.
+- The tag must be older than 30 minutes, the timeout of `release.yml`: a younger one may still be publishing. The
+  age counts from when the tag was made, so push a tag that you make by hand at once, and make it annotated (a lightweight tag has the date of its commit).
 - A due cut goes first. The older version then stays without a release, and the log names it. To publish it
   anyway, run the failed `publish` job of its run again.
 - A draft release is left alone.
-- **A release that you delete comes back** on a later run, as long as its tag is the latest one. To withdraw a release for good,
-  delete its tag too.
+- **A release that you delete comes back** on a later run, as long as its tag is the latest one. Deleting the tag
+  too does not prevent it: until a later version is cut, the prepared release commit on `main` is tagged and
+  published again. To withdraw a release, turn it into a draft and keep its tag.
+- On a Sunday in Paris nothing is handed over, unless the run is forced.
 - When the publish keeps failing, every run tries again and comments on the tracking issue.
 
 Follow-up issues must include `Pareto: gain=G effort=E priority=N` (Priority = Gain × (11 − Effort)).

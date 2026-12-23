@@ -54,6 +54,7 @@ function makeDeps(opts: {
   releases?: Set<string>;
   releaseState?: (tag: string) => ReleaseState;
   tagCreated?: string | null;
+  now?: () => Date;
 } = {}) {
   const notes = opts.notes ?? new Map<string, string>([['v1.2.0', 'existing notes']]);
   const localTags = opts.localTags ?? new Set<string>();
@@ -114,7 +115,7 @@ function makeDeps(opts: {
       pushed.push(tag);
     },
     configureGitIdentity: () => undefined,
-    now: () => new Date('2026-12-03T18:00:00Z'),
+    now: opts.now ?? (() => new Date('2026-12-03T18:00:00Z')),
   };
 
   return { deps, gitCalls, validated, tagged, taggedRevs, pushed, builtVersions, writtenNotes, logs, errors, handedOver };
@@ -415,6 +416,42 @@ describe('cutRelease hands a pushed tag without a GitHub Release to the publish 
     expect(state.tagged).toEqual([]);
   });
 
+  test('a Paris Sunday leaves the tag to a later run, unless the run is forced', async () => {
+    const opts = () => ({ ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: [], now: () => new Date('2026-12-05T23:17:00Z') });
+    const cron = makeDeps(opts());
+    await cutRelease(cutArgs, cron.deps);
+    expect(cron.handedOver).toEqual([]);
+    expect(cron.logs.some((l) => l.includes('v1.1.0') && l.includes('Sunday'))).toBe(true);
+
+    const forced = makeDeps(opts());
+    await cutRelease({ ...cutArgs, force: true }, forced.deps);
+    expect(forced.handedOver).toEqual(['v1.1.0']);
+  });
+
+  test('a forced run over a draft release and nothing shipped cuts nothing', async () => {
+    const later = logCommits('docs: later').map((c) => ({ ...c, touchesShipped: false }));
+    const state = makeDeps({ ...published(), remoteTags: onOrigin, headSubject: 'docs: later', commits: later, releaseState: () => 'draft' });
+    await cutRelease({ ...cutArgs, force: true }, state.deps);
+    expect(state.tagged).toEqual([]);
+    expect(state.handedOver).toEqual([]);
+  });
+
+  test('the default deps read when a tag was made, not when its commit was', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-tag-'));
+    const git = (cmd: string, date = '2026-12-01T10:00:00Z') =>
+      execSync(cmd, { cwd: dir, encoding: 'utf-8', env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }).trim();
+    try {
+      git('git init -q');
+      git('git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x');
+      git('git -c user.name=t -c user.email=t@example.invalid tag -a v1.1.0 -m v1.1.0', '2026-12-03T17:29:00Z');
+      const deps = createDefaultReleaseCadenceDeps(dir, undefined, git);
+      expect(Date.parse(deps.tagCreatedIso('v1.1.0') ?? '')).toBe(Date.parse('2026-12-03T17:29:00Z'));
+      expect(deps.tagCreatedIso('v0.0.0-absent')).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('an unreadable release state fails a run that cut nothing', async () => {
     const releaseState = () => {
       throw new Error('HTTP 502');
@@ -434,7 +471,7 @@ describe('cutRelease hands a pushed tag without a GitHub Release to the publish 
     expect(state.logs.some((l) => l.includes('v1.1.0') && l.includes('HTTP 502'))).toBe(true);
   });
 
-  test('the default deps write the tag to the step output, and give no date for an absent tag', () => {
+  test('the default deps write the tag to the step output', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cadence-output-'));
     const before = process.env.GITHUB_OUTPUT;
     try {
@@ -442,7 +479,6 @@ describe('cutRelease hands a pushed tag without a GitHub Release to the publish 
       const deps = createDefaultReleaseCadenceDeps();
       deps.reportUnpublished('v1.1.0');
       expect(fs.readFileSync(process.env.GITHUB_OUTPUT, 'utf-8')).toBe('unpublished=v1.1.0\n');
-      expect(deps.tagCreatedIso('v0.0.0-absent')).toBeNull();
     } finally {
       if (before === undefined) delete process.env.GITHUB_OUTPUT;
       else process.env.GITHUB_OUTPUT = before;
