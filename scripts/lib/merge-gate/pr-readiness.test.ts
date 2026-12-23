@@ -6,7 +6,7 @@ const GATE: ReadinessGate = { pending_label: 'owner-pending', approved_label: 'o
 const REPO = 'o/r';
 
 const pr = (extra: Partial<ForgePr> = {}): ForgePr =>
-  ({ number: 7, title: 't', body: '', headRefName: 'b', headRefOid: 'sha7', state: 'OPEN', mergedAt: null, draft: false, labels: [], mergeable: true, ...extra }) as ForgePr;
+  ({ number: 7, title: 't', body: '', headRefName: 'b', headRepo: 'o/r', headRefOid: 'sha7', state: 'OPEN', mergedAt: null, draft: false, labels: [], mergeable: true, ...extra }) as ForgePr;
 
 const run = (name: string, status = 'completed', conclusion: string | null = 'success') => ({ name, status, conclusion });
 const snapshot = (rows: ReturnType<typeof run>[], total = rows.length) => ({ check_runs: rows, check_runs_total_count: total });
@@ -23,7 +23,7 @@ const reader = (over: Partial<ReadinessReader> = {}, calls: Calls = { workflowRu
     calls.events++;
     return [];
   },
-  viewCommitDate: () => '2026-12-01T10:00:00Z',
+  viewHeadArrivalTime: () => '2026-12-01T10:00:00Z',
   ...over,
 });
 
@@ -46,7 +46,7 @@ describe('prReadiness', () => {
     expect(out.blocking_reasons).toEqual(['checks-truncated']);
   });
 
-  test('approval labeled before the head commit date is stale', () => {
+  test('approval labeled before the head commit reached the branch is stale', () => {
     const out = check({
       viewPr: () => pr({ labels: ['owner-approved'] }),
       listLabelEvents: () => [{ label: 'owner-approved', created_at: '2026-12-01T09:00:00Z' }],
@@ -265,5 +265,35 @@ describe('prReadiness non-gate check failures (#2872)', () => {
   test('#2872 the PR base branch is carried, empty when unreadable', () => {
     expect(check({ viewPr: () => pr({ baseRefName: 'main' }) }).base_ref).toBe('main');
     expect(check({ viewPr: () => pr({ baseRefName: undefined }) }).base_ref).toBe('');
+  });
+});
+
+describe('owner approval binds to the head commit (#2873)', () => {
+  const approvedAt = (created_at: string) => ({
+    viewPr: () => pr({ labels: ['owner-approved'], headRepo: 'o/r' }),
+    listLabelEvents: () => [{ label: 'owner-approved', created_at }],
+  });
+  test('#2873 a head that reached the branch after the approval is stale', () => {
+    const out = check(approvedAt('2026-12-01T09:00:00Z'));
+    expect(out.blocking_reasons).toEqual(['owner-approval-stale']);
+  });
+
+  test('#2873 the arrival is read for the head branch of the head repository', () => {
+    const reads: string[][] = [];
+    const out = check({
+      ...approvedAt('2026-12-01T11:00:00Z'),
+      viewPr: () => pr({ labels: ['owner-approved'], headRepo: 'fork/r' }),
+      viewHeadArrivalTime: (...args: string[]) => (reads.push(args), '2026-12-01T10:00:00Z'),
+    });
+    expect(out.owner_approved_fresh).toBe(true);
+    expect(reads).toEqual([['fork/r', 'b', 'sha7']]);
+  });
+
+  test('#2873 an approval in the same second as the arrival, an unreadable arrival or an unknown head repository is stale', () => {
+    expect(check(approvedAt('2026-12-01T10:00:00Z')).owner_approved_fresh).toBe(false);
+    const unreadable = check({ ...approvedAt('2026-12-01T11:00:00Z'), viewHeadArrivalTime: () => { throw new Error('HTTP 403'); } });
+    expect(unreadable.blocking_reasons).toEqual(['owner-approval-stale']);
+    const gone = check({ ...approvedAt('2026-12-01T11:00:00Z'), viewPr: () => pr({ labels: ['owner-approved'], headRepo: undefined }) });
+    expect(gone.blocking_reasons).toEqual(['owner-approval-stale']);
   });
 });
