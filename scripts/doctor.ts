@@ -3,7 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
-import { resolveForgeForRepo } from './lib/forge-detection.ts';
+import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { FORGE_AUTO_SYNC } from './lib/config-defaults.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -48,7 +48,7 @@ export const EXPECTED_BC_AGENTS = AGENT_NAMES.map((name) => `${name}.md`);
 /** Stale skill directory names one and two generations back (DR-2, #64). */
 const LEGACY_SKILL_NAMES = ['bc-campaign', 'backlog-campaign'] as const;
 
-const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch', 'forge'] as const;
+const REQUIRED_CONFIG_KEYS = ['repo', 'target_branch'] as const;
 
 export function validateConfigJson(content: string): { ok: boolean; detail?: string } {
   let config: Record<string, unknown>;
@@ -62,6 +62,10 @@ export function validateConfigJson(content: string): { ok: boolean; detail?: str
     if (!config[key] || typeof config[key] !== 'string') {
       return { ok: false, detail: `missing or invalid ${key}` };
     }
+  }
+  // Optional: `D-FORGE-01` infers an omitted forge from origin.
+  if (config.forge !== undefined && !(typeof config.forge === 'string' && isForgeType(config.forge))) {
+    return { ok: false, detail: 'invalid forge: expected github, gitea or gitlab, or omit it to infer from origin' };
   }
 
   return { ok: true };

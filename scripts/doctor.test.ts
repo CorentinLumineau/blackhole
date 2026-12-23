@@ -49,9 +49,9 @@ describe('validateConfigJson', () => {
   });
 
   test('rejects missing required key', () => {
-    const result = validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main' }));
+    const result = validateConfigJson(JSON.stringify({ repo: 'a/b' }));
     expect(result.ok).toBe(false);
-    expect(result.detail).toMatch(/forge/);
+    expect(result.detail).toMatch(/target_branch/);
   });
 
   test('rejects empty required string', () => {
@@ -1361,5 +1361,17 @@ describe('checkPluginRootScripts (D-SCRIPTS-01)', () => {
         expect(exitCodeFromChecks([check])).toBe(0);
       },
     );
+  });
+});
+
+describe('forge may be omitted (#2955)', () => {
+  test('a config without forge is valid and is left to origin detection', () => {
+    expect(validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main' }))).toEqual({ ok: true });
+  });
+
+  test('a forge that is present but not one of the three is refused', () => {
+    const result = validateConfigJson(JSON.stringify({ repo: 'a/b', target_branch: 'main', forge: 'bitbucket' }));
+    expect(result.ok).toBe(false);
+    expect(result.detail).toMatch(/forge/);
   });
 });
