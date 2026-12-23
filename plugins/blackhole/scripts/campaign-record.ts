@@ -355,11 +355,10 @@ export function runRecord(
         ...(flags.gate?.trim() ? { gate: flags.gate.trim() } : {}),
       };
     }
-    const { decision, wasParked } = withDecisionsLock(flags.campaignDir, () => {
-      const before = readPendingDecisions(flags.campaignDir);
-      const added = addPendingDecision(before, { ...fields, created_at: now.toISOString() });
+    const decision = withDecisionsLock(flags.campaignDir, () => {
+      const added = addPendingDecision(readPendingDecisions(flags.campaignDir), { ...fields, created_at: now.toISOString() });
       writePendingDecisions(flags.campaignDir, added.file);
-      return { decision: added.decision, wasParked: before.decisions.some((d) => d.id === added.decision.id) };
+      return added.decision;
     });
     const sent = publish(flags.campaignDir, `chore(state): park ${decision.id}`);
     // The publish may have merged another slot's state: print the row as it stands now.
@@ -369,10 +368,9 @@ export function runRecord(
       if (json) return published(JSON.stringify({ parked: false, question: decision.question }, null, 2), true, sent);
       return published(`Not parked: "${decision.question}" was answered by another slot (owner-decisions.json).`, false, sent);
     }
-    // An id this call did not mint may have been told for another question, and an answer to that one can still come.
-    const minted = !wasParked && current.id === decision.id;
+    // A new id was never told, but the row's own or one a merge gave it may have been, and an answer to that question can still come.
     const toldFor = withDecisionsLock(flags.campaignDir, () => {
-      const told = minted ? undefined : readShownIds(flags.campaignDir)[current.id];
+      const told = readShownIds(flags.campaignDir)[current.id];
       if (told !== undefined && told !== current.question) return told;
       noteShownIdsLocked(flags.campaignDir, [current]);
       return undefined;

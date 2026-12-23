@@ -100,7 +100,7 @@ deferred → open        (deferred_to_issue closed WITHOUT the work shipping —
                          closed issue; set reconciled_at + reconciliation_rule, issue #809)
 ```
 
-`wrong`, `intentional` and `not-worth` are terminal: the one outgoing transition is `record-review.ts` reopening the row (`→ open`, `reason` removed) on a `recheck[]` `verdict: not_fixed` (which reopens a `fixed-in-pr` or `resolved` row too), and they count as closed (never `open`) in dashboards. The transitions above are documentation only; no code enforces them. The only mechanical check is `V-LEDGER-01`'s single-line `reason` requirement. Existing ledgers need no migration — `reason` is only required on these three statuses.
+`wrong`, `intentional` and `not-worth` are terminal: the one outgoing transition is `record-review.ts` reopening the row (`→ open`; `reason`, `reconciled_at` and `reconciliation_rule` removed) on a `recheck[]` `verdict: not_fixed` (which reopens a `fixed-in-pr` or `resolved` row too), and they count as closed (never `open`) in dashboards. The transitions above are documentation only; no code enforces them. The only mechanical check is `V-LEDGER-01`'s single-line `reason` requirement. Existing ledgers need no migration — `reason` is only required on these three statuses.
 
 **Reconciliation (issue #809)**: nothing previously reconciled a `deferred` finding once its
 `deferred_to_issue` target closed — the ledger's never-drop invariant was enforced at filing time
@@ -113,8 +113,10 @@ migration that classifies the existing backlog via a reproducible rule (closed v
 whose title/body references the finding's `vcode`/`file` → `resolved`; every other closed-target
 row → reopened to `open`, flagged `manual-triage`). A flagged row is examined again on every pass:
 one that still names `deferred_to_issue` is judged by that issue alone (merged → `resolved`, live
-again → back to `deferred`), any other by the title of its closed `issue_ref`. A row whose last
-`recheck[]` is `not_fixed` is never settled by a rule: a reviewer saw the defect in the code.
+again → back to `deferred`), any other by the title of its closed `issue_ref`. No rule settles an
+`open` row whose last `recheck[]` is `not_fixed`: a reviewer saw the defect in the code. It is flagged
+`manual-triage` once its `issue_ref` is closed, or at once when `queue.json` holds no such issue. Deferred again, it is
+reconciled like any deferral.
 
 ### Known limitation: prose-only sub-deferrals are not mechanically detected
 
