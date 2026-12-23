@@ -243,7 +243,7 @@ export const makeDeps = (configPath: string): StepDeps => {
     now: () => new Date(),
     targetHealth: (repo, branch) =>
       evaluateTargetHealth(
-        { repo, branch, required, ignored, ignoredPaths },
+        { repo, branch, required, ignored, ignoredPaths, gateWorkflows: [primaryWorkflow, ...(owner.gate_workflows ?? [])] },
         { viewBranchHeadSha, listCheckRunsSnapshot, listWorkflowRunsForSha, viewCommitSummary },
       ),
     targetHealthPolicy,

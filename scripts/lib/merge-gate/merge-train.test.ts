@@ -406,6 +406,28 @@ describe('evaluateTargetHealth cancelled runs (#2937)', () => {
     expect(judge([row(1, 'cancelled', 11), row(2, 'success', 12)], dispatch).health.verdict).toBe('red');
   });
 
+  test('#2937 an unreadable runs read judges without producers, and an ignored check reads none', () => {
+    let runReads = 0;
+    const health = (rows: ReturnType<typeof row>[], ignored: string[]) =>
+      evaluateTargetHealth(
+        { repo: 'o/n', branch: 'main', required: [], ignored },
+        {
+          viewBranchHeadSha: () => SHA,
+          listCheckRunsSnapshot: () => ({ check_runs: rows, check_runs_total_count: rows.length }),
+          listWorkflowRunsForSha: () => {
+            runReads++;
+            throw new Error('HTTP 403');
+          },
+          viewCommitSummary: () => ({ sha: SHA, files: [], parentShas: [], filesTruncated: false }),
+        },
+      );
+    const preview = { ...row(2, 'failure', 12), name: 'Vercel' };
+    expect(health([row(1, 'success', 11), preview], ['^Vercel']).verdict).toBe('green');
+    expect(runReads).toBe(0);
+    expect(health([row(1, 'failure', 11)], [])).toMatchObject({ verdict: 'red', failing: ['verify'] });
+    expect(runReads).toBe(1);
+  });
+
   test('#2937 the workflow runs are read only when a check did not pass', () => {
     expect(judge([row(1, 'success', 11)], []).runReads).toBe(0);
     expect(judge([row(1, 'cancelled', 11)], []).runReads).toBe(1);

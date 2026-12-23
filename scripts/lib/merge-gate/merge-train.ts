@@ -163,11 +163,11 @@ export type TargetHealthReader = HeadChecksReader & {
  * Fails closed on red checks, unreadable responses, truncated commit file lists, or non-ignored commits.
  */
 export const evaluateTargetHealth = (
-  { repo, branch, required, ignored, ignoredPaths = [] }: { repo: string; branch: string; required: readonly string[]; ignored: readonly string[]; ignoredPaths?: readonly string[] },
+  { repo, branch, required, ignored, ignoredPaths = [], gateWorkflows = [] }: { repo: string; branch: string; required: readonly string[]; ignored: readonly string[]; ignoredPaths?: readonly string[]; gateWorkflows?: readonly string[] },
   reader: TargetHealthReader,
 ): CiVerdict => {
   const judgeSha = (sha: string): { verdict: CiVerdict; hasRequired: boolean } => {
-    const checks = readHeadChecks(repo, sha, reader, required);
+    const checks = readHeadChecks(repo, sha, reader, { requiredChecks: required, gateWorkflows, ignoredChecks: ignored });
     const onTip = required.filter((name) => checks.some((c) => c.name === name));
     if (onTip.length > 0 || required.length === 0) {
       return { verdict: ciVerdict(checks, { requiredChecks: onTip, ignoredChecks: [...ignored] }), hasRequired: true };

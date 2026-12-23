@@ -46,14 +46,16 @@ describe('ci-verdict CLI', () => {
   const row = (id: number, conclusion: string, name = 'test') => ({ id, name, status: 'completed', conclusion, check_suite: { id } });
   const run = (suite: number, conclusion: string, workflow = 5) =>
     ({ check_suite_id: suite, workflow_id: workflow, event: 'pull_request', head_branch: 'feat', pull_requests: [{ number: 7, base: { ref: 'main' } }], conclusion });
-  const exitWithRuns = (checkRuns: unknown[], workflowRuns: unknown[], required: string[] = []) => {
+  const exitWithRuns = (checkRuns: unknown[], workflowRuns: unknown[], required: string[] = [], config: Record<string, unknown> = {}) => {
     let status: number | null = null;
     withFiles((dir) => {
       const checks = path.join(dir, 'checks.json');
       const runs = path.join(dir, 'runs.json');
       fs.writeFileSync(checks, JSON.stringify({ total_count: checkRuns.length, check_runs: checkRuns }));
       fs.writeFileSync(runs, JSON.stringify({ workflow_runs: workflowRuns }));
-      const argv = ['run', script, '--checks', checks, '--runs', runs, '--config', path.join(dir, 'none.json'), ...required.flatMap((r) => ['--required', r])];
+      const configPath = path.join(dir, 'config.json');
+      fs.writeFileSync(configPath, JSON.stringify(config));
+      const argv = ['run', script, '--checks', checks, '--runs', runs, '--config', configPath, ...required.flatMap((r) => ['--required', r])];
       status = spawnSync('bun', argv, { encoding: 'utf-8' }).status;
     });
     return status;
@@ -63,6 +65,16 @@ describe('ci-verdict CLI', () => {
     const rows = [row(1, 'success'), row(2, 'cancelled')];
     expect(exitWithRuns(rows, [run(1, 'success'), run(2, 'cancelled')])).toBe(0);
     expect(exitWithRuns(rows, [run(1, 'success'), run(2, 'cancelled')], ['test'])).toBe(0);
+  });
+
+  test('#2937 a cancelled job no successful run has, and a gate job that never succeeded, stay red', () => {
+    const runs = [run(1, 'success'), run(2, 'cancelled')];
+    expect(exitWithRuns([row(1, 'success', 'test (a)'), row(2, 'cancelled', 'test (b)')], runs)).toBe(1);
+    expect(exitWithRuns([row(1, 'skipped', 'e2e'), row(2, 'cancelled', 'e2e (chrome)')], runs)).toBe(1);
+    const gate = { decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'gate' } } };
+    const gateRows = [row(1, 'success', 'gate / a (1)'), row(2, 'cancelled', 'gate / a')];
+    expect(exitWithRuns(gateRows, runs)).toBe(0);
+    expect(exitWithRuns(gateRows, runs, [], gate)).toBe(1);
   });
 
   test('#2937 another workflow, a failure, a skip-only job and an unmet required check stay not green', () => {
