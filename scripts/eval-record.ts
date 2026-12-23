@@ -19,11 +19,13 @@ import {
 import {
   buildManifest,
   classifyInfraFailure,
+  fileSha256,
   loadReviewerMeta,
   loadWorkerSpec,
   workerSpecHash,
 } from './lib/eval/fixture-spec.ts';
 import { classifyRunFailure } from './lib/eval/classify-run-failure.ts';
+import { walkFilesAbs } from './lib/fs.ts';
 import { sandboxIsolationEnv, stripSandboxHostEnv, withEvalSandbox, type EvalSandboxHandle } from './lib/eval/sandbox.ts';
 import { assertCanaries, sanitizeTranscript } from './lib/eval/transcript-sanitizer.ts';
 import { EvalInfraError } from './lib/eval/types.ts';
@@ -231,6 +233,26 @@ export function sandboxRunEnv(sb: Pick<EvalSandboxHandle, 'env' | 'stateDir'>, e
   });
 }
 
+/**
+ * A session runs the built plugin, `recordedInputs` hashes `src/`: build first, and refuse when that changed the
+ * plugin. A repo with no build script has nothing to compare.
+ */
+function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
+  if (!fs.existsSync(path.join(repoRoot, 'scripts', 'build.ts'))) return;
+  const digest = (): string =>
+    fs.existsSync(pluginDir)
+      ? JSON.stringify(walkFilesAbs(pluginDir).sort().map((f) => [f, fileSha256(f)]))
+      : '';
+  const before = digest();
+  const build = spawnSync('bun', ['run', 'scripts/build.ts'], { cwd: repoRoot, encoding: 'utf-8' });
+  if (build.status !== 0) throw new Error(`build failed, nothing recorded: ${build.stderr || build.stdout}`);
+  if (digest() !== before) {
+    throw new Error(
+      `${path.relative(repoRoot, pluginDir)} was out of sync with src/ and has been rebuilt; nothing recorded. Review the change and run eval:record again.`,
+    );
+  }
+}
+
 export interface RecordOptions {
   repoRoot: string;
   evalsRoot: string;
@@ -267,6 +289,9 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
 
   const recorded: string[] = [];
   const skipped: string[] = [];
+  assertPluginBuilt(options.repoRoot, pluginDir);
+  // Hashed right after the build: a source edited during a session is not the prompt it ran on.
+  const inputsAtBuild = new Map(targets.map((fx) => [fx.id, promptInputs(buildEntry(options.repoRoot, fx).inputs)]));
 
   for (const fx of targets) {
     const isFresh =
@@ -279,8 +304,7 @@ export async function recordFixtures(options: RecordOptions): Promise<RecordSumm
       continue;
     }
 
-    // Read before the run: a source edited during the session must not count as the prompt it ran on.
-    const recordedInputs = promptInputs(buildEntry(options.repoRoot, fx).inputs);
+    const recordedInputs = inputsAtBuild.get(fx.id);
 
     if (fx.kind === 'worker') {
       const spec = loadWorkerSpec(fx.dir, { repoRoot: options.repoRoot });

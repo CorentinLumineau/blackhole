@@ -5,6 +5,7 @@
       "proof": {
         "behavioural": 7,
         "syntheticSeed": 4,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 37
       },
@@ -29,6 +30,7 @@
       "proof": {
         "behavioural": 1,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 11
       },
@@ -53,6 +55,7 @@
       "proof": {
         "behavioural": 1,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 13
       },
@@ -77,6 +80,7 @@
       "proof": {
         "behavioural": 46,
         "syntheticSeed": 2,
+        "notReRecorded": 0,
         "registration": 0,
         "none": 24
       },

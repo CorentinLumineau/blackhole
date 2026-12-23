@@ -53,7 +53,9 @@ Decision record: ADR-135. Gate: `scripts/checks/enforcement-coverage.check.ts`, 
 
 ## Recorded fixtures
 
-A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`.
+A fixture without `provenance: synthetic-seed` is a recording. `eval:record` stores the hashes of the prompt inputs it ran on (every lock input but the `vcode:` rows) as `recordedInputs`, in a worker's `manifest.json` or a reviewer's `meta.json`. When they differ from the current inputs, or are absent, `eval:lock check` prints the fixture as not re-recorded (its exit code is unchanged), `eval:score` counts it as `notReRecorded` instead of `covered`, and `eval:record` records it again without `--force`. A row proven only by such a recording counts as `notReRecorded` in the proof table, not `behavioural`.
+
+The comparison covers the lock's inputs only: the composed prompt, the fixture's own files and seeds, and the listed audit modules. A reference the agent reads on demand is not compared. Because the session runs the built plugin, `eval:record` builds first and records nothing when that build changes `plugins/blackhole-claude/`.
 
 ## Exemption-budget ratchet
 

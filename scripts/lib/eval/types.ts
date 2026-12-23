@@ -220,6 +220,7 @@ export interface DimensionScore {
   proof: {
     behavioural: number;
     syntheticSeed: number;
+    notReRecorded: number;
     registration: number;
     none: number;
   };

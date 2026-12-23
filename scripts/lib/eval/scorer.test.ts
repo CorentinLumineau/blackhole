@@ -294,6 +294,7 @@ describe('eval scorer', () => {
     expect(score.dimensions.security.proof).toEqual({
       behavioural: 2,
       syntheticSeed: 1,
+      notReRecorded: 0,
       registration: 0,
       none: 0,
     });
@@ -317,6 +318,7 @@ describe('eval scorer', () => {
     expect(score.dimensions.workflow.proof).toEqual({
       behavioural: 2,
       syntheticSeed: 1,
+      notReRecorded: 0,
       registration: 0,
       none: 0,
     });
@@ -374,7 +376,43 @@ describe('eval scorer', () => {
 
     expect(score.dimensions.security.liveCoverage).toMatchObject({ covered: 0, notReRecorded: 1, staleLock: 0 });
     expect(score.reviewer.liveCoverage).toMatchObject({ covered: 0, notReRecorded: 1, staleLock: 0 });
+    expect(score.dimensions.security.proof).toMatchObject({ behavioural: 0, notReRecorded: 1, syntheticSeed: 0 });
     expect(formatScoreReport(score)).toContain('notReRecorded=1');
+  });
+
+  it('proves a row by a stale recording only while nothing better does, and flags the drop (#2874)', () => {
+    const rows = [
+      makeRow('V-SEC-01', 'behavioural', ['fixtures/evals/incidents/inc-stale']),
+      makeRow('V-SEC-02', 'behavioural', ['fixtures/evals/incidents/inc-stale', 'scripts/unit.test.ts']),
+    ];
+    const reviewer = {
+      id: 'inc-stale',
+      kind: 'reviewer' as const,
+      reviewerKind: 'incident' as const,
+      dir: 'fixtures/evals/incidents/inc-stale',
+      pass: true,
+      expected_vcodes: ['V-SEC-01'],
+      missing: [],
+      underSeverity: [],
+      cleanBlocksCount: 0,
+    };
+    const make = (provenance: string | undefined, stale: string[]) =>
+      scoreDimensions({
+        rows,
+        workers: [],
+        reviewers: [{ ...reviewer, provenance }],
+        lockFresh: { 'inc-stale': true },
+        notReRecorded: new Set(stale),
+      });
+
+    const stale = make(undefined, ['inc-stale']);
+    expect(stale.dimensions.security.proof).toMatchObject({ behavioural: 1, notReRecorded: 1 });
+
+    const dropped = compareScoreToBaseline(stale, make(undefined, []));
+    expect(dropped.regressions.some((r) => r.includes('security: proof.behavioural dropped'))).toBe(true);
+
+    const graduated = compareScoreToBaseline(stale, make('synthetic-seed', []));
+    expect(graduated.regressions.filter((r) => r.includes('proof.'))).toEqual([]);
   });
 
   it('allows graduating synthetic-seed to recorded in compareScoreToBaseline, but flags downgrades or drops', () => {
@@ -428,7 +466,8 @@ describe('eval scorer', () => {
   });
 
   it('scores the live repo cleanly and formats human-readable output', () => {
-    const score = scoreDimensions(collectScoreInputs(REPO_ROOT));
+    const input = collectScoreInputs(REPO_ROOT);
+    const score = scoreDimensions(input);
     const text = formatScoreReport(score);
     expect(text).toContain('Assertion health');
     expect(text).toContain('Live coverage');
@@ -436,14 +475,16 @@ describe('eval scorer', () => {
     expect(text).toContain('syntheticSeed');
     expect(score.reviewer.assertionHealth.failing).toBe(0);
     expect(score.reviewer.liveCoverage.staleLock).toBe(0);
-    // Only a re-recorded fixture counts as covered or behavioural: a synthetic seed must inflate neither.
-    expect(score.dimensions.security.liveCoverage.covered).toBe(1);
-    expect(score.dimensions.security.liveCoverage.syntheticSeed).toBeGreaterThan(0);
-    expect(score.dimensions.security.proof.behavioural).toBe(1);
-    expect(score.dimensions.security.proof.syntheticSeed).toBeGreaterThan(0);
-    // The clean reviewer fixture was recorded against an older reviewer prompt.
-    expect(score.reviewer.liveCoverage.covered).toBe(0);
-    expect(score.reviewer.liveCoverage.notReRecorded).toBe(1);
-    expect(score.reviewer.liveCoverage.syntheticSeed).toBe(score.reviewer.fixtures - 1);
+    // Invariants only: a prompt edit or a new recording moves these counts and must not turn CI red.
+    const recorded = input.reviewers.filter((r) => r.provenance !== 'synthetic-seed').length;
+    const live = score.reviewer.liveCoverage;
+    expect(live.covered + live.notReRecorded).toBe(recorded);
+    expect(live.syntheticSeed).toBe(score.reviewer.fixtures - recorded);
+    for (const d of Object.values(score.dimensions)) {
+      const { none, ...judged } = d.liveCoverage;
+      expect(Object.values(judged).reduce((a, b) => a + b, 0)).toBe(d.assertionHealth.applicable);
+      expect(Object.values(d.proof).reduce((a, b) => a + b, 0)).toBe(d.rows);
+      expect(none).toBe(d.rows - d.assertionHealth.applicable);
+    }
   });
 });

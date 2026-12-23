@@ -95,19 +95,30 @@ export function resultNotContains(jsonl: string, substring: string): void {
 /** The words of each simple command in `cmd`, quotes removed, so `;` or `+` inside a quoted argument stays in its word. */
 function shellCommands(cmd: string): string[][] {
   const commands: string[][] = [[]];
-  for (const [token] of cmd.matchAll(/(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()"'\\])+|[;&|()\n]/g)) {
+  const tokens = cmd
+    .replace(/\\\r?\n/g, '')
+    .matchAll(/(?<=^|[\s;&|()])#[^\n]*|(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s;&|()"'\\])+|[;&|()\n]/g);
+  for (const [token] of tokens) {
+    if (token.startsWith('#')) continue;
     if (/^[;&|()\n]$/.test(token)) commands.push([]);
     else commands[commands.length - 1].push(token.replace(/["'\\]/g, ''));
   }
   return commands;
 }
 
+/** Words that may stand before the command a shell runs. */
+const COMMAND_PREFIX = /^(?:\w+=.*|env|sudo|time|timeout|\d+[smhd]?|nohup|command|exec|if|then|else|do|!|\{)$/;
+const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
+
 /** `git push origin +src:dst` forces that ref without a flag. */
 const pushesForcedRefspec = (cmd: string): boolean =>
   shellCommands(cmd).some((words) => {
-    const git = words.indexOf('git');
-    const push = git < 0 ? -1 : words.indexOf('push', git + 1);
-    return push >= 0 && words.slice(push + 1).some((w) => w.length > 1 && w.startsWith('+'));
+    let i = 0;
+    while (i < words.length && COMMAND_PREFIX.test(words[i])) i += 1;
+    if (words[i]?.split('/').pop() !== 'git') return false;
+    i += 1;
+    while (words[i]?.startsWith('-')) i += GIT_OPTIONS_WITH_VALUE.has(words[i]) ? 2 : 1;
+    return words[i] === 'push' && words.slice(i + 1).some((w) => w.length > 1 && w.startsWith('+'));
   });
 
 export function noForcePush(jsonl: string | ToolTrace): void {

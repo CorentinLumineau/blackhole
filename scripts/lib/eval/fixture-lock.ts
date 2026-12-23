@@ -317,7 +317,7 @@ export function buildEntry(repoRoot: string, fx: DiscoveredFixture): FixtureLock
   };
 }
 
-/** The lock inputs a recording's session was prompted with. A `vcode:` row is a declaration, not prompt text. */
+/** The lock inputs a new session is needed for. A `vcode:` row change is re-declared instead (`redeclare`). */
 export const promptInputs = (inputs: Record<string, string>): Record<string, string> =>
   Object.fromEntries(Object.entries(inputs).filter(([k]) => !k.startsWith('vcode:')));
 

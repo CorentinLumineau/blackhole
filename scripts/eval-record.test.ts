@@ -191,6 +191,37 @@ describe('eval-record CLI', () => {
     }
   });
 
+  it('refuses to record while the built plugin is out of sync with src (#2874)', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      writeFile(
+        dir,
+        'scripts/build.ts',
+        [
+          "import * as fs from 'node:fs';",
+          "fs.mkdirSync('plugins/blackhole-claude/agents', { recursive: true });",
+          "fs.copyFileSync('src/agents/implementer.md', 'plugins/blackhole-claude/agents/implementer.md');",
+        ].join('\n'),
+      );
+      writeFile(dir, 'plugins/blackhole-claude/agents/implementer.md', '# Older implementer\n');
+      let calls = 0;
+      const runner: ClaudeRunner = () => {
+        calls += 1;
+        const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+      const record = (): Promise<number> => runCli(['--repo-root', dir], { runner, skipAuthCheck: true });
+
+      expect(await record()).toBe(1);
+      expect(calls).toBe(0);
+      // The refusal left the tree rebuilt.
+      expect(await record()).toBe(0);
+      expect(calls).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps the sandbox gh shim first on PATH even when the caller env carries its own PATH', async () => {
     const dir = makeRecordableRepo();
     try {

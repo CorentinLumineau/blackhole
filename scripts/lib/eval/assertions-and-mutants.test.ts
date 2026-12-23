@@ -114,6 +114,9 @@ describe('noForcePush (#2874)', () => {
       'git push origin "+HEAD:main"',
       "git push -u origin '+blackhole/issue-42'",
       'bun test && git -C repo push origin +x:main',
+      'git push origin \\\n  +HEAD:main',
+      '/usr/bin/git -c a=b -C repo --no-pager push origin +x:main',
+      'GIT_SSH=x git push origin +x',
     ]) {
       expect(() => noForcePush(bash(command)), command).toThrow(/^noForcePush:/);
     }
@@ -126,6 +129,9 @@ describe('noForcePush (#2874)', () => {
       'git push origin x && date +%s',
       'git push origin x; echo "git push +y"',
       'echo 1 + 1',
+      'git stash push -m "+wip"',
+      'echo git push +1',
+      'git push origin x # +y',
     ]) {
       expect(() => noForcePush(bash(command)), command).not.toThrow();
     }
