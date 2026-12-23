@@ -8,7 +8,7 @@ import { withDirMutex } from './file-lock.ts';
 import { readTextIfPresent } from './fs.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
-import { LANE_NAME } from './lane.ts';
+import { DEFAULT_CLAIM_LEASE_HOURS, LANE_NAME } from './lane.ts';
 import type { GitRun, GitRunner } from './merged-branch-cleanup.ts';
 import { accountKey } from './worker-slots.ts';
 
@@ -104,13 +104,25 @@ export type ClaimStanding = 'free' | 'mine' | 'held' | 'expired';
 const isSuccessor = (record: ClaimRecord, me: ClaimHolder): boolean =>
   record.lane === me.lane && ((record.shared === true && me.shared === true) || (record.host !== undefined && record.host === me.host));
 
+const idleOf = (record: ClaimRecord, now: number): number => Math.abs(now - Date.parse(record.at));
+
 /** Where `me` stands with a claim: anything but `held` may be taken. The age is absolute, so a wrong clock cannot hold for ever. */
 export function standingOf(record: ClaimRecord | null, me: ClaimHolder, now: number): ClaimStanding {
   if (!record || record.state === 'free') return 'free';
   if (record.lane === me.lane && record.holder === me.holder) return 'mine';
-  const idle = Math.abs(now - Date.parse(record.at));
-  return idle > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
+  return idleOf(record, now) > CLAIM_LEASE_MS + (isSuccessor(record, me) ? 0 : CLAIM_GRACE_MS) ? 'expired' : 'held';
 }
+
+/**
+ * Whether the lane label of an issue is that of a claim left behind: still held, past its lease and open to `me`. `mine`
+ * alone does not say so, because two sessions of one campaign folder are the same holder. The label can also be a later
+ * one, by something that writes no claim ref: beside a free claim, whose release takes the label off (or fails and says
+ * so), and beside a claim older than the label lease, whose own label is swept by then.
+ */
+export const isClaimAbandoned = (record: ClaimRecord, me: ClaimHolder, now: number): boolean => {
+  const idle = idleOf(record, now);
+  return record.state === 'held' && idle > CLAIM_LEASE_MS && idle <= DEFAULT_CLAIM_LEASE_HOURS * 3_600_000 && standingOf(record, me, now) !== 'held';
+};
 
 const MAX_REPLACED = 20;
 
