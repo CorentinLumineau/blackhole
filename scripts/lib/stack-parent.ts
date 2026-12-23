@@ -72,16 +72,41 @@ export const isFilePath = (declared: string): boolean => !hasWildcard(declared) 
 export const narrowPaths = (paths: string[], defaults: string[] = []): boolean =>
   paths.length > 0 && paths.every((g) => !defaults.includes(g) && !isBroad(g));
 
-/** Overlap between two glob lists, by literal-prefix containment; used only when no concrete files are known. */
-export const touchPathsOverlap = (a: string[], b: string[]): boolean =>
-  a.some((ga) =>
-    b.some((gb) => {
-      const pa = staticPrefix(ga);
-      const pb = staticPrefix(gb);
-      if (pa === '' || pb === '') return false;
-      return pa === pb || pa.startsWith(`${pb}/`) || pb.startsWith(`${pa}/`);
-    }),
-  );
+/** Every alternative of a glob's brace groups. */
+const expandBraces = (glob: string): string[] => {
+  const group = /\{([^{}]*,[^{}]*)\}/.exec(glob);
+  if (!group) return [glob];
+  return group[1].split(',').flatMap((alt) => expandBraces(glob.slice(0, group.index) + alt + glob.slice(group.index + group[0].length)));
+};
+
+/** Whether one path segment can stand for both. Two patterns are apart only when their literal heads or tails differ. */
+const segmentsMeet = (a: string, b: string): boolean => {
+  if (a === b) return true;
+  const [wa, wb] = [hasWildcard(a), hasWildcard(b)];
+  if (!wa && !wb) return false;
+  if (!wa) return new Bun.Glob(b).match(a);
+  if (!wb) return new Bun.Glob(a).match(b);
+  const head = (s: string): string => s.slice(0, s.search(/[*?[{]/));
+  const tail = (s: string): string => s.split(/[*?\]}]/).at(-1)!;
+  return (head(a).startsWith(head(b)) || head(b).startsWith(head(a))) && (tail(a).endsWith(tail(b)) || tail(b).endsWith(tail(a)));
+};
+
+/** Whether two brace-free globs can reach one file. A path that ends first names a directory, so all of it. */
+const pathsMeet = (a: string, b: string): boolean => {
+  if (staticPrefix(a) === '' || staticPrefix(b) === '') return false;
+  const [sa, sb] = [a, b].map((g) => g.replace(/^(\.\/)+|\/+$/g, '').split('/'));
+  for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
+    if (sa[i] === '**' || sb[i] === '**') return true;
+    if (!segmentsMeet(sa[i], sb[i])) return false;
+  }
+  return true;
+};
+
+/** Overlap between two glob lists, segment by segment; used only when no concrete files are known. */
+export const touchPathsOverlap = (a: string[], b: string[]): boolean => {
+  const right = b.flatMap(expandBraces);
+  return a.flatMap(expandBraces).some((ga) => right.some((gb) => pathsMeet(ga, gb)));
+};
 
 /** True when any of `globs` matches any concrete file path. */
 export const globsMatchFiles = (globs: string[], files: string[]): boolean =>
