@@ -27,7 +27,7 @@ test('a placeholder worker branch is given with its lane form', () => {
   const fixed = docs.flatMap(({ file, text }) => {
     const lines = text.split('\n');
     return lines.flatMap((line, i) =>
-      /blackhole\/issue-(?:N\b|<)/.test(line) && !/lane/.test(lines.slice(Math.max(0, i - 1), i + 2).join(' ')) ? [`${file}:${i + 1}`] : [],
+      /blackhole\/issue-(?:N\b|<)/.test(line) && !/(?:\$\{lane\}|<lane>)\/issue-/.test(lines.slice(Math.max(0, i - 1), i + 2).join(' ')) ? [`${file}:${i + 1}`] : [],
     );
   });
   expect(fixed).toEqual([]);

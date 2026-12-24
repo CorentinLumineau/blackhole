@@ -26,7 +26,7 @@ Read at commit `0b46a64ec`. Script results were reproduced by running the named 
 ### F2: CONFIRMED: conflict and recovery steps name `blackhole/issue-N` on a lane
 
 - **file:line**: `src/references/gate-modules/05-conflict-resolution-gate.md:29`, also `recovery-protocol.md:63`, `epic-orchestration.md:132`
-- **severity**: MEDIUM, gain 5, effort 1. Issue #3066
+- **severity**: MEDIUM, gain 5, effort 1 (2 with F8). Issue #3066
 - **wrong output**: `workerBranchFor(12, 'claude')` gives `claude/issue-12`; the text pushes `blackhole/issue-12`.
 
 ### F3: CONFIRMED: the journeys check reads the wrong path
@@ -77,6 +77,7 @@ the ledger check.
 
 ## Scanned without a finding
 
-`gates`, `gate-modules`, `audits`, `audit-modules`, `planner-tracks`, the hunt guides and the schema, launch, state and status references.
+`gates`, `gate-modules`, `audits`, `audit-modules`, `planner-tracks`, the hunt guides, the schema, launch, state and status references,
+`doc-governance.md`, `claude-code-native.md` and `model-routing.md`.
 With wave 4, every file of `src/references` has been read. Not compared value by value: the defaults of
 `config-template.md` outside `usage_budget`, `catchup` and `agent_wait`, and the page layout in `status-page.md`.

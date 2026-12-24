@@ -132,7 +132,8 @@ a separate regex replace) — a git merge driver is not.
 2-retry-then-reclassify convention; no new configurable threshold)
 
 - **Attempt 1**: first, if the PR is stacked on a parent that is still open, do not rebase or
-  cherry-pick: follow § Stacked child while its parent is open. Next, if `queue.json`'s
+  cherry-pick: follow § Stacked child while its parent is open. An adopted PR (its queue entry has `adopted`) is
+  never rebased or force-pushed (ADR-084): `git merge origin/<target_branch>` into it. Next, if `queue.json`'s
   `merge_after`/`depends_on` shows an issue that (a) this issue
   depends on and (b) merged *after* this issue's worktree branch point — the stacked-branch
   signal is already known — do not rebase or cherry-pick: follow § Stacked child after its parent
@@ -215,7 +216,9 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
 ## Worker delegation (5-Field Delegation Contract)
 
-1. **Objective**: rebase/cherry-pick issue #N's branch onto current `origin/<target_branch>`. For a
+1. **Objective**: rebase/cherry-pick PR #P of issue #N onto current `origin/<target_branch>`, naming its head
+   branch `<headRefName>` and head commit `<headRefOid>` (`gh pr view <P> --json headRefName,headRefOid`): an adopted or
+   reopened PR has another head than `${lane}/issue-N`. For an adopted PR, merge `origin/<target_branch>` into it. For a
    stacked child, merge a branch into it instead and name that branch: `origin/<parent_branch>`
    (§ Stacked child while its parent is open) or `origin/<target_branch>`
    (§ Stacked child after its parent merges). Resolve
@@ -223,12 +226,25 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 2. **Output format**: `worker-schemas.md` implementer contract — `status: complete` (rebase or merge
    succeeded, pushed) or `status: blocked, escalation_trigger: merge_conflict_semantic,
    conflict_hunks: [...]`.
-3. **Scope boundaries**: git/build/lint/test commands only in the existing `wt-<issue>` worktree
-   (recreate via the same `git worktree add ... origin/<target_branch>` command as `phase-implement.md`'s
-   checklist if it was pruned; under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on the existing branch, replaces both) — no edits outside conflict resolution and the mandatory rebuild.
+3. **Scope boundaries**: git/build/lint/test commands only in a worktree that starts at the PR's head commit: the
+   existing `wt-<issue>` when its `git rev-parse HEAD` is `<headRefOid>`, else a new one (never one opened from
+   `origin/<target_branch>`: it does not hold the PR's commits, and the push would erase them):
+
+   ```bash
+   git -C <repo-root> fetch origin <headRefName>
+   git -C <repo-root> worktree add --detach <scratchpad>/wt-<issue>-conflict <headRefOid>
+   ```
+
+   Under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on
+   the existing branch, replaces both. No edits outside conflict resolution and the mandatory rebuild.
 4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick` (`git merge` for a stacked child),
-   the project's build/lint/test commands, `git push --force-with-lease` (a plain `git push` for a
-   stacked child).
+   the project's build/lint/test commands, and one push to the head branch, which works from a detached HEAD and
+   refuses a head that moved (a stacked child or an adopted PR pushes without the lease flag):
+
+   ```bash
+   git -C <worktree> push --force-with-lease=<headRefName>:<headRefOid> origin HEAD:refs/heads/<headRefName>
+   ```
+
 5. **Stop condition**: branch pushed and green (complete), or a captured, non-empty
    `conflict_hunks[]` returned (blocked) — never a silent partial state.
 

@@ -60,7 +60,7 @@ When ambiguous overlaps occur (one file matches multiple issues), escalate to co
 |-----------|--------|
 | All dirty files map to **one** issue `#N` and worktree is `wt-N` | **Resume** — clean staging if needed, re-spawn implementer |
 | Dirty files map to **multiple** issues, changes are **uncommitted** only | **Split** — per-issue partial stash or `git add -p` by touch_paths; park non-target files in stash tagged `recovery-issue-<N>`; one issue at a time |
-| Dirty files map to multiple issues but include **commits** on wrong branch | **Cherry-pick** — identify commits per issue (`git log --oneline`), cherry-pick onto each issue's own branch (`${lane}/issue-N`, or `blackhole/issue-N` with no lane) in correct worktrees |
+| Dirty files map to multiple issues but include **commits** on wrong branch | **Cherry-pick** — identify commits per issue (`git log --oneline`), cherry-pick onto the head branch of each issue's open PR, else its own branch (`${lane}/issue-N`, or `blackhole/issue-N` with no lane) in correct worktrees |
 | Unmappable files, corrupted state, or wrong base branch | **Abort** — `git stash push -u -m "recovery-abort-wt-<issue> <ISO8601>"` or discard if user approves; check for unpushed commits before removal exactly as §6(c) — `--force` bypasses git's own dirty-tree refusal, not this check; `git worktree remove --force` (§6(c) for the exact standalone/literal-path form); reset queue issue to `ready` / re-plan |
 | Worktree branch PR already merged | **Stale cleanup** — see Example (c); check for unpushed commits before removal; no cherry-pick unless unmerged commits remain |
 
