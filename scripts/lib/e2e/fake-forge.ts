@@ -509,6 +509,7 @@ export type ForgeContext = {
   jq?: (filter: string, json: string) => { ok: true; out: string } | { ok: false; err: string };
 };
 
+/** A pull request the forge still follows: neither closed nor merged. */
 export const isOpenPr = (p: ForgeState['prs'][number]): boolean => (p.state ?? 'open') === 'open' && !p.merged_at;
 
 /** Open PRs whose branch the origin moved get its commit as their head, as a forge follows a pushed branch; `state`
