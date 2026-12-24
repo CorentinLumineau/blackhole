@@ -127,9 +127,14 @@ type Sink = {
   queue: Loaded;
   issueFor: (issueNumber: unknown) => Record<string, unknown> | null;
   routeFor: (issueNumber: unknown) => Record<string, unknown> | null;
+  /** Whether free text tied to any of these issues must stay out of the journal. */
+  withheld: (issues: readonly number[]) => boolean;
   add: (rec: Omit<DecisionRecord, 'repo'>) => void;
   skip: (n?: number) => void;
 };
+
+/** Stands for the text of a decision tied to a security-sensitive issue. */
+const WITHHELD_TEXT = 'Security-sensitive decision (details withheld)';
 
 /** Owner rows. `readDecisions` validates and drops rows silently, so the raw row count is read only to count what it dropped. */
 function projectOwner(sink: Sink): void {
@@ -143,10 +148,11 @@ function projectOwner(sink: Sink): void {
     sink.skip(rows === null ? 1 : rows - valid.length);
     valid.forEach((d, i) => {
       const issues = [...new Set([...(d.refs ?? []), ...(d.concept_approval ? [d.concept_approval.issue] : [])])].filter((n) => Number.isInteger(n) && n > 0);
+      const redacted = sink.withheld(issues);
       add({
         id: d.id ? `owner:${d.id}` : `${DECISIONS_FILE}#${i}`,
         kind: 'owner', at: d.date, actor: 'owner', refs: { issues, prs: [] },
-        text: d.text, reason: null, outcome: str(d.answer), pareto: null,
+        text: redacted ? WITHHELD_TEXT : d.text, reason: null, outcome: redacted ? null : str(d.answer), pareto: null,
         source: { store: DECISIONS_FILE, locator: `decisions[${i}]` },
       });
     });
@@ -155,14 +161,14 @@ function projectOwner(sink: Sink): void {
 
 /** Parked questions: a malformed file makes the reader throw, which counts as one skipped source. */
 function projectParked(sink: Sink): void {
-  const { campaignDir, opts, add } = sink;
+  const { campaignDir, add } = sink;
   try {
     for (const d of readPendingDecisions(campaignDir).decisions) {
       const refs = posInts(d.blocks);
-      const redacted = !opts.includeSecurityText && refs.some((n) => isSecuritySensitive(sink.issueFor(n), sink.routeFor(n)));
+      const redacted = sink.withheld(refs);
       add({
         id: `parked:${d.id}`, kind: 'parked', at: d.created_at, actor: 'orchestrator', refs: { issues: refs, prs: [] },
-        text: redacted ? 'Security-sensitive decision (details withheld)' : d.question,
+        text: redacted ? WITHHELD_TEXT : d.question,
         reason: redacted ? null : str(d.evidence), outcome: 'open', pareto: null,
         source: { store: 'pending-decisions.json', locator: d.id },
       });
@@ -180,9 +186,10 @@ function projectScope(sink: Sink): void {
   if (entries) sink.skip(entries.length - scope.length);
   scope.forEach((e, i) => {
     const arbitration = e.kind === 'parked' || e.kind === 'deferred';
+    const redacted = sink.withheld(e.refs ?? []);
     add({
       id: `campaign_scope#${i}`, kind: arbitration ? 'pareto' : 'owner', at: e.set_at, actor: 'owner', refs: { issues: e.refs ?? [], prs: [] },
-      text: e.text, reason: e.reason ?? null, outcome: scopeOutcome(e.kind), pareto: null,
+      text: redacted ? WITHHELD_TEXT : e.text, reason: redacted ? null : e.reason ?? null, outcome: scopeOutcome(e.kind), pareto: null,
       source: { store: 'config.json', locator: `campaign_scope.entries[${i}]` },
     });
   });
@@ -216,12 +223,13 @@ function projectLedger(sink: Sink): void {
       const outcome = f.status === 'not-worth' || (f.status === 'deferred' && scored) ? String(f.status) : null;
       if (!outcome) return;
       const vcode = str(f.vcode);
-      const redacted = Boolean(vcode?.startsWith('V-SEC-')) && !opts.includeSecurityText;
-      const text = redacted ? vcode! : str(f.summary) ?? vcode ?? 'finding';
+      const issues = [...new Set([...posInts([f.issue_ref]), ...posInts([f.deferred_to_issue])])];
+      const redacted = (Boolean(vcode?.startsWith('V-SEC-')) && !opts.includeSecurityText) || sink.withheld(issues);
+      const text = (redacted ? null : str(f.summary)) ?? vcode ?? 'finding';
       add({
         id: str(f.id) ? `pareto:${String(f.id)}` : `${ledgerFile}#${i}`,
         kind: 'pareto', at: dateOf(f.reconciled_at, f.updated_at, f.created_at, refreshed), actor: 'orchestrator',
-        refs: { issues: [...new Set([...posInts([f.issue_ref]), ...posInts([f.deferred_to_issue])])], prs: posInts([f.pr_ref]) },
+        refs: { issues, prs: posInts([f.pr_ref]) },
         text, reason: redacted ? null : str(f.reason) ?? str(f.note), outcome,
         pareto: scored ? { gain: f.gain as number, effort: f.effort as number, priority: num(f.priority) ? f.priority : (f.gain as number) * (11 - (f.effort as number)) } : null,
         source: { store: ledgerFile, locator: `findings[${i}]` },
@@ -283,10 +291,11 @@ function projectImplLog(sink: Sink): void {
       const nativeId = numbers[0] !== undefined ? String(numbers[0]) : null;
       const seen = (perIssue.get(nativeId ?? '') ?? 0) + 1;
       perIssue.set(nativeId ?? '', seen);
+      const redacted = sink.withheld(numbers);
       add({
         id: nativeId ? `impl:${nativeId}#${seen}` : `decision-log#${lineNo}`,
         kind: 'impl', at, actor: 'implementer', refs: { issues: numbers, prs },
-        text: decision, reason: why || null, outcome: kind,
+        text: redacted ? WITHHELD_TEXT : decision, reason: redacted ? null : why || null, outcome: kind,
         pareto: null, source: { store, locator: `line ${lineNo + 1}` },
       });
     });
@@ -336,6 +345,7 @@ export function buildDecisionJournal(campaignDir: string, opts: DecisionJournalO
 
   const sink: Sink = {
     campaignDir, repoRoot, section, configValue, opts, ledger, queue, issueFor, routeFor,
+    withheld: (issues) => !opts.includeSecurityText && issues.some((n) => isSecuritySensitive(issueFor(n), routeFor(n))),
     add: (rec) => {
       const full: DecisionRecord = { ...rec, repo };
       if (checkRecord(full, section).length) skipped++;
