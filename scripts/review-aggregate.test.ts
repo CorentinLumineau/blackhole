@@ -957,6 +957,41 @@ describe('review-aggregate CLI', () => {
     expect(parsed.lgtm).toBe(false);
   });
 
+  test.each(['not-fixed', undefined])('a recheck of a closed row with the verdict %p is refused, and the entry is named', async (verdict) => {
+    const reviewerFile = path.join(tmpDir, 'reviewer.json');
+    const priorFile = path.join(tmpDir, 'prior.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [], recheck: [{ finding_id: 'F-00046', verdict, evidence: 'still there' }] }), 'utf-8');
+    fs.writeFileSync(priorFile, JSON.stringify([{ ...baseFinding({ severity: 'BLOCK' }), id: 'F-00046', status: 'resolved' }]), 'utf-8');
+
+    const result = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '470', '--prior-file', priorFile]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain(`recheck[0].verdict: invalid enum value "${verdict}" (expected fixed|not_fixed)`);
+  });
+
+  test.each(['fail', 'FAILED', undefined])('a criterion row of a batch PR with the verdict %p is refused, and the row is named', async (verdict) => {
+    const reviewerFile = path.join(tmpDir, 'reviewer.json');
+    const row = { criterion: 'AC1', check: 'grep', result: 'missing' };
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [], criteria: [{ ...row, issue: 1, verdict: 'PASS' }, { ...row, issue: 2, verdict }] }), 'utf-8');
+
+    const result = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '1', '--group-members', '1,2']);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('criteria[1].verdict: ');
+  });
+
+  test('a refuted verification entry without evidence is refused, so the BLOCK is not downgraded', async () => {
+    const reviewerFile = path.join(tmpDir, 'reviewer.json');
+    const verificationFile = path.join(tmpDir, 'verification.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [{ ...baseFinding({ severity: 'BLOCK' }), id: 'V1' }] }), 'utf-8');
+    fs.writeFileSync(verificationFile, JSON.stringify([{ finding_id: 'V1', verdict: 'refuted' }]), 'utf-8');
+
+    const result = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '1', '--verification-file', verificationFile]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('verification[0].evidence: required');
+  });
+
   test('resolved recheck entry prints no fail-loud stderr line', async () => {
     const reviewerFile = path.join(tmpDir, 'reviewer.json');
     const priorFile = path.join(tmpDir, 'prior.json');

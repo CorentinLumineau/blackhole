@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, RECHECK_VERDICTS, SEVERITIES, VERIFICATION_VERDICTS, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { validateArrayOf, validateCriterionRow, validateRecheckArray, validateVerificationArray } from './lib/worker-json/shared-validators.ts';
 import { isClosedFinding, type LedgerFinding } from './lib/promote-review-artifact.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
@@ -47,7 +48,7 @@ export const MAX_REVIEW_ITERATIONS = 3;
 
 export type RecheckEntry = {
   finding_id: string;
-  verdict: 'fixed' | 'not_fixed';
+  verdict: (typeof RECHECK_VERDICTS)[number];
   evidence: string;
 };
 
@@ -59,7 +60,7 @@ export type RecheckEntry = {
 // has a fixed meaning tied to fix-verification (review-core.md § Recheck mode).
 export type VerificationEntry = {
   finding_id: string;
-  verdict: 'confirmed' | 'refuted';
+  verdict: (typeof VERIFICATION_VERDICTS)[number];
   evidence: string;
 };
 
@@ -690,18 +691,9 @@ function isFindingArray(value: unknown): value is Finding[] {
   return Array.isArray(value);
 }
 
-function isVerificationEntryArray(value: unknown): value is VerificationEntry[] {
-  return (
-    Array.isArray(value) &&
-    value.every((entry) => {
-      if (typeof entry !== 'object' || entry === null) return false;
-      const obj = entry as Record<string, unknown>;
-      return (
-        typeof obj.finding_id === 'string' &&
-        (obj.verdict === 'confirmed' || obj.verdict === 'refuted')
-      );
-    })
-  );
+/** The aggregate skips a verdict it does not know, which would turn an entry that blocks into an approval. */
+function refuseWrongEntries(source: string, errors: string[]): void {
+  if (errors.length > 0) throw new Error(`${source}: ${errors.join('; ')} — ask the reviewer for a corrected return`);
 }
 
 if (import.meta.main) {
@@ -734,6 +726,10 @@ if (import.meta.main) {
     if (!isReviewerInput(reviewerRaw)) {
       throw new Error('reviewer file: invalid reviewer JSON shape');
     }
+    refuseWrongEntries('reviewer file', [
+      ...validateRecheckArray(reviewerRaw.recheck ?? [], 'recheck'),
+      ...validateArrayOf(reviewerRaw.criteria ?? [], 'criteria', validateCriterionRow),
+    ]);
 
     // See GIT_CAPABLE_REVIEWER_AGENTS.
     if (!reviewerAgent) {
@@ -778,12 +774,8 @@ if (import.meta.main) {
     let verification: VerificationEntry[] | undefined;
     if (verificationFile) {
       const verificationRaw = readJsonFile(verificationFile, 'verification file');
-      if (!isVerificationEntryArray(verificationRaw)) {
-        throw new Error(
-          'verification file: expected JSON array of { finding_id, verdict, evidence }',
-        );
-      }
-      verification = verificationRaw;
+      refuseWrongEntries('verification file', validateVerificationArray(verificationRaw, 'verification'));
+      verification = verificationRaw as VerificationEntry[];
     }
 
     let convergence: { reviewIteration: number } | undefined;

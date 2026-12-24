@@ -46,6 +46,9 @@ canonical top-level spelling is `pr_number`, defined once in
 [`implementer-schemas.md`](implementer-schemas.md) § `pr_number` and cited here rather than
 restated.
 
+An entry of `recheck`, `verification` or `criteria` with another verdict, or without one of its fields,
+is refused by the return check and by `review-aggregate.ts`, which exits 1 and names the entry.
+
 ### `recheck` (optional — recheck-mode fast path, issue #214)
 
 Carries one entry per prior finding named in the recheck-mode prompt, verifying whether the
