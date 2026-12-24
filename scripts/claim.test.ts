@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -428,6 +428,17 @@ describe('runClaim', () => {
     const refused: Array<[object[], boolean?]> = [[[]], [[hold], false], [[hold, release]], [[hold, { ...release, date: 'yesterday' }]]];
     for (const [decisions, draft] of refused) {
       expect(await claim(decisions, draft)).toMatchObject({ verdict: 'CAP-REACHED', open_agent_prs: 1 });
+    }
+    // Holds that could not be read are the one refusal the operator has to repair a file for.
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await claim([hold, { ...release, date: 'yesterday' }]);
+      expect(error.mock.calls.flat().join('\n')).toMatch(/owner holds not read.*decision 2 has no valid "date"/);
+      error.mockClear();
+      await claim([hold]);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      error.mockRestore();
     }
   });
 

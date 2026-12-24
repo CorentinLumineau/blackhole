@@ -751,6 +751,7 @@ describe('pattern modes (--tag-pattern, --promote)', () => {
 describe('fetchUntrackedIssue and --tag-pattern', () => {
   test('reads the issue over REST, and null without a repo or on a forge error', () => {
     const get = spyOn(forgeCli, 'runGhApiRestJson').mockReturnValue({ number: 9, state: 'open', title: 'T', body: 'B', labels: [] } as never);
+    const error = spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(fetchUntrackedIssue(9, null)).toBeNull();
       expect(get).not.toHaveBeenCalled();
@@ -759,8 +760,11 @@ describe('fetchUntrackedIssue and --tag-pattern', () => {
       get.mockImplementation(() => {
         throw new Error('rate limited');
       });
+      expect(error).not.toHaveBeenCalled();
       expect(fetchUntrackedIssue(9, 'acme/widgets')).toBeNull();
+      expect(error.mock.calls).toEqual([['issue #9 of acme/widgets not read: rate limited']]);
     } finally {
+      error.mockRestore();
       get.mockRestore();
     }
   });

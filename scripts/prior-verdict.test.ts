@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as forgeCli from './lib/forge-adapter/cli.ts';
 import { makeTempDir } from './lib/fs.ts';
-import { readAdrFile } from './prior-verdict.ts';
+import { githubLookup, readAdrFile } from './prior-verdict.ts';
 
 const root = path.resolve(import.meta.dirname);
 const script = path.join(root, 'prior-verdict.ts');
@@ -36,6 +37,25 @@ describe('readAdrFile', () => {
   test('an absent ADR or decisions dir resolves to null', () => {
     expect(readAdrFile(dir, 'ADR-999')).toBeNull();
     expect(readAdrFile(path.join(dir, 'nope'), 'ADR-080')).toBeNull();
+  });
+});
+
+describe('githubLookup', () => {
+  test('a cited issue that cannot be read resolves to null and names the cause', () => {
+    const get = spyOn(forgeCli, 'runGhApiRestJson').mockReturnValue({ number: 7, state: 'closed', title: 'T', body: '', labels: [] } as never);
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(githubLookup('o/r', 7)).toEqual({ state: 'CLOSED' });
+      expect(error).not.toHaveBeenCalled();
+      get.mockImplementation(() => {
+        throw new Error('HTTP 403: rate limited');
+      });
+      expect(githubLookup('o/r', 7)).toBeNull();
+      expect(error.mock.calls).toEqual([['prior-verdict: o/r#7 not read: HTTP 403: rate limited']]);
+    } finally {
+      get.mockRestore();
+      error.mockRestore();
+    }
   });
 });
 

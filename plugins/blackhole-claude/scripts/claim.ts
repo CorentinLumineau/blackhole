@@ -8,6 +8,7 @@ import { readDecisions } from './lib/campaign-status/record.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
+import { errorLine } from './lib/error-line.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ClaimGuard, ClaimResult, ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -100,7 +101,8 @@ function readHolds(campaignDir: string): (pr: number) => boolean {
   const issues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
   try {
     return answeredPrHolds(issues, readDecisions(campaignDir, true));
-  } catch {
+  } catch (error) {
+    console.error(`claim: owner holds not read, so held drafts count toward the open pull request cap: ${errorLine(error)}`);
     return () => false;
   }
 }

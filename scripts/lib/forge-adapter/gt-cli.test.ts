@@ -177,6 +177,26 @@ describe('gt-cli', () => {
       expect(!probe.ok && probe.detail).toContain('gt auth login --host URL');
     });
 
+    test('a login list gt could not give is named, so "no login" is not taken for a missing one', () => {
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        probeWith(fixture('auth-status-empty.json'));
+        probeGt();
+        expect(error).not.toHaveBeenCalled();
+        spy.mockRestore();
+        probeWith('not json');
+        probeGt();
+        spy.mockRestore();
+        spy = routeSpawn(() => spawned('', 1, 'unknown flag: --json'));
+        probeGt();
+        const [unparseable, failed] = error.mock.calls.map(([line]) => String(line));
+        expect(unparseable).toMatch(/^gt logins not read: .*JSON/);
+        expect(failed).toBe('gt logins not read: unknown flag: --json');
+      } finally {
+        error.mockRestore();
+      }
+    });
+
     test('logged in', () => {
       probeWith(fixture('auth-status.json'));
       expect(probeGt()).toEqual({ ok: true });

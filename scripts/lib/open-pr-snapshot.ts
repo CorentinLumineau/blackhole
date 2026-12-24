@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { errorLine } from './error-line.ts';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { readJsonFile, writeJsonAtomic } from './fs.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
@@ -183,7 +184,8 @@ export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapsho
       } else {
         try {
           pr.files = await io.prFiles(pr.number);
-        } catch {
+        } catch (error) {
+          console.error(`files of PR #${pr.number} not read: ${errorLine(error)}`);
           pr.files = null;
         }
       }

@@ -1,4 +1,5 @@
 import { spawnSync } from 'child_process';
+import { errorLine } from '../error-line.ts';
 import { detectForgeFromOrigin, readOriginUrl, repoPathFromOrigin } from '../forge-detection.ts';
 import { FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
 
@@ -87,14 +88,16 @@ function namedInstance({ repo, checkout = process.cwd() }: GtTarget): NamedInsta
 const hostsOf = (hosts: string[], { host, ssh }: NamedInstance): string[] =>
   hosts.filter((h) => (ssh ? hostname(h) === hostname(host) : normalizeHost(h) === normalizeHost(host)));
 
+/** The logins `gt` holds. A list it could not give reads as none, and its reason goes to stderr: the callers only say that a login is missing. */
 function readLogins(): GtAuthEntry[] {
-  const status = spawnGt(['auth', 'status', '--json', 'host,user,active,credential_available,verified']);
-  if (status.status !== 0) return [];
+  const args = ['auth', 'status', '--json', 'host,user,active,credential_available,verified'];
+  const status = spawnGt(args);
   try {
+    if (status.status !== 0) throw failure(args, status);
     const parsed: unknown = JSON.parse(status.stdout);
     return Array.isArray(parsed) ? (parsed as GtAuthEntry[]) : [];
-  } catch {
-    // unparseable output reads as "not logged in", the same as an empty list
+  } catch (error) {
+    console.error(`gt logins not read: ${errorLine(error)}`);
     return [];
   }
 }
