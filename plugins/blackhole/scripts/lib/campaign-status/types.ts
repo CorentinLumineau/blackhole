@@ -323,6 +323,8 @@ export type StatusArgs = {
   mode: StatusMode;
   campaignDir: string;
   skipGh: boolean;
+  /** `--include-security-text`, and the mode is one of the two local outputs. */
+  includeSecurityText: boolean;
   /** `--html` only: absolute output path; null ⇒ `<campaignDir>/.tmp/status.html`. */
   outPath: string | null;
   /** `--data` only: absolute directory the row files are written to; null otherwise. */
