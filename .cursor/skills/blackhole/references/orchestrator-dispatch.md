@@ -142,13 +142,14 @@ Human-in-the-Loop (HITL) & Blocker Gating) — **do not** spawn `investigator`:
 delivery-boundary command failed on network/DNS/forge/registry unavailability. **Do not spawn
 `investigator`** — no code to root-cause:
 
-1. **`queue.json` mutation**: set `status: blocked`,
+1. **`queue.json` mutation**: set `status: ready`, `phase` unchanged,
    `notes: "environmental-blocker:<blocked_step or 'unspecified'>"` (`blackhole-state.md` §
-   Write protocol).
-2. **Re-spawn `implementer` directly** — retry the blocked delivery step only, no TDD re-run.
-3. **Backstop**: classify `Transient` per `orchestrator-runtime.md` § Error Classification; the
-   existing Blocked-Iteration Counter (`checkpoint-protocol.md`) auto-escalates after 3
-   consecutive `blocked` turns to the same HITL path `merge_conflict_semantic` reaches directly.
+   Write protocol). Never `blocked`: the planner gives a `blocked` entry no unit, so nothing would retry it.
+2. **Re-spawn `implementer`** from the unit the next wave plans — retry the blocked delivery step
+   only, no TDD re-run.
+3. **Backstop**: classify `Transient` per `orchestrator-runtime.md` § Error Classification and add 1
+   to the Blocked-Iteration Counter (`checkpoint-protocol.md`, which counts these returns). After 3
+   returns in a row, set `status: blocked` and escalate to the HITL path `merge_conflict_semantic` reaches directly.
 
 **`dispatch_refused` branch**: the implementer's Dispatch Gate refused (`implementer.md` § Dispatch
 Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do not re-spawn
@@ -251,7 +252,7 @@ Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
-routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `review_iteration += 1`,
+routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `notes: "ci-red"`, `review_iteration += 1`,
 STOP merge steps 3–5); `environment` and `undiagnosed` follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
