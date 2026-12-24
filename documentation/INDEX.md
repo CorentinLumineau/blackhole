@@ -839,6 +839,7 @@
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
 | reviews/review-merge-gate-unconfigured-civerdict-still-reads-detect-passed-everything-else-skip.md | Review artifact for issue #1380 (LGTM) | review | current | on file change |
