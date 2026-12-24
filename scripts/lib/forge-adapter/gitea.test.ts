@@ -29,7 +29,7 @@ describe('GiteaForgeAdapter', () => {
     const spy = gtApi(() => ({
       stdout: [
         apiRow(12, { body: 'b', labels: [{ name: 'bug' }, { name: 'in-progress:acct-a' }], milestone: { title: 'M1' }, updated_at: '2026-11-18T14:59:42Z', assignees: [{ login: 'a' }, { login: 'b' }] }),
-        apiRow(13, { state: 'closed' }),
+        apiRow(13, { state: 'closed', closed_at: '2026-11-18T15:00:00Z' }),
       ],
       stderr: 'X-Total-Count: 2\n',
     }));
@@ -44,7 +44,7 @@ describe('GiteaForgeAdapter', () => {
       assignees: ['a', 'b'],
       updatedAt: '2026-11-18T14:59:42Z',
     });
-    expect(issues[1]).toMatchObject({ number: 13, labels: [], milestone: null, state: 'CLOSED' });
+    expect(issues[1]).toMatchObject({ number: 13, labels: [], milestone: null, state: 'CLOSED', closedAt: '2026-11-18T15:00:00Z' });
     expect(issues[1]).not.toHaveProperty('updatedAt');
     spy.mockRestore();
   });
