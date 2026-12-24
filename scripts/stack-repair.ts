@@ -833,8 +833,9 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
       const isRestored = previousBase !== null && retargetAndVerify(child, previousBase, repoSlug, forge, repoRoot);
       if (!isRestored) {
         console.error(
-          `#${childIssue}: the PR base was moved to ${parentBranch} and not put back: set it to ` +
-            `${previousBase ?? 'the one it had before, which could not be read,'} by hand`,
+          previousBase === null
+            ? `#${childIssue}: the PR base is now ${parentBranch}, and the one before the run could not be read: check that it is the right one`
+            : `#${childIssue}: the PR base was moved to ${parentBranch} and not put back: set it to ${previousBase} by hand`,
         );
       }
     }

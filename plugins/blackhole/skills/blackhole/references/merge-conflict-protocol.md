@@ -161,8 +161,9 @@ parent, not with `target_branch`. Never use a rebase or a force-push here: a reb
 `target_branch` replays the parent's commits and drops the recorded `parent_tip_sha` from the
 child's history, so the repair after the parent's merge refuses with `not-ancestor`.
 
-1. The orchestrator runs `stack-repair.ts restack --apply` in the child's worktree (full command and
-   every refusal: `phase-loop.md`, the `restack` row). It also handles a parent whose history was
+1. The orchestrator runs `stack-repair.ts restack --apply` in the child's worktree (full command:
+   `phase-loop.md`, the `restack` row). A refusal that row does not name goes to the owner with the
+   printed reason, and no worker merges. It also handles a parent whose history was
    rewritten, which a plain merge does not. Exit `0` means the child is up to date and recorded: no
    worker is needed.
 2. Only on `restack conflict`, spawn the worker (a conflict-resolution dispatch, § Worker delegation)

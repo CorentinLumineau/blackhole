@@ -2026,7 +2026,8 @@ describe('a child that changes parent', () => {
         h.moveRemoteChild();
         h.hideBase();
         expect(h.cli(...restackOnSecond)).toBe(1);
-        expect(h.output()).toContain('not put back: set it to the one it had before, which could not be read, by hand');
+        expect(h.output()).toContain(`the PR base is now ${second}, and the one before the run could not be read`);
+        expect(h.output()).not.toContain('was moved');
       },
     );
   });
