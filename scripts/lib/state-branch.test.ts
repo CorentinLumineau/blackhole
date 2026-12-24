@@ -1486,6 +1486,49 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
           fn(a, b);
         });
 
+      describe('and the published one, asked later, kept the id and was approved', () => {
+        const approvedUnderKeptId = (fn: (a: string, b: string) => void, refs = '7') =>
+          slots((a, b) => {
+            const at = (repo: string, reason: string, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, ...(refs ? ['--refs', refs] : []), '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(b, 'reason b', '20', offline);
+            at(a, 'reason a', '21', online);
+            pushState(b, 'turn end');
+            resolve(a, online, 'PD-1', 'Approve');
+            fn(a, b);
+          });
+
+        test('a refusal from the copy told the other reason is recorded, a second approval is not', () => {
+          approvedUnderKeptId((_a, b) => {
+            expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('already answered "Approve"');
+            expect(resolve(b, online, 'PD-1', 'No')).toContain('Recorded PD-1 → No');
+            expect(apply(b, 'PD-1', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('the approval is usable on both copies, also without refs', () => {
+          approvedUnderKeptId((a, b) => {
+            pullState(b, { force: true });
+            for (const repo of [a, b]) expect(apply(repo, 'PD-1', 7)).toThrow('credential does not belong to a user account');
+          }, '');
+        });
+      });
+
+      test('a late refusal names the other id only when both are about the same PR', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline, '8');
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          expect(resolve(b, online, 'PD-1', 'No')).not.toContain('It also counts against');
+          expect(apply(b, 'PD-2', 8)).toThrow('credential does not belong to a user account');
+        });
+      });
+
       test('the local approval does not outlive a refusal of the published id given here', () => {
         slots((a, b) => {
           ask(b, 'reason b', offline);
