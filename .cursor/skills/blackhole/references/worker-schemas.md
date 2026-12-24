@@ -453,7 +453,7 @@ signaled through this field's presence or absence.
 |-------|--------|----------|
 | `status` | `complete` \| `error` | yes |
 | `kind` | one of `kaizen.kinds` (e.g. `quickwins`, `best-practices`, `coverage`, `refactor`, `bug`) | yes |
-| `wave` | number | yes — matches `hunt_state.kinds.<kind>.waves` at spawn time + 1 |
+| `wave` | number | yes — the number given at spawn time, printed by `scripts/hunt-wave.ts` |
 | `territory.bands_scanned` | string[] | yes — only a band whose rows or files you read in full this wave, merged into `hunt_state.kinds.<kind>.bands_done` on completion; leave out a band whose list came back truncated or failed to load |
 | `territory.exhausted` | boolean | yes — whether no unscanned bands remain for this kind |
 | `findings` | finding[] | yes (empty array = nothing found this wave) |

@@ -662,6 +662,22 @@ describe('handle: the gh forms the live mini-campaign uses', () => {
     expect(view({ state: 'closed', merged_at: '2026-01-02T00:00:00Z' })).toMatchObject({ status: UNSCRIPTED_STATUS });
   });
 
+  test('pr list reports the mergeability GraphQL gives gh, which the REST rows behind it leave out', () => {
+    const state = withPr();
+    const prs = [{ mergeable: false }, { mergeable: true }, {}].map((pr, i) => ({ ...state.prs[0], number: 3 + i, ...pr }));
+    const list = (rows: ForgeState['prs'], json: string) => handle({ ...state, prs: rows }, ['pr', 'list', '--json', json]);
+    expect(JSON.parse(list(prs, 'number,mergeable').stdout)).toEqual([
+      { number: 3, mergeable: 'CONFLICTING' },
+      { number: 4, mergeable: 'MERGEABLE' },
+      { number: 5, mergeable: 'UNKNOWN' },
+    ]);
+    expect(JSON.parse(list([prs[0], prs[2]], 'mergeable,mergeStateStatus').stdout)).toEqual([
+      { mergeable: 'CONFLICTING', mergeStateStatus: 'DIRTY' },
+      { mergeable: 'UNKNOWN', mergeStateStatus: 'UNKNOWN' },
+    ]);
+    expect(list(prs, 'mergeStateStatus')).toMatchObject({ status: UNSCRIPTED_STATUS });
+  });
+
   test('statusCheckRollup renders the head\'s check runs and commit statuses as gh\'s CheckRun and StatusContext items', () => {
     const state = withPr();
     const sha = prRow(state.prs[0], state.repo).head.sha;

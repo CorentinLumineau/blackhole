@@ -86,22 +86,23 @@ const MERGEABILITY_WAIT_MS = 1000;
 /**
  * The PR rows, with `mergeable` read from the PR itself for each open one in `linked` whose list row does not carry it
  * (GitHub's never does) or leaves it unknown (a Gitea row that is not a draft: a draft has no answer to read). The forge computes it on demand, so after the base moved the first read only starts the work and
- * answers null: those are read once more, after one shared wait. A read that fails leaves it unknown.
+ * answers null: those are read once more, after one shared wait. The reads of one pass run together, so a wait inside
+ * `prView` (Gitea's) is served once. A read that fails leaves it unknown.
  */
 async function withMergeability(adapter: ForgeAdapter, prs: ForgePr[], linked: ReadonlySet<number>, wait: (ms: number) => Promise<void>): Promise<ForgePr[]> {
   const mergeable = new Map<number, ForgePr['mergeable']>();
   const read = async (numbers: number[]): Promise<number[]> => {
-    const unknown: number[] = [];
-    for (const n of numbers) {
+    const unknown = await Promise.all(numbers.map(async (n) => {
       try {
         const value = (await adapter.prView(n)).mergeable;
         mergeable.set(n, value);
-        if (value === null) unknown.push(n);
+        return value === null;
       } catch (error) {
         console.error(`forge-sync: mergeability of PR #${n} not read, so it stays unknown until the next sync: ${oneLine(error instanceof Error ? error.message : String(error))}`);
+        return false;
       }
-    }
-    return unknown;
+    }));
+    return numbers.filter((_, i) => unknown[i]);
   };
   const unanswered = (row: ForgePr): boolean => row.mergeable === undefined || (row.mergeable === null && !row.draft);
   const pending = await read(prs.filter((row) => row.state === 'OPEN' && unanswered(row) && linked.has(row.number)).map((row) => row.number));

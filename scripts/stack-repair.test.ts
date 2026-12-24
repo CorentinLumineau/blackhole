@@ -188,6 +188,12 @@ describe('squashMergeWarning (pure)', () => {
     expect(warning).toContain('WILL break');
     expect(warning).toContain('mandatory');
   });
+
+  test('says the setting is unknown when the forge does not report it', () => {
+    for (const settings of [{}, { allow_merge_commit: true }]) {
+      expect(squashMergeWarning(settings)).toContain('did not report whether this repo allows squash merges');
+    }
+  });
 });
 
 describe('repair CLI (queue-driven, no forge access)', () => {
@@ -369,6 +375,27 @@ describe('capture CLI (against a real repository, no forge access)', () => {
     writeQueue();
     const args = captureArgs(['--apply']).map((a) => (a === '301' ? '999' : a));
     expect(main(args)).toBe(1);
+  });
+
+  test('calls stacking lossless only when the forge reports that squash is off', () => {
+    const printed = (settings: object) => {
+      const logs: string[] = [];
+      const spies = [
+        spyOn(console, 'log').mockImplementation((m: string) => void logs.push(m)),
+        spyOn(ghCli, 'runGhApi').mockImplementation(() => ({ status: 0, stdout: JSON.stringify(settings), stderr: '', error: null })),
+      ];
+      try {
+        writeQueue();
+        expect(main(captureArgs(['--repo-slug', 'o/r']), () => null)).toBe(0);
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      return logs.join('\n');
+    };
+    expect(printed({ allow_squash_merge: false })).toContain('lossless');
+    const unknown = printed({ full_name: 'o/r' });
+    expect(unknown).not.toContain('lossless');
+    expect(unknown).toContain('did not report');
   });
 });
 
@@ -1749,6 +1776,12 @@ describe('a child that changes parent', () => {
       cli: (...args: string[]) => number;
       base: () => string;
       setParentBase: (ref: string) => void;
+      /** The forge answers a change to this base with an error. */
+      refuseBase: (ref: string) => void;
+      /** The forge no longer answers the read of PR 42 that precedes a base change. */
+      hideBase: () => void;
+      /** Another session's commit on the remote child, which the local branch does not have. */
+      moveRemoteChild: () => void;
       output: () => string;
       edge: () => Edge;
       published: (file: string) => string;
@@ -1770,13 +1803,19 @@ describe('a child that changes parent', () => {
     };
     let prBase = first;
     let parentBase: string | null = null;
+    let refusedBase: string | null = null;
+    let isBaseHidden = false;
     const logs: string[] = [];
     const log = (m: string) => void logs.push(m);
     const spies = [
       spyOn(console, 'log').mockImplementation(log),
       spyOn(console, 'error').mockImplementation(log),
       spyOn(ghCli, 'runGhApi').mockImplementation((method: string, _endpoint: string, body?: unknown) => {
-        if (method === 'PATCH') prBase = (body as { base: string }).base;
+        if (method === 'PATCH') {
+          const { base } = body as { base: string };
+          if (base === refusedBase) return { status: 1, stdout: '', stderr: 'HTTP 422: base refused', error: null };
+          prBase = base;
+        }
         return {
           status: 0,
           stdout: JSON.stringify({ number: 42, state: 'open', head: { ref: childBranch, sha: 'abc' }, base: { ref: prBase } }),
@@ -1820,9 +1859,22 @@ describe('a child that changes parent', () => {
           git('push', '-q', 'origin', 'main');
           git('checkout', '-q', childBranch);
         },
-        cli: (subcommand, ...args) => main([subcommand, ...flags, ...args], () => (parentBase === null ? null : { base: { ref: parentBase } })),
+        cli: (subcommand, ...args) =>
+          main([subcommand, ...flags, ...args], (_forge, _repo, pr) => {
+            const ownBase = isBaseHidden ? null : prBase;
+            const ref = pr === 42 ? ownBase : parentBase;
+            return ref === null ? null : { base: { ref } };
+          }),
         base: () => prBase,
         setParentBase: (ref) => void (parentBase = ref),
+        refuseBase: (ref) => void (refusedBase = ref),
+        hideBase: () => void (isBaseHidden = true),
+        moveRemoteChild: () => {
+          write('d.txt', 'other session\n');
+          commit('other session');
+          git('push', '-q', 'origin', childBranch);
+          git('reset', '-q', '--hard', 'HEAD~1');
+        },
         output: () => logs.join('\n'),
         edge: () => {
           const { stacked_on, stacked_on_pr, parent_branch, parent_tip_sha } = JSON.parse(fs.readFileSync(queuePath, 'utf-8')).issues['2'];
@@ -1928,6 +1980,54 @@ describe('a child that changes parent', () => {
         h.git('push', '-q', 'origin', childBranch);
         expect(h.cli(...restackOnSecond)).toBe(0);
         expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+      },
+    );
+  });
+
+  test('a rejected push puts the previous base back, and the run after the local branch is updated succeeds', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        const before = h.edge();
+        h.moveRemoteChild();
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain('restack refused (push-rejected)');
+        expect(h.output()).toContain(`merge it into the local ${childBranch} before the command is run again`);
+        expect(h.base()).toBe(first);
+        expect(h.edge()).toEqual(before);
+
+        h.git('fetch', '-q', 'origin');
+        h.git('merge', '-q', '--ff-only', `origin/${childBranch}`);
+        expect(h.cli(...restackOnSecond)).toBe(0);
+        expect(h.base()).toBe(second);
+        expect(h.edge()).toEqual({ stacked_on: 3, stacked_on_pr: 43, parent_branch: second, parent_tip_sha: h.tips.second });
+        expect(['b.txt', 'd.txt'].map(h.published)).toEqual(['second', 'other session']);
+      },
+    );
+  });
+
+  test('a rejected push names the base to restore when the forge refuses to put it back', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        h.moveRemoteChild();
+        h.refuseBase(first);
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.base()).toBe(second);
+        expect(h.output()).toContain(`the PR base was moved to ${second} and not put back: set it to ${first} by hand`);
+      },
+    );
+  });
+
+  test('a rejected push says so when the base before it could not be read', () => {
+    withRepo(
+      (tips) => ({ ...onFirst(tips), '3': { status: 'in-flight', pr: 43 } }),
+      (h) => {
+        h.moveRemoteChild();
+        h.hideBase();
+        expect(h.cli(...restackOnSecond)).toBe(1);
+        expect(h.output()).toContain(`the PR base is now ${second}, and the one before the run could not be read`);
+        expect(h.output()).not.toContain('was moved');
       },
     );
   });

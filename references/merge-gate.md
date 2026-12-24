@@ -393,7 +393,7 @@ bun run --cwd <abs repo-root> "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole
 Dry-run without `--apply`. The write goes through `blackhole-state.md` § Write protocol's
 state-write-guard and belongs to the orchestrator alone (§ Single-writer invariant) — a worker
 never runs it with `--apply`. The warning it prints is graded: a repo that also allows merge
-commits has an escape hatch for this stack, a squash-only repo does not.
+commits has an escape hatch for this stack, a squash-only repo does not, and an unreported squash setting prints as unknown.
 
 **Around the parent's merge** — `phase-loop.md` Step 0.7 confirms every open child's tip is
 recorded *before* step 4 merges, and its step 4.6 runs the repair per child afterwards:
@@ -429,8 +429,8 @@ CI runs on the new base either way.
 
 **Fix-round propagation is lazy.** A fix-round push to a parent is not merged into its children.
 The child's three-dot diff against its parent branch does not change, so it is propagated only when
-the child is `CONFLICTING` against the parent (`stack-repair.ts restack --apply`), or at the
-parent's merge (the table above).
+the child is `CONFLICTING` against the parent (`merge-conflict-protocol.md` § Stacked child while its parent is open),
+or at the parent's merge (the table above).
 
 Planning is a read over `queue.json`, so a dry run covers every child at once; `--apply` is
 per-child and requires `--child-issue`, because the replay fast-forwards the child branch locally and so

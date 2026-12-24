@@ -298,10 +298,14 @@ export type MergeSettings = RepoMergeSettings;
 
 /**
  * Stack-creation-time warning. Squash is what makes stacking lossy; a repo that can also produce a
- * merge commit has an escape hatch for this stack, and one that cannot does not.
+ * merge commit has an escape hatch for this stack, and one that cannot does not. Null, the only
+ * lossless case, needs a reported `false`: a forge may leave the setting out of its answer.
  */
 export const squashMergeWarning = (settings: MergeSettings): string | null => {
-  if (settings.allow_squash_merge !== true) return null;
+  if (settings.allow_squash_merge === false) return null;
+  if (settings.allow_squash_merge !== true) {
+    return 'WARNING: the forge did not report whether this repo allows squash merges. If the parent is squash-merged, this stack needs the post-merge repair.';
+  }
   if ((settings.allow_merge_commit ?? settings.allow_merge_commits) === true) {
     return 'WARNING: this repo allows squash merges. Squash-merging the parent will break this stack unless the post-merge repair runs; merging the parent with a merge commit avoids the whole problem.';
   }
@@ -802,6 +806,7 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
     return 1;
   }
   const recordedTip = isMergedByHand ? null : lastTip;
+  const previousBase = readPrBaseRef(forge, repoSlug, child.pr as number, rows);
   const retarget = (): boolean => retargetAndVerify(child, parentBranch, repoSlug, forge, repoRoot);
   const push = { remote: 'origin', queue, retarget };
   const result =
@@ -823,6 +828,17 @@ const restack = (flags: Flags, fetchRow?: PrRowFetcher, git: GitRunner = realGit
   }
   if (result.status === 'refused') {
     console.error(`#${childIssue}: restack refused (${result.code}): ${result.reason}`);
+    // On Gitea the push is what starts CI on the new base, so the base moves first and a rejected push has to undo it.
+    if (result.code === 'push-rejected' && previousBase !== parentBranch) {
+      const isRestored = previousBase !== null && retargetAndVerify(child, previousBase, repoSlug, forge, repoRoot);
+      if (!isRestored) {
+        console.error(
+          previousBase === null
+            ? `#${childIssue}: the PR base is now ${parentBranch}, and the one before the run could not be read: check that it is the right one`
+            : `#${childIssue}: the PR base was moved to ${parentBranch} and not put back: set it to ${previousBase} by hand`,
+        );
+      }
+    }
     return 1;
   }
   if (result.status === 'merged') {

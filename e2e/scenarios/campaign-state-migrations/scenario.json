@@ -32,6 +32,15 @@
         "--campaign-dir",
         ".blackhole"
       ]
+    },
+    {
+      "run": "hunt-wave",
+      "args": [
+        "--campaign-dir",
+        ".blackhole",
+        "--kind",
+        "coverage"
+      ]
     }
   ],
   "outputs": [
@@ -55,7 +64,8 @@
     {
       "golden": "trace.json",
       "covers": [
-        "script:decision-journal"
+        "script:decision-journal",
+        "script:hunt-wave"
       ]
     }
   ]

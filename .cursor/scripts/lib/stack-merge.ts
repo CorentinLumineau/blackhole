@@ -236,7 +236,9 @@ const publish = (
   }
   if (push.retarget?.() === false) return { ok: false, code: 'retarget', reason: 'the PR base was not changed — nothing pushed' };
   const result = git(repoRoot, ['push', push.remote, `${sha}:refs/heads/${branch}`]);
-  return result.ok ? { ok: true } : { ok: false, code: 'push-rejected', reason: result.stderr.trim() };
+  if (result.ok) return { ok: true };
+  const hint = `if ${push.remote}/${branch} is ahead, fetch it and merge it into the local ${branch} before the command is run again`;
+  return { ok: false, code: 'push-rejected', reason: `${result.stderr.trim()}\n${hint}` };
 };
 
 /**

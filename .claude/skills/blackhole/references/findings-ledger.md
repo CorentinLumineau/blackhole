@@ -345,7 +345,8 @@ watermark of hunt progress:
 |-------|--------|-------|
 | `hunt_state.kinds` | object | Keyed by `kaizen.kinds` entry (`quickwins`, `best-practices`, `coverage`, `refactor`, `bug`, ...) |
 | `hunt_state.kinds.<kind>.bands_done` | string[] | Territory bands (e.g. directory globs) already scanned for this kind, in scan order |
-| `hunt_state.kinds.<kind>.waves` | number | Count of hunt waves dispatched for this kind so far; compared against `kaizen.max_waves` |
+| `hunt_state.kinds.<kind>.waves` | number | Number of the last hunt wave of this kind, over every campaign. It never goes down, because it numbers the wave notes and the reports |
+| `hunt_state.kinds.<kind>.waves_at_reset` | number | `waves` when the current campaign started, set by `scripts/hunt-reset.ts` and raised by `scripts/hunt-wave.ts` when notes on disk push the wave number up; absent reads as `0`. `waves - waves_at_reset` is the count of waves in this campaign, compared against `kaizen.max_waves` |
 | `hunt_state.kinds.<kind>.dry_waves` | number | Consecutive waves that ran and filed nothing (`phase-loop.md` § Kaizen hunt dispatch, step 5); absent reads as `0` |
 | `hunt_state.kinds.<kind>.exhausted` | boolean | `true` once every band is scanned or `dry_waves` reaches `3` — no further waves dispatch for this kind until `scripts/hunt-reset.ts` clears it at the start of a new campaign |
 | `hunt_state.kinds.<kind>.last_wave_at` | ISO timestamp \| `null` | When the most recent wave for this kind completed |

@@ -16,6 +16,18 @@ export type FakeForge = {
   issueViews?: Record<number, ForgeIssue | null>;
 };
 
+/** A `wait` for a forge adapter that counts how often waiting was served: calls made while one is running share it. */
+export function countedWaits(): { wait: (ms: number) => Promise<void>; served: () => number } {
+  let served = 0;
+  let running: Promise<void> | null = null;
+  const start = async (): Promise<void> => {
+    await Bun.sleep(1);
+    served++;
+    running = null;
+  };
+  return { wait: () => (running ??= start()), served: () => served };
+}
+
 export type FakeForgeAdapter = ForgeAdapter & { calls: string[] };
 
 const missing = (what: string): never => {

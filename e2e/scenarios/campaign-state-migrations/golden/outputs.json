@@ -23,10 +23,11 @@
       "kinds": {
         "coverage": {
           "bands_done": [],
-          "waves": 0,
+          "waves": 3,
           "dry_waves": 0,
           "exhausted": false,
-          "last_wave_at": "<ts>"
+          "last_wave_at": "<ts>",
+          "waves_at_reset": 3
         }
       }
     }

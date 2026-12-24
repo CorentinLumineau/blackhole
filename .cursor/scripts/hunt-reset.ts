@@ -14,10 +14,11 @@ const USAGE = 'Usage: hunt-reset.ts --campaign-dir <dir>';
 
 type Json = Record<string, unknown>;
 
-const START = { waves: 0, dry_waves: 0, exhausted: false };
+/** Every wave of the kind so far. It never goes down, because it numbers the wave notes and reports. */
+const total = (state: Json): number => Number(state.waves ?? 0);
 
 const isSpent = (state: Json): boolean =>
-  state.exhausted === true || Number(state.waves ?? 0) > 0 || Number(state.dry_waves ?? 0) > 0 || (Array.isArray(state.bands_done) && state.bands_done.length > 0);
+  state.exhausted === true || total(state) > Number(state.waves_at_reset ?? 0) || Number(state.dry_waves ?? 0) > 0 || (Array.isArray(state.bands_done) && state.bands_done.length > 0);
 
 /** `kinds` null means the config lists none, so every kind is enabled. */
 export const resetHuntKinds = (ledger: Json, kinds: string[] | null): { ledger: Json; reset: string[] } => {
@@ -29,7 +30,10 @@ export const resetHuntKinds = (ledger: Json, kinds: string[] | null): { ledger: 
   });
   if (reset.length === 0) return { ledger, reset };
   const next = { ...states };
-  for (const kind of reset) next[kind] = { ...(states[kind] as Json), ...START, bands_done: [] };
+  for (const kind of reset) {
+    const state = states[kind] as Json;
+    next[kind] = { ...state, waves: total(state), waves_at_reset: total(state), dry_waves: 0, exhausted: false, bands_done: [] };
+  }
   return { ledger: { ...ledger, hunt_state: { ...huntState, kinds: next } }, reset };
 };
 

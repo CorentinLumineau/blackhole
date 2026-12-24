@@ -280,7 +280,7 @@ export type PrSignal = {
   review: string | null;
   /** False when the PR read that carries the labels failed, so a null `review` means "not read", not "no verdict". */
   review_read: boolean;
-  /** `none` is a CI that reported nothing; `unknown` is a CI read that failed. */
+  /** `none` is a CI in which nothing ran (no check, or only skipped ones); `unknown` is a CI read that failed. */
   ci: 'green' | 'failing' | 'running' | 'none' | 'unknown';
   /** Names of the failing checks. */
   failing: string[];

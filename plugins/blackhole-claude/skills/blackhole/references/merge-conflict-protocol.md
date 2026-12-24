@@ -1,9 +1,9 @@
 # Rebase & Conflict Preflight — Classification, Resolution, Escalation
 
 Owns the entire merge-conflict handling algorithm (issue #450): whether a PR's conflict against
-`target_branch` can be resolved autonomously, and if so, how. No merge-eligibility logic lives here —
-`merge-gate.md` owns `mergeEligible()`; this doc runs strictly *after* that gate passes and
-*before* `phase-loop.md` § Merge protocol step 1. `phase-loop.md`, `implementer.md`, and
+its base (`target_branch`, or the parent branch of a stacked child) can be resolved autonomously,
+and if so, how. No merge-eligibility logic lives here — `merge-gate.md` owns `mergeEligible()`;
+this doc runs strictly *after* that gate passes and *before* `phase-loop.md` § Merge protocol step 1. `phase-loop.md`, `implementer.md`, and
 `orchestrator.md` consult this doc by pointer; none of them restates the classification rule or
 the resolution procedures inline.
 
@@ -22,7 +22,10 @@ bypassed for `leave-open`; a human still merges the PR itself manually.
 
 `gh pr view <n> --json mergeStateStatus,mergeable`. `mergeable == "MERGEABLE"` (or an unfamiliar
 `mergeStateStatus` — see the plan's Execution Strategy note on `gh` version drift) → proceed to
-step 1 unchanged, zero extra cost. `mergeable == "CONFLICTING"` → run the protocol below.
+step 1 unchanged, zero extra cost. `mergeable == "CONFLICTING"` → run the protocol below. The
+`rebase` drain step (`drainStep`, `scripts/lib/pareto-order.ts`) enters here too. For either one, a
+PR stacked on an open parent takes § Stacked child while its parent is open before any worker is
+spawned.
 
 **Behind but clean.** `mergeStateStatus == "BEHIND"` with `mergeable == "MERGEABLE"` means the PR has
 no conflict and only lags its base. Refresh it on the forge, with no worktree, local merge or
@@ -128,7 +131,9 @@ a separate regex replace) — a git merge driver is not.
 ## Attempt strategy — cap 2 (reuses `orchestrator-runtime.md` § Error Classification's existing
 2-retry-then-reclassify convention; no new configurable threshold)
 
-- **Attempt 1**: if `queue.json`'s `merge_after`/`depends_on` shows an issue that (a) this issue
+- **Attempt 1**: first, if the PR is stacked on a parent that is still open, do not rebase or
+  cherry-pick: follow § Stacked child while its parent is open. Next, if `queue.json`'s
+  `merge_after`/`depends_on` shows an issue that (a) this issue
   depends on and (b) merged *after* this issue's worktree branch point — the stacked-branch
   signal is already known — do not rebase or cherry-pick: follow § Stacked child after its parent
   merges (the one authoritative procedure for that symptom). Otherwise, attempt a
@@ -146,6 +151,28 @@ a separate regex replace) — a git merge driver is not.
   `origin/<target_branch>`. Re-classify any resulting conflicts the same way.
 - If Attempt 2 also leaves a semantic hunk, or Attempt 1's semantic hunk was not
   stacked-branch-shaped (a genuine content conflict): stop. Do not attempt a third strategy.
+
+## Stacked child while its parent is open
+
+Applies when the parent PR is open (`parent-landed`, `merge-gate.md` § 7) and either the child's
+queue entry has a stack edge or its PR's base on the forge is the parent branch: a restack that
+conflicted has moved the base without recording the edge. `CONFLICTING` is then a conflict with the
+parent, not with `target_branch`. Never use a rebase or a force-push here: a rebase onto
+`target_branch` replays the parent's commits and drops the recorded `parent_tip_sha` from the
+child's history, so the repair after the parent's merge refuses with `not-ancestor`.
+
+1. The orchestrator runs `stack-repair.ts restack --apply` in the child's worktree (full command:
+   `phase-loop.md`, the `restack` row). A refusal that row does not name goes to the owner with the
+   printed reason, and no worker merges. It also handles a parent whose history was
+   rewritten, which a plain merge does not. Exit `0` means the child is up to date and recorded: no
+   worker is needed.
+2. Only on `restack conflict`, spawn the worker (a conflict-resolution dispatch, § Worker delegation)
+   with the parent branch named in the Objective. In the child worktree it runs
+   `git fetch origin && git merge origin/<parent_branch>`, resolves each hunk per
+   § Classification rule and § Hot files and generated trees, commits the merge, does the
+   § Post-resolution discipline build, and makes a normal push. A semantic hunk goes to
+   § Blocker surfacing.
+3. The orchestrator runs the same `restack --apply` again, which records the new parent tip.
 
 ## Stacked child after its parent merges (squash included)
 
@@ -188,16 +215,20 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
 
 ## Worker delegation (5-Field Delegation Contract)
 
-1. **Objective**: rebase/cherry-pick issue #N's branch onto current `origin/<target_branch>`, resolving
+1. **Objective**: rebase/cherry-pick issue #N's branch onto current `origin/<target_branch>`. For a
+   stacked child, merge a branch into it instead and name that branch: `origin/<parent_branch>`
+   (§ Stacked child while its parent is open) or `origin/<target_branch>`
+   (§ Stacked child after its parent merges). Resolve
    mechanical conflicts per the rule above; escalate on any semantic hunk.
-2. **Output format**: `worker-schemas.md` implementer contract — `status: complete` (rebase
+2. **Output format**: `worker-schemas.md` implementer contract — `status: complete` (rebase or merge
    succeeded, pushed) or `status: blocked, escalation_trigger: merge_conflict_semantic,
    conflict_hunks: [...]`.
 3. **Scope boundaries**: git/build/lint/test commands only in the existing `wt-<issue>` worktree
    (recreate via the same `git worktree add ... origin/<target_branch>` command as `phase-implement.md`'s
    checklist if it was pruned; under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on the existing branch, replaces both) — no edits outside conflict resolution and the mandatory rebuild.
-4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick`, the project's build/lint/test
-   commands, `git push --force-with-lease`.
+4. **Tool guidance**: `git fetch`, `git rebase`/`git cherry-pick` (`git merge` for a stacked child),
+   the project's build/lint/test commands, `git push --force-with-lease` (a plain `git push` for a
+   stacked child).
 5. **Stop condition**: branch pushed and green (complete), or a captured, non-empty
    `conflict_hunks[]` returned (blocked) — never a silent partial state.
 
@@ -212,7 +243,8 @@ mechanical classes matched.
 
 ## Blocker surfacing (semantic conflicts)
 
-`git rebase --abort` (or `cherry-pick --abort`) — leave the worktree/branch exactly as it was
+`git rebase --abort` (or `cherry-pick --abort`, or `merge --abort` for a stacked child) — leave the
+worktree/branch exactly as it was
 before this preflight ran. `queue.json`: `status: blocked`,
 `notes: "merge-conflict-semantic:<file1>,<file2>,..."`. The captured `conflict_hunks[]` (file,
 lines, excerpt) travels in the worker's return to the orchestrator, which hands it to
@@ -227,6 +259,7 @@ content, not just an issue number.
 | Every hunk in a conflicting PR is mechanical | Resolved in Attempt 1, `V-MERGE-03` rows logged, merge protocol proceeds at step 1 with the new HEAD |
 | Mixed mechanical + semantic hunks in one file | Mechanical hunks resolved and staged; the file still can't be `git add`ed clean because of the semantic hunk, so the whole attempt aborts (no partial merge state left behind) |
 | Stacked branch (`merge_after` predecessor merged after this branch's point), plain rebase would conflict | Follow § Stacked child after its parent merges (merge the target branch into the child) — never a rebase or cherry-pick |
+| Stacked child, parent PR still open, conflict with the parent branch | Follow § Stacked child while its parent is open (`restack --apply`, then merge the parent branch into the child if it conflicts) — never a rebase or force-push |
 | Non-stacked branch, but rebase conflicts turn out to be squash-base shaped anyway | Attempt 1 (plain rebase) fails, Attempt 2 (cherry-pick) recovers |
 | Both attempts exhausted, semantic hunk remains | `status: blocked`, hunks surfaced, no third attempt |
 | `BEHIND` and `MERGEABLE`, forge update refused or unsupported | `pr-update-branch.ts` returned `UNSUPPORTED`, `STALE-HEAD`, `CONFLICT` or `FAILED`: carry on at step 1 (or the conflict protocol) exactly as before; the refresh is an optimisation, never a gate |

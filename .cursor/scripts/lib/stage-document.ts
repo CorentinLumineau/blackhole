@@ -139,7 +139,7 @@ export function stageHuntReport(ctx: Context, kind: string, wave: number): Stage
   if (!/^[a-z]+(?:-[a-z]+)*$/.test(kind)) throw new Error(`hunt kind ${JSON.stringify(kind)} is not kebab-case`);
   const content = read(path.join(ctx.campaignDir, 'plans', `hunt-${kind}-wave-${wave}.md`));
   const durable = withLifecycle(content, ctx.repoRoot, ctx.now.slice(0, 10), { type: 'analysis', summary: `Improvement hunt report: ${kind}, wave ${wave}`, review_trigger: 'on release' });
-  // Waves are numbered from 1 again after a reset, so an earlier report may have this name, landed or staged.
+  // `scripts/hunt-wave.ts` numbers a wave from the local ledger and notes. A checkout that lost both can give a number whose report has landed or is staged.
   const name = `documentation/audits/hunt-${kind}-wave-${wave}`;
   const isTaken = fs.existsSync(path.join(ctx.repoRoot, `${name}.md`)) || isStagedElsewhere(ctx, `${name}.md`);
   const target_path = isTaken ? `${name}-${ctx.issue}.md` : `${name}.md`;

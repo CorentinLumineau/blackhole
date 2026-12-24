@@ -1255,6 +1255,58 @@ describe('decision files written by two slots (#2936)', () => {
       expect(readState(fresh(), 'pending-decisions.json').decisions).toEqual([]);
     });
   });
+
+  describe('one question parked again for another reason', () => {
+    const [first, second] = [
+      { ...parked('PD-1', 'resume?', [7]), evidence: 'first reason', created_at: '2026-12-20T00:00:00.000Z' },
+      { ...parked('PD-2', 'resume?', [7, 8]), evidence: 'second reason', created_at: '2026-12-21T00:00:00.000Z' },
+    ];
+    const file = (...decisions: Json[]) => ({ pending: { next_id: 3, decisions } });
+    const merge = (local: Json, remote: Json) => (mergeDecisionFiles({}, local, remote).pending as { decisions: Json[] }).decisions;
+
+    test.each([
+      ['the later pause is pushed last', first, second],
+      ['the later pause is pushed first', second, first],
+    ])('the owner is asked with the reason of the later pause when %s', (_name, pushedFirst, pushedLast) => {
+      twoSlots({ 'pending-decisions.json': { next_id: 1, decisions: [] } }, (a, b, fresh) => {
+        writeState(a, 'pending-decisions.json', file(pushedFirst).pending);
+        pushState(a, 'a');
+        writeState(b, 'pending-decisions.json', file(pushedLast).pending);
+        pushState(b, 'b');
+        pushState(a, 'a again');
+        for (const repo of [a, b, fresh()]) {
+          const { decisions } = readState(repo, 'pending-decisions.json');
+          expect(decisions.map((d: Json) => ({ ...d, blocks: [...d.blocks].sort() }))).toEqual([second]);
+        }
+      });
+    });
+
+    test('with the same reason the published row keeps its id and date, so the wait is not reset', () => {
+      const again = { ...second, evidence: first.evidence };
+      expect(merge(file(again), file(first))).toEqual([{ ...first, blocks: [7, 8] }]);
+    });
+
+    test('an answer to the earlier id leaves the later question parked, with the items that answer does not name', () => {
+      const answer = { owner: { decisions: [answered('PD-1', 'resume?', 'Yes', [7])] } };
+      const waiting = { ...first, blocks: [7, 9] };
+      const asked = { ...second, blocks: [7, 8, 9] };
+      expect(merge({ ...file(waiting), ...answer }, { ...file(second), owner: { decisions: [] } })).toEqual([asked]);
+      expect(merge({ ...file(second), owner: { decisions: [] } }, { ...file(waiting), ...answer })).toEqual([asked]);
+    });
+
+    test('an answer to the earlier id is refused once the merge kept the later question', () => {
+      twoSlots({ 'config.json': { repo: 'o/r' }, 'pending-decisions.json': { next_id: 1, decisions: [] }, 'owner-decisions.json': { decisions: [] } }, (a, b) => {
+        writeState(a, 'pending-decisions.json', file(first).pending);
+        pushState(a, 'a');
+        writeState(b, 'pending-decisions.json', file(second).pending);
+        pushState(b, 'b');
+        pushState(a, 'a again');
+        const argv = ['resolve', '--id', 'PD-1', '--answer', 'Yes', '--campaign-dir', path.join(a, '.blackhole')];
+        expect(() => runRecord(argv, undefined, undefined, undefined, undefined, () => ({ status: 'none', target: null }))).toThrow('that question is now PD-2');
+        expect(readState(a, 'owner-decisions.json').decisions).toEqual([]);
+      });
+    });
+  });
 });
 
 describe('ids and answers after a renumbering merge (#2936)', () => {

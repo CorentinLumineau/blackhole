@@ -44,5 +44,18 @@
     ],
     "exit": 0,
     "stdout": "hunt state reset: coverage\n"
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "hunt-wave",
+    "args": [
+      "--campaign-dir",
+      ".blackhole",
+      "--kind",
+      "coverage"
+    ],
+    "exit": 0,
+    "stdout": "{\"wave\":5,\"waves_at_reset\":4}\n"
   }
 ]

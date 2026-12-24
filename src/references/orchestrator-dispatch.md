@@ -377,7 +377,7 @@ section does not duplicate that content; it owns only the `hunter` spawn contrac
 
 **5-Field Delegation Contract for the `hunter` spawn:**
 
-1.  **Objective**: The `kind` to scan (one of `kaizen.kinds`) and the territory band
+1.  **Objective**: The `kind` to scan (one of `kaizen.kinds`), the `wave` number and the territory band
     directive — the unscanned bands for that kind, derived from
     `hunt_state.kinds.<kind>.bands_done` — set as an explicit spawn-context directive, never
     self-selected by `hunter` (mirrors the `investigator` sub-mode dispatch precedent, §

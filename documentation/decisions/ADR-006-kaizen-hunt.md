@@ -395,3 +395,7 @@ issue.
   stored as `exhausted`, so raising it reopens a capped kind. A wave that could not run (no test
   runner, no CI) returns `degraded: true` and is not a dry wave; the risk table's "kind marked
   exhausted" for a repo without test tooling no longer holds.
+- **2026-12-24 — a wave number is never used twice.** `waves` counts every wave of a kind and never goes
+  down. A new campaign writes it into `waves_at_reset`, and `max_waves` is compared with the difference.
+  `scripts/hunt-wave.ts` gives each wave its number, above the notes on disk too, so a wave never writes
+  over the note of an earlier campaign.
