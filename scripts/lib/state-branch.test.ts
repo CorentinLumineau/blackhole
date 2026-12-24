@@ -1539,19 +1539,43 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
             fn(a, b);
           });
 
-        test.each([
-          ['told the old id', false],
-          ['that never saw it', true],
-        ])('a refusal by the old id from a copy %s is recorded under the new one', (_name, fresh) => {
+        test('a refusal by the old id from the copy told it is recorded under the new one', () => {
           approvedUnderNewId((a, b) => {
-            if (fresh) {
-              pullState(a, { force: true });
-              fs.rmSync(path.join(a, '.blackhole/.tmp/pd-shown.json'));
-            }
             expect(() => resolve(a, online, 'PD-1', 'Approve')).toThrow('No pending decision PD-1: it is now PD-2 and was already answered "Approve"');
             expect(resolve(a, online, 'PD-1', 'No')).toContain('Recorded PD-2 → No (PD-1 is now PD-2). It was already answered "Approve".');
             pullState(b, { force: true });
             for (const repo of [a, b]) expect(apply(repo, 'PD-2', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('a refusal by the old id from a copy that never saw it names the new one and records nothing', () => {
+          approvedUnderNewId((a, b) => {
+            pullState(a, { force: true });
+            fs.rmSync(path.join(a, '.blackhole/.tmp/pd-shown.json'));
+            expect(() => resolve(a, online, 'PD-1', 'No')).toThrow('it may now be PD-2 ("approve PR 7?", answered "Approve"). Nothing recorded');
+            expect(apply(b, 'PD-2', 7)).toThrow('credential does not belong to a user account');
+            expect(resolve(a, online, 'PD-2', 'No')).toContain('Recorded PD-2 → No.');
+            expect(apply(a, 'PD-2', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('a refusal by an id two different questions had does not land on the other one', () => {
+          slots((a, b) => {
+            const at = (repo: string, pr: number, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', `approve PR ${pr}?`, '--options', 'Approve|No', '--recommended', 'No', '--evidence', `reason ${day}`, '--refs', String(pr), '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(a, 9, '20', online);
+            at(b, 7, '20', offline);
+            at(b, 9, '21', offline);
+            pushState(b, 'turn end');
+            expect(parkedNow(b)).toEqual([['PD-2', 'approve PR 9?', [9]], ['PD-3', 'approve PR 7?', [7]]]);
+            resolve(b, online, 'PD-3', 'Approve');
+            pullState(a, { force: true });
+            fs.rmSync(path.join(a, '.blackhole/.tmp/pd-shown.json'));
+            expect(() => resolve(a, online, 'PD-1', 'No')).toThrow('it may now be PD-3 ("approve PR 7?", answered "Approve"). Nothing recorded');
+            for (const repo of [a, b]) expect(apply(repo, 'PD-3', 7)).toThrow('credential does not belong to a user account');
           });
         });
 
