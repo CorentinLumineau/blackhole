@@ -704,6 +704,18 @@ describe('syncQueue — linked PR reconcile', () => {
       expect(settle({ pr: null }, '2026-11-17T09:00:02Z', [january])).toMatchObject({ status: 'closed', phase: 'done', pr: null });
     });
 
+    test.each(['not_planned', 'duplicate'])('none, when the issue was closed as %s, whatever merged', (stateReason) => {
+      const closed = (closedAt: string, entry: Record<string, unknown>) =>
+        sync({ queue: queue(entry), issues: [issue(42, { state: 'CLOSED', closedAt, stateReason })], prs: [today] }).queue.issues['42'];
+      expect(closed('2026-11-17T14:00:00Z', { status: 'blocked', notes: 'linked-pr-landed #200', pr: 200 })).toMatchObject({ status: 'closed', phase: 'done', pr: 200 });
+      expect(closed('2026-11-17T09:20:00Z', { pr: null })).toMatchObject({ status: 'closed', pr: null });
+    });
+
+    test.each([['completed'], [null], [undefined]])('its own, however late, when the reason is %p', (stateReason) => {
+      const issues = [issue(42, { state: 'CLOSED', closedAt: '2026-11-19T09:00:00Z', ...(stateReason === undefined ? {} : { stateReason }) })];
+      expect(sync({ queue: queue({ pr: 200 }), issues, prs: [today] }).queue.issues['42']).toMatchObject({ status: 'merged', pr: 200 });
+    });
+
     test('its own, else the latest, when the forge gives no close time', () => {
       expect(settle({ pr: 100 }, undefined, [january, today])).toMatchObject({ status: 'merged', pr: 100 });
       expect(settle({ pr: null }, undefined, [today, january])).toMatchObject({ status: 'merged', pr: 200 });

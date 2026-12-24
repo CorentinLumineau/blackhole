@@ -18,6 +18,8 @@ export interface ForgeIssue {
   updatedAt?: string | null;
   /** When a closed issue was closed; absent when the channel does not report it. */
   closedAt?: string | null;
+  /** Why it was closed (`completed`, `not_planned`, `duplicate`); absent when the channel does not report it (Gitea and GitLab have none). */
+  stateReason?: string | null;
   /** The author's association with the repo (`OWNER`, `NONE`, …); absent for a bot, or when the channel does not report it. */
   authorAssociation?: string;
 }

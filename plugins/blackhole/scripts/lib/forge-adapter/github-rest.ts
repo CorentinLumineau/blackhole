@@ -14,6 +14,7 @@ export type RestIssueRow = {
   milestone: { title: string } | null;
   state: string;
   closed_at?: string | null;
+  state_reason?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ login: string }> | null;
   author_association?: string | null;
@@ -115,6 +116,7 @@ export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   ...(row.assignees ? { assignees: row.assignees.map((a) => a.login) } : {}),
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
   ...(row.closed_at ? { closedAt: row.closed_at } : {}),
+  ...(row.state_reason ? { stateReason: row.state_reason } : {}),
   ...(row.author_association && row.user?.type !== 'Bot' ? { authorAssociation: row.author_association } : {}),
 });
 

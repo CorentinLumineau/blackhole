@@ -639,9 +639,9 @@ describe('GitHubForgeAdapter (REST)', () => {
     });
 
     test('issueList maps assignees and updatedAt, and omits them when absent', async () => {
-      mockApi(() => ({ stdout: [issueRow(1, { assignees: [{ login: 'me' }], updated_at: 'T', closed_at: 'C' }), issueRow(2)] }));
+      mockApi(() => ({ stdout: [issueRow(1, { assignees: [{ login: 'me' }], updated_at: 'T', closed_at: 'C', state_reason: 'not_planned' }), issueRow(2)] }));
       const [withFields, without] = await adapter.issueList();
-      expect(withFields).toMatchObject({ assignees: ['me'], updatedAt: 'T', closedAt: 'C' });
+      expect(withFields).toMatchObject({ assignees: ['me'], updatedAt: 'T', closedAt: 'C', stateReason: 'not_planned' });
       expect(without).not.toHaveProperty('updatedAt');
       expect(without).not.toHaveProperty('assignees');
     });
