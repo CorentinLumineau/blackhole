@@ -124,6 +124,16 @@ describe('GitHubForgeAdapter (REST)', () => {
     expect(calls[0].endpoint).toBe('repos/owner/repo/issues?state=open&labels=bug%2Cp1&per_page=100&page=1');
   });
 
+  test('closedPrsOf asks the forge for each branch once, however long the closed history is', async () => {
+    mockApi((_method, endpoint) => ({ stdout: endpoint.includes('issue-7') ? [prRow(9, { state: 'closed', merged_at: '2026-12-01T00:00:00Z' })] : [] }));
+    const r = await adapter.closedPrsOf(['blackhole/issue-7', 'blackhole/issue-8']);
+    expect(r).toMatchObject({ prs: [{ number: 9, state: 'MERGED' }], truncated: false });
+    expect(calls.map((c) => c.endpoint)).toEqual([
+      'repos/owner/repo/pulls?state=closed&head=owner%3Ablackhole%2Fissue-7&per_page=100&page=1',
+      'repos/owner/repo/pulls?state=closed&head=owner%3Ablackhole%2Fissue-8&per_page=100&page=1',
+    ]);
+  });
+
   test('issueView reads one issue by number', async () => {
     mockApi(() => ({ stdout: issueRow(7, { state: 'closed' }) }));
     expect(await adapter.issueView(7)).toMatchObject({ number: 7, state: 'CLOSED' });

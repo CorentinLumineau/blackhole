@@ -2,11 +2,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
-import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
+import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   defaultGit,
-  loadPrLists,
   parseWorktreeList,
+  prListReader,
   safeRealpath,
   sweepMergedBranches,
   type MergedBranchCleanupReport,
@@ -15,7 +15,7 @@ import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { claimsOf, peerClaims } from './lib/peer-campaigns.ts';
-import { sweepStaleWorktrees, type PrLists } from './lib/worktree-removal.ts';
+import { sweepStaleWorktrees } from './lib/worktree-removal.ts';
 import { detectForCampaign, realDeps } from './peer-campaigns.ts';
 import { mainWorktreeTop, resolveWorktreeRoot } from './worktree-path.ts';
 
@@ -70,8 +70,13 @@ export async function runMergedBranchCleanup(
   const peers = peerClaims(detected?.peers ?? []);
   const peersUnreadable = (detected?.unreadable ?? 0) > 0;
 
-  let pending: Promise<PrLists> | undefined;
-  const prLists = (): Promise<PrLists> => (pending ??= loadPrLists(adapter));
+  const worktreeBranches = (): string[] =>
+    branch
+      ? []
+      : parseWorktreeList(defaultGit(repoRoot, ['worktree', 'list', '--porcelain']).stdout).flatMap((wt) =>
+          wt.branch?.includes('/') && ownLanes(lane).has(wt.branch.split('/')[0]) ? [wt.branch] : [],
+        );
+  const prLists = prListReader(adapter, worktreeBranches);
 
   const report = await sweepMergedBranches({
     repoRoot,

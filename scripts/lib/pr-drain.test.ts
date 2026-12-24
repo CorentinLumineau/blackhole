@@ -227,6 +227,11 @@ describe('prHolds', () => {
       expect(heldOf({ ...group, '9': entry({}) }, open, { config: batch })).toEqual([70]);
     });
 
+    test('a finished issue does not approve the group pull request for the one still in review', () => {
+      const group = { '7': approved(70, { status: 'merged' }), '8': entry({ pr: 70 }), '9': approved(80) };
+      expect(heldOf(group, open, { config: batch })).toEqual([80]);
+    });
+
     test.each<[string, Record<string, QueueIssue>, number[]]>([
       ['with no queue entry', {}, [70, 80]],
       ['of a done issue', { '8': entry({ status: 'closed', pr: 80 }) }, [70, 80]],

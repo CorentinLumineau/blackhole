@@ -477,6 +477,10 @@ export const viewIssueAsync = (repo: string, number: number): Promise<RestIssueR
 export const listPrsAsync = (repo: string, state: 'open' | 'closed' | 'all' = 'open', limit = 100): Promise<ForgePr[]> =>
   listPagedAsync<RestPrRow, ForgePr>(`repos/${repo}/pulls`, { state }, limit, mapRestPr);
 
+/** The closed pull requests of one head branch of the repo itself, newest first; the forge filters, so the history is not paged. */
+export const listClosedPrsOfAsync = (repo: string, branch: string, limit: number): Promise<ForgePr[]> =>
+  listPagedAsync<RestPrRow, ForgePr>(`repos/${repo}/pulls`, { state: 'closed', head: `${repo.split('/')[0]}:${branch}` }, limit, mapRestPr);
+
 export const viewPrAsync = async (repo: string, number: number): Promise<ForgePr> =>
   mapRestPr(await runGhApiRestJsonAsync<RestPrRow>('GET', `repos/${repo}/pulls/${number}`));
 
