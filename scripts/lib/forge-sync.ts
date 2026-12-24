@@ -597,8 +597,9 @@ export function syncQueue(input: SyncInput): SyncResult {
       if (state === 'OPEN' && isReopened(entry, n, merged.get(n)?.[0], nowMs)) reopened.push(n);
       continue;
     }
-    const mergedPr = state === 'OPEN' ? undefined : closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr);
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
+    // An issue that could not be read may be open: a merged PR that names it finishes it only once the forge says it is closed or gone.
+    const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
       issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };

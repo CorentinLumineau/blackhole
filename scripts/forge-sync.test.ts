@@ -135,6 +135,30 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       }
     });
 
+    test('an entry whose own read fails stays unchanged when an older merged PR names it, and so do its dependents', async () => {
+      const issues = [issue(1), issue(2, { title: 'Fix login' }), issue(3, { body: 'Blocked by #2' })];
+      await runForgeSync(campaign(), { adapter: fakeForge({ issues, prs: { all: [] } }), now: NOW });
+      const before = [status(2), status(3)];
+      const merged = prRow(9, { state: 'MERGED', body: 'Closes #2', mergedAt: '2026-11-01T00:00:00Z' });
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issues[0], issues[2]], prs: { all: [merged] } }), now: NOW });
+        expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith('forge-sync: #2 not read'))).toHaveLength(1);
+        expect(r.closed).toEqual([]);
+        expect([status(2), status(3)]).toEqual(before);
+      } finally {
+        errors.mockRestore();
+      }
+    });
+
+    test('an entry the forge says is gone is finished as merged when its PR merged', async () => {
+      await seed();
+      const merged = prRow(9, { state: 'MERGED', body: 'Closes #2', mergedAt: '2026-11-01T00:00:00Z' });
+      const r = await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1)], issueViews: { 2: null }, prs: { all: [merged] } }), now: NOW });
+      expect(r.closed).toEqual([2]);
+      expect(status(2)).toMatchObject({ status: 'merged', phase: 'done', pr: 9 });
+    });
+
     test('stays live when the open list filled its limit', async () => {
       await seed();
       const full = Array.from({ length: ISSUE_LIMIT }, (_, i) => issue(1 + (i === 0 ? 0 : 100 + i)));

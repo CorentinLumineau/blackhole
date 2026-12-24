@@ -114,6 +114,32 @@ describe('syncSubIssues', () => {
     expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
   });
 
+  test('children in sync take their turn: two syncs read all of 25 parents, a dry run records no read', async () => {
+    const reads: number[] = [];
+    const a = { forge: 'github', getSubIssues: async (p: number) => (reads.push(p), { supported: true, children: [100 + p] }) } as unknown as ForgeAdapter;
+    const issues: Record<string, SubIssueEntry> = {};
+    for (let p = 1; p <= 25; p++) issues[String(100 + p)] = q(p, { forge_parent: { synced: p, read_at: '2026-12-01' } });
+
+    await syncSubIssues(a, issues, null, '2026-12-02');
+    const next = { ...issues };
+    await syncSubIssues(a, issues, next, '2026-12-02');
+    expect(next['101']).toEqual(q(1, { forge_parent: { synced: 1, read_at: '2026-12-02' } }));
+    expect(next['125']).toEqual(issues['125']);
+    reads.length = 0;
+    const second = await syncSubIssues(a, next, { ...next }, '2026-12-03');
+    expect(reads.slice(0, 5).sort((x, y) => x - y)).toEqual([21, 22, 23, 24, 25]);
+    expect(second.rows.filter((r) => r.action !== 'deferred')).toEqual([]);
+  });
+
+  test('a link the queue does not agree with keeps its recorded parent and still counts as read', async () => {
+    const a = { forge: 'github', getSubIssues: async (p: number) => ({ supported: true, children: p === 1 ? [5] : [] }) } as unknown as ForgeAdapter;
+    const issues = { '5': q(2, { forge_parent: { synced: null, read_at: 'old' } }), '6': q(1, { forge_parent: { synced: 1, read_at: 'old' } }) };
+    const next: Record<string, SubIssueEntry> = { ...issues };
+    const r = await syncSubIssues(a, issues, next, 'new');
+    expect(r.errors).toHaveLength(1);
+    expect(next['5']).toEqual(q(2, { forge_parent: { synced: null, read_at: 'new' } }));
+  });
+
   test('a forge without sub-issues is a skipped notice naming the backend and writes nothing', async () => {
     const f = adapter(false);
     const next: Record<string, SubIssueEntry> = { '5': q(1) };
