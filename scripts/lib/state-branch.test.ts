@@ -1474,6 +1474,36 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       });
     });
 
+    describe('when the other copy approved the PR for its own reason', () => {
+      const approvedElsewhere = (fn: (a: string, b: string) => void) =>
+        slots((a, b) => {
+          const ask = (repo: string, reason: string, publish: Publisher) =>
+            record(repo, publish, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--refs', '7', '--evidence', reason);
+          ask(b, 'reason b', offline);
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          fn(a, b);
+        });
+
+      test('a refusal meant for the local one is pointed at its new id, and its answer overrides the approval', () => {
+        approvedElsewhere((a, b) => {
+          expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('that question is now PD-2');
+          expect(apply(b, 'PD-1', 7)).toThrow('is also parked as PD-2');
+          resolve(b, online, 'PD-2', 'No');
+          pullState(a, { force: true });
+          for (const repo of [a, b]) expect(apply(repo, 'PD-1', 7)).toThrow('was answered "No"');
+        });
+      });
+
+      test('an approval of the local one leaves both ids usable', () => {
+        approvedElsewhere((_a, b) => {
+          resolve(b, online, 'PD-2', 'Approve');
+          for (const id of ['PD-1', 'PD-2']) expect(apply(b, id, 7)).toThrow('credential does not belong to a user account');
+        });
+      });
+    });
+
     test('is never reported as renumbered to the id it had', () => {
       slots((a, b) => {
         pause(b, 'first reason', '19');

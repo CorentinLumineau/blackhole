@@ -465,7 +465,7 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
 /**
  * A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the
  * incoming copy, or, with `reason` (the one given here), the same question asked for another reason. `to` is `from`
- * where the incoming copy asked later: the id stays and its reason changed. `reused`: `from` still names a row.
+ * where the incoming copy asked later: the id stays and its reason changed. `reused`: `from` is still parked.
  */
 type Renumbered = { from: string; to: string; question: string; taken: boolean; reason?: string; reused: boolean };
 
@@ -558,7 +558,7 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
       question: String(question),
       taken: renamed.has(id),
       ...(isOtherReason ? { reason: String(evidence ?? 'no stated reason') } : {}),
-      reused: kept.has(id),
+      reused: open.some((d) => d.id === id),
     });
   }
   return out;
