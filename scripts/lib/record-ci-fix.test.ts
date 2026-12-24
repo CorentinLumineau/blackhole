@@ -69,6 +69,34 @@ describe('planRecordCiFix', () => {
     expect(p.ledger.findings).toHaveLength(1);
   });
 
+  // One pull request (12) that closes #7 and #8; #6 is on another one.
+  const several = (over: Record<string, Record<string, unknown>> = {}) => {
+    const base = queue().issues['7'];
+    return { refreshed_at: 'x', issues: Object.fromEntries(['6', '7', '8'].map((n) => [n, { ...base, ...(n === '6' ? { pr: 11 } : {}), ...over[n] }])) };
+  };
+
+  test('a round counts for every open issue of the pull request, from the highest count, and once per head', () => {
+    const q = several({ '8': { review_iteration: 1 } });
+    const p = recorded({ queue: q });
+    expect(p.reviewIteration).toBe(2);
+    for (const n of ['7', '8']) expect(p.queue.issues[n]).toMatchObject({ review_iteration: 2, last_ci_fix: { pr: 12, head_sha: HEAD, at: now } });
+    expect(p.queue.issues['6']).toEqual(q.issues['6']);
+    expect(plan({ queue: p.queue, ledger: p.ledger, issue: 8 })).toEqual({ ok: true, recorded: false });
+  });
+
+  test('the token and the routing go on the named issue only, so the holds of the others stay', () => {
+    const own = { status: 'blocked', phase: 'review', notes: 'awaiting-user: scope' };
+    const p = recorded({ queue: several({ '8': own }) });
+    expect(p.queue.issues['7']).toMatchObject({ phase: 'implement', status: 'ready', notes: 'ci-red' });
+    expect(p.queue.issues['8']).toMatchObject(own);
+  });
+
+  test('a limit another issue of the pull request reached starts no round', () => {
+    const p = recorded({ queue: several({ '8': { review_iteration: MAX_REVIEW_ITERATIONS } }) });
+    expect(p.round).toBe('exhausted');
+    expect(p.queue.issues['7']).toMatchObject({ review_iteration: MAX_REVIEW_ITERATIONS, notes: exhaustedNote(12, MAX_REVIEW_ITERATIONS) });
+  });
+
   test('one round below the limit still starts a round, and the next one stops', () => {
     const last = recorded({ queue: queue({ review_iteration: MAX_REVIEW_ITERATIONS - 1 }) });
     expect(last.round).toBe('started');

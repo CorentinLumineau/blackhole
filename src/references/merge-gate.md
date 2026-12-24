@@ -30,13 +30,18 @@ label failure writes `label-missing`. The queue write that records the finished 
 
 ```
 function mergeEligible(issue, queue, config):
+    # A merge lands every issue of the PR, so conditions 1 and 2 read each unfinished entry with this `pr`
+    members = issuesOfPr(queue.issues, issue.pr)        # scripts/lib/campaign-status/queue.ts
+
     # Condition 1 — explicit hold
-    if issue.merge_hold == true:
+    if any(m.merge_hold == true for m in members):
         return false
 
     # Condition 2 — unresolved merge-order predecessors
-    for dep_number in issue.merge_after:
+    for dep_number in [n for m in members for n in m.merge_after]:
         dep = queue.issues[dep_number]
+        if dep.pr == issue.pr:                          # lands in the same merge
+            continue
         if dep.status not in ["merged", "closed"]:
             return false
 
@@ -63,8 +68,10 @@ does not define a second notion of "reviewed".
 
 ### Condition 1 — `merge_hold`
 
-Pure boolean read. `true` unconditionally blocks the merge regardless of LGTM status, `merge_after`,
-or `merge_mode`. This is the direct "flag to not merge" mechanism the ADR exists to add.
+Pure boolean read. `true` on any issue of the PR unconditionally blocks the merge regardless of LGTM
+status, `merge_after`, or `merge_mode`. This is the direct "flag to not merge" mechanism the ADR exists
+to add. `wave-plan.ts` plans no merge action for such a PR (`prCarrier`), nor for one where any issue waits
+on the owner.
 
 ### Condition 2 — `merge_after` resolution
 

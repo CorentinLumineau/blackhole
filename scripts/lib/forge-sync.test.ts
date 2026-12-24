@@ -942,6 +942,39 @@ describe('syncQueue — last_review', () => {
     const r = sync({ queue: queue({ last_review: lr('approved'), adopted }), issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
     expect(r.queue.issues['42'].last_review).toEqual(lr('approved'));
   });
+
+  describe('on a pull request that closes several issues', () => {
+    const two = (first: Record<string, unknown>, second: Record<string, unknown>): QueueJson => {
+      const { last_review: _none, ...bare } = queue().issues!['42'];
+      return { issues: { '41': { ...bare, ...first }, '42': { ...bare, ...second } } } as QueueJson;
+    };
+    const both = (extra: Partial<ForgePr> = {}) => own({ body: 'Closes #41\nCloses #42', ...extra });
+    const run = (q: QueueJson, over: Partial<Parameters<typeof sync>[0]> = {}) => sync({ queue: q, issues: [issue(41), issue(42)], prs: [both()], ...over }).queue.issues;
+
+    test('an issue that joins it later takes its verdict and its round count', () => {
+      const out = run(two({ pr: null, phase: 'implement' }, { last_review: lr('approved'), review_iteration: 2 }));
+      expect(out['41']).toMatchObject({ pr: 5825, last_review: lr('approved'), review_iteration: 2 });
+      expect(planWave({ campaigns: [{ repo: 'r', issues: { '41': { ...out['41'], route: {} }, '42': { ...out['42'], route: {} } } }], parallelMax: 4 }).actions.map((a) => [a.issue, a.action])).toEqual([[41, 'merge-gate']]);
+    });
+    test('the newest verdict stands for all of them', () => {
+      const newer = { ...lr('approved'), at: '2026-11-17T11:30:00Z' };
+      const out = run(two({ last_review: lr('changes_requested') }, { last_review: newer }));
+      expect([out['41'].last_review, out['42'].last_review]).toEqual([newer, newer]);
+    });
+    test('a verdict of an older head is given to nobody, not even from an issue the forge did not list', () => {
+      const q = two({}, { last_review: lr('approved') });
+      expect('last_review' in run(q, { prs: [both({ headRefOid: 'bbb' })] })['41']).toBe(false);
+      expect('last_review' in run(q, { issues: [issue(41)], prs: [both({ headRefOid: 'bbb' })] })['41']).toBe(false);
+    });
+    test('the verdict kept across a promotion push is kept for all of them', () => {
+      const out = run(two({ last_review: lr('approved') }, { last_review: lr('approved'), notes: 'artifact-unpromoted' }), { prs: [both({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
+      expect([out['41'].last_review, out['42'].last_review]).toEqual([lr('approved'), lr('approved')]);
+    });
+    test('without a verdict or a round count nothing is added', () => {
+      const out = run(two({}, {}));
+      for (const n of ['41', '42']) expect('last_review' in out[n] || 'review_iteration' in out[n]).toBe(false);
+    });
+  });
 });
 
 describe('syncQueue — ci_watch', () => {
