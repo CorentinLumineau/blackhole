@@ -1370,6 +1370,7 @@ describe('dispatch worker models', () => {
     ['the security flag, whatever its confidence', { security_review_required: true, confidence: { security: 10 } }, 'opus'],
     ['the security flag, whatever the rest of the route', { security_review_required: true, task_type: 'docs', plan_mode: 'skip', ui: true }, 'opus'],
     ['no flag', {}, 'sonnet'],
+    ['no flag, whatever the rest of the route', { security_review_required: false, task_type: 'docs', plan_mode: 'skip', ui: true }, 'sonnet'],
     ['a low security confidence without the flag', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD - 1 } }, 'sonnet'],
     ['a flag that is not the boolean true', { security_review_required: 'true' }, 'sonnet'],
   ])('%s sets the model of the implementer and the reviewer', async (_name, route, model) => {
