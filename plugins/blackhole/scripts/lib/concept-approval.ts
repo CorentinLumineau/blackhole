@@ -43,12 +43,37 @@ export const DESIGN_NEXT_STEP = {
   reject: 'Owner: close the issue, or answer Revise with what to change',
 } as const;
 
+type AnswerRow = { id?: unknown; date?: unknown; text?: unknown; answer?: unknown; renumbered_from?: unknown; refs?: unknown };
+
+/** The question an answer row records (`campaign-record.ts resolve` writes `<question> → <answer>`). */
+export const questionOf = (row: AnswerRow): string | undefined => {
+  const suffix = ` → ${String(row.answer)}`;
+  return typeof row.text === 'string' && row.text.endsWith(suffix) ? row.text.slice(0, -suffix.length) : undefined;
+};
+
+type AskedRow = { id?: unknown; question: unknown; renumbered_from?: unknown };
+const idsOf = ({ id, renumbered_from }: AskedRow): unknown[] => [id, ...(Array.isArray(renumbered_from) ? renumbered_from : [])];
+
+/**
+ * Whether two rows are one question that two copies parked under one id for different reasons, before a state merge
+ * moved one of them to another id. An answer to either is one about the other too, when it refuses.
+ */
+export const isTwinAsk = (a: AskedRow, b: AskedRow): boolean =>
+  a.id !== b.id && a.question !== undefined && a.question === b.question && idsOf(a).some((id) => idsOf(b).includes(id));
+
+/** Whether a row whose `refs` or `blocks` are `about` concerns `item`; an empty list names none, so it concerns any. */
+export const concerns = (about: unknown, item: number): boolean => !Array.isArray(about) || about.length === 0 || about.includes(item);
+
 /**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
  * A date cannot order two answers of one day, so an id is approved only when every answer on its latest date approves.
+ * A refusal of its twin (`isTwinAsk`) about `item` counts as one of `id`.
  */
-export const latestAnswers = <T extends { id?: unknown; date?: unknown }>(rows: T[], id: string, approves: (row: T) => boolean): { latest?: T; refusal?: T } => {
-  const of = rows.filter((row) => row.id === id);
+export const latestAnswers = <T extends AnswerRow>(rows: T[], id: string, item: number, approves: (row: T) => boolean): { latest?: T; refusal?: T } => {
+  const own = rows.filter((row) => row.id === id);
+  const asked = (row: T): AskedRow => ({ ...row, question: questionOf(row) });
+  const isTwinRefusal = (row: T): boolean => !approves(row) && concerns(row.refs, item) && own.some((o) => isTwinAsk(asked(o), asked(row)));
+  const of = [...own, ...rows.filter(isTwinRefusal)];
   const date = of.reduce((max, row) => (String(row.date) > max ? String(row.date) : max), '');
   const today = of.filter((row) => String(row.date) === date);
   return { latest: today.at(-1), refusal: today.find((row) => !approves(row)) };
@@ -82,7 +107,7 @@ export function conceptApprovalsFor(campaignDir: string, issue: number): Concept
     if (typeof d.text !== 'string' || !d.text.trim() || typeof d.date !== 'string' || !DATE_RE.test(d.date)) continue;
     const approval = parseConceptApproval(d.concept_approval);
     if (!approval || approval.issue !== issue) continue;
-    if (!approves(d) || (typeof d.id === 'string' && latestAnswers(rows, d.id, approves).refusal)) continue;
+    if (!approves(d) || (typeof d.id === 'string' && latestAnswers(rows, d.id, issue, approves).refusal)) continue;
     out.push(approval);
   }
   return out;

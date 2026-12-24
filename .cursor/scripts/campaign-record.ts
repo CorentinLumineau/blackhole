@@ -13,7 +13,7 @@ import {
 } from './lib/campaign-status/record.ts';
 import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
-import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval } from './lib/concept-approval.ts';
+import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval, isTwinAsk, questionOf } from './lib/concept-approval.ts';
 import { heldDesigns } from './lib/design-approval.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
@@ -550,8 +550,11 @@ export function runRecord(
           id,
           answer,
         };
-        writeDecisionsFile(flags.campaignDir, addDecision(readDecisions(flags.campaignDir, true), late));
-        return { late, priorAnswer: prior.answer };
+        const decisions = addDecision(readDecisions(flags.campaignDir, true), late);
+        writeDecisionsFile(flags.campaignDir, decisions);
+        const isTwin = (d: OwnerDecision): boolean => isTwinAsk({ ...late, question }, { ...d, question: questionOf(d) });
+        const twins = [...new Set(decisions.filter((d) => isTwin(d) && approves(d.answer ?? '') && d.date <= late.date).map((d) => d.id))];
+        return { late, priorAnswer: prior.answer, twins };
       }
       const { file, decision } = resolvePendingDecision(synced, id);
       const { approvals, notes, held: uncovered } = conceptApprovalsForResolve(flags.campaignDir, decision, answer);
@@ -575,7 +578,7 @@ export function runRecord(
     if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
       if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
-      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".`, false, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
