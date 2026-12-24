@@ -1382,23 +1382,40 @@ describe('dispatch worker models', () => {
     expect(models).toMatchObject({ 'implement #1': 'opus', 'review #1': 'opus', 'implement #2': 'sonnet', 'review #2': 'sonnet' });
   });
 
-  test('the models match the security row, the base tiers and the Claude Code ladder of model-routing.md', async () => {
-    const routing = reference('model-routing.md');
-    const cellsOf = (section: string, firstCell: string) => {
-      const row = section.split('\n').find((line) => line.startsWith(`| ${firstCell} |`));
-      if (!row) throw new Error(`model-routing.md has no row ${firstCell}`);
-      return row.split('|').slice(1, -1).map((cell) => cell.trim());
-    };
-    const sectionOf = (heading: string) => routing.split(`${heading}\n`)[1].split(/\n#{2,3} /)[0];
-    const base = sectionOf('### Base tier by role and track');
-    const ladder = sectionOf('### Claude Code');
-    const familyOf = (tier: string) => cellsOf(ladder, tier)[1].split(' ')[0].toLowerCase();
-    const [, spawns, bumped] = cellsOf(sectionOf('### Route-derived tier bumps (`queue.json` `route{}`)'), '`route.security_review_required: true`');
-    const expected = (flagged: boolean) =>
-      Object.fromEntries(ROLES.map((name) => [name, [familyOf(flagged && spawns.includes(`\`${name}\``) ? bumped : cellsOf(base, `\`${name}\``)[1])]]));
+  // The roles whose model the flag changes, over every spawn of both modes.
+  const rolesTheFlagRaises = async () => {
+    const raised = new Set<string>();
+    for (const route of [{}, { needs_design: true }, { needs_research: true }]) {
+      for (const mode of ['decide', 'dispatch']) {
+        const callsWith = async (security_review_required: boolean) =>
+          (await run({ mode, ...BASE, issues: [{ issue: 9, route: { ...route, security_review_required } }] }, { agent: answer({ exit: 0 }) })).calls;
+        const plain = new Map((await callsWith(false)).map((c) => [c.opts.label, c.opts.model]));
+        for (const c of await callsWith(true)) {
+          if (plain.has(c.opts.label) && plain.get(c.opts.label) !== c.opts.model) raised.add(roleOf(c));
+        }
+      }
+    }
+    return [...raised].sort();
+  };
 
-    expect(await modelsFor({ security_review_required: true })).toEqual(expected(true));
-    expect(await modelsFor({ security_review_required: false })).toEqual(expected(false));
+  test('the raised roles and their models match the tables of model-routing.md', async () => {
+    const routing = reference('model-routing.md');
+    const cellsUnder = (heading: string, firstCell: string) => {
+      const section = routing.split(`\n${heading}`)[1]?.split(/\n#{2,3} /)[0];
+      if (section === undefined) throw new Error(`model-routing.md has no heading ${heading}`);
+      const rows = section.split('\n').filter((line) => line.startsWith('|')).map((line) => line.split('|').slice(1, -1).map((cell) => cell.trim()));
+      const row = rows.find((cells) => cells[0] === firstCell);
+      if (!row) throw new Error(`model-routing.md ${heading} has no row ${firstCell}`);
+      return row;
+    };
+    const codeWords = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const familyOf = (tierCell: string) => /\w+/.exec(cellsUnder('### Claude Code', `\`${codeWords(tierCell)[0]}\``)[1])![0].toLowerCase();
+    const [, spawns, bumped] = cellsUnder('### Route-derived tier bumps', '`route.security_review_required: true`');
+
+    expect(await rolesTheFlagRaises()).toEqual(codeWords(spawns).sort());
+    const base = Object.fromEntries(ROLES.map((name) => [name, [familyOf(cellsUnder('### Base tier by role and track', `\`${name}\``)[1])]]));
+    expect(await modelsFor({ security_review_required: true })).toEqual(Object.fromEntries(ROLES.map((name) => [name, [familyOf(bumped)]])));
+    expect(await modelsFor({ security_review_required: false })).toEqual(base);
   });
 });
 
