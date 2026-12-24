@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { checkStateWrite, type StateKind } from '../repo-state-kind.ts';
 import { git, pushState, type PushResult } from '../state-branch.ts';
+import { WEEK_HOURS } from '../pace-floor.ts';
 import { formatMergeNextItem, mergeNextOrder, trunkFixIssues } from '../merge-next.ts';
 import { when } from './budget.ts';
 import { DECISIONS_FILE } from './record.ts';
@@ -120,7 +121,9 @@ function budgetUsed(b: BudgetPanel, baseline: DecideBaseline | null): string {
   if (b.weekly_pct !== null) {
     const start = baseline?.weekly_pct;
     const points = typeof start === 'number' ? Number((b.weekly_pct - start).toFixed(2)) : null;
-    const since = points === null ? '' : points < 0 ? ' (the weekly window was reset since the last round)' : ` (+${points} points since the last round)`;
+    const opened = b.resets_at === null ? Number.NaN : Date.parse(b.resets_at) - WEEK_HOURS * 3_600_000;
+    const reset = points !== null && (points < 0 || Date.parse(baseline?.at ?? '') < opened);
+    const since = points === null ? '' : reset ? ' (the weekly window was reset since the last round)' : ` (+${points} points since the last round)`;
     parts.push(`weekly ${b.weekly_pct}%${since}`);
   }
   if (b.five_hour_pct !== null) parts.push(`5-hour ${b.five_hour_pct}%`);
@@ -177,7 +180,7 @@ export type PublishDeps = {
 export const systemPublishDeps: PublishDeps = {
   pushStateBranch: (repoRoot, message) => pushState(repoRoot, message),
   commitAndPush: (repoRoot, branch, files, message) => {
-    if (git(repoRoot, ['status', '--porcelain', '--', ...files]) === '') return 'unchanged';
+    if (git(repoRoot, ['status', '--porcelain', '--untracked-files=normal', '--', ...files]) === '') return 'unchanged';
     git(repoRoot, ['add', '--', ...files]);
     git(repoRoot, ['commit', '--only', '-m', message, '--', ...files]);
     git(repoRoot, ['push', 'origin', `HEAD:${branch}`]);

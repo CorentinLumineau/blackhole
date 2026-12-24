@@ -127,9 +127,13 @@ describe('campaign-record decide', () => {
     expect(out.report).toContain('- Weekly points used: weekly 61% (+21 points since the last round), 5-hour 92%.');
   });
 
-  test('a weekly usage below the last round\'s is reported as a reset, not as a difference', () => {
+  // The weekly window of `probedCampaign` opened on 13 Nov at 09:00.
+  test.each([
+    ['usage below the last round\'s', '2026-11-16T20:00:00.000Z', 80],
+    ['a last round before the window opened, with more used since', '2026-11-13T08:00:00.000Z', 10],
+  ])('a weekly reset is reported as one, not as a difference: %s', (_name, at, weekly_pct) => {
     const dir = probedCampaign({ merge_mode: 'leave-open' }, QUEUE);
-    fs.writeFileSync(path.join(dir, DECIDE_BASELINE_FILE), JSON.stringify({ at: '2026-11-16T20:00:00.000Z', done: [1], weekly_pct: 80 }));
+    fs.writeFileSync(path.join(dir, DECIDE_BASELINE_FILE), JSON.stringify({ at, done: [1], weekly_pct }));
     const out = JSON.parse(runRecord(['decide', '--campaign-dir', dir], NOW));
     expect(out.report).toContain('- Weekly points used: weekly 61% (the weekly window was reset since the last round), 5-hour 92%.');
   });
@@ -469,6 +473,13 @@ describe('publishDecideState', () => {
     expect(originFile(origin, '.blackhole/owner-decisions.json')).toContain('Split #30? → No');
     expect(git(repo, 'status', '--porcelain', '--', '.blackhole')).toBe('');
     expect(git(repo, 'rev-parse', 'HEAD')).toBe(git(origin, 'rev-parse', 'main'));
+  });
+
+  test('decide_publish direct pushes a new decision file although git is set to hide untracked files', () => {
+    const { repo, origin, campaign } = trackedRepo(direct);
+    git(repo, 'config', 'status.showUntrackedFiles', 'no');
+    expect(park(campaign)).toContain('State: pushed target-branch');
+    expect(git(origin, 'ls-tree', '-r', '--name-only', 'main')).toContain('.blackhole/pending-decisions.json');
   });
 
   test('decide_publish direct refuses when HEAD carries an unpushed commit, committing and pushing nothing', () => {
