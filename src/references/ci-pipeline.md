@@ -41,7 +41,7 @@ report. The wave plan then acts on it:
 - A warning that names `merge_ready.required_checks` means skipped checks keep that head waiting until the key is set.
 - `stuck: true` marks a head that has waited two hours (`STUCK_AFTER_MS`). `ci-drain.ts` writes it to `ci_watch.stuck`, so the queue keeps it
   between turns. `drainStep` holds a stuck head as `owner`, so the plan stops resting on `wait-ci` for it: diagnose it
-  (`ci-diagnosis.md` § Stuck head), do not wait longer. A green or red read, a push or a rerun clears `stuck`.
+  (`ci-diagnosis.md` § Stuck head), do not wait longer. Only a green or red read or a push clears `stuck`; a rerun that stays pending keeps the head held for the owner.
 - `started_meanwhile` names the units started while the head waited, from `pace-log.jsonl`: the evidence that nothing waited.
 - `ci_queue` is the runner load (`null` unless `ci_capacity.enabled`). When `queued_jobs` is above `queue_allowance`,
   prefer fewer and larger pull requests for the next units (`orchestrator-session.md`). The number of open pull requests stays bounded by
