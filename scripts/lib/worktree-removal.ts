@@ -98,10 +98,10 @@ const fileMtimeMs = (p: string): number | null => {
   }
 };
 
-/** The issues a worktree is for, by its `wt-<n>` directory and its worker branch. */
+/** The issues a worktree is for, by its `wt-<n>` directory (or the conflict worker's `wt-<n>-conflict-<oid>`) and its worker branch. */
 export const issuesOf = (wt: RemovalTarget): string[] => {
   const out: string[] = [];
-  const dirMatch = /^wt-(\d+)$/.exec(path.basename(wt.path));
+  const dirMatch = /^wt-(\d+)(?:-conflict-[0-9a-f]+)?$/.exec(path.basename(wt.path));
   if (dirMatch) out.push(dirMatch[1]);
   const parsed = wt.branch ? parseCampaignWorkerBranch(wt.branch) : null;
   if (parsed) out.push(String(parsed.issue));

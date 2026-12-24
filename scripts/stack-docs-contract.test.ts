@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanGitEnv, runGit, withTempDir } from './lib/test-fixtures.ts';
+import { issuesOf } from './lib/worktree-removal.ts';
 
 const ref = (name: string) => readFileSync(join(import.meta.dir, '..', 'src', 'references', name), 'utf8');
 
@@ -160,19 +161,21 @@ describe('conflict worker delegation', () => {
       runGit(other, ['push', '--quiet', 'origin', 'claude/issue-9-2:claude/issue-9-2']);
 
       const oid = out(other, 'rev-parse', 'HEAD');
+      const wt = join(dir, `wt-9-conflict-${oid}`);
       const run = (command: string) => {
         const filled = Object.entries({
-          'repo-root': repo, scratchpad: dir, issue: '9', worktree: join(dir, 'wt-9-conflict'), headRefName: 'claude/issue-9-2', headRefOid: oid,
+          'repo-root': repo, scratchpad: dir, issue: '9', worktree: wt, headRefName: 'claude/issue-9-2', headRefOid: oid,
         }).reduce((c, [name, value]) => c.replaceAll(`<${name}>`, value), command);
         expect(filled).not.toMatch(/<\w[\w-]*>/);
         return spawnSync('bash', ['-ec', filled], { cwd: dir, encoding: 'utf8', env: cleanGitEnv() }).status;
       };
       expect(run(open)).toBe(0);
-      commit(join(dir, 'wt-9-conflict'), 'resolved');
+      expect(issuesOf({ path: wt, branch: null })).toEqual(['9']);
+      commit(wt, 'resolved');
       expect(run(push)).toBe(0);
       expect(out(origin, 'log', '--format=%s', 'claude/issue-9-2').split('\n')).toEqual(['resolved', 'the work of the PR', 'base']);
 
-      commit(join(dir, 'wt-9-conflict'), 'pushed over a head that moved');
+      commit(wt, 'pushed over a head that moved');
       expect(run(push)).not.toBe(0);
     });
   });

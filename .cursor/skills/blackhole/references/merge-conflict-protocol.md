@@ -227,13 +227,16 @@ rebased source is a latent conflict for the *next* PR, not a fixed one.
    succeeded, pushed) or `status: blocked, escalation_trigger: merge_conflict_semantic,
    conflict_hunks: [...]`.
 3. **Scope boundaries**: git/build/lint/test commands only in a worktree that starts at the PR's head commit: the
-   existing `wt-<issue>` when its `git rev-parse HEAD` is `<headRefOid>`, else a new one (never one opened from
+   existing `wt-<issue>` or `wt-<issue>-conflict-<headRefOid>` when its `git rev-parse HEAD` is `<headRefOid>`, else a new one (never one opened from
    `origin/<target_branch>`: it does not hold the PR's commits, and the push would erase them):
 
    ```bash
    git -C <repo-root> fetch origin <headRefName>
-   git -C <repo-root> worktree add --detach <scratchpad>/wt-<issue>-conflict <headRefOid>
+   git -C <repo-root> worktree add --detach <scratchpad>/wt-<issue>-conflict-<headRefOid> <headRefOid>
    ```
+
+   After the worker returns, the orchestrator removes that new worktree (`git -C <repo-root> worktree remove <worktree>`)
+   once its HEAD is what `git ls-remote origin refs/heads/<headRefName>` prints: no sweep removes a detached one after a squash merge.
 
    Under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees), started on
    the existing branch, replaces both. No edits outside conflict resolution and the mandatory rebuild.
