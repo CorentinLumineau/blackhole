@@ -79,7 +79,7 @@ type GlabNote = { id: number; body?: string | null; created_at?: string | null; 
 /** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
 
-type GlabPipelineRow = { id: number; sha: string; ref?: string };
+type GlabPipelineRow = { id: number; sha: string; ref?: string; status?: string };
 type GlabJobRow = { name: string; status: string; allow_failure?: boolean };
 
 /** The ref of a merged-results (`merge`) or merge-train (`train`) pipeline. */
@@ -104,8 +104,22 @@ const mapGitlabJob = ({ name, status, allow_failure }: GlabJobRow): ForgeCheck =
   return { name, status: 'COMPLETED', conclusion: tolerated ? 'NEUTRAL' : conclusion };
 };
 
-const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
-  const text = runGlabText(['api', endpoint, '--method', method]);
+/**
+ * A pipeline's own state as one more check, when its listed jobs do not tell it: GitLab lists neither trigger jobs nor
+ * external statuses among them. Empty for a pipeline that passed, was skipped or waits for a manual job.
+ */
+const unlistedState = (pipeline: GlabPipelineRow, jobs: ForgeCheck[]): ForgeCheck[] => {
+  if (!pipeline.status || jobs.some((j) => j.status !== 'COMPLETED' || j.conclusion === 'FAILURE' || j.conclusion === 'CANCELLED')) return [];
+  const own = mapGitlabJob({ name: `pipeline ${pipeline.id}, trigger jobs included`, status: pipeline.status });
+  return own.conclusion === 'SUCCESS' || own.conclusion === 'SKIPPED' ? [] : [own];
+};
+
+/** A `body` goes in as JSON on standard input: `glab api` reads a field's value for `@file`, numbers and lists, and a query string has a size limit. */
+const glabApiJson = <T>(endpoint: string, method = 'GET', body?: Record<string, string>): T => {
+  const args = ['api', endpoint, '--method', method];
+  const text = body
+    ? runGlabText([...args, '--header', 'Content-Type: application/json', '--input', '-'], { input: JSON.stringify(body) })
+    : runGlabText(args);
   return (text.trim() ? JSON.parse(text) : null) as T;
 };
 
@@ -312,17 +326,13 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
-    const args = [
-      'issue',
-      'create',
-      ...this.repoFlag(),
-      '--title',
-      params.title,
-      '--description',
-      params.body,
-    ];
-    if (params.labels?.length) args.push('--label', params.labels.join(','));
-    return mapIssue(runGlabJson<GlabIssueRow>(args));
+    return mapIssue(
+      glabApiJson<GlabIssueRow>(`projects/${encodeURIComponent(this.repo)}/issues`, 'POST', {
+        title: params.title,
+        description: params.body,
+        ...(params.labels?.length ? { labels: params.labels.join(',') } : {}),
+      }),
+    );
   }
 
   async issueEdit(number: number, params: IssueEditParams): Promise<void> {
@@ -364,20 +374,14 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {
-    const args = [
-      'mr',
-      'create',
-      ...this.repoFlag(),
-      '--title',
-      params.title,
-      '--description',
-      params.body,
-      '--source-branch',
-      params.head,
-      '--target-branch',
-      params.base,
-    ];
-    return mapMr(runGlabJson<GlabMrRow>(args));
+    return mapMr(
+      glabApiJson<GlabMrRow>(`projects/${encodeURIComponent(this.repo)}/merge_requests`, 'POST', {
+        title: params.title,
+        description: params.body,
+        source_branch: params.head,
+        target_branch: params.base,
+      }),
+    );
   }
 
   async prComment(number: number, body: string): Promise<void> {
@@ -590,7 +594,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return null;
   }
 
-  /** The jobs of the head commit's pipeline. A merge request whose pipelines all ran on another commit has one queued check. */
+  /** The jobs of the head commit's pipeline, and its own state when they do not tell it. A merge request whose pipelines all ran on another commit has one queued check. */
   async prChecks(number: number): Promise<ForgeCheck[]> {
     const project = encodeURIComponent(this.repo);
     const pipelines = runGlabJson<GlabPipelineRow[]>(['api', `projects/${project}/merge_requests/${number}/pipelines?per_page=${API_PAGE}`]);
@@ -599,9 +603,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     if (!head) throw new Error(`merge request !${number} has no head commit, so no pipeline can be matched to it`);
     const latest = this.headPipeline(pipelines, head);
     if (!latest) return [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
-    return readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
+    const jobs = readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
       runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
     ).map(mapGitlabJob);
+    return [...jobs, ...unlistedState(latest, jobs)];
   }
 }
 
