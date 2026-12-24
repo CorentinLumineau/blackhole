@@ -119,8 +119,22 @@ describe('ci-drain', () => {
     const c = campaign({ '1': own(10) });
     const f = forge({ 10: { checks: [check('unit', 'SUCCESS')] } }, { name: 'gitea' });
     const { report } = await drain(c.dir, f.deps);
-    expect(f.asked).toEqual(['view 10', 'prChecks 10']);
-    expect(report).toMatchObject({ ready: [{ pr: 10 }], ci_queue: null });
+    expect(f.asked).toEqual(['view 10', 'prChecks 10', 'view 10']);
+    expect(report).toMatchObject({ ready: [{ pr: 10 }], unread: [], ci_queue: null });
+  });
+
+  test('a push while such a forge is read leaves the pull request unread, and its last state stands', async () => {
+    const watch = { pr: 10, head: 'sha10', state: 'needs-fix', awaiting_since: 't', settled_at: 't' };
+    const c = campaign({ '1': own(10, { ci_watch: watch }) });
+    const prs: Record<number, Fake> = { 10: { checks: [check('unit', 'SUCCESS')] } };
+    let views = 0;
+    const onView = () => { if (++views === 2) prs[10].head = 'pushed'; };
+    const { code, report, err } = await drain(c.dir, forge(prs, { name: 'gitlab', onView }).deps);
+    expect(code).toBe(0);
+    expect(report).toMatchObject({ ready: [], needs_fix: [], unread: [{ pr: 10 }] });
+    expect(err).toContain('sha10');
+    expect(err).toContain('pushed');
+    expect(c.queue().issues['1'].ci_watch).toEqual(watch);
   });
 
   test('blocking mode asks the forge nothing and writes nothing', async () => {
