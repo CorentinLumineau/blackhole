@@ -33,13 +33,13 @@ const OBJECT = { type: 'object' }
 const STATUS_ENUM = ['complete', 'blocked', 'partial']
 // The router's whole return: scripts/record-route.ts validates all four fields, so the outcome must carry them.
 // A router that could not route returns `status: error`, `route: null` and its `error` text (worker-schemas.md § Router).
-// `rationale` maxLength repeats ROUTER_RATIONALE_MAX_LENGTH (scripts/lib/worker-json/constants.ts, the SSOT): a parity test pins them.
+// The `status` enum and the `rationale` maxLength repeat ROUTE_STATUSES and ROUTER_RATIONALE_MAX_LENGTH (scripts/lib/worker-json/constants.ts, the SSOT): parity tests pin them.
 const ROUTE_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string' }, route: { type: ['object', 'null'] }, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
+  properties: { status: { type: 'string', enum: ['routed', 'error', 'partial'] }, error: { type: 'string' }, route: { type: ['object', 'null'] }, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
   required: ['status', 'route', 'trigger', 'local_analyze'],
   if: { properties: { status: { const: 'error' } }, required: ['status'] },
-  then: { required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } },
+  then: { required: ['error'], properties: { error: { pattern: '\\S' } } },
   else: { properties: { route: OBJECT } },
 }
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
@@ -319,7 +319,7 @@ const routeIssue = async (it) => {
     { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
   ))
   if (!got) throw new Error('router returned nothing')
-  const refused = [got, got.route].find((r) => r && typeof r.status === 'string' && !/^routed\b/.test(r.status))
+  const refused = [got, got.route].find((r) => r && /^(error|partial)\b/.test(r.status))
   if (refused) throw new Error(`router returned ${refused.status}${refused.error ? `: ${refused.error}` : ''}`)
   const wrapped = unwrapRoute(got.route) !== got.route
   return { route: unwrapRoute(got.route), router: wrapped ? got.route : got }
