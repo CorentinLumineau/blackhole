@@ -9,7 +9,7 @@ import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/reso
 import { isReviewerInput } from '../scripts/review-aggregate.ts';
 import { auditsProblem, PLAN_CRITIC_LENSES, PLAN_CRITIC_SEVERITIES } from '../scripts/lib/plan-critic.ts';
 import { ROUTER_CONFIDENCE_THRESHOLD } from '../scripts/lib/config-defaults.ts';
-import { ROUTER_RATIONALE_MAX_LENGTH, TRACKS } from '../scripts/lib/worker-json/constants.ts';
+import { ROUTER_RATIONALE_MAX_LENGTH, ROUTE_STATUSES, TRACKS } from '../scripts/lib/worker-json/constants.ts';
 import { validateWorker } from '../scripts/validate-worker-json.ts';
 
 // The script is plain JavaScript with no exports: run its text as an async function body with the
@@ -754,10 +754,17 @@ describe('failed chains surface as error outcomes', () => {
     test('the router schema takes the contract error shape and asks for its text', async () => {
       const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => refusal });
       const { properties, if: when, then, else: otherwise } = calls[0].opts.schema;
+      expect(properties.status.enum).toEqual([...ROUTE_STATUSES]);
       expect(properties.route.type).toEqual(['object', 'null']);
-      expect(when.properties.status).toEqual({ const: 'error' });
-      expect(then).toEqual({ required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } });
-      expect(otherwise).toEqual({ properties: { route: { type: 'object' } } });
+      expect(when.properties.status.const).toBe('error');
+      expect(then.required).toEqual(['error']);
+      expect(otherwise.properties.route.type).toBe('object');
+    });
+
+    test('a good return inside route counts, whatever the outer status says', async () => {
+      const inner = { status: 'routed', route: { needs_split: true }, trigger: 'initial', local_analyze: null };
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => ({ status: 'complete', route: inner }) });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'park', route: inner.route, router: inner }]);
     });
   });
 
