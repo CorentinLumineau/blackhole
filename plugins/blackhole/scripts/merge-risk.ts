@@ -5,6 +5,7 @@ import { readJsonFile } from './lib/fs.ts';
 import {
   classifyMergeRisk,
   filesFromNameStatus,
+  filesWithoutPatch,
   parseMergeRiskSnapshot,
   patchesFromUnifiedDiff,
 } from './lib/merge-gate/merge-risk.ts';
@@ -18,6 +19,7 @@ const USAGE =
   '       (either form) [--config <abs .blackhole/config.json>]\n' +
   '  --files: JSON { files: [{path, status}], patches?, headRef?, headIsFork? } (non-empty files; headIsFork is required with headRef)\n' +
   '  --name-status: git diff --name-status origin/<target_branch>...HEAD (or tab-separated GitHub API files output)\n' +
+  '  --patches: git diff of the same range; it must hold every file of --name-status\n' +
   '  --head-is-fork: required with --head-ref; a head in a fork is never the campaign\'s own\n' +
   '  --config: the campaign config; release.version_bump decides version holds (default at-cut) and release.hold_paths adds held paths\n' +
   'Exit 0 automerge (low-risk campaign PR), 1 needs-chef hold, 2 usage or empty/malformed diff';
@@ -58,6 +60,8 @@ const main = (): number => {
       files = filesFromNameStatus(fs.readFileSync(flags['name-status'], 'utf-8'));
       if (typeof flags.patches === 'string') {
         patches = patchesFromUnifiedDiff(fs.readFileSync(flags.patches, 'utf-8'));
+        const missing = filesWithoutPatch(files, patches);
+        if (missing.length) throw new Error(`--patches holds no change of ${missing.join(', ')}`);
       }
     } else {
       console.error(USAGE);
