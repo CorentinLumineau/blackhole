@@ -49,8 +49,10 @@ Once its worker has ended (the harness shows the stopped task as ended, or the s
 
 and never by hand. It pushes only the issue's own branch and only the commits made since that branch was created, never with
 force, after the secret scan (`bash "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/gitleaks-scan.sh <start> <head>`) of that range. Exit 1 is a refusal with its `reason`
-(`foreign-commits`, `start-unknown`, `not-fast-forward`, `secret-found`, …): push nothing, keep the worktree, and use §7
-with its path and the reason in the note. A worker not known to have ended is refused the same way.
+(`foreign-commits`, `start-unknown`, `not-fast-forward`, `other-push-url`, `secret-found`, …): push nothing, keep the worktree, and use §7
+with its path and the reason in the note. Do the same for a worker not known to have ended, and for `pushed-behind`: the worktree
+got a commit during the push, so its worker has not ended. Git does not record who made a commit: one the owner made by hand
+on the issue branch is pushed with the worker's.
 
 ---
 
@@ -268,8 +270,8 @@ Idempotent — safe on second resume:
    - **Implementer done** (open PR): `phase: review`, `status: ready` (or `in-flight` if
      reviewer already spawned — match `phase-review.md`).
    - **Flushed worker** (`blocked` with a note that starts with `partial-flush:`, written before a flush could be `ready`):
-     §2's push, then `ready` with the same note for `disposition=pushed` or `clean`; else put `awaiting-recovery-approval: `
-     in front of the note.
+     §2's push, then move what follows `disposition=<d>` in the note to `plans/issue-<N>-partial.md`, since a hold phrase in it holds
+     the issue. The issue is `ready` for `pushed` or `clean`; else put `awaiting-recovery-approval: ` in front of the note.
 3. Log heal in checkpoint Notes: `Recovery: artifact-drift #N <worker> → <next-phase>`.
 
 ### §9.4 Idempotency
