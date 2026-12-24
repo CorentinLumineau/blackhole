@@ -132,14 +132,15 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ci-fix.ts --campaign-dir <a
 2. **`queue.json`**: in the same call it sets `phase: implement`, `status: ready`, `notes: "ci-red"`,
    `review_iteration += 1` for the issue. Without the token an approved PR is planned as `merge-gate`,
    not as a CI fix; it is cleared per `merge-gate.md` § Refusal note tokens.
-   - **PR that closes several issues**: name any one of them. The new `review_iteration` and the once-per-head
+   - **PR that closes several issues**: name any one the owner does not hold. The new `review_iteration` and the once-per-head
      stamp go on every open issue of the PR; the token and the routing go on the named one only, which then carries the PR.
    - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
      convergence) it starts no other round: the row is still appended and the entry gets an
      `awaiting-user:` note, so `drainStep` holds it for the owner (`round: "exhausted"` in the output).
    - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
-   - **Refusals** (exit 1, nothing written): an `undiagnosed` result, and an `environment` one unless
-     `--environment-rerun-used` says the one repair rerun was spent. A refused queue write restores the ledger.
+   - **Refusals** (exit 1, nothing written): an `undiagnosed` result, an `environment` one unless
+     `--environment-rerun-used` says the one repair rerun was spent, and a named issue that waits for the owner below the
+     round limit, whose note the round would replace: record it after the answer. A refused queue write restores the ledger.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).

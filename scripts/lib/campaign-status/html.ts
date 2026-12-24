@@ -192,7 +192,7 @@ function configSection(r: StatusReport): string {
 function readyLi(r: StatusReport, items: ReadyToMergeItem[]): string {
   const item = items.find((i) => i.held_for !== undefined) ?? items[0];
   const ref = `${r.campaign.repo ?? ''}#${item.pr}`;
-  const links = isHttpUrl(item.pr_url)
+  const links = item.pr_url && isHttpUrl(item.pr_url)
     ? ` ${link(item.pr_url, 'Open PR ↗')} ${link(`${item.pr_url}/files`, 'Files changed ↗')}`
     : '';
   return [

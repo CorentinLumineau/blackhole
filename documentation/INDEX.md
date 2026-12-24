@@ -47,7 +47,9 @@
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
+| audits/hunt-quickwins-wave-6.md | Improvement hunt report: quickwins, wave 6 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
+| audits/hunt-refactor-wave-4.md | Improvement hunt report: refactor, wave 4 | analysis | current | on release |
 | audits/mercure-companion-files-gap-analysis.md | Gap analysis of mercure companion-file (V-ADA) protocol coverage in blackhole | analysis | current | on protocol change |
 | audits/mercure-parity-matrix.md | Mechanism-by-mechanism parity matrix between mercure and blackhole | reference | current | on release |
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
@@ -336,6 +338,7 @@
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
 | plans/plan-fix-drain-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | The review verdict, the merge hold and the round count belong to the pull request, not to one of its issues | plan | archived | on issue-close #3183 |
+| plans/plan-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | The test forge keeps refs/pull/N/head on a local origin, as GitHub does | plan | archived | on issue-close #3193 |
 | plans/plan-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | fix(eval): --body-file is checked and read as two different paths when a link comes before .. | plan | archived | on issue-close #2975 |
 | plans/plan-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | fix(eval): drop the seed label of a recorded worker fixture, and make the score baseline match main | plan | archived | on issue-close #3023 |
 | plans/plan-fix-eval-the-fake-gh-reads-any-host-file-given-to-body-file-during-a-recording.md | fix(eval): the fake gh reads any host file given to --body-file during a recording | plan | archived | on issue-close #2934 |
@@ -370,6 +373,7 @@
 | plans/plan-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Make mergeTreeVerdict's touched-file narrowing rename-aware so rename conflicts stay conflicts | plan | archived | on issue-close #2281 |
 | plans/plan-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | fix(stacks): name the forge and the checkout in every stack command on Gitea | plan | archived | on issue-close #2997 |
 | plans/plan-fix-state-stage-tracked-archive-deletions-with-git-rm-during-snapshot-rotation.md | Stage git-tracked archive snapshot deletions with git rm and stage the replacement snapshot during rotation in state-write-guard.ts | plan | archived | on issue-close #2164 |
+| plans/plan-fix-status-a-pull-request-that-waits-on-the-owner-is-shown-on-every-forge-with-o.md | A pull request that waits on the owner is on the status page of every forge, with or without a link | plan | archived | on issue-close #3180 |
 | plans/plan-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Plan to withhold security-sensitive text on the status page's pending-decisions, owner/blocked-note and open-findings panels | plan | archived | on issue-close #2132 |
 | plans/plan-fix-status-text-dashboard-and-stale-owner-filter-still-miss-forge-resolved-and-c.md | Filter text dashboard owner rows via view.waiting_on_owner, honour custom pending_label in dropStaleOwnerItems, and share COUNT_LIMIT from forge.ts (#2139) | plan | archived | on issue-close #2139 |
 | plans/plan-fix-summaryonly-merged-pr-reconciliation-test.md | Plan for issue 1811: correct the stale summaryOnly merged-PR reconciliation test after the forge sync took over queue reconciliation (trunk-red base fix) | plan | archived | on issue-close #1811 |
@@ -778,6 +782,7 @@
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-warn-in-d-prsizing-01-when-declared-and-effective-modes-diverge.md | Review artifact for issue #2133 (LGTM) | review | current | on file change |
+| reviews/review-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | Review artifact for issue #3193 (LGTM) | review | current | on file change |
 | reviews/review-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | Review artifact for issue #2975 (LGTM) | review | current | on file change |
 | reviews/review-fix-eval-drop-the-seed-label-of-a-recorded-worker-fixture-and-make-the-score-bas.md | Review artifact for issue #3023 (LGTM) | review | current | on file change |
 | reviews/review-fix-forge-adapter-pass-allow-escape-sequences-for-gh-api-job-log-reads.md | Review artifact for issue #1823 (LGTM) | review | current | on file change |
@@ -825,6 +830,7 @@
 | reviews/review-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Review artifact for issue #2281 (LGTM) | review | current | on file change |
 | reviews/review-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | Review artifact for issue #2997 (LGTM) | review | current | on file change |
 | reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
+| reviews/review-fix-status-a-pull-request-that-waits-on-the-owner-is-shown-on-every-forge-with-o.md | Review artifact for issue #3180 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Review artifact for issue #2132 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-text-dashboard-and-stale-owner-filter-still-miss-forge-resolved-and-c.md | Review artifact for issue #2139 (LGTM) | review | current | on file change |

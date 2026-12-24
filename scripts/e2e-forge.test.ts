@@ -3,8 +3,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
-import { originCommits, originDiff, originFiles, originHeadSha, originMerge, runForgeCall } from './e2e-forge.ts';
+import { originCommits, originDiff, originFiles, originHeadSha, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
+import type { ForgeState } from './lib/e2e/fake-forge.ts';
+import type { ForgePr } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 
 describe('runForgeCall', () => {
   test('persists the new state and logs a write with its origin', () => {
@@ -219,6 +222,91 @@ describe('originHeadSha and originMerge', () => {
       expect(originFiles(work)('main', 'feat')).toBeUndefined();
       expect(originCommits(work)('main', 'feat')).toBeUndefined();
     });
+  });
+
+  /** One gh call against a state file beside the checkout, with the origin helpers the shim passes. */
+  const gh = (work: string, state: ForgeState | undefined, ...argv: string[]): ForgeState => {
+    const statePath = path.join(path.dirname(work), 'state.json');
+    if (state) fs.writeFileSync(statePath, JSON.stringify(state));
+    const ctx = { headSha: originHeadSha(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
+    const result = runForgeCall({ statePath, logPath: path.join(path.dirname(work), 'log.jsonl'), argv, ctx });
+    expect([result.status, result.stderr]).toEqual([0, '']);
+    return result.state;
+  };
+  const empty: ForgeState = { repo: 'acme/widgets', issues: [], prs: [] };
+  const pull = (bare: string, n: number) => bareGit(bare, 'rev-parse', '--verify', '--quiet', `refs/pull/${n}/head`);
+  const push = (work: string, file: string, text: string) => {
+    fs.writeFileSync(path.join(work, file), text);
+    git(work, 'add', '-A');
+    git(work, 'commit', '-qm', `write ${file}`);
+    git(work, 'push', '-q', 'origin', 'HEAD');
+    return git(work, 'rev-parse', 'HEAD').stdout.trim();
+  };
+
+  test('the origin keeps refs/pull/N/head from the creation of a pull request, along its pushes, and past its merge', () => {
+    origin((work, bare) => {
+      const { prs } = gh(work, empty, 'pr', 'create', '--title', 'Add b', '--body', 'x', '--base', 'main', '--head', 'feat');
+      const n = prs[0].number;
+      expect(pull(bare, n)).toBe(bareGit(bare, 'rev-parse', 'refs/heads/feat'));
+      const second = push(work, 'b.txt', 'three\n');
+      gh(work, undefined, 'pr', 'list', '--state', 'open', '--json', 'number');
+      expect(pull(bare, n)).toBe(second);
+      const third = push(work, 'b.txt', 'four\n');
+      gh(work, undefined, 'pr', 'merge', String(n), '--squash');
+      expect(pull(bare, n), 'pushed just before the merge').toBe(third);
+      push(work, 'b.txt', 'five\n');
+      gh(work, undefined, 'pr', 'list', '--state', 'all', '--json', 'number');
+      git(work, 'push', '-q', 'origin', '--delete', 'feat');
+      gh(work, undefined, 'pr', 'list', '--state', 'all', '--json', 'number');
+      expect(pull(bare, n), 'after the merge').toBe(third);
+    });
+  });
+
+  test('originPullHeads writes nothing for a commit the origin lacks or to a URL origin', () => {
+    origin((work, bare) => {
+      originPullHeads(work)([{ number: 4, sha: 'f'.repeat(40) }]);
+      expect(pull(bare, 4)).toBe('');
+      const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      const url = 'https://github.com/acme/widgets.git';
+      git(work, 'remote', 'set-url', 'origin', url);
+      // A push to the URL would land in the bare repository, so a write by push is seen too.
+      git(work, 'config', `url.${bare}.pushInsteadOf`, url);
+      originPullHeads(work)([{ number: 4, sha }]);
+      expect(pull(bare, 4)).toBe('');
+      expect(git(work, 'for-each-ref', 'refs/pull').stdout).toBe('');
+    });
+  });
+
+  test('the open-PR snapshot reads the files of two conflicting pull requests from the refs', async () => {
+    const heads: ForgePr[] = [];
+    let snapshot: ReturnType<typeof buildOpenPrSnapshot> | undefined;
+    const dir = makeTempDir('e2e-forge-snapshot');
+    try {
+      origin((work, bare) => {
+        push(work, 'a.txt', 'from feat\n');
+        git(work, 'switch', '-qc', 'other', 'origin/main');
+        push(work, 'a.txt', 'from other\n');
+        gh(work, empty, 'pr', 'create', '--title', 'One', '--body', 'x', '--base', 'main', '--head', 'feat');
+        const { prs } = gh(work, undefined, 'pr', 'create', '--title', 'Two', '--body', 'x', '--base', 'main', '--head', 'other');
+        for (const p of prs) heads.push({ number: p.number, headRefName: p.head!.ref, headRefOid: p.head!.sha, baseRefName: 'main', headRepo: 'acme/widgets', headRepoIsFork: false, state: 'OPEN' } as ForgePr);
+        // The origin is removed when this callback returns, so the snapshot reads a copy.
+        fs.cpSync(bare, path.join(dir, 'origin.git'), { recursive: true });
+      });
+      const work = path.join(dir, 'work');
+      git(dir, 'clone', '-q', path.join(dir, 'origin.git'), work);
+      snapshot = buildOpenPrSnapshot({
+        listOpenPrs: async () => heads,
+        prFiles: async () => [],
+        git: (args) => { const r = git(work, ...args); return { code: r.status ?? 1, stdout: r.stdout, stderr: r.stderr }; },
+        readCache: () => null,
+        writeCache: () => {},
+      });
+      const read = await snapshot;
+      expect(read).toMatchObject({ status: 'ok', filesSource: 'refs' });
+      expect(read.status === 'ok' ? read.prs.map((p) => p.files) : []).toEqual([['a.txt', 'b.txt'], ['a.txt']]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('a squash merge puts one commit on the base with the head tree, and a merge commit has both parents', () => {

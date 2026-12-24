@@ -5,7 +5,7 @@ import { isRunFile } from './lib/eval/gate-permission.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { cleanGitEnv } from './lib/git-env-guard.ts';
 import { handleGitea } from './lib/e2e/fake-gitea.ts';
-import { handle, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
+import { handle, isOpenPr, UNSCRIPTED_STATUS, type ForgeContext, type ForgeState, type HandleResult } from './lib/e2e/fake-forge.ts';
 import type { GhCommit, GhFile } from './lib/e2e/fake-forge-json.ts';
 
 // The program the `e2e/bin/gh` and `e2e/bin/gt` shims run: `bun run scripts/e2e-forge.ts gh|gt <argv...>`. It loads the
@@ -42,6 +42,10 @@ export function runForgeCall({ statePath, logPath, argv: given, stdin = '', via,
   const result = tool === 'gt' ? handleGitea(state, argv, stdin) : handle(state, argv, stdin, ctx);
   // read verbs write too (followHeads), so a concurrent call must never read a half-written file
   if (result.state !== state) writeJsonAtomic(statePath, result.state, { pidScopedTmp: true, cleanupTmpOnError: true });
+  // A PR this call merged or closed was open when it began: its last push still counts, a later one does not.
+  const wasOpen = new Set(state.prs.filter(isOpenPr).map((p) => p.number));
+  const heads = result.state.prs.flatMap((p) => (p.head && (isOpenPr(p) || wasOpen.has(p.number)) ? [{ number: p.number, sha: p.head.sha }] : []));
+  if (heads.length > 0) ctx.pullHeads?.(heads);
   if (result.write) fs.appendFileSync(logPath, `${JSON.stringify(via ? { ...result.write, via } : result.write)}\n`);
   return result;
 }
@@ -145,6 +149,15 @@ export const originHeadSha =
     return gitDir ? branchSha(gitDir, ref) : undefined;
   };
 
+/** `refs/pull/<number>/head` on a local origin, which the overlap gate fetches; a commit the origin lacks leaves its ref alone. */
+export const originPullHeads =
+  (cwd?: string) =>
+  (heads: Array<{ number: number; sha: string }>): void => {
+    const gitDir = localOrigin(cwd);
+    if (!gitDir) return;
+    for (const { number, sha } of heads) originGit(gitDir, ['update-ref', `refs/pull/${number}/head`, sha]);
+  };
+
 /** Tries at a merge whose base a concurrent merge keeps moving. */
 const MERGE_ATTEMPTS = 3;
 
@@ -211,6 +224,7 @@ async function main(): Promise<void> {
           ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}),
           ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
           headSha: originHeadSha(),
+          pullHeads: originPullHeads(),
           merge: originMerge(),
           files: originFiles(),
           commits: originCommits(),
