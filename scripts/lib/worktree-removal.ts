@@ -14,7 +14,7 @@ export const WORKTREE_ACTIVITY_GRACE_MS = 30 * 60_000;
  * nested worktrees are checked by hand; `@{u}` is unreliable on `--no-track` campaign worktrees, so
  * "nothing unpushed" is proven from refs (see `unpushedProof`); anything that cannot be proven is
  * refused, never removed. `out-of-scope`, `detached-head`, `protected-branch`, `other-lane`,
- * `not-stale`, `open-pr`, `open-list-truncated` and `remove-failed` come from the stale pass's own
+ * `not-stale`, `open-pr`, `open-list-truncated`, `closed-list-truncated` and `remove-failed` come from the stale pass's own
  * selection and action, the rest from `assessWorktreeRemoval`.
  */
 export type RemovalRefusal =
@@ -41,10 +41,14 @@ export type StaleReason =
   | 'not-stale'
   | 'open-pr'
   | 'open-list-truncated'
+  | 'closed-list-truncated'
   | 'remove-failed';
 
-/** Open and closed PR snapshots the sweep judges branches against; `openTruncated` marks an incomplete open list. */
-export type PrLists = { open: ForgePr[]; closed: ForgePr[]; openTruncated: boolean };
+/** Every open PR, and the closed ones of the branches asked for. A `*Truncated` list is incomplete: a missing PR proves nothing. */
+export type PrLists = { open: ForgePr[]; closed: ForgePr[]; openTruncated: boolean; closedTruncated: boolean };
+
+/** Reads the lists for `branches`. */
+export type PrListReader = (branches: readonly string[]) => Promise<PrLists>;
 
 export type RemovalTarget = {
   path: string;
@@ -229,7 +233,7 @@ export type SweepStaleWorktreesOptions = {
   /** The campaign's scratch root: `scratchpad_dir`, else the per-repo default. */
   worktreeRoot: string;
   /** Loaded only when at least one worktree is a candidate. */
-  prLists: () => Promise<PrLists>;
+  prLists: PrListReader;
   git: GitRunner;
   realpath: (p: string) => string;
   callerCwd: string;
@@ -280,11 +284,12 @@ export async function sweepStaleWorktrees(opts: SweepStaleWorktreesOptions): Pro
 
   const selected = linked.map((entry) => select(entry, roots, opts));
 
-  let lists: PrLists = { open: [], closed: [], openTruncated: false };
+  let lists: PrLists = { open: [], closed: [], openTruncated: false, closedTruncated: false };
   let upstreamTrack = new Map<string, string>();
   let remoteRefs = new Map<string, string>();
-  if (selected.some((s) => s.skip === undefined && s.branch !== null)) {
-    lists = await opts.prLists();
+  const branches = selected.flatMap((s) => (s.skip === undefined && s.branch !== null ? [s.branch] : []));
+  if (branches.length > 0) {
+    lists = await opts.prLists(branches);
     upstreamTrack = readRefs(git, opts.repoRoot, '%(refname:short)\t%(upstream:track)', 'refs/heads/');
     remoteRefs = readRefs(git, opts.repoRoot, '%(refname)\t', `refs/remotes/${opts.remote}/`);
   }
@@ -334,7 +339,7 @@ export async function sweepStaleWorktrees(opts: SweepStaleWorktreesOptions): Pro
     const gone = upstreamTrack.get(branch) === '[gone]' || (hasClosed && !remoteRefs.has(`refs/remotes/${opts.remote}/${branch}`));
     const signal = merged.length > 0 ? 'merged' : gone ? 'gone' : null;
     if (signal === null) {
-      results.push({ ...base, signal, outcome: 'skipped', reason: 'not-stale' });
+      results.push({ ...base, signal, outcome: 'skipped', reason: lists.closedTruncated ? 'closed-list-truncated' : 'not-stale' });
       continue;
     }
     if (lists.open.some((p) => p.headRefName === branch)) {

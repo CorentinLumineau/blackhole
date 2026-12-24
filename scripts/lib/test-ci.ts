@@ -212,11 +212,12 @@ export const describeStall = (leader: number): { report: string; pids: number[] 
   return { report: lines.join('\n'), pids };
 };
 
+/** An ended target is no error: `ESRCH`, or macOS's `EPERM` for a group whose members have ended but are not reaped yet. */
 const killQuietly = (target: number, signal: NodeJS.Signals): void => {
   try {
     process.kill(target, signal);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err;
+    if (!['ESRCH', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
   }
 };
 

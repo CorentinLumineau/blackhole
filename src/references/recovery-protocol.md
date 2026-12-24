@@ -10,9 +10,9 @@ See also: `phase-implement.md` (worktree naming), `queue-dag.md` (wave schedulin
 
 ## §1 Problem
 
-Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `${lane}/issue-<issue>`, or `blackhole/issue-<issue>` with no lane; under `route.worker_isolation`, an Agent isolation worktree{{#claude}} under `.claude/worktrees/`{{/claude}} (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues. That violates `V-BRANCH-02` (one issue per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
+Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `${lane}/issue-<issue>`, or `blackhole/issue-<issue>` with no lane; under `route.worker_isolation`, an Agent isolation worktree{{#claude}} under `.claude/worktrees/`{{/claude}} (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). A recorded lot (`group_members`, `orchestrator-session.md`) shares `wt-<lead>` on purpose: that is one session unit, not mixed-issue drift. When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues (or lots). That violates `V-BRANCH-02` (one session unit per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
 
-Recovery must restore the **one-issue-per-worktree** invariant before any `implementer` is (re)spawned.
+Recovery must restore the **one-session-unit-per-worktree** invariant (one issue, or one recorded lot on `wt-<lead>`) before any `implementer` is (re)spawned.
 
 ---
 

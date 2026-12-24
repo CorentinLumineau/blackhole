@@ -25,7 +25,8 @@ const stubAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): ForgeAdapter =>
   ({
     forge: 'github',
     repo: 'owner/repo',
-    prList: async (filter?: { state?: 'open' | 'closed' | 'all' }) => (filter?.state === 'open' ? openPrs : closedPrs),
+    prList: async () => openPrs,
+    closedPrsOf: async () => ({ prs: closedPrs, truncated: false }),
   }) as unknown as ForgeAdapter;
 
 type Fixture = { tmp: string; repo: string; wt: string; campaignDir: string; tipSha: string; git: (cwd: string, args: string[]) => string };
@@ -168,6 +169,7 @@ describe('merged-branch-cleanup CLI', () => {
       prList: async () => {
         throw new Error('forge unavailable');
       },
+      closedPrsOf: async () => ({ prs: [], truncated: false }),
     } as unknown as ForgeAdapter;
     const realExit = process.exit;
     const realError = console.error;
@@ -202,9 +204,13 @@ const countingAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): { adapter: F
   const adapter = {
     forge: 'github',
     repo: 'owner/repo',
-    prList: async (filter?: { state?: 'open' | 'closed' | 'all' }) => {
+    prList: async () => {
       calls += 1;
-      return filter?.state === 'open' ? openPrs : closedPrs;
+      return openPrs;
+    },
+    closedPrsOf: async () => {
+      calls += 1;
+      return { prs: closedPrs, truncated: false };
     },
   } as unknown as ForgeAdapter;
   return { adapter, calls: () => calls };

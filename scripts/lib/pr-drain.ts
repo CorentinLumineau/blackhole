@@ -107,7 +107,7 @@ export function prHolds(
   spread(() => true);
 
   // A batch hold leaves reviews and fix rounds possible, so it reaches only what has no step of its own left before its parent merges.
-  const approvedPrs = new Set(live.filter(({ issue }) => reviewVerdict(issue) === 'LGTM').map(({ pr }) => pr));
+  const approvedPrs = new Set(live.filter(({ issue, step }) => step !== null && reviewVerdict(issue) === 'LGTM').map(({ pr }) => pr));
   const isOnlyWaiting = (p: ForgePr): boolean => live.every(({ pr, step }) => pr !== p.number || step === null || (step.kind === 'held' && step.reason === 'foreign' && approvedPrs.has(pr)));
   const isApproved = (i: QueueIssue): boolean => reviewVerdict(i) === 'LGTM' || (typeof i.pr === 'number' && approvedPrs.has(i.pr));
   const scope = readScope(config);

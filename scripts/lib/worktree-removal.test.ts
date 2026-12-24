@@ -296,7 +296,7 @@ const makePr = (over: Partial<ForgePr>): ForgePr => ({
   ...over,
 });
 
-const lists = (closed: ForgePr[] = [], open: ForgePr[] = [], openTruncated = false): PrLists => ({ open, closed, openTruncated });
+const lists = (closed: ForgePr[] = [], open: ForgePr[] = [], openTruncated = false): PrLists => ({ open, closed, openTruncated, closedTruncated: false });
 
 const porcelain = (rows: Array<{ path: string; branch?: string; locked?: boolean }>): ReturnType<typeof parseWorktreeList> =>
   parseWorktreeList(
@@ -471,6 +471,20 @@ describe('sweepStaleWorktrees selection (fake git)', () => {
       }),
     );
     expect(report.results[0]).toMatchObject({ outcome: 'would-remove', signal: 'gone' });
+  });
+
+  test('a branch without a PR in a cut closed list is undecided, not "not-stale"', async () => {
+    const { git } = fakeGit(withWorktreeCommands(refAnswers({ 'blackhole/issue-10': '' })));
+    const asked: string[][] = [];
+    const report = await sweepStaleWorktrees(
+      staleOpts({
+        git,
+        worktrees: rows({ path: '/scratch/wt-10', branch: 'blackhole/issue-10' }),
+        prLists: async (branches) => (asked.push([...branches]), { ...lists(), closedTruncated: true }),
+      }),
+    );
+    expect(asked).toEqual([['blackhole/issue-10']]);
+    expect(report.results[0]).toMatchObject({ outcome: 'skipped', reason: 'closed-list-truncated' });
   });
 
   test('signal gone: a closed PR whose remote ref still exists is not stale', async () => {
