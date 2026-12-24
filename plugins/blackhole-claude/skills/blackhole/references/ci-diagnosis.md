@@ -119,11 +119,25 @@ On `trunk-red`:
 
 When classification is **genuine** (or environment repair is exhausted):
 
-1. **Ledger**: append `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
+Run the diagnosis to a file, then record the round with one script call (ADR-003: both writes are a pure
+function of files, so no turn does them by hand):
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/ci-diagnosis.ts --pr <P> > <diagnosis.json>
+bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <diagnosis.json> [--environment-rerun-used]
+```
+
+1. **Ledger**: it appends a `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
    `summary`, failing job/step names, PR number). Every diagnosis is recorded — never drop.
-2. **`queue.json`**: set `phase: implement`, `status: ready`, `notes: "ci-red"`, `review_iteration += 1`
-   for the issue. Without the token an approved PR is planned as `merge-gate`, not as a CI fix; it is
-   cleared per `merge-gate.md` § Refusal note tokens.
+2. **`queue.json`**: in the same call it sets `phase: implement`, `status: ready`, `notes: "ci-red"`,
+   `review_iteration += 1` for the issue. Without the token an approved PR is planned as `merge-gate`,
+   not as a CI fix; it is cleared per `merge-gate.md` § Refusal note tokens.
+   - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
+     convergence) it starts no other round: the row is still appended and the entry gets an
+     `awaiting-user:` note, so `drainStep` holds it for the owner (`round: "exhausted"` in the output).
+   - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
+   - **Refusals** (exit 1, nothing written): an `undiagnosed` result, and an `environment` one unless
+     `--environment-rerun-used` says the one repair rerun was spent. A refused queue write restores the ledger.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).
