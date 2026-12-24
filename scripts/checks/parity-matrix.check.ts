@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { splitUnescapedPipes } from '../lib/check-common.ts';
 import { root, type CheckResult } from './check-utils.ts';
 
 // ADR-013 D1/T2 — parity-matrix.check.ts: validates the row schema of
@@ -7,9 +8,8 @@ import { root, type CheckResult } from './check-utils.ts';
 // of single-writer.check.ts/verify.single-writer.test.ts: pure `runChecks(): CheckResult[]`
 // export, glob-discovered by scripts/verify.ts, no central registry.
 //
-// File-absent SKIP is binding (see milestone-1.md § T2): the matrix file is only created by M2
-// (seed run). Until then this check must return ok:true immediately, no read/parse attempted —
-// exact precedent: playbook.check.ts's checkPlanArtifacts / V-PLAN-01
+// File-absent SKIP is binding (see milestone-1.md § T2): without the matrix file this check
+// must return ok:true immediately, no read/parse attempted — exact precedent: playbook.check.ts's checkPlanArtifacts / V-PLAN-01
 // (`if (!fs.existsSync(queueFile)) return { id: 'V-PLAN-01', ok: true };`).
 
 const MATRIX_PATH = path.join(root, 'documentation', 'audits', 'mercure-parity-matrix.md');
@@ -21,9 +21,8 @@ const HEADER_COLUMNS = ['id', 'kind', 'mechanism', 'blackhole', 'status', 'prior
 const splitRow = (line: string): string[] | null => {
   const trimmed = line.trim();
   if (!trimmed.startsWith('|') || !trimmed.endsWith('|') || trimmed.length < 2) return null;
-  return trimmed
+  return splitUnescapedPipes(trimmed)
     .slice(1, -1)
-    .split('|')
     .map((c) => c.trim());
 };
 
@@ -40,7 +39,7 @@ const isSeparatorRow = (line: string): boolean => {
 };
 
 type ParsedRow = { id: string; status: string; priority: string };
-type ParseResult = { rows: ParsedRow[] } | { error: string };
+type ParseResult = { rows: ParsedRow[]; malformed: string[] } | { error: string };
 
 /**
  * Finds the first markdown table whose header row matches the D1 row schema (case-insensitive,
@@ -68,15 +67,21 @@ const parseMatrixTable = (content: string): ParseResult => {
   }
 
   const rows: ParsedRow[] = [];
-  for (let i = sepIdx + 1; i < lines.length; i++) {
+  const malformed: string[] = [];
+  // Only a line without a leading pipe ends the table: ending it at a malformed row would leave the rows after it unchecked.
+  for (let i = sepIdx + 1; i < lines.length && lines[i].trim().startsWith('|'); i++) {
     const cells = splitRow(lines[i]);
-    if (!cells || cells.length !== HEADER_COLUMNS.length) break; // table ends at first non-row line
+    if (!cells || cells.length !== HEADER_COLUMNS.length) {
+      const name = `line ${i + 1} (${splitUnescapedPipes(lines[i].trim())[1]?.trim()})`;
+      malformed.push(cells ? `${name}: ${cells.length} cells instead of ${HEADER_COLUMNS.length}` : `${name}: no closing pipe`);
+      continue;
+    }
     const [id, , , , status, priority] = cells;
     if (!id) continue;
     rows.push({ id, status, priority });
   }
 
-  return { rows };
+  return { rows, malformed };
 };
 
 /** Checks row-id uniqueness across all parsed rows; pushes one aggregate-friendly error per duplicate id. */
@@ -134,7 +139,7 @@ export const validateParityMatrixContent = (content: string): CheckResult => {
     return { id: 'V-PMATRIX-01', ok: false, detail: parsed.error };
   }
 
-  const errors: string[] = [];
+  const errors: string[] = [...parsed.malformed];
   validateUniqueIds(parsed.rows, errors);
   for (const row of parsed.rows) validateRowStatus(row, errors);
 

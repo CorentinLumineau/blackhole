@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
 import { runChecks, validateParityMatrixContent } from './checks/parity-matrix.check.ts';
 
 // ADR-013 D1/T2 — parity-matrix.check.ts (V-PMATRIX-01): validates the row schema of
@@ -138,6 +140,35 @@ describe('V-PMATRIX-01 — parity matrix schema validation', () => {
     // whereas the absent-file branch (case 1) always returns ok:true.
     expect(noSepResult.ok).not.toBe(true);
     expect(noHeaderResult.ok).not.toBe(true);
+  });
+
+  test('case 13: a row with an escaped pipe is one row, and the rows after it are checked', () => {
+    const doc = matrixDoc([
+      row('PM-001', 'gate', 'Hook on `Write\\|Edit`', 'src/hooks', 'covered', '', 'v1'),
+      row('PM-002', 'gate', 'Approval gate', 'AskQuestion async', 'done', '', 'v1'),
+    ]);
+    expect(validateParityMatrixContent(doc)).toEqual({ id: 'V-PMATRIX-01', ok: false, detail: 'row PM-002: invalid status "done"' });
+  });
+
+  test('case 14: a table line with a wrong number of cells, or no closing pipe, is named and does not end the table', () => {
+    const doc = matrixDoc([
+      '| PM-001 | gate | Write|Edit hook | src/hooks | covered | | v1 |',
+      '| PM-002 | gate | Approval gate | AskQuestion async | covered | | v1',
+      row('PM-003', 'gate', 'Another gate', 'src/hooks', 'done', '', 'v1'),
+    ]);
+    expect(validateParityMatrixContent(doc)).toEqual({
+      id: 'V-PMATRIX-01',
+      ok: false,
+      detail: 'line 7 (PM-001): 8 cells instead of 7; line 8 (PM-002): no closing pipe; row PM-003: invalid status "done"',
+    });
+  });
+
+  test('case 15: the last row of the live matrix is read', () => {
+    const live = fs.readFileSync(path.join(import.meta.dir, '..', 'documentation', 'audits', 'mercure-parity-matrix.md'), 'utf-8');
+    const lastRow = live.split('\n').filter((line) => /^\| PM-\d+ \|/.test(line)).at(-1)!;
+    const lastId = lastRow.split('|')[1].trim();
+    const broken = live.replace(lastRow, row(lastId, 'gate', 'x', 'y', 'done', '', 'v1'));
+    expect(validateParityMatrixContent(broken)).toEqual({ id: 'V-PMATRIX-01', ok: false, detail: `row ${lastId}: invalid status "done"` });
   });
 
   test('case 12: contract — result id is always exactly V-PMATRIX-01 and the function never throws, across every branch', () => {
