@@ -3,6 +3,7 @@ import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
+import { formatOrchestratorSession, readOrchestratorSession } from '../orchestrator-session.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import { roadmapRow } from './roadmap-row.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCounts, StatusReport, Tone } from './types.ts';
@@ -101,9 +102,17 @@ export function buildConfigRows(
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
   ].filter(Boolean).join('; ');
   const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
+  const session = (() => {
+    try {
+      return formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  })();
   return [
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
+    { key: 'Orchestrator session', value: session },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${CONFIDENCE_THRESHOLD}` },
     { key: 'Concurrency', value: [concurrency.note ? `${plural(concurrency.workers, 'worker', 'workers')} (${concurrency.note})` : `${plural(concurrency.workers, 'worker', 'workers')}${incident}`, scalingNote(c as Record<string, unknown>)].filter(Boolean).join(', ') },
     { key: 'Verification', value: verification },
