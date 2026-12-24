@@ -32,7 +32,7 @@ export const IMPLEMENTER_REQUIRED_MARKERS = [
 
 export const ORCHESTRATOR_DISPATCH_REQUIRED_MARKERS = [
   '## Branch Tracking Sweep (issue #516)',
-  'refs/heads/blackhole/',
+  "'refs/heads/*/issue-*'",
   'does not rest solely on',
 ];
 

@@ -124,7 +124,9 @@
         "script:plan-gate",
         "script:record-review",
         "script:record-route",
-        "script:route-artifacts"
+        "script:route-artifacts",
+        "vcode:V-AUTO-03#near-miss",
+        "vcode:V-AUTO-03#trigger"
       ]
     },
     {

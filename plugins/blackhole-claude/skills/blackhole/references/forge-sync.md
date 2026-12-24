@@ -204,7 +204,7 @@ Every turn, scan the repo's label set for an `ai-review:` prefix (reuse the `lis
 tool / `gh label list` — no new forge primitive):
 
 ```bash
-gh label list --json name | jq '[.[] | select(.name | startswith("ai-review:"))] | length > 0'
+gh label list --json name --limit 1000 | jq '[.[] | select(.name | startswith("ai-review:"))] | length > 0'
 ```
 
 Cache the boolean at `queue.json`'s **root** level (`queue-dag.md` Field rules):
