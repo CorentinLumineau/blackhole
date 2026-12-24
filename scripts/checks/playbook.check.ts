@@ -4,6 +4,7 @@ import { root, read, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import { PHASE_NAMES, PHASE_PLAYBOOK_FILES } from '../lib/build/facts.ts';
 import { walkMdFilesAbs } from '../lib/check-common.ts';
+import type { QueueIssue } from '../lib/campaign-status/types.ts';
 
 // ADR-007 T5/R2' — playbook.check.ts: cross-cutting playbook/harness self-consistency checks
 // (split from the former catch-all check file, issue #322). Phase names referenced consistently, V-codes
@@ -58,6 +59,14 @@ export const validatePhaseNames = (
   return { id: 'V-PHASE-01', ok: true };
 };
 
+/** The texts that can cite a V-code. The table that defines them is left out: in it every code finds itself. */
+export const vcodeCorpus = (dir: string): string =>
+  ['references', 'agents']
+    .flatMap((sub) => walkMdFilesAbs(path.join(dir, sub)))
+    .filter((f) => path.basename(f) !== 'blackhole-vcodes.md')
+    .map((f) => fs.readFileSync(f, 'utf-8'))
+    .join('\n');
+
 export const validateVcodeReferences = (vcodesContent: string, corpus: string): CheckResult => {
   const codeMatches = [...vcodesContent.matchAll(/\| (V-[A-Z]+-\d+)/g)];
   const codes = new Set(codeMatches.map((m) => m[1]));
@@ -82,9 +91,9 @@ export const validatePlanArtifacts = (
     return { id: 'V-PLAN-01', ok: true };
   }
 
-  let queue: { issues?: Record<string, { phase?: string; status?: string }> };
+  let queue: { issues?: Record<string, QueueIssue & { plan_path?: unknown }> };
   try {
-    queue = readJsonFile(queueFile, queueFile);
+    queue = readJsonFile(queueFile, queueFile) as typeof queue;
   } catch {
     return { id: 'V-PLAN-01', ok: false, detail: `${path.relative(rootDir, queueFile)}: invalid JSON` };
   }
@@ -99,7 +108,10 @@ export const validatePlanArtifacts = (
     if (issue.status !== 'in-flight') continue;
     if (!issue.phase || !PLAN_REQUIRED_PHASES.has(issue.phase)) continue;
 
-    const planPath = path.join(campaignDir, 'plans', `issue-${id}.md`);
+    // The plan of the lead is the plan of its group. A child of an epic milestone names that milestone's plan in
+    // `plan_path`; on any other entry, and after a split or a demotion, the field can still name an old plan.
+    const shared = issue.milestone_plan_id && !issue.group_lead && !issue.group_demoted ? /(?:^|\/)(issue-\d+\.md)$/.exec(String(issue.plan_path))?.[1] : undefined;
+    const planPath = path.join(campaignDir, 'plans', shared ?? `issue-${issue.group_lead ?? id}.md`);
     if (!fs.existsSync(planPath)) {
       errors.push(`issue #${id} (${issue.phase}): missing ${path.relative(rootDir, planPath)}`);
     }
@@ -165,18 +177,10 @@ const checkPhaseNames = (): CheckResult => {
 
 // V-VCODE-01: V-codes referenced in agents or phases
 const checkVcodeReferences = (): CheckResult => {
-  const vcodesContent = read('src/references/blackhole-vcodes.md');
-  const refDir = path.join(srcDir, 'references');
-  const agentDir = path.join(srcDir, 'agents');
-  const corpus = [
-    ...walkMdFilesAbs(refDir).map((f) => fs.readFileSync(f, 'utf-8')),
-    ...walkMdFilesAbs(agentDir).map((f) => fs.readFileSync(f, 'utf-8')),
-  ].join('\n');
-
-  return validateVcodeReferences(vcodesContent, corpus);
+  return validateVcodeReferences(read('src/references/blackhole-vcodes.md'), vcodeCorpus(srcDir));
 };
 
-// V-PLAN-01: In-flight plan/implement/review entries require plans/issue-N.md
+// V-PLAN-01: In-flight plan/implement/review entries require their plan
 const checkPlanArtifacts = (): CheckResult => {
   const { campaignDir, queueFile } = resolveCampaignPaths();
   return validatePlanArtifacts(campaignDir, queueFile, root);

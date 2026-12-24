@@ -65,7 +65,8 @@ export function parseCrossRepoDepsFromBody(body: string): CrossRepoDep[] {
 /** Why a cross-repo dependency is still unmet: its PR's landing, or `unreadable` when the forge read failed. */
 export type CrossRepoDepState = Exclude<PrLandingState, 'merged'> | 'unreadable';
 
-export type CrossRepoBlocker = { issue: number; dep: CrossRepoDep; state: CrossRepoDepState };
+/** `foldedInto`: the PR of the same repo that took over a `folded-into` one. */
+export type CrossRepoBlocker = { issue: number; dep: CrossRepoDep; state: CrossRepoDepState; foldedInto?: number };
 
 /** Reads the landing of PR `number` in `repo`; null when it cannot be read. */
 export type CrossRepoLandingReader = (repo: string, number: number) => PrLanding | null;
@@ -96,21 +97,23 @@ export function crossRepoBlockers(
         landing = null;
       }
       if (landing?.state === 'merged') continue;
-      blockers.push({ issue: issue.number, dep, state: landing ? landing.state : 'unreadable' });
+      const foldedInto = landing?.state === 'folded-into' ? landing.foldedIntoPr : null;
+      blockers.push({ issue: issue.number, dep, state: landing ? landing.state : 'unreadable', ...(foldedInto ? { foldedInto } : {}) });
     }
   }
   return blockers;
 }
 
-const BLOCKER_REASON: Record<CrossRepoDepState, string> = {
-  open: 'not merged yet',
-  'closed-unmerged': 'closed without merging',
-  unreadable: 'merged state unreadable, treated as unmet',
+const BLOCKER_REASON: Record<CrossRepoDepState, (b: CrossRepoBlocker) => string> = {
+  open: () => 'not merged yet',
+  'closed-unmerged': () => 'closed without merging',
+  'folded-into': ({ dep, foldedInto }) => `folded into ${foldedInto ? `${dep.repo}#${foldedInto}` : 'another pull request'}, point the dependency at that one`,
+  unreadable: () => 'merged state unreadable, treated as unmet',
 };
 
 /** The blocker text of one unmet dependency, as a "Merge next" item names it. */
 export function crossRepoBlockerText(b: CrossRepoBlocker): string {
-  return `waits on ${b.dep.repo}#${b.dep.number} (cross-repo, ${BLOCKER_REASON[b.state]})`;
+  return `waits on ${b.dep.repo}#${b.dep.number} (cross-repo, ${BLOCKER_REASON[b.state](b)})`;
 }
 
 function isDepLine(line: string): boolean {

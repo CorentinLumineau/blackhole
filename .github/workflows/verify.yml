@@ -76,6 +76,11 @@ jobs:
         if: ${{ steps.green.outputs.hit != 'true' }}
         run: bun install --frozen-lockfile --ignore-scripts
 
+      # The types do not depend on the runner, so one leg checks them.
+      - name: Type-check the scripts
+        if: ${{ steps.green.outputs.hit != 'true' && runner.os == 'Linux' }}
+        run: bun run typecheck
+
       # The test files that rebuild the checkout in place. Every other file runs in test-ubuntu.
       - name: Run repo-mutating tests
         if: ${{ steps.green.outputs.hit != 'true' && runner.os != 'Windows' }}

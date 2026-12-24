@@ -263,6 +263,7 @@ bun run build            # regenerates every git-tracked target: Cursor, Claude,
                           # are deprecated no-op aliases kept for one release
 bun test
 bun run verify           # structural + V-code checks across all built targets
+bun run typecheck        # strict type check of scripts/ (needs `bun install`)
 bun run doctor            # campaign bootstrap preflight
 bun run install:verify   # read-only workstation install audit (Cursor/Claude/Gemini/skills.sh/Unharnessed)
 ```

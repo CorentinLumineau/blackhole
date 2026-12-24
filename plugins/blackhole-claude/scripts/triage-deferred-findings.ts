@@ -517,7 +517,7 @@ export async function runPatternMode(
 
     const campaignDir = path.dirname(ledgerPath);
     const configPath = path.join(campaignDir, 'config.json');
-    const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: string; scope_milestone?: string };
+    const config = readJsonFile(configPath, configPath) as { repo?: string; forge?: string; scope_milestone?: string };
     if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${configPath} has no repo`);
     const checkout = path.dirname(campaignDir);
     const forge = resolveForgeForRepo(checkout, config.forge);

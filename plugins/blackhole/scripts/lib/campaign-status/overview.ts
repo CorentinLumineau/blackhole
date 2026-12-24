@@ -2,7 +2,6 @@ import { checkpointItems, hasCheckpointSection } from './dashboard.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
-import { plural } from './launch-config-rows.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import { roadmapRow } from './roadmap-row.ts';

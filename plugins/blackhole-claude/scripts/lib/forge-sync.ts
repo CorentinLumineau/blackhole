@@ -476,7 +476,7 @@ export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIss
       if (!open.has(key) || skip.has(key) || !ownerGated(e, all)) return false;
       const updated = open.get(key);
       const read = typeof e.recheck_at === 'string' ? Date.parse(e.recheck_at) : Number.NaN;
-      return Number.isNaN(read) || updated === null || Date.parse(updated) > read;
+      return Number.isNaN(read) || updated == null || Date.parse(updated) > read;
     })
     .sort(([a], [b]) => Date.parse(open.get(b) ?? '') - Date.parse(open.get(a) ?? '') || Number(b) - Number(a))
     .slice(0, cap)

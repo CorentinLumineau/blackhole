@@ -13,6 +13,7 @@
     "eval:record": "bun run scripts/eval-record.ts",
     "eval:live": "bun run scripts/eval-live.ts",
     "install:verify": "bun run scripts/install-verify.ts",
+    "typecheck": "tsc --project tsconfig.json",
     "verify": "bun run scripts/verify.ts",
     "release-cadence": "bun run scripts/release-cadence.ts",
     "release-policy": "bun run scripts/release-policy.ts",
@@ -32,6 +33,7 @@
   },
   "dependencies": {},
   "devDependencies": {
+    "@types/bun": "1.4.5",
     "@types/node": "^20.0.0",
     "typescript": "6.0.3"
   }

@@ -53,7 +53,7 @@ type HygieneConfigJson = {
   scope_milestone?: string;
   scope_labels?: string[];
   catchup?: unknown;
-  issue_labels?: unknown;
+  issue_labels?: { campaign?: string; apps?: unknown };
   claim_labels?: unknown;
   decisions?: unknown;
 };

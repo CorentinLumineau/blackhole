@@ -203,10 +203,13 @@ export function buildMoves(board: BoardItem[], delivered: Set<number>): StatusRe
     url: c.url,
     ref: c.ref,
   });
-  const readyDelivered = board.filter((c) => c.stage === 'ready' && c.issue != null && delivered.has(c.issue));
+  // A pull request that closes several issues has a card for each. The board puts a held card before a plain one, so the first card says what to do.
+  const firstPerPr = (c: BoardItem, i: number, cards: BoardItem[]) => c.pr == null || cards.findIndex((other) => other.pr === c.pr) === i;
+  const isDelivered = (c: BoardItem) => c.issue != null && delivered.has(c.issue);
+  const ready = board.filter((c) => c.stage === 'ready');
+  const perPr = [...ready.filter(isDelivered), ...ready.filter((c) => !isDelivered(c))].filter(firstPerPr);
   const gates = board.filter((c) => c.stage === 'you');
-  const otherReady = board.filter((c) => c.stage === 'ready' && !readyDelivered.includes(c));
-  return [...readyDelivered, ...gates, ...otherReady].map(move);
+  return [...perPr.filter(isDelivered), ...gates, ...perPr.filter((c) => !isDelivered(c))].map(move);
 }
 
 /**

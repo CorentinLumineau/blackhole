@@ -135,7 +135,7 @@ export function buildRoadmap(queue: QueueJson | undefined, opts: BuildRoadmapOpt
 
 const cell = (text: string | number | null): string => (text === null || text === '' ? NONE : String(text).replace(/\|/g, '\\|'));
 
-const table = (header: string[], body: string[][]): string =>
+const table = (header: string[], body: Array<Array<string | number | null>>): string =>
   [`| ${header.join(' | ')} |`, `|${header.map(() => '---').join('|')}|`, ...body.map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n');
 
 const section = (heading: string, content: string | null): string => `## ${heading}\n\n${content ?? 'None.'}\n`;

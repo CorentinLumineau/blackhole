@@ -144,6 +144,35 @@ describe('buildBoard — one card per queue entry and untracked PR', () => {
   });
 });
 
+describe('buildMoves — one move per pull request, one per owner gate', () => {
+  const moves = (issues: Record<string, QueueIssue>, over: Partial<BoardInput> = {}, delivered: number[] = []) => {
+    const signals = { 50: sig({ review: 'LGTM' }), 51: sig({ review: 'LGTM' }) };
+    const board = buildBoard(input({ issues, readyToMerge: [], ownerItems: [], mergeConflicts: new Set(), untrackedPrs: null, scope: [], signals, ...over }));
+    return buildMoves(board, new Set(delivered)).map((m) => m.text);
+  };
+  const open = (title: string, pr: number): QueueIssue => ({ title, status: 'in-flight', phase: 'review', pr });
+
+  test('a ready pull request that closes several issues is one move, delivered or not', () => {
+    const issues = { '1': open('First', 50), '2': open('Second', 50), '3': open('Third', 50) };
+    expect(moves(issues)).toEqual(['Merge #50: First']);
+    expect(moves(issues, { readyToMerge: [{ issue: 2, pr: 50 }] as BoardInput['readyToMerge'] }, [2])).toEqual(['Merge #50: Second']);
+  });
+
+  test('two ready pull requests stay two moves', () => {
+    expect(moves({ '1': open('First', 50), '2': open('Second', 51) })).toEqual(['Merge #51: Second', 'Merge #50: First']);
+  });
+
+  test('a pull request held for the owner on one of its issues asks for the decision, not for the merge', () => {
+    const readyToMerge = [{ issue: 1, pr: 50 }, { issue: 2, pr: 50, held_for: 'workflows' }] as BoardInput['readyToMerge'];
+    expect(moves({ '1': open('First', 50), '2': open('Second', 50) }, { readyToMerge }, [1, 2])).toEqual(['Decide on #50: LGTM, CI green: held for you (workflows)']);
+  });
+
+  test('owner gates stay one move per issue, also on one pull request', () => {
+    const ownerItems = [{ issue: 1, detail: 'Owner: approve the plan' }, { issue: 2, detail: 'Owner: approve the plan' }] as BoardInput['ownerItems'];
+    expect(moves({ '1': open('First', 50), '2': open('Second', 50) }, { ownerItems })).toEqual(['Approve the plan: #50 First', 'Approve the plan: #50 Second']);
+  });
+});
+
 describe('streams — mapped from labels, milestone or epic, with overrides and one default', () => {
   const issues: Record<string, QueueIssue> = {
     '1': { title: 'Epic: billing', labels: ['stream:Billing'], milestone: 'v2' },
