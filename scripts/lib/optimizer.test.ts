@@ -60,7 +60,7 @@ describe('ciDepth', () => {
     expect([of({}, { queued_jobs: 5, idle_runners: 2 }, false), of({}, { queued_jobs: 1, idle_runners: 4 }, false)]).toEqual([3, 0]);
   });
   test('counts each waiting pull request once, and neither a stuck nor a finished one', () => {
-    expect(of({ '1': awaiting(10), '2': awaiting(10), '3': awaiting(11), '4': awaiting(12, { stuck: true }), '5': { ...awaiting(13), status: 'merged' }, '6': awaiting(14, { state: 'ready' }) }, null, true)).toBe(2);
+    expect(of({ '1': awaiting(10), '2': awaiting(10), '3': awaiting(11), '4': awaiting(12, { stuck: true }), '5': { ...awaiting(13), status: 'merged' }, '6': awaiting(14, { state: 'ready' }), '7': awaiting(15, { pr: 9 }) }, null, true)).toBe(2);
   });
   test('takes the deeper of the two', () => {
     expect(of({ '1': awaiting(10) }, { queued_jobs: 4, idle_runners: 0 }, true)).toBe(4);
@@ -100,6 +100,33 @@ describe('lot size follows the CI queue', () => {
       expect(reasonOf(plan, 6)).toBe('overlap');
     }
   });
+
+  test('with an idle CI smaller lots start more pull requests than without the optimizer, inside the same worker room', () => {
+    const issues = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), fresh(9, { epic_parent: 100, touch_paths: [`src/part-${i + 1}.ts`] })]));
+    const raw = wave(issues, { ...ci(0), session: batch() });
+    const [before, after] = [planWave(raw), planned(raw)];
+    expect([before.units.map((u) => u.members?.length), after.units.map((u) => u.members?.length)]).toEqual([[6, 6], [2, 2, 2, 2]]);
+    expect(after.slots).toBe(before.slots);
+  });
+
+  test.each<[string, QueueIssue]>([
+    ['runs', running('implement', { touch_paths: ['src/a.ts'] })],
+    ['has its pull request', awaiting(40)],
+  ])('the rest of a lot waits while one of its issues %s', (_name, lead) => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
+    const issues = { '1': { ...lead, ...group }, '2': build(9, ['src/b.ts'], group), '3': build(8, ['src/c.ts'], group), '4': build(7, ['src/d.ts']) };
+    const plan = planned(wave(issues, { session: batch() }));
+    expect(nums(plan)).toEqual([4]);
+    expect(plan.held).toContainEqual({ id: 'acme/widgets#3', issue: 3, reason: 'grouped', detail: ['acme/widgets#1'] });
+  });
+
+  test('the rest of a lot goes on when one of its issues is merged or left to the owner', () => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
+    for (const lead of [{ status: 'merged' }, { status: 'ready', phase: 'implement', labels: ['needs-owner'], notes: 'owner-gate: asks' }]) {
+      const issues = { '1': { ...lead, ...group }, '2': build(9, ['src/b.ts'], group), '3': build(8, ['src/c.ts'], group) };
+      expect(planned(wave(issues, { session: batch() })).units.map((u) => u.members)).toEqual([[2, 3]]);
+    }
+  });
 });
 
 describe('disjoint lanes', () => {
@@ -129,6 +156,31 @@ describe('disjoint lanes', () => {
   test('the hold names the unit it waits for', () => {
     const plan = planned(wave({ '1': build(9, ['src/a.ts']), '2': build(8, undefined) }));
     expect(plan.held).toContainEqual({ id: 'acme/widgets#2', issue: 2, reason: 'unknown-paths', detail: ['acme/widgets#1'] });
+  });
+
+  test('a running lot holds what touches any of its issues, not only the first', () => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2] };
+    const lot = (second: QueueIssue) => ({ '1': running('implement', { touch_paths: ['src/a.ts'], ...group }), '2': { status: 'in-flight', phase: 'implement', ...second, ...group } });
+    const next = { '3': build(9, ['src/b.ts']), '4': build(8, ['src/c.ts']) };
+    const plan = planned(wave({ ...lot({ touch_paths: ['src/b.ts'] }), ...next }));
+    expect(nums(plan)).toEqual([4]);
+    expect(plan.held).toContainEqual({ id: 'acme/widgets#3', issue: 3, reason: 'overlap', detail: ['acme/widgets#1'] });
+    expect(reasonOf(planned(wave({ ...lot({}), ...next })), 4)).toBe('unknown-paths');
+  });
+
+  test('what another session claimed holds this one', () => {
+    const next = { '3': build(9, ['src/b.ts']), '4': build(8, ['src/c.ts']) };
+    const beside = (claimed: QueueIssue) => { const issues = { '1': claimed, ...next }; return planned(wave(issues, { campaigns: [{ repo: 'acme/widgets', issues, peerClaims: { '1': 'peer' } }] })); };
+    expect(nums(beside(build(9, ['src/b.ts'])))).toEqual([4]);
+    expect(reasonOf(beside(build(9, undefined)), 4)).toBe('unknown-paths');
+    expect(nums(beside({ status: 'merged' }))).toEqual([3, 4]);
+  });
+
+  test('a fix round on an open pull request always starts, and new work waits for it', () => {
+    const fix = (pr: number): QueueIssue => ({ status: 'in-flight', phase: 'review', pr, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true, read_at: 't' } });
+    const plan = planned(wave({ '1': fix(10), '2': fix(11), '3': build(8, ['src/b.ts']) }));
+    expect(nums(plan)).toEqual([1, 2]);
+    expect(reasonOf(plan, 3)).toBe('unknown-paths');
   });
 
   test('a config default is no known path', () => {
@@ -212,7 +264,7 @@ describe('explainWave', () => {
   const budget = { ...DEFAULT_USAGE_BUDGET, weekly: { ...DEFAULT_USAGE_BUDGET.weekly, target_at_reset: 95, no_new_starts_at: 95, stop_campaign_at: 95 } };
   const explain = (raw: WaveInput, over: Partial<ExplainInput> = {}, asyncCi = false) => {
     const { input, basis } = tightenWave(raw, asyncCi);
-    return explainWave({ input, basis, plan: planWave(input), session: { account: 'north', host: 'desk' }, accounts: [], history: [], budget, capFromUsage: false, now: NOW, ...over });
+    return explainWave({ input, basis, plan: planWave(input), session: { account: 'north', host: 'desk' }, accounts: [], history: [], budget, configuredCap: null, now: NOW, ...over });
   };
   const lanes = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), build(9 - (i % 9), [`src/${i + 1}.ts`])]));
   const reading = (account: string, used_percentage: number, over: object = {}) => ({ account, used_percentage, observed_at: NOW - HOUR, resets_at: NOW + 48 * HOUR, ...over });
@@ -256,7 +308,35 @@ describe('explainWave', () => {
     const catchup: Partial<WaveInput> = { parallelMax: 2, usage: { verdict: 'GO', workers: 2, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: 2 } };
     const args = { accounts: ['south'], history: [reading('south', 5)] };
     expect(explain(wave(lanes(6), catchup), args).other_accounts[0].lots).toEqual([]);
-    expect(explain(wave(lanes(6), catchup), { ...args, capFromUsage: true }).other_accounts[0].lots).toEqual(['acme/widgets#3', 'acme/widgets#4']);
+    const other = explain(wave(lanes(6), catchup), { ...args, configuredCap: 3 }).other_accounts[0];
+    expect(other).toMatchObject({ workers: 3, lots: ['acme/widgets#3', 'acme/widgets#4'] });
+    expect(other.reason).toContain('5-hour window is not known');
+  });
+
+  test('the CI queue binds the accounts together, by its reading and not by what this account can spend', () => {
+    const accounts = { accounts: ['south'], history: [reading('south', 5)] };
+    const share = (queued_jobs: number) => explain(wave(lanes(8), { usage: { ...ci(0).usage, workers: 1, fit: 1, ci: { queued_jobs, idle_runners: 0, queue_allowance: 1 } } }), accounts).other_accounts[0].lots.length;
+    expect([share(1), share(3), share(50)]).toEqual([3, 1, 0]);
+  });
+
+  test('the heavy steps this session starts leave another account that much less room for tests', () => {
+    const over: Partial<WaveInput> = { usage: { verdict: 'GO', workers: 1, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: 1 }, resource: { verdict: 'go', batch_size: 2, reasons: [], host: HOST } };
+    const r = explain(wave(lanes(6), over), { accounts: ['south'], history: [reading('south', 5)] });
+    expect([r.lots.length, r.other_accounts[0].lots.length]).toEqual([1, 1]);
+  });
+
+  test('a lot of several issues is one worker in the room left for another account', () => {
+    const issues = { ...epic(), ...Object.fromEntries([21, 22, 23, 24].map((n) => [String(n), fresh(5, { touch_paths: [`lib/${n}.ts`] })])) };
+    const usage = { ...ci(9).usage, workers: 1, fit: 1, ci: null };
+    const r = explain(wave(issues, { usage, session: batch() }), { accounts: ['south'], history: [reading('south', 5)] });
+    expect(r.lots.map((l) => l.members.length)).toEqual([6]);
+    expect(r.other_accounts[0].lots).toHaveLength(3);
+  });
+
+  test('a running unit is counted as running, not as waiting', () => {
+    const r = explain(wave({ '1': running('implement', { touch_paths: ['src/z.ts'] }), ...{ '2': build(9, ['src/a.ts']) } }));
+    expect(r.parallelism).toMatchObject({ running: 1, starting: 1 });
+    expect(r.waiting).toEqual({});
   });
 
   test.each([
@@ -279,6 +359,16 @@ describe('explainWave', () => {
     const args = { accounts: ['south'], history: [reading('north', 5, { resets_at: NOW + 4 * HOUR }), reading('south', 5, { resets_at: NOW + 2 * HOUR })] };
     expect(explain(wave(lanes(1), spent), args).recompute).toEqual({ at: at(2), reason: 'the weekly budget of south resets' });
     expect(explain(wave(lanes(1), spent), { ...args, accounts: [] }).recompute).toEqual({ at: at(4), reason: 'the weekly budget of this account resets' });
+  });
+
+  test('recompute knows the pace gate, the forge API and the usage window', () => {
+    const at = (h: number) => new Date((NOW + h * HOUR) * 1000).toISOString();
+    const of = (over: Partial<WaveInput>) => explain(wave(lanes(1), over)).recompute;
+    expect(of({ pace: { verdict: 'STOP-NEW', reasons: [], wake_at: NOW + 3 * HOUR } })).toEqual({ at: at(3), reason: 'the pace gate opens again' });
+    expect(of({ usage: { verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: 1.5, weekly_fit: null } })).toEqual({ at: at(1.5), reason: 'the usage window resets' });
+    const forge = (verdict: 'ok' | 'back-off') => of({ ghBudget: { verdict, reset: NOW + HOUR } as WaveInput['ghBudget'] });
+    expect(forge('back-off')).toEqual({ at: at(1), reason: 'the forge API budget resets' });
+    expect(forge('ok')).toBeNull();
   });
 
   test('allowedAccounts keeps the labels every boundary lists', () => {

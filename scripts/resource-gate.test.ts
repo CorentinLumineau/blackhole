@@ -32,6 +32,11 @@ describe('resource-gate CLI', () => {
       expect(parsed.verdict).toBe('go');
       expect(parsed.batch_size).toBe(2);
       expect(parsed.host).toEqual({ mem_available_mb: 11719, load1: 0.2, cores: 8 });
+      expect(parsed).not.toHaveProperty('swap_used_pct');
+
+      fs.appendFileSync(path.join(procRoot, 'meminfo'), 'SwapTotal:       8000000 kB\nSwapFree:        2000000 kB\n');
+      const swapped = spawnSync('bun', ['run', script, '--requested', '4', '--proc-root', procRoot, '--nproc', '8'], { encoding: 'utf-8' });
+      expect(JSON.parse(swapped.stdout).swap_used_pct).toBe(75);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

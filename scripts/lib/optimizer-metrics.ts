@@ -2,6 +2,7 @@ import { summarizeAgentWait, type AgentWaitReading } from './agent-wait.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue, QueueJson } from './campaign-status/types.ts';
 import type { DecisionEvent } from './decision-events.ts';
+import { waitsForCi } from './optimizer.ts';
 import { SAME_WINDOW_SECONDS, type WeeklyReading } from './usage-budget.ts';
 
 // How well a campaign turns its budget into merged issues (`optimizer.md` § Metrics), from the files it already keeps.
@@ -19,19 +20,22 @@ export type IdleWindow = {
 };
 export type OptimizerMetrics = {
   days: number;
-  clearance: { merged_issues: number; per_day: number; open: number; days_left: number | null };
+  clearance: { merged_issues: number | null; per_day: number | null; open: number; days_left: number | null };
   idle_budget: { target_pct: number; mean_unused_pct: number | null; windows: IdleWindow[] };
-  ci_wait: { median_minutes: number | null; pull_requests: number; without_reading: number; waiting_now: number };
+  /** `waiting_now` is null under `pipeline.ci_mode: blocking`, which records no waiting pull request. */
+  ci_wait: { median_minutes: number | null; pull_requests: number; without_reading: number; waiting_now: number | null };
   rework: { rate: number | null; reworked: number; pull_requests: number };
 };
 
 export type MetricsInput = {
   queue: QueueJson;
-  events: DecisionEvent[];
+  /** null when the campaign has no decision log. */
+  events: DecisionEvent[] | null;
   history: WeeklyReading[];
   waits: AgentWaitReading[];
   /** `usage_budget.weekly.target_at_reset`, or null to count up to 100 %. */
   target: number | null;
+  asyncCi: boolean;
   days: number;
   nowMs: number;
 };
@@ -52,12 +56,15 @@ function endedWindows(history: WeeklyReading[], fromS: number, nowS: number, tar
   }));
 }
 
-export function optimizerMetrics({ queue, events, history, waits, target, days, nowMs }: MetricsInput): OptimizerMetrics {
+export function optimizerMetrics({ queue, events, history, waits, target, asyncCi, days, nowMs }: MetricsInput): OptimizerMetrics {
   const from = nowMs - days * DAY_MS;
   const issues = Object.entries(queue.issues ?? {});
-  const merged = new Set(events.filter((e) => e.action === 'merge' && Date.parse(e.ts) >= from && Date.parse(e.ts) <= nowMs).flatMap((e) => e.refs.issues));
-  const open = issues.filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '')).length;
-  const per_day = merged.size / days;
+  const merged = new Set((events ?? []).filter((e) => e.action === 'merge' && Date.parse(e.ts) >= from && Date.parse(e.ts) <= nowMs).flatMap((e) => e.refs.issues));
+  const isOpen = (i: QueueIssue | undefined): boolean => i !== undefined && !DONE_STATUSES.includes(i.status ?? '');
+  const open = issues.filter(([, i]) => isOpen(i)).length;
+  // A merged slice may leave its issue open: that clears nothing yet.
+  const merged_issues = events && [...merged].filter((n) => !isOpen(queue.issues?.[String(n)])).length;
+  const per_day = merged_issues === null ? null : merged_issues / days;
 
   // The issues of one pull request share its rounds, so it counts once.
   const rounds = new Map<string, number>();
@@ -69,19 +76,19 @@ export function optimizerMetrics({ queue, events, history, waits, target, days, 
   const reworked = [...rounds.values()].filter((n) => n > 0).length;
 
   const windows = endedWindows(history, from / 1000, nowMs / 1000, target ?? 100);
-  const wait = summarizeAgentWait(waits, new Date(nowMs).toISOString(), days * DAY_MS);
-  const waiting = new Set(issues.filter(([, i]) => !DONE_STATUSES.includes(i.status ?? '') && i.ci_watch?.state === 'awaiting-ci').map(([, i]) => i.ci_watch!.pr));
+  const wait = summarizeAgentWait(waits.filter((w) => Date.parse(w.merged_at) <= nowMs), new Date(nowMs).toISOString(), days * DAY_MS);
+  const waiting = new Set(issues.filter(([, i]) => waitsForCi(i)).map(([, i]) => i.pr));
   return {
     days,
-    clearance: { merged_issues: merged.size, per_day, open, days_left: open === 0 ? 0 : per_day > 0 ? open / per_day : null },
+    clearance: { merged_issues, per_day, open, days_left: open === 0 ? 0 : per_day ? open / per_day : null },
     idle_budget: { target_pct: target ?? 100, mean_unused_pct: windows.length ? windows.reduce((n, w) => n + w.unused_pct, 0) / windows.length : null, windows },
-    ci_wait: { median_minutes: wait.median_ms === null ? null : wait.median_ms / 60_000, pull_requests: wait.pull_requests, without_reading: wait.without_reading, waiting_now: waiting.size },
+    ci_wait: { median_minutes: wait.median_ms === null ? null : wait.median_ms / 60_000, pull_requests: wait.pull_requests, without_reading: wait.without_reading, waiting_now: asyncCi ? waiting.size : null },
     rework: { rate: rounds.size ? reworked / rounds.size : null, reworked, pull_requests: rounds.size },
   };
 }
 
-/** Fix rounds after the first review, from a review or a red CI; null when the entry does not say. */
-const roundsOf = (i: QueueIssue): number | null => i.rounds_to_lgtm ?? i.review_iteration ?? null;
+/** Fix rounds after the first review, from a review or a red CI; null when the entry does not say. The merge sets `review_iteration` back to 0, so a 0 there says nothing. */
+const roundsOf = (i: QueueIssue): number | null => i.rounds_to_lgtm ?? (i.review_iteration || null);
 
 const round = (n: number, digits = 1): string => String(Number(n.toFixed(digits)));
 
@@ -90,9 +97,9 @@ export function formatMetrics(repo: string, m: OptimizerMetrics): string {
   const last = b.windows.at(-1);
   return [
     `${repo}, last ${m.days} days`,
-    `  Backlog clearance   ${c.merged_issues} issues merged (${round(c.per_day)} a day), ${c.open} open${c.days_left === null ? '' : `, ${round(c.days_left)} days left at this rate`}`,
+    `  Backlog clearance   ${c.merged_issues === null || c.per_day === null ? 'no reading' : `${c.merged_issues} issues merged (${round(c.per_day)} a day)`}, ${c.open} open${c.days_left === null ? '' : `, ${round(c.days_left)} days left at this rate`}`,
     `  Budget left unused  ${b.mean_unused_pct === null || !last ? 'no weekly window ended with a reading' : `${round(b.mean_unused_pct)} points below the ${b.target_pct}% target on average over ${b.windows.length} window(s); last one read ${round(last.read_hours_before)} h before its reset`}`,
-    `  CI wait             ${w.median_minutes === null ? 'no reading' : `median ${round(w.median_minutes)} min over ${w.pull_requests - w.without_reading} pull requests`}, ${w.waiting_now} waiting now`,
+    `  CI wait             ${w.median_minutes === null ? 'no reading' : `median ${round(w.median_minutes)} min over ${w.pull_requests - w.without_reading} pull requests`}${w.waiting_now === null ? '' : `, ${w.waiting_now} waiting now`}`,
     `  Rework              ${r.rate === null ? 'no reading' : `${round(r.rate * 100, 0)}% (${r.reworked} of ${r.pull_requests} merged pull requests needed a fix round)`}`,
   ].join('\n');
 }

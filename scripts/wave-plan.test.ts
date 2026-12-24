@@ -1141,6 +1141,40 @@ describe('wave-plan with the optimizer', () => {
     expect(logged().optimizer.lots).toHaveLength(2);
   });
 
+  test('plan --write keeps the explanation, and check logs only the units it was asked about', () => {
+    const dir = campaign(queue, config(on));
+    const plan = JSON.parse(runAs('plan', '--write', '--campaign-dir', dir, ...GATES).out);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, 'wave-plan.json'), 'utf-8')).optimizer).toEqual(plan.optimizer);
+    const skips = [{ id: plan.units[1].id, reason: 'owner-instruction' }];
+    expect(runAs('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [plan.units[0]], skips })).code).toBe(0);
+    const record = JSON.parse(fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim());
+    expect(record.optimizer.lots.map((l: { id: string }) => l.id)).toEqual(['o/a#1']);
+  });
+
+  test('own pull requests that wait for CI make the lots larger, only under ci_mode async', () => {
+    const waiting = (pr: number) => ({ status: 'in-flight', phase: 'review', pr, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 't' }, ci_watch: { pr, head: 'sha', state: 'awaiting-ci', awaiting_since: 't', settled_at: null } });
+    const part = (n: number) => ({ status: 'ready', size: 's', ac_count: 2, epic_parent: 100, pareto: p(9, 1), touch_paths: [`src/part-${n}.ts`, 'src/shared.ts'] });
+    const issues = { ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) => [String(n), part(n)])), '20': waiting(200), '21': waiting(201) };
+    const lot = (ci_mode: string) => {
+      const over = { ...on, pipeline: { ci_mode }, orchestrator_session: { granularity: 'batch', batch_min_issues: 2, batch_max_issues: 6 } };
+      const plan = JSON.parse(runAs('plan', '--campaign-dir', campaign({ issues }, config(over)), ...GATES).out);
+      return { size: plan.optimizer.lot_size.max_issues, members: plan.units.find((u: { issue: number }) => u.issue === 1)?.members };
+    };
+    expect(lot('async')).toEqual({ size: 4, members: [1, 2, 3, 4] });
+    expect(lot('blocking')).toEqual({ size: 6, members: [1, 2, 3, 4, 5, 6] });
+  });
+
+  test('under catchup another account is counted by the configured cap, not by what this one can spend', () => {
+    const issues = Object.fromEntries([1, 2, 3, 4, 5].map((n) => [String(n), build(10 - n, [`src/${n}.ts`])]));
+    const dir = campaign({ issues }, config({ ...on, boundary: { ai_accounts: ['north', 'south'] } }));
+    const now = Math.floor(Date.now() / 1000);
+    fs.writeFileSync(path.join(dir, 'usage-history.jsonl'), `${JSON.stringify({ observed_at: now - 60, used_percentage: 5, resets_at: now + 7200, account: 'south' })}\n`);
+    const usage = JSON.stringify({ verdict: 'GO', workers: 1, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: 1 });
+    const plan = JSON.parse(runAs('plan', '--catchup', '--campaign-dir', dir, ...GATES.slice(0, 2), '--usage', usage, ...GATES.slice(4)).out);
+    expect(plan.units).toHaveLength(1);
+    expect(plan.optimizer.other_accounts[0]).toMatchObject({ account: 'south', workers: 4, lots: ['o/a#2', 'o/a#3', 'o/a#4'] });
+  });
+
   test('a malformed block exits 2 with its key', () => {
     const r = runAs('plan', '--campaign-dir', campaign(queue, config({ optimizer: { enabled: 'on' } })), ...GATES);
     expect(r.code).toBe(2);

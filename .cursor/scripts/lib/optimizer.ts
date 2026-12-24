@@ -1,6 +1,7 @@
 import { readBoundary } from './profile.ts';
 import type { CiCapacity } from './ci-capacity.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { sessionRequestsAffinityGroups } from './orchestrator-session.ts';
 import { hasKnownPaths, liveWorkers, planWave, type WaveInput, type WavePlan, type WaveUnit } from './pareto-order.ts';
 import { DEFAULT_MB_PER_WORKER, decideScale, MEM_RESERVE_MB, type ScaleInput, type ScaleTerm } from './scale.ts';
@@ -9,8 +10,9 @@ import { readingsFor } from './usage-history.ts';
 import { writesCode } from './wave-shape.ts';
 
 // The resource-to-backlog optimizer (`optimizer.md`). It plans nothing itself: `tightenWave` narrows the input of
-// `planWave`, which keeps every gate and hold, and `explainWave` says why the plan came out as it did. So a plan can
-// only be smaller or more careful than the one without it. Pure: the caller reads the files and the clock.
+// `planWave`, which keeps every gate and hold, and `explainWave` says why the plan came out as it did. So the room for
+// workers never grows; only smaller lots, under `batch` with an idle CI, can fill it with more units.
+// Pure: the caller reads the files and the clock.
 
 const ROOT = 'optimizer';
 type Campaigns = WaveInput['campaigns'];
@@ -28,17 +30,18 @@ export function readOptimizer(config: Record<string, unknown>): boolean {
   return enabled === true;
 }
 
+/** Whether an issue's own pull request waits for a CI answer. A watch read on another pull request says nothing, and a `stuck` head is the owner's, not a queue. */
+export const waitsForCi = (i: QueueIssue): boolean => !DONE_STATUSES.includes(i.status ?? '') && i.ci_watch?.state === 'awaiting-ci' && i.ci_watch.pr === i.pr && !i.ci_watch.stuck;
+
 /** How much CI already has to do; `depth` is null when nothing says. */
 export type CiDepth = { depth: number | null; reading: string };
 
 /**
  * The deeper of two queues: jobs no idle runner can take (`usage-budget.ts --ci-capacity`), and own pull requests
- * whose CI has not answered (`ci_watch`, kept only under `pipeline.ci_mode: async`). A `stuck` head is the owner's, not a queue.
+ * whose CI has not answered (`waitsForCi`, kept only under `pipeline.ci_mode: async`).
  */
 export function ciDepth(campaigns: Campaigns, ci: CiCapacity | null | undefined, asyncCi: boolean): CiDepth {
-  const waiting = new Set(campaigns.flatMap((c) => Object.values(c.issues)
-    .filter((i) => !DONE_STATUSES.includes(i.status ?? '') && i.ci_watch?.state === 'awaiting-ci' && !i.ci_watch.stuck)
-    .map((i) => `${c.repo}#${i.ci_watch!.pr}`)));
+  const waiting = new Set(campaigns.flatMap((c) => Object.values(c.issues).filter(waitsForCi).map((i) => `${c.repo}#${i.pr}`)));
   const parts = [
     ...(ci ? [{ depth: Math.max(0, ci.queued_jobs - ci.idle_runners), reading: `${ci.queued_jobs} CI jobs queued, ${ci.idle_runners} runners idle` }] : []),
     ...(asyncCi ? [{ depth: waiting.size, reading: `${waiting.size} own pull requests wait for CI` }] : []),
@@ -157,45 +160,44 @@ export type ExplainInput = {
   accounts: string[];
   history: WeeklyReading[];
   budget: UsageBudgetConfig;
-  /** The cap came from this account's own usage (catchup), so it says nothing about another account. */
-  capFromUsage: boolean;
+  /** Set when `input`'s cap came from this account's own usage (catchup), which says nothing about another account: the workers the config gives one session. */
+  configuredCap: number | null;
   /** Epoch seconds. */
   now: number;
 };
 
-/** The limits of a wave that belong to the machine, the forge or the repository, whichever account works. */
-const SHARED_TERMS: readonly ScaleTerm[] = [...HOST_TERMS, 'ci', 'forge-api'];
-
 /** Hands what this session leaves to accounts with room left, the one that loses its budget first in front. The units come from `planWave` with this session's units running, so they are disjoint from those and from each other. */
-function shareLeftovers({ input, plan, units = plan.units, session, accounts, history, budget, capFromUsage, now }: ExplainInput): AccountShare[] {
+function shareLeftovers({ input, plan, units = plan.units, session, accounts, history, budget, configuredCap, now }: ExplainInput): AccountShare[] {
+  const cap = configuredCap ?? input.scaling?.cap ?? input.parallelMax;
   const shares = accounts.filter((a) => a !== session.account).map((account): AccountShare & { reset: number } => {
     const last = history.filter((r) => r.account === account).sort((a, b) => a.observed_at - b.observed_at).at(-1);
     const none = { account, weekly_pct: null, resets_at: null, workers: 0, lots: [], reset: Number.POSITIVE_INFINITY };
     if (!last || now - last.observed_at > ACCOUNT_READING_MAX_AGE_SECONDS) return { ...none, reason: `no usage reading in the last ${ACCOUNT_READING_MAX_AGE_SECONDS / 3600} hours` };
     const known = { ...none, weekly_pct: last.used_percentage, resets_at: iso(last.resets_at), reset: last.resets_at };
-    const verdict = workersAllowed({ seven_day: last }, now, budget, Math.max(1, input.parallelMax));
-    return { ...known, workers: verdict.verdict === 'GO' ? verdict.workers : 0, reason: verdict.reasons[0] ?? `weekly usage ${last.used_percentage}%` };
+    const verdict = workersAllowed({ seven_day: last }, now, budget, Math.max(1, cap));
+    return { ...known, workers: verdict.verdict === 'GO' ? verdict.workers : 0, reason: `${verdict.reasons[0] ?? `weekly usage ${last.used_percentage}%`}; its 5-hour window is not known here` };
   }).sort((a, b) => a.reset - b.reset);
   const room = shares.reduce((n, s) => n + s.workers, 0);
   if (room) {
-    const started = new Map(units.map((u) => [u.repo, units.filter((x) => x.repo === u.repo)]));
+    // One worker per unit: its first issue carries the stamp and names the others, which are left out.
     const campaigns = input.campaigns.map((c) => {
-      const steps = new Map((started.get(c.repo) ?? []).flatMap((u) => membersOf(u).map((n) => [String(n), u.step] as const)));
-      const issues = Object.fromEntries(Object.entries(c.issues).map(([n, i]) => [n, steps.has(n) ? { ...i, dispatch: { receipt_id: 'planned', role: 'planned', step: steps.get(n)!, at: iso(now) } } : i]));
+      const issues = { ...c.issues };
+      for (const u of units.filter((x) => x.repo === c.repo)) issues[String(u.issue)] = { ...issues[String(u.issue)], ...(u.members ? { group_members: u.members } : {}), dispatch: { receipt_id: 'planned', role: 'planned', step: u.step, at: iso(now) } };
       return { ...c, issues };
     });
     const live = liveWorkers(campaigns);
-    const limits = plan.scale.terms.filter((t) => SHARED_TERMS.includes(t.term)).map((t) => ({ workers: t.limit, reason: t.reading }));
+    const limits = plan.scale.terms.filter((t) => HOST_TERMS.includes(t.term)).map((t) => ({ workers: t.limit, reason: t.reading }));
     const heavy = units.filter((u) => u.weight === 'heavy').length;
     const rest = planWave({
       ...input,
       campaigns,
-      parallelMax: capFromUsage ? live + room : Math.min(live + room, Math.max(input.scaling?.cap ?? 0, input.parallelMax)),
+      skip: [...(input.skip ?? []), ...units.flatMap((u) => membersOf(u).filter((n) => n !== u.issue).map((n) => `${u.repo}#${n}`))],
+      parallelMax: configuredCap === null ? Math.min(live + room, cap) : live + room,
       scaling: null,
       previousScale: null,
       ceiling: lowest([...(input.ceiling ? [input.ceiling] : []), ...limits]),
       pace: input.pace && { verdict: 'ok', reasons: [], wake_at: null },
-      usage: { verdict: 'GO', workers: live + room, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
+      usage: { verdict: 'GO', workers: live + room, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null, ci: input.usage?.ci ?? null },
       resource: input.resource && { ...input.resource, batch_size: Math.max(0, input.resource.batch_size - heavy) },
     }).units.map((u) => u.id);
     for (const s of shares) s.lots = rest.splice(0, s.workers);
@@ -203,7 +205,7 @@ function shareLeftovers({ input, plan, units = plan.units, session, accounts, hi
   return shares.map(({ reset: _reset, ...s }) => s);
 }
 
-/** The first moment an input of the plan changes by itself: a gate's wake time, or a budget window that resets. */
+/** The first moment an input of the plan changes by itself: a gate's wake time, or a budget window that resets. The usage verdict gives its window at least 15 minutes, so that one may name a moment up to 15 minutes late. */
 function nextChange({ input, session, accounts, history, now }: ExplainInput): OptimizerReport['recompute'] {
   const { usage, pace, ghBudget } = input;
   const weekly = (account: string, own: boolean): number | undefined => {
@@ -227,7 +229,7 @@ export function explainWave(args: ExplainInput): OptimizerReport {
   const { input, basis, plan, units = plan.units, session } = args;
   const campaign = new Map(input.campaigns.map((c) => [c.repo, c]));
   const waiting: Record<string, number> = {};
-  for (const { reason } of [...plan.held, ...plan.deferred]) if (reason !== 'grouped') waiting[reason] = (waiting[reason] ?? 0) + 1;
+  for (const { reason } of [...plan.held, ...plan.deferred]) if (reason !== 'grouped' && reason !== 'running') waiting[reason] = (waiting[reason] ?? 0) + 1;
   return {
     schema_version: OPTIMIZER_SCHEMA_VERSION,
     session,

@@ -323,11 +323,13 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   } catch (error) {
     return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return { input, dirs, dirOf, configs, basis, capFromUsage: parallelFlag === null && isCatchup && usage !== null };
+  const own = parallelMaxOf(configs[0]);
+  const configuredCap = parallelFlag === null && isCatchup && usage !== null ? (readScaling(configs[0], own)?.cap ?? own) : null;
+  return { input, dirs, dirOf, configs, basis, configuredCap };
 }
 
 /** The optimizer's explanation of a plan; null while it is off. `units` are the approved ones of a checked wave. */
-async function explain({ input, dirs, configs, basis, capFromUsage }: Awaited<ReturnType<typeof loadInput>>, plan: ReturnType<typeof planWave>, now: Date, units = plan.units) {
+async function explain({ input, dirs, configs, basis, configuredCap }: Awaited<ReturnType<typeof loadInput>>, plan: ReturnType<typeof planWave>, now: Date, units = plan.units) {
   if (!basis) return null;
   const { allowedAccounts, explainWave } = await import('./lib/optimizer.ts');
   const { resolveUsageBudget } = await import('./lib/usage-budget.ts');
@@ -336,7 +338,7 @@ async function explain({ input, dirs, configs, basis, capFromUsage }: Awaited<Re
   try {
     const { account, host } = resolveStore();
     return explainWave({
-      input, basis, plan, units, capFromUsage,
+      input, basis, plan, units, configuredCap,
       session: { account, host },
       accounts: allowedAccounts(configs),
       history: dirs.flatMap((dir) => readUsageHistory(path.join(dir, USAGE_HISTORY_FILE))),

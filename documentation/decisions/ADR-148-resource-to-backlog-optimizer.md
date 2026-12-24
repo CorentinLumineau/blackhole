@@ -31,8 +31,10 @@ from budgets, compute, CI and backlog that respects every guard, never overlaps 
    share it, so the spawn gate judges a proposal against the plan it was made from. Fixtures prove that each plan passes
    the gate and never has more room than without the optimizer.
 2. **Lot size follows the CI queue** between `batch_min_issues` and `batch_max_issues`, only where the owner declared `batch`. An unread
-   queue keeps today's size. A started lot keeps its members.
-3. **Unknown paths are an overlap.** Two units that write code run together only when the paths of both are known.
+   queue keeps today's size. A started lot takes no issue from outside its plan, and its issues do not split into two running lots.
+3. **Unknown paths are an overlap.** New or continuing work that writes code starts beside other such work, a running lot or an
+   issue another session claimed, only when the paths of both are known. A step on an open pull request is exempt, as in the
+   planner's overlap rule: its code is written already, and holding a fix round or a rebase only keeps the pull request open longer.
 4. **Other accounts get a proposal.** What this session leaves is planned again with its own units running, over the accounts the
    boundary lists, first the one whose budget resets first. Only that account's session claims and starts it.
 5. **The plan carries its reasons**, and `check` logs them with the wave.
@@ -49,6 +51,7 @@ from budgets, compute, CI and backlog that respects every guard, never overlaps 
 
 ## Consequences
 
+- Under `batch` with an idle CI the lots shrink to `batch_min_issues`, so the same worker room can hold more units and pull requests than without the optimizer.
 - A backlog without `touch_paths` implements one unit at a time per repository while the optimizer is on. Planning still runs in parallel.
 - Another account's room is as fresh as its last reading in this campaign's `usage-history.jsonl`, at most 3 hours old.
 - One plan covers one host. Each host plans for itself, and the claims keep them apart.

@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
+import * as fs from 'fs';
 import * as path from 'path';
 import { readAgentWait } from './lib/agent-wait.ts';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { assertBoundary, campaignConfig } from './lib/boundary.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { readDecisionEvents } from './lib/decision-events.ts';
+import { readCiMode } from './lib/ci-watch.ts';
+import { DECISIONS_LOG, readDecisionEvents } from './lib/decision-events.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { formatMetrics, optimizerMetrics, type OptimizerMetrics } from './lib/optimizer-metrics.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
@@ -25,10 +27,11 @@ function readMetrics(dir: string, days: number, nowMs: number): { repo: string }
     repo: typeof config.repo === 'string' ? config.repo : path.basename(path.dirname(dir)),
     ...optimizerMetrics({
       queue: readJsonFile(queuePath, queuePath) as QueueJson,
-      events: readDecisionEvents(dir),
+      events: fs.existsSync(path.join(dir, DECISIONS_LOG)) ? readDecisionEvents(dir) : null,
       history: readUsageHistory(path.join(dir, USAGE_HISTORY_FILE)),
       waits: readAgentWait(dir) ?? [],
       target: resolveUsageBudget(config).weekly.target_at_reset,
+      asyncCi: readCiMode(config) === 'async',
       days,
       nowMs,
     }),

@@ -288,8 +288,9 @@ export type WaveInput = {
   /** When `granularity` is `batch`, related candidates form one unit even if effective pr_sizing mode is `issue`. */
   session?: OrchestratorSession;
   /**
-   * Set by the optimizer (`tightenWave`), whose lot size changes from wave to wave. A started lot keeps the members it was
-   * planned with, and a unit that writes code never runs beside another of its repo while the paths of either are unknown (`unknown-paths`).
+   * Set by the optimizer (`tightenWave`), whose lot size changes from wave to wave. A started lot takes no issue from outside the
+   * plan it was made with, and new or continuing work that writes code never starts beside other such work of its repo, a peer's
+   * included, while the paths of either are unknown (`unknown-paths`). A drain unit is held by neither: its code is written already.
    */
   strictLots?: boolean;
 };
@@ -356,6 +357,12 @@ const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.i
 /** The workers of this holder that run now, over every campaign. */
 export const liveWorkers = (campaigns: WaveInput['campaigns']): number => campaigns.reduce((n, c) => n + liveIn(c), 0);
 
+/** An issue with the paths and the migration slot of the others in its lot. */
+const withLot = (issue: QueueIssue, others: QueueIssue[]): QueueIssue => {
+  const all = [issue, ...others];
+  return { ...issue, touch_paths: all.flatMap((i) => i.touch_paths ?? []), migration_slot: all.some((i) => i.migration_slot) };
+};
+
 /** Whether every issue of a unit names paths somebody narrowed (`narrowPaths`). */
 export const hasKnownPaths = (c: WaveInput['campaigns'][number], members: number[]): boolean =>
   members.every((n) => narrowPaths(c.issues[String(n)]?.touch_paths ?? [], c.defaultTouchPaths));
@@ -418,7 +425,7 @@ export function planWave(input: WaveInput): WavePlan {
   const absorb = (c: WaveInput['campaigns'][number], lead: Cand, members: number[]) => {
     const rest = members.map((m) => c.issues[String(m)]);
     lead.unit.members = members;
-    lead.issue = { ...lead.issue, touch_paths: rest.flatMap((i) => i.touch_paths ?? []), migration_slot: rest.some((i) => i.migration_slot) };
+    lead.issue = withLot(lead.issue, rest.slice(1));
     for (const m of members.slice(1)) {
       cands.splice(cands.findIndex((x) => x.unit.repo === c.repo && x.unit.issue === m), 1);
       held.push({ id: `${c.repo}#${m}`, issue: m, reason: 'grouped', detail: [lead.unit.id] });
@@ -486,6 +493,15 @@ export function planWave(input: WaveInput): WavePlan {
         if (input.strictLots && same[0].unit.kind === 'continue') {
           for (const lot of Map.groupBy(same, (x) => x.issue.group_id ?? x.unit.id).values()) {
             const members = lot.map((x) => x.unit.issue).sort((a, b) => a - b);
+            // Another part of this lot is at work or has its pull request: the rest waits for it instead of becoming a second lot.
+            const busy = lot[0].issue.group_members?.find((n) => { const i = c.issues[String(n)]; return i && !members.includes(n) && !isDone(i) && (holdsStamp(i) || typeof i.pr === 'number' || c.peerClaims?.[String(n)] !== undefined); });
+            if (busy !== undefined) {
+              for (const x of lot) {
+                cands.splice(cands.indexOf(x), 1);
+                held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'grouped', detail: [`${c.repo}#${busy}`] });
+              }
+              continue;
+            }
             const lead = lot.find((x) => x.unit.issue === (x.issue.group_lead ?? members[0])) ?? lot.find((x) => x.unit.issue === members[0])!;
             if (members.length >= 2) absorb(c, lead, [lead.unit.issue, ...members.filter((n) => n !== lead.unit.issue)]);
           }
@@ -514,11 +530,21 @@ export function planWave(input: WaveInput): WavePlan {
     return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
   };
   const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
+  /** What a unit at work claims. With `strictLots` that is its whole lot, and a peer's claim counts as a step that writes code: its step is not known here. */
+  const atWork = (c: WaveInput['campaigns'][number], n: number, issue: QueueIssue) => {
+    const lot = input.strictLots ? (issue.group_members ?? []).filter((m) => m !== n && c.issues[String(m)] && !isDone(c.issues[String(m)])) : [];
+    return {
+      id: `${c.repo}#${n}`,
+      issue: lot.length ? withLot(issue, lot.map((m) => c.issues[String(m)])) : issue,
+      writes: issue.dispatch ? writesCode(issue.dispatch.step) : true,
+      known: hasKnownPaths(c, [n, ...lot]),
+    };
+  };
   const fill = (slots: number, testSlots: number, lightOnly: boolean, wants: Map<string, number> = new Map()) => {
     const units: WaveUnit[] = [];
     const held: WaveHold[] = [];
     const deferred: WavePlan['deferred'] = [];
-    const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue, writes: writesCode(issue.dispatch?.step), known: hasKnownPaths(c, [Number(key)]) }))]));
+    const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) || (input.strictLots && !isDone(i) && c.peerClaims?.[key] !== undefined)).map(([key, issue]) => atWork(c, Number(key), issue))]));
     const lines = campaigns.map((c) => ({
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
