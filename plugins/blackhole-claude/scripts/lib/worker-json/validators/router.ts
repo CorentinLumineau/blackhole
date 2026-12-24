@@ -8,54 +8,48 @@ import {
   isString,
   pushEnumError,
   requireField,
+  validateObjectAt,
 } from '../predicates.ts';
 import { validatePartialResult } from '../shared-validators.ts';
 
-export function validateRoute(route: unknown, path: string): string[] {
-  const errors: string[] = [];
+export function validateRoute(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, route) => {
+    requireField(errors, route, 'needs_split', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_clarification', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_research', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_investigation', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_design', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_brainstorm', isBoolean, 'boolean');
+    requireField(errors, route, 'needs_analysis', isBoolean, 'boolean');
 
-  if (!isObject(route)) {
-    errors.push(`${path}: expected object`);
-    return errors;
-  }
-
-  requireField(errors, route, 'needs_split', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_clarification', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_research', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_investigation', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_design', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_brainstorm', isBoolean, 'boolean');
-  requireField(errors, route, 'needs_analysis', isBoolean, 'boolean');
-
-  requireField(errors, route, 'task_type', isString, 'string');
-  if (isString(route.task_type)) {
-    pushEnumError(errors, `${path}.task_type`, route.task_type, TASK_TYPES);
-  }
-
-  requireField(errors, route, 'plan_mode', isString, 'string');
-  if (isString(route.plan_mode)) {
-    pushEnumError(errors, `${path}.plan_mode`, route.plan_mode, PLAN_MODES);
-  }
-
-  requireField(errors, route, 'security_review_required', isBoolean, 'boolean');
-  requireField(errors, route, 'docs_impact', isBoolean, 'boolean');
-  requireField(errors, route, 'ui', isBoolean, 'boolean');
-
-  if (!('confidence' in route)) {
-    errors.push('confidence: required');
-  } else if (!isObject(route.confidence)) {
-    errors.push('confidence: expected object');
-  } else {
-    for (const field of ['split', 'design', 'plan_mode', 'security', 'docs', 'brainstorm', 'analysis', 'ui'] as const) {
-      requireField(errors, route.confidence, field, isConfidenceScore, 'number (0-100)');
+    requireField(errors, route, 'task_type', isString, 'string');
+    if (isString(route.task_type)) {
+      pushEnumError(errors, 'task_type', route.task_type, TASK_TYPES);
     }
-  }
 
-  requireField(errors, route, 'body_hash', isBodyHash, '64-character lowercase hex sha256 digest');
-  requireField(errors, route, 'computed_at_phase', isString, 'string');
-  requireField(errors, route, 'revision', isNumber, 'number');
+    requireField(errors, route, 'plan_mode', isString, 'string');
+    if (isString(route.plan_mode)) {
+      pushEnumError(errors, 'plan_mode', route.plan_mode, PLAN_MODES);
+    }
 
-  return errors;
+    requireField(errors, route, 'security_review_required', isBoolean, 'boolean');
+    requireField(errors, route, 'docs_impact', isBoolean, 'boolean');
+    requireField(errors, route, 'ui', isBoolean, 'boolean');
+
+    if (!('confidence' in route)) {
+      errors.push('confidence: required');
+    } else {
+      errors.push(...validateObjectAt(route.confidence, 'confidence', (scoreErrors, confidence) => {
+        for (const field of ['split', 'design', 'plan_mode', 'security', 'docs', 'brainstorm', 'analysis', 'ui'] as const) {
+          requireField(scoreErrors, confidence, field, isConfidenceScore, 'number (0-100)');
+        }
+      }));
+    }
+
+    requireField(errors, route, 'body_hash', isBodyHash, '64-character lowercase hex sha256 digest');
+    requireField(errors, route, 'computed_at_phase', isString, 'string');
+    requireField(errors, route, 'revision', isNumber, 'number');
+  });
 }
 
 export function validateRouter(data: unknown): string[] {

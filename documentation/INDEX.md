@@ -45,6 +45,7 @@
 | audits/hunt-bug-wave-5.md | Improvement hunt report: bug, wave 5 | analysis | current | on release |
 | audits/hunt-bug-wave-6.md | Improvement hunt report: bug, wave 6 | analysis | current | on release |
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
+| audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
 | audits/mercure-companion-files-gap-analysis.md | Gap analysis of mercure companion-file (V-ADA) protocol coverage in blackhole | analysis | current | on protocol change |
 | audits/mercure-parity-matrix.md | Mechanism-by-mechanism parity matrix between mercure and blackhole | reference | current | on release |
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
@@ -418,6 +419,7 @@
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
+| plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
 | plans/plan-launch-gate-config-coverage.md | Plan for issue 1277: launch summary shows every config block before the first spawn - run Pacing row (usage_budget absent vs disabled, thresholds, pace gate, reading source and age), Autonomy, Resource policy and Wave scheduling rows, an Other config catch-all listing unclaimed keys by name, and a V-CONFIG-03 launch-summary leg; two PRs | plan | archived | on file change |
