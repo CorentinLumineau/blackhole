@@ -23,12 +23,12 @@ Playbooks: `.claude/skills/blackhole/references/phase-*.md`
 - `AskQuestion` on product, UX, data, destructive ops, **any ambiguity**
 - Size label does **not** skip clarification — see `clarify-gates.md`
 - `status: blocked` while waiting on user; no implement workers until unblocked
-- Auto-proceed only when AC complete and scope is one reviewable PR
+- Auto-proceed only when AC complete and scope is one separately-revertable concern
 
 ## Split — not only epics
 
-- Split when not one comfortable reviewable PR — see `issue-splitting.md`
-- Applies to `size:xs` through `size:xl`
+- Split when it holds more than one separately-revertable concern — see `issue-splitting.md`
+- Applies to `size:xs` through `size:xl`; size alone never splits
 - User sign-off on split plan when non-obvious
 
 ## Never drop findings

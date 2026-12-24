@@ -218,6 +218,7 @@
 | plans/plan-docs-run-context-document-hostadapter-hosts-grokbot-generic-and-stack-api-field.md | Document HostAdapter hosts grokbot and generic in the run-context intro (issue #1772) | plan | archived | on issue-close #1772 |
 | plans/plan-docs-sessionstart-hook-docs-omit-the-bun-path-prepend.md | Document the bun PATH prepend of the SessionStart hook in hook-schemas.md and the README | plan | archived | on issue-close #2609 |
 | plans/plan-docs-short-checks-contract-in-agents-md-and-not-run-in-the-pr-body.md | Add a short Checks table to AGENTS.md and a PR template with Verification and Not run sections | plan | archived | on issue-close #2340 |
+| plans/plan-docs-split-six-protocol-texts-still-split-an-issue-on-size-alone.md | Every protocol text splits an issue on separately-revertable concerns, never on size | plan | archived | on issue-close #3179 |
 | plans/plan-docs-split-tell-the-orchestrator-to-word-a-split-parent-s-queue-notes-as-a-track.md | Word a split parent's queue notes as a tracking issue so forge sync never releases it, with a pinning test | plan | archived | on issue-close #2310 |
 | plans/plan-doctor-a-checkout-behind-origin-main-on-blackhole-state-is-only-a-warn-so-a-stal.md | doctor: a checkout behind origin/main on .blackhole state is only a WARN, so a stale slot still launches | plan | archived | on issue-close #2845 |
 | plans/plan-doctor-detect-inherited-git-env.md | Doctor D-GITENV-01 BLOCK row detecting inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE that redirect git away from the campaign repo (issue #1777) | plan | archived | on issue-close #1777 |
@@ -670,6 +671,7 @@
 | reviews/review-docs-run-context-document-hostadapter-hosts-grokbot-and-generic.md | Review artifact for issue #1772 (LGTM) | review | current | on file change |
 | reviews/review-docs-sessionstart-hook-docs-omit-the-bun-path-prepend.md | Review artifact for issue #2609 (LGTM) | review | current | on file change |
 | reviews/review-docs-short-checks-contract-in-agents-md-and-not-run-in-the-pr-body.md | Review artifact for issue #2340 (LGTM) | review | current | on file change |
+| reviews/review-docs-split-six-protocol-texts-still-split-an-issue-on-size-alone.md | Review artifact for issue #3179 (LGTM) | review | current | on file change |
 | reviews/review-docs-split-tell-the-orchestrator-to-word-a-split-parent-s-queue-notes-as-a-track.md | Review artifact for issue #2310 (LGTM) | review | current | on file change |
 | reviews/review-docs-stack-live-write-probe-settles-native-stacked-pr-behavior-u1-u4.md | Review artifact for issue #1742 (LGTM) | review | current | on file change |
 | reviews/review-docs-tests-strip-issue-finding-id-citations-from-hooks-validate-file-test-commen.md | Review artifact for issue #736 (LGTM) | review | current | on file change |
