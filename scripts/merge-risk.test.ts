@@ -102,6 +102,46 @@ describe('merge-risk CLI', () => {
   });
 });
 
+describe('merge-risk --patches', () => {
+  const LIST = 'M\tpackage.json\nM\tscripts/clean.ts\nR090\tsrc/old.ts\tsrc/new.ts\nM\t"docs/caf\\303\\251.md"\n';
+  const VERSION = 'diff --git a/package.json b/package.json\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n';
+  const CLEAN = 'diff --git a/scripts/clean.ts b/scripts/clean.ts\n+await db.query("DELETE FROM users");\n';
+  const REST = 'diff --git a/src/old.ts b/src/new.ts\nsimilarity index 90%\nrename from src/old.ts\nrename to src/new.ts\ndiff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"\n+text\n';
+  const run = (list: string, patches: string) => {
+    const dir = makeTempDir('merge-risk-patches');
+    try {
+      fs.writeFileSync(path.join(dir, 'list'), list);
+      fs.writeFileSync(path.join(dir, 'patches'), patches);
+      return spawnSync('bun', ['run', script, '--name-status', path.join(dir, 'list'), '--patches', path.join(dir, 'patches')], { encoding: 'utf-8' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  test('a full diff is judged', () => {
+    const r = run(LIST, VERSION + CLEAN + REST);
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout).reasons.map((x: { category: string }) => x.category)).toEqual(['release-tag', 'deletes-data']);
+    expect(run('M\tsrc/a.ts\n', 'diff --git a/src/a.ts b/src/a.ts\n+ok\n').status).toBe(0);
+  });
+
+  test.each([
+    ['empty', '', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
+    ['an error text', 'HTTP 406: Sorry, the diff exceeded the maximum number of files (300)\n', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
+    ['a diff of other files', 'diff --git a/src/x.ts b/src/x.ts\n+ok\n', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
+    ['partial', VERSION + REST, 'scripts/clean.ts'],
+  ])('a file that is %s exits 2 and names what is missing', (_, patches, missing) => {
+    const r = run(LIST, patches);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(`no change of ${missing}\n`);
+  });
+
+  test('a rename listed as a deletion and an addition is covered by either side', () => {
+    expect(run('D\tsrc/old.ts\nA\tsrc/new.ts\n', 'diff --git a/src/old.ts b/src/new.ts\nrename from src/old.ts\nrename to src/new.ts\n').status).toBe(0);
+  });
+});
+
 describe('parseMergeRiskSnapshot', () => {
   test('keeps string fields, previousPath only when a string, patches and headRef when present', () => {
     expect(

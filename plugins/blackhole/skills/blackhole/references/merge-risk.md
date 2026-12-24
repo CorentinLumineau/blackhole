@@ -47,11 +47,12 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-risk.ts --files <abs json> [
 through `readReleaseHoldPaths` (`config-template.md`); without `--config` the model is `at-cut`
 with no extra held paths, and an invalid value for either key is a usage error (exit 2).
 
-`--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef?, headIsFork? }`.
+`--files` JSON is `{ files: [{path, status, previousPath?}], patches?: [{path, patch}], headRef?, headIsFork? }`; `status` is a git letter or a forge word (`added`, `modified`, `changed`, `removed`, `deleted`, `renamed`, `copied`), and any other exits `2`.
 `--head-is-fork` (`headIsFork`) is required with a head ref: `gh api repos/<owner>/<repo>/pulls/<n> --jq '.head.repo.full_name != .base.repo.full_name'`.
-`--name-status` is `git diff --name-status origin/<target_branch>...HEAD` (or, for GitHub API
+`--name-status` is `git diff --name-status origin/<target_branch>...<PR head sha>`, the head fetched first (or, for GitHub API
 without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" and .previous_filename then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
-`--patches` is `gh pr diff <n>`; without it, `deletes-data` is path/status only. An empty or
+`--patches` is `git diff origin/<target_branch>...<PR head sha>`, which has no size limit (`gh pr diff` fails above 300 files); without it, `deletes-data` is path/status only.
+Every file of the list must be in it: an empty, partial or unreadable one exits `2` and names the missing files. An empty or
 malformed diff snapshot exits `2` (fail-closed) rather than certifying `automerge: true`. Stdout
 is the verdict JSON including a ready-to-post `comment` that starts with `needs-chef:`.
 

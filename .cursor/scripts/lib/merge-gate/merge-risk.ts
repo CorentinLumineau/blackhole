@@ -39,7 +39,7 @@ export type ChangedFile = {
   previousPath?: string;
 };
 
-export type FilePatch = { path: string; patch: string };
+export type FilePatch = { path: string; patch: string; previousPath?: string };
 
 export type MergeRiskReason = { category: RiskCategory; paths: string[] };
 
@@ -138,6 +138,19 @@ export const isBlackholeCampaignBranch = (headRef?: string | null): boolean => {
 
 const SINGLE_PATH_STATUS = /^[AMDTUXB]$/;
 const RENAME_OR_COPY_STATUS = /^[RC][0-9]*$/;
+/** The status words of the forges' changed-file rows. */
+const STATUS_WORDS = new Map([['added', 'A'], ['modified', 'M'], ['changed', 'M'], ['removed', 'D'], ['deleted', 'D'], ['renamed', 'R'], ['copied', 'C']]);
+
+const C_ESCAPES: Record<string, string> = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r' };
+/** Git writes a path with a quote, a control character or a non-ASCII byte as a C string (`core.quotePath`). */
+const gitPath = (raw: string): string => {
+  if (!/^".*"$/.test(raw)) return raw;
+  const bytes = raw.slice(1, -1).replace(/\\([0-7]{3}|.)|[^\x00-\xff]/g, (all, esc?: string) => {
+    if (esc === undefined) return Buffer.from(all, 'utf-8').toString('latin1');
+    return esc.length === 3 ? String.fromCharCode(parseInt(esc, 8)) : (C_ESCAPES[esc] ?? esc);
+  });
+  return Buffer.from(bytes, 'latin1').toString('utf-8');
+};
 
 export const filesFromNameStatus = (text: string): ChangedFile[] => {
   const files: ChangedFile[] = [];
@@ -154,14 +167,14 @@ export const filesFromNameStatus = (text: string): ChangedFile[] => {
           `malformed --name-status line ${lineNo}: expected "<R|C>[score]\\t<old>\\t<new>", got ${JSON.stringify(line)}`,
         );
       }
-      files.push({ path: parts[2], status: code.charAt(0), previousPath: parts[1] });
+      files.push({ path: gitPath(parts[2]), status: code.charAt(0), previousPath: gitPath(parts[1]) });
     } else if (SINGLE_PATH_STATUS.test(code)) {
       if (parts.length !== 2 || !parts[1].trim()) {
         throw new Error(
           `malformed --name-status line ${lineNo}: expected "<status>\\t<path>", got ${JSON.stringify(line)}`,
         );
       }
-      files.push({ path: parts[1], status: code });
+      files.push({ path: gitPath(parts[1]), status: code });
     } else {
       throw new Error(
         `malformed --name-status line ${lineNo}: invalid status or missing tab delimiter in ${JSON.stringify(line)}`,
@@ -171,27 +184,45 @@ export const filesFromNameStatus = (text: string): ChangedFile[] => {
   return files;
 };
 
+/** The paths of a `diff --git a/<old> b/<new>` line. Both sides are equal unless the file moved, which settles a path that holds ` b/`; a moved one is settled by its `rename` lines. */
+const diffHeader = (line: string): Omit<FilePatch, 'patch'> | null => {
+  const sides = line.match(/^diff --git ("(?:[^"\\]|\\.)*"|a\/.+) ("(?:[^"\\]|\\.)*"|b\/.+)$/);
+  if (!sides) return null;
+  const both = line.slice('diff --git '.length);
+  const half = (both.length - 1) / 2;
+  const equal = both.slice(1, half) === both.slice(half + 2);
+  const [before, after] = (equal ? [both.slice(0, half), both.slice(half + 1)] : sides.slice(1)).map((side) => gitPath(side).slice(2));
+  return before === after ? { path: after } : { path: after, previousPath: before };
+};
+
+/** The listed files a diff holds no change of. A listed rename is covered by its new path, and a deletion by the rename it became. */
+export const filesWithoutPatch = (files: ChangedFile[], patches: FilePatch[]): string[] => {
+  const covered = new Set(patches.flatMap((p) => [p.path, ...(p.previousPath ? [p.previousPath] : [])]));
+  return files.map((f) => f.path).filter((path) => !covered.has(path));
+};
+
 /** Splits a `git diff` / `gh pr diff` unified patch into per-file hunks. A blob with no
  * `diff --git` headers is one patch at path `(patch)` so a raw SQL snippet still classifies. */
 export const patchesFromUnifiedDiff = (text: string): FilePatch[] => {
   const patches: FilePatch[] = [];
-  let currentPath: string | null = null;
+  let current: Omit<FilePatch, 'patch'> | null = null;
   let buf: string[] = [];
   const flush = (): void => {
-    if (currentPath !== null) patches.push({ path: currentPath, patch: buf.join('\n') });
+    if (current !== null) patches.push({ ...current, patch: buf.join('\n') });
     buf = [];
   };
   for (const line of text.split('\n')) {
-    const git = line.match(/^diff --git a\/(.+) b\/(.+)$/);
-    if (git) {
+    const header = diffHeader(line);
+    if (header) {
       flush();
-      currentPath = git[2];
-      buf.push(line);
-      continue;
+      current = header;
     }
+    // Content lines start with a sign or a space, so these are the header's own, and exact where its split is a guess.
+    const moved = line.match(/^(?:rename|copy) (from|to) (.+)$/);
+    if (moved && current) current = { ...current, [moved[1] === 'to' ? 'path' : 'previousPath']: gitPath(moved[2]) };
     buf.push(line);
   }
-  if (currentPath !== null) {
+  if (current !== null) {
     flush();
   } else if (text.trim()) {
     patches.push({ path: '(patch)', patch: text });
@@ -307,9 +338,11 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
     if (typeof f.path !== 'string' || typeof f.status !== 'string') {
       throw new Error(`files[${i}] needs string path and status`);
     }
+    const status = STATUS_WORDS.get(f.status) ?? (SINGLE_PATH_STATUS.test(f.status) || RENAME_OR_COPY_STATUS.test(f.status) ? f.status.charAt(0) : undefined);
+    if (status === undefined) throw new Error(`files[${i}] has an unknown status ${JSON.stringify(f.status)}`);
     return {
       path: f.path,
-      status: f.status,
+      status,
       ...(typeof f.previousPath === 'string' ? { previousPath: f.previousPath } : {}),
     };
   });

@@ -395,6 +395,20 @@ describe('filesFromNameStatus / patchesFromUnifiedDiff', () => {
     expect(patches[1].patch).toContain('DELETE FROM');
   });
 
+  test('reads the paths git quotes, in the list and in the diff', () => {
+    expect(filesFromNameStatus('D\t"data/caf\\303\\251.sql"\nR100\t"a \\"b\\".ts"\t"tab\\there.ts"\n')).toEqual([
+      { path: 'data/café.sql', status: 'D' },
+      { path: 'tab\there.ts', status: 'R', previousPath: 'a "b".ts' },
+    ]);
+    expect(patchesFromUnifiedDiff('diff --git "a/data/caf\\303\\251.sql" "b/data/caf\\303\\251.sql"\n-x\n').map((p) => p.path)).toEqual(['data/café.sql']);
+  });
+
+  test('reads a header whose path holds " b/", and both sides of a rename', () => {
+    const [same, moved] = patchesFromUnifiedDiff('diff --git a/x b/y.ts b/x b/y.ts\n+1\ndiff --git a/old b/a.ts b/new b/a.ts\nsimilarity index 90%\nrename from old b/a.ts\nrename to new b/a.ts\n');
+    expect(same).toMatchObject({ path: 'x b/y.ts' });
+    expect(moved).toMatchObject({ path: 'new b/a.ts', previousPath: 'old b/a.ts' });
+  });
+
   test('a headerless blob is one patch so a raw SQL snippet still classifies', () => {
     expect(patchesFromUnifiedDiff('DELETE FROM t').map((p) => p.path)).toEqual(['(patch)']);
   });
@@ -404,6 +418,19 @@ describe('parseMergeRiskSnapshot', () => {
   test('rejects a snapshot with no files array', () => {
     expect(() => parseMergeRiskSnapshot({ description: 'x' })).toThrow('files must be an array');
     expect(() => parseMergeRiskSnapshot(null)).toThrow('must be an object');
+  });
+
+  test.each([['removed', 'D'], ['deleted', 'D'], ['added', 'A'], ['modified', 'M'], ['changed', 'M'], ['renamed', 'R'], ['copied', 'C'], ['R100', 'R'], ['T', 'T']])('reads the status %s as %s', (status, letter) => {
+    expect(parseMergeRiskSnapshot({ files: [{ path: 'a', status }] }).files).toEqual([{ path: 'a', status: letter }]);
+  });
+
+  test.each(['gone', '', 'DELETE', 'constructor'])('refuses the unknown status %j', (status) => {
+    expect(() => parseMergeRiskSnapshot({ files: [{ path: 'a', status }] })).toThrow(`files[0] has an unknown status ${JSON.stringify(status)}`);
+  });
+
+  test('a deleted data file is held whichever word the forge uses', () => {
+    const { files } = parseMergeRiskSnapshot({ files: [{ path: 'db/users.sql', status: 'removed' }] });
+    expect(classifyMergeRisk({ files }).reasons.map((r) => r.category)).toEqual(['deletes-data']);
   });
 });
 

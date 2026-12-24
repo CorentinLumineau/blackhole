@@ -202,9 +202,9 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plug
    That `<green sha>` is the only head step 4 may merge; rerun `check-review-independence.ts` with `--head <green sha>` before it.
 3. Run the project's build command in main clone (if applicable)
 4. **Low-risk automerge gate** (`merge-risk.md`), then merge, once `claim.ts --check <N>` does not answer `LOST` (`orchestrator-dispatch.md` § Lane claim and release). Snapshot the PR's
-   files (`git diff --name-status origin/<target_branch>...HEAD`, or the `gh api` fallback in `merge-risk.md`) and run
-   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-risk.ts --name-status <abs> [--patches <abs>] --head-ref <branch> --head-is-fork <true|false> --config <abs .blackhole/config.json>`
-   (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
+   files (`git fetch origin <branch>`, then `git diff --name-status origin/<target_branch>...<green sha>`, or the `gh api` fallback in `merge-risk.md`) and run
+   `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/merge-risk.ts --name-status <abs> --patches <abs> --head-ref <branch> --head-is-fork <true|false> --config <abs .blackhole/config.json>`
+   (`--patches` is `git diff origin/<target_branch>...<green sha>`, never `gh pr diff`, which fails above 300 files; it lets `deletes-data` see SQL, not only deleted paths, and a listed file it lacks exits 2; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own
    (`<lane>/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
