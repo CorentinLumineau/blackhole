@@ -26,7 +26,7 @@ const buildFixture = (root: string): string => {
     repo: 'o/r',
     campaign_scope: { entries: [
       { kind: 'in', text: 'all open issues', set_at: '2026-11-18' },
-      { kind: 'parked', text: '#9 parked', set_at: '2026-11-19', reason: 'Pareto 27', refs: [9] },
+      { kind: 'parked', text: '#6 parked', set_at: '2026-11-19', reason: 'Pareto 27', refs: [6] },
       { kind: 'deferred', text: '#10 deferred', set_at: '2026-11-20', refs: [10] },
     ] },
   });
@@ -328,6 +328,40 @@ describe('security findings', () => {
       const shown = Object.fromEntries(buildDecisionJournal(dir, { includeSecurityText: true }).records.map((r) => [r.id, r]));
       expect(shown['parked:PD-3']).toMatchObject({ text: qVsec, reason: eVsec });
       expect(shown['parked:PD-4']).toMatchObject({ text: qRoute, reason: eRoute });
+    });
+  });
+
+  test('owner, scope, finding and decision-log rows on a security-sensitive issue withhold their text unless includeSecurityText', () => {
+    withTempDir('journal', (root) => {
+      const dir = buildFixture(root);
+      const change = (file: string, apply: (json: any) => void): void => {
+        const json = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+        apply(json);
+        fs.writeFileSync(path.join(dir, file), JSON.stringify(json));
+      };
+      change('owner-decisions.json', (j) => j.decisions.push({ date: '2026-11-23', text: 'LEAK owner text', id: 'PD-9', answer: 'LEAK owner answer', refs: [7, 8] }));
+      change('config.json', (j) => j.campaign_scope.entries.push({ kind: 'in', text: 'LEAK scope text', reason: 'LEAK scope reason', set_at: '2026-11-21', refs: [8] }));
+      change('findings-ledger.json', (j) => j.findings.push(
+        { id: 'F-00008', vcode: 'V-QUAL-01', summary: 'LEAK summary', reason: 'LEAK reason', issue_ref: 8, status: 'not-worth', updated_at: '2026-11-27T00:00:00Z' },
+        { id: 'F-00009', vcode: 'V-QUAL-01', summary: 'LEAK deferred', reason: 'LEAK reason', issue_ref: 13, deferred_to_issue: 8, gain: 5, effort: 5, status: 'deferred', updated_at: '2026-11-27T00:00:00Z' },
+      ));
+      const log = path.join(root, 'documentation/reference/decision-log.md');
+      fs.appendFileSync(log, '| 8 | reuse | b.ts | LEAK decision | LEAK why |\n');
+
+      const hidden = buildDecisionJournal(dir);
+      expect(hidden.skipped).toBe(0);
+      expect(JSON.stringify(hidden)).not.toContain('LEAK');
+      const byId = Object.fromEntries(hidden.records.map((r) => [r.id, r]));
+      const withheld = 'Security-sensitive decision (details withheld)';
+      expect(byId['owner:PD-9']).toMatchObject({ text: withheld, outcome: null, refs: { issues: [7, 8] } });
+      expect(byId['campaign_scope#3']).toMatchObject({ text: withheld, reason: null, outcome: 'in' });
+      expect(byId['pareto:F-00008']).toMatchObject({ text: 'V-QUAL-01', reason: null, outcome: 'not-worth' });
+      expect(byId['pareto:F-00009']).toMatchObject({ text: 'V-QUAL-01', reason: null });
+      expect(byId['impl:8#1']).toMatchObject({ text: withheld, reason: null, outcome: 'reuse' });
+      expect(byId['owner:PD-1']).toMatchObject({ text: 'Approve design for #7', outcome: 'approve' });
+
+      const shown = buildDecisionJournal(dir, { includeSecurityText: true });
+      expect(JSON.stringify(shown).match(/LEAK/g)).toHaveLength(10);
     });
   });
 
