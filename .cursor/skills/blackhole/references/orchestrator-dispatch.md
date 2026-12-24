@@ -480,7 +480,8 @@ worker and leave branch and PR as they are; the next forge sync blocks the entry
 a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
 `wave-plan`, `labelClaims`, for a session with no registry record, until the claim's lease has passed), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
-with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
+with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing. Never release an issue
+whose check answered `LOST`: the label may be the new holder's.
 
 After each claim run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
 

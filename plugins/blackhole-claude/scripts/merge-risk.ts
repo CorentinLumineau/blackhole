@@ -19,7 +19,7 @@ const USAGE =
   '       (either form) [--config <abs .blackhole/config.json>]\n' +
   '  --files: JSON { files: [{path, status}], patches?, headRef?, headIsFork? } (non-empty files; headIsFork is required with headRef)\n' +
   '  --name-status: git diff --name-status origin/<target_branch>...HEAD (or tab-separated GitHub API files output)\n' +
-  '  --patches: git diff of the same range; it must hold every file of --name-status\n' +
+  '  --patches: git diff of the same range; it must hold every file of --name-status (so must patches in --files)\n' +
   '  --head-is-fork: required with --head-ref; a head in a fork is never the campaign\'s own\n' +
   '  --config: the campaign config; release.version_bump decides version holds (default at-cut) and release.hold_paths adds held paths\n' +
   'Exit 0 automerge (low-risk campaign PR), 1 needs-chef hold, 2 usage or empty/malformed diff';
@@ -30,6 +30,11 @@ const main = (): number => {
   const flags = parseFlags(process.argv.slice(2));
   if (unknownFlagKeys(flags, KNOWN).length) {
     console.error(USAGE);
+    return 2;
+  }
+  const bare = KNOWN.filter((key) => flags[key] === true || flags[key] === '');
+  if (bare.length) {
+    console.error(`--${bare.join(', --')} needs a value\n${USAGE}`);
     return 2;
   }
 
@@ -60,8 +65,6 @@ const main = (): number => {
       files = filesFromNameStatus(fs.readFileSync(flags['name-status'], 'utf-8'));
       if (typeof flags.patches === 'string') {
         patches = patchesFromUnifiedDiff(fs.readFileSync(flags.patches, 'utf-8'));
-        const missing = filesWithoutPatch(files, patches);
-        if (missing.length) throw new Error(`--patches holds no change of ${missing.join(', ')}`);
       }
     } else {
       console.error(USAGE);
@@ -75,6 +78,8 @@ const main = (): number => {
     if (files.length === 0) {
       throw new Error('empty diff snapshot: at least one changed file is required');
     }
+    const missing = patches ? filesWithoutPatch(files, patches) : [];
+    if (missing.length) throw new Error(`the patches are cut or hold no change of ${missing.join(', ')}`);
     if (headRef !== undefined && headIsFork === undefined) throw new Error('a head ref needs --head-is-fork (or headIsFork in the snapshot)');
   } catch (error) {
     console.error(`${(error as Error).message}\n${USAGE}`);

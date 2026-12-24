@@ -195,16 +195,52 @@ const diffHeader = (line: string): Omit<FilePatch, 'patch'> | null => {
   return before === after ? { path: after } : { path: after, previousPath: before };
 };
 
-const EMPTY_BLOB = 'e69de29|473a0f4';
-/** A section that stops on a header line git always writes more after: the diff was cut there. An `index` line ends one only when a side is empty. */
-const isCutPatch = (patch: string): boolean =>
-  !/^@@/m.test(patch) &&
-  new RegExp(`^(?:diff --git |old mode |(?:new|deleted) file mode |(?:dis)?similarity |(?:rename|copy) from |--- |\\+\\+\\+ |index (?!.*\\b(?:${EMPTY_BLOB})))`).test(patch.trimEnd().split('\n').at(-1) ?? '');
+const EMPTY_BLOB = '(?:e69de29|473a0f4)[0-9a-f]*';
+/** The lines git ends a section without hunks on, next to the `rename to` or `copy to` of an unchanged file. An `index` line is one only for an empty file that is added or deleted. */
+const HUNKLESS_END = new RegExp(`^(?:new mode \\d{6}|index (?:0{7,}\\.\\.${EMPTY_BLOB}|${EMPTY_BLOB}\\.\\.0{7,})|Binary files .+ differ)$`);
+/** Whether a section stops before the hunks git writes, in its header or in the middle of a line. */
+const isCutHeader = (patch: string): boolean => {
+  if (/^(?:@@|GIT binary patch$)/m.test(patch)) return false;
+  const last = patch.trimEnd().split('\n').at(-1) ?? '';
+  if (/^(?:rename|copy) to /.test(last)) return !/^similarity index 100%$/m.test(patch);
+  return !HUNKLESS_END.test(last);
+};
 
-/** The listed files a diff holds no change of, or only a cut header. A listed rename is covered by its new path, and a deletion by the rename it became. */
+const HUNK_HEADER = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+/** Whether a hunk holds fewer or other lines than its header announces. An empty line counts as a blank context line
+ * (`diff.suppressBlankEmpty`), so the reader of the patch drops the line break that ends the text. */
+const isCutHunk = (patch: string): boolean => {
+  let before = 0;
+  let after = 0;
+  for (const line of patch.split('\n')) {
+    if (before > 0 || after > 0) {
+      const sign = line.charAt(0) || ' ';
+      if (sign === '\\') continue;
+      if (!' +-'.includes(sign)) return true;
+      if (sign !== '+') before--;
+      if (sign !== '-') after--;
+    } else if (line.startsWith('@')) {
+      const counts = line.match(HUNK_HEADER);
+      if (!counts) return true;
+      [before, after] = [Number(counts[1] ?? 1), Number(counts[2] ?? 1)];
+    }
+  }
+  return before !== 0 || after !== 0;
+};
+
+/** The listed files a diff holds no change of, or only a cut one. A listed rename is covered by its new path, and a deletion by the rename it became. */
 export const filesWithoutPatch = (files: ChangedFile[], patches: FilePatch[]): string[] => {
-  const covered = new Set(patches.filter((p) => !isCutPatch(p.patch)).flatMap((p) => [p.path, ...(p.previousPath ? [p.previousPath] : [])]));
-  return files.map((f) => f.path).filter((path) => !covered.has(path));
+  const isWhole = (p: FilePatch): boolean => !isCutHeader(p.patch) && !isCutHunk(p.patch);
+  const paths = (p: FilePatch): string[] => [p.path, ...(p.previousPath ? [p.previousPath] : [])];
+  const covered = new Set(patches.flatMap(paths));
+  const cut = new Set(patches.filter((p) => !isWhole(p)).flatMap(paths));
+  // A file that changes type has two sections, its deletion and then its addition, and one does not make up for the other.
+  const withMode = (mode: RegExp): Set<string> => new Set(patches.filter((p) => mode.test(p.patch)).map((p) => p.path));
+  const deleted = withMode(/^deleted file mode /m);
+  const added = withMode(/^new file mode /m);
+  const isHalf = ({ path, status }: ChangedFile): boolean =>
+    status === 'T' ? deleted.has(path) !== added.has(path) : status !== 'D' && deleted.has(path) && !added.has(path);
+  return files.filter((f) => !covered.has(f.path) || cut.has(f.path) || isHalf(f)).map((f) => f.path);
 };
 
 /** Splits a `git diff` / `gh pr diff` unified patch into per-file hunks. A blob with no
@@ -217,7 +253,7 @@ export const patchesFromUnifiedDiff = (text: string): FilePatch[] => {
     if (current !== null) patches.push({ ...current, patch: buf.join('\n') });
     buf = [];
   };
-  for (const line of text.split('\n')) {
+  for (const line of text.replace(/\n$/, '').split('\n')) {
     const header = diffHeader(line);
     if (header) {
       flush();
@@ -355,6 +391,8 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
       ...(typeof f.previousPath === 'string' ? { previousPath: f.previousPath } : {}),
     };
   });
+  if (snap.headRef === '') throw new Error('merge-risk snapshot.headRef must not be empty');
+  if (snap.patches !== undefined && !Array.isArray(snap.patches)) throw new Error('merge-risk snapshot.patches must be an array');
   const patches = Array.isArray(snap.patches)
     ? snap.patches.map((entry, i) => {
         if (entry === null || typeof entry !== 'object') throw new Error(`patches[${i}] must be an object`);
@@ -362,7 +400,7 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
         if (typeof p.path !== 'string' || typeof p.patch !== 'string') {
           throw new Error(`patches[${i}] needs string path and patch`);
         }
-        return { path: p.path, patch: p.patch };
+        return { path: p.path, patch: p.patch.replace(/\n$/, '') };
       })
     : undefined;
   const headRef = typeof snap.headRef === 'string' ? snap.headRef : undefined;

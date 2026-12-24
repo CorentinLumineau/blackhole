@@ -130,16 +130,19 @@ them.
    harness-equivalent hard stop). Only this tier may do so.
 2. **Reset, don't drift** — once step 3 has checked its worktree, for each just-killed worker's issue, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lifecycle.ts move
    --campaign-dir <abs .blackhole> --issue <N> --to ready` (or `--to blocked --notes "awaiting-recovery-approval: <worktree path>"` if
-   step 3 finds a dirty worktree or commits it cannot push), which also clears its dispatch stamp, and remove its row from `## In-flight workers`. This is a direct action the stop procedure
+   step 3 finds a dirty worktree or commits it did not push), which also clears its dispatch stamp, and remove its row from `## In-flight workers`. This is a direct action the stop procedure
    performs itself — the orchestrator already knows no worker is running. Release each reset
    issue's claim (`orchestrator-dispatch.md` § Lane claim and release), then run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/release-claims.ts --campaign-dir .blackhole --issues <just-reset issues>` for the
-   contract claim labels (§ Contract claim labels there; a comma list with no spaces, and the flag is left out when no issue was reset). It is not the
+   contract claim labels (§ Contract claim labels there; a comma list with no spaces, and the flag is left out when no issue was reset). Leave an issue whose
+   claim check in step 3 answered `LOST` out of both releases: its claim and labels belong to another campaign now, and with `state_store: branch`
+   so does its queue entry, so write nothing there and only report the worktree. It is not the
    `recovery-protocol.md` §9 drift-detection case: §9 detects a worker that finished silently and
    left an artifact; an abandoned worker leaves no artifact to detect.
-3. **Worktree dirty-check** — for every affected worktree, before step 2 resets its issue, run `recovery-protocol.md` §2
-   detection once the kill is confirmed: push the commits it finds unpushed with its script, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
-   cherry-pick here). Never silently discard a dirty worktree, and name in the report each path whose push was refused, with the reason.
+3. **Worktree dirty-check** — for every affected issue, before step 2 resets it, run `claim.ts --check` once, even with
+   nothing to push (`recovery-protocol.md` §2 says what `LOST` means), then run that §2's
+   detection on its worktree once the kill is confirmed: push the commits it finds unpushed with its script, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
+   cherry-pick here). Never silently discard a dirty worktree, and name in the report each path that was not pushed, with the reason.
 4. **Drift heal pass** — run `recovery-protocol.md` §9 by reference across all in-flight
    issues (not only the ones just killed) as a general consistency sweep.
 5. **Terminate side-processes** — the memory watchdog, via the variable-indirection form so
@@ -203,8 +206,8 @@ Never on a usage stop:
   tier: the same file, `stop_kind` set per step 6 above — now a real, emitted `flushed` (issue
   #492) value alongside `drained`/`killed` — per-row `worker_state` distinguishing cooperative
   (`drained`), flushed (`flushed`, issue #492), and fallen-through (`killed`) workers**)
-- [ ] Every worktree's branch has all commits pushed to its PR branch; any dirty worktree is
-  reported by path, never silently left (**`stop --now` tier: two paths, same as Invariant 1 —
+- [ ] Every worktree's branch has all commits pushed to its PR branch; any dirty worktree, and any whose
+  push was refused or whose claim is `LOST`, is reported by path, never silently left (**`stop --now` tier: two paths, same as Invariant 1 —
   a cooperative worker satisfies this directly via obligation 3 on receipt of the ask
   (`orchestrator-handoff.md` § Flush request) before it returns; an uncooperative worker's worktree is
   covered by the `--abandon` tier's step 3 dirty-check (`recovery-protocol.md` §2 detection, §4
@@ -222,7 +225,7 @@ Never on a usage stop:
   until the wake
 - [ ] With `claim_labels` configured, `scripts/release-claims.ts` ran (every tier) and the report
   lists its `released` and `kept` claims; a queue issue with no open PR in flight carries no
-  `claim_labels` entry
+  `claim_labels` entry, except one whose claim is `LOST`, which the report names
 - [ ] The report states the exact command to resume and what will happen first (**`stop --now`
   tier: additionally names which workers cooperated, flushed (issue #492) a partial result, or
   were abandoned, per step 7 above — the resumer needs to know which issues may carry a partial

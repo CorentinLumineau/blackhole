@@ -13,6 +13,22 @@ describe('merge-risk CLI', () => {
     expect(spawnSync('bun', ['run', script, '--files', 'a.json', '--name-status', 'b.txt'], { encoding: 'utf-8' }).status).toBe(2);
   });
 
+  test.each(['patches', 'head-ref', 'config'])('exits 2 when --%s has no value', (flag) => {
+    const dir = makeTempDir('merge-risk-cli-bare');
+    try {
+      const list = path.join(dir, 'list');
+      fs.writeFileSync(list, 'M\tsrc/a.ts\n');
+      const r = spawnSync('bun', ['run', script, '--name-status', list, `--${flag}`, '--head-is-fork', 'false'], { encoding: 'utf-8' });
+      expect(r.status).toBe(2);
+      expect(r.stderr).toContain(`--${flag} needs a value\n`);
+      const empty = spawnSync('bun', ['run', script, '--name-status', list, `--${flag}`, '', '--head-is-fork', 'false'], { encoding: 'utf-8' });
+      expect(empty.status).toBe(2);
+      expect(empty.stderr).toContain(`--${flag} needs a value\n`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('exits 0 for low-risk files and 1 for held workflow files', () => {
     const dir = makeTempDir('merge-risk-cli');
     try {
@@ -103,10 +119,10 @@ describe('merge-risk CLI', () => {
 });
 
 describe('merge-risk --patches', () => {
-  const LIST = 'M\tpackage.json\nM\tscripts/clean.ts\nR090\tsrc/old.ts\tsrc/new.ts\nM\t"docs/caf\\303\\251.md"\n';
-  const VERSION = 'diff --git a/package.json b/package.json\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n';
-  const CLEAN = 'diff --git a/scripts/clean.ts b/scripts/clean.ts\n+await db.query("DELETE FROM users");\n';
-  const REST = 'diff --git a/src/old.ts b/src/new.ts\nsimilarity index 90%\nrename from src/old.ts\nrename to src/new.ts\ndiff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"\n+text\n';
+  const LIST = 'M\tpackage.json\nM\tscripts/clean.ts\nR100\tsrc/old.ts\tsrc/new.ts\nM\t"docs/caf\\303\\251.md"\n';
+  const VERSION = 'diff --git a/package.json b/package.json\n@@ -1 +1 @@\n-  "version": "1.0.0",\n+  "version": "1.0.1",\n';
+  const CLEAN = 'diff --git a/scripts/clean.ts b/scripts/clean.ts\n@@ -0,0 +1 @@\n+await db.query("DELETE FROM users");\n';
+  const REST = 'diff --git a/src/old.ts b/src/new.ts\nsimilarity index 100%\nrename from src/old.ts\nrename to src/new.ts\ndiff --git "a/docs/caf\\303\\251.md" "b/docs/caf\\303\\251.md"\n@@ -0,0 +1 @@\n+text\n';
   const run = (list: string, patches: string) => {
     const dir = makeTempDir('merge-risk-patches');
     try {
@@ -122,13 +138,13 @@ describe('merge-risk --patches', () => {
     const r = run(LIST, VERSION + CLEAN + REST);
     expect(r.status).toBe(1);
     expect(JSON.parse(r.stdout).reasons.map((x: { category: string }) => x.category)).toEqual(['release-tag', 'deletes-data']);
-    expect(run('M\tsrc/a.ts\n', 'diff --git a/src/a.ts b/src/a.ts\n+ok\n').status).toBe(0);
+    expect(run('M\tsrc/a.ts\n', 'diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+ok\n').status).toBe(0);
   });
 
   test.each([
     ['empty', '', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
     ['an error text', 'HTTP 406: Sorry, the diff exceeded the maximum number of files (300)\n', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
-    ['a diff of other files', 'diff --git a/src/x.ts b/src/x.ts\n+ok\n', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
+    ['a diff of other files', 'diff --git a/src/x.ts b/src/x.ts\n@@ -0,0 +1 @@\n+ok\n', 'package.json, scripts/clean.ts, src/new.ts, docs/café.md'],
     ['partial', VERSION + REST, 'scripts/clean.ts'],
   ])('a file that is %s exits 2 and names what is missing', (_, patches, missing) => {
     const r = run(LIST, patches);
@@ -144,9 +160,27 @@ describe('merge-risk --patches', () => {
     ['the mode of a new file', 'new file mode 100644\n'],
     ['the index of a new file', 'new file mode 100644\nindex 0000000..222\n'],
   ])('a diff cut after %s of the last file exits 2', (_, header) => {
-    const r = run('M\tsrc/a.ts\nM\tscripts/clean.ts\n', `diff --git a/src/a.ts b/src/a.ts\n@@ -1 +1 @@\n+ok\ndiff --git a/scripts/clean.ts b/scripts/clean.ts\n${header}`);
+    const r = run('M\tsrc/a.ts\nM\tscripts/clean.ts\n', `diff --git a/src/a.ts b/src/a.ts\n@@ -0,0 +1 @@\n+ok\ndiff --git a/scripts/clean.ts b/scripts/clean.ts\n${header}`);
     expect(r.status).toBe(2);
     expect(r.stderr).toContain('no change of scripts/clean.ts\n');
+  });
+
+  test('a diff that stops between the two sections of a file that changes type exits 2', () => {
+    const gone = 'diff --git a/link.ts b/link.ts\ndeleted file mode 120000\nindex 1..0\n--- a/link.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-b.ts\n\\ No newline at end of file\n';
+    const added = 'diff --git a/link.ts b/link.ts\nnew file mode 100644\nindex 0..2\n--- /dev/null\n+++ b/link.ts\n@@ -0,0 +1 @@\n+db.run("DROP TABLE users");\n';
+    expect(run('T\tlink.ts\n', gone + added).status).toBe(1);
+    const r = run('T\tlink.ts\n', gone);
+    expect(r.status).toBe(2);
+    expect(r.stderr).toContain('no change of link.ts\n');
+  });
+
+  test('a diff cut inside its last hunk exits 2', () => {
+    const kept = 'diff --git a/package.json b/package.json\nindex 1..2 100644\n--- a/package.json\n+++ b/package.json\n@@ -1,4 +1,4 @@\n {\n   "name": "x",\n-  "version": "1.0.0"\n';
+    expect(run('M\tpackage.json\n', `${kept}+  "version": "1.0.1"\n }\n`).status).toBe(1);
+    const r = run('M\tpackage.json\n', kept);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain('no change of package.json\n');
   });
 
   test.each([
@@ -164,7 +198,42 @@ describe('merge-risk --patches', () => {
   });
 
   test('a rename listed as a deletion and an addition is covered by either side', () => {
-    expect(run('D\tsrc/old.ts\nA\tsrc/new.ts\n', 'diff --git a/src/old.ts b/src/new.ts\nrename from src/old.ts\nrename to src/new.ts\n').status).toBe(0);
+    expect(run('D\tsrc/old.ts\nA\tsrc/new.ts\n', 'diff --git a/src/old.ts b/src/new.ts\nsimilarity index 100%\nrename from src/old.ts\nrename to src/new.ts\n').status).toBe(0);
+  });
+});
+
+describe('merge-risk --files with patches', () => {
+  const run = (patches: unknown) => {
+    const dir = makeTempDir('merge-risk-snapshot');
+    try {
+      const snapshot = path.join(dir, 'snapshot.json');
+      fs.writeFileSync(snapshot, JSON.stringify({ files: [{ path: 'src/a.ts', status: 'M' }, { path: 'src/b.ts', status: 'M' }], patches }));
+      return spawnSync('bun', ['run', script, '--files', snapshot], { encoding: 'utf-8' });
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const A = { path: 'src/a.ts', patch: '@@ -1 +1 @@\n-a\n+b' };
+
+  test('patches of every file, or none at all, are judged', () => {
+    expect(run([A, { path: 'src/b.ts', patch: '@@ -1 +1 @@\n-a\n+b\n' }]).status).toBe(0);
+    expect(run(undefined).status).toBe(0);
+  });
+
+  test.each([
+    ['a string', 'oops', 'snapshot.patches must be an array'],
+    ['null', null, 'snapshot.patches must be an array'],
+    ['an empty list', [], 'no change of src/a.ts, src/b.ts\n'],
+    ['a list without a listed file', [A], 'no change of src/b.ts\n'],
+    ['a list with an empty patch', [A, { path: 'src/b.ts', patch: '' }], 'no change of src/b.ts\n'],
+    ['a list with a blank patch', [A, { path: 'src/b.ts', patch: ' ' }], 'no change of src/b.ts\n'],
+    ['a list with a text that is no patch', [A, { path: 'src/b.ts', patch: 'garbage' }], 'no change of src/b.ts\n'],
+    ['a list with a cut patch', [A, { path: 'src/b.ts', patch: '@@ -1,2 +1,2 @@\n a\n' }], 'no change of src/b.ts\n'],
+  ])('patches that is %s exits 2', (_, patches, message) => {
+    const r = run(patches);
+    expect(r.status).toBe(2);
+    expect(r.stdout).toBe('');
+    expect(r.stderr).toContain(message);
   });
 });
 
@@ -181,7 +250,7 @@ describe('parseMergeRiskSnapshot', () => {
       patches: [{ path: 'a', patch: '+x' }],
       headRef: 'claude/x',
     });
-    expect(parseMergeRiskSnapshot({ files: [], patches: 'no', headRef: 1 })).toEqual({ files: [], patches: undefined, headRef: undefined });
+    expect(parseMergeRiskSnapshot({ files: [], headRef: 1 })).toEqual({ files: [], patches: undefined, headRef: undefined });
   });
 
   test.each([
@@ -190,6 +259,7 @@ describe('parseMergeRiskSnapshot', () => {
     [{ files: [null] }, 'files[0] must be an object'],
     [{ files: [{ path: 'a' }] }, 'files[0] needs string path and status'],
     [{ files: [{ path: 'a', status: 'renamed' }] }, 'files[0] is a rename and needs its previousPath'],
+    [{ files: [], headRef: '' }, 'merge-risk snapshot.headRef must not be empty'],
     [{ files: [], patches: ['x'] }, 'patches[0] must be an object'],
     [{ files: [], patches: [{ path: 'a', patch: 2 }] }, 'patches[0] needs string path and patch'],
   ])('rejects %j', (raw, message) => {

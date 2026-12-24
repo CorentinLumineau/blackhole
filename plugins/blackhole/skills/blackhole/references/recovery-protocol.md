@@ -40,6 +40,9 @@ git -C <scratchpad>/wt-<issue> log --oneline HEAD --not --remotes=origin
 
 **Unpushed** when the `log` command prints a commit: no branch on the remote holds it. A clean `status` does not show it, and
 `@{u}` is unset on most campaign worktrees, so it is no proof. A failed fetch or `log` counts as unpushed.
+Run the claim check first: `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/claim.ts --check <N> --campaign-dir <abs .blackhole> [--lane <pinned>]`. On `LOST`
+another campaign took the issue over: do not push, keep the worktree and use §7 with its path in the note. Do the same when the
+check itself fails (exit 1, no verdict). Wherever a page calls for this push, both count as a refused one. Any other answer goes on.
 Once its worker has ended (the harness shows the stopped task as ended, or the session that ran it is gone), push it with
 
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/push-recovered.ts --issue <N> --worktree <abs worktree> --campaign-dir <abs .blackhole> --worker-stopped`
