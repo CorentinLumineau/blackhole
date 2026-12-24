@@ -324,6 +324,16 @@ describe('late restack', () => {
 });
 
 describe('patch-id', () => {
+  test('a child whose own diff is over 1 MiB is replayed', () => {
+    const f = fixture();
+    f.git('checkout', '-q', CHILD);
+    f.write('big.txt', 'x'.repeat(99).concat('\n').repeat(15_000));
+    f.commit('large file');
+    f.git('push', '-q', 'origin', CHILD);
+    landSquash(f);
+    expect(replayMerge(replayArgs(f, { push: undefined }))).toMatchObject({ status: 'merged' });
+  });
+
   test('is equal before and after a conflict-free replay', () => {
     const f = fixture();
     landSquash(f);
