@@ -2,8 +2,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { guardForge } from './lib/boundary.ts';
-import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
+import { campaignConfig, guardForge } from './lib/boundary.ts';
+import { writeJsonAtomic } from './lib/fs.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
 import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
 import { checkForgeAuthSync } from './lib/forge-doctor.ts';
@@ -58,10 +58,9 @@ export const parseTools = (raw: string): AgentTool[] => {
 };
 
 type Config = { config: Record<string, unknown>; unreadable: boolean };
-const readConfig = (configPath: string): Config => {
-  if (!fs.existsSync(configPath)) return { config: {}, unreadable: false };
+const readConfig = (campaignDir: string): Config => {
   try {
-    return { config: readJsonFile(configPath, configPath) as Record<string, unknown>, unreadable: false };
+    return { config: campaignConfig(campaignDir), unreadable: false };
   } catch {
     return { config: {}, unreadable: true };
   }
@@ -110,13 +109,13 @@ const main = () => {
 
   // Campaign state belongs to the project the command runs in (working directory).
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
-  const config = readConfig(path.join(campaignDir, 'config.json'));
+  const config = readConfig(campaignDir);
   // The flag wins over config.json's `state_store`; with neither, routeRunContext derives the store.
   const configStateStore = config.config.state_store;
   if (configStateStore !== undefined && !isStateStore(configStateStore)) fail('invalid config.json state_store (local|branch)');
   const stateStore = (stateStoreFlag ?? configStateStore) as StateStore | undefined;
   try {
-    // Without a readable config no repository is known, so what follows reads only the login state; `D-CONFIG-02` blocks the start.
+    // Without a readable config the allowed forge hosts are unknown, so no forge CLI starts below either.
     if (!config.unreadable) guardForge(campaignDir, config.config);
   } catch (err) {
     fail((err as Error).message);
@@ -128,7 +127,7 @@ const main = () => {
   // The gh/rest channels reach GitHub only: on a Gitea or GitLab repo `gh auth status` still
   // succeeds for github.com while `gh pr` / `gh issue` cannot resolve the remote.
   const githubForge = !resolvedForge.ok || resolvedForge.forge === 'github';
-  const ghAuthenticated = githubForge && checkForgeAuthSync('github').channel === 'gh';
+  const ghAuthenticated = githubForge && !config.unreadable && checkForgeAuthSync('github').channel === 'gh';
   const restToken = githubForge && Boolean(process.env.GH_TOKEN || process.env.GITHUB_TOKEN);
   const stackApi = probeStackApi({
     repo: typeof config.config.repo === 'string' ? config.config.repo : null,
@@ -148,6 +147,8 @@ const main = () => {
     stateStore,
     nonGithubForge: !githubForge && resolvedForge.ok ? resolvedForge.forge : undefined,
   });
+  // A `gh` nobody asked is not a missing one: the warning below names the config instead.
+  if (config.unreadable) route.missing = route.missing.filter((gap) => !gap.startsWith('forge:'));
   const usage = detectUsage(context.host.value, config.config, path.join(campaignDir, USAGE_HISTORY_FILE));
   const pluginCheck = readPluginVersionCheck({
     running: readPluginVersion(path.join(import.meta.dir, '..')),
@@ -197,6 +198,7 @@ const main = () => {
   if (keepAwake.held) console.log(`  keep-awake: held by ${keepAwake.tool} (pid ${keepAwake.pid})`);
   if (retiredSleepMode) console.log(`  warn: ${retiredSleepMode}`);
   if (budget.unreadable) console.log('  warn: config.json unreadable, usage_budget treated as disabled');
+  if (config.unreadable) console.log('  warn: config.json unreadable, allowed forge hosts unknown: gh was not asked for its login. Repair the file and run this again');
   if (config.unreadable && stateStoreFlag === undefined) console.log('  warn: config.json unreadable, state_store not applied');
   if (versionWarning) console.log(`  warn: ${versionWarning}`);
   if (releaseUpdateWarning) console.log(`  warn: ${releaseUpdateWarning}`);

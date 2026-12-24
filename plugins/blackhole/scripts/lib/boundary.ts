@@ -13,36 +13,64 @@ import { accountKey } from './worker-slots.ts';
 
 type Config = Record<string, unknown>;
 
-/** The parsed config of a campaign directory, empty without a file. */
+/** The parsed config of a campaign directory, empty without a file. A file that holds no object throws like one that cannot be parsed: neither says what the campaign allows. */
 export const campaignConfig = (campaignDir: string): Config => {
   const file = path.join(campaignDir, 'config.json');
-  return fs.existsSync(file) ? (readJsonFile(file, file) as Config) : {};
+  if (!fs.existsSync(file)) return {};
+  const config = readJsonFile(file, file);
+  if (typeof config !== 'object' || config === null || Array.isArray(config)) throw new Error(`${file}: expected an object`);
+  return config as Config;
 };
 
-const gitText = (args: string[]): string => {
+/** Like `existsSync`, but a link whose target is missing counts: `HEAD` may be one. */
+const isEntry = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+
+/** Why the campaigns around `dir` are unknown. */
+const unknownLayout = (dir: string, why: string): Error =>
+  new Error(`${path.join(dir, '.git')}: ${why}, so the main checkout and its boundary are unknown; repair it ("git worktree repair" in the main checkout) or remove it`);
+
+/** What a git command that reads the layout around `dir` prints. `unset`: the exit code that means "no value". */
+const layoutOf = (dir: string, args: string[], unset?: number): string => {
   const r = spawnSync('git', args, { encoding: 'utf-8' });
-  return r.status === 0 ? r.stdout.trim() : '';
+  if (r.status !== 0 && (unset === undefined || r.status !== unset)) throw unknownLayout(dir, `git cannot read it (${(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n')[0]})`);
+  return r.stdout.trim();
 };
 
-/** The path after `gitdir:` in a `.git` file. */
-const gitdirOf = (dir: string): string => path.resolve(dir, fs.readFileSync(path.join(dir, '.git'), 'utf-8').replace(/^gitdir:\s*/, '').trim());
+/** The git directory a `.git` file names and the one it shares with the main worktree. Throws when either is not what git writes. */
+function gitDirsOf(dir: string): { gitdir: string; common: string } {
+  const [, target] = /^gitdir:([^]*)$/.exec(fs.readFileSync(path.join(dir, '.git'), 'utf-8').trim()) ?? [];
+  if (!target?.trim()) throw unknownLayout(dir, 'names no git directory');
+  const gitdir = path.resolve(dir, target.trim());
+  if (!isEntry(path.join(gitdir, 'HEAD'))) throw unknownLayout(dir, 'names a git directory that is gone');
+  const shared = path.join(gitdir, 'commondir');
+  if (!fs.existsSync(shared)) {
+    if (!fs.existsSync(path.join(gitdir, 'objects'))) throw unknownLayout(dir, 'names an incomplete git directory');
+    return { gitdir, common: gitdir };
+  }
+  const common = path.resolve(gitdir, fs.readFileSync(shared, 'utf-8').trim());
+  // Git keeps the directory of a linked worktree in `worktrees/<name>` of the shared one.
+  if (!fs.existsSync(common) || real(path.join(gitdir, '..', '..')) !== real(common)) throw unknownLayout(dir, 'belongs to a git directory that names another repository');
+  return { gitdir, common };
+}
 
 /**
- * The worktree `dir` is in and the main one it belongs to; empty outside a repository. The layout is read from the files of git, so
- * a repository git itself refuses to open (another owner) hides no campaign. The shared git directory sits in the main worktree, except that of a submodule, which names its worktree itself, and that of a bare
- * repository, whose worktrees are all equal.
+ * The worktree `dir` is in and the main one it belongs to; empty outside a repository. Throws when the main one cannot be told: the
+ * campaign there may hold a boundary. The shared git directory sits in the main worktree, except that of a submodule, which names
+ * its worktree itself, and that of a bare repository, whose worktrees are all equal.
  */
 function worktreeTops(dir: string): string[] {
-  const entry = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
-  if (entry?.isDirectory()) return [dir];
-  if (!entry) return path.dirname(dir) === dir ? [] : worktreeTops(path.dirname(dir));
-  const gitdir = gitdirOf(dir);
-  const shared = path.join(gitdir, 'commondir');
-  const common = fs.existsSync(shared) ? path.resolve(gitdir, fs.readFileSync(shared, 'utf-8').trim()) : gitdir;
-  if (path.basename(common) === '.git') return [dir, path.dirname(common)];
-  const own = gitText([`--git-dir=${common}`, 'config', 'core.worktree']);
+  const dotGit = path.join(dir, '.git');
+  const entry = fs.statSync(dotGit, { throwIfNoEntry: false });
+  // Like git, which looks further up past a `.git` directory that is no repository.
+  if (!entry || (entry.isDirectory() && !isEntry(path.join(dotGit, 'HEAD')))) return path.dirname(dir) === dir ? [] : worktreeTops(path.dirname(dir));
+  // A link to the `.git` of another checkout is one more worktree of it.
+  const common = entry.isDirectory() ? fs.realpathSync(dotGit) : gitDirsOf(dir).common;
+  if (path.basename(common) === '.git') return [...new Set([dir, path.dirname(common)])];
+  const own = layoutOf(dir, [`--git-dir=${common}`, 'config', 'core.worktree'], 1);
   if (own) return [dir, path.resolve(common, own)];
-  return [dir, ...gitText(['-C', dir, 'worktree', 'list', '--porcelain']).split('\n').flatMap((line) => (line.startsWith('worktree ') ? line.slice('worktree '.length) : []))];
+  const listed = layoutOf(dir, [`--git-dir=${common}`, 'worktree', 'list', '--porcelain']).split('\n').flatMap((line) => (line.startsWith('worktree ') ? line.slice('worktree '.length) : []));
+  // A worktree deleted without `git worktree prune` stays listed.
+  return [dir, ...listed.filter((top) => fs.existsSync(top))];
 }
 
 const isInsideRepository = (dir: string): boolean => fs.existsSync(path.join(dir, '.git')) || (path.dirname(dir) !== dir && isInsideRepository(path.dirname(dir)));
@@ -50,7 +78,7 @@ const isInsideRepository = (dir: string): boolean => fs.existsSync(path.join(dir
 /** `worktreeTops` of `dir` and of every superproject it is a submodule of. Only a repository inside another costs a git call here. */
 function allTops(dir: string): string[] {
   const tops = worktreeTops(dir);
-  const outer = tops.filter((top) => isInsideRepository(path.dirname(top))).map((top) => gitText(['-C', top, 'rev-parse', '--show-superproject-working-tree']));
+  const outer = tops.filter((top) => isInsideRepository(path.dirname(top))).map((top) => layoutOf(top, ['-C', top, 'rev-parse', '--show-superproject-working-tree']));
   return [...tops, ...[...new Set(outer)].filter(Boolean).flatMap(allTops)];
 }
 
