@@ -157,7 +157,7 @@ function viewOf(p: PilotPrFact, input: PilotInput): PrView {
     issues: closes.length > 0 ? closes.length : entries.length,
     rounds: roundValues.length === 0 ? null : Math.max(...roundValues),
     reds: p.statusCheckRollup === undefined ? null : p.statusCheckRollup.filter((c) => c.conclusion === 'FAILURE').length,
-    block: p.mergedAt ? escape.grouped.post_merge_regressions + escape.singleton.post_merge_regressions : null,
+    block: p.mergedAt ? sumKnown([escape.grouped.post_merge_regressions, escape.singleton.post_merge_regressions]) : null,
   };
 }
 

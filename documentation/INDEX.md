@@ -38,6 +38,7 @@
 | audits/harness-alignment-and-rule-enforcement.md | Audit of blackhole against current Claude Code, Cursor and Grok features, and of V-code enforcement coverage, with ranked gaps | analysis | current | on release |
 | audits/hunt-best-practices-wave-3.md | Improvement hunt report: best-practices, wave 3 | analysis | current | on release |
 | audits/hunt-best-practices-wave-4.md | Improvement hunt report: best-practices, wave 4 | analysis | current | on release |
+| audits/hunt-best-practices-wave-5.md | Improvement hunt report: best-practices, wave 5 | analysis | current | on release |
 | audits/hunt-best-practices-wave-6.md | Improvement hunt report: best-practices, wave 6 | analysis | current | on release |
 | audits/hunt-bug-wave-3.md | Improvement hunt report: bug, wave 3 | analysis | current | on release |
 | audits/hunt-bug-wave-4.md | Improvement hunt report: bug, wave 4 | analysis | current | on release |

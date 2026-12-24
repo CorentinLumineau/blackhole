@@ -248,8 +248,9 @@ sees at a glance where the run stands and what to do:
    `--include-security-text`, so `V-SEC-*` finding summaries/reasons and any text tied to a
    security-sensitive issue (`isSecuritySensitive(issue, route?)`: `V-SEC-<n>` in title or
    labels, or `security_review_required: true`) stay off it — route rationale (flag-name text
-   stays), queue Pareto rationale (the public title stays), and parked-decision question and
-   evidence. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
+   stays), queue Pareto rationale (the public title stays), parked-decision question and
+   evidence, owner decision text and answer, scope entry text and reason, a finding's summary and
+   reason (its code stays), and decision-log decision and reason. The roadmap likewise withholds a security-sensitive issue's `Why` rationale and
    owner-table `Waiting for` cell unless `--include-security-text` is passed.
    The same predicate withholds free text on three more panels, each replaced by `details withheld
    (security-sensitive)`: the parked question under "Decisions waiting for you" (and the

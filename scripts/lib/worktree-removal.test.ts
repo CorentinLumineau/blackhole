@@ -642,6 +642,22 @@ describe('sweepStaleWorktrees against real throwaway git repos', () => {
     expect(existsSync(path.join(wt, 'work.txt'))).toBe(true);
   });
 
+  test.each([
+    ['work.txt', 'dirty-worktree'],
+    ['.blackhole/queue.json', 'ignored-campaign-state'],
+  ])('sees an untracked %s although git is set to hide untracked files', async (file, reason) => {
+    const fx = setup();
+    git(fx.repo, 'config', 'status.showUntrackedFiles', 'no');
+    const wt = makeGone(fx, 5);
+    mkdirSync(path.dirname(path.join(wt, file)), { recursive: true });
+    writeFileSync(path.join(wt, file), '{}');
+
+    const report = await sweep(fx, lists());
+
+    expect(report.results[0]).toMatchObject({ outcome: 'refused', reason });
+    expect(existsSync(path.join(wt, file))).toBe(true);
+  });
+
   test('removes a squash-merged branch whose commits are on no remote, and keeps the branch', async () => {
     const fx = setup();
     const wt = addWorktree(path.join(fx.scratch, 'wt-2'), fx.repo, 'blackhole/issue-2');
