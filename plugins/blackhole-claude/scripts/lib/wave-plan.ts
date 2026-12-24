@@ -71,8 +71,9 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   for (const id of new Set(ids)) {
     const reason = heldBy.get(id);
     if (byId.has(id) || deferred.has(id) || reason === 'no-slot') continue;
-    if (reason === 'grouped' && ids.includes(leadOf.get(id) ?? '')) continue; // reported once by R6
-    add('R1', [id], `${id} cannot run now: ${reason ? `held (${reason})` : 'not a unit of the plan'}`);
+    const lead = leadOf.get(id);
+    if (size && lead && ids.includes(lead)) continue; // reported once by R6
+    add('R1', [id], `${id} cannot run now: ${reason ? `held (${reason}${lead ? `: ${lead}` : ''})` : 'not a unit of the plan'}`);
   }
   for (const a of proposal.actions ?? []) {
     if (!expected.actions.some((x) => x.id === a.id && x.action === a.action)) add('R1', [a.id], `${a.id} has no ${a.action} action in the plan`);
