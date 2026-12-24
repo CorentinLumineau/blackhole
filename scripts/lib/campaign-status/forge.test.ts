@@ -156,6 +156,14 @@ describe('one open-issue read per status run', () => {
     expect(forge.calls.filter((c) => c === 'issueList')).toEqual(['issueList']);
   });
 
+  test('a dependency on a project in a nested GitLab group is a blocker', async () => {
+    const forge = fakeForge({ issues: [withBody(1, 'Depends on group/sub/app#5')], prs: { open: [] } });
+    const open = await readOpenIssues(forge);
+    expect(crossRepoBlockersOf(open, new Set([1]), () => null, new Map(), 'gitlab')).toEqual([
+      { issue: 1, dep: { repo: 'group/sub/app', number: 5 }, state: 'unreadable' },
+    ]);
+  });
+
   test('an issue-list failure is ok:false for the counts and null blockers, never an empty list', async () => {
     const forge = fakeForge({ prs: { open: [] } });
     const open = await readOpenIssues(forge);

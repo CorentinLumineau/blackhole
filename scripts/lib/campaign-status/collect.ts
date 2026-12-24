@@ -129,7 +129,7 @@ export async function collectStatusReport(
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
   const merged = source && forge.ok ? await fetchMergedPrs(source, Date.parse(generatedAt)) : null;
   const crossRepoBlockers = !summaryOnly && openIssues
-    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n, prRowFetcher(checkout, config.repo)), forgeDeclaredCrossRepo(queue.issues ?? {}))
+    ? crossRepoBlockersOf(openIssues, openQueueIssues(queue), (repo, n) => readPrLanding(forgeType, repo, n, prRowFetcher(checkout, config.repo)), forgeDeclaredCrossRepo(queue.issues ?? {}), forgeType)
     : undefined;
   const host = readHostLines(campaignDir);
   const runContextRead = readOptionalJson(path.join(campaignDir, 'run-context.json'));

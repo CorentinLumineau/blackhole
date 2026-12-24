@@ -1,4 +1,5 @@
 import type { PrLanding, PrLandingState } from './lib/forge-adapter/pr-landing.ts';
+import type { ForgeType } from './lib/forge-adapter/types.ts';
 
 const DEP_LINE_RE =
   /^(?:blocked by|depends on|after)\s+#(\d+)(?:\s+merges)?\s*$/i;
@@ -35,9 +36,17 @@ export function parseDependsFromBody(body: string): number[] {
   return deps;
 }
 
-/** Same keywords as `DEP_LINE_RE`, naming a PR in another repo: `Depends on owner/repo#N`. */
-const CROSS_REPO_DEP_LINE_RE =
-  /^(?:blocked by|depends on|after)\s+([A-Za-z0-9][\w.-]*\/[\w.-]+)#(\d+)(?:\s+merges)?\s*$/i;
+const OWNER_NAME_LINE = /^(?:blocked by|depends on|after)\s+(?:([A-Za-z0-9][\w.-]*\/[\w.-]+))?(#)(\d+)(?:\s+merges)?\s*$/i;
+/**
+ * A dependency line per forge, with the keywords of `DEP_LINE_RE`: the repo (absent for the own one), the sigil, the
+ * number. GitHub and Gitea name another repo as exactly `owner/name`; a GitLab project path may nest groups, and `!N` is
+ * a merge request.
+ */
+export const FORGE_DEP_LINE_RE: Record<ForgeType, RegExp> = {
+  github: OWNER_NAME_LINE,
+  gitea: OWNER_NAME_LINE,
+  gitlab: /^(?:blocked by|depends on|after)\s+(?:([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)+))?([#!])(\d+)(?:\s+merges)?\s*$/i,
+};
 
 /** A dependency on pull request `number` of `repo` (`owner/repo`) on the campaign's forge. */
 export type CrossRepoDep = { repo: string; number: number };
@@ -45,15 +54,15 @@ export type CrossRepoDep = { repo: string; number: number };
 /**
  * The cross-repo dependency lines of an issue body, in order, deduped. These live only in the
  * body (no queue.json field): `mergeDependsIntoBody` never matches them, so a same-repo
- * write-back keeps them. A line that is not exactly `<keyword> owner/repo#N` is ignored.
+ * write-back keeps them. A line that names no repo in the form of `forge` (`FORGE_DEP_LINE_RE`) is ignored.
  */
-export function parseCrossRepoDepsFromBody(body: string): CrossRepoDep[] {
+export function parseCrossRepoDepsFromBody(body: string, forge: ForgeType = 'github'): CrossRepoDep[] {
   const seen = new Set<string>();
   const deps: CrossRepoDep[] = [];
   for (const line of body.split('\n')) {
-    const match = line.trim().match(CROSS_REPO_DEP_LINE_RE);
-    if (!match) continue;
-    const dep = { repo: match[1], number: Number(match[2]) };
+    const match = line.trim().match(FORGE_DEP_LINE_RE[forge]);
+    if (!match?.[1]) continue;
+    const dep = { repo: match[1], number: Number(match[3]) };
     const key = `${dep.repo}#${dep.number}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -81,10 +90,11 @@ export function crossRepoBlockers(
   issues: { number: number; body: string }[],
   read: CrossRepoLandingReader,
   forgeDeclared: Map<number, CrossRepoDep[]> = new Map(),
+  forge: ForgeType = 'github',
 ): CrossRepoBlocker[] {
   const blockers: CrossRepoBlocker[] = [];
   for (const issue of issues) {
-    const deps = [...parseCrossRepoDepsFromBody(issue.body), ...(forgeDeclared.get(issue.number) ?? [])];
+    const deps = [...parseCrossRepoDepsFromBody(issue.body, forge), ...(forgeDeclared.get(issue.number) ?? [])];
     const seen = new Set<string>();
     for (const dep of deps) {
       const key = `${dep.repo}#${dep.number}`;

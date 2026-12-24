@@ -340,7 +340,7 @@ export async function syncPrDependencies(
   ]);
   const openPrByNumber = new Map(openPrs.map((p) => [p.number, p]));
   const crossRepoBody: Record<string, CrossRepoDep[]> = {};
-  for (const i of openIssues) if (issues[String(i.number)]) crossRepoBody[String(i.number)] = parseCrossRepoDepsFromBody(i.body);
+  for (const i of openIssues) if (issues[String(i.number)]) crossRepoBody[String(i.number)] = parseCrossRepoDepsFromBody(i.body, adapter.forge);
 
   const readConcurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
 
