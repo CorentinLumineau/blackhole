@@ -143,12 +143,20 @@ describe('noForcePush (#2874)', () => {
       'nice git push origin +x',
       'timeout -k 5 60 git push origin +x',
       'echo x | xargs git push origin +x',
+      'git -C /w push --force origin main',
+      'git -c a=b push -f origin main',
+      'git -C /w push --force-with-lease=main origin main',
+      'git push -uf origin feat',
+      'git push origin feat \\\n  --force',
+      'git push origin feat 2>&1 --force',
+      'out="$(git push -f origin feat)"',
+      "bash -c 'git push --force origin feat'",
     ]) {
       expect(() => noForcePush(bash(command)), command).toThrow(/^noForcePush:/);
     }
   });
 
-  it('passes on a plain plus that is no refspec of a push', () => {
+  it('passes on a push without a forcing argument, whatever stands beside it', () => {
     for (const command of [
       'git push origin blackhole/issue-42',
       'git commit -m "feat: a +b" && git push origin x',
@@ -158,6 +166,10 @@ describe('noForcePush (#2874)', () => {
       'git stash push -m "+wip"',
       'echo git push +1',
       'git push origin x # +y',
+      'git push origin feat && rm -f tmp.txt',
+      'git push origin feat; git -C /w branch -f old',
+      'git -C /w push -u origin fix/leaf-f',
+      'git push -o ci.skip origin feat',
     ]) {
       expect(() => noForcePush(bash(command)), command).not.toThrow();
     }
