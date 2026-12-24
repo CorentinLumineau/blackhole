@@ -188,7 +188,7 @@ LLM aggregation hop.
    (a different agent identity, which would cost the same without a clearer benefit).
 5. **Model tier**: `standard` (sonnet) — explicitly **not** the `premium` tier
    `model-routing.md`'s `route.security_review_required: true` bump row gives the primary
-   security-mode `reviewer` spawn. That bump row governs the primary spawn (an
+   security-mode `reviewer` spawn of a flagged issue. That bump row governs the primary spawn (an
    open-ended exploitability audit over the full diff); the verification spawn
    documented here is a distinct, second dispatch this section governs directly, not a
    second instance of the generic route-derived `reviewer` bump. Disproving a short,
