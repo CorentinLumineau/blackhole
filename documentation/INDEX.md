@@ -48,6 +48,7 @@
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
+| audits/hunt-refactor-wave-4.md | Improvement hunt report: refactor, wave 4 | analysis | current | on release |
 | audits/mercure-companion-files-gap-analysis.md | Gap analysis of mercure companion-file (V-ADA) protocol coverage in blackhole | analysis | current | on protocol change |
 | audits/mercure-parity-matrix.md | Mechanism-by-mechanism parity matrix between mercure and blackhole | reference | current | on release |
 | audits/mercure-parity-surface.md | Survey of the mercure surface blackhole parity work targets | research | current | on ADR acceptance |
@@ -369,6 +370,7 @@
 | plans/plan-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Make mergeTreeVerdict's touched-file narrowing rename-aware so rename conflicts stay conflicts | plan | archived | on issue-close #2281 |
 | plans/plan-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | fix(stacks): name the forge and the checkout in every stack command on Gitea | plan | archived | on issue-close #2997 |
 | plans/plan-fix-state-stage-tracked-archive-deletions-with-git-rm-during-snapshot-rotation.md | Stage git-tracked archive snapshot deletions with git rm and stage the replacement snapshot during rotation in state-write-guard.ts | plan | archived | on issue-close #2164 |
+| plans/plan-fix-status-a-pull-request-that-waits-on-the-owner-is-shown-on-every-forge-with-o.md | A pull request that waits on the owner is on the status page of every forge, with or without a link | plan | archived | on issue-close #3180 |
 | plans/plan-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Plan to withhold security-sensitive text on the status page's pending-decisions, owner/blocked-note and open-findings panels | plan | archived | on issue-close #2132 |
 | plans/plan-fix-status-text-dashboard-and-stale-owner-filter-still-miss-forge-resolved-and-c.md | Filter text dashboard owner rows via view.waiting_on_owner, honour custom pending_label in dropStaleOwnerItems, and share COUNT_LIMIT from forge.ts (#2139) | plan | archived | on issue-close #2139 |
 | plans/plan-fix-summaryonly-merged-pr-reconciliation-test.md | Plan for issue 1811: correct the stale summaryOnly merged-PR reconciliation test after the forge sync took over queue reconciliation (trunk-red base fix) | plan | archived | on issue-close #1811 |
