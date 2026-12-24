@@ -119,6 +119,8 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
   if (LABEL_MISSING.test(notes)) return { kind: 'action', action: 'fix-metadata', weight: 'light' };
   // Ahead of `merge_hold`: a red answer still needs a fix round, so the run must come back for it.
+  // A head stuck past `STUCK_AFTER_MS` waits for a person: waiting longer answers nothing (`ci-diagnosis.md` § Stuck head).
+  if (ci === 'awaiting-ci' && issue.ci_watch?.stuck === true) return held('owner');
   if (ci === 'awaiting-ci') return held('awaiting-ci');
   // `merge_hold` gates the merge alone, so every earlier step still runs.
   if (issue.merge_hold === true) return held('owner-merge');

@@ -77,6 +77,22 @@ transient handling upstream.
 Classification is **deterministic in-script** — the orchestrator does not LLM-reclassify CI
 output.
 
+## Stuck head
+
+A head under `pipeline.ci_mode: async` whose `ci_watch.stuck` is `true` has waited `STUCK_AFTER_MS` (two hours) with no verdict: a check that
+never finishes, or a head with no check at all (a workflow that never triggered, a path filter that skipped every job, a runner that never
+picked the job up). `blocking` mode caps its wait at 20 minutes and does not reach this section. Run `scripts/ci-diagnosis.ts --pr <n>`
+once, inline, then:
+
+| Case | Evidence | Action |
+|------|----------|--------|
+| Check never finishes | `gh pr checks <n>` lists a check `IN_PROGRESS` or `QUEUED` for the whole wait | One `gh run cancel <run-id>` then `gh run rerun <run-id>` per diagnosis (the one rerun of § Environment repair, not an extra one). The head waits again from the next drain, without `stuck` |
+| Head without checks | `gh pr checks <n>` prints no check, and `gh run list --commit <head>` lists no run | Push no empty commit. Comment on the PR naming the head, record `ci-diagnosis: no-checks pr=<n>` in the entry's `notes`, and leave the head held for the owner |
+| Still stuck after the rerun | The next drain reports `stuck` again | Comment on the PR with the check names and park the entry for the owner (`awaiting-user:` note). Never loop on reruns |
+
+`drainStep` already holds the entry as `owner`, so no worker is spawned and `wave-plan.ts plan` no longer prints `rest: wait-ci` for it.
+A green result, a red result (diagnose it as above) or a push clears `stuck` on the next `ci-drain.ts` read.
+
 ## Trunk-red
 
 A genuine failure that is not the PR's own. `failing_checks[]` in the diagnosis JSON carries
