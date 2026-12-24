@@ -95,6 +95,9 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
       if (view.state !== 'OPEN') throw new Error(`the pull request is ${view.state}, forge sync settles it`);
       if (!view.headRefOid) throw new Error('the forge named no head commit');
       const checks = adapter.forge === 'github' ? deps.headChecks(repo, view.headRefOid, options) : await adapter.prChecks(pr);
+      // `prChecks` answers for whatever head is current, so its answer counts for this head only when the head did not move meanwhile.
+      const after = adapter.forge === 'github' ? view.headRefOid : (await adapter.prView(pr)).headRefOid;
+      if (after !== view.headRefOid) throw new Error(`its head moved from ${view.headRefOid} to ${after ?? 'none'} while its checks were read`);
       const { verdict, failing, pending, missing_config } = drainVerdict(checks, options);
       // Such a head never turns green by itself: say why now, not when it is `stuck`.
       if (missing_config) unconfigured.push(`ci-drain: #${pr}: ${unconfiguredPendingMessage(checks, options) ?? `${missing_config} is not configured`}`);
