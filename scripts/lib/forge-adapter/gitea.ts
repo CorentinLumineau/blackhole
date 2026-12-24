@@ -378,11 +378,11 @@ export class GiteaForgeAdapter implements ForgeAdapter {
             if (page === 1 && isUnavailable(String(error))) return null;
             throw error;
           }
+          if (rows.length === 0) return edges;
           for (const row of rows) {
             const ref: DependencyRef = { repo: row.repository?.full_name ?? this.apiSlug(), number: row.number, kind: row.pull_request ? 'pr' : 'issue' };
             edges.push({ ref, handle: ref.number });
           }
-          if (rows.length < API_PAGE) return edges;
         }
         throw new Error(`issue #${issue} blocker list passed ${MAX_BLOCKER_PAGES} pages`);
       },
@@ -641,10 +641,9 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     for (let page = 1; page <= MAX_STATUS_PAGES; page++) {
       const { data } = this.api<GiteaCombinedStatus>('GET', `repos/${this.apiSlug()}/commits/${sha}/status?page=${page}&limit=${API_PAGE}`);
       const statuses = data?.statuses ?? [];
+      // `total_count` is the length of this page, not of the whole list, and a server may cap a page: only an empty one ends the read.
       if (statuses.length === 0) return rows.map(mapGiteaStatus);
       rows.push(...statuses);
-      // `total_count` is the length of this page, not of the whole list: only a short page ends the read.
-      if (statuses.length < API_PAGE) return rows.map(mapGiteaStatus);
     }
     throw new Error(`PR #${number} status list passed ${MAX_STATUS_PAGES} pages and may be truncated`);
   }

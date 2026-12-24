@@ -64,6 +64,12 @@ describe('glab-cli', () => {
     expect(result.error?.code).toBe('ETIMEDOUT');
   });
 
+  test('runGlabText hands its input to the command', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('{}', 0));
+    runGlabText(['api', 'x', '--input', '-'], { input: '{"a":1}' });
+    expect(spawnSyncSpy).toHaveBeenCalledWith('glab', ['api', 'x', '--input', '-'], expect.objectContaining({ input: '{"a":1}' }));
+  });
+
   test('runGlabJson appends --output json when --output is absent from the input args', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('[{"iid":4,"title":"mr"}]', 0));
 

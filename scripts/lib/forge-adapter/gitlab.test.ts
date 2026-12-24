@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test, afterEach } from 'bun:test';
 import * as glabCli from './glab-cli.ts';
 import { GitLabForgeAdapter } from './gitlab.ts';
+import { ciOf } from '../campaign-status/pr-signals.ts';
 import type { ForgeCheck } from './types.ts';
 
 // GitLab answers at most 100 rows for any page size, as its API does.
@@ -147,7 +148,7 @@ describe('GitLabForgeAdapter', () => {
   // pipeline's jobs, and maps each job to its own `ForgeCheck`.
   const HEAD = 'b'.repeat(40);
   const OLD = 'a'.repeat(40);
-  type Pipeline = { id: number; sha: string; ref?: string };
+  type Pipeline = { id: number; sha: string; ref?: string; status?: string };
   type Job = { name: string; status: string; allow_failure?: boolean };
   /** Answers the reads of `prChecks` for merge request 9; a pipeline whose jobs are not given throws. */
   const mrApi = (script: { sha?: string; pipelines: Pipeline[]; jobs?: Record<number, (page: number) => Job[]>; parents?: Record<string, string[]> }) => {
@@ -256,6 +257,38 @@ describe('GitLabForgeAdapter', () => {
     expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'optional-lint', status, allow_failure: true }] } })).toEqual([
       { name: 'optional-lint', status: 'COMPLETED', conclusion: 'NEUTRAL' },
     ]);
+  });
+
+  // GitLab lists no trigger job among a pipeline's jobs, so a failed child pipeline shows in the pipeline's status alone.
+  describe('a pipeline whose listed jobs all passed', () => {
+    const read = (status: string, jobs = passed('lint')) => mrApi({ pipelines: [{ id: 7, sha: HEAD, status }], jobs: { 7: jobs } });
+    const lint = { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS' } as const;
+    const name = 'pipeline 7, trigger jobs included';
+
+    test.each([
+      ['failed', 'COMPLETED', 'FAILURE', 'failing'],
+      ['canceled', 'COMPLETED', 'CANCELLED', 'failing'],
+      ['running', 'IN_PROGRESS', null, 'running'],
+      ['pending', 'QUEUED', null, 'running'],
+      ['something_new', 'IN_PROGRESS', null, 'running'],
+    ] as const)('is not green while it is %s', async (pipeline, status, conclusion, ci) => {
+      const checks = await read(pipeline);
+      expect(checks).toEqual([lint, { name, status, conclusion }]);
+      expect(ciOf(checks).ci).toBe(ci);
+    });
+
+    test.each(['success', 'manual', 'skipped'])('stays as listed when it is %s', async (pipeline) => {
+      expect(await read(pipeline)).toEqual([lint]);
+    });
+
+    test('a job that already tells the state is not doubled', async () => {
+      expect(await read('failed', () => [{ name: 'lint', status: 'failed' }])).toHaveLength(1);
+      expect(await read('running', () => [{ name: 'lint', status: 'created' }])).toHaveLength(1);
+    });
+
+    test('one with trigger jobs only is not read as no CI', async () => {
+      expect(await read('failed', () => [])).toEqual([{ name, status: 'COMPLETED', conclusion: 'FAILURE' }]);
+    });
   });
 
   const fullPage = Array.from({ length: 100 }, (_, i) => ({ name: `job-${i}`, status: 'success' }));
@@ -381,24 +414,21 @@ describe('GitLabForgeAdapter', () => {
     runGlabTextSpy.mockRestore();
   });
 
-  test('issueCreate maps the created glab issue row', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
-      iid: 21,
-      title: 'New bug',
-      description: 'Steps to reproduce',
-      labels: ['bug'],
-      state: 'opened',
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const issue = await adapter.issueCreate({ title: 'New bug', body: 'Steps to reproduce', labels: ['bug'] });
-    expect(issue).toEqual({
-      number: 21,
-      title: 'New bug',
-      body: 'Steps to reproduce',
-      labels: [{ name: 'bug' }],
-      milestone: null,
-      state: 'OPEN',
-    });
+  const spawnedText = (reply: unknown) => {
+    const spy = spyOn(glabCli, 'runGlabText').mockReturnValue(JSON.stringify(reply));
+    return { spy, call: () => spy.mock.calls[0] as [string[], { input: string }] };
+  };
+  const POST_JSON = ['--method', 'POST', '--header', 'Content-Type: application/json', '--input', '-'];
+
+  test('issueCreate posts the texts unchanged and maps the created row', async () => {
+    const body = '[42]\n@file "quoted" é';
+    const glab = spawnedText({ iid: 21, title: '123', description: body, labels: ['bug', 'P1'], state: 'opened' });
+    const issue = await new GitLabForgeAdapter('group/project').issueCreate({ title: '123', body, labels: ['bug', 'P1'] });
+    expect(issue).toMatchObject({ number: 21, title: '123', body, labels: [{ name: 'bug' }, { name: 'P1' }], state: 'OPEN' });
+    const [args, options] = glab.call();
+    expect(args).toEqual(['api', 'projects/group%2Fproject/issues', ...POST_JSON]);
+    expect(JSON.parse(options.input)).toEqual({ title: '123', description: body, labels: 'bug,P1' });
+    glab.spy.mockRestore();
   });
 
   test('issueEdit pins the exact glab argv', async () => {
@@ -435,30 +465,14 @@ describe('GitLabForgeAdapter', () => {
     runGlabTextSpy.mockRestore();
   });
 
-  test('prCreate maps the created glab merge request row', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
-      iid: 30,
-      title: 'Add feature',
-      description: 'description',
-      source_branch: 'feature-branch',
-      state: 'opened',
-      merged_at: null,
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const pr = await adapter.prCreate({
-      title: 'Add feature',
-      body: 'description',
-      head: 'feature-branch',
-      base: 'main',
-    });
-    expect(pr).toEqual({
-      number: 30,
-      title: 'Add feature',
-      body: 'description',
-      headRefName: 'feature-branch',
-      state: 'OPEN',
-      mergedAt: null,
-    });
+  test('prCreate posts the merge request and maps the created row', async () => {
+    const glab = spawnedText({ iid: 30, title: 'Add feature', description: 'description', source_branch: 'feature-branch', state: 'opened', merged_at: null });
+    const pr = await new GitLabForgeAdapter('group/project').prCreate({ title: 'Add feature', body: 'description', head: 'feature-branch', base: 'main' });
+    expect(pr).toEqual({ number: 30, title: 'Add feature', body: 'description', headRefName: 'feature-branch', state: 'OPEN', mergedAt: null });
+    const [args, options] = glab.call();
+    expect(args).toEqual(['api', 'projects/group%2Fproject/merge_requests', ...POST_JSON]);
+    expect(JSON.parse(options.input)).toEqual({ title: 'Add feature', description: 'description', source_branch: 'feature-branch', target_branch: 'main' });
+    glab.spy.mockRestore();
   });
 
   test('prComment pins the exact glab argv', async () => {
