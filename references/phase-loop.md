@@ -212,7 +212,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/n
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` (mid-stack refusal, or a failed async merge) is no merge: never write `merged`; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
-   --match-head-commit <green sha>` (if `--match-head-commit` refuses, **STOP** this PR for the turn) where
+   --match-head-commit <green sha>` (Gitea, GitLab: `forge-channels.md` § Gitea and GitLab; if `--match-head-commit` refuses, **STOP** this PR for the turn) where
    `<flag>` comes from `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
    <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
    the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge

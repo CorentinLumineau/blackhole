@@ -138,6 +138,13 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(body).toMatch(/--match-head-commit` refuses[^\n]*\*\*STOP\*\*/);
     expect(body).toMatch(/batch[^\n]*`settle`[^\n]*§ 9/);
   });
+
+  test('a Gitea or GitLab run finds a merge command pinned to the reviewed head', () => {
+    expect(body).toContain('`forge-channels.md` § Gitea and GitLab');
+    const merge = section(ref('forge-channels.md'), '## Gitea and GitLab').split('\n').find((l) => l.startsWith('| Merge PR'));
+    expect(merge).toContain('"head_commit_id": "<green sha>"');
+    expect(merge).toContain('--sha <green sha> --auto-merge=false --yes');
+  });
 });
 
 describe('conflict worker delegation', () => {

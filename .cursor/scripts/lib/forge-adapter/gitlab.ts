@@ -70,6 +70,7 @@ type GlabMrRow = {
   labels?: string[];
   updated_at?: string | null;
   has_conflicts?: boolean;
+  merge_status?: string;
   draft?: boolean;
 };
 
@@ -171,6 +172,7 @@ function mapIssue(row: GlabIssueRow): ForgeIssue {
   };
 }
 
+/** GitLab answers `has_conflicts: false` also while it has not checked, so a row without conflicts leaves `mergeable` unknown (`prView` decides). */
 function mapMr(row: GlabMrRow): ForgePr {
   const stateRaw = (row.state ?? 'opened').toLowerCase();
   const state =
@@ -189,7 +191,7 @@ function mapMr(row: GlabMrRow): ForgePr {
     ...(row.closed_at ? { closedAt: row.closed_at } : {}),
     labels: row.labels,
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
-    mergeable: row.has_conflicts === undefined ? undefined : !row.has_conflicts,
+    mergeable: row.has_conflicts ? false : undefined,
     draft: row.draft,
   };
 }
@@ -367,8 +369,12 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return listCli<GlabMrRow>(args, limit).map(mapMr);
   }
 
+  /** Read from the API, because `glab mr view` prints no `merge_status`. Any status but the two settled ones is a check still to come. */
   async prView(number: number): Promise<ForgePr> {
-    return mapMr(runGlabJson<GlabMrRow>(['mr', 'view', String(number), ...this.repoFlag()]));
+    const row = runGlabJson<GlabMrRow>(['api', `projects/${encodeURIComponent(this.repo)}/merge_requests/${number}`]);
+    const pr = mapMr(row);
+    if (pr.state !== 'OPEN' || pr.mergeable === false) return pr;
+    return { ...pr, mergeable: row.merge_status === 'can_be_merged' ? true : row.merge_status === 'cannot_be_merged' ? false : null };
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {

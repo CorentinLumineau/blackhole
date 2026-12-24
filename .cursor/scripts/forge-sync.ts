@@ -325,6 +325,9 @@ function readLocalBranches(campaignDir: string): ReadonlySet<string> | undefined
   return new Set((res.stdout ?? '').split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0));
 }
 
+/** `SyncInput.prsNumberedApart` for this forge. */
+const prsNumberedApart = (adapter: ForgeAdapter): boolean => adapter.forge === 'gitlab';
+
 /**
  * The `depends_on` numbers of live entries that neither the queue nor the lists already read settle, read one by one:
  * those closed on the forge, a pull request only when merged. One recorded on an entry is not read again (`syncQueue`
@@ -336,7 +339,7 @@ async function readLandedDeps(
   listed: { issues: ForgeIssue[]; prs: ForgePr[] },
   readLanding: (pr: number) => PrLanding | null | Promise<PrLanding | null>,
 ): Promise<Set<number>> {
-  const seen = new Set([...listed.issues, ...listed.prs].map((r) => r.number));
+  const seen = new Set([...listed.issues, ...(prsNumberedApart(adapter) ? [] : listed.prs)].map((r) => r.number));
   const recorded = new Set(Object.values(entries).flatMap((e) => e.landed_deps ?? []));
   const landed = new Set(recorded);
   const unread = Object.values(entries)
@@ -421,7 +424,7 @@ export async function runForgeSync(
   let landedDeps: ReadonlySet<number> | undefined;
   const sync = (queue: QueueJson | null, verdictReads?: SyncInput['verdictReads']): ForgeSyncResult => {
     const loops = campaignLoops(campaignDir, queue ?? {});
-    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, ...peers });
+    const read = syncQueue({ queue, loops, issues, prs, scope, config, now, lane, claimLeaseHours: laneConfig.leaseHours, landings, closeIfUnlisted: gone, localBranches, blockedRecheck, claims, verdictReads, promotedReviews, landedDeps, prsNumberedApart: prsNumberedApart(adapter), ...peers });
     const { issues: repaired, orphans, unproven } = repairOrphans(read.queue.issues, { now, prUpdatedAt: (pr) => updatedAt.get(pr), heldElsewhere: (n) => me.shared === true && (claims === null || claims?.held[n] !== undefined), ...signs });
     const synced: ForgeSyncResult & SyncResult = { ...read, queue: { ...read.queue, issues: repaired }, ...(orphans.length ? { orphans } : {}), ...(unproven.length ? { unproven } : {}) };
     if (!synced.queue.initiatives) return synced;
