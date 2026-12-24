@@ -571,7 +571,7 @@ export function runRecord(
         ...(decision.blocks.length ? { refs: decision.blocks } : {}),
         ...(approvals[0] ? { concept_approval: approvals[0] } : {}),
         ...(decision.body_hashes ? { body_hashes: decision.body_hashes } : {}),
-        ...(decision.evidence !== undefined ? { evidence: decision.evidence } : {}),
+        evidence: decision.evidence ?? '',
         ...(decision.renumbered_from ? { renumbered_from: decision.renumbered_from } : {}),
         id: decision.id,
         answer,

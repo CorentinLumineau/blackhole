@@ -469,7 +469,7 @@ type Ask = Pick<Answer, 'evidence'> & { question: unknown; answered?: true };
 
 /** Another reason is another occasion to ask. An answer that records none (written before `resolve` kept it) is for any reason. */
 const isSameAsk = (a: Ask, b: Ask): boolean => a.question === b.question && (a.evidence === b.evidence || [a, b].some((ask) => ask.answered && ask.evidence === undefined));
-const askOf = ({ question, evidence }: Row): Ask => ({ question, evidence });
+const askOf = ({ question, evidence }: Row): Ask => ({ question, evidence: evidence ?? '' });
 
 /** The rows that record the answer to a parked question (`campaign-record.ts resolve`). */
 const answeredIn = (rows: Row[]): Answer[] =>
@@ -601,7 +601,7 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
       to: String(twin ? twin.id : to),
       question: String(question),
       taken: renamed.has(id),
-      ...(isOtherReason ? { reason: String(evidence ?? 'no stated reason') } : {}),
+      ...(isOtherReason ? { reason: String(evidence || 'no stated reason') } : {}),
       reused: open.some((d) => d.id === id),
     });
   }
