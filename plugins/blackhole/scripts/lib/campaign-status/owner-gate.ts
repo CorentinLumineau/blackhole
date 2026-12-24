@@ -1,7 +1,7 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
-import { CI_ROUNDS_EXHAUSTED, MERGE_ORDER_CYCLE,MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
+import { CI_ROUNDS_EXHAUSTED, MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
 import { isSameRepoKey } from './queue.ts';
