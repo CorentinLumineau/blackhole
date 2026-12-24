@@ -29,7 +29,8 @@ the planner knew `wait-foreign`, `parked` and `empty`.
 
 1. **Switch.** `pipeline.ci_mode`: `blocking` (default, unchanged) or `async`. Doctor: `D-PIPELINE-01`.
 2. **State.** `ci_watch` on the queue entry: pull request, commit, `awaiting-ci`, `ready`, `needs-fix` or `merged`. It
-   is bound to the commit, so a push starts a new wait. `scripts/ci-drain.ts` is its only writer.
+   is bound to the commit, so a push starts a new wait. `scripts/ci-drain.ts` is its only writer; the forge sync removes one
+   whose commit is no longer the head.
 3. **One read per plan.** `ci-drain.ts` runs before each `wave-plan.ts plan`, reads each own open pull request once and never waits.
 4. **The planner decides.** `drainStep` holds a waiting pull request's merge without a worker slot, plans a red one as
    `ci-fix` ahead of new issues, and leaves a green one to the merge gate. With only waiting ones left, `planWave` prints `rest: wait-ci`.

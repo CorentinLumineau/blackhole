@@ -1,0 +1,82 @@
+{
+  "id": "ci-fix-rounds",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "record-ci-fix",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--pr",
+        "12",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--diagnosis-file",
+        ".blackhole/diagnosis-genuine.json"
+      ]
+    },
+    {
+      "run": "record-ci-fix",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--pr",
+        "12",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--diagnosis-file",
+        ".blackhole/diagnosis-genuine.json"
+      ]
+    },
+    {
+      "run": "record-ci-fix",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "7",
+        "--pr",
+        "12",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--diagnosis-file",
+        ".blackhole/diagnosis-undiagnosed.json"
+      ],
+      "expect_exit": 1
+    },
+    {
+      "run": "record-ci-fix",
+      "args": [
+        "--campaign-dir",
+        "<repo>/.blackhole",
+        "--issue",
+        "8",
+        "--pr",
+        "12",
+        "--head",
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "--diagnosis-file",
+        ".blackhole/diagnosis-genuine.json"
+      ]
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:record-ci-fix"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:record-ci-fix"
+      ]
+    }
+  ]
+}

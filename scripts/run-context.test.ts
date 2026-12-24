@@ -323,6 +323,23 @@ describe.skipIf(GH_CMD_STUB_UNRESOLVED)('run-context CLI stack_api probe', () =>
     });
   });
 
+  test('starts no forge CLI while config.json is unreadable, and says so', () => {
+    for (const content of ['{not json', '[]', 'null']) {
+      withTempDir('run-context-stack', (dir) => {
+        fs.rmSync(ghStubLog, { force: true });
+        fs.mkdirSync(path.join(dir, '.blackhole'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), content);
+        for (const tools of [TOOLS, 'agent,background-agents,ask-decision']) {
+          const res = run(['--tools', tools, '--no-write'], dir, { ...ENV, GH_HOST: '127.0.0.2:9999' });
+          expect(res.status).toBe(0);
+          expect(res.stdout).toContain('warn: config.json unreadable, allowed forge hosts unknown: gh was not asked for its login');
+          expect(res.stdout).not.toContain('missing: forge');
+        }
+        expect(ghCalls()).toEqual([]);
+      });
+    }
+  });
+
   test('reports no gh forge channel on a Gitea repo even when gh is logged in to github.com', () => {
     withTempDir('run-context-stack', (dir) => {
       fs.rmSync(ghStubLog, { force: true });

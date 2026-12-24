@@ -1,0 +1,24 @@
+{
+  "classification": "genuine",
+  "failing_jobs": [
+    {
+      "id": 1,
+      "name": "Protocol Conformance",
+      "conclusion": "failure",
+      "workflowName": "CI",
+      "runId": 9
+    }
+  ],
+  "step_logs": [
+    {
+      "jobId": 1,
+      "jobName": "Protocol Conformance",
+      "stepName": "bun test",
+      "log": "boom"
+    }
+  ],
+  "run_ids": [
+    9
+  ],
+  "failing_checks": []
+}

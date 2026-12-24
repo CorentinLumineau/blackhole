@@ -551,3 +551,225 @@ test('every file that can reach a forge guards it first, or is listed with its r
   });
   expect(found.sort()).toEqual(Object.keys(UNGUARDED).sort());
 });
+
+describe('the list of the main checkout holds in every layout of git', () => {
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', ...args], { cwd, encoding: 'utf-8' });
+    if (r.status !== 0) throw new Error(r.stderr);
+  };
+  /** A main checkout that lists one host, and a linked worktree whose own campaign lists none and whose repository is elsewhere. */
+  const layout = () => {
+    const base = fs.realpathSync(makeTempDir('boundary-gitfile'));
+    roots.push(base);
+    const [main, linked, other] = ['main', 'linked', 'other'].map((name) => path.join(base, name));
+    for (const dir of [main, other]) {
+      fs.mkdirSync(dir);
+      git(dir, 'init', '--quiet');
+      git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'x');
+    }
+    git(main, 'remote', 'add', 'origin', 'https://10.20.30.40:3000/a/b.git');
+    git(main, 'worktree', 'add', '--quiet', linked);
+    const state = (dir: string, config: Config): string => {
+      const at = path.join(dir, '.blackhole');
+      fs.mkdirSync(at, { recursive: true });
+      fs.writeFileSync(path.join(at, 'config.json'), JSON.stringify(config));
+      return at;
+    };
+    state(main, { boundary: { forge_hosts: ['10.20.30.40'] } });
+    const config = { repo: 'a/b', forge: 'github' };
+    return { base, main, linked, other, state, dir: state(linked, config), config };
+  };
+  const off = { repo: '127.0.0.2:9999/o/p' };
+  const gitdir = (l: { main: string }) => path.join(l.main, '.git', 'worktrees', 'linked');
+
+  test('a sound linked worktree is held by it, with an absolute or a relative gitdir, and a private address on it passes', () => {
+    const l = layout();
+    for (const target of [gitdir(l), path.relative(l.linked, gitdir(l))]) {
+      fs.writeFileSync(path.join(l.linked, '.git'), `gitdir: ${target}\n`);
+      expect(() => guardForge(l.dir, undefined, {}, off)).toThrow('"127.0.0.2:9999" is not an allowed forge host');
+      expect(argsIssue(l.dir, l.config, 'gh', ['issue', 'list', '-R', off.repo])).toContain('"127.0.0.2:9999"');
+      expect(argsIssue(l.dir, l.config, 'gh', ['issue', 'list', '-R', '10.20.30.40:3000/a/b'])).toBeNull();
+      const env: NodeJS.ProcessEnv = {};
+      guardForge(l.dir, undefined, env);
+      expect(env).toEqual({ GH_HOST: '10.20.30.40:3000' });
+    }
+  });
+
+  test.each<[string, (l: ReturnType<typeof layout>) => void, string]>([
+    ['is garbage', (l) => fs.writeFileSync(path.join(l.linked, '.git'), 'garbage\n'), 'names no git directory'],
+    ['is empty', (l) => fs.writeFileSync(path.join(l.linked, '.git'), ''), 'names no git directory'],
+    ['names no path', (l) => fs.writeFileSync(path.join(l.linked, '.git'), 'gitdir:\n'), 'names no git directory'],
+    ['names a directory that is gone', (l) => fs.rmSync(gitdir(l), { recursive: true }), 'names a git directory that is gone'],
+    ['names one that lost its link to the main checkout', (l) => fs.rmSync(path.join(gitdir(l), 'commondir')), 'gone or incomplete'],
+    ['names one that shares another repository', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), `${path.join(l.other, '.git')}\n`), 'names another repository'],
+    ['names one that shares a repository that is gone', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), '../../gone\n'), 'gone or incomplete'],
+  ])('a worktree whose .git file %s is refused, not read as a checkout of its own', (_name, damage, why) => {
+    const l = layout();
+    damage(l);
+    for (const call of [() => guardForge(l.dir, undefined, {}, off), () => argsIssue(l.dir, l.config, 'gh', ['issue', 'list', '-R', off.repo]), () => guardCheckout(l.linked, {}, {})]) {
+      expect(call).toThrow(why);
+      expect(call).toThrow('its boundary are unknown');
+    }
+  });
+
+  const offList = '"127.0.0.2:9999" is not an allowed forge host';
+  /** Runs `fn` with variables set for the git calls of the guard. */
+  const withEnv = (vars: Record<string, string>, fn: () => void) => {
+    const before = Object.keys(vars).map((key) => [key, process.env[key]] as const);
+    Object.assign(process.env, vars);
+    try {
+      fn();
+    } finally {
+      for (const [key, value] of before) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  };
+
+  test('a .git directory that is no repository hides the checkout around it no more than it does from git', () => {
+    const l = layout();
+    const inner = path.join(l.main, 'inner');
+    fs.mkdirSync(path.join(inner, '.git'), { recursive: true });
+    const dir = l.state(inner, l.config);
+    expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    const files: [string, string][] = [['HEAD', 'junk\n'], ['commondir', '.\n'], ['objects/x', ''], ['HEAD', 'ref: refs/heads/main\n']];
+    for (const [name, content] of files) {
+      fs.mkdirSync(path.dirname(path.join(inner, '.git', name)), { recursive: true });
+      fs.writeFileSync(path.join(inner, '.git', name), content);
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    }
+  });
+
+  test('a detached checkout and one with a file in place of the campaign directory work', () => {
+    const l = layout();
+    git(l.main, 'checkout', '--quiet', '--detach');
+    expect(() => guardForge(l.dir, undefined, {}, off)).toThrow(offList);
+    fs.writeFileSync(path.join(l.other, '.blackhole'), '');
+    expect(() => guardCheckout(l.other, {}, {})).not.toThrow();
+  });
+
+  test('worktrees of a bare repository share a list also when it is named .git, and what lies broken beside them refuses none', () => {
+    const l = layout();
+    const [dotGit, named] = [path.join(l.base, 'c', '.git'), path.join(l.base, 'd', 'r.git')];
+    for (const bare of [dotGit, named]) {
+      const tree = (name: string): string => path.join(l.base, `${path.basename(path.dirname(bare))}-${name}`);
+      git(l.base, 'clone', '--quiet', '--bare', l.other, bare);
+      for (const name of ['one', 'two']) git(bare, 'worktree', 'add', '--quiet', '-b', name, tree(name));
+      git(bare, 'worktree', 'add', '--quiet', '-b', 'lost', path.join(tree('par'), 'lost'));
+      fs.rmSync(tree('par'), { recursive: true });
+      fs.writeFileSync(tree('par'), '');
+      if (bare === named) fs.writeFileSync(path.join(l.base, 'd', '.git'), 'junk\n');
+      const dir = l.state(tree('two'), l.config);
+      expect(() => guardForge(dir, undefined, {}, off)).not.toThrow();
+      l.state(tree('one'), { boundary: { forge_hosts: ['10.20.30.40'] } });
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    }
+  });
+
+  test.skipIf(process.platform === 'win32')('a checkout whose .git, or the config in it, is that of another one is a worktree of it', () => {
+    const l = layout();
+    const shared = path.join(l.main, '.git');
+    const twin = path.join(l.base, 'twin');
+    fs.mkdirSync(twin);
+    fs.symlinkSync(shared, path.join(twin, '.git'));
+    expect(() => guardForge(l.state(twin, l.config), undefined, {}, off)).toThrow(offList);
+
+    // What the git-new-workdir script makes.
+    const workdir = path.join(l.base, 'workdir');
+    fs.mkdirSync(path.join(workdir, '.git'), { recursive: true });
+    for (const name of ['config', 'objects', 'refs']) fs.symlinkSync(path.join(shared, name), path.join(workdir, '.git', name));
+    fs.copyFileSync(path.join(shared, 'HEAD'), path.join(workdir, '.git', 'HEAD'));
+    expect(() => guardForge(l.state(workdir, l.config), undefined, {}, off)).toThrow(offList);
+
+    const pointed = path.join(l.base, 'pointed');
+    fs.mkdirSync(path.join(pointed, '.git'), { recursive: true });
+    fs.copyFileSync(path.join(shared, 'HEAD'), path.join(pointed, '.git', 'HEAD'));
+    fs.writeFileSync(path.join(pointed, '.git', 'commondir'), `${shared}\n`);
+    expect(() => guardForge(l.state(pointed, l.config), undefined, {}, off)).toThrow(offList);
+  });
+
+  test.skipIf(process.platform === 'win32')('a checkout reached through a link is the one the link leads to', () => {
+    const l = layout();
+    git(l.main, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', l.other, 'sub');
+    const sub = path.join(l.main, 'sub');
+    l.state(sub, l.config);
+    fs.writeFileSync(path.join(l.linked, '.git'), `gitdir: ${path.relative(l.linked, gitdir(l))}\n`);
+    fs.mkdirSync(path.join(l.main, 'plain'));
+    l.state(path.join(l.main, 'plain'), l.config);
+    fs.mkdirSync(path.join(l.base, 'deep', 'er'), { recursive: true });
+    for (const [name, target] of Object.entries({ sub, linked: l.linked, plain: path.join(l.main, 'plain') })) {
+      const link = path.join(l.base, 'deep', 'er', name);
+      fs.symlinkSync(target, link);
+      expect(() => guardForge(path.join(link, '.blackhole'), undefined, {}, off)).toThrow(offList);
+    }
+  });
+
+  test('a worktree of a bare repository inside another checkout works where git reads a bare one only when named', () => {
+    const l = layout();
+    const project = path.join(l.main, 'project');
+    git(l.base, 'clone', '--quiet', '--bare', l.other, path.join(project, '.bare'));
+    fs.writeFileSync(path.join(project, '.git'), 'gitdir: ./.bare\n');
+    const tree = path.join(project, 'tree');
+    git(path.join(project, '.bare'), 'worktree', 'add', '--quiet', '-b', 'tree', tree);
+    const dir = l.state(tree, l.config);
+    withEnv({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit' }, () => {
+      expect(() => guardForge(dir, undefined, {}, off)).not.toThrow();
+      // The directory that holds the bare repository is one of its checkouts.
+      l.state(project, { boundary: { forge_hosts: ['10.20.30.40'] } });
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    });
+  });
+
+  test('a repository of another owner inside a checkout works, and is held by the list around it', () => {
+    const l = layout();
+    for (const [outer, refused] of [[l.other, false], [l.main, true]] as const) {
+      const inner = path.join(outer, 'inner');
+      git(outer, 'init', '--quiet', inner);
+      const dir = l.state(inner, l.config);
+      withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' }, () => {
+        const call = expect(() => guardForge(dir, undefined, {}, off));
+        if (refused) call.toThrow(offList);
+        else call.not.toThrow();
+      });
+    }
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a campaign that cannot be read is refused, not taken for none', () => {
+    const l = layout();
+    const state = path.join(l.main, '.blackhole');
+    fs.chmodSync(state, 0o000);
+    try {
+      expect(() => guardForge(l.dir, undefined, {}, off)).toThrow('EACCES');
+    } finally {
+      fs.chmodSync(state, 0o700);
+    }
+    fs.rmSync(path.join(state, 'config.json'));
+    fs.symlinkSync(path.join(l.base, 'nowhere.json'), path.join(state, 'config.json'));
+    expect(() => guardForge(l.dir, undefined, {}, off)).toThrow('config.json');
+  });
+
+  test('a checkout with its git directory elsewhere works, and a bare repository keeps a list whose sibling was deleted', () => {
+    const l = layout();
+    const apart = path.join(l.base, 'apart');
+    git(l.base, 'init', '--quiet', '--separate-git-dir', path.join(l.base, 'store'), apart);
+    guardForge(l.state(apart, l.config), undefined, {}, off);
+
+    const bare = path.join(l.main, 'bare.git');
+    git(l.base, 'clone', '--quiet', '--bare', l.other, bare);
+    const [one, two, gone] = ['one', 'two', 'gone'].map((name) => path.join(l.base, name));
+    for (const [n, dir] of [one, two, gone].entries()) git(bare, 'worktree', 'add', '--quiet', '-b', `b${n}`, dir);
+    fs.rmSync(gone, { recursive: true });
+    l.state(one, { boundary: { forge_hosts: ['10.20.30.40'] } });
+    expect(() => guardForge(l.state(two, l.config), undefined, {}, off)).toThrow('"127.0.0.2:9999" is not an allowed forge host');
+  });
+});
+
+test('a config that holds no object is unreadable, not a campaign without a boundary', () => {
+  for (const content of ['[]', '"x"', 'null', '3']) {
+    const dir = campaign({}, 'https://forge.home.example/a/b.git');
+    fs.writeFileSync(path.join(dir, 'config.json'), content);
+    expect(() => guardForge(dir, undefined, {})).toThrow('expected an object');
+    expect(() => guardForge(dir, { repo: 'a/b' }, {})).toThrow('expected an object');
+  }
+});
