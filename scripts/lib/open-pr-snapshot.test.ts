@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
@@ -184,9 +184,15 @@ describe('buildOpenPrSnapshot, REST fallback', () => {
 
   test('a PR whose files cannot be read has null files, and the snapshot stays ok', async () => {
     const h = harness({ prs: [pr(1), pr(2)], files: { 2: ['b.ts'] }, fetchCode: 1, prFilesThrows: [1] });
-    const snap = await buildOpenPrSnapshot(h.io);
-    if (snap.status !== 'ok') throw new Error('expected ok');
-    expect(snap.prs.map((p) => p.files)).toEqual([null, ['b.ts']]);
+    const error = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const snap = await buildOpenPrSnapshot(h.io);
+      if (snap.status !== 'ok') throw new Error('expected ok');
+      expect(snap.prs.map((p) => p.files)).toEqual([null, ['b.ts']]);
+      expect(error.mock.calls).toEqual([['files of PR #1 not read: boom']]);
+    } finally {
+      error.mockRestore();
+    }
   });
 
   test('a PR whose local diff fails falls back to REST for that PR alone', async () => {

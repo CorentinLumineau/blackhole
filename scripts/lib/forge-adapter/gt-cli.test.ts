@@ -82,6 +82,11 @@ describe('gt-cli', () => {
     spy.mockRestore();
     spy = routeSpawn(() => spawned('', 1));
     expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed');
+
+    // A call that timed out has no exit code and no output: the spawn error is its only cause.
+    spy.mockRestore();
+    spy = routeSpawn(() => ({ ...spawned('', 0), status: null, error: new Error('spawnSync gt ETIMEDOUT') }) as unknown as Spawned);
+    expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed: spawnSync gt ETIMEDOUT');
   });
 
   test('runGtApiJson parses the reply and maps an empty body to null', () => {
@@ -175,6 +180,26 @@ describe('gt-cli', () => {
       probeWith(stdout, status);
       const probe = probeGt();
       expect(!probe.ok && probe.detail).toContain('gt auth login --host URL');
+    });
+
+    test('a login list gt could not give is named, so "no login" is not taken for a missing one', () => {
+      const error = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        probeWith(fixture('auth-status-empty.json'));
+        probeGt();
+        expect(error).not.toHaveBeenCalled();
+        spy.mockRestore();
+        probeWith('not json');
+        probeGt();
+        spy.mockRestore();
+        spy = routeSpawn(() => spawned('', 1, 'unknown flag: --json'));
+        probeGt();
+        const [unparseable, failed] = error.mock.calls.map(([line]) => String(line));
+        expect(unparseable).toMatch(/^gt logins not read: .*JSON/);
+        expect(failed).toBe('gt logins not read: unknown flag: --json');
+      } finally {
+        error.mockRestore();
+      }
     });
 
     test('logged in', () => {

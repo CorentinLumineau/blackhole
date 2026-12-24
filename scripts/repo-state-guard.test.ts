@@ -256,6 +256,36 @@ describe('repo-state-guard fast-forward (#2868)', () => {
     });
   });
 
+  test('a target branch this clone does not track is named as the cause, not reported as diverged', () => {
+    withTempDir('state-ff-untracked-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ 'code.txt': 'c2\n' });
+      // What `git clone --single-branch --branch other` leaves: fetching `trunk` writes no `origin/trunk`.
+      runGit(a, ['config', 'remote.origin.fetch', '+refs/heads/other:refs/remotes/origin/other']);
+      runGit(a, ['update-ref', '-d', 'refs/remotes/origin/trunk']);
+      const before = head(a);
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain('diverged');
+      expect(result.stderr).toMatch(/fatal: .*origin\/trunk/);
+      expect(head(a)).toBe(before);
+    });
+  });
+
+  test('a local commit the target branch does not have is still reported as diverged', () => {
+    withTempDir('state-ff-diverged-', (dir) => {
+      const { a, upstream } = fixture(dir);
+      upstream({ 'code.txt': 'c2\n' });
+      write(a, 'mine.txt', 'mine\n');
+      commitAll(a, 'local only');
+
+      const result = run(['fast-forward'], a);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('HEAD and origin/trunk have diverged');
+    });
+  });
+
   test('a dirty code file upstream also changed fails closed with HEAD and state untouched', () => {
     withTempDir('state-ff-code-', (dir) => {
       const { a, upstream } = fixture(dir);

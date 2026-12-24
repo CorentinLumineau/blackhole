@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
+import { errorLine } from './lib/error-line.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { mapRestIssue, repoSlugFromOrigin, viewIssue } from './lib/forge-adapter/github-rest.ts';
@@ -340,7 +341,8 @@ export const fetchUntrackedIssue = (n: number, repo: string | null): FetchedIssu
   try {
     const issue = mapRestIssue(viewIssue(repo, n));
     return { state: issue.state, title: issue.title, body: issue.body };
-  } catch {
+  } catch (error) {
+    console.error(`issue #${n} of ${repo} not read: ${errorLine(error)}`);
     return null;
   }
 };

@@ -112,15 +112,6 @@ const MERGERS: Record<string, Merger> = {
     mergeAppendOnlyLog(fs.readFileSync(localPath, 'utf-8'), git(repoPath, ['cat-file', 'blob', `${upstream}:${file}`])),
 };
 
-const succeeds = (repoPath: string, args: string[]): boolean => {
-  try {
-    git(repoPath, args);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** Present in a backup directory from the first move of a state file until every file is back, so
@@ -165,10 +156,10 @@ export const fastForwardKeepingState = (
   let incoming: string[];
   try {
     git(repoPath, ['fetch', '--quiet', remote, targetBranch]);
-    if (succeeds(repoPath, ['merge-base', '--is-ancestor', upstream, 'HEAD'])) return nothing;
-    if (!succeeds(repoPath, ['merge-base', '--is-ancestor', 'HEAD', upstream])) {
-      return fail(`HEAD and ${upstream} have diverged: not a fast-forward.`);
-    }
+    // Counted rather than asked with `merge-base --is-ancestor`, whose "no" and "could not tell" are both a failed command.
+    const [ahead, behind] = git(repoPath, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`, '--']).split(/\s+/).map(Number);
+    if (behind === 0) return nothing;
+    if (ahead !== 0) return fail(`HEAD and ${upstream} have diverged: not a fast-forward.`);
     base = git(repoPath, ['rev-parse', 'HEAD']);
     incoming = git(repoPath, ['diff', '--name-only', '--no-renames', '-z', 'HEAD', upstream, '--', STATE_DIR])
       .split('\0')

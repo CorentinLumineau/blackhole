@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
+import { errorLine } from './lib/error-line.ts';
 import { viewIssue } from './lib/forge-adapter/github-rest.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { detectCitations, evaluatePriorVerdicts, type AdrInfo, type IssueInfo } from './lib/prior-verdict.ts';
@@ -26,7 +27,8 @@ export const readAdrFile = (repoRoot: string, adr: string): AdrInfo | null => {
 export const githubLookup = (repo: string, number: number): IssueInfo | null => {
   try {
     return { state: viewIssue(repo, number).state.toUpperCase() };
-  } catch {
+  } catch (error) {
+    console.error(`prior-verdict: ${repo}#${number} not read: ${errorLine(error)}`);
     return null;
   }
 };
