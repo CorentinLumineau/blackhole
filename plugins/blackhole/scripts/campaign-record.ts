@@ -578,7 +578,7 @@ export function runRecord(
     if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
       if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
-      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
