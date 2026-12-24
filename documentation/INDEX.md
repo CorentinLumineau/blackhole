@@ -829,6 +829,7 @@
 | reviews/review-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Review artifact for issue #2281 (LGTM) | review | current | on file change |
 | reviews/review-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | Review artifact for issue #2997 (LGTM) | review | current | on file change |
 | reviews/review-fix-staging-pin-stage-manifest-ts-as-sole-manifest-writer-v-stage-04.md | Review artifact for issue #2035 (LGTM) | review | current | on file change |
+| reviews/review-fix-status-a-pull-request-that-waits-on-the-owner-is-shown-on-every-forge-with-o.md | Review artifact for issue #3180 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-dashboard-pending-count-draws-an-explicit-zero-state-1680.md | Review artifact for issue #1680 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-page-apply-issecuritysensitive-to-pending-decisions-board-owner-notes.md | Review artifact for issue #2132 (LGTM) | review | current | on file change |
 | reviews/review-fix-status-text-dashboard-and-stale-owner-filter-still-miss-forge-resolved-and-c.md | Review artifact for issue #2139 (LGTM) | review | current | on file change |
