@@ -1,1 +1,77 @@
-{}
+{
+  "refreshed_at": "<ts>",
+  "issues": {
+    "11": {
+      "status": "merged",
+      "phase": "done",
+      "title": "Widget 11",
+      "pr": 21,
+      "route": {
+        "task_type": "feature"
+      },
+      "last_review": {
+        "status": "approved",
+        "head_sha": "<sha:1>",
+        "at": "<ts>"
+      },
+      "ci_watch": {
+        "pr": 21,
+        "head": "<sha:1>",
+        "state": "merged",
+        "awaiting_since": "<ts>",
+        "settled_at": "<ts>"
+      },
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "size": null,
+      "ac_count": 0,
+      "depends_on": []
+    },
+    "12": {
+      "status": "in-flight",
+      "phase": "review",
+      "title": "Widget 12",
+      "pr": 22,
+      "route": {
+        "task_type": "feature"
+      },
+      "ci_watch": {
+        "pr": 22,
+        "head": "<sha:2>",
+        "state": "awaiting-ci",
+        "awaiting_since": "<ts>",
+        "settled_at": null
+      },
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "size": null,
+      "ac_count": 0,
+      "depends_on": [],
+      "pr_facts": {
+        "state": "open",
+        "verdict": null,
+        "mergeable": true,
+        "read_at": "<ts>",
+        "draft": false
+      }
+    },
+    "13": {
+      "status": "ready",
+      "phase": "handle",
+      "title": "Widget 13",
+      "labels": [
+        "blackhole/backlog"
+      ],
+      "milestone": null,
+      "size": null,
+      "ac_count": 0,
+      "depends_on": []
+    }
+  },
+  "campaign_started_at": "<ts>",
+  "user_queue_order": []
+}
