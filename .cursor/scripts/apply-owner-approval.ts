@@ -2,7 +2,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
-import { readPendingDecisions, readShownIds } from './lib/campaign-status/pending-decisions.ts';
+import { isNotedFor, readPendingDecisions, readShownIds } from './lib/campaign-status/pending-decisions.ts';
+import { isTwinAsk, questionOf, shareItem } from './lib/concept-approval.ts';
 import { isNotFound, runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { runOwnerApproval, type OwnerApprovalResult, type Rest } from './lib/owner-approval.ts';
@@ -66,12 +67,12 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
 
   const token = ownerToken(deps.env);
   if (!token) throw new Error('owner credential not configured: set BLACKHOLE_OWNER_GH_TOKEN, or BLACKHOLE_OWNER_LOGIN for a keyring entry.');
+  const pr = Number(prText);
   const decisions = readDecisions(campaignDir);
   const meant = readShownIds(campaignDir)[decision];
   const row = [...decisions].reverse().find((d) => d.id === decision);
-  if (meant !== undefined && row && row.text !== `${meant} → ${row.answer}`) {
+  if (meant !== undefined && row && !isNotedFor(meant, questionOf(row))) {
     // A stale note is ignored for a row asked about this PR, unless the noted question is about it too.
-    const pr = Number(prText);
     const noted =
       readPendingDecisions(campaignDir).decisions.some((d) => d.question === meant && d.blocks.includes(pr)) ||
       decisions.some((d) => d.id !== decision && d.text.startsWith(`${meant} → `) && d.refs?.includes(pr));
@@ -79,8 +80,12 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
       throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
     }
   }
+  // An approval does not go ahead of the answer to its twin, as a refusal of that one would count against it.
+  const asked = row && { ...row, question: questionOf(row) };
+  const parked = asked && readPendingDecisions(campaignDir).decisions.find((d) => isTwinAsk(asked, d) && shareItem(d.blocks, [pr]));
+  if (parked) throw new Error(`decision ${decision} asks "${parked.question}", which is also parked as ${parked.id} for another reason: answer ${parked.id} first.`);
   return runOwnerApproval({
-    pr: Number(prText),
+    pr,
     expectedHead,
     decision,
     repo,

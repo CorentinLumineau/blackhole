@@ -12,7 +12,7 @@ import { addDecision } from './campaign-status/record.ts';
 import { receiptId } from './wave-plan.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
 import { answeredHolds } from './owner-hold.ts';
-import { git, listStateFiles, mergeDecisionFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { git, listStateFiles, mergeDecisionFiles, mergeDecisionsOnDisk, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -1306,6 +1306,63 @@ describe('decision files written by two slots (#2936)', () => {
         expect(readState(a, 'owner-decisions.json').decisions).toEqual([]);
       });
     });
+
+    describe('under one id', () => {
+      const later = { ...second, id: 'PD-1' };
+      const answeredFor = (evidence: string | undefined, refs = [7]) => ({ ...answered('PD-1', 'resume?', 'Yes', refs), ...(evidence ? { evidence } : {}) });
+      const slot = (decisions: Json[], owner: Json[] = []) => ({ pending: { next_id: 2, decisions }, owner: { decisions: owner } });
+      const mergeSlots = (local: Json, remote: Json) => {
+        const moves: Json[] = [];
+        const merged = mergeDecisionFiles({}, local, remote, (move) => moves.push(move));
+        return { parked: (merged.pending as { decisions: Json[] }).decisions, owner: (merged.owner as { decisions: Json[] }).decisions, moves };
+      };
+
+      test('the later reason is asked under the published id when the local row is the older one', () => {
+        const { parked: rows, moves } = mergeSlots(slot([{ ...first, blocks: [7, 9] }]), slot([later]));
+        expect(rows).toEqual([{ ...later, blocks: [7, 8, 9] }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-1' }]);
+      });
+
+      test('the later reason is asked under a new id when the local row is the later one', () => {
+        const { parked: rows, moves } = mergeSlots(slot([later]), slot([{ ...first, blocks: [7, 9] }]));
+        expect(rows).toEqual([{ ...later, id: 'PD-2', renumbered_from: ['PD-1'], blocks: [7, 9, 8] }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-2' }]);
+      });
+
+      test('the same reason stays one row with its id and date', () => {
+        const { parked: rows, moves } = mergeSlots(slot([first]), slot([{ ...first, blocks: [8] }]));
+        expect(rows).toEqual([{ ...first, blocks: [7, 8] }]);
+        expect(moves).toEqual([]);
+      });
+
+      test('an answer published for another reason leaves the local question parked under a new id', () => {
+        const { parked: rows, owner } = mergeSlots(slot([later]), slot([], [answeredFor(first.evidence)]));
+        expect(rows).toEqual([{ ...later, id: 'PD-2', renumbered_from: ['PD-1'] }]);
+        expect(owner).toEqual([answeredFor(first.evidence)]);
+      });
+
+      test('a local answer for another reason moves to a new id and leaves the published question parked', () => {
+        const { parked: rows, owner } = mergeSlots(slot([], [answeredFor(first.evidence)]), slot([later]));
+        expect(rows).toEqual([later]);
+        expect(owner).toEqual([{ ...answeredFor(first.evidence), id: 'PD-2', renumbered_from: ['PD-1'] }]);
+      });
+
+      test('an answer for another reason covers none of the items of a question answered in part', () => {
+        const other = { ...answeredFor(first.evidence, [8]), id: 'PD-5' };
+        const { parked: rows } = mergeSlots(slot([later], [other]), slot([], [answeredFor(second.evidence)]));
+        expect(rows).toMatchObject([{ question: 'resume?', evidence: second.evidence, blocks: [8] }]);
+      });
+
+      test.each([
+        ['the same reason', second.evidence],
+        ['no recorded reason', undefined],
+      ])('an answer with %s settles the question on either side', (_name, evidence) => {
+        const settled = slot([], [answeredFor(evidence, [7, 8])]);
+        for (const [local, remote] of [[slot([later]), settled], [settled, slot([later])]]) {
+          expect(mergeSlots(local!, remote!)).toEqual({ parked: [], owner: settled.owner.decisions, moves: [] });
+        }
+      });
+    });
   });
 });
 
@@ -1376,6 +1433,235 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       pushState(b, 'turn end');
       expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('PD-2');
       expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+    });
+  });
+
+  describe('an id whose question the merge left with another reason', () => {
+    const pause = (repo: string, evidence: string, day: string) =>
+      writeState(repo, 'pending-decisions.json', {
+        next_id: 2,
+        decisions: [{ id: 'PD-1', question: 'resume?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 0, evidence, blocks: [7], created_at: `2026-12-${day}T00:00:00.000Z` }],
+      });
+    const reasons = (repo: string) => readState(repo, 'pending-decisions.json').decisions.map((d: Json) => [d.id, d.evidence]);
+
+    test.each([
+      ['a turn-end push', true],
+      ['the sync of resolve itself', false],
+    ])('is not answered until `decide` has listed it, when %s merged it', (_name, turnEnd) => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        record(b, offline, 'decide');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        if (turnEnd) pushState(b, 'turn end');
+        expect(() => resolve(b, online, 'PD-1', 'Yes')).toThrow('PD-1 no longer means "resume? (asked for: first reason)"');
+        expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+        expect(reasons(b)).toEqual([['PD-1', 'second reason']]);
+        record(b, online, 'decide');
+        expect(resolve(b, online, 'PD-1', 'Yes')).toContain('Resolved PD-1');
+      });
+    });
+
+    test('is not given a second answer meant for the question answered here', () => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        resolve(b, offline, 'PD-1', 'Yes');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('PD-1 no longer means');
+        expect(reasons(b)).toEqual([['PD-1', 'second reason']]);
+        expect(readState(b, 'owner-decisions.json').decisions).toMatchObject([{ id: 'PD-2', answer: 'Yes', evidence: 'first reason' }]);
+      });
+    });
+
+    describe('when both copies asked to approve the PR, each for its own reason', () => {
+      const ask = (repo: string, reason: string, publish: Publisher, refs = '7') =>
+        record(repo, publish, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, ...(refs ? ['--refs', refs] : []));
+      const approvedElsewhere = (fn: (a: string, b: string) => void, refs = '7') =>
+        slots((a, b) => {
+          ask(b, 'reason b', offline, refs);
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          fn(a, b);
+        });
+
+      describe('and the published one, asked later, kept the id and was approved', () => {
+        const approvedUnderKeptId = (fn: (a: string, b: string) => void, refs = '7') =>
+          slots((a, b) => {
+            const at = (repo: string, reason: string, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, ...(refs ? ['--refs', refs] : []), '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(b, 'reason b', '20', offline);
+            at(a, 'reason a', '21', online);
+            pushState(b, 'turn end');
+            resolve(a, online, 'PD-1', 'Approve');
+            fn(a, b);
+          });
+
+        test('a refusal from the copy told the other reason is recorded, a second approval is not', () => {
+          approvedUnderKeptId((_a, b) => {
+            expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('already answered "Approve"');
+            expect(resolve(b, online, 'PD-1', 'No')).toContain('Recorded PD-1 → No');
+            expect(apply(b, 'PD-1', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('a refusal from that copy is pointed at the id the question was parked again under', () => {
+          approvedUnderKeptId((a, b) => {
+            ask(a, 'reason c', online);
+            expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('that question is now PD-3');
+          });
+        });
+
+        test('the approval is usable on both copies, also without refs', () => {
+          approvedUnderKeptId((a, b) => {
+            pullState(b, { force: true });
+            for (const repo of [a, b]) expect(apply(repo, 'PD-1', 7)).toThrow('credential does not belong to a user account');
+          }, '');
+        });
+      });
+
+      describe('and the local one, asked later, was approved under its new id', () => {
+        const approvedUnderNewId = (fn: (a: string, b: string) => void) =>
+          slots((a, b) => {
+            const at = (repo: string, reason: string, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, '--refs', '7', '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(a, 'reason a', '20', online);
+            at(b, 'reason b', '21', offline);
+            pushState(b, 'turn end');
+            resolve(b, online, 'PD-2', 'Approve');
+            fn(a, b);
+          });
+
+        test.each([
+          ['told it', false],
+          ['that never saw it', true],
+        ])('a refusal by the old id from a copy %s names the new one, which takes it', (_name, fresh) => {
+          approvedUnderNewId((a, b) => {
+            if (fresh) {
+              pullState(a, { force: true });
+              fs.rmSync(path.join(a, '.blackhole/.tmp/pd-shown.json'));
+            }
+            expect(() => resolve(a, online, 'PD-1', 'No')).toThrow('it may now be PD-2 ("approve PR 7?", answered "Approve"). Nothing recorded');
+            expect(apply(b, 'PD-2', 7)).toThrow('credential does not belong to a user account');
+            expect(resolve(a, online, 'PD-2', 'No')).toContain('Recorded PD-2 → No.');
+            pullState(b, { force: true });
+            for (const repo of [a, b]) expect(apply(repo, 'PD-2', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('a refusal by an id two different questions had does not land on the other one, whichever copy it is given in', () => {
+          slots((a, b) => {
+            const at = (repo: string, pr: number, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', `approve PR ${pr}?`, '--options', 'Approve|No', '--recommended', 'No', '--evidence', `reason ${day}`, '--refs', String(pr), '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(a, 7, '20', online);
+            at(b, 9, '20', offline);
+            at(b, 7, '21', offline);
+            pushState(b, 'turn end');
+            expect(parkedNow(b)).toEqual([['PD-2', 'approve PR 7?', [7]], ['PD-3', 'approve PR 9?', [9]]]);
+            resolve(b, online, 'PD-3', 'Approve');
+            resolve(b, online, 'PD-2', 'Approve');
+            for (const repo of [a, b]) {
+              expect(() => resolve(repo, online, 'PD-1', 'No')).toThrow('it may now be PD-3 ("approve PR 9?", answered "Approve"). Nothing recorded');
+              expect(apply(repo, 'PD-3', 9)).toThrow('credential does not belong to a user account');
+            }
+          });
+        });
+      });
+
+      test('a late refusal names the other id only when both are about the same PR', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline, '8');
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          expect(resolve(b, online, 'PD-1', 'No')).not.toContain('It also counts against');
+          expect(apply(b, 'PD-2', 8)).toThrow('credential does not belong to a user account');
+        });
+      });
+
+      test('the local approval does not outlive a refusal of the published id given here', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline);
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          expect(resolve(b, online, 'PD-1', 'No')).toContain('It also counts against PD-2, the same question asked for another reason.');
+          expect(apply(b, 'PD-1', 7)).toThrow('was answered "No", which');
+          expect(apply(b, 'PD-2', 7)).toThrow('was answered "No" as PD-1');
+        });
+      });
+
+      test('the local approval does not go ahead of the published question, nor outlive its refusal', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline);
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          pushState(b, 'turn end');
+          expect(apply(b, 'PD-2', 7)).toThrow('is also parked as PD-1');
+          resolve(a, online, 'PD-1', 'No');
+          pullState(b, { force: true });
+          expect(apply(b, 'PD-2', 7)).toThrow('was answered "No" as PD-1');
+        });
+      });
+
+      test('a local question parked without refs counts for any PR', () => {
+        approvedElsewhere((_a, b) => {
+          expect(apply(b, 'PD-1', 7)).toThrow('is also parked as PD-2');
+          resolve(b, online, 'PD-2', 'No');
+          expect(apply(b, 'PD-1', 7)).toThrow('was answered "No" as PD-2');
+        }, '');
+      });
+
+      test('a question parked again after the refusal is approved under its own id', () => {
+        approvedElsewhere((_a, b) => {
+          resolve(b, online, 'PD-2', 'No');
+          ask(b, 'reason b', online);
+          resolve(b, online, 'PD-3', 'Approve');
+          expect(apply(b, 'PD-3', 7)).toThrow('credential does not belong to a user account');
+        });
+      });
+
+      test('a refusal meant for the local one is pointed at its new id, and its answer overrides the approval', () => {
+        approvedElsewhere((a, b) => {
+          expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('that question is now PD-2');
+          expect(apply(b, 'PD-1', 7)).toThrow('is also parked as PD-2');
+          resolve(b, online, 'PD-2', 'No');
+          pullState(a, { force: true });
+          for (const repo of [a, b]) expect(apply(repo, 'PD-1', 7)).toThrow('was answered "No"');
+        });
+      });
+
+      test('an approval of the local one leaves both ids usable', () => {
+        approvedElsewhere((_a, b) => {
+          resolve(b, online, 'PD-2', 'Approve');
+          for (const id of ['PD-1', 'PD-2']) expect(apply(b, id, 7)).toThrow('credential does not belong to a user account');
+        });
+      });
+    });
+
+    test('is never reported as renumbered to the id it had', () => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        const tip = git(b, ['ls-remote', 'origin', STATE_BRANCH]).split('\t')[0]!;
+        git(b, ['fetch', 'origin', STATE_BRANCH]);
+        const said: string[] = [];
+        mergeDecisionsOnDisk(b, null, tip, new Set(), (line) => said.push(line));
+        expect(said).toEqual(['PD-1 "resume?" is now asked for the reason the incoming copy gave later, not for "first reason": list it with `decide` before it is answered']);
+      });
     });
   });
 

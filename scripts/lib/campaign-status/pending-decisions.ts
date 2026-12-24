@@ -35,6 +35,8 @@ export type PendingDecision = {
   gate?: string;
   /** A design gate's `route.body_hash` per issue when parked: the body the owner is asked about. */
   body_hashes?: Record<string, string>;
+  /** The ids it had before state merges gave them to others. */
+  renumbered_from?: string[];
   created_at: string;
 };
 
@@ -162,6 +164,13 @@ export function readShownIds(campaignDir: string): Record<string, string> {
     return {};
   }
 }
+
+/** The note of an id that a merge left with its question but another reason: it names the reason the id was told for. */
+export const noteForReason = (question: string, reason: string): string => `${question} (asked for: ${reason})`;
+
+/** Whether an id noted as `note` was told for `question`, for whatever reason. */
+export const isNotedFor = (note: string, question: string | undefined): boolean =>
+  question !== undefined && (note === question || note.startsWith(noteForReason(question, '').slice(0, -1)));
 
 /** For a caller outside `withDecisionsLock`; one that holds it calls `noteShownIdsLocked`. */
 export const noteShownIds = (campaignDir: string, shown: ReadonlyArray<Pick<PendingDecision, 'id' | 'question'>>): void =>

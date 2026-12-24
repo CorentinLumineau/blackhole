@@ -13,7 +13,7 @@ import {
 } from './lib/campaign-status/record.ts';
 import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
-import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval } from './lib/concept-approval.ts';
+import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval, isTwinAsk, questionOf, shareItem } from './lib/concept-approval.ts';
 import { heldDesigns } from './lib/design-approval.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
@@ -21,6 +21,7 @@ import {
   askOrPark,
   readPendingDecisions,
   resolvePendingDecision,
+  isNotedFor,
   noteShownIds,
   noteShownIdsLocked,
   readShownIds,
@@ -516,13 +517,15 @@ export function runRecord(
     const input = json ? parseResolveJson(json) : undefined;
     const answer = input ? input.answer : requireText(flags.answer, '--answer');
     const id = input ? input.id : requireText(flags.id, '--id');
-    const meant = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
+    const shown = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
     // Merge the other slots' state before writing, so an id that now names another question is refused.
     if (mergesOtherSlots(flags.campaignDir)) publish(flags.campaignDir, `chore(state): sync before resolve ${id}`);
     const written = withDecisionsLock(flags.campaignDir, () => {
       const synced = readPendingDecisions(flags.campaignDir);
       const held = synced.decisions.find((d) => d.id === id);
-      const elsewhere = synced.decisions.find((d) => d.question === meant);
+      // The question can be the same while the sync above changed the reason it is asked for: its note then says so.
+      const meant = shown !== undefined && shown === held?.question ? (readShownIds(flags.campaignDir)[id] ?? shown) : shown;
+      const elsewhere = meant === undefined ? undefined : synced.decisions.find((d) => d.id !== id && isNotedFor(meant, d.question));
       // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
       if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
         throw new Error(
@@ -530,24 +533,35 @@ export function runRecord(
             `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
         );
       }
-      const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
-      const prior = answered.at(-1);
+      const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.answer !== undefined);
+      const prior = answered.filter((d) => d.id === id).at(-1);
+      const movedOn = answered.filter((d) => d.renumbered_from?.includes(id));
+      if (!prior && movedOn.length) {
+        // Two questions can have had the id, and the owner may mean the one another clone printed it for.
+        const current = new Set(movedOn.map((d) => `${d.id} ("${questionOf(d)}", answered "${d.answer}")`));
+        throw new Error(`No pending decision ${id}: a merge moved it, and it may now be ${[...current].join(' or ')}. Nothing recorded; give a refusal by the current id (\`decide\` lists the parked ones).`);
+      }
       if (prior) {
-        const question = prior.text.slice(0, -` → ${prior.answer}`.length);
+        const question = questionOf(prior) ?? prior.text;
         const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
         const approves = prior.concept_approval ? isDesignApproval : isAffirmativeAnswer;
-        if (approves(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
+        if (approves(answer) || (meant !== undefined && !isNotedFor(meant, question))) throw new Error(`${quoted}. Nothing recorded.`);
         // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
         const late: OwnerDecision = {
           date: dateOf(input ? { ...flags, date: input.date } : flags, now),
           text: `${question} → ${answer}`,
           ...(prior.refs ? { refs: prior.refs } : {}),
           ...(prior.body_hashes ? { body_hashes: prior.body_hashes } : {}),
+          ...(prior.evidence !== undefined ? { evidence: prior.evidence } : {}),
+          ...(prior.renumbered_from ? { renumbered_from: prior.renumbered_from } : {}),
           id,
           answer,
         };
-        writeDecisionsFile(flags.campaignDir, addDecision(readDecisions(flags.campaignDir, true), late));
-        return { late, priorAnswer: prior.answer };
+        const decisions = addDecision(readDecisions(flags.campaignDir, true), late);
+        writeDecisionsFile(flags.campaignDir, decisions);
+        const isTwin = (d: OwnerDecision): boolean => isTwinAsk({ ...late, question }, { ...d, question: questionOf(d) }) && shareItem(d.refs, late.refs);
+        const twins = [...new Set(decisions.filter((d) => isTwin(d) && approves(d.answer ?? '') && d.date <= late.date).map((d) => d.id))];
+        return { late, priorAnswer: prior.answer, twins };
       }
       const { file, decision } = resolvePendingDecision(synced, id);
       const { approvals, notes, held: uncovered } = conceptApprovalsForResolve(flags.campaignDir, decision, answer);
@@ -557,6 +571,8 @@ export function runRecord(
         ...(decision.blocks.length ? { refs: decision.blocks } : {}),
         ...(approvals[0] ? { concept_approval: approvals[0] } : {}),
         ...(decision.body_hashes ? { body_hashes: decision.body_hashes } : {}),
+        ...(decision.evidence !== undefined ? { evidence: decision.evidence } : {}),
+        ...(decision.renumbered_from ? { renumbered_from: decision.renumbered_from } : {}),
         id: decision.id,
         answer,
       };
@@ -569,7 +585,7 @@ export function runRecord(
     if ('late' in written) {
       const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
       if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
-      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".`, false, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);

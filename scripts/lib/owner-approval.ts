@@ -34,14 +34,14 @@ const obj = (v: unknown): Record<string, any> => (v && typeof v === 'object' ? (
  * A row that records `refs` must name `pr`, so an approval given for one PR never approves another;
  * a row with no `refs` predates the binding (resolved without `--refs`) and stays valid. */
 function requireApprovedDecision(decisions: OwnerDecision[], id: string, pr: number): void {
-  const { latest: row, refusal } = latestAnswers(decisions, id, (d) => !!d.answer && isAffirmativeAnswer(d.answer));
+  const { latest: row, refusal } = latestAnswers(decisions, id, pr, (d) => !!d.answer && isAffirmativeAnswer(d.answer));
   if (!row) {
     throw new Error(
       `decision ${id} is not recorded as resolved (rows resolved before ids were recorded carry no id; re-record it with campaign-record.ts resolve).`,
     );
   }
   if (refusal) {
-    throw new Error(`decision ${id} was answered "${refusal.answer ?? ''}", which is not an approval.`);
+    throw new Error(`decision ${id} was answered "${refusal.answer ?? ''}"${refusal.id === id ? '' : ` as ${refusal.id}, the same question asked for another reason`}, which is not an approval.`);
   }
   if (row.refs && row.refs.length > 0 && !row.refs.includes(pr)) {
     throw new Error(`decision ${id} is bound to ${row.refs.map((r) => `#${r}`).join(', ')}, not PR #${pr}.`);

@@ -8,7 +8,8 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { questionOf } from './concept-approval.ts';
+import { noteForReason, noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -420,18 +421,23 @@ const decisionRows = (file: unknown, name: string): Row[] => {
   return file.decisions.filter(isPlainObject);
 };
 
-type Answer = { id: string; question: string; refs: number[] };
+type Answer = { id: string; question: string; evidence: unknown; answered: true; refs: number[] };
+type Ask = Pick<Answer, 'evidence'> & { question: unknown; answered?: true };
+
+/** Another reason is another occasion to ask. An answer that records none (written before `resolve` kept it) is for any reason. */
+const isSameAsk = (a: Ask, b: Ask): boolean => a.question === b.question && (a.evidence === b.evidence || [a, b].some((ask) => ask.answered && ask.evidence === undefined));
+const askOf = ({ question, evidence }: Row): Ask => ({ question, evidence });
 
 /** The rows that record the answer to a parked question (`campaign-record.ts resolve`). */
 const answeredIn = (rows: Row[]): Answer[] =>
   rows.flatMap((row): Answer[] => {
-    const suffix = ` → ${String(row.answer)}`;
-    if (typeof row.id !== 'string' || typeof row.text !== 'string' || !row.text.endsWith(suffix)) return [];
-    return [{ id: row.id, question: row.text.slice(0, -suffix.length), refs: Array.isArray(row.refs) ? (row.refs as number[]) : [] }];
+    const question = questionOf(row);
+    if (typeof row.id !== 'string' || question === undefined) return [];
+    return [{ id: row.id, question, evidence: row.evidence, answered: true, refs: Array.isArray(row.refs) ? (row.refs as number[]) : [] }];
   });
 
-const questionsOf = (pending: Row[], owner: Row[]): Map<string, unknown> =>
-  new Map<string, unknown>([...answeredIn(owner).map((a): [string, unknown] => [a.id, a.question]), ...pending.map((d): [string, unknown] => [String(d.id), d.question])]);
+const asksOf = (pending: Row[], owner: Row[]): Map<string, Ask> =>
+  new Map<string, Ask>([...answeredIn(owner).map((a): [string, Ask] => [a.id, a]), ...pending.map((d): [string, Ask] => [String(d.id), askOf(d)])]);
 
 /**
  * Both append-only rulings lists as one, interleaved by date: each side keeps its own order, which rows without
@@ -457,13 +463,17 @@ const unionRulings = (local: Row[], remote: Row[]): Row[] => {
   return out;
 };
 
-/** A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the incoming copy. */
-type Renumbered = { from: string; to: string; question: string; taken: boolean };
+/**
+ * A local question the merge moved: `to` is the id it has in the result. `taken`: `from` names another question of the
+ * incoming copy, or, with `reason` (the one given here), the same question asked for another reason. `to` is `from`
+ * where the incoming copy asked later: the id stays and its reason changed. `reused`: `from` is still parked.
+ */
+type Renumbered = { from: string; to: string; question: string; taken: boolean; reason?: string; reused: boolean };
 
 /**
  * Merges `owner-decisions.json` and `pending-decisions.json` together, because a `PD-<n>` id is cited in both. Two
- * slots can mint one id for two questions: the published one keeps it and the local one takes the next free id in
- * both files, told through `moved`. A question answered on either side leaves the parked list.
+ * slots can mint one id for two questions, or for one question with two reasons (`isSameAsk`): the published one keeps
+ * it and the local one takes the next free id in both files, told through `moved`. A question answered on either side leaves the parked list.
  */
 export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, remote: DecisionFiles, moved: (row: Renumbered) => void = () => {}): DecisionFiles => {
   const sides = [base, local, remote].map((side) => ({
@@ -472,15 +482,16 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }));
   const [was, mine, theirs] = sides as [(typeof sides)[number], (typeof sides)[number], (typeof sides)[number]];
   const known = new Set([...was.pending, ...was.owner].map((row) => row.id));
-  const localQuestions = questionsOf(mine.pending, mine.owner);
-  const remoteQuestions = questionsOf(theirs.pending, theirs.owner);
+  const localAsks = asksOf(mine.pending, mine.owner);
+  const remoteAsks = asksOf(theirs.pending, theirs.owner);
 
   const counters = [local.pending, remote.pending].map((file) => (isPlainObject(file) && Number.isFinite(file.next_id) ? (file.next_id as number) : 1));
   const taken = sides.flatMap(({ pending, owner }) => [...pending, ...owner].map((row) => Number(/^PD-(\d+)$/.exec(String(row.id))?.[1] ?? 0) + 1));
   let next = [...counters, ...taken].reduce((max, n) => Math.max(max, n), 1);
   const renamed = new Map<unknown, string>();
-  for (const [id, question] of localQuestions) {
-    if (known.has(id) || !remoteQuestions.has(id) || remoteQuestions.get(id) === question) continue;
+  for (const [id, ask] of localAsks) {
+    const published = remoteAsks.get(id);
+    if (known.has(id) || !published || isSameAsk(ask, published)) continue;
     renamed.set(id, `PD-${next}`);
     next += 1;
   }
@@ -496,7 +507,7 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   if (local.pending !== undefined) {
     const localRows = mine.pending.map(rename);
     const answers = [...answeredIn(mine.owner.map(rename)), ...answeredIn(theirs.owner)];
-    const isAnswered = (d: Row): boolean => answers.some((a) => a.id === d.id && a.question === d.question);
+    const isAnswered = (d: Row): boolean => answers.some((a) => a.id === d.id && isSameAsk(a, askOf(d)));
     // Removal is an answer, so it beats an edit of the other side, unlike a ledger row.
     const removed = new Set(
       remote.pending === undefined ? [] : was.pending.map((d) => d.id).filter((id) => [localRows, theirs.pending].some((rows) => !rows.some((d) => d.id === id))),
@@ -514,7 +525,7 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
     // An item that joined a question its answer does not name is still waiting: asked again under a new id, so the
     // recorded answer is never widened to it.
     const reasked = [...localRows, ...theirs.pending].filter(isAnswered).flatMap(({ id: _id, ...d }): Row[] => {
-      const covered = new Set(answers.filter((a) => a.question === d.question).flatMap((a) => a.refs));
+      const covered = new Set(answers.filter((a) => isSameAsk(a, askOf(d))).flatMap((a) => a.refs));
       const blocks = blocksOf(d).filter((n) => !covered.has(n));
       return blocks.length ? [{ ...d, blocks }] : [];
     });
@@ -536,11 +547,20 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
   }
   const open = decisionRows(out.pending, 'pending-decisions.json');
   const kept = new Set([...open, ...decisionRows(out.owner, 'owner-decisions.json')].map((row) => row.id));
-  for (const [id, question] of localQuestions) {
+  for (const [id, { question, evidence }] of localAsks) {
     const to = renamed.get(id) ?? id;
     // A question the incoming copy parks too was folded into that row, under its id.
     const twin = kept.has(to) ? undefined : open.find((d) => d.question === question);
-    if (twin || renamed.has(id)) moved({ from: String(id), to: String(twin ? twin.id : to), question: String(question), taken: renamed.has(id) });
+    if (!twin && !renamed.has(id)) continue;
+    const isOtherReason = renamed.has(id) && remoteAsks.get(id)?.question === question;
+    moved({
+      from: id,
+      to: String(twin ? twin.id : to),
+      question: String(question),
+      taken: renamed.has(id),
+      ...(isOtherReason ? { reason: String(evidence ?? 'no stated reason') } : {}),
+      reused: open.some((d) => d.id === id),
+    });
   }
   return out;
 };
@@ -575,16 +595,25 @@ export const mergeDecisionsOnDisk = (
   const told = moves.length ? readShownIds(path.join(repoRoot, STATE_DIR)) : {};
   // A new id told here for another question keeps that note: an answer to that one can still come.
   const isToldForOther = ({ to, question }: Renumbered): boolean => told[to] !== undefined && told[to] !== question;
+  // An id that now asks the same question for another reason is noted with the old one, so it matches no question and
+  // an answer to it is refused until `decide` has listed it.
+  const stoodFor = ({ question, reason, reused }: Renumbered): string => (reason !== undefined && reused ? noteForReason(question, reason) : question);
   if (moves.length) {
     // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
     noteShownIdsLocked(
       path.join(repoRoot, STATE_DIR),
-      [...moves.filter((m) => !isToldForOther(m)).map(({ to, question }) => ({ id: to, question })), ...moves.map(({ from, question }) => ({ id: from, question }))],
+      [...moves.filter((m) => !isToldForOther(m)).map(({ to, question }) => ({ id: to, question })), ...moves.map((m) => ({ id: m.from, question: stoodFor(m) }))],
     );
   }
   for (const move of moves) {
-    const { from, to, question, taken } = move;
-    const why = taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge';
+    const { from, to, question, taken, reason } = move;
+    if (from === to) {
+      report(`${from} "${question}" is now asked for the reason the incoming copy gave later, not for "${reason}": list it with \`decide\` before it is answered`);
+      continue;
+    }
+    const why = reason !== undefined
+      ? `as the incoming copy holds it under ${from} for another reason`
+      : taken ? `as the incoming copy holds another question under ${from}` : 'the id that question is parked under after the merge';
     report(`Renumbered ${from} "${question}": it is now ${to}, ${why}${isToldForOther(move) ? ` (${to} was last told for "${told[to]}": \`resolve\` refuses it until \`decide\` has listed the current ids)` : ''}`);
   }
   const changes = ([side, rel]: (typeof files)[number]): boolean =>
