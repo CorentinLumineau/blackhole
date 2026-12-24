@@ -521,8 +521,14 @@ export const mergeDecisionFiles = (base: DecisionFiles, local: DecisionFiles, re
     const folded: Row[] = [];
     for (const d of [...rows, ...reasked] as Row[]) {
       const at = folded.findIndex((x) => x.question === d.question && sameOptions(x.options as PendingOption[], d.options as PendingOption[]));
-      if (at < 0) folded.push(d);
-      else folded[at] = { ...folded[at], blocks: unionBlocks([folded[at]!, d]) };
+      const twin = folded[at];
+      if (!twin) {
+        folded.push(d);
+        continue;
+      }
+      // Another reason is a new occasion to ask: the owner decides on the later one, under the id that was given to it.
+      const isNewer = d.id !== undefined && d.evidence !== twin.evidence && Date.parse(String(d.created_at)) > Date.parse(String(twin.created_at));
+      folded[at] = { ...(isNewer ? d : twin), blocks: unionBlocks([twin, d]) };
     }
     let fresh = Math.max(next, merged.next_id as number);
     const decisions = folded.map((d) => (d.id === undefined ? { id: `PD-${fresh++}`, ...d } : d));

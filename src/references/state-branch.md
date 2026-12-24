@@ -47,7 +47,9 @@ before the field existed), and an undated one, release the holds listed before t
 wrote, but such a row can end up listed after another slot's same-day hold and release it; record the hold again to
 hold the number. A parked question answered or removed on either side leaves `pending-decisions.json`, its `blocks` are the
 union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
-row. Items another slot added to a question that was answered without them are parked again under a new id: the
+row: with the same `evidence` the published row, which keeps its id and date; with different `evidence` (an initiative
+paused again for another reason) the row asked later, and an answer to the earlier id does not settle it.
+Items another slot added to a question that was answered without them are parked again under a new id: the
 recorded answer and its `refs` are never widened.
 Two different questions minted under one `PD-` id are both kept: the local one is renumbered, in the parked list
 and in its recorded answer, with `renumbered_from`. A `PD-` id already quoted outside the state files (a comment,
