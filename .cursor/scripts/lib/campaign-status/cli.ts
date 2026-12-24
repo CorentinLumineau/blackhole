@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { scriptCommand } from '../script-command.ts';
 import { MERGE_MODES } from '../merge-modes.ts';
-import type { CatchupArgs, LaunchOverrides, StatusArgs, StatusMode } from './types.ts';
+import type { CatchupArgs, LaunchFlags, StatusArgs, StatusMode } from './types.ts';
 
 // Campaign state belongs to the project the command runs in, not to wherever this script is
 // installed (a plugin cache or vendor/blackhole) — resolve it from the working directory.
@@ -38,8 +38,8 @@ const onOffFlag = (flags: Record<string, string>, name: string): boolean | undef
   return flags[name] === 'on';
 };
 
-/** The run-mode launch overrides: only the flags given are keys, so an absent flag never overrides. */
-const launchOverrides = (flags: Record<string, string>): LaunchOverrides => {
+/** The run-mode launch flags: only those given are keys, so an absent one is never compared. */
+const launchFlags = (flags: Record<string, string>): LaunchFlags => {
   const stopWorkersAt = pctFlag(flags, '--stop-workers-at');
   if (stopWorkersAt !== null && stopWorkersAt < 6) throw new Error(`--stop-workers-at must be a number in [6, 100]. ${USAGE}`);
   if (flags['--merge-mode'] !== undefined && !(MERGE_MODES as readonly string[]).includes(flags['--merge-mode'])) {
@@ -48,7 +48,7 @@ const launchOverrides = (flags: Record<string, string>): LaunchOverrides => {
   const scopeLabels = flags['--scope-labels']?.split(',').map((l) => l.trim()).filter(Boolean);
   if (scopeLabels !== undefined && scopeLabels.length === 0) throw new Error(`--scope-labels requires at least one label. ${USAGE}`);
   const parallelMax = capFlag(flags, '--parallel-max');
-  const candidates: LaunchOverrides = {
+  const candidates: LaunchFlags = {
     mergeMode: flags['--merge-mode'],
     scopeMilestone: flags['--scope-milestone'],
     scopeLabels,
@@ -180,7 +180,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   if (summaryMode === 'catchup' && usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
   if (summary) {
     const catchup = summaryMode === 'catchup' ? catchupArgs(catchupFlags) : null;
-    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended, launchOverrides: runLaunch ? launchOverrides(catchupFlags) : null };
+    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended, launchFlags: runLaunch ? launchFlags(catchupFlags) : null };
   }
   if (json && html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
   if (versionsDir && !dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
@@ -193,5 +193,5 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   if (staleCheck) mode = 'stale-check';
   if (recordRefreshFile) mode = 'record-refresh';
 
-  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false, launchOverrides: null };
+  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false, launchFlags: null };
 }
