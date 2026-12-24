@@ -23,11 +23,12 @@ mergeability, `prChecks` for CI; at most `PR_SIGNAL_CAP` = 15 PRs,
 `scripts/lib/campaign-status/pr-signals.ts`), then the merged PRs (`prList`, newest 300, or 1,500: see the limits below). All of it
 goes through the forge adapter of the configured forge (`github`, `gitea` or `gitlab`), so a Gitea
 campaign gets the same page as a GitHub one. CI comes from each forge's own source: check runs and
-commit statuses on GitHub, the jobs of one pipeline on GitLab, and on Gitea the combined commit
+commit statuses on GitHub, the jobs of at most two pipelines on GitLab, and on Gitea the combined commit
 status of the PR's head commit (Gitea has no per-PR CI command, so it is read through the REST API).
-On GitLab only the newest pipeline that tested the head commit counts: one that ran on the head
-itself, or a merged-results or merge-train pipeline built from it. When pipelines exist but none
-tested that head, CI reads as running. A finished check passes only when it succeeded, was neutral
+On GitLab the newest branch pipeline and the newest merge request pipeline that tested the head commit
+both count: one that ran on the head itself, or a merged-results or merge-train pipeline built from
+it. When pipelines exist but none tested that head, CI reads as running; so does a manual job that
+nobody started, unless it is allowed to fail. A finished check passes only when it succeeded, was neutral
 or was skipped, so a timed-out or stale one fails CI. A PR on which nothing ran (no check at all, or
 every one skipped) reads as "no CI", never as green; skipped checks beside one that still runs read
 as running.

@@ -151,11 +151,12 @@ describe('GitLabForgeAdapter', () => {
   type Pipeline = { id: number; sha: string; ref?: string; status?: string };
   type Job = { name: string; status: string; allow_failure?: boolean };
   /** Answers the reads of `prChecks` for merge request 9; a pipeline whose jobs are not given throws. */
-  const mrApi = (script: { sha?: string; pipelines: Pipeline[]; jobs?: Record<number, (page: number) => Job[]>; parents?: Record<string, string[]> }) => {
+  const mrApi = (script: { sha?: string; pipelines: Pipeline[] | ((page: number) => Pipeline[]); jobs?: Record<number, (page: number) => Job[]>; parents?: Record<string, string[]> }) => {
     runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockImplementation((args: string[]) => {
       const endpoint = (args[1] ?? '').replace('projects/group%2Fproject/', '');
       if (endpoint === 'merge_requests/9') return { iid: 9, title: 'mr', ...('sha' in script ? { sha: script.sha } : { sha: HEAD }) };
-      if (endpoint === 'merge_requests/9/pipelines?per_page=100') return script.pipelines;
+      const listPage = /^merge_requests\/9\/pipelines\?per_page=100&page=(\d+)$/.exec(endpoint)?.[1];
+      if (listPage) return typeof script.pipelines === 'function' ? script.pipelines(Number(listPage)) : script.pipelines;
       const commit = /^repository\/commits\/(\w+)$/.exec(endpoint)?.[1];
       if (commit && script.parents?.[commit]) return { id: commit, parent_ids: script.parents[commit] };
       const [, id, page] = /^pipelines\/(\d+)\/jobs\?per_page=100&page=(\d+)$/.exec(endpoint) ?? [];
@@ -194,8 +195,8 @@ describe('GitLabForgeAdapter', () => {
     // A merged-results pipeline runs on a merge commit GitLab makes of the target branch and the head.
     const MERGE = 'c'.repeat(40);
     test.each(['merge', 'train'])('a merged-results pipeline (%s) counts when its merge commit holds the head', async (kind) => {
-      const pipelines = [{ id: 90, sha: MERGE, ref: `refs/merge-requests/9/${kind}` }, { id: 55, sha: HEAD }];
-      expect(await mrApi({ pipelines, jobs: { 90: passed('merged'), 55: passed('branch') }, parents: { [MERGE]: ['d'.repeat(40), HEAD] } })).toEqual([
+      const pipelines = [{ id: 90, sha: MERGE, ref: `refs/merge-requests/9/${kind}` }, { id: 55, sha: HEAD, ref: 'refs/merge-requests/9/head' }];
+      expect(await mrApi({ pipelines, jobs: { 90: passed('merged'), 55: passed('detached') }, parents: { [MERGE]: ['d'.repeat(40), HEAD] } })).toEqual([
         { name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' },
       ]);
     });
@@ -203,6 +204,40 @@ describe('GitLabForgeAdapter', () => {
     test('a merged-results pipeline of an earlier head does not', async () => {
       const pipelines = [{ id: 90, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
       expect(await mrApi({ pipelines, jobs: { 90: passed('merged') }, parents: { [MERGE]: ['d'.repeat(40), OLD] } })).toEqual(NOT_STARTED as ForgeCheck[]);
+    });
+
+    describe('a branch pipeline and a merge request pipeline of the same head', () => {
+      const failed = (name: string) => () => [{ name, status: 'failed' }];
+      const ok = (name: string) => ({ name, status: 'COMPLETED', conclusion: 'SUCCESS' }) as const;
+      const bad = (name: string) => ({ name, status: 'COMPLETED', conclusion: 'FAILURE' }) as const;
+      const parents = { [MERGE]: ['d'.repeat(40), HEAD] };
+      const branch = (id: number, sha = HEAD) => ({ id, sha, ref: 'feature' });
+      const mr = (id: number, kind = 'merge') => ({ id, sha: kind === 'head' ? HEAD : MERGE, ref: `refs/merge-requests/9/${kind}` });
+
+      test.each(['head', 'merge', 'train'])('are both read, so a passing one (%s) does not hide a failed one', async (kind) => {
+        const checks = await mrApi({ pipelines: [mr(90, kind), branch(55)], jobs: { 90: passed('merged'), 55: failed('unit') }, parents });
+        expect(checks).toEqual([ok('merged'), bad('unit')]);
+        expect(ciOf(checks).ci).toBe('failing');
+      });
+
+      test('are both read when the branch one is newer', async () => {
+        expect(await mrApi({ pipelines: [branch(95), mr(90)], jobs: { 95: passed('unit'), 90: failed('merged') }, parents })).toEqual([ok('unit'), bad('merged')]);
+      });
+
+      test('each lose to a newer one of their own kind', async () => {
+        const pipelines = [branch(99), mr(98), mr(97, 'head'), branch(55)];
+        expect(await mrApi({ pipelines, jobs: { 99: passed('unit'), 98: passed('merged') }, parents })).toEqual([ok('unit'), ok('merged')]);
+      });
+
+      test('leave out a branch one of an earlier commit', async () => {
+        expect(await mrApi({ pipelines: [mr(90), branch(55, OLD)], jobs: { 90: passed('merged') }, parents })).toEqual([ok('merged')]);
+      });
+    });
+
+    test('is found past the first page of the list', async () => {
+      const older = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, sha: OLD }));
+      const pipelines = (page: number) => (page === 1 ? older : page === 2 ? [{ id: 500, sha: HEAD }] : []);
+      expect(await mrApi({ pipelines, jobs: { 500: passed('build') } })).toEqual([{ name: 'build', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
     });
 
     // A squashing, rebasing or fast-forwarding train makes a commit whose parents do not hold the head.
@@ -220,6 +255,14 @@ describe('GitLabForgeAdapter', () => {
       test('does not when the head\'s own pipeline is newer', async () => {
         const pipelines = [train, { id: 95, sha: MERGE, ref: 'refs/merge-requests/9/merge' }];
         expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+      });
+
+      test('counts when an older branch pipeline is the head\'s, which is read too', async () => {
+        const pipelines = [train, { id: 80, sha: HEAD, ref: 'feature' }];
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([
+          { name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' },
+          { name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' },
+        ]);
       });
 
       test('does not when no pipeline is the head\'s', async () => {
@@ -248,7 +291,7 @@ describe('GitLabForgeAdapter', () => {
     ['failed', 'COMPLETED', 'FAILURE'],
     ['canceled', 'COMPLETED', 'CANCELLED'],
     ['skipped', 'COMPLETED', 'SKIPPED'],
-    ['manual', 'COMPLETED', 'SKIPPED'],
+    ['manual', 'QUEUED', null],
   ] as const)('prChecks maps GitLab job status %s to status %s / conclusion %s', async (jobStatus, status, conclusion) => {
     expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'job', status: jobStatus, allow_failure: false }] } })).toEqual([{ name: 'job', status, conclusion }]);
   });
@@ -256,6 +299,12 @@ describe('GitLabForgeAdapter', () => {
   test.each(['failed', 'canceled'])('a job allowed to fail that ended %s does not fail the merge request', async (status) => {
     expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'optional-lint', status, allow_failure: true }] } })).toEqual([
       { name: 'optional-lint', status: 'COMPLETED', conclusion: 'NEUTRAL' },
+    ]);
+  });
+
+  test('a manual job allowed to fail is optional: it reads as skipped', async () => {
+    expect(await mrApi({ pipelines: [{ id: 1, sha: HEAD }], jobs: { 1: () => [{ name: 'deploy', status: 'manual', allow_failure: true }] } })).toEqual([
+      { name: 'deploy', status: 'COMPLETED', conclusion: 'SKIPPED' },
     ]);
   });
 
@@ -270,6 +319,7 @@ describe('GitLabForgeAdapter', () => {
       ['canceled', 'COMPLETED', 'CANCELLED', 'failing'],
       ['running', 'IN_PROGRESS', null, 'running'],
       ['pending', 'QUEUED', null, 'running'],
+      ['manual', 'QUEUED', null, 'running'],
       ['something_new', 'IN_PROGRESS', null, 'running'],
     ] as const)('is not green while it is %s', async (pipeline, status, conclusion, ci) => {
       const checks = await read(pipeline);
@@ -277,13 +327,14 @@ describe('GitLabForgeAdapter', () => {
       expect(ciOf(checks).ci).toBe(ci);
     });
 
-    test.each(['success', 'manual', 'skipped'])('stays as listed when it is %s', async (pipeline) => {
+    test.each(['success', 'skipped'])('stays as listed when it is %s', async (pipeline) => {
       expect(await read(pipeline)).toEqual([lint]);
     });
 
     test('a job that already tells the state is not doubled', async () => {
       expect(await read('failed', () => [{ name: 'lint', status: 'failed' }])).toHaveLength(1);
       expect(await read('running', () => [{ name: 'lint', status: 'created' }])).toHaveLength(1);
+      expect(await read('manual', () => [{ name: 'deploy', status: 'manual' }])).toHaveLength(1);
     });
 
     test('one with trigger jobs only is not read as no CI', async () => {
