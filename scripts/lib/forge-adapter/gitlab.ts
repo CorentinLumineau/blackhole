@@ -13,7 +13,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
+import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel } from './dependencies.ts';
 import type {
   ClaimLease,
   ClaimResult,
@@ -273,7 +273,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         }
         return rows.map((row) => {
           const full = row.blocking_merge_request.references?.full?.match(/^(.+)!\d+$/);
-          return { ref: { repo: full?.[1] ?? this.repo, number: row.blocking_merge_request.iid, kind: 'pr' as const }, handle: row.id };
+          return { ref: { repo: repoAsNamed(full?.[1], this.repo), number: row.blocking_merge_request.iid, kind: 'pr' as const }, handle: row.id };
         });
       },
       holds: (ref, target) => target.pr != null && ref.kind === 'pr' && ref.repo === this.repo,

@@ -11,7 +11,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
+import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
 import {
   sizeFacts,
   type ClaimLease,
@@ -380,7 +380,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
           }
           if (rows.length === 0) return edges;
           for (const row of rows) {
-            const ref: DependencyRef = { repo: row.repository?.full_name ?? this.apiSlug(), number: row.number, kind: row.pull_request ? 'pr' : 'issue' };
+            const ref: DependencyRef = { repo: repoAsNamed(row.repository?.full_name, this.apiSlug()), number: row.number, kind: row.pull_request ? 'pr' : 'issue' };
             edges.push({ ref, handle: ref.number });
           }
         }
