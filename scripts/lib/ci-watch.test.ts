@@ -41,6 +41,28 @@ describe('nextCiWatch', () => {
   });
 });
 
+describe('nextCiWatch stuck', () => {
+  const later = (ms: number) => new Date(Date.parse(T0) + ms).toISOString();
+  const pending = (prev: CiWatch | undefined, ms: number, head = 'aaa') => nextCiWatch(prev, { pr: 10, head, verdict: 'pending' }, later(ms));
+
+  test('a head that waits past the limit keeps stuck, one just under it does not', () => {
+    expect(pending(watch('awaiting-ci'), STUCK_AFTER_MS - 1).stuck).toBeUndefined();
+    expect(pending(watch('awaiting-ci'), STUCK_AFTER_MS)).toEqual(watch('awaiting-ci', { stuck: true }));
+  });
+  test('stuck stays on while the head is still waiting', () => {
+    expect(pending(watch('awaiting-ci', { stuck: true }), STUCK_AFTER_MS * 2)).toEqual(watch('awaiting-ci', { stuck: true }));
+  });
+  test('a green result clears stuck', () => {
+    expect(nextCiWatch(watch('awaiting-ci', { stuck: true }), { pr: 10, head: 'aaa', verdict: 'green' }, later(STUCK_AFTER_MS))).toEqual(watch('ready', { settled_at: later(STUCK_AFTER_MS) }));
+  });
+  test('a red result clears stuck', () => {
+    expect(nextCiWatch(watch('awaiting-ci', { stuck: true }), { pr: 10, head: 'aaa', verdict: 'red' }, later(STUCK_AFTER_MS)).stuck).toBeUndefined();
+  });
+  test('a push starts a new wait without stuck', () => {
+    expect(pending(watch('awaiting-ci', { stuck: true }), STUCK_AFTER_MS, 'bbb')).toEqual({ pr: 10, head: 'bbb', state: 'awaiting-ci', awaiting_since: later(STUCK_AFTER_MS), settled_at: null });
+  });
+});
+
 describe('drainVerdict', () => {
   const check = (name: string, conclusion: ForgeCheck['conclusion'], status: ForgeCheck['status'] = 'COMPLETED'): ForgeCheck => ({ name, status, conclusion });
   const gate = { gateWorkflows: ['owner-gate'], requiredChecks: ['unit', 'owner-gate'] };
@@ -117,6 +139,19 @@ describe('planCiDrain', () => {
   test('a head that waits past the limit is reported stuck, one just under it is not', () => {
     const at = (ms: number) => plan({ '1': pr({ ci_watch: watch('awaiting-ci') }) }, [[10, read('pending')]], { now: new Date(Date.parse(T0) + ms).toISOString() }).rows[0].stuck;
     expect([at(STUCK_AFTER_MS - 1), at(STUCK_AFTER_MS)]).toEqual([undefined, true]);
+  });
+
+  test('stuck is written to the queue, holds the head for the owner, and a green result lets it merge', () => {
+    const now = new Date(Date.parse(T0) + STUCK_AFTER_MS).toISOString();
+    const stuck = plan({ '1': pr({ ci_watch: watch('awaiting-ci') }) }, [[10, read('pending')]], { now });
+    expect(stuck.queue.issues!['1'].ci_watch).toEqual(watch('awaiting-ci', { stuck: true }));
+    expect(drainStep(stuck.queue.issues!['1'])).toEqual({ kind: 'held', reason: 'owner', weight: null });
+    const green = plan(stuck.queue.issues!, [[10, read('green')]], { now });
+    expect(green.queue.issues!['1'].ci_watch?.stuck).toBeUndefined();
+    expect(drainStep(green.queue.issues!['1'])).toMatchObject({ kind: 'action', action: 'merge-gate' });
+    const pushed = plan(stuck.queue.issues!, [[10, read('pending', { head: 'bbb' })]], { now });
+    expect(pushed.queue.issues!['1'].ci_watch?.stuck).toBeUndefined();
+    expect(drainStep(pushed.queue.issues!['1'])).toEqual({ kind: 'held', reason: 'awaiting-ci', weight: null });
   });
 });
 

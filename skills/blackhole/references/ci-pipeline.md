@@ -39,7 +39,9 @@ report. The wave plan then acts on it:
 - An owner gate workflow that failed does not make a head red: it waits for a person. The merge gate still refuses it.
 - `unread` lists what the forge did not answer for. Those keep their last state until the next turn.
 - A warning that names `merge_ready.required_checks` means skipped checks keep that head waiting until the key is set.
-- `stuck: true` marks a head that has waited two hours: diagnose it (`ci-diagnosis.md`), do not wait longer.
+- `stuck: true` marks a head that has waited two hours (`STUCK_AFTER_MS`). `ci-drain.ts` writes it to `ci_watch.stuck`, so the queue keeps it
+  between turns. `drainStep` holds a stuck head as `owner`, so the plan stops resting on `wait-ci` for it: diagnose it
+  (`ci-diagnosis.md` § Stuck head), do not wait longer. A green or red read, a push or a rerun clears `stuck`.
 - `started_meanwhile` names the units started while the head waited, from `pace-log.jsonl`: the evidence that nothing waited.
 - `ci_queue` is the runner load (`null` unless `ci_capacity.enabled`). When `queued_jobs` is above `queue_allowance`,
   prefer fewer and larger pull requests for the next units (`orchestrator-session.md`). The number of open pull requests stays bounded by

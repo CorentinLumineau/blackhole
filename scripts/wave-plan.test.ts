@@ -1082,6 +1082,12 @@ describe('wave-plan and pipeline.ci_mode', () => {
     expect(JSON.parse(plan({ issues: { '1': waiting } }, { ci_mode: 'async' }).out).rest).toBe('wait-ci');
   });
 
+  test('async: a stuck head is held for the owner and the plan no longer rests on wait-ci', () => {
+    const stuck = { ...waiting, ci_watch: { ...waiting.ci_watch, stuck: true } };
+    const out = JSON.parse(plan({ issues: { '1': stuck } }, { ci_mode: 'async' }).out);
+    expect(out).toMatchObject({ actions: [], units: [], held: [{ id: 'o/a#1', reason: 'owner' }], rest: 'parked' });
+  });
+
   test('blocking: a watch left over from async holds nothing', () => {
     expect(JSON.parse(plan({ issues: { '1': waiting } }).out)).toMatchObject({ actions: [{ id: 'o/a#1', action: 'merge-gate' }], held: [] });
   });
