@@ -843,6 +843,7 @@
 | reviews/review-fix-waves-a-dispatch-stamp-left-on-a-merged-queue-entry-holds-new-work-as-overla.md | Review artifact for issue #2049 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
+| reviews/review-fix-worker-json-the-planner-validator-refuses-the-ready-return-the-design-track.md | Review artifact for issue #3187 (LGTM) | review | current | on file change |
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-dispatch-prompts-omit-the-root-cause-decision-reco.md | Review artifact for issue #2277 (LGTM) | review | current | on file change |
