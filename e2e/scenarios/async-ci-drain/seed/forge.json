@@ -1,0 +1,67 @@
+{
+  "repo": "acme/widgets",
+  "issues": [
+    {
+      "number": 11,
+      "title": "Widget 11",
+      "state": "open",
+      "labels": [
+        "blackhole/backlog"
+      ]
+    },
+    {
+      "number": 12,
+      "title": "Widget 12",
+      "state": "open",
+      "labels": [
+        "blackhole/backlog"
+      ]
+    },
+    {
+      "number": 13,
+      "title": "Widget 13",
+      "state": "open",
+      "labels": [
+        "blackhole/backlog"
+      ]
+    }
+  ],
+  "prs": [
+    {
+      "number": 21,
+      "title": "Resolve #11",
+      "body": "Closes #11",
+      "head": {
+        "ref": "blackhole/issue-11",
+        "sha": "1111111111111111111111111111111111111111",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true
+    },
+    {
+      "number": 22,
+      "title": "Resolve #12",
+      "body": "Closes #12",
+      "head": {
+        "ref": "blackhole/issue-12",
+        "sha": "2222222222222222222222222222222222222222",
+        "repo": {
+          "full_name": "acme/widgets"
+        }
+      },
+      "mergeable": true
+    }
+  ],
+  "checkRuns": {
+    "2222222222222222222222222222222222222222": [
+      {
+        "id": 1,
+        "name": "unit",
+        "status": "completed",
+        "conclusion": "failure"
+      }
+    ]
+  }
+}

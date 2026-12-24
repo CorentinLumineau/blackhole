@@ -1,0 +1,89 @@
+{
+  "id": "async-ci-drain",
+  "forge": "github",
+  "repo": "acme/widgets",
+  "steps": [
+    {
+      "run": "ci-drain"
+    },
+    {
+      "run": "wave-plan",
+      "args": [
+        "plan",
+        "--pace",
+        ".blackhole/e2e-pace.json",
+        "--usage",
+        ".blackhole/e2e-usage.json",
+        "--resource",
+        ".blackhole/e2e-resource.json"
+      ]
+    },
+    {
+      "run": "pr-update-branch",
+      "args": [
+        "--repo-slug",
+        "acme/widgets",
+        "--forge",
+        "github",
+        "--pr",
+        "22",
+        "--expected-head-sha",
+        "2222222222222222222222222222222222222222"
+      ]
+    },
+    {
+      "forge_event": "check-run",
+      "pr": 21,
+      "name": "unit",
+      "conclusion": "success"
+    },
+    {
+      "run": "ci-drain"
+    },
+    {
+      "run": "wave-plan",
+      "args": [
+        "plan",
+        "--pace",
+        ".blackhole/e2e-pace.json",
+        "--usage",
+        ".blackhole/e2e-usage.json",
+        "--resource",
+        ".blackhole/e2e-resource.json"
+      ]
+    },
+    {
+      "forge_event": "merge-pr",
+      "pr": 21,
+      "merge_method": "squash"
+    },
+    {
+      "run": "forge-sync"
+    },
+    {
+      "run": "ci-drain"
+    },
+    {
+      "run": "ci-drain",
+      "args": [
+        "--nope"
+      ],
+      "expect_exit": 2
+    }
+  ],
+  "assert": [
+    {
+      "golden": "trace.json",
+      "covers": [
+        "script:ci-drain",
+        "behaviour:ci.async-drain"
+      ]
+    },
+    {
+      "golden": "queue.json",
+      "covers": [
+        "script:ci-drain"
+      ]
+    }
+  ]
+}

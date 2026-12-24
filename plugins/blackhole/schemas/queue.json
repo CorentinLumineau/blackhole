@@ -206,6 +206,17 @@
             "at": { "type": "string" }
           }
         },
+        "ci_watch": {
+          "type": "object",
+          "description": "Remote CI of the entry's pr on one head under pipeline.ci_mode async. Written by scripts/ci-drain.ts.",
+          "properties": {
+            "pr": { "$ref": "#/$defs/issueNumber" },
+            "head": { "type": "string" },
+            "state": { "enum": ["awaiting-ci", "ready", "needs-fix", "merged"] },
+            "awaiting_since": { "type": "string" },
+            "settled_at": { "type": ["string", "null"] }
+          }
+        },
         "adopted": {
           "type": "object",
           "properties": {

@@ -60,7 +60,7 @@ export function releaseOwnSessionHolds(issues: Issues, own: readonly string[]): 
   return out;
 }
 
-export type HeldReason = 'running' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
+export type HeldReason = 'running' | 'awaiting-ci' | 'owner-merge' | 'owner' | 'trunk-fix' | 'foreign' | 'pr-state-unknown';
 export type DrainStep =
   | { kind: 'worker'; step: DrainWorkerStep; weight: 'light' | 'heavy' }
   | { kind: 'action'; action: DrainAction; weight: 'light' }
@@ -84,6 +84,7 @@ export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (
  * What an open own PR needs next, from its notes and `pr_facts`; first match wins. Null when the
  * entry is done or has neither a PR nor a live `dispatch` stamp. An absent `pr_facts` reads as an
  * open PR with no verdict. `mergeable: null` is never clean: only an explicit false asks for a rebase.
+ * A `ci_watch` (`ci-watch.ts`) counts for the PR it was read on: red is a fix round, and one still waiting holds back only the merge, which needs no worker until CI answers.
  */
 export function drainStep(issue: QueueIssue): DrainStep | null {
   if (isDone(issue) || (typeof issue.pr !== 'number' && !issue.dispatch)) return null;
@@ -112,10 +113,13 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   const verdict = reviewVerdict(issue);
   if (verdict !== 'LGTM' && verdict !== 'NEEDS_CHANGES' && verdict !== 'CRITICAL_ISSUES') return worker('review', 'light');
   if (verdict !== 'LGTM') return issue.status === 'blocked' && BEING_RESOLVED.test(notes) ? held('running') : worker('fix-round', 'heavy');
-  if (CI_RED.test(notes)) return worker('ci-fix', 'heavy');
+  const ci = issue.ci_watch?.pr === issue.pr ? issue.ci_watch?.state : undefined;
+  if (CI_RED.test(notes) || ci === 'needs-fix') return worker('ci-fix', 'heavy');
   if (issue.pr_facts?.mergeable === false || REBASE.test(notes)) return worker('rebase', 'heavy');
   if (ARTIFACT_UNPROMOTED.test(notes)) return worker('promote-artifact', 'light');
   if (LABEL_MISSING.test(notes)) return { kind: 'action', action: 'fix-metadata', weight: 'light' };
+  // Ahead of `merge_hold`: a red answer still needs a fix round, so the run must come back for it.
+  if (ci === 'awaiting-ci') return held('awaiting-ci');
   // `merge_hold` gates the merge alone, so every earlier step still runs.
   if (issue.merge_hold === true) return held('owner-merge');
   return { kind: 'action', action: 'merge-gate', weight: 'light' };
@@ -303,10 +307,10 @@ export type WavePlan = {
   pause: boolean;
   idle: boolean;
   /**
-   * Set when nothing runs and nothing can start: `wait-foreign` while another lane or session holds work here (plan again
+   * Set when nothing runs and nothing can start: `wait-ci` while an own reviewed pull request waits for its CI (`pipeline.ci_mode: async`), `wait-foreign` while another lane or session holds work here (plan again
    * later), `parked` when what is left waits for a person or another issue, `empty` when nothing is left.
    */
-  rest?: 'wait-foreign' | 'parked' | 'empty';
+  rest?: 'wait-ci' | 'wait-foreign' | 'parked' | 'empty';
   /** Listed issues that left an initiative milestone this wave; absent when none did (`wave-group.ts` `milestoneUnits`). */
   milestoneDrops?: Array<MilestoneDrop & { repo: string }>;
   missingGates: Array<'pace' | 'usage' | 'resource'>;
@@ -626,7 +630,7 @@ export function planWave(input: WaveInput): WavePlan {
   const stopped = held.some((h) => h.reason === 'no-slot' || h.reason === 'no-new-starts');
   const still = !pause && !live && !stopped && !units.length && !actions.length && !deferred.length;
   const left = campaigns.flatMap((c) => Object.values(c.issues).filter((i) => !isDone(i)));
-  const rest = !left.length ? 'empty' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : 'parked';
+  const rest = !left.length ? 'empty' : held.some((h) => h.reason === 'awaiting-ci') ? 'wait-ci' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : 'parked';
   return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(still ? { rest } : {}), ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 

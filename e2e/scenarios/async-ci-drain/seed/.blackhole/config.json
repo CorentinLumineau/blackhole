@@ -1,0 +1,18 @@
+{
+  "repo": "acme/widgets",
+  "target_branch": "main",
+  "forge": "github",
+  "merge_mode": "immediate",
+  "parallel_max": 4,
+  "pipeline": {
+    "ci_mode": "async"
+  },
+  "merge_ready": {
+    "required_checks": [
+      "unit"
+    ]
+  },
+  "docs_governance": {
+    "enabled": false
+  }
+}

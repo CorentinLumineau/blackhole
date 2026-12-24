@@ -48,6 +48,9 @@ distinct domains and files, no shared members (`sessionLotsConflict`,
 `bun run scripts/session-lot.ts disjoint --leads <a,b[,c...]>`). Overlapping lots
 are held `overlap` by `planWave`. `single` stays one issue per worktree.
 
+With `pipeline.ci_mode: async` a lot is delivered to CI, not waited for: the session records its
+pull request and takes the next lot (`ci-pipeline.md`).
+
 ## Gates (unchanged)
 
 A lot PR is still one reviewable PR. Independent AI review, security, local checks

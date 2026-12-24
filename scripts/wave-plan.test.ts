@@ -1065,6 +1065,34 @@ describe('wave-plan routes with no plan or no implement step', () => {
   });
 });
 
+describe('wave-plan and pipeline.ci_mode', () => {
+  const waiting = {
+    status: 'in-flight', phase: 'review', pr: 10, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 't' },
+    ci_watch: { pr: 10, head: 'sha', state: 'awaiting-ci', awaiting_since: 't', settled_at: null },
+  };
+  const config = (pipeline?: unknown) => ({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, ...(pipeline ? { pipeline } : {}) });
+  const plan = (queue: unknown, pipeline?: unknown) => run('plan', '--campaign-dir', campaign(queue, config(pipeline)));
+
+  test('async: the next issue starts while a pull request waits for CI', () => {
+    const out = JSON.parse(plan({ issues: { '1': waiting, '2': { status: 'ready', pareto: p(10, 1) } } }, { ci_mode: 'async' }).out);
+    expect(out).toMatchObject({ actions: [], units: [{ id: 'o/a#2' }], held: [{ id: 'o/a#1', reason: 'awaiting-ci' }] });
+  });
+
+  test('async: with nothing else left the plan says to come back for CI', () => {
+    expect(JSON.parse(plan({ issues: { '1': waiting } }, { ci_mode: 'async' }).out).rest).toBe('wait-ci');
+  });
+
+  test('blocking: a watch left over from async holds nothing', () => {
+    expect(JSON.parse(plan({ issues: { '1': waiting } }).out)).toMatchObject({ actions: [{ id: 'o/a#1', action: 'merge-gate' }], held: [] });
+  });
+
+  test('an unknown mode is a usage error that names the key', () => {
+    const r = plan({ issues: {} }, { ci_mode: 'fast' });
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('pipeline.ci_mode');
+  });
+});
+
 describe('wave-plan and an approved design', () => {
   const design = (governance: boolean, staged: { note?: boolean; approved?: string; manifest?: boolean }) => {
     const dir = campaign({ issues: { '7': { status: 'ready', phase: 'plan', pareto: p(8, 5), route: { needs_design: true, body_hash: 'abc' } } } }, { repo: 'o/a', docs_governance: { enabled: governance }, parallel_max: 4 });

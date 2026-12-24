@@ -83,6 +83,7 @@ describe('orderIssues', () => {
 const openPr = (extra: QueueIssue = {}): QueueIssue => ({ status: 'in-flight', phase: 'review', pr: 10, route: {}, ...extra });
 const facts = (verdict: string | null, mergeable: boolean | null = true, state: 'open' | 'merged' | 'closed-unmerged' | 'unknown' = 'open') =>
   ({ pr_facts: { state, verdict, mergeable, read_at: '2026-12-02T00:00:00.000Z' } }) as QueueIssue;
+const watch = (state: 'awaiting-ci' | 'ready' | 'needs-fix', pr = 10): QueueIssue => ({ ci_watch: { pr, head: 'sha', state, awaiting_since: 't', settled_at: null } });
 const worker = (step: string, weight: 'light' | 'heavy'): DrainStep => ({ kind: 'worker', step, weight }) as DrainStep;
 const action = (name: string): DrainStep => ({ kind: 'action', action: name, weight: 'light' }) as DrainStep;
 const held = (reason: string): DrainStep => ({ kind: 'held', reason, weight: null }) as DrainStep;
@@ -162,6 +163,14 @@ describe('drainStep', () => {
     ['11 artifact', openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') }), worker('promote-artifact', 'light')],
     ['12 label', openPr({ notes: 'label-missing', ...facts('LGTM') }), action('fix-metadata')],
     ['13 clean', openPr(facts('LGTM')), action('merge-gate')],
+    ['async CI still running', openPr({ ...facts('LGTM'), ...watch('awaiting-ci') }), held('awaiting-ci')],
+    ['async CI running on a merge_hold PR', openPr({ ...facts('LGTM'), ...watch('awaiting-ci'), merge_hold: true }), held('awaiting-ci')],
+    ['async CI green', openPr({ ...facts('LGTM'), ...watch('ready') }), action('merge-gate')],
+    ['async CI red', openPr({ ...facts('LGTM'), ...watch('needs-fix') }), worker('ci-fix', 'heavy')],
+    ['async CI running, not reviewed yet', openPr({ ...facts(null), ...watch('awaiting-ci') }), worker('review', 'light')],
+    ['async CI red, changes requested', openPr({ ...facts('NEEDS_CHANGES'), ...watch('needs-fix') }), worker('fix-round', 'heavy')],
+    ['async CI running, conflicting', openPr({ ...facts('LGTM', false), ...watch('awaiting-ci') }), worker('rebase', 'heavy')],
+    ['a watch of another PR says nothing', openPr({ ...facts('LGTM'), ...watch('needs-fix', 999) }), action('merge-gate')],
     ['13 mergeable unread is not clean but is not a conflict', openPr(facts('LGTM', null)), action('merge-gate')],
   ] as Array<[string, QueueIssue, DrainStep]>)('row %s', (_row, issue, expected) => {
     expect(drainStep(issue)).toEqual(expected);
