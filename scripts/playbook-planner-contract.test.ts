@@ -82,7 +82,8 @@ describe('CI fix loop', () => {
 });
 
 test('--abandon parks a dirty worktree under a note that waits on the owner', () => {
-  const note = /--to blocked --notes ([\w-]+)/.exec(between(ref('phase-stop.md'), '## `--abandon` tier', '\n## '))?.[1];
+  const note = /--to blocked --notes "([^"]+)"/.exec(between(ref('phase-stop.md'), '## `--abandon` tier', '\n## '))?.[1];
+  expect(note).toContain('<worktree path>');
   const entry = { status: 'blocked', phase: 'implement', notes: note } as QueueIssue;
   expect(waitReason(entry, { '1': entry }, null).owner).toBe(true);
 });

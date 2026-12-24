@@ -16,7 +16,7 @@ import {
 } from './lib/worker-json/transcript.ts';
 import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
-import { buildPartialFlushNotes } from './lib/worker-json/partial-ingest.ts';
+import { buildPartialFlushNotes, partialFlushStatus } from './lib/worker-json/partial-ingest.ts';
 import { formatReformulationComment, postsReformulation, type Reformulation } from './lib/reformulation-surface.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -98,7 +98,7 @@ async function runHook(validate: ValidateWorkerFn): Promise<number> {
   return 0;
 }
 
-type PartialReturn = { phase_reached: string; partial_result: { branch: string | null; worktree_disposition: string; work_remaining: string } };
+type PartialReturn = { phase_reached: string; partial_result: { branch: string | null; worktree_disposition: string; work_done: string; work_remaining: string } };
 
 /** What `--print <name>` writes for a valid return: the text a playbook step posts or records as it is. Null when the return has no such part. */
 const PRINTS: Record<string, (payload: Record<string, unknown>) => string | null> = {
@@ -107,8 +107,9 @@ const PRINTS: Record<string, (payload: Record<string, unknown>) => string | null
   'partial-notes': (payload) => {
     if (payload.status !== 'partial') return null;
     const { phase_reached, partial_result: result } = payload as PartialReturn;
-    return buildPartialFlushNotes(phase_reached, result.branch, result.worktree_disposition, result.work_remaining);
+    return buildPartialFlushNotes(phase_reached, result.branch, result.worktree_disposition, result.work_done, result.work_remaining);
   },
+  'partial-status': (payload) => (payload.status === 'partial' ? partialFlushStatus((payload as PartialReturn).partial_result.worktree_disposition) : null),
 };
 
 function parseCliArgs(argv: string[]) {
@@ -352,7 +353,7 @@ async function main() {
         '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter|auditor> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       --receipt refuses a return the wave receipt does not hold for (role, issue) (V-WAVE-02); it requires --issue\n' +
-        '       --print <reformulation-comment|partial-notes> also writes that text of a valid --file or --json return\n' +
+        '       --print <reformulation-comment|partial-notes|partial-status> also writes that text of a valid --file or --json return\n' +
         '       add --enum-source <tree root> to any of the above to read the role schema enums\n' +
         '       from that tree instead of this one — role resolution stays local (exit 2 when the\n' +
         '       named tree holds no validator module, or when the flag carries no value)',

@@ -29,12 +29,19 @@ stash, reset, commit in or remove it; report the path to the owner.
 git worktree list
 git -C <scratchpad>/wt-<issue> status --porcelain
 git -C <scratchpad>/wt-<issue> stash list
+git fetch --prune origin
+git -C <scratchpad>/wt-<issue> log --oneline HEAD --not --remotes=origin
 ```
 
 **Dirty** when:
 
 - `git status --porcelain` is non-empty for the worktree, **or**
 - stash entries reference the worktree path or carry recovery tags (`recovery-issue-<N>`, `recovery-abort-wt-<issue>`, `recovery-plan-missing-<N>`).
+
+**Unpushed** when the `log` command prints a commit: no branch on the remote holds it. A clean `status` does not show it, and
+`@{u}` is unset on most campaign worktrees, so it is no proof. A failed fetch or `log` counts as unpushed.
+Push it to its own branch, never with force: `git -C <scratchpad>/wt-<issue> push origin HEAD:refs/heads/<branch>`.
+If that fails, keep the worktree and use §7 with its path in the note.
 
 ---
 
