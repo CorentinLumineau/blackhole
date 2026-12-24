@@ -1394,7 +1394,14 @@ describe('validate-worker-json CLI mode', () => {
     partial.partial_result.work_remaining = 'Open PR,\nrun lint.';
     const result = await printOf('implementer', partial, 'partial-notes');
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:remaining=Open PR, run lint.\n');
+    expect(result.stdout).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:done=Implemented the endpoint and its unit tests; PR not yet opened.:remaining=Open PR, run lint.\n');
+  });
+
+  test('--print partial-status says where the issue goes', async () => {
+    const partial = readFixture('implementer-partial.json');
+    expect((await printOf('implementer', partial, 'partial-status')).stdout).toBe('ready\n');
+    partial.partial_result = { ...partial.partial_result, worktree_disposition: 'dirty-uncommitted', branch: null };
+    expect((await printOf('implementer', partial, 'partial-status')).stdout).toBe('blocked\n');
   });
 
   test.each([

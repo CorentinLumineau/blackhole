@@ -197,20 +197,19 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
 
 1. **Phase**: leave `queue.json`'s `phase` at `partial_result.phase_reached` — never advance on
    a partial return, however much work looks done.
-2. **Status & notes**: set `status: blocked`, `notes:` the line that `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts
-   --role <role> --file <return JSON> --print partial-notes` prints — reusing the
-   existing free-form `notes` convention (`queue-dag.md`), same pattern as
-   `awaiting-ruling-recheck`/`blocked-escalated:Permanent:<reason>`, not a new queue schema
-   field. `status: blocked` is a scheduling label ("needs a human or a resumed worker"), not a
-   claim about the work.
+2. **Status & notes**: run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/lifecycle.ts move --campaign-dir <abs .blackhole> --issue <N> --to <status> --notes <line>`
+   with what `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/validate-worker-json.ts --role <role> --file <return JSON> --print partial-status`
+   and `--print partial-notes` print. A `pushed` or `clean` flush is `ready`, so the next wave offers it again at
+   its phase; a `dirty-uncommitted` one is `blocked` under `awaiting-recovery-approval`, so the owner
+   is shown it. The line reuses the free-form `notes` convention (`queue-dag.md`), not a new queue schema field.
 3. **Worktree safety**: `worktree_disposition: dirty-uncommitted` never authorizes worktree
    removal — `blackhole-protocol.md` § Branch & Worktree Hygiene's dirty-check refusal applies
    unchanged. `pushed` leaves the worktree eligible for the same mergeable-release conditions
    as any other worktree; a partial branch with no open PR simply never meets them yet.
 4. **Never drop**: append `new_findings` (if any) exactly as any other return would
    (`blackhole-protocol.md` § Never drop findings does not suspend for a partial return).
-5. **Resume**: the next turn that dispatches this issue reads the `notes` string from step 2,
-   re-spawns the same role at `phase_reached`, and briefs it with `work_done`/`work_remaining`
+5. **Resume**: the turn that dispatches this issue reads the `notes` string from step 2,
+   re-spawns the same role at `phase_reached`, and briefs it with its `branch`, `done` and `remaining` parts
    verbatim in the 5-Field Delegation Contract's Objective field — the same
    Failed-Approaches-entries convention already used to avoid re-attempting dead ends (§ Error
    Classification above, cited not restated) — so the resumed worker continues instead of

@@ -128,18 +128,18 @@ them.
 
 1. **Kill** every worker in `## In-flight workers` (today's mechanism — `interrupt: true` /
    harness-equivalent hard stop). Only this tier may do so.
-2. **Reset, don't drift** — for each just-killed worker's issue, run `bun run scripts/lifecycle.ts move
-   --campaign-dir <abs .blackhole> --issue <N> --to ready` (or `--to blocked --notes awaiting-recovery-approval` if
-   step 3 finds a dirty worktree), which also clears its dispatch stamp, and remove its row from `## In-flight workers`. This is a direct action the stop procedure
+2. **Reset, don't drift** — once step 3 has checked its worktree, for each just-killed worker's issue, run `bun run scripts/lifecycle.ts move
+   --campaign-dir <abs .blackhole> --issue <N> --to ready` (or `--to blocked --notes "awaiting-recovery-approval: <worktree path>"` if
+   step 3 finds a dirty worktree or commits it cannot push), which also clears its dispatch stamp, and remove its row from `## In-flight workers`. This is a direct action the stop procedure
    performs itself — the orchestrator already knows no worker is running. Release each reset
    issue's claim (`orchestrator-dispatch.md` § Lane claim and release), then run
    `bun run scripts/release-claims.ts --campaign-dir .blackhole --issues <just-reset issues>` for the
    contract claim labels (§ Contract claim labels there; a comma list with no spaces, and the flag is left out when no issue was reset). It is not the
    `recovery-protocol.md` §9 drift-detection case: §9 detects a worker that finished silently and
    left an artifact; an abandoned worker leaves no artifact to detect.
-3. **Worktree dirty-check** — for every affected worktree, run `recovery-protocol.md` §2
-   detection and, if dirty, its §4 decision tree by reference (do not restate abort/split/
-   cherry-pick here). Never silently discard a dirty worktree.
+3. **Worktree dirty-check** — for every affected worktree, before step 2 resets its issue, run `recovery-protocol.md` §2
+   detection: push the commits it finds unpushed, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
+   cherry-pick here). Never silently discard a dirty worktree, and name in the report each path whose push failed.
 4. **Drift heal pass** — run `recovery-protocol.md` §9 by reference across all in-flight
    issues (not only the ones just killed) as a general consistency sweep.
 5. **Terminate side-processes** — the memory watchdog, via the variable-indirection form so

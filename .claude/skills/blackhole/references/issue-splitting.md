@@ -65,7 +65,7 @@ Labels: target `size:s` or `size:m`. If child still too large → split again in
 
 ## Parent issue after split
 
-- Parent `status: blocked`, `phase: handle` or `done` (tracking only)
+- Parent `status: blocked`, `phase: done` (tracking only)
 - Remove the forge `ready` label at once (`gh issue edit <parent> --repo <owner/name> --remove-label ready`, or the REST fallback in `forge-channels.md`) and comment the child issue list on the parent, so no other lane claims it (#1901/#1884 on #1846/#1870)
 - Word the parent's queue `notes` to contain `tracking issue` (e.g. `tracking issue: children #A, #B`): forge sync releases a blocked entry once every `#N` in its notes landed, unless the notes match `NEVER_RELEASE` (`scripts/lib/forge-sync.ts`), which has `tracking issue` as a member. A range such as `#2300-#2306` parses only its first `#N`, so without the phrase the parent is released early (#2118, #2137)
 - Close parent when all children merged, or keep open as epic tracker
