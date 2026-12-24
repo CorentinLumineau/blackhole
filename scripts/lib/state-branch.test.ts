@@ -12,7 +12,7 @@ import { addDecision } from './campaign-status/record.ts';
 import { receiptId } from './wave-plan.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
 import { answeredHolds } from './owner-hold.ts';
-import { git, listStateFiles, mergeDecisionFiles, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { git, listStateFiles, mergeDecisionFiles, mergeDecisionsOnDisk, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -1306,6 +1306,63 @@ describe('decision files written by two slots (#2936)', () => {
         expect(readState(a, 'owner-decisions.json').decisions).toEqual([]);
       });
     });
+
+    describe('under one id', () => {
+      const later = { ...second, id: 'PD-1' };
+      const answeredFor = (evidence: string | undefined, refs = [7]) => ({ ...answered('PD-1', 'resume?', 'Yes', refs), ...(evidence ? { evidence } : {}) });
+      const slot = (decisions: Json[], owner: Json[] = []) => ({ pending: { next_id: 2, decisions }, owner: { decisions: owner } });
+      const mergeSlots = (local: Json, remote: Json) => {
+        const moves: Json[] = [];
+        const merged = mergeDecisionFiles({}, local, remote, (move) => moves.push(move));
+        return { parked: (merged.pending as { decisions: Json[] }).decisions, owner: (merged.owner as { decisions: Json[] }).decisions, moves };
+      };
+
+      test('the later reason is asked under the published id when the local row is the older one', () => {
+        const { parked: rows, moves } = mergeSlots(slot([{ ...first, blocks: [7, 9] }]), slot([later]));
+        expect(rows).toEqual([{ ...later, blocks: [7, 8, 9] }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-1' }]);
+      });
+
+      test('the later reason is asked under a new id when the local row is the later one', () => {
+        const { parked: rows, moves } = mergeSlots(slot([later]), slot([{ ...first, blocks: [7, 9] }]));
+        expect(rows).toEqual([{ ...later, id: 'PD-2', renumbered_from: ['PD-1'], blocks: [7, 9, 8] }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-2' }]);
+      });
+
+      test('the same reason stays one row with its id and date', () => {
+        const { parked: rows, moves } = mergeSlots(slot([first]), slot([{ ...first, blocks: [8] }]));
+        expect(rows).toEqual([{ ...first, blocks: [7, 8] }]);
+        expect(moves).toEqual([]);
+      });
+
+      test('an answer published for another reason leaves the local question parked under a new id', () => {
+        const { parked: rows, owner } = mergeSlots(slot([later]), slot([], [answeredFor(first.evidence)]));
+        expect(rows).toEqual([{ ...later, id: 'PD-2', renumbered_from: ['PD-1'] }]);
+        expect(owner).toEqual([answeredFor(first.evidence)]);
+      });
+
+      test('a local answer for another reason moves to a new id and leaves the published question parked', () => {
+        const { parked: rows, owner } = mergeSlots(slot([], [answeredFor(first.evidence)]), slot([later]));
+        expect(rows).toEqual([later]);
+        expect(owner).toEqual([{ ...answeredFor(first.evidence), id: 'PD-2', renumbered_from: ['PD-1'] }]);
+      });
+
+      test('an answer for another reason covers none of the items of a question answered in part', () => {
+        const other = { ...answeredFor(first.evidence, [8]), id: 'PD-5' };
+        const { parked: rows } = mergeSlots(slot([later], [other]), slot([], [answeredFor(second.evidence)]));
+        expect(rows).toMatchObject([{ question: 'resume?', evidence: second.evidence, blocks: [8] }]);
+      });
+
+      test.each([
+        ['the same reason', second.evidence],
+        ['no recorded reason', undefined],
+      ])('an answer with %s settles the question on either side', (_name, evidence) => {
+        const settled = slot([], [answeredFor(evidence, [7, 8])]);
+        for (const [local, remote] of [[slot([later]), settled], [settled, slot([later])]]) {
+          expect(mergeSlots(local!, remote!)).toEqual({ parked: [], owner: settled.owner.decisions, moves: [] });
+        }
+      });
+    });
   });
 });
 
@@ -1376,6 +1433,58 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       pushState(b, 'turn end');
       expect(() => resolve(b, online, 'PD-1', 'Approve')).toThrow('PD-2');
       expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+    });
+  });
+
+  describe('an id whose question the merge left with another reason', () => {
+    const pause = (repo: string, evidence: string, day: string) =>
+      writeState(repo, 'pending-decisions.json', {
+        next_id: 2,
+        decisions: [{ id: 'PD-1', question: 'resume?', options: [{ label: 'Yes' }, { label: 'No' }], recommended: 0, evidence, blocks: [7], created_at: `2026-12-${day}T00:00:00.000Z` }],
+      });
+    const reasons = (repo: string) => readState(repo, 'pending-decisions.json').decisions.map((d: Json) => [d.id, d.evidence]);
+
+    test.each([
+      ['a turn-end push', true],
+      ['the sync of resolve itself', false],
+    ])('is not answered until `decide` has listed it, when %s merged it', (_name, turnEnd) => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        record(b, offline, 'decide');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        if (turnEnd) pushState(b, 'turn end');
+        expect(() => resolve(b, online, 'PD-1', 'Yes')).toThrow('PD-1 no longer means "resume? (asked for: first reason)"');
+        expect(readState(b, 'owner-decisions.json').decisions).toEqual([]);
+        expect(reasons(b)).toEqual([['PD-1', 'second reason']]);
+        record(b, online, 'decide');
+        expect(resolve(b, online, 'PD-1', 'Yes')).toContain('Resolved PD-1');
+      });
+    });
+
+    test('is not given a second answer meant for the question answered here', () => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        resolve(b, offline, 'PD-1', 'Yes');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('PD-1 no longer means');
+        expect(reasons(b)).toEqual([['PD-1', 'second reason']]);
+        expect(readState(b, 'owner-decisions.json').decisions).toMatchObject([{ id: 'PD-2', answer: 'Yes', evidence: 'first reason' }]);
+      });
+    });
+
+    test('is never reported as renumbered to the id it had', () => {
+      slots((a, b) => {
+        pause(b, 'first reason', '19');
+        pause(a, 'second reason', '20');
+        pushState(a, 'a');
+        const tip = git(b, ['ls-remote', 'origin', STATE_BRANCH]).split('\t')[0]!;
+        git(b, ['fetch', 'origin', STATE_BRANCH]);
+        const said: string[] = [];
+        mergeDecisionsOnDisk(b, null, tip, new Set(), (line) => said.push(line));
+        expect(said).toEqual(['PD-1 "resume?" is now asked for the reason the incoming copy gave later, not for "first reason": list it with `decide` before it is answered']);
+      });
     });
   });
 

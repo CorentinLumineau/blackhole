@@ -202,7 +202,7 @@ describe('campaign-record park / decide / resolve', () => {
       'Resolved PD-1 → Approve. Unblock #12, #14 (1 still pending)',
     );
     expect(pending(dir).map((d: PendingDecision) => d.id)).toEqual(['PD-2']);
-    expect(readDecisions(dir)).toEqual([{ date: '2026-11-17', text: 'Approve the plan for #12? → Approve', id: 'PD-1', answer: 'Approve', refs: [12, 14], releases: [] }]);
+    expect(readDecisions(dir)).toEqual([{ date: '2026-11-17', text: 'Approve the plan for #12? → Approve', evidence: 'Plan PR body', id: 'PD-1', answer: 'Approve', refs: [12, 14], releases: [] }]);
 
     runRecord(['resolve', '--id', 'PD-2', '--answer', 'No', ...flags], NOW);
     expect(pending(dir)).toEqual([]);
@@ -320,7 +320,7 @@ describe('campaign-record --json-in', () => {
     const dir = campaign();
     runRecord(['park', '--json-in', writeInput(dir, parkJson), '--campaign-dir', dir], NOW);
     const record = JSON.parse(runRecord(['resolve', '--json-in', writeInput(dir, { id: 'PD-1', answer: 'Approve', date: '2026-11-18' }), '--campaign-dir', dir], NOW));
-    expect(record).toEqual({ date: '2026-11-18', text: 'Approve the plan for #12? → Approve', refs: [12, 14], id: 'PD-1', answer: 'Approve', releases: [] });
+    expect(record).toEqual({ date: '2026-11-18', text: 'Approve the plan for #12? → Approve', refs: [12, 14], evidence: 'Plan PR body', id: 'PD-1', answer: 'Approve', releases: [] });
     expect(pending(dir)).toEqual([]);
     expect(readDecisions(dir, true)).toHaveLength(1);
   });
