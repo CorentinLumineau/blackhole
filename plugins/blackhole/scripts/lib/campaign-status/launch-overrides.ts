@@ -1,4 +1,4 @@
-import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
+import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/review-artifact.ts';
 import { isObject } from '../worker-json/predicates.ts';
 import { MERGE_MODES } from '../merge-modes.ts';
 import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
@@ -84,7 +84,7 @@ export function effectiveConfig(config: Config, overridden: string[]): Effective
     'usage_budget.enabled': budget?.enabled ?? false,
     'usage_budget.five_hour.stop_workers_at': budget?.five_hour.stop_workers_at ?? null,
     'kaizen.enabled': (isObject(config.kaizen) ? config.kaizen : {}).enabled === true,
-    'docs_governance.enabled': writeGovernanceActive(config.docs_governance),
+    'docs_governance.enabled': writeGovernanceActive(config.docs_governance as DocsGovernanceConfig | undefined),
     'decisions.mode': decisionsMode(config),
     overridden,
   };

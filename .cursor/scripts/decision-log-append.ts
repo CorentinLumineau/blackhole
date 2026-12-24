@@ -188,7 +188,8 @@ export const appendDecisionRecords = (
   let skipped = 0;
   const newLines: string[] = [];
   for (const r of records) {
-    const id = r.pr ?? r.issue;
+    // The shape check above holds every record to exactly one of the two.
+    const id = (r.pr ?? r.issue) as number;
     const key = `${id}:${r.kind}`;
     if (existingKeys.has(key)) {
       skipped++;

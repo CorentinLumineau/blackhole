@@ -4,7 +4,7 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { loadManifest } from './lib/carry-staged-artifacts.ts';
 import { readJsonFile } from './lib/fs.ts';
-import { planAdopt, planAdvance, planAttempt, type AdoptionPlan } from './lib/record-adoption.ts';
+import { planAdopt, planAdvance, planAttempt, type AdoptInput, type AdoptionPlan } from './lib/record-adoption.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Records the adoption of another lane's or a bot's open PR on its queue entry (`QueueIssue.adopted`):
@@ -56,7 +56,7 @@ const archiveDir = path.join(campaignDir, 'archive');
 const now = new Date().toISOString();
 
 const plan = (): AdoptionPlan => {
-  const queue = fs.existsSync(queuePath) ? readJsonFile(queuePath, queuePath) : null;
+  const queue = fs.existsSync(queuePath) ? (readJsonFile(queuePath, queuePath) as AdoptInput['queue']) : null;
   if (sub === 'adopt') {
     const pr = positive(flags.pr);
     if (!pr) usage('--pr needs a positive PR number');

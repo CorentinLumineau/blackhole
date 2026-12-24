@@ -507,7 +507,7 @@ export const MAX_FORGE_ISSUES = 10;
 /** The `--issue` / `--issues` values of a `detect` call: null when absent, 'invalid' when malformed or beyond `MAX_FORGE_ISSUES`. */
 const issuesFlag = (flags: Flags): number[] | null | 'invalid' => {
   if (flags.issue === undefined && flags.issues === undefined) return null;
-  const raw = [flags.issue, flags.issues].flatMap((v) => (v === undefined ? [] : typeof v === 'string' ? v.split(',') : [Number.NaN]));
+  const raw = [flags.issue, flags.issues].flatMap((v): Array<string | number> => (v === undefined ? [] : typeof v === 'string' ? v.split(',') : [Number.NaN]));
   const issues = raw.map((v) => (typeof v === 'string' && /^\d+$/.test(v.trim()) && Number(v) > 0 ? Number(v) : Number.NaN));
   return issues.length && issues.length <= MAX_FORGE_ISSUES && issues.every((n) => !Number.isNaN(n)) ? [...new Set(issues)] : 'invalid';
 };
