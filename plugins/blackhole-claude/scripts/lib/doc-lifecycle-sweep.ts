@@ -80,11 +80,12 @@ type IssueResolution =
   | { kind: 'ambiguous'; issues: number[]; reason: string };
 
 const resolvePlanIssue = (fm: Record<string, string>, body: string): IssueResolution => {
-  const tiers: Array<{ source: IssueSource; issues: number[] }> = [
+  const candidates: Array<{ source: IssueSource; issues: number[] }> = [
     { source: 'frontmatter', issues: extractFrontmatterIssues(fm.issue) },
     { source: 'trigger', issues: extractTriggerIssues(fm.review_trigger) },
     { source: 'h1', issues: extractH1Issues(body) },
-  ].filter((t) => t.issues.length > 0);
+  ];
+  const tiers = candidates.filter((t) => t.issues.length > 0);
 
   if (tiers.length === 0) return { kind: 'none' };
 

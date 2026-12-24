@@ -273,13 +273,14 @@ async function readOpenPrs(adapter: ForgeAdapter, queue: QueueJson | null, now: 
 
 /** Parks one owner decision per initiative this sync paused: only the owner resumes it. Written before the queue install, as `parkLanded`. */
 function parkPaused(campaignDir: string, queuePath: string, result: ForgeSyncResult, now: string): void {
-  if (!result.paused?.length) return;
+  const { paused } = result;
+  if (!paused?.length) return;
   const stale = staleTrackedStateReason(queuePath);
   if (stale) throw new Error(`Refused to write ${queuePath}: ${stale}`);
   withDecisionsLock(campaignDir, () => {
     const before = readPendingDecisions(campaignDir);
     let file = before;
-    for (const { id, issues } of result.paused) {
+    for (const { id, issues } of paused) {
       const ini = result.queue.initiatives![id];
       const resume = `initiative-design.ts --resume --initiative ${id}`;
       const question = `Initiative ${id} (${ini.topic}) is paused by its stop rule. Resume it?`;

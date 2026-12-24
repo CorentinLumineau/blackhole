@@ -298,8 +298,8 @@ no `queue.json` field, so they never enter `depends_on` and § 6.5 write-back ne
 
 A cross-repo dependency is satisfied **only** by the other repo's forge merged state, read with
 `readPrLanding` (`scripts/lib/forge-adapter/pr-landing.ts`) — never by the queue and never by SHA
-ancestry. Open, closed-unmerged, or unreadable (failed read, unsupported forge) are all unmet;
-unreadable is never satisfied. `crossRepoBlockers(issues, read)` returns the unmet ones, and the
+ancestry. Open, closed-unmerged, folded into another PR, or unreadable (failed read, unsupported forge) are all unmet;
+unreadable is never satisfied. A folded one stays unmet even once the PR that took it over is merged: the blocker names that PR, for the body line to name instead. `crossRepoBlockers(issues, read)` returns the unmet ones, and the
 status page names each as the blocker of that issue's PR in "Merge next"
 (`mergeNextOrder`), as `waits on owner/repo#185 (cross-repo, not merged yet)`. If the open-issue
 read fails, the section says the cross-repo dependencies were not read. It is report-only: the

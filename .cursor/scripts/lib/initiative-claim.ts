@@ -52,7 +52,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     const entry = issues[String(n)];
     if (permanent.has(n)) continue;
     if (!entry) out.unsynced.push(n);
-    else if (DONE_STATUSES.includes(entry.status)) out.dropped.push({ issue: n, reason: 'closed' });
+    else if (DONE_STATUSES.includes(entry.status ?? '')) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
     else open.push(n);
   }

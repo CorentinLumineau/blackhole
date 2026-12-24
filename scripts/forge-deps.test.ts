@@ -200,6 +200,13 @@ describe('crossRepoBlockers', () => {
     expect(crossRepoBlockers([issues[0]], read).map((b) => b.state)).toEqual(['unreadable', 'unreadable', 'unreadable', 'unreadable']);
   });
 
+  test('a dependency folded into another PR stays unmet, even when that PR merged, and names it', () => {
+    const read = (): PrLanding | null => ({ ...landing('folded-into'), foldedIntoPr: 20 });
+    const [blocker] = crossRepoBlockers([{ number: 7, body: 'Depends on acme/infra#2' }], read);
+    expect(blocker).toEqual({ issue: 7, dep: { repo: 'acme/infra', number: 2 }, state: 'folded-into', foldedInto: 20 });
+    expect(crossRepoBlockerText(blocker)).toBe('waits on acme/infra#2 (cross-repo, folded into acme/infra#20, point the dependency at that one)');
+  });
+
   test('each blocker names the other repo PR and why it is unmet', () => {
     expect(crossRepoBlockerText({ issue: 6241, dep: { repo: 'acme/infra', number: 2 }, state: 'open' })).toBe(
       'waits on acme/infra#2 (cross-repo, not merged yet)',

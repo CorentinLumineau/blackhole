@@ -2,6 +2,7 @@ import type { AgentWaitSummary } from '../agent-wait.ts';
 import type { IssuesPerPr } from './issues-per-pr.ts';
 import type { WorkerContextRecord } from '../worker-context-report.ts';
 import type { UsageVerdictName, WeeklyPace } from '../usage-budget.ts';
+import type { UsageSourceName } from '../usage-source.ts';
 import type { ScaleDecision } from '../scale.ts';
 import type { PrSizingEscapeRate } from './pr-sizing-escape.ts';
 import type { ConceptApprovalRow } from './concept-rows.ts';
@@ -65,7 +66,8 @@ export type QueueIssue = {
   forge_deps?: { synced: string[]; body_cross: string[]; read_at?: string };
   /** The parent the last sub-issue sync saw on the forge, and when it was read (forge-sync.md § 6.8). */
   forge_parent?: { synced: number | null; read_at?: string };
-  size?: string;
+  /** Null when no size label is on the forge issue. */
+  size?: string | null;
   review_iteration?: number;
   rounds_to_lgtm?: number;
   reviewed_head_shas?: string[];
@@ -164,6 +166,7 @@ export type LedgerFinding = {
   summary?: string;
   deferred_to_issue?: number | null;
   issue_ref?: number | null;
+  pr_ref?: number | null;
   // ADR-042 — hook-derived rows only: occurrence count and most-recent-arrival
   // timestamp, plus the pre-existing created_at as a sort fallback when last_seen_at is absent.
   occurrences?: number;
@@ -602,7 +605,7 @@ export type BudgetPanel = {
    */
   forecast: { pct_per_hour: number | null; reaches: Array<{ pct: number; at: string | null }> } | null;
   /** The usage source the reading came from (`usage-source.ts`); null when not probed. */
-  source: 'rate-limit-cache' | 'none' | null;
+  source: UsageSourceName | null;
   /** The windows the reading shows: `five_hour` only when the plan has one. */
   windows: Array<'five_hour' | 'seven_day'>;
   /** Spending pace against `target_at_reset` over the usage history (`weeklyPace`); shown on every panel, `unknown` with a reason when it cannot be judged. */

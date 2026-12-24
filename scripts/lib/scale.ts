@@ -99,7 +99,7 @@ export function parseScaleInput(raw: unknown): { input: ScaleInput; ignored: str
     const v = raw[key];
     return v === undefined || v === null ? null : isObject(v) ? read(v) : refuse(key, 'an object or null', v);
   };
-  const oneOf = <T extends string>(key: string, values: readonly T[]): T | null => {
+  const oneOf = <const T extends string>(key: string, values: readonly T[]): T | null => {
     const v = raw[key];
     return v === undefined || v === null ? null : values.includes(v as T) ? (v as T) : refuse(key, values.join(' or '), v);
   };

@@ -35,7 +35,7 @@ export type GateCard = { questions: GateQuestion[] };
 
 export type LaunchSummaryInput = {
   report: StatusReport;
-  config: ConfigSummaryInput & Record<string, unknown>;
+  config: ConfigSummaryInput & Record<string, unknown> & { catchup?: unknown };
   budget: BudgetPanel;
   statusPage: StatusPageInput;
   /** Present for `catchup` mode: the Pacing row shows the floor reading and the Budget row the floor budget; absent: the run's Pacing row. */

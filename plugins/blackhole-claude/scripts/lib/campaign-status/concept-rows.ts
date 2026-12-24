@@ -24,7 +24,7 @@ const evidenceUrl = (evidence: string | undefined): string | undefined => eviden
  */
 export function conceptApprovalRows(
   pending: PendingRead,
-  ctx: { titleOf: (issue: number) => string; issueUrl: (issue: number) => string },
+  ctx: { titleOf: (issue: number) => string; issueUrl: (issue: number) => string | null },
 ): ConceptApprovalRow[] {
   if (!Array.isArray(pending)) return [];
   const rows: ConceptApprovalRow[] = [];

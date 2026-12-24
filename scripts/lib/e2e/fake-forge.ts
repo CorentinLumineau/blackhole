@@ -89,7 +89,7 @@ export const issueRow = (partial: ForgeState['issues'][number]): RestIssueRow =>
 /** A deterministic 40-hex head sha, so a rerun opens the same PR. */
 const shaOf = (seed: string): string => createHash('sha1').update(seed).digest('hex');
 
-export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrRow => ({
+export const prRow = (partial: ForgeState['prs'][number], repo: string): RestPrRow & Required<Pick<RestPrRow, 'base'>> => ({
   number: partial.number,
   title: partial.title,
   body: paddedBody(partial.body, partial.body_pad_bytes),
@@ -710,16 +710,14 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
     const entry = state.mergeAsync?.[id];
     if (!entry || entry.uuid !== name) return notFound(state);
     const pollCount = (entry.pollCount ?? 0) + 1;
+    const polled = (status = entry.status): ForgeState => ({ ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status } } });
     if (entry.status === 'failed') {
-      const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount } } };
-      return ok(next, { status: 'failed', details: { uuid: name, message: entry.message ?? 'merge-async failed' } });
+      return ok(polled(), { status: 'failed', details: { uuid: name, message: entry.message ?? 'merge-async failed' } });
     }
     if (entry.status === 'merged' || (entry.pollsUntilMerged !== undefined && pollCount >= entry.pollsUntilMerged)) {
-      const next = markPrMerged({ ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status: 'merged' } } }, prIndex);
-      return ok(next, { status: 'merged', details: { uuid: name, message: entry.message ?? 'Pull request was merged.' } });
+      return ok(markPrMerged(polled('merged'), prIndex), { status: 'merged', details: { uuid: name, message: entry.message ?? 'Pull request was merged.' } });
     }
-    const next = { ...state, mergeAsync: { ...state.mergeAsync, [id]: { ...entry, pollCount, status: 'pending' } } };
-    return ok(next, { status: 'pending', details: { uuid: name, message: entry.message ?? 'Merge in progress.' } });
+    return ok(polled('pending'), { status: 'pending', details: { uuid: name, message: entry.message ?? 'Merge in progress.' } });
   }
   // Only a branch's tip sha is modeled: a read by sha wants the commit's files and parents, so it stays unscripted.
   if (method === 'GET' && kind === 'commits' && path.length === 5) {

@@ -127,7 +127,7 @@ if (import.meta.main) {
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as { default_touch_paths?: string[] }) : {};
     // The budgets of a design are the fixed ones; only the protected zones come from the config.
     const sizing = { ...PR_SIZING_DEFAULTS, solo_paths: readPrSizing(config).solo_paths };
-    const proposal = designInitiative(selected !== null ? withoutOtherInitiatives(queue, selected) : (queue.issues ?? {}), sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths);
+    const proposal = designInitiative((selected !== null ? withoutOtherInitiatives(queue, selected) : queue.issues) ?? {}, sizing, planned, selected !== null ? openDrainIds(planned) : [], config.default_touch_paths);
     const settingsOnly = apply && Object.keys(settings).length > 0 && drains.length === 0 && current !== undefined;
     const clean = proposal.cycles.length === 0 && proposal.milestones.every((m) => m.budget.ok);
     if (!apply) {

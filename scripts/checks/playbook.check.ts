@@ -93,7 +93,7 @@ export const validatePlanArtifacts = (
 
   let queue: { issues?: Record<string, QueueIssue & { plan_path?: unknown }> };
   try {
-    queue = readJsonFile(queueFile, queueFile);
+    queue = readJsonFile(queueFile, queueFile) as typeof queue;
   } catch {
     return { id: 'V-PLAN-01', ok: false, detail: `${path.relative(rootDir, queueFile)}: invalid JSON` };
   }

@@ -26,7 +26,6 @@ import {
   CONFIGURED_HOSTS,
   HOST_CHOICES_PIPE,
   type ConfiguredHost,
-  type Host,
   type StateStore,
   type Surface,
 } from './lib/run-context.ts';
@@ -99,7 +98,7 @@ const main = () => {
   } catch (err) {
     fail((err as Error).message);
   }
-  const host = flags.host as Host | undefined;
+  const host = flags.host as ConfiguredHost | undefined;
   if (host !== undefined && !HOSTS.includes(host)) fail(`invalid --host ${String(host)}`);
   const surface = flags.surface as Surface | undefined;
   if (surface !== undefined && !SURFACES.includes(surface)) fail(`invalid --surface ${String(surface)}`);
