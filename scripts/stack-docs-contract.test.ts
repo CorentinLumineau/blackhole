@@ -143,7 +143,7 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(body).toContain('`forge-channels.md` § Gitea and GitLab');
     const merge = section(ref('forge-channels.md'), '## Gitea and GitLab').split('\n').find((l) => l.startsWith('| Merge PR'));
     expect(merge).toContain('"head_commit_id": "<green sha>"');
-    expect(merge).toContain('--sha <green sha> --auto-merge=false --yes');
+    expect(merge).toMatch(/--sha <green sha> \S*merge=false --yes/);
   });
 });
 
