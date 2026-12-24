@@ -15,7 +15,7 @@ what each template is for and the substitution/skip rules the scaffold follows.
 | File | Root file it seeds | Scope |
 |------|--------------------|-------|
 | `ARCHITECTURE.md.template` | `ARCHITECTURE.md` | Repo root — living codebase comprehension doc |
-| `AGENTS.md.template` | `AGENTS.md` | Repo root — behavioral config, symlinked from `CLAUDE.md` |
+| `AGENTS.md.template` | `CLAUDE.md` | Repo root — behavioral config; `AGENTS.md` is a symlink to it |
 | `DESIGN.md.template` | `DESIGN.md` | Repo root — visual design tokens, frontend-only |
 | `product-principles.md.template` | `documentation/reference/product-principles.md` | Owner-rulings ledger — unconditional, not frontend-gated, same skip-if-exists treatment as `ARCHITECTURE.md`/`AGENTS.md` |
 | `journeys.md.template` | `documentation/reference/journeys.md` | `documentation/reference/` — hunt-kind-gated: `kaizen.enabled && kaizen.kinds` includes `ux-coherence`, the first companion file activated by a hunt kind rather than project structure or frontend detection |
@@ -48,6 +48,10 @@ The scaffold step creates `ARCHITECTURE.md` / `AGENTS.md` / `DESIGN.md` /
 already exist**. An existing file — however stale — is left untouched. This makes the
 scaffold idempotent: running Phase 0 repeatedly never clobbers a companion file a human
 or agent has since edited.
+
+`AGENTS.md` is created by `companion-file-sync.ts --scaffold-agents`, which writes `CLAUDE.md`
+from `AGENTS.md.template` and links `AGENTS.md` to it. An existing `CLAUDE.md` keeps its content
+and gets the link; an existing `AGENTS.md`, file or link, stops the command before any write.
 
 ## `DESIGN.md` frontend gate
 
