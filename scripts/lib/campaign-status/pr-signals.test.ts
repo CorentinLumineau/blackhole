@@ -1,6 +1,10 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { GiteaForgeAdapter } from '../forge-adapter/gitea.ts';
+import * as gtCli from '../forge-adapter/gt-cli.ts';
 import type { ForgeCheck } from '../forge-adapter/types.ts';
-import { fakeForge, prRow } from './forge-fake.ts';
+import { ciVerdict } from '../merge-gate/ci-verdict.ts';
+import { prPlacement } from './board.ts';
+import { countedWaits, fakeForge, prRow } from './forge-fake.ts';
 import { ciOf, fetchPrSignals, reviewOf } from './pr-signals.ts';
 
 describe('ciOf / reviewOf', () => {
@@ -11,6 +15,21 @@ describe('ciOf / reviewOf', () => {
     expect(ciOf([])).toEqual({ ci: 'none', failing: [] });
     expect(ciOf([check('COMPLETED', 'SUCCESS'), check('IN_PROGRESS', null)])).toEqual({ ci: 'running', failing: [] });
     expect(ciOf([check('COMPLETED', 'SUCCESS'), check('COMPLETED', 'SKIPPED')])).toEqual({ ci: 'green', failing: [] });
+  });
+
+  test('a head whose checks were all skipped has no CI: neither the board nor the merge gate reads it as green', () => {
+    const skipped = [check('COMPLETED', 'SKIPPED', 'build'), check('COMPLETED', 'SKIPPED', 'deploy')];
+    expect(ciOf(skipped)).toEqual({ ci: 'none', failing: [] });
+    expect(ciVerdict(skipped).verdict).toBe('pending');
+    const signal = { review: 'LGTM', review_read: true, mergeable: true, ...ciOf(skipped) };
+    expect(prPlacement(signal, { delivered: true })).toMatchObject({ stage: 'review', status: 'LGTM, no CI yet' });
+  });
+
+  test.each([
+    ['queued', check('QUEUED', null)],
+    ['in progress', check('IN_PROGRESS', null)],
+  ])('skipped checks beside one that is %s read as running', (_label, unfinished) => {
+    expect(ciOf([check('COMPLETED', 'SKIPPED', 'build'), unfinished])).toEqual({ ci: 'running', failing: [] });
   });
 
   test('failed, cancelled or action-required checks fail CI and are named once, sorted', () => {
@@ -92,6 +111,24 @@ describe('fetchPrSignals, through the forge adapter', () => {
     expect(Object.keys(signals).map(Number)).toEqual([1, 5]);
     expect(signals[1]).toEqual({ review: null, review_read: true, mergeable: null, ci: 'running', failing: [] });
     expect(forge.calls.filter((c) => c.startsWith('prView:'))).toEqual(['prView:1', 'prView:2', 'prView:5']);
+  });
+
+  test('the wait of the second Gitea mergeability read is served once for all pull requests, and each keeps its own answer', async () => {
+    const answers: Record<number, boolean[]> = { 1: [false, false], 2: [false, true], 3: [true], 4: [false] };
+    const gt = spyOn(gtCli, 'runGtApiJson').mockImplementation(((_method: string, endpoint: string) => {
+      const number = Number(/pulls\/(\d+)$/.exec(endpoint)?.[1]);
+      const mergeable = answers[number]?.shift();
+      if (mergeable === undefined) throw new Error('HTTP 500');
+      return { data: { number, title: '', body: '', state: 'open', mergeable, labels: [], head: { ref: 'b', sha: 's' }, base: { ref: 'main' } }, headers: '' };
+    }) as never);
+    try {
+      const waits = countedWaits();
+      const signals = await fetchPrSignals(new GiteaForgeAdapter('host/acme/widgets', undefined, waits.wait), [1, 2, 3, 4]);
+      expect(Object.entries(signals).map(([n, s]) => [Number(n), s.mergeable])).toEqual([[1, false], [2, true], [3, true]]);
+      expect(waits.served()).toBe(1);
+    } finally {
+      gt.mockRestore();
+    }
   });
 
   // One failing read must not discard the others: each is a separate forge call and a separate fact.

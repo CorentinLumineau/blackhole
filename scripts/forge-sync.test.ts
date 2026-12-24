@@ -12,7 +12,7 @@ import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimSto
 import { GIT_REPO_ENV_VARS } from './lib/git-env-guard.ts';
 import { manifestOf } from './lib/improvement-loop/fixture.ts';
 import { ISSUE_LIMIT } from './lib/pareto-score.ts';
-import { fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
+import { countedWaits, fakeForge, prRow } from './lib/campaign-status/forge-fake.ts';
 import { drainStep, planWave } from './lib/pareto-order.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import type { ForgeIssue, ForgePr } from './lib/forge-adapter/types.ts';
@@ -178,6 +178,27 @@ describe('forge-sync from a fresh checkout (only config.json)', () => {
       expect(facts()).toMatchObject({ state: 'open', mergeable: answer });
       expect(answers).toEqual([]);
       expect(waits).toHaveLength(1);
+    });
+
+    test('is read for all PRs together, so a wait inside the read (Gitea) is served once, and a failed read costs only its own answer', async () => {
+      const heads = [1, 2, 3].map((n) => prRow(10 + n, { headRefName: `blackhole/issue-${n}-x`, body: `Closes #${n}`, mergeable: null }));
+      const adapter = fakeForge({ issues: [issue(1), issue(2), issue(3)], prs: { all: heads } });
+      const waits = countedWaits();
+      adapter.prView = async (n) => {
+        await waits.wait(0);
+        if (n === 12) throw new Error('HTTP 500');
+        return { ...heads[n - 11]!, mergeable: n === 13 };
+      };
+      const errors = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await runForgeSync(campaign(), { adapter, now: NOW });
+        const issues = read('queue.json').issues as Record<string, { pr_facts?: { mergeable: boolean | null } }>;
+        expect(['1', '2', '3'].map((n) => issues[n]?.pr_facts?.mergeable)).toEqual([false, null, true]);
+        expect(errors.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith('forge-sync: mergeability of PR #'))).toEqual([expect.stringContaining('PR #12 not read')]);
+        expect(waits.served()).toBe(1);
+      } finally {
+        errors.mockRestore();
+      }
     });
 
     test('is read from the PR when the list row leaves it unknown (Gitea), except for a draft', async () => {
