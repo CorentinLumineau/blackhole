@@ -475,6 +475,9 @@ signaled through this field's presence or absence.
 | `severity` | `LOW` \| `MEDIUM` \| `HIGH` \| `BLOCK` | yes |
 | `verification` | `CONFIRMED` \| `STALE` | yes |
 
+Two gaps of one kind at the same `file` and `line` are one finding whose `summary` names each: the
+ledger keeps one row per location, so a second finding there would be dropped as a duplicate.
+
 The hunter runs its verification pass unconditionally before returning: only `CONFIRMED`
 findings may be filed as issues — filing an unverified finding is `V-HUNT-01` (BLOCK).
 `STALE` findings (evidence no longer matches current source) are dropped, never filed.

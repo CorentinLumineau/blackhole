@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { JOURNEYS_DOC_REL_PATH } from './lib/companion-file-sync.ts';
 import { writeGovernanceActive } from './lib/merge-gate/review-artifact.ts';
@@ -14,18 +14,31 @@ const locations = (text: string) =>
     .filter((l) => /^\|(?! Heuristic|-)/.test(l))
     .map((l) => l.split('|').slice(1, 4).map((cell) => cell.trim()));
 
+const lineOf = (name: string, heuristic: string) => locations(guide(name)).find(([h]) => h.startsWith(heuristic))![2].replaceAll('`', '');
+
+// The ledger drops a finding whose code, file, line and issue match an open row.
 describe('finding locations', () => {
-  // The ledger drops a finding whose code, file, line and issue match an open row.
-  test.each(readdirSync(HUNT).filter((f) => f.endsWith('.md')))('%s gives two heuristics two dedup keys', (name) => {
-    const keys = locations(guide(name)).map(([, file, line]) => `${file.replace('workflow/pipeline', 'workflow')} | ${line}`);
-    expect(keys.filter((k, i) => keys.indexOf(k) !== i)).toEqual([]);
+  test('two whole-file gaps of one workflow differ, and neither is a real line', () => {
+    const lines = ['Missing concurrency', 'Missing `permissions:`'].map((h) => Number(lineOf('ci.md', h)));
+    expect(new Set(lines).size).toBe(2);
+    for (const line of lines) expect(line).toBeLessThan(1);
   });
 
-  test.each([
-    ['retrospective.md', 'Recurring V-code clusters', 1, 'V-code'],
-    ['backlog.md', 'Stale referent', 2, 'issue number'],
-  ] as const)('%s: two "%s" findings with one path have two keys', (name, heuristic, cell, part) => {
-    expect(locations(guide(name)).find(([h]) => h === heuristic)![cell]).toContain(part);
+  test('the location of a V-code cluster names the V-code, in the table and in the example', () => {
+    const text = guide('retrospective.md');
+    expect(locations(text).find(([h]) => h === 'Recurring V-code clusters')![1]).toMatch(/#V-[A-Z]+-\d+/);
+    expect(text).toContain('`file: "<shared-dir-prefix>/#<V-code>"`');
+    expect(text).not.toContain('"<shared-dir-prefix>/"');
+  });
+
+  test('the three backlog findings about one issue differ', () => {
+    expect(['Duplicate', 'Stale', 'Low-information'].map((h) => lineOf('backlog.md', h))).toEqual(['<higher-number>', '1', '0']);
+    expect(guide('backlog.md')).toContain('**Finding location**: `file: "issue:<number>"`, `line: 1`');
+  });
+
+  test('the hunter contract folds two gaps on one line into one finding', () => {
+    const schemas = readFileSync(join(HUNT, '..', 'worker-schemas.md'), 'utf8').split('### Finding shape (Hunter)')[1].split('\n## ')[0];
+    expect(schemas).toMatch(/same `file` and `line` are one finding/);
   });
 });
 
@@ -35,8 +48,10 @@ test('the journeys check reads the file the scaffold writes', () => {
   expect(text).not.toContain('at the repo root. **First check');
 });
 
-test('an absent docs_governance block leaves the artifact parity check on', () => {
+test('an absent docs_governance block leaves the parity checks on', () => {
   expect(writeGovernanceActive(undefined)).toBe(true);
   expect(guide('parity.md')).toContain('an absent block is on');
   expect(guide('parity.md')).not.toMatch(/absent block\/`false`/);
+  // Both gated heuristics say what the key resolves to, not only that it is set.
+  expect(guide('parity.md').match(/`docs_governance\.enabled`\s+resolves to `true`/g)).toHaveLength(2);
 });
