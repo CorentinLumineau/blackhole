@@ -54,6 +54,8 @@ export type SelfIdentity = {
   manager_session: string | null;
   /** Earlier sessions of this same campaign (`supersededSessions`), read as self, never as peers. */
   superseded: string[];
+  /** Records on this host whose host process is gone (`goneSessions`): no peer, whatever their worktree. Absent reads as none. */
+  gone?: string[];
 };
 
 export type DetectedPeer = Pick<
@@ -207,12 +209,21 @@ export function supersededSessions(records: PeerRecord[], me: SuccessorView, pid
     .map((r) => r.session);
 }
 
+/**
+ * The records on this host whose recorded host process no longer exists, in any worktree: their session is over, so the
+ * lease does not hold a peer for it. A record without a pid, from another host or from `selfSession` is never listed
+ * (fail closed: it keeps today's lease behaviour).
+ */
+export function goneSessions(records: PeerRecord[], host: string, selfSession: string, pidAlive: (pid: number) => boolean): string[] {
+  return records.filter((r) => r.session !== selfSession && r.host === host && r.host_pid !== null && !pidAlive(r.host_pid)).map((r) => r.session);
+}
+
 /** A heartbeat dated more than one lease ahead is not trusted (capped at now + lease). */
 const tooFuture = (r: PeerRecord, nowMs: number): boolean => Date.parse(r.heartbeat_at) - nowMs > PEER_LEASE_MS;
 
-/** Records of other sessions whose heartbeat is within the lease, and dated no further ahead than one lease. */
+/** Records of other sessions whose heartbeat is within the lease, and dated no further ahead than one lease, minus those whose host process is gone (`self.gone`). */
 export function livePeers(records: PeerRecord[], self: SelfIdentity, nowMs: number, leaseMs = PEER_LEASE_MS): PeerRecord[] {
-  return records.filter((r) => !isSelf(r, self) && !tooFuture(r, nowMs) && nowMs - Date.parse(r.heartbeat_at) <= leaseMs);
+  return records.filter((r) => !isSelf(r, self) && !self.gone?.includes(r.session) && !tooFuture(r, nowMs) && nowMs - Date.parse(r.heartbeat_at) <= leaseMs);
 }
 
 /**
