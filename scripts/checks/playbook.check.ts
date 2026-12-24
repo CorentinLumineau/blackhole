@@ -4,6 +4,7 @@ import { root, read, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
 import { PHASE_NAMES, PHASE_PLAYBOOK_FILES } from '../lib/build/facts.ts';
 import { walkMdFilesAbs } from '../lib/check-common.ts';
+import type { QueueIssue } from '../lib/campaign-status/types.ts';
 
 // ADR-007 T5/R2' — playbook.check.ts: cross-cutting playbook/harness self-consistency checks
 // (split from the former catch-all check file, issue #322). Phase names referenced consistently, V-codes
@@ -90,7 +91,7 @@ export const validatePlanArtifacts = (
     return { id: 'V-PLAN-01', ok: true };
   }
 
-  let queue: { issues?: Record<string, { phase?: string; status?: string; group_lead?: number; plan_path?: string }> };
+  let queue: { issues?: Record<string, QueueIssue & { plan_path?: unknown }> };
   try {
     queue = readJsonFile(queueFile, queueFile);
   } catch {
@@ -107,10 +108,11 @@ export const validatePlanArtifacts = (
     if (issue.status !== 'in-flight') continue;
     if (!issue.phase || !PLAN_REQUIRED_PHASES.has(issue.phase)) continue;
 
-    // The plan of the lead is the plan of its group; the children of an epic milestone name theirs in `plan_path`.
-    const planPath = path.join(campaignDir, 'plans', `issue-${issue.group_lead ?? id}.md`);
-    const recorded = issue.plan_path && path.join(campaignDir, 'plans', path.basename(issue.plan_path));
-    if (!fs.existsSync(planPath) && !(recorded && fs.existsSync(recorded))) {
+    // The plan of the lead is the plan of its group. A child of an epic milestone names that milestone's plan in
+    // `plan_path`; on any other entry, and after a split or a demotion, the field can still name an old plan.
+    const shared = issue.milestone_plan_id && !issue.group_lead && !issue.group_demoted ? /(?:^|\/)(issue-\d+\.md)$/.exec(String(issue.plan_path))?.[1] : undefined;
+    const planPath = path.join(campaignDir, 'plans', shared ?? `issue-${issue.group_lead ?? id}.md`);
+    if (!fs.existsSync(planPath)) {
       errors.push(`issue #${id} (${issue.phase}): missing ${path.relative(rootDir, planPath)}`);
     }
   }

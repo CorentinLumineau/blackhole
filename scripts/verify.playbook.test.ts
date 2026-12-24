@@ -244,10 +244,29 @@ describe('validatePlanArtifacts (V-PLAN-01 — #372)', () => {
     });
   });
 
-  test('a recorded plan_path counts when that plan exists, as for the children of an epic milestone', () => {
-    const child = { phase: 'review', status: 'in-flight', plan_path: '.blackhole/plans/issue-7.md' };
+  test('a child of an epic milestone needs the plan its plan_path names', () => {
+    const child = { phase: 'review', status: 'in-flight', milestone_plan_id: '5-m1', plan_path: '.blackhole/plans/issue-7.md' };
     expect(campaignWith({ '8': child }, [7])).toEqual({ id: 'V-PLAN-01', ok: true });
-    expect(campaignWith({ '8': child }, []).ok).toBe(false);
+    expect(campaignWith({ '8': child }, [])).toEqual({ id: 'V-PLAN-01', ok: false, detail: `issue #8 (review): missing ${path.join('plans', 'issue-7.md')}` });
+  });
+
+  test('a plan_path stands in for no other missing plan', () => {
+    const entry = { phase: 'implement', status: 'in-flight', plan_path: '.blackhole/plans/issue-7.md' };
+    const missing = (own: object) => campaignWith({ '8': { ...entry, ...own } }, [7]).detail;
+    expect(missing({})).toContain('issue-8.md');
+    expect(missing({ group_id: 'g1', group_lead: 1, group_members: [1, 8], milestone_plan_id: '5-m1' })).toContain('issue-1.md');
+    expect(missing({ group_demoted: true, milestone_plan_id: '5-m1' })).toContain('issue-8.md');
+    expect(missing({ plan_path: 7, milestone_plan_id: '5-m1' })).toContain('issue-8.md');
+  });
+
+  test('a design note is not a plan', () => {
+    const campaignDir = makeTempCampaign();
+    fs.mkdirSync(path.join(campaignDir, 'plans'));
+    fs.writeFileSync(path.join(campaignDir, 'plans', 'issue-8-design.md'), '# Design');
+    const queueFile = path.join(campaignDir, 'queue.json');
+    const design = { phase: 'plan', status: 'in-flight', milestone_plan_id: '5-m1', plan_path: '.blackhole/plans/issue-8-design.md' };
+    fs.writeFileSync(queueFile, JSON.stringify({ issues: { '8': design } }));
+    expect(validatePlanArtifacts(campaignDir, queueFile, campaignDir).detail).toContain(path.join('plans', 'issue-8.md'));
   });
 
   test('pass: in-flight review entry with matching plan artifact on disk', () => {
