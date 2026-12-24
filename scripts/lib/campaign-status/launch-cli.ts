@@ -17,8 +17,8 @@ import type { RateLimits } from '../rate-limit-cache.ts';
 import { parseUsage } from '../../usage-budget.ts';
 import { CampaignNotFoundError } from './state.ts';
 import { liveAccountWindows, readUsageHistory, USAGE_HISTORY_FILE } from '../usage-history.ts';
-import type { CatchupArgs, LaunchOverrides, QueueJson } from './types.ts';
-import { applyLaunchOverrides, effectiveConfig, launchRefusal, renderEffectiveConfig, type EffectiveConfig } from './launch-overrides.ts';
+import type { CatchupArgs, LaunchFlags, QueueJson } from './types.ts';
+import { effectiveConfig, flagRefusals, launchRefusal, renderEffectiveConfig } from './launch-flags.ts';
 import { pluginVersionWarning, readPluginVersion, readPluginVersionCheck } from '../plugin-drift.ts';
 import { readPluginUpdateDetail } from '../../plugin-update-signal.ts';
 import { projectIdentity } from '../../project-identity.ts';
@@ -159,7 +159,7 @@ export async function printLaunchSummary(
   asJson: boolean,
   catchupFlags: CatchupArgs | null,
   unattended: boolean,
-  launchOverrides: LaunchOverrides | null,
+  launchFlags: LaunchFlags | null,
 ) {
   let usage: RateLimits | null = null;
   if (usageJson !== null) {
@@ -176,27 +176,21 @@ export async function printLaunchSummary(
   try {
     collected = await collectStatusReport(campaignDir, skipGh, nowIso, undefined, { summaryOnly: true });
   } catch (error) {
-    if (error instanceof CampaignNotFoundError) return console.log(error.message);
-    throw error;
+    if (!(error instanceof CampaignNotFoundError)) throw error;
+    if (!launchFlags) return console.log(error.message);
+    console.error(error.message);
+    process.exit(4);
   }
-  let config = collected.state.config as Record<string, unknown>;
-  let effective: EffectiveConfig | null = null;
-  if (launchOverrides) {
-    // Headless run: overrides live in this copy only (config.json is never written), and a missing required setting stops the launch (exit 4).
-    try {
-      const applied = applyLaunchOverrides(config, launchOverrides);
-      config = applied.config;
-      effective = effectiveConfig(config, applied.overridden);
-    } catch (error) {
-      console.error(`status --summary: ${error instanceof Error ? error.message : String(error)}`);
-      process.exit(2);
-    }
-    const refusal = launchRefusal(config);
-    if (refusal) {
-      console.error(refusal);
+  const config = collected.state.config as Record<string, unknown>;
+  if (launchFlags) {
+    // Headless run: nobody is there to ask, so a flag the run would not follow or a missing required setting stops the launch.
+    const refusals = [...flagRefusals(config, launchFlags), launchRefusal(config)].filter((line) => line !== null);
+    if (refusals.length) {
+      console.error(refusals.join('\n'));
       process.exit(4);
     }
   }
+  const effective = launchFlags ? effectiveConfig(config) : null;
   const host = resolveHost(campaignDir, process.env);
   const catchup = catchupFlags ? readCatchup(config, host, catchupFlags, nowS, path.join(campaignDir, USAGE_HISTORY_FILE)) : null;
   const printOnlyState = readPrintOnly(campaignDir, unattended);
