@@ -4,6 +4,7 @@ import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import { checkBatch, drainStep, heldOf, orderIssues, orderReady, planWave, readyHold, releaseOwnSessionHolds, waveOf, type DrainStep, type WaveInput } from './pareto-order.ts';
 import { checkProposal } from './wave-plan.ts';
+import { readOrchestratorSession } from './orchestrator-session.ts';
 import { PR_SIZING_DEFAULTS, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
@@ -775,6 +776,21 @@ describe('planWave grouping', () => {
 
   test('without sizing nothing is grouped', () => {
     expect(planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4 }).units.every((u) => u.members === undefined)).toBe(true);
+  });
+
+  test('a batch session groups related issues even when effective pr_sizing is issue', () => {
+    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
+    const batch = readOrchestratorSession({ orchestrator_session: { granularity: 'batch' } });
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 1, sizing: issueMode, session: batch });
+    expect(plan.units.map((u) => [u.id, u.members])).toEqual([['r#1', [1, 2]]]);
+    expect(plan.held).toEqual([{ id: 'r#2', issue: 2, reason: 'grouped', detail: ['r#1'] }]);
+  });
+
+  test('an initiative session does not add affinity groups on top of issue mode', () => {
+    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
+    const initiative = readOrchestratorSession({ orchestrator_session: { granularity: 'initiative' } });
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4, sizing: issueMode, session: initiative });
+    expect(plan.units.every((u) => u.members === undefined)).toBe(true);
   });
 });
 

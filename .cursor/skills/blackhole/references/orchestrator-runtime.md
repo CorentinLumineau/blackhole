@@ -307,7 +307,17 @@ after reading checkpoint and forge sync:
 
 **MUST** complete `recovery-protocol.md` §5 orchestrator checklist before spawning
 `implementer` when any in-flight issue has a dirty worktree or recovery stash. Do not spawn
-implementer until worktree scope matches a single issue.
+implementer until worktree scope matches a single session unit (one issue, or one recorded lot:
+`orchestrator-session.md`).
+
+## Orchestrator session topology
+
+`orchestrator_session` (`config-template.md`, `orchestrator-session.md`) picks the thread,
+worktree and PR shape. `single` is one issue per worktree and PR. `batch` / `initiative` keep one
+long orchestrator thread (~90–120 min) on `wt-<lead>`, spawn each sub-task as a fresh-context
+worker, open one PR per lot (`Closes #N` per member), and write `.blackhole/session-handoff.json`
+at slot end (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`). Quality, security, independent AI
+review, local checks and CI stay on that PR; granularity never skips a gate.
 
 ## Incident Mode
 

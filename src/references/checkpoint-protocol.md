@@ -200,3 +200,7 @@ above:
 ```
 CHECKPOINT: turn <N> | in-flight: #<issues> | LEDGER OPEN: <count> | BLOCKED-ESCALATED: #<issue>[,#<issue>...]
 ```
+
+A `batch` / `initiative` session also writes `.blackhole/session-handoff.json` at slot end
+(`bun run scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`,
+`orchestrator-session.md`). The next session continues the same lot from that file.
