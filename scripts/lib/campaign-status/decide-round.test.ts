@@ -127,6 +127,13 @@ describe('campaign-record decide', () => {
     expect(out.report).toContain('- Weekly points used: weekly 61% (+21 points since the last round), 5-hour 92%.');
   });
 
+  test('a weekly usage below the last round\'s is reported as a reset, not as a difference', () => {
+    const dir = probedCampaign({ merge_mode: 'leave-open' }, QUEUE);
+    fs.writeFileSync(path.join(dir, DECIDE_BASELINE_FILE), JSON.stringify({ at: '2026-11-16T20:00:00.000Z', done: [1], weekly_pct: 80 }));
+    const out = JSON.parse(runRecord(['decide', '--campaign-dir', dir], NOW));
+    expect(out.report).toContain('- Weekly points used: weekly 61% (the weekly window was reset since the last round), 5-hour 92%.');
+  });
+
   test.each([
     ['does not parse', '{not json'],
     ['is not a baseline', '{"at":"soon"}'],

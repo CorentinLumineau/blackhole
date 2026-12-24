@@ -119,8 +119,9 @@ function budgetUsed(b: BudgetPanel, baseline: DecideBaseline | null): string {
   const parts: string[] = [];
   if (b.weekly_pct !== null) {
     const start = baseline?.weekly_pct;
-    const delta = typeof start === 'number' ? ` (+${Number((b.weekly_pct - start).toFixed(2))} points since the last round)` : '';
-    parts.push(`weekly ${b.weekly_pct}%${delta}`);
+    const points = typeof start === 'number' ? Number((b.weekly_pct - start).toFixed(2)) : null;
+    const since = points === null ? '' : points < 0 ? ' (the weekly window was reset since the last round)' : ` (+${points} points since the last round)`;
+    parts.push(`weekly ${b.weekly_pct}%${since}`);
   }
   if (b.five_hour_pct !== null) parts.push(`5-hour ${b.five_hour_pct}%`);
   return parts.join(', ') || 'no usage window read';
