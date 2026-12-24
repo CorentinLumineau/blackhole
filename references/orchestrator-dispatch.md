@@ -474,13 +474,16 @@ row above for that issue, and plan the wave again. `--check` and `--release` tak
 renews the claim and answers `OWN`; an expired claim that this session may take over without the 4 hours
 is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
+The push of a stopped worker's commits (`recovery-protocol.md` §2) needs this check too, before `push-recovered.ts`: on `LOST`, or when the
+check fails with no verdict (exit 1), do not push, keep the worktree and use §7 there with its path in the note.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after
 a `CLAIMED` or `RECLAIMED` claim and before its `dispatch` stamp (a label left there holds the unit as `peer-claim` in
 `wave-plan`, `labelClaims`, for a session with no registry record, until the claim's lease has passed), on `stop --abandon` and on a
 `stop --now` worker that falls back to abandon, and on a stop for a claim with no open own PR. A claim
-with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing.
+with an open PR stays until merge: the lease covers an abandoned one. `NOT-HELD` touches nothing. Never release an issue
+whose check answered `LOST`: the label may be the new holder's.
 
 After each claim run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/peer-campaigns.ts heartbeat --turn <n>` so a long dispatch round keeps the registry lease fresh; the heartbeat is written by events, never by a timer.
 

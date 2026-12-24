@@ -21,7 +21,7 @@ owner) with label `needs-chef` and a short comment saying why. This is a PR-qual
 fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.6).
 
 **Own PR:** head ref is `<lane>/issue-N` or `<lane>/issue-N-<slug>` (`V-BRANCH-03`; `blackhole/` when no lane is set). An omitted head ref is treated as own
-(the merge protocol already only considers campaign issues). Any other head is a hold, and so is a head in a fork whatever its branch name.
+(the merge protocol already only considers campaign issues), an empty one exits `2`. Any other head is a hold, and so is a head in a fork whatever its branch name.
 
 **Low-risk:** the changed-file list (and optional unified diff) touches **none** of:
 
@@ -52,7 +52,7 @@ with no extra held paths, and an invalid value for either key is a usage error (
 `--name-status` is `git diff --name-status origin/<target_branch>...<PR head sha>`, the head fetched first (or, for GitHub API
 without a local fetch, `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | if .status == "renamed" and .previous_filename then "R\t\(.previous_filename)\t\(.filename)" elif .status == "copied" and .previous_filename then "C\t\(.previous_filename)\t\(.filename)" elif .status == "removed" then "D\t\(.filename)" elif .status == "added" then "A\t\(.filename)" else "M\t\(.filename)" end'`).
 `--patches` is `git diff origin/<target_branch>...<PR head sha>`, which has no size limit (`gh pr diff` fails above 300 files); without it, `deletes-data` is path/status only.
-Every file of the list must be in it: an empty, partial or unreadable one exits `2` and names the missing files. An empty or
+Every file of the list must be in it, whole: an empty, partial, cut or unreadable one exits `2` and names the files. `patches` in the `--files` JSON follows the same rule and must be a list. An empty or
 malformed diff snapshot exits `2` (fail-closed) rather than certifying `automerge: true`. Stdout
 is the verdict JSON including a ready-to-post `comment` that starts with `needs-chef:`.
 

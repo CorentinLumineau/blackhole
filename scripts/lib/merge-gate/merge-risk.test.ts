@@ -7,6 +7,7 @@ import { makeTempDir } from '../fs.ts';
 import {
   classifyMergeRisk,
   filesFromNameStatus,
+  filesWithoutPatch,
   isBlackholeCampaignBranch,
   isDocPath,
   isTestPath,
@@ -409,6 +410,59 @@ describe('filesFromNameStatus / patchesFromUnifiedDiff', () => {
     expect(moved).toMatchObject({ path: 'new b/a.ts', previousPath: 'old b/a.ts' });
   });
 
+  test('a file is covered only when each hunk holds the lines its header announces', () => {
+    const isCut = (...lines: string[]) =>
+      filesWithoutPatch([{ path: 'a.ts', status: 'M' }], patchesFromUnifiedDiff(['diff --git a/a.ts b/a.ts', ...lines].join('\n'))).length > 0;
+    const hunk = ['--- a/a.ts', '+++ b/a.ts', '@@ -1,3 +1,3 @@ fn', ' one', '-two', '+TWO', ' three'];
+    expect(isCut(...hunk)).toBe(false);
+    expect(isCut(...hunk, '\\ No newline at end of file', '@@ -9 +9,0 @@', '-- nine', '')).toBe(false);
+    expect(isCut('@@ -1,2 +1,2 @@', '-two', '\\ No newline at end of file', '+TWO', '', '')).toBe(false);
+    for (let kept = 1; kept < hunk.length; kept++) {
+      expect(isCut(...hunk.slice(0, kept))).toBe(true);
+      expect(isCut(...hunk.slice(0, kept), '')).toBe(true);
+    }
+    expect(isCut('@@ -1,3 +1,3 @@', ' one', 'error: connection reset')).toBe(true);
+    expect(isCut('@@ -1,3 +1,3 @@', ' one', '@@ -9 +9 @@', '-nine', '+NINE')).toBe(true);
+    for (const header of ['@', '@@ -1,3', '@@ -1,3 +1,3']) expect(isCut(...hunk, header)).toBe(true);
+  });
+
+  test('a file replaced by another type has two sections, and both must be whole', () => {
+    const missing = (text: string) => filesWithoutPatch([{ path: 'a.ts', status: 'T' }], patchesFromUnifiedDiff(text));
+    const gone = 'diff --git a/a.ts b/a.ts\ndeleted file mode 120000\n--- a/a.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-b.ts\n\\ No newline at end of file\n';
+    const added = 'diff --git a/a.ts b/a.ts\nnew file mode 100644\n--- /dev/null\n+++ b/a.ts\n@@ -0,0 +1,2 @@\n+one\n';
+    expect(missing(`${gone}${added}+two\n`)).toEqual([]);
+    expect(missing(gone + added)).toEqual(['a.ts']);
+    for (const half of [gone, `${added}+two\n`, `${gone}diff --git a/a.t`]) expect(missing(half)).toEqual(['a.ts']);
+    expect(filesWithoutPatch([{ path: 'a.ts', status: 'M' }], patchesFromUnifiedDiff(gone))).toEqual(['a.ts']);
+    expect(filesWithoutPatch([{ path: 'a.ts', status: 'D' }], patchesFromUnifiedDiff(gone))).toEqual([]);
+    expect(filesWithoutPatch([{ path: 'a.ts', status: 'T' }], [{ path: 'a.ts', patch: '@@ -1 +1 @@\n-b.ts\n+one' }])).toEqual([]);
+  });
+
+  test('a section without a hunk is whole only when it ends where git ends one', () => {
+    const isCut = (...lines: string[]) =>
+      filesWithoutPatch([{ path: 'a.ts', status: 'M' }], patchesFromUnifiedDiff(['diff --git a/a.ts b/a.ts', ...lines].join('\n'))).length > 0;
+    const moved = ['rename from old.ts', 'rename to a.ts'];
+    for (const whole of [
+      ['old mode 100644', 'new mode 100755'],
+      ['new file mode 100644', 'index 0000000..e69de29'],
+      ['new file mode 100644', `index ${'0'.repeat(40)}..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391`],
+      ['index 1..2 100644', 'Binary files a/a.ts and b/a.ts differ'],
+      ['index 1..2 100644', 'GIT binary patch', 'literal 1', 'Ic${NkU|;|M00aO5'],
+      ['similarity index 100%', ...moved],
+    ]) expect(isCut(...whole)).toBe(false);
+    for (const cut of [
+      ['inde'],
+      ['deleted fi'],
+      ['old mode 100644', 'new mode 1007'],
+      ['index e69de29..cc1f647 100644'],
+      ['new file mode 100644', 'index 0000000..0'],
+      ['index 1..2 100644', '--'],
+      ['index 1..2 100644', '--- a/a.ts', '+++ '],
+      ['index 1..2 100644', 'Binary files a/a.ts and'],
+      ['similarity index 90%', ...moved],
+    ]) expect(isCut(...cut)).toBe(true);
+  });
+
   test('a headerless blob is one patch so a raw SQL snippet still classifies', () => {
     expect(patchesFromUnifiedDiff('DELETE FROM t').map((p) => p.path)).toEqual(['(patch)']);
   });
@@ -482,7 +536,7 @@ describe('merge-risk CLI', () => {
     const names = path.join(tmp, 'names.txt');
     const diff = path.join(tmp, 'pr.diff');
     fs.writeFileSync(names, 'M\tsrc/cleanup.ts\n');
-    fs.writeFileSync(diff, 'diff --git a/src/cleanup.ts b/src/cleanup.ts\n+ DROP TABLE users;\n');
+    fs.writeFileSync(diff, 'diff --git a/src/cleanup.ts b/src/cleanup.ts\n@@ -0,0 +1 @@\n+ DROP TABLE users;\n');
     const result = run(['--name-status', names, '--patches', diff, '--head-ref', 'blackhole/issue-3', '--head-is-fork', 'false']);
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).reasons.map((r: { category: string }) => r.category)).toContain('deletes-data');
@@ -494,7 +548,7 @@ describe('merge-risk CLI', () => {
       snap,
       JSON.stringify({
         files: [{ path: 'package.json', status: 'M' }],
-        patches: [{ path: 'package.json', patch: '-  "version": "1.0.0"\n+  "version": "1.0.1"\n' }],
+        patches: [{ path: 'package.json', patch: '@@ -1 +1 @@\n-  "version": "1.0.0"\n+  "version": "1.0.1"\n' }],
         headRef: 'blackhole/issue-1', headIsFork: false,
       }),
     );

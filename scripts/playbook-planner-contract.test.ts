@@ -87,3 +87,18 @@ test('--abandon parks a dirty worktree under a note that waits on the owner', ()
   const entry = { status: 'blocked', phase: 'implement', notes: note } as QueueIssue;
   expect(waitReason(entry, { '1': entry }, null).owner).toBe(true);
 });
+
+test('commits of a stopped worker are pushed only after the claim check, and a lost claim parks the issue for the owner', () => {
+  const check = between(dispatch, '**Check before a push', '\n\n');
+  expect(check).toMatch(/before `push-recovered\.ts`: on `LOST`, or when the\s+check fails[^.]*, do not push, keep the worktree and use §7/);
+  const notes = written(between(ref('recovery-protocol.md'), '## §7 Coordinator escalation', '\n---'), 'notes');
+  const entry = { status: 'blocked', phase: 'implement', notes } as QueueIssue;
+  expect(waitReason(entry, { '1': entry }, null).owner).toBe(true);
+});
+
+test('--abandon checks the claim of every issue and releases none that is lost', () => {
+  const abandon = between(ref('phase-stop.md'), '## `--abandon` tier', '\n## ');
+  expect(abandon).toMatch(/run `claim\.ts --check` once, even with\s+nothing to push/);
+  expect(abandon).toMatch(/answered `LOST` out of both releases/);
+  expect(between(dispatch, '**Release.**', '\n\n')).toMatch(/Never release an issue\s+whose check answered `LOST`/);
+});
