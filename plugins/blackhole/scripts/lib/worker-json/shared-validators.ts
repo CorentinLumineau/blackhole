@@ -201,11 +201,12 @@ const validateFindingVerdict =
       requireField(errors, entry, 'evidence', isNonEmptyString, 'non-empty string');
     });
 
-/** Every reader skips a verdict it does not know, so a misspelled `not_fixed` would leave its finding closed. */
+/** `recheck[]`: a misspelled `not_fixed` would leave its finding closed. */
 export function validateRecheckArray(value: unknown, path: string): string[] {
   return validateArrayOf(value, path, validateFindingVerdict(RECHECK_VERDICTS));
 }
 
+/** `verification[]`: a `refuted` entry downgrades a BLOCK, so it needs its evidence. */
 export function validateVerificationArray(value: unknown, path: string): string[] {
   return validateArrayOf(value, path, validateFindingVerdict(VERIFICATION_VERDICTS));
 }
