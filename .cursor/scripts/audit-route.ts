@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { spawnSync } from 'child_process';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, requireFlag } from './lib/argv-flags.ts';
 import { runGh } from './lib/forge-adapter/cli.ts';
 import { readScope } from './forge-scope.ts';
 import { assertCheckoutMatches, dispatchRoute, ledgerRowsFor, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue, type AuditorReturn } from './lib/audit-route.ts';
+import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
 import { readOriginUrl, resolveForgeType } from './lib/forge-detection.ts';
 import type { AuditFinding, IssueDraft } from './lib/audit-findings.ts';
 
@@ -23,10 +25,13 @@ import type { AuditFinding, IssueDraft } from './lib/audit-findings.ts';
 export type Sh = (cmd: string[], cwd?: string) => string;
 export type Gh = (args: string[], options?: { repo?: string; cwd?: string }) => string;
 
-const defaultSh: Sh = (cmd, cwd) => {
-  const r = Bun.spawnSync({ cmd, cwd, stdout: 'pipe', stderr: 'pipe' });
-  if (r.exitCode !== 0) throw new Error(`${cmd.join(' ')} failed: ${r.stderr.toString().trim()}`);
-  return r.stdout.toString().trim();
+// A remote `git` subcommand (`push`, `fetch`, ...) gets `GIT_TERMINAL_PROMPT=0` and a wall-clock timeout from
+// `gitSpawnGuard`, so an unattended audit turn cannot wedge on a stalled remote or a credential prompt (V-GITNET-01).
+export const defaultSh: Sh = (cmd, cwd) => {
+  const [bin = '', ...args] = cmd;
+  const r = spawnSync(bin, args, { cwd, encoding: 'utf-8', ...(bin === 'git' ? gitSpawnGuard(args) : {}) });
+  if (r.error || r.status !== 0) throw new Error(`${cmd.join(' ')} failed: ${gitFailureText(r) || `exit ${r.status ?? 'signal'}`}`);
+  return (r.stdout ?? '').trim();
 };
 
 const defaultGh: Gh = (args, options) => {

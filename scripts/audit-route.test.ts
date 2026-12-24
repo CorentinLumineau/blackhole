@@ -1,7 +1,7 @@
 import { describe, expect, it, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { liveOps, numberOfUrl, requireGithubForge, type Gh, type Sh } from './audit-route.ts';
+import { defaultSh, liveOps, numberOfUrl, requireGithubForge, type Gh, type Sh } from './audit-route.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
 const recorder = (
@@ -21,6 +21,36 @@ const recorder = (
     gh: (args, options) => (ghCalls.push({ args, options }), ghOut),
   };
 };
+
+describe('defaultSh', () => {
+  const initRepo = (dir: string) => {
+    defaultSh(['git', 'init', '-q', dir]);
+    defaultSh(['git', '-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'x']);
+  };
+
+  it('runs a remote git subcommand with GIT_TERMINAL_PROMPT=0 and surfaces its stderr', () => {
+    withTempDir('audit-route-sh', (dir) => {
+      initRepo(dir);
+      const helper = path.join(dir, 'remote-helper.sh');
+      const seen = path.join(dir, 'seen.txt');
+      fs.writeFileSync(helper, `#!/bin/sh\necho "prompt=$GIT_TERMINAL_PROMPT" > ${seen}\necho helper-says-no >&2\nexit 1\n`, { mode: 0o755 });
+      expect(() => defaultSh(['git', '-c', 'protocol.ext.allow=always', '-C', dir, 'push', `ext::${helper}`, 'HEAD:refs/heads/x'])).toThrow('helper-says-no');
+      expect(fs.readFileSync(seen, 'utf-8').trim()).toBe('prompt=0');
+    });
+  });
+
+  it('returns trimmed stdout of a local git command', () => {
+    withTempDir('audit-route-sh', (dir) => {
+      initRepo(dir);
+      expect(defaultSh(['git', '-C', dir, 'rev-parse', '--is-inside-work-tree'])).toBe('true');
+    });
+  });
+
+  it('surfaces the spawn error message when the binary cannot start', () => {
+    expect(() => defaultSh(['blackhole-no-such-binary-xyz'])).toThrow('blackhole-no-such-binary-xyz failed: ');
+    expect(() => defaultSh(['blackhole-no-such-binary-xyz'])).toThrow(/not found|ENOENT/i);
+  });
+});
 
 describe('numberOfUrl', () => {
   it('reads the trailing number and refuses a url without one', () => {
