@@ -71,8 +71,9 @@ combined in `runCompanionFileSync`.
 **Repair**: `repairAgentsSymlink` — a distinct regular (non-symlink) `AGENTS.md` is left
 untouched (returns `[]`, no writes). Otherwise, ensure `CLAUDE.md` exists (from
 `${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/companion-files/AGENTS.md.template` if absent, skip-if-exists), then replace
-`AGENTS.md` with symlink `AGENTS.md` → `CLAUDE.md` (remove a broken symlink first). Symlink
-only — no copy fallback.
+`AGENTS.md` with symlink `AGENTS.md` → `CLAUDE.md` (remove a broken symlink first). A `CLAUDE.md`
+link that does not resolve is left untouched too. Symlink only — no copy fallback. Bootstrap runs
+the same repair through `--scaffold-agents`, only when there is no `AGENTS.md` entry at all.
 
 ### `V-ADA-09` — `documentation/reference/journeys.md` missing `summary:` frontmatter
 

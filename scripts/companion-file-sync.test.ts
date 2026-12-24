@@ -399,6 +399,17 @@ describe.skipIf(!supportsSymlinks())('companion-file-sync CLI — --scaffold-age
     });
   });
 
+  test.each(['AGENTS.md', '../outside.md', 'CLAUDE.md'])('a CLAUDE.md link to %s, which does not resolve, stops before any write', (target) => {
+    withTempDir('scaffold-agents-', (dir) => {
+      const repo = path.join(dir, 'repo');
+      fs.mkdirSync(repo);
+      fs.symlinkSync(target, path.join(repo, 'CLAUDE.md'));
+      expect(scaffold(repo)).toEqual([]);
+      expect(fs.readdirSync(repo)).toEqual(['CLAUDE.md']);
+      expect(fs.readdirSync(dir)).toEqual(['repo']);
+    });
+  });
+
   test('the bootstrap step creates the pair with this command, not from the template by hand', () => {
     const step = /\*\*Companion-file scaffold\*\*[\s\S]*?\n3\. /.exec(fs.readFileSync(path.join(root, 'src/SKILL.md'), 'utf-8'))![0];
     expect(step).toContain('scripts/lib/companion-file-sync.ts --repo-root <path> --scaffold-agents');

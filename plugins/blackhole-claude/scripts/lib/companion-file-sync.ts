@@ -191,6 +191,9 @@ export const repairAgentsSymlink = (repoRoot: string, projectName?: string): Com
     return [];
   }
 
+  // Writing through a `CLAUDE.md` link whose target is missing would create that target, inside the repo or not.
+  if (entryAt(claudePath) && !fs.existsSync(claudePath)) return [];
+
   const repairs: CompanionRepair[] = [];
 
   if (!fs.existsSync(claudePath)) {

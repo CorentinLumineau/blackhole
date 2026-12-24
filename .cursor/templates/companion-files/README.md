@@ -51,7 +51,9 @@ or agent has since edited.
 
 `AGENTS.md` is created by `companion-file-sync.ts --scaffold-agents`, which writes `CLAUDE.md`
 from `AGENTS.md.template` and links `AGENTS.md` to it. An existing `CLAUDE.md` keeps its content
-and gets the link; an existing `AGENTS.md`, file or link, stops the command before any write.
+and gets the link; an existing `AGENTS.md`, file or link, or a `CLAUDE.md` link that does not
+resolve, stops the command before any write. The link needs symlink support (on Windows, developer
+mode or elevation): without it the command fails after `CLAUDE.md` is written, and there is no copy fallback.
 
 ## `DESIGN.md` frontend gate
 
