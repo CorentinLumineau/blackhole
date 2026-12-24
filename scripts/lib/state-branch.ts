@@ -64,6 +64,8 @@ export const git = (cwd: string, args: string[], env?: NodeJS.ProcessEnv, input?
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+type Row = Record<string, unknown>;
+
 const newerIso = (a: unknown, b: unknown): string | undefined => {
   const sa = typeof a === 'string' && a.trim() ? a : undefined;
   const sb = typeof b === 'string' && b.trim() ? b : undefined;
@@ -388,6 +390,48 @@ const mergeLedgerRows = (
   return { [key]: merged, [counter]: next };
 };
 
+const higher = (a: unknown, b: unknown): number | undefined => {
+  const numbers = [a, b].filter((n): n is number => typeof n === 'number' && Number.isFinite(n));
+  return numbers.length ? Math.max(...numbers) : undefined;
+};
+
+/** One hunt kind (`findings-ledger.md` § Field rules): counters never go down, and a band is done when either copy scanned it since the base, unless a reset cleared it. */
+const mergeHuntKind = (base: Row | undefined, local: Row, remote: Row): Row => {
+  const out = mergeRecord3Way(base, local, remote);
+  const bandsOf = (side: Row | undefined): unknown[] => (Array.isArray(side?.bands_done) ? side.bands_done : []);
+  const [was, here, there] = [bandsOf(base), bandsOf(local), bandsOf(remote)];
+  const both = [...new Set([...here, ...there])];
+  const merged: Row = {
+    waves: higher(local.waves, remote.waves),
+    waves_at_reset: higher(local.waves_at_reset, remote.waves_at_reset),
+    last_wave_at: newerIso(local.last_wave_at, remote.last_wave_at),
+    bands_done: 'bands_done' in local || 'bands_done' in remote ? both.filter((band) => !was.includes(band) || (here.includes(band) && there.includes(band))) : undefined,
+  };
+  for (const [key, value] of Object.entries(merged)) if (value !== undefined) out[key] = value;
+  // The run of dry waves is the one the last wave ended or went on with.
+  const bothRan = base === undefined || (!isDeepStrictEqual(local.dry_waves, base.dry_waves) && !isDeepStrictEqual(remote.dry_waves, base.dry_waves));
+  const last = merged.last_wave_at === local.last_wave_at ? local : remote;
+  if (bothRan && last.dry_waves !== undefined) out.dry_waves = last.dry_waves;
+  if (base === undefined && (local.exhausted === true || remote.exhausted === true)) out.exhausted = true;
+  return out;
+};
+
+const mergeHuntState = (base: unknown, local: Row, remote: Row): Row => {
+  const was = isPlainObject(base) ? base : undefined;
+  const kindsOf = (side: Row | undefined): Row => (isPlainObject(side?.kinds) ? side.kinds : {});
+  const [wasKinds, here, there] = [kindsOf(was), kindsOf(local), kindsOf(remote)];
+  const out = mergeRecord3Way(was, local, remote);
+  const loops = higher(local.loop_counter, remote.loop_counter);
+  if (loops !== undefined) out.loop_counter = loops;
+  const kinds = mergeRecord3Way(was && wasKinds, here, there);
+  for (const name of Object.keys(kinds)) {
+    const [b, l, r] = [wasKinds[name], here[name], there[name]];
+    if (isPlainObject(l) && isPlainObject(r)) kinds[name] = mergeHuntKind(isPlainObject(b) ? b : undefined, l, r);
+  }
+  if (Object.keys(kinds).length > 0) out.kinds = kinds;
+  return out;
+};
+
 /** Deterministic entity-level 3-way (or 2-way when base is absent) merge for `.blackhole/findings-ledger.json`. */
 export const mergeFindingsLedgerJson = (
   base: unknown,
@@ -404,11 +448,10 @@ export const mergeFindingsLedgerJson = (
   const merged = mergeRecord3Way(baseObj, local, remote);
   const refreshed = newerIso(local.refreshed_at, remote.refreshed_at);
   if (refreshed !== undefined) merged.refreshed_at = refreshed;
+  if (isPlainObject(local.hunt_state) && isPlainObject(remote.hunt_state)) merged.hunt_state = mergeHuntState(baseObj?.hunt_state, local.hunt_state, remote.hunt_state);
   for (const array of LEDGER_ARRAYS) Object.assign(merged, mergeLedgerRows(array, baseObj, local, remote));
   return merged;
 };
-
-type Row = Record<string, unknown>;
 
 /** One copy of the two decision files; a file the copy does not hold is undefined. */
 export type DecisionFiles = { pending?: unknown; owner?: unknown };

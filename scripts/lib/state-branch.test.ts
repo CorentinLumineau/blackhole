@@ -2234,3 +2234,51 @@ describe('decision files are written under decisions.lock', () => {
     });
   });
 });
+
+describe('merging hunt_state', () => {
+  const kind = (over: Record<string, unknown> = {}) => ({ bands_done: ['a'], waves: 2, waves_at_reset: 0, dry_waves: 0, exhausted: false, last_wave_at: '2026-12-01T00:00:00Z', ...over });
+  const ledger = (hunt_state?: unknown) => ({ findings: [], next_id: 1, ...(hunt_state ? { hunt_state } : {}) });
+  const mergeHunt = (base: unknown, local: unknown, remote: unknown) => mergeFindingsLedgerJson(base ? ledger(base) : undefined, ledger(local), ledger(remote)).hunt_state;
+  const wave = kind({ bands_done: ['a', 'b'], waves: 3, exhausted: true, last_wave_at: '2026-12-02T00:00:00Z' });
+
+  test('a wave survives a clone that only counted a loop, on either side', () => {
+    const base = { loop_counter: 10, kinds: { coverage: kind() } };
+    const counted = { ...base, loop_counter: 11 };
+    const hunted = { loop_counter: 10, kinds: { coverage: wave } };
+    const expected = { loop_counter: 11, kinds: { coverage: wave } };
+    expect(mergeHunt(base, counted, hunted)).toEqual(expected);
+    expect(mergeHunt(base, hunted, counted)).toEqual(expected);
+  });
+
+  test('waves of two kinds both survive, with and without a base, also when only one copy holds a kind', () => {
+    const local = { kinds: { bug: wave, coverage: kind(), ux: wave } };
+    const remote = { kinds: { bug: kind(), coverage: wave } };
+    const expected = { kinds: { bug: wave, coverage: wave, ux: wave } };
+    expect(mergeHunt({ kinds: { bug: kind(), coverage: kind() } }, local, remote)).toEqual(expected);
+    expect(mergeHunt(undefined, { kinds: { bug: wave, ux: wave } }, { kinds: { coverage: wave } })).toEqual(expected);
+  });
+
+  test('two waves of one kind keep the higher number, every band and the later result', () => {
+    const later = kind({ bands_done: ['a', 'c'], waves: 4, dry_waves: 1, last_wave_at: '2026-12-03T00:00:00Z' });
+    const expected = { bands_done: ['a', 'b', 'c'], waves: 4, waves_at_reset: 0, dry_waves: 1, exhausted: true, last_wave_at: '2026-12-03T00:00:00Z' };
+    for (const base of [{ kinds: { bug: kind() } }, undefined]) {
+      for (const [local, remote] of [[wave, later], [later, wave]]) {
+        const merged = mergeHunt(base, { kinds: { bug: local } }, { kinds: { bug: remote } }) as { kinds: { bug: { bands_done: string[] } } };
+        expect({ ...merged.kinds.bug, bands_done: [...merged.kinds.bug.bands_done].sort() }).toEqual(expected);
+      }
+    }
+  });
+
+  test('a reset for a new campaign clears the old bands, and keeps the wave the other clone ran meanwhile', () => {
+    const base = { kinds: { bug: kind({ bands_done: ['a', 'b'], exhausted: true }) } };
+    const reset = { kinds: { bug: kind({ bands_done: [], waves_at_reset: 2 }) } };
+    const hunted = { kinds: { bug: kind({ bands_done: ['a', 'b', 'c'], waves: 3, exhausted: true, last_wave_at: '2026-12-02T00:00:00Z' }) } };
+    const expected = { kinds: { bug: kind({ bands_done: ['c'], waves: 3, waves_at_reset: 2, last_wave_at: '2026-12-02T00:00:00Z' }) } };
+    expect(mergeHunt(base, reset, hunted)).toEqual(expected);
+    expect(mergeHunt(base, hunted, reset)).toEqual(expected);
+  });
+
+  test('a ledger without hunt_state gets none', () => {
+    expect(mergeFindingsLedgerJson(ledger(), ledger(), ledger())).not.toHaveProperty('hunt_state');
+  });
+});
