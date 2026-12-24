@@ -9,6 +9,7 @@ import {
   ownerGoneAt,
   parseRecord,
   supersededSessions,
+  goneSessions,
   withForgeLeg,
   PEER_LEASE_MINUTES,
   labelClaims,
@@ -188,6 +189,30 @@ describe('livePeers', () => {
 
   test('the same worktree path on another host is a peer', () => {
     expect(livePeers([record({ worktree: self.worktree, host: 'other-box' })], self, NOW)).toHaveLength(1);
+  });
+});
+
+describe('goneSessions', () => {
+  const alive = (pid: number) => pid === 200;
+  const there = (over: Partial<PeerRecord>) => record({ host: self.host, ...over });
+
+  test('a record on this host whose host process is gone is dead, whatever its worktree', () => {
+    const r = there({ host_pid: 300 });
+    expect(goneSessions([r], self.host, self.session, alive)).toEqual([r.session]);
+    expect(livePeers([r], self, NOW)).toHaveLength(1);
+    expect(livePeers([r], { ...self, gone: [r.session] }, NOW)).toEqual([]);
+  });
+
+  test('a live pid, no pid, another host and this session itself keep the lease behaviour', () => {
+    expect(goneSessions([there({ host_pid: 200 })], self.host, self.session, alive)).toEqual([]);
+    expect(goneSessions([there({ host_pid: null })], self.host, self.session, alive)).toEqual([]);
+    expect(goneSessions([there({ host: 'other-box', host_pid: 300 })], self.host, self.session, alive)).toEqual([]);
+    expect(goneSessions([there({ session: self.session, host_pid: 300 })], self.host, self.session, alive)).toEqual([]);
+  });
+
+  test('detectPeers reports solo once the only peer is dead', () => {
+    const r = there({ host_pid: 300 });
+    expect(detectPeers([entry(r)], { ...self, gone: [r.session] }, NOW).verdict).toBe('solo');
   });
 });
 

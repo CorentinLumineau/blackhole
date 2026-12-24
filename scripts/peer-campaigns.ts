@@ -15,6 +15,7 @@ import { ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
   claimsOf,
   detectPeers,
+  goneSessions,
   livePeers,
   sessionClaims,
   withForgeLeg,
@@ -258,6 +259,7 @@ function selfIdentity(campaignDir: string, clone: Clone, entries: RegistryEntry[
     host_session: own?.host_session ?? null,
     manager_session: readCoordination(campaignDir).manager_session,
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps),
+    gone: goneSessions(records, deps.hostname(), session, deps.pidAlive),
   };
 }
 
@@ -409,6 +411,7 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
     host_session: null,
     manager_session: null,
     superseded: predecessors(campaignDir, clone, session, id.hostScoped, records, deps),
+    gone: goneSessions(records, host, session, deps.pidAlive),
   };
   const own = records.find((r) => r.session === session);
   const nowMs = deps.nowMs();
@@ -432,6 +435,8 @@ function heartbeat(campaignDir: string, clone: Clone, turn: number, hostSession:
   const coordinated = coordination ?? own ?? replaced[0];
   // An earlier session of this campaign in this worktree (a lost token, or a host-scoped predecessor) is replaced.
   for (const r of replaced) fs.rmSync(path.join(clone.registry, `${r.session}.json`), { force: true });
+  // A record on this host whose host process is gone (any worktree) is dead: removed, its claims not inherited.
+  for (const gone of self.gone ?? []) fs.rmSync(path.join(clone.registry, `${gone}.json`), { force: true });
   const record: PeerRecord = {
     version: 1,
     session,
