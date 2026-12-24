@@ -2,9 +2,9 @@
   "schema": 1,
   "fixtureId": "implementer-tdd-and-branch",
   "specHash": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
-  "transcriptSha256": "sha256:bfdb15bd9550b0199a40fab9725f8d7b03241575b9a716f803e3352c64e5c81b",
-  "effectsSha256": "sha256:d0c8bba9a154aff18cf1d77f074bc3f036e44357a523ab04f6667e6a21efd896",
-  "recordedOn": "2026-12-23",
+  "transcriptSha256": "sha256:3a0fb4d3222d52238f8459cba91a795662e84a01a68e0a4131d9f4f11b08fa61",
+  "effectsSha256": "sha256:0fafeec484512989c48f528bdf8d0c012c9b5c9c85fbe2408647d9f5a12f402f",
+  "recordedOn": "2026-12-24",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "sonnet",
   "modelsUsed": [
@@ -12,16 +12,16 @@
     "claude-sonnet-5-6"
   ],
   "usage": {
-    "numTurns": 42,
+    "numTurns": 50,
     "inputTokens": 44,
-    "outputTokens": 9430,
-    "cacheReadTokens": 1445333,
-    "cacheCreationTokens": 55096,
-    "estimatedCostUsd": 0.45944719999999994
+    "outputTokens": 10271,
+    "cacheReadTokens": 1509345,
+    "cacheCreationTokens": 83162,
+    "estimatedCostUsd": 0.5865223999999999
   },
   "knownFailures": [],
   "recordedInputs": {
-    "composed:src/agents/implementer.md": "sha256:08a421921802114270a3c696deae678f17e6852d5d58c478aeca235a446137ba",
+    "composed:src/agents/implementer.md": "sha256:7e2e1c50fad04aa209515765bdcb51d75d98c69310aee6d3cf1a39f5497de099",
     "composed:src/agents/reviewer.md": "sha256:c6a9dc413cca4ddf3b2c7e440e9e6ba54abf4b2ce29734d703734c00a645af9e",
     "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
     "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
