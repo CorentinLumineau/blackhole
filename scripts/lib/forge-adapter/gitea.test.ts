@@ -571,14 +571,15 @@ describe('GiteaForgeAdapter', () => {
       gtApi((_m, endpoint) => {
         seen.push(endpoint);
         if (endpoint.endsWith('/pulls/9')) return { stdout: apiPr(9, { head: { ref: 'f', sha: 'abc123', repo: { full_name: 'owner/repo' } } }) };
-        return { stdout: { state: 'success', sha: 'abc123', total_count: statuses.length, statuses, ...extra } };
+        const rows = endpoint.includes('page=1&') ? statuses : [];
+        return { stdout: { state: 'success', sha: 'abc123', total_count: rows.length, statuses: rows, ...extra } };
       });
 
     test('reads the PR for its head sha, then the combined status of that commit', async () => {
       const seen: string[] = [];
       checksApi([status('build', 'success')], {}, seen);
       await new GiteaForgeAdapter('host/owner/repo').prChecks(9);
-      expect(seen).toEqual(['repos/owner/repo/pulls/9', 'repos/owner/repo/commits/abc123/status?page=1&limit=50']);
+      expect(seen).toEqual(['repos/owner/repo/pulls/9', 'repos/owner/repo/commits/abc123/status?page=1&limit=50', 'repos/owner/repo/commits/abc123/status?page=2&limit=50']);
     });
 
     test('maps each status state to one check', async () => {
@@ -610,22 +611,20 @@ describe('GiteaForgeAdapter', () => {
       expect(await new GiteaForgeAdapter('host/owner/repo').prChecks(9)).toEqual([]);
     });
 
-    // Gitea's `total_count` is the length of the page it returned, not of the whole list, so
-    // only a short page can end the read.
-    test('pages until a short page, since total_count only counts the returned page', async () => {
-      const first = Array.from({ length: 50 }, (_, i) => status(`job-${i}`, 'success'));
-      const second = [status('job-50', 'failure')];
+    test.each([50, 30])('pages until an empty page, on a server that gives at most %d rows', async (cap) => {
+      const all = [...Array.from({ length: 50 }, (_, i) => status(`job-${i}`, 'success')), status('job-50', 'failure')];
       const seen: string[] = [];
       gtApi((_m, endpoint) => {
         seen.push(endpoint);
         if (endpoint.endsWith('/pulls/9')) return { stdout: apiPr(9) };
-        const statuses = endpoint.includes('page=1') ? first : second;
+        const page = Number(/page=(\d+)/.exec(endpoint)?.[1]);
+        const statuses = all.slice((page - 1) * cap, page * cap);
         return { stdout: { total_count: statuses.length, statuses } };
       });
       const checks = await new GiteaForgeAdapter('host/owner/repo').prChecks(9);
       expect(checks).toHaveLength(51);
       expect(checks[50]).toEqual({ name: 'job-50', status: 'COMPLETED', conclusion: 'FAILURE' });
-      expect(seen.filter((e) => e.includes('/status'))).toHaveLength(2);
+      expect(seen.filter((e) => e.includes('/status'))).toHaveLength(3);
     });
 
     test('a failing read propagates instead of reading as no CI (issue #864)', async () => {

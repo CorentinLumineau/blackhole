@@ -581,9 +581,9 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
 });
 
 describe('Gitea getDependencies / setDependencies (gt api)', () => {
-  function gitea(mode: 'ok' | '404' | '403' = 'ok') {
+  const blocker = (number: number) => ({ number, pull_request: null, repository: { full_name: 'owner/repo' } });
+  function gitea(mode: 'ok' | '404' | '403' = 'ok', blockers = [blocker(12)], cap = 50) {
     const calls: string[] = [];
-    let blockers = [{ number: 12, pull_request: null, repository: { full_name: 'owner/repo' } }];
     let text = 'Closes #9';
     spies.push(
       spyOn(gtCli, 'runGtApiJson').mockImplementation(((method: string, endpoint: string, body?: unknown) => {
@@ -595,7 +595,8 @@ describe('Gitea getDependencies / setDependencies (gt api)', () => {
           const meta = body as { index: number; owner: string; repo: string } | undefined;
           if (method === 'DELETE') blockers = blockers.filter((b) => b.number !== meta!.index);
           if (method === 'POST') blockers = [...blockers, { number: meta!.index, pull_request: null, repository: { full_name: `${meta!.owner}/${meta!.repo}` } }];
-          return ok(method === 'GET' ? blockers : null);
+          const page = Number(/page=(\d+)/.exec(endpoint)?.[1]);
+          return ok(method === 'GET' ? blockers.slice((page - 1) * cap, page * cap) : null);
         }
         if (endpoint === 'repos/owner/repo/pulls/5') {
           if (method === 'PATCH') text = (body as { body: string }).body;
@@ -611,6 +612,11 @@ describe('Gitea getDependencies / setDependencies (gt api)', () => {
   test('reads the issue dependencies with the host stripped from the repo', async () => {
     gitea();
     expect(await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(issue(12, 'owner/repo'))] });
+  });
+
+  test('reads every blocker on a server that caps its pages', async () => {
+    gitea('ok', [blocker(12), blocker(13), blocker(14)], 2);
+    expect((await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([12, 13, 14].map((n) => native(issue(n, 'owner/repo'))));
   });
 
   test('adds and removes on the issue by owner, repo and index', async () => {
