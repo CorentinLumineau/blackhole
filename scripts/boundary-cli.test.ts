@@ -46,9 +46,11 @@ const auditIssue = path.join(root, 'issue.json');
 fs.writeFileSync(auditIssue, JSON.stringify({ number: 1, title: '[audit] x-analyze full — b', body: 'dimension: security\nrepo: a/b\n', labels: [{ name: 'audit' }] }));
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GH_|GITHUB_|GITLAB_|GL_|GITEA_|CAMPAIGN_CONFIG|BLACKHOLE_)/.test(k)));
-const run = (cwd: string, script: string, ...args: string[]) => {
+const run = (cwd: string, script: string, ...given: (string | Record<string, string>)[]) => {
   fs.rmSync(called, { force: true });
-  const r = spawnSync('bun', [path.join(import.meta.dir, `${script}.ts`), ...args], { cwd, encoding: 'utf-8', env: { ...env, PATH: `${bin}${path.delimiter}${env.PATH}` } });
+  const args = given.filter((a) => typeof a === 'string');
+  const extra = given.find((a) => typeof a === 'object') ?? {};
+  const r = spawnSync('bun', [path.join(import.meta.dir, `${script}.ts`), ...args], { cwd, encoding: 'utf-8', env: { ...env, ...(extra as Record<string, string>), PATH: `${bin}${path.delimiter}${env.PATH}` } });
   return { code: r.status, out: `${r.stdout}${r.stderr}`.replaceAll('\\"', '"'), called: fs.existsSync(called) };
 };
 const state = (dir: string, file = ''): string => path.join(dir, '.blackhole', file);
@@ -81,6 +83,26 @@ describe('a campaign whose origin is off the list', () => {
   });
 });
 
+describe('a linked worktree without a config keeps the boundary of the main checkout', () => {
+  const away = path.join(root, 'outside-linked');
+  git(outside, 'worktree', 'add', '--quiet', away);
+  test.each([
+    ['claim', '--check', '1'],
+    ['claim', '--release', '1'],
+    ['claim', '--claim', '1', '--lane', 'a'],
+    ['state-branch', 'push'],
+    ['state-branch', 'pull'],
+    ['merged-branch-cleanup', '--dry-run'],
+    ['wave-plan', 'check-batch', '1'],
+    ['forge-scope', 'list', 'gh', 'issue', 'list'],
+  ])('%s %s is refused', (script, ...args) => {
+    const env = script === 'forge-scope' ? { CAMPAIGN_CONFIG: state(outside, 'config.json') } : {};
+    const r = run(away, script, ...args, env);
+    expect(r).toMatchObject(REFUSED);
+    expect(r.code).not.toBe(0);
+  }, 30_000);
+});
+
 describe('a listed campaign that is given something off the list', () => {
   const queue = state(listed, 'queue.json');
   const slug = ['--repo-slug', 'acme/widgets'];
@@ -100,13 +122,50 @@ describe('a listed campaign that is given something off the list', () => {
     ['another repository', 'doc-lifecycle-sweep', '--repo-root', linked, '--apply', '--repo', 'forge.home.example/a/b'],
     ['another checkout', 'audit-route', 'run', '--issue-file', auditIssue, '--config-file', state(listed, 'config.json'), '--repo-dir', elsewhere],
     ['another host in -R', 'forge-scope', 'list', 'gh', 'issue', 'list', '-R', 'forge.home.example/a/b'],
-    ['another host in --hostname', 'forge-scope', 'list', 'glab', 'api', '--hostname=forge.home.example', 'projects'],
+    ['another host in --hostname', 'forge-scope', 'list', 'glab', 'issue', 'list', '--hostname=forge.home.example'],
     ['another host in --host', 'forge-scope', 'list', 'gt', 'issue', 'list', '--host', 'https://forge.home.example'],
   ])('%s: %s is refused', (_, script, ...args) => {
     const r = run(listed, script, ...args);
     expect(r).toMatchObject(REFUSED);
     expect(r.code === 0 && script !== 'stack-native').toBe(false);
   }, 30_000);
+
+  test('forge-scope runs no command that could keep a host for a later call', () => {
+    for (const args of [['alias', 'set', 'x', 'issue list -R forge.home.example/a/b'], ['x'], ['repo', 'view', 'localhost:9999/a/b']]) {
+      const r = run(listed, 'forge-scope', 'list', 'gh', ...args);
+      expect(r).toMatchObject({ code: 1, out: expect.stringContaining('only "gh issue list" and "gh issue create"'), called: false });
+    }
+    expect(run(listed, 'forge-scope', 'list', 'gh', 'issue', 'list', 'LOCALHOST:9999/A/B')).toMatchObject({ code: 1, out: expect.stringContaining('"localhost:9999" is not an allowed forge host'), called: false });
+  }, 30_000);
+
+  test('audit-route respects the boundary of the audited checkout too', () => {
+    const other = checkout('audited', 'https://10.20.30.40/a/b.git');
+    fs.mkdirSync(state(other));
+    fs.writeFileSync(state(other, 'config.json'), JSON.stringify({ repo: 'a/b', boundary: { forge_hosts: ['forge.home.example'] } }));
+    const r = run(listed, 'audit-route', 'run', '--issue-file', auditIssue, '--config-file', state(listed, 'config.json'), '--repo-dir', other);
+    expect(r).toMatchObject({ code: 1, out: expect.stringContaining('is not an allowed forge host'), called: false });
+  });
+
+  test('forge-scope with a config kept elsewhere whose boundary names no hosts keeps the list of the checkout', () => {
+    const scratch = path.join(root, 'domain-only.json');
+    fs.writeFileSync(scratch, JSON.stringify({ boundary: { domain: 'pro' } }));
+    expect(run(listed, 'forge-scope', 'list', 'gh', 'issue', 'list', '-R', 'forge.home.example/a/b', { CAMPAIGN_CONFIG: scratch })).toMatchObject(REFUSED);
+    expect(run(outside, 'forge-scope', 'list', 'gh', 'issue', 'list', { CAMPAIGN_CONFIG: scratch })).toMatchObject(REFUSED);
+  });
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('doc-lifecycle-sweep points gh at the origin host when the config names no forge', () => {
+    const dir = campaign('gitea-origin', 'https://gitea.work.example/acme/widgets.git');
+    fs.writeFileSync(state(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', boundary: { forge_hosts: ['gitea.work.example'] } }));
+    fs.writeFileSync(state(dir, 'queue.json'), JSON.stringify({ issues: { 7: { status: 'merged' } } }));
+    const seen = path.join(root, 'gh-host');
+    const own = path.join(root, 'gh-bin');
+    fs.mkdirSync(own);
+    writeBunCliStub(own, 'gh', `require('fs').writeFileSync(${JSON.stringify(seen)}, String(process.env.GH_HOST)); console.log('[]')`);
+    fs.mkdirSync(path.join(dir, 'documentation', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'documentation', 'plans', 'a.md'), '---\ntype: plan\nstatus: current\nissue: 7\nreview_trigger: on release\ncreated: 2026-01-01\nlast_updated: 2026-01-01\n---\n\n# Plan - Issue #7\n');
+    const r = spawnSync('bun', [path.join(import.meta.dir, 'doc-lifecycle-sweep.ts'), '--repo-root', dir, '--apply'], { cwd: dir, encoding: 'utf-8', env: { ...env, PATH: `${own}${path.delimiter}${env.PATH}` } });
+    expect({ status: r.status, host: fs.existsSync(seen) ? fs.readFileSync(seen, 'utf-8') : null }).toEqual({ status: 0, host: 'gitea.work.example' });
+  });
 
   test('initiative-claim given the campaign by --campaign-dir checks the checkout it runs in', () => {
     expect(run(elsewhere, 'initiative-claim', '--campaign-dir', state(listed), '--initiative', 'a', '--milestone', 'M1')).toMatchObject(REFUSED);

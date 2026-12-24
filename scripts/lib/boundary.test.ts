@@ -106,8 +106,10 @@ describe('hostIssue', () => {
   test('no readable host is refused, and no declared list restricts nothing', () => {
     const dir = campaign(PRO, null);
     expect(hostIssue(dir, PRO, {})).toContain('cannot be read');
-    expect(hostIssue(dir, { repo: 'acme/widgets' }, {})).toBeNull();
-    expect(hostIssue(dir, { repo: 'acme/widgets', profile: 'pro' }, {})).toBeNull();
+    for (const config of [{ repo: 'acme/widgets' }, { repo: 'acme/widgets', profile: 'pro' }]) {
+      expect(hostIssue(campaign(config, null), config, {})).toBeNull();
+      expect(hostIssue(dir, config, {})).toContain('cannot be read');
+    }
   });
 
   test('reachesHost judges a forge other than the campaign its own', () => {
@@ -238,6 +240,21 @@ test('campaignDirOf finds the campaign of a submodule and of a worktree beside a
   git(sub, 'worktree', 'add', '--quiet', path.join(root, 'sub-linked'));
   expect(campaignDirOf(path.join(root, 'sub-linked'))).toBe(inner);
 
+  // The superproject's host list holds the submodule, with and without a campaign of its own.
+  const outerDir = path.join(outer, '.blackhole');
+  fs.mkdirSync(outerDir);
+  fs.writeFileSync(path.join(outerDir, 'config.json'), JSON.stringify({ boundary: { forge_hosts: ['forge.work.example'] } }));
+  git(sub, 'remote', 'set-url', 'origin', 'https://forge.home.example/a/b.git');
+  const guards = [() => guardCheckout(sub, {}, {}), () => guardCheckout(path.join(root, 'sub-linked'), {}, {}), () => guardForge(inner, undefined, {})];
+  for (const guard of guards) expect(guard).toThrow('"forge.home.example"');
+  fs.rmSync(inner, { recursive: true });
+  for (const guard of guards) expect(guard).toThrow('"forge.home.example"');
+  expect(campaignDirOf(sub)).toBe(inner);
+  git(sub, 'remote', 'set-url', 'origin', 'https://forge.work.example/a/b.git');
+  const env: NodeJS.ProcessEnv = {};
+  guardCheckout(sub, {}, env);
+  expect(env).toEqual({ GH_HOST: 'forge.work.example' });
+
   git(root, 'clone', '--quiet', '--bare', source, bare);
   git(bare, 'worktree', 'add', '--quiet', '-b', 'one', path.join(root, 'one'));
   git(bare, 'worktree', 'add', '--quiet', '-b', 'two', path.join(root, 'two'));
@@ -285,6 +302,24 @@ describe('guardForge', () => {
     expect(() => guardForge(at('github', 'https://forge.work.example:9443/a/b.git'), undefined, env)).toThrow('run it once per campaign');
   });
 
+  test('an SSH address does not send another project to the web port of the first one', () => {
+    const web = at('github', 'http://10.20.30.40:8888/o/a.git', '10.20.30.40');
+    const ssh = at('github', 'git@10.20.30.40:o/b.git', '10.20.30.40');
+    for (const order of [[web, ssh], [ssh, web]]) {
+      const env: NodeJS.ProcessEnv = {};
+      guardForge(order[0], undefined, env);
+      expect(() => guardForge(order[1], undefined, env)).toThrow('run it once per campaign');
+    }
+  });
+
+  test('a listed private address passes with and without a port', () => {
+    for (const host of ['10.20.30.40', '192.168.7.7', '172.16.0.9', '[fd00::10]']) {
+      for (const [entry, origin] of [[host, `http://${host}:3000/o/a.git`], [host, `https://${host}/o/a.git`], [host, `ssh://git@${host}:2222/o/a.git`], [`${host}:3000`, `http://${host}:3000/o/a.git`]]) {
+        expect(() => pinnedEnv(at('github', origin, entry))).not.toThrow();
+      }
+    }
+  });
+
   test('pins the CLI of the forge the config names, as the adapter does, and else that of the origin', () => {
     const origin = 'https://gitlab.work.example/acme/widgets.git';
     const pinned = (forge?: unknown) => pinnedEnv(campaign({ repo: 'acme/widgets', ...(forge === undefined ? {} : { forge }), boundary: { forge_hosts: ['gitlab.work.example'] } }, origin));
@@ -303,6 +338,7 @@ describe('guardForge', () => {
     expect(pinnedEnv(dir)).toEqual({});
     expect(pinnedEnv(dir, { GITEA_TOKEN: 't' })).toEqual({ GITEA_TOKEN: 't', GITEA_CLI_HOST: 'http://forge.work.example:3000' });
     expect(pinnedEnv(dir, { GITEA_TOKEN: 't', GITEA_SERVER_URL: 'x' })).not.toHaveProperty('GITEA_CLI_HOST');
+    expect(pinnedEnv(at('gitea', 'https://forge.work.example/gitea/acme/widgets.git'), { GITEA_TOKEN: 't' })).toMatchObject({ GITEA_CLI_HOST: 'https://forge.work.example/gitea' });
   });
 
   test('a variable of the owner wins when listed, and is refused when not', () => {
@@ -384,6 +420,15 @@ describe('guardForge with the call it is for', () => {
     expect(env).toEqual({ GH_HOST: 'forge.work.example' });
     git('remote', 'set-url', 'origin', 'https://forge.home.example/a/b.git');
     expect(() => guardCheckout(linked, {}, {})).toThrow('"forge.home.example"');
+    // A repository of another owner: git refuses it, the campaign is still found.
+    const owner = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    try {
+      expect(() => guardCheckout(linked, {}, {})).toThrow('boundary.forge_hosts');
+    } finally {
+      if (owner === undefined) delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+      else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = owner;
+    }
     expect(() => guardCheckout(plain('https://forge.home.example/a/b.git'), {}, {})).not.toThrow();
   });
 });
@@ -416,15 +461,31 @@ describe('argsIssue', () => {
       expect({ args, issue: issue('gh', ['issue', 'create', ...args]) }).toEqual({ args, issue: null });
     }
     expect(issue('gh', ['issue', 'list', '-R', 'acme/other', '--label', 'type: bug'])).toBeNull();
-    expect(issue('glab', ['api', '-H', 'Content-Type: application/json', 'projects/1'])).toBeNull();
   });
 
   test('glab: a nested group is no host, a dotted one only when it is the campaign its own', () => {
-    expect(issue('glab', ['mr', 'list', '-R', 'group/sub/project'])).toBeNull();
-    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'], 'my.group/sub/project')).toBeNull();
-    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'])).toEqual(refused);
-    expect(issue('glab', ['mr', 'list', '-R', 'intranet/group/sub/project'])).toEqual(refused);
-    expect(issue('glab', ['mr', 'create', '-H', 'forge.home.example/o/n'])).toEqual(refused);
+    expect(issue('glab', ['issue', 'list', '-R', 'group/sub/project'])).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'my.group/sub/project'], 'my.group/sub/project')).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'My.Group/sub/project'], 'my.group/sub/project')).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'my.group/sub/project'])).toEqual(refused);
+    expect(issue('glab', ['issue', 'list', '-R', 'intranet/group/sub/project'])).toEqual(refused);
+  });
+
+  test.each(['gh', 'glab', 'gt'])('%s: a host without a dot is a host', (cli) => {
+    for (const h of ['localhost:9999', 'LOCALHOST:9999', 'intranet:3000']) {
+      for (const form of [['-R', `${h}/o/n`], [`--repo=${h}/o/n`], [`${h}/o/n`]]) expect({ form, issue: issue(cli, ['issue', 'list', ...form]) }).toEqual({ form, issue: refused });
+    }
+    if (cli !== 'glab') expect(issue(cli, ['issue', 'list', '-R', 'intranet/o/n'])).toEqual(refused);
+    const config = { repo: 'acme/widgets', boundary: { forge_hosts: ['intranet'] } };
+    expect(argsIssue(campaign(config, 'http://intranet:3000/acme/widgets.git'), config, cli, ['issue', 'list', '-R', 'intranet:3000/o/n'])).toBeNull();
+  });
+
+  test.each(['gh', 'glab', 'gt'])('%s: only issue list and issue create run for a campaign that lists its hosts', (cli) => {
+    const only = expect.stringContaining(`only "${cli} issue list" and "${cli} issue create"`);
+    for (const args of [['alias', 'set', 'x', 'issue list -R forge.home.example/o/n'], ['x'], ['extension', 'install', 'o/gh-x'], ['config', 'set', 'editor', 'x'], ['api', 'user'], ['repo', 'view'], ['issue', 'view', '1'], ['issue list'], ['-R', 'o/n', 'issue', 'list'], ['pr', 'list'], []]) {
+      expect({ args, issue: issue(cli, args) }).toEqual({ args, issue: only });
+    }
+    expect(argsIssue(campaign({}, null), {}, cli, ['alias', 'list'])).toBeNull();
   });
 
   test('gt: another checkout or remote is refused, and nothing is without a declared host', () => {

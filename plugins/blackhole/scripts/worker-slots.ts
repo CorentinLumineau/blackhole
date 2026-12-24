@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
-import { campaignConfig, hashedRepoName, sharedRepoName } from './lib/boundary.ts';
+import { boundConfig, hashedRepoName, sharedRepoName } from './lib/boundary.ts';
 import { acquireSlot, releaseSlots, resolveStore, slotStatus, DEFAULT_SLOT_LEASE_MINUTES } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <n> [--lease-minutes <m>] [--campaign-dir <dir>]
@@ -46,7 +46,7 @@ const main = (): void => {
       store,
       {
         session: text(flags, 'session'),
-        repo: sharedRepoName(campaignConfig(campaignDir), text(flags, 'repo')),
+        repo: sharedRepoName(boundConfig(campaignDir), text(flags, 'repo')),
         issue: positiveInt(flags, 'issue'),
         cap: positiveInt(flags, 'cap'),
         leaseMinutes: flags['lease-minutes'] === undefined ? DEFAULT_SLOT_LEASE_MINUTES : positiveInt(flags, 'lease-minutes'),

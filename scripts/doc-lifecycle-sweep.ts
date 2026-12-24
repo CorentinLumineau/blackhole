@@ -69,7 +69,7 @@ function main(): void {
 
   try {
     const repo = resolveApplyRepo(repoRoot, typeof flags.repo === 'string' ? flags.repo : undefined);
-    guardCheckout(repoRoot, { queue: queuePath, repo });
+    guardCheckout(repoRoot, { queue: queuePath, repo, forge: 'github' });
     const applied = applyLifecycle(repoRoot, { pager: makeGhClosedIssuePager(repo), queuePath });
     process.stdout.write(`${JSON.stringify({ ...report, apply: applied })}\n`);
     process.exit(0);

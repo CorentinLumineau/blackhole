@@ -102,7 +102,8 @@ stdin: `gt api -X POST <endpoint> --input - <<<'<json>'`, and `GITEA_CLI_HOST=<h
   Never send Gitea's `force_merge`.
 - **No merge row asks to delete the head branch.** From 1.25 on, Gitea falls back to the repository's own default when
   `delete_branch_after_merge` is missing, so it is always sent. `glab` has no flag that refuses: the merge request's own
-  "delete source branch" setting still applies.
+  "delete source branch" setting still applies. It reads as `force_remove_source_branch`; the project setting only pre-fills
+  it on a new merge request.
 - **GitLab numbers merge requests apart from issues.** `#N` is an issue and `!N` a merge request; one never stands for the other.
 - The merge rows, field names included, come from Gitea's `MergePullRequestForm` source and the `glab mr merge` manual page.
   They were not run on a real instance: read the PR back after the first merge before you write `merged`.

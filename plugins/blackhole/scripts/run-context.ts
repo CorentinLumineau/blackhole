@@ -116,7 +116,8 @@ const main = () => {
   if (configStateStore !== undefined && !isStateStore(configStateStore)) fail('invalid config.json state_store (local|branch)');
   const stateStore = (stateStoreFlag ?? configStateStore) as StateStore | undefined;
   try {
-    guardForge(campaignDir, config.config);
+    // Without a readable config no repository is known, so what follows reads only the login state; `D-CONFIG-02` blocks the start.
+    if (!config.unreadable) guardForge(campaignDir, config.config);
   } catch (err) {
     fail((err as Error).message);
   }

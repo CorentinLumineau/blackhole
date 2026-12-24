@@ -56,7 +56,7 @@ each `run` or `catchup` start, because playbooks and scripts read that file dire
 | Key | Meaning |
 |-----|---------|
 | `domain` | `perso` or `pro`. The `perso` and `pro` profiles name it themselves |
-| `forge_hosts` | Every host a script may call for the campaign: that of the origin, fetch and push URLs alike, and the one in `repo`. No port allows every port. A private address (`10.20.30.40:3000`, `[fd00::10]`) or a self-hosted name is as valid as a public one |
+| `forge_hosts` | Every host a script may call for the campaign: that of the origin, fetch and push URLs alike, and the one in `repo`. No port allows every port; an entry with a port does not cover an SSH address of that host, so list the bare name for one. A private address (`10.20.30.40:3000`, `[fd00::10]`) or a self-hosted name is as valid as a public one |
 | `forge_accounts` | Forge logins that may claim work. Only `claim.ts` and `profile.ts check` read the login: other writes are held by the host and by the credentials of the session |
 | `ai_accounts` | Labels of `BLACKHOLE_ACCOUNT` that may work on the campaign. Set that variable per account; without it a session cannot be identified and is refused. The session states the label itself, so it catches a wrong start and proves no identity |
 
@@ -65,10 +65,10 @@ requires all four keys. What cannot be read counts as outside.
 
 | Where | What is refused |
 |-------|-----------------|
-| `doctor.ts` `D-BOUNDARY-01` (BLOCK) | A start from a wrong forge host or AI account |
-| Every script that calls the forge for a campaign, or sends its claims, state or recovered commits to a git remote (`guardForge`, `scripts/lib/boundary.ts`) | A forge host off the list, and a second campaign on another host in the same process. The checkout, the remote and the repository given on the command line count, not only those of the campaign directory |
-| The scripts that take `--repo-root` and `--queue` (`guardCheckout`) | The same for every campaign the two belong to, that of the main worktree included |
-| `forge-scope.ts` | The same, a wrong AI account, and an argument that names a host off the list (`-R`, `--repo`, `--hostname`, `--host`, an address) in any spelling |
+| `doctor.ts` `D-BOUNDARY-01` (BLOCK) | A start from a wrong forge host or AI account. `D-CONFIG-01` blocks a campaign that has a queue and no `config.json`, since its boundary is unknown |
+| Every script that calls the forge for a campaign, or sends its claims, state or recovered commits to a git remote (`guardForge`, `scripts/lib/boundary.ts`) | A forge host off the list, and a second campaign on another host in the same process. The checkout, the remote and the repository given on the command line count, not only those of the campaign directory. A host must be on the list of every campaign around the two: that of the main worktree and, for a submodule, that of its superproject |
+| The scripts that take `--repo-root` and `--queue` (`guardCheckout`) | The same for every campaign the two belong to, that of the main worktree included, and one domain for all of them |
+| `forge-scope.ts` | The same, a wrong AI account, every command but `issue list` and `issue create`, and an argument that names a host off the list (`-R`, `--repo`, `--hostname`, `--host`, an address) in any spelling. Without `forge_hosts` every command runs |
 | `claim.ts` | A claim by a wrong forge login or AI account, read from the forge and not from `--user`. Every account may release, on a listed host |
 | `wave-plan.ts` | A plan or batch check with a wrong host or AI account, or over campaigns of different domains, before anything is read from their queues or claims or written |
 | `issues-per-pr.ts` | One table over campaigns of different domains |
@@ -77,10 +77,12 @@ requires all four keys. What cannot be read counts as outside.
 
 `gh` and `glab` do not read the host from the origin for every call, so `guardForge` also sets `GH_HOST`, `GITLAB_HOST` or,
 for a Gitea token without a host or an origin `gt` cannot read, `GITEA_CLI_HOST` for the calls of its process. A variable you set yourself wins and must be on
-the list, as must the host in `GH_REPO`, `GITLAB_REPO`, `GITLAB_HEAD_REPO`, `GITLAB_API_HOST`, `GITLAB_URL` and `GITEA_CLI_REPO`. Set it when the origin uses an SSH alias or an SSH-only host name, and list both names.
+the list, as must the host in `GH_REPO`, `GITLAB_REPO`, `GITLAB_HEAD_REPO`, `GITLAB_API_HOST`, `GITLAB_URL` and `GITEA_CLI_REPO`. `GITEA_SERVER_URL` needs no entry: `gt` reads it only as the
+instance of `GITEA_TOKEN`, and a token of another instance than the campaign's is refused. Set it when the origin uses an SSH alias or an SSH-only host name, and list both names.
 
 Each campaign keeps its own `.blackhole/`, so queues, ledgers and logs are separate per checkout. The boundary
-covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A `git fetch` of the
+covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A linked worktree of a repository made
+with `git init --separate-git-dir` finds its main checkout only when `core.worktree` names it: git records no other way back. A `git fetch` of the
 code from the origin and the read of the plugin's own release tags are not checked. A script that takes a repository name and no campaign directory (such as `pr-update-branch.ts`,
 `cancel-stale-queued-runs.ts`, `gh-budget.ts`), and the maintainer's release commands, call the host of their
 environment, so set `GH_HOST` for the session when that is not `github.com`. An agent that calls a forge CLI itself, or reads a file by
