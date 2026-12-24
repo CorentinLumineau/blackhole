@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { conceptApprovalsFor, isDesignApproval, parseConceptApproval } from './concept-approval.ts';
+import { conceptApprovalsFor, isAffirmativeAnswer, isDesignApproval, parseConceptApproval } from './concept-approval.ts';
 
 let dir: string;
 beforeEach(() => { dir = makeTempDir('concept-approval'); });
@@ -97,6 +97,16 @@ describe('conceptApprovalsFor', () => {
       ],
     });
     expect(conceptApprovalsFor(dir, 7)).toEqual([{ issue: 7, body_hash: 'hash-7' }]);
+  });
+});
+
+describe('isAffirmativeAnswer', () => {
+  test.each(['Approve', 'yes, go', 'ok', 'okay', 'LGTM', 'y', 'go', 'go ahead', 'ship it', 'Yes, ship it!', 'confirmed', 'accept', 'Approve option A', 'Approve (Recommended)'])('approves "%s"', (answer) => {
+    expect(isAffirmativeAnswer(answer)).toBe(true);
+  });
+
+  test.each(['yes, but fix the migration first', 'ok only after #12 merges', 'go back to option A', 'ship nothing yet', 'confirm: reject', 'yes?', 'yes, no', 'approve option B instead', 'no', 'Hold', ''])('does not approve "%s"', (answer) => {
+    expect(isAffirmativeAnswer(answer)).toBe(false);
   });
 });
 

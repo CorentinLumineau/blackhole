@@ -199,6 +199,26 @@ describe('peer-campaigns CLI', () => {
     expect(cli(['release', '--campaign-dir', campaign(wt1)], b, process.pid).code).toBe(0);
   });
 
+  test('a record of another worktree whose host process is gone is no peer, and heartbeat removes it', () => {
+    const dead = 'aaaaaaaa-7777-4000-8000-000000000007';
+    const live = 'bbbbbbbb-8888-4000-8000-000000000008';
+    const solo = { schema_version: 1, verdict: 'solo', reach: 'clone', unreadable: 0, unreadable_files: [], peers: [] };
+    expect(cli(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], dead, deadPid()).code).toBe(0);
+    // Another worktree: its record is fresh, but its process is gone.
+    expect(JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)], live, process.pid).stdout)).toEqual(solo);
+    expect(cli(['heartbeat', '--campaign-dir', campaign(wt2), '--turn', '0'], live, process.pid).code).toBe(0);
+    expect(registryFiles()).toEqual([`${live}.json`]);
+    expect(cli(['release', '--campaign-dir', campaign(wt2)], live, process.pid).code).toBe(0);
+  });
+
+  test('a record of another worktree with a live host process stays a peer', () => {
+    const a = 'aaaaaaaa-9999-4000-8000-000000000009';
+    const b = 'bbbbbbbb-aaaa-4000-8000-00000000000a';
+    expect(cli(['heartbeat', '--campaign-dir', campaign(wt1), '--turn', '1'], a, process.pid).code).toBe(0);
+    expect(JSON.parse(cli(['detect', '--campaign-dir', campaign(wt2)], b, process.pid + 1).stdout).verdict).toBe('peers');
+    expect(cli(['release', '--campaign-dir', campaign(wt1)], a, process.pid).code).toBe(0);
+  });
+
   test('a new host session in the same host process (/clear) supersedes the earlier one', () => {
     const a = 'aaaaaaaa-5555-4000-8000-000000000005';
     const b = 'bbbbbbbb-6666-4000-8000-000000000006';

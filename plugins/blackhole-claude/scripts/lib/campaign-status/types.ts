@@ -198,6 +198,8 @@ export type ForgeCounts = {
 // Narrow config subset this renderer reads — mirrors forge-scope.ts's per-consumer narrow type
 // rather than introducing a shared monolithic CampaignConfig (V-KISS-01).
 export type ConfigSummaryInput = {
+  /** `owner/name` from `config.json`; the session row uses it for the personal-repo batch pilot. */
+  repo?: string;
   scope_milestone?: string;
   scope_labels?: string[];
   merge_mode?: string;

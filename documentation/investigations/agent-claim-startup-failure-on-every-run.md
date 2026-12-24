@@ -26,6 +26,6 @@ The cause is not determinable from the file or the REST API. The plan separates 
 
 ## Outcome
 
-All three probes succeeded on the head where the real workflow ended in `startup_failure` (PR #1872), so the file was not the cause: only the `pull_request_target` event was refused.
+All three probes succeeded on the head where the real workflow ended in `startup_failure` (PR #1872), so the file was not the cause: it was the `pull_request_target` event, or a setting.
 
-The annotation on the page of run 47694860929 names the cause (issue #1887): GitHub now restricts `pull_request_target` on public repositories by default, until an Actions policy allows it. The repository policy `allow-pull_request_target` allows it for `.github/workflows/agent-claim.yml` only, since 2026-12-07. The first run after it, on PR #2027, passed and applied the claim labels. The workflow file did not change.
+The annotation on the page of run 47694860929 names the cause (issue #1887): GitHub now restricts `pull_request_target` on public repositories by default, until an Actions policy allows it. The repository policy `allow-pull_request_target` allows it for `.github/workflows/agent-claim.yml` only, since 2026-12-07. A later run, on PR #2027, passed and applied the claim labels. The workflow file did not change.
