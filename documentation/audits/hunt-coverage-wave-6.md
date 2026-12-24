@@ -30,7 +30,7 @@ Each finding was checked by running the specs with the cited code changed, and b
 
 ## Below the filing floor
 
-- `scripts/lib/merge-gate/merge-batch.ts:99`: `settleBatch` merges a green batch without the check that the base moved when both SHA flags are left out; its specs expect that (gain 3, effort 2).
+- `scripts/merge-batch.ts:99`: `settleBatch` merges a green batch without the check that the base moved when both SHA flags are left out; its specs expect that (gain 3, effort 2).
 - `listWorkflowRunsForSha` reads the first 100 runs only, so the 403 fallback could miss a failed run beyond them (read, not run; gain 3, effort 3).
 
 ## Not read
