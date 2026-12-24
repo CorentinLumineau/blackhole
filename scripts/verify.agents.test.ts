@@ -173,6 +173,13 @@ model: opus[1m]`);
     expect(errors('reviewer.md', 'effort: high\nmodel: opus[1m]\nomitClaudeMd: true')).toEqual(['reviewer.md: unexpected omitClaudeMd: true']);
   });
 
+  test('an agent without those instruction files states its limits and where an open owner choice goes', () => {
+    for (const file of Object.keys(AGENT_FRONTMATTER_POLICY).filter((f) => AGENT_FRONTMATTER_POLICY[f]!.omitClaudeMd)) {
+      const limits = fs.readFileSync(path.join(import.meta.dirname, '../src/agents', file), 'utf-8').split('\n## Limits\n')[1]?.split('\n## ')[0] ?? '';
+      for (const rule of ['Read only.', 'Change nothing:', 'Search only', 'Ask nobody', '`needs_clarification: true`']) expect(limits).toContain(rule);
+    }
+  });
+
   test('fail: autoCompactWindow is reported on any agent', () => {
     const errors = validateAgentEffortFrontmatter(
       'planner.md',
