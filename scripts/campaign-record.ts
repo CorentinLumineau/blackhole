@@ -525,7 +525,7 @@ export function runRecord(
       const held = synced.decisions.find((d) => d.id === id);
       // The question can be the same while the sync above changed the reason it is asked for: its note then says so.
       const meant = shown !== undefined && shown === held?.question ? (readShownIds(flags.campaignDir)[id] ?? shown) : shown;
-      const elsewhere = synced.decisions.find((d) => d.question === meant);
+      const elsewhere = meant === undefined ? undefined : synced.decisions.find((d) => d.id !== id && isNotedFor(meant, d.question));
       // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
       if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
         throw new Error(

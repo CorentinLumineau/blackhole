@@ -1509,6 +1509,13 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
           });
         });
 
+        test('a refusal from that copy is pointed at the id the question was parked again under', () => {
+          approvedUnderKeptId((a, b) => {
+            ask(a, 'reason c', online);
+            expect(() => resolve(b, online, 'PD-1', 'No')).toThrow('that question is now PD-3');
+          });
+        });
+
         test('the approval is usable on both copies, also without refs', () => {
           approvedUnderKeptId((a, b) => {
             pullState(b, { force: true });
