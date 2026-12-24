@@ -79,7 +79,7 @@ type GlabNote = { id: number; body?: string | null; created_at?: string | null; 
 /** One row of `GET merge_requests/:iid/blocks`: a merge request that blocks this one. */
 type GlabBlockRow = { id: number; blocking_merge_request: { iid: number; references?: { full?: string } } };
 
-type GlabPipelineRow = { id: number; sha: string; ref?: string };
+type GlabPipelineRow = { id: number; sha: string; ref?: string; status?: string };
 type GlabJobRow = { name: string; status: string; allow_failure?: boolean };
 
 /** The ref of a merged-results (`merge`) or merge-train (`train`) pipeline. */
@@ -102,6 +102,16 @@ const mapGitlabJob = ({ name, status, allow_failure }: GlabJobRow): ForgeCheck =
   if (!conclusion) return { name, status: JOB_NOT_STARTED.has(status) ? 'QUEUED' : 'IN_PROGRESS', conclusion: null };
   const tolerated = allow_failure === true && (conclusion === 'FAILURE' || conclusion === 'CANCELLED');
   return { name, status: 'COMPLETED', conclusion: tolerated ? 'NEUTRAL' : conclusion };
+};
+
+/**
+ * A pipeline's own state as one more check, when its listed jobs do not tell it: GitLab lists neither trigger jobs nor
+ * external statuses among them. Empty for a pipeline that passed, was skipped or waits for a manual job.
+ */
+const unlistedState = (pipeline: GlabPipelineRow, jobs: ForgeCheck[]): ForgeCheck[] => {
+  if (!pipeline.status || jobs.some((j) => j.status !== 'COMPLETED' || j.conclusion === 'FAILURE' || j.conclusion === 'CANCELLED')) return [];
+  const own = mapGitlabJob({ name: `pipeline ${pipeline.id}, trigger jobs included`, status: pipeline.status });
+  return own.conclusion === 'SUCCESS' || own.conclusion === 'SKIPPED' ? [] : [own];
 };
 
 const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
@@ -590,7 +600,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return null;
   }
 
-  /** The jobs of the head commit's pipeline. A merge request whose pipelines all ran on another commit has one queued check. */
+  /** The jobs of the head commit's pipeline, and its own state when they do not tell it. A merge request whose pipelines all ran on another commit has one queued check. */
   async prChecks(number: number): Promise<ForgeCheck[]> {
     const project = encodeURIComponent(this.repo);
     const pipelines = runGlabJson<GlabPipelineRow[]>(['api', `projects/${project}/merge_requests/${number}/pipelines?per_page=${API_PAGE}`]);
@@ -599,9 +609,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     if (!head) throw new Error(`merge request !${number} has no head commit, so no pipeline can be matched to it`);
     const latest = this.headPipeline(pipelines, head);
     if (!latest) return [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
-    return readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
+    const jobs = readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
       runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
     ).map(mapGitlabJob);
+    return [...jobs, ...unlistedState(latest, jobs)];
   }
 }
 
