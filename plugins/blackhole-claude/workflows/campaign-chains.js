@@ -613,6 +613,10 @@ const SECURITY_CONFIDENCE_THRESHOLD = 70
 const securityMode = (route) =>
   route.security_review_required === true || route.confidence?.security < SECURITY_CONFIDENCE_THRESHOLD
 
+// model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
+// confidence, so the extra cost stays on flagged issues. A parity test pins these models to its tables.
+const dispatchModel = (route) => (route.security_review_required === true ? 'opus' : 'sonnet')
+
 const reviewModeDirective = (route) =>
   securityMode(route)
     ? 'Dispatch mode: `security-mode`. Also run the diff-scoped attack-signature scan of ' +
@@ -661,7 +665,7 @@ const reviewOne = async (it, done) => {
   }
   return agent(
     reviewPrompt(it, done, requiredModules),
-    { agentType: role('reviewer'), model: 'sonnet', label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
+    { agentType: role('reviewer'), model: dispatchModel(it.route), label: `review #${it.issue}`, phase: 'Dispatch', schema: REVIEW_SCHEMA },
   )
 }
 
@@ -684,7 +688,7 @@ const dispatchOne = async (it) => {
   )
   const done = unwrapStatus(await agent(
     implementPrompt(it, route),
-    { agentType: role('implementer'), model: 'sonnet', label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
+    { agentType: role('implementer'), model: dispatchModel(route), label: `implement #${it.issue}`, phase: 'Dispatch', schema: IMPL_SCHEMA },
   ))
   if (!done || done.status !== 'complete' || !Number.isInteger(done.pr_number)) {
     return unfinished(it, route, done)
