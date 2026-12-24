@@ -32,11 +32,15 @@ const ROUTE_FLAGS_PARK = ['needs_clarification', 'needs_split']
 const OBJECT = { type: 'object' }
 const STATUS_ENUM = ['complete', 'blocked', 'partial']
 // The router's whole return: scripts/record-route.ts validates all four fields, so the outcome must carry them.
-// `rationale` maxLength repeats ROUTER_RATIONALE_MAX_LENGTH (scripts/lib/worker-json/constants.ts, the SSOT): a parity test pins them.
+// A router that could not route returns `status: error`, `route: null` and its `error` text (worker-schemas.md § Router).
+// The `status` enum and the `rationale` maxLength repeat ROUTE_STATUSES and ROUTER_RATIONALE_MAX_LENGTH (scripts/lib/worker-json/constants.ts, the SSOT): parity tests pin them.
 const ROUTE_SCHEMA = {
   type: 'object',
-  properties: { status: { type: 'string' }, route: OBJECT, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
+  properties: { status: { type: 'string', enum: ['routed', 'error', 'partial'] }, error: { type: 'string' }, route: { type: ['object', 'null'] }, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
   required: ['status', 'route', 'trigger', 'local_analyze'],
+  if: { properties: { status: { const: 'error' } }, required: ['status'] },
+  then: { required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } },
+  else: { properties: { route: OBJECT } },
 }
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
 // Planner return: `status: blocked` requires a non-empty `failing_checks` (worker-schemas.md § Planner)
@@ -308,12 +312,15 @@ const implementPaths = (it) =>
   `Repo root: ${repoRoot}. Plan file: ${stateDir}/plans/issue-${it.issue}.md. Staged manifest: ${stateDir}/staged/${it.issue}/manifest.json. ` +
   `Run the carry step with --staging-root ${repoRoot} from the worktree.`
 
+// Throws when the router did not route, so that no caller acts on the route it left behind; `guarded` makes it the error outcome.
 const routeIssue = async (it) => {
-  const got = await agent(
+  const got = unwrapStatus(await agent(
     `Route ${context(it)}. Follow the router role contract and return the complete route object.`,
     { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
-  )
+  ))
   if (!got) throw new Error('router returned nothing')
+  const refused = [got, got.route].find((r) => r && /^(error|partial)\b/.test(r.status))
+  if (refused) throw new Error(`router returned ${refused.status}${refused.error ? `: ${refused.error}` : ''}`)
   const wrapped = unwrapRoute(got.route) !== got.route
   return { route: unwrapRoute(got.route), router: wrapped ? got.route : got }
 }

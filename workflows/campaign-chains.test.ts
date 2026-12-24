@@ -9,7 +9,7 @@ import { DEFAULT_RESOURCE_GATE, evaluateResourceGate } from '../scripts/lib/reso
 import { isReviewerInput } from '../scripts/review-aggregate.ts';
 import { auditsProblem, PLAN_CRITIC_LENSES, PLAN_CRITIC_SEVERITIES } from '../scripts/lib/plan-critic.ts';
 import { ROUTER_CONFIDENCE_THRESHOLD } from '../scripts/lib/config-defaults.ts';
-import { ROUTER_RATIONALE_MAX_LENGTH, TRACKS } from '../scripts/lib/worker-json/constants.ts';
+import { ROUTER_RATIONALE_MAX_LENGTH, ROUTE_STATUSES, TRACKS } from '../scripts/lib/worker-json/constants.ts';
 import { validateWorker } from '../scripts/validate-worker-json.ts';
 
 // The script is plain JavaScript with no exports: run its text as an async function body with the
@@ -720,6 +720,52 @@ describe('failed chains surface as error outcomes', () => {
   test('an unrouted issue whose router returns nothing is an error', async () => {
     const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 3, route: null }] }, { agent: () => null });
     expect(result.outcomes[0]).toMatchObject({ issue: 3, outcome: 'error' });
+  });
+
+  describe('a router that did not route', () => {
+    const TEXT = 'gh issue view: 404 not found';
+    const refusal = { status: 'error', route: null, trigger: 'initial', local_analyze: null, error: TEXT };
+    const REASON = `router returned error: ${TEXT}`;
+    const SHAPES: [string, unknown, string][] = [
+      ['the contract shape', refusal, REASON],
+      ['an empty route', { ...refusal, route: {} }, REASON],
+      ['a partly filled route', { ...refusal, route: { needs_research: true } }, REASON],
+      ['the whole return inside route', { status: 'routed', route: refusal }, REASON],
+      ['the whole return as a string in status', { status: JSON.stringify(refusal), route: {} }, REASON],
+      ['the text in status', { status: `error: ${TEXT}`, route: {} }, `router returned error: ${TEXT}`],
+      ['no text', { status: 'error', route: {} }, 'router returned error'],
+      ['a partial return', { status: 'partial', route: {} }, 'router returned partial'],
+    ];
+    const roles = (calls: Call[]) => calls.map(roleOf);
+
+    test.each(SHAPES)('%s on the first routing is an error and starts no other agent', async (_name, ret, reason) => {
+      const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => ret });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'error', reason }]);
+      expect(roles(calls)).toEqual(['router']);
+    });
+
+    test.each(SHAPES)('%s on the re-route after an investigation is an error', async (_name, ret, reason) => {
+      const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('route') ? ret : answer(null)(p, o));
+      const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'error', reason }]);
+      expect(roles(calls)).toEqual(['investigator', 'planner', 'router']);
+    });
+
+    test('the router schema takes the contract error shape and asks for its text', async () => {
+      const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => refusal });
+      const { properties, if: when, then, else: otherwise } = calls[0].opts.schema;
+      expect(properties.status.enum).toEqual([...ROUTE_STATUSES]);
+      expect(properties.route.type).toEqual(['object', 'null']);
+      expect(when.properties.status.const).toBe('error');
+      expect(then).toEqual({ required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } });
+      expect(otherwise.properties.route.type).toBe('object');
+    });
+
+    test('a good return inside route counts, whatever the outer status says', async () => {
+      const inner = { status: 'routed', route: { needs_split: true }, trigger: 'initial', local_analyze: null };
+      const { result } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => ({ status: 'complete', route: inner }) });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'park', route: inner.route, router: inner }]);
+    });
   });
 
   test('dispatch surfaces a thrown agent as an error outcome', async () => {

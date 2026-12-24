@@ -171,7 +171,7 @@ issue. Then, when `implementer.escalation_trigger` is set, follow `orchestrator-
 otherwise park the issue. The `reason` `implementer returned nothing` means the agent died, not that it reported a blocker.
 
 A chain whose agent threw, whose router, investigator or planner returned nothing, or whose investigator or planner
-returned a non-`complete` status comes back as `{issue, outcome: "error", reason}`, never absent; the orchestrator
+returned a non-`complete` status, or whose router returned `error` or `partial`, comes back as `{issue, outcome: "error", reason}`, never absent; the orchestrator
 treats it as a blocked issue. When the audit-modules or reviewer agent throws, the `error` outcome keeps
 `pr_number` and `implementer`: the pull request is open and still needs its review.
 
