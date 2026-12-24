@@ -37,7 +37,7 @@ describe('parseIssuesSection', () => {
     expect(targetOf(`\`${target}\``)).toBe(target);
   });
 
-  test.each(['tbd', 'internal/parse/parse.go', 'app/empty.py', 'src/latest.ts', 'scripts/lib/fixtures/plan.md'])(
+  test.each(['tbd', 'internal/parse/parse.go', 'app/empty.py', 'src/spec/parser.ts', 'tests/README.md', 'tests/', 'src/a.test.ts:42'])(
     'a target that holds no test is not a proof: %s',
     (target) => {
       expect(targetOf(`\`${target}\``)).toBeNull();

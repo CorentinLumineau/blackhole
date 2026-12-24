@@ -1,7 +1,9 @@
 import { isTestPath as isJsTestPath } from './merge-gate/merge-risk.ts';
 
-// `isJsTestPath` knows the JS and directory conventions and counts fixtures, which hold no test.
-const OTHER_TEST = /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py|\.(?:test|spec)\.\w+|\.bats)$/;
+const TEST_FILE = /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py|\.(?:test|spec)\.\w+|\.bats)$/;
 
-/** A file that holds tests, whatever the project's language. */
-export const holdsTests = (p: string): boolean => OTHER_TEST.test(p) || (isJsTestPath(p) && !/(?:^|\/)fixtures\//i.test(p));
+/** A file named as a test, in any language: the narrow rule, for a caller that must refuse what holds no test. */
+export const isTestFile = (p: string): boolean => TEST_FILE.test(p);
+
+/** Also any file in a test folder, helpers and data included, except fixtures: the wide rule, for a caller that guards tests. */
+export const holdsTests = (p: string): boolean => isTestFile(p) || (isJsTestPath(p) && !/(?:^|\/)fixtures\//i.test(p));

@@ -105,7 +105,7 @@ this plan is about to create belongs under Touch-Paths, never here — `critical
 
 A group plan (one PR closing several issues, `group_members` in `queue.json`) lists every member
 as one `### #N` block, numbers each criterion `#N.k`, and names the test proving it; the test cell
-must be a test file by the rule of `scripts/lib/test-path.ts` (`parse_test.go`, `test_empty.py` and
+must name a test file by the rule of `scripts/lib/test-path.ts` (`parse_test.go`, `test_empty.py` and
 `guard.bats` count like `a.test.ts`) or an `e2e/` path, so `tbd` fails. `scripts/group-check.ts` checks the plan
 (members present, criteria mapped, size inside `wave_scheduling.pr_sizing`); `issues` and
 `criteria` are counted from the blocks, never written. Each member's work goes in commits of its own that name it

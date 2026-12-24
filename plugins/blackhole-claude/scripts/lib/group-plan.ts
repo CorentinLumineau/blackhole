@@ -2,7 +2,7 @@ import { extractSection } from './member-criteria.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 import { mayTouch } from './stack-parent.ts';
-import { holdsTests } from './test-path.ts';
+import { isTestFile } from './test-path.ts';
 import { measurePlan } from './unit-size.ts';
 
 // A group plan (one PR closing several issues) lists every member under `## Issues`, one `### #N`
@@ -37,7 +37,7 @@ const testOf = (rest: string): string | null => {
   if (!cell) return null;
   const quoted = /`([^`]+)`/.exec(cell[1]);
   const target = quoted?.[1].split('::')[0].trim() ?? '';
-  return holdsTests(target) || E2E_SCENARIO.test(target) ? quoted![1].trim() : null;
+  return isTestFile(target) || E2E_SCENARIO.test(target) ? quoted![1].trim() : null;
 };
 
 export function parseIssuesSection(planText: string): GroupBlock[] {
