@@ -137,6 +137,7 @@ describe('runOwnerApproval', () => {
       ['legacy row without id', [{ date: '2026-11-13', text: 'Ship PR 7? → Approve' }]],
       ['rejected answer', [{ ...approve, answer: 'Hold' }]],
       ['no answer', [{ ...approve, answer: 'no' }]],
+      ['conditional answer', [{ ...approve, answer: 'yes, but fix the migration first' }]],
       ['unresolved id (empty store)', []],
     ];
     for (const [name, decisions, decision] of cases) {

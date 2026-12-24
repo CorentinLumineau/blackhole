@@ -17,10 +17,6 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export const isConceptRejection = (answer: string): boolean =>
   /^(no|reject(?:ed)?|rework|hold|declin(?:e|ed)|cancel|den(?:y|ied)|abort|stop)\b/i.test(answer.trim());
 
-/** An answer that approves; anything else, a rejection included, is not an approval. */
-export const isAffirmativeAnswer = (answer: string): boolean =>
-  !isConceptRejection(answer) && /^(approve[ds]?|yes|y|ok(?:ay)?|go|lgtm|accept(?:ed)?|confirm(?:ed)?|ship)\b/i.test(answer.trim());
-
 /**
  * An answer that approves a design or concept. The whole answer is the approval: a condition, a
  * question or another choice after the approval word is none.
@@ -29,6 +25,12 @@ export const isDesignApproval = (answer: string): boolean =>
   /^(?:approve|approved|yes|ok|lgtm|oui|approuvé|d['’]accord|validé)(?: option [\p{L}\p{N}-]+)?(?: \(recommended\))?\s*[.!]*$/iu.test(
     answer.normalize('NFC').replace(/[*_`]|[✅✔☑✓]\uFE0F?/gu, '').trim(),
   );
+
+const GO_AHEAD = String.raw`(?:approve[ds]?|yes|y|ok(?:ay)?|go(?: ahead)?|lgtm|accept(?:ed)?|confirm(?:ed)?|ship(?: it)?)`;
+const GO_AHEADS = new RegExp(String.raw`^${GO_AHEAD}(?:,? ${GO_AHEAD})*\s*[.!]*$`, 'i');
+
+/** An answer that approves anything but a design: `isDesignApproval`, or go-ahead words and nothing else ("yes, go"). */
+export const isAffirmativeAnswer = (answer: string): boolean => isDesignApproval(answer) || GO_AHEADS.test(answer.trim());
 
 /** What a design card's answer asks for; `ask` is an unclear answer. */
 export const designAnswerKind = (answer: string): 'approve' | 'revise' | 'reject' | 'ask' => {
