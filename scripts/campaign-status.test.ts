@@ -1097,11 +1097,11 @@ describe('status --summary (the launch summary)', () => {
 
   test('run-mode launch flags parse only with --unattended and validate per flag', () => {
     const parsed = parseStatusArgs(['--summary', '--unattended', '--merge-mode', 'leave-open', '--scope-milestone', 'v3', '--scope-labels', 'a, b', '--parallel-max', '4', '--stop-workers-at', '60', '--usage-budget', 'on', '--kaizen', 'off', '--staging', 'on']);
-    expect(parsed.launchOverrides).toEqual({ mergeMode: 'leave-open', scopeMilestone: 'v3', scopeLabels: ['a', 'b'], parallelMax: 4, stopWorkersAt: 60, usageBudget: true, kaizen: false, staging: true });
+    expect(parsed.launchFlags).toEqual({ mergeMode: 'leave-open', scopeMilestone: 'v3', scopeLabels: ['a', 'b'], parallelMax: 4, stopWorkersAt: 60, usageBudget: true, kaizen: false, staging: true });
     expect(parsed.catchup).toBeNull();
-    expect(parseStatusArgs(['--summary', '--unattended']).launchOverrides).toEqual({});
-    expect(parseStatusArgs(['--summary']).launchOverrides).toBeNull();
-    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--unattended']).launchOverrides).toBeNull();
+    expect(parseStatusArgs(['--summary', '--unattended']).launchFlags).toEqual({});
+    expect(parseStatusArgs(['--summary']).launchFlags).toBeNull();
+    expect(parseStatusArgs(['--summary', '--mode', 'catchup', '--unattended']).launchFlags).toBeNull();
     expect(() => parseStatusArgs(['--summary', '--merge-mode', 'immediate'])).toThrow(/--unattended/);
     expect(() => parseStatusArgs(['--summary', '--mode', 'catchup', '--merge-mode', 'immediate'])).toThrow(/--merge-mode/);
     expect(() => parseStatusArgs(['--summary', '--unattended', '--merge-mode', 'yolo'])).toThrow(/--merge-mode/);
@@ -1302,7 +1302,7 @@ describe('status --summary (the launch summary)', () => {
 
   describe('run --unattended (headless launch)', () => {
     const R002 = 'merge_mode is unset; print-only mode cannot ask for it (R-002)';
-    type Effective = { 'merge_mode': string | null; parallel_max: number; 'decisions.mode': string; overridden: string[] };
+    type Effective = { 'merge_mode': string | null; parallel_max: number; 'decisions.mode': string };
     const unattendedJson = (dir: string, ...args: string[]) => {
       const proc = summary('--campaign-dir', dir, '--json', '--unattended', '--now', NOW_S, ...args);
       return { proc, out: proc.exitCode === 0 ? (JSON.parse(proc.stdout.toString()) as { cards: unknown[]; effective_config: Effective; rows: Array<{ key: string; value: string; consequence: string }> }) : null };
@@ -1318,7 +1318,7 @@ describe('status --summary (the launch summary)', () => {
       const { proc, out } = unattendedJson(tempCampaign({}));
       expect(proc.exitCode).toBe(0);
       expect(out?.cards).toEqual([]);
-      expect(out?.effective_config).toMatchObject({ merge_mode: 'leave-open', parallel_max: 3, 'decisions.mode': 'park', overridden: [] });
+      expect(out?.effective_config).toMatchObject({ merge_mode: 'leave-open', parallel_max: 3, 'decisions.mode': 'park' });
     });
 
     test('the Decisions row does not claim the gate still asks', () => {
@@ -1354,19 +1354,36 @@ describe('status --summary (the launch summary)', () => {
       expect(ask.proc.stderr.toString()).toContain('decisions.mode');
     });
 
-    test('--merge-mode and --parallel-max override the effective config and config.json stays byte-identical', () => {
-      const dir = tempCampaign({});
+    test.each([
+      [['--merge-mode', 'immediate'], ['merge_mode leave-open']],
+      [['--scope-milestone', 'v2.0'], ['scope_milestone v1.0']],
+      [['--scope-labels', 'bug'], ['scope_labels none']],
+      [['--merge-mode', 'immediate', '--parallel-max', '2', '--kaizen', 'off'], ['merge_mode leave-open', 'parallel_max 3']],
+    ])('%j differs from config.json: exit 4, one line per flag naming its key, nothing printed or written', (flags, keys) => {
+      const dir = tempCampaign({ scope_milestone: 'v1.0', scope_labels: [] });
       const before = fs.readFileSync(path.join(dir, 'config.json'));
-      const { out } = unattendedJson(dir, '--merge-mode', 'immediate', '--parallel-max', '2');
-      expect(out?.effective_config).toMatchObject({ merge_mode: 'immediate', parallel_max: 2, overridden: ['--merge-mode', '--parallel-max'] });
-      expect(out?.rows.find((r) => r.key === 'merge')?.value).toContain('immediate');
+      const { proc } = unattendedJson(dir, ...flags);
+      expect(proc.exitCode).toBe(4);
+      expect(proc.stdout.toString()).toBe('');
+      const lines = proc.stderr.toString().trim().split('\n');
+      expect(lines).toHaveLength(keys.length);
+      keys.forEach((key, i) => {
+        expect(lines[i]).toStartWith(`${flags[2 * i]} ${flags[2 * i + 1]} refused`);
+        expect(lines[i]).toContain(`config.json gives ${key}`);
+      });
       expect(fs.readFileSync(path.join(dir, 'config.json')).equals(before)).toBe(true);
     });
 
-    test('--merge-mode supplies the one setting a config lacks, so the launch is not refused', () => {
-      const { proc, out } = unattendedJson(withoutMergeMode(tempCampaign({})), '--merge-mode', 'gated-batch');
+    test('flags that match config.json start the run with its config', () => {
+      const { proc, out } = unattendedJson(tempCampaign({ scope_milestone: 'v1.0' }), '--merge-mode', 'leave-open', '--scope-milestone', 'v1.0', '--parallel-max', '3');
       expect(proc.exitCode).toBe(0);
-      expect(out?.effective_config.merge_mode).toBe('gated-batch');
+      expect(out?.effective_config).toMatchObject({ merge_mode: 'leave-open', parallel_max: 3 });
+    });
+
+    test('--merge-mode does not supply the merge_mode a config lacks', () => {
+      const { proc } = unattendedJson(withoutMergeMode(tempCampaign({})), '--merge-mode', 'gated-batch');
+      expect(proc.exitCode).toBe(4);
+      expect(proc.stderr.toString()).toContain('--merge-mode gated-batch refused: config.json gives merge_mode unset');
     });
 
     test('a run-mode flag without --unattended exits 2', () => {
@@ -1374,7 +1391,7 @@ describe('status --summary (the launch summary)', () => {
       expect(proc.exitCode).toBe(2);
     });
 
-    test('an invalid override value exits 2', () => {
+    test('an invalid flag value exits 2', () => {
       expect(unattendedJson(tempCampaign({}), '--merge-mode', 'yolo').proc.exitCode).toBe(2);
       expect(unattendedJson(tempCampaign({}), '--stop-workers-at', '3').proc.exitCode).toBe(2);
     });
