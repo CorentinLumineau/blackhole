@@ -1,7 +1,14 @@
 import { spawnSync } from 'child_process';
 import { errorLine } from '../error-line.ts';
 import { detectForgeFromOrigin, readOriginUrl, repoPathFromOrigin } from '../forge-detection.ts';
-import { FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
+import {
+  FORGE_CLI_MAX_BUFFER,
+  forgeSpawnFailure,
+  parseForgeJson,
+  resolveForgeTimeoutMs,
+  toForgeSpawnResult,
+  type ForgeSpawnResult,
+} from './spawn.ts';
 
 export type GtSpawnResult = ForgeSpawnResult;
 
@@ -9,11 +16,11 @@ export type GtSpawnResult = ForgeSpawnResult;
 const GITEA_CLI_ID = 'gitea.com/gitea/cli';
 
 /** Sole `gt` spawn site for the Gitea forge backend (ADR-027, ADR-066). `host` is the instance to call; without it `gt` picks one itself. */
-function spawnGt(args: string[], input?: string, host?: string | null): GtSpawnResult {
+function spawnGt(args: string[], input?: string, host?: string | null, timeoutMs?: number): GtSpawnResult {
   const options: { encoding: 'utf-8'; maxBuffer: number; timeout: number; env: NodeJS.ProcessEnv; input?: string } = {
     encoding: 'utf-8',
     maxBuffer: FORGE_CLI_MAX_BUFFER,
-    timeout: resolveForgeTimeoutMs(),
+    timeout: resolveForgeTimeoutMs(timeoutMs),
     env: host ? { ...process.env, GITEA_CLI_HOST: host } : process.env,
   };
   if (input !== undefined) options.input = input;
@@ -50,8 +57,10 @@ function ensureGiteaGt(): void {
   identityVerified = true;
 }
 
-const failure = (args: string[], result: GtSpawnResult): Error =>
-  new Error([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || `gt ${args.join(' ')} failed${result.error ? `: ${result.error.message}` : ''}`);
+const failure = (args: string[], result: GtSpawnResult, timeoutMs?: number): Error =>
+  result.error?.code === 'ETIMEDOUT' || !(result.stderr.trim() || result.stdout.trim())
+    ? forgeSpawnFailure(result, `gt ${args.join(' ')} failed`, timeoutMs)
+    : new Error([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n'));
 
 /**
  * The repository a call is for, as `owner/name` or `host/owner/name`, and the checkout whose origin
@@ -173,18 +182,24 @@ export type GtApiResult = { body: string; headers: string };
  * one. `gt api` exits non-zero on a non-2xx reply and the thrown text keeps `HTTP <code>`.
  * `target` picks the instance (`hostFor`).
  */
-export function runGtApi(method: GtApiMethod, endpoint: string, body?: unknown, target?: GtTarget): GtApiResult {
+export function runGtApi(method: GtApiMethod, endpoint: string, body?: unknown, target?: GtTarget, options?: { timeoutMs?: number }): GtApiResult {
   ensureGiteaGt();
   const args = ['api', '-i', '-X', method, endpoint];
   if (body !== undefined) args.push('--input', '-');
-  const result = spawnGt(args, body === undefined ? undefined : JSON.stringify(body), target && hostFor(target));
-  if (result.status !== 0) throw failure(args, result);
+  const result = spawnGt(args, body === undefined ? undefined : JSON.stringify(body), target && hostFor(target), options?.timeoutMs);
+  if (result.status !== 0) throw failure(args, result, options?.timeoutMs);
   return { body: result.stdout, headers: result.stderr };
 }
 
-export function runGtApiJson<T>(method: GtApiMethod, endpoint: string, body?: unknown, target?: GtTarget): { data: T; headers: string } {
-  const { body: text, headers } = runGtApi(method, endpoint, body, target);
-  return { data: (text.trim() ? JSON.parse(text) : null) as T, headers };
+export function runGtApiJson<T>(
+  method: GtApiMethod,
+  endpoint: string,
+  body?: unknown,
+  target?: GtTarget,
+  options?: { timeoutMs?: number },
+): { data: T; headers: string } {
+  const { body: text, headers } = runGtApi(method, endpoint, body, target, options);
+  return { data: parseForgeJson<T>(text, `gt api ${method} ${endpoint}`) as T, headers };
 }
 
 export type GtProbe = { ok: true } | { ok: false; detail: string };

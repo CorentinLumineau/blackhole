@@ -2,6 +2,8 @@ import { spawn, spawnSync } from 'child_process';
 import {
   FORGE_CLI_KILL_GRACE_MS,
   FORGE_CLI_MAX_BUFFER,
+  forgeSpawnFailure,
+  parseForgeJson,
   resolveForgeTimeoutMs,
   toForgeSpawnResult,
   type ForgeSpawnResult,
@@ -77,8 +79,7 @@ export function runGh(
 export type GhApiMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 /** The error a non-zero `gh` exit raises: stderr first, then stdout, then `fallback`. */
-const ghFailure = (result: GhSpawnResult, fallback: string): Error =>
-  new Error(result.stderr.trim() || result.stdout.trim() || result.error?.message || fallback);
+const ghFailure = (result: GhSpawnResult, fallback: string, timeoutMs?: number): Error => forgeSpawnFailure(result, fallback, timeoutMs);
 
 /** Newer `gh` refuses a response holding terminal escape sequences unless this flag is passed; an older `gh` rejects it as unknown. */
 const ESCAPE_SEQUENCES_FLAG = '--allow-escape-sequences';
@@ -86,9 +87,8 @@ const rejectsEscapeFlag = (result: GhSpawnResult): boolean => /unknown flag/i.te
 
 /** Body of a REST call's result: parsed JSON, `null` for an empty body; a timeout or non-zero exit throws. */
 const restJsonBody = <T>(result: GhSpawnResult, method: GhApiMethod, endpoint: string, timeoutMs?: number): T => {
-  if (result.error?.code === 'ETIMEDOUT') throw new Error(`gh api ${method} ${endpoint} timed out after ${resolveForgeTimeoutMs(timeoutMs)}ms`);
-  if (result.status !== 0) throw ghFailure(result, `gh api ${method} ${endpoint} failed`);
-  return (result.stdout.trim() ? JSON.parse(result.stdout) : null) as T;
+  if (result.status !== 0) throw ghFailure(result, `gh api ${method} ${endpoint} failed`, timeoutMs);
+  return parseForgeJson<T>(result.stdout, `gh api ${method} ${endpoint}`) as T;
 };
 
 /**
@@ -259,7 +259,7 @@ export async function runGhJsonAsync<T>(args: string[], options?: { repo?: strin
 
 export async function runGhTextAsync(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<string> {
   const result = await runGhAsync(args, options);
-  if (result.status !== 0) throw ghFailure(result, `gh ${args.join(' ')} failed`);
+  if (result.status !== 0) throw ghFailure(result, `gh ${args.join(' ')} failed`, options?.timeoutMs);
   return result.stdout;
 }
 
@@ -272,7 +272,7 @@ export async function runGhApiTextAsync(endpoint: string, options?: { repo?: str
   const result = await runGhAsync(['api', ESCAPE_SEQUENCES_FLAG, endpoint], options);
   if (result.status === 0) return result.stdout;
   if (rejectsEscapeFlag(result)) return runGhTextAsync(['api', endpoint], options);
-  throw ghFailure(result, `gh api ${endpoint} failed`);
+  throw ghFailure(result, `gh api ${endpoint} failed`, options?.timeoutMs);
 }
 
 /** Async counterpart to `runGhApi`. */

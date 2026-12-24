@@ -1,4 +1,5 @@
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
+import { forgeSpawnFailure } from './spawn.ts';
 import { claimIssue, latestClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
 import {
   clearPhase as clearTargetPhase,
@@ -199,7 +200,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         ok: false,
         forge: 'gitlab',
         host: null,
-        detail: result.stderr.trim() || result.stdout.trim() || 'glab auth status failed',
+        detail: forgeSpawnFailure(result, 'glab auth status failed').message,
       };
     }
     const hostMatch = result.stdout.match(/GitLab:\s*(\S+)/);
@@ -332,7 +333,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   async issueClose(number: number, _reason: 'completed' | 'not_planned' | 'duplicate'): Promise<void> {
     const result = runGlab(['issue', 'close', String(number), ...this.repoFlag()]);
     if (result.status !== 0 && !/already closed/i.test(`${result.stderr}\n${result.stdout}`)) {
-      throw new Error(result.stderr.trim() || result.stdout.trim() || `glab issue close ${number} failed`);
+      throw forgeSpawnFailure(result, `glab issue close ${number} failed`);
     }
   }
 

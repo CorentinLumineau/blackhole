@@ -6,6 +6,7 @@ import {
   runGhApiRestJsonAsync,
   runGhApiTextAsync,
 } from './cli.ts';
+import { forgeSpawnFailure, parseForgeJson, type ForgeSpawnResult } from './spawn.ts';
 import {
   changePrBaseAsync,
   updatePrBranchAsync,
@@ -88,7 +89,9 @@ const openStacksOf = (rows: RestStackRow[]): ForgeStack[] =>
     }));
 
 const stacksEndpoint = (repo: string, page: number): string => `repos/${repo}/stacks?per_page=${BLOCKER_PAGE}&page=${page}`;
-const stacksReadError = (stderr: string): Error => new Error(stderr.trim() || 'reading the native stacks failed');
+const stacksReadError = (result: ForgeSpawnResult): Error => forgeSpawnFailure(result, 'reading the native stacks failed');
+const parseStacks = (result: ForgeSpawnResult, endpoint: string): RestStackRow[] =>
+  parseForgeJson<RestStackRow[]>(result.stdout, `gh api GET ${endpoint}`) ?? [];
 const stacksOverrun = (repo: string): Error => new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
 
 /**
@@ -99,9 +102,10 @@ const stacksOverrun = (repo: string): Error => new Error(`${repo} lists more tha
 export function listNativeStacks(repo: string): ForgeStack[] {
   const stacks: ForgeStack[] = [];
   for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-    const result = runGhApi('GET', stacksEndpoint(repo, page));
-    if (result.status !== 0) throw stacksReadError(result.stderr);
-    const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
+    const endpoint = stacksEndpoint(repo, page);
+    const result = runGhApi('GET', endpoint);
+    if (result.status !== 0) throw stacksReadError(result);
+    const rows = parseStacks(result, endpoint);
     stacks.push(...openStacksOf(rows));
     if (rows.length < BLOCKER_PAGE) return stacks;
   }
@@ -112,9 +116,10 @@ export function listNativeStacks(repo: string): ForgeStack[] {
 export async function listNativeStacksAsync(repo: string): Promise<ForgeStack[]> {
   const stacks: ForgeStack[] = [];
   for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-    const result = await runGhApiAsync('GET', stacksEndpoint(repo, page));
-    if (result.status !== 0) throw stacksReadError(result.stderr);
-    const rows = JSON.parse(result.stdout || '[]') as RestStackRow[];
+    const endpoint = stacksEndpoint(repo, page);
+    const result = await runGhApiAsync('GET', endpoint);
+    if (result.status !== 0) throw stacksReadError(result);
+    const rows = parseStacks(result, endpoint);
     stacks.push(...openStacksOf(rows));
     if (rows.length < BLOCKER_PAGE) return stacks;
   }
@@ -148,7 +153,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         ok: false,
         forge: 'github',
         host: null,
-        detail: result.stderr.trim() || result.stdout.trim() || 'gh api failed',
+        detail: forgeSpawnFailure(result, 'gh api failed').message,
       };
     }
     return { ok: true, forge: 'github', host: 'github.com' };
@@ -293,7 +298,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       description: spec.description,
     });
     if (res.status !== 0 && !/already_exists|HTTP\s*422/i.test(`${res.stderr}\n${res.stdout}`)) {
-      throw new Error(res.stderr.trim() || res.stdout.trim() || `creating label ${label} failed`);
+      throw forgeSpawnFailure(res, `creating label ${label} failed`);
     }
   }
 
@@ -385,12 +390,13 @@ export class GitHubForgeAdapter implements ForgeAdapter {
   async getSubIssues(parent: number): Promise<SubIssueList> {
     const children: number[] = [];
     for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-      const result = await runGhApiAsync('GET', `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`);
+      const endpoint = `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`;
+      const result = await runGhApiAsync('GET', endpoint);
       if (result.status !== 0) {
         if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
-        throw new Error(result.stderr.trim() || `reading the sub-issues of issue #${parent} failed`);
+        throw forgeSpawnFailure(result, `reading the sub-issues of issue #${parent} failed`);
       }
-      const rows = JSON.parse(result.stdout || '[]') as Array<{ number: number; repository_url?: string }>;
+      const rows = parseForgeJson<Array<{ number: number; repository_url?: string }>>(result.stdout, `gh api GET ${endpoint}`) ?? [];
       children.push(...rows.filter((row) => !row.repository_url || row.repository_url.endsWith(`/repos/${this.repo}`)).map((row) => row.number));
       if (rows.length < BLOCKER_PAGE) return { supported: true, children };
     }
@@ -426,15 +432,16 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         if (issue == null) return [];
         const edges: NativeEdge[] = [];
         for (let page = 1; page <= BLOCKER_MAX_PAGES; page++) {
-          const result = await runGhApiAsync('GET', `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`);
+          const url = `${endpoint(issue)}?per_page=${BLOCKER_PAGE}&page=${page}`;
+          const result = await runGhApiAsync('GET', url);
           if (result.status !== 0) {
             if (page === 1 && isUnavailable(result.stderr)) {
               this.nativeEdgesCache.set(issue, null);
               return null;
             }
-            throw new Error(result.stderr.trim() || `reading the blockers of issue #${issue} failed`);
+            throw forgeSpawnFailure(result, `reading the blockers of issue #${issue} failed`);
           }
-          const rows = JSON.parse(result.stdout || '[]') as RestBlockerRow[];
+          const rows = parseForgeJson<RestBlockerRow[]>(result.stdout, `gh api GET ${url}`) ?? [];
           for (const row of rows) {
             const repo = row.repository_url?.split('/repos/')[1] ?? this.repo;
             this.issueIdCache.set(`${repo}#${row.number}`, { id: row.id, isPr: Boolean(row.pull_request) });
