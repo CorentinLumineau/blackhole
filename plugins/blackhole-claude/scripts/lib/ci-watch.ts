@@ -5,8 +5,8 @@ import { ciVerdict, gateCheck, PASSING, type CiVerdict } from './merge-gate/ci-v
 import { drainStep } from './pareto-order.ts';
 
 // `pipeline.ci_mode: async` (`ci-pipeline.md`): what a campaign remembers about the remote CI of its open pull
-// requests, so no turn waits for it. `scripts/ci-drain.ts` does the reads and is the only writer of `ci_watch`;
-// `drainStep` reads it. It says when to look again, never that a merge is allowed: the merge gate reads CI itself.
+// requests, so no turn waits for it. `scripts/ci-drain.ts` does the reads and is the only writer of `ci_watch`; the forge
+// sync only removes one whose head was replaced. `drainStep` reads it. It says when to look again, never that a merge is allowed: the merge gate reads CI itself.
 
 export const CI_MODES = ['blocking', 'async'] as const;
 export type CiMode = (typeof CI_MODES)[number];
