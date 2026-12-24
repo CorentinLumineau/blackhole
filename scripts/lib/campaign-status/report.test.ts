@@ -382,6 +382,19 @@ describe('buildStatusReport — state banner and recently_done', () => {
     expect(r.state.reason).toBe('1 issue in flight');
   });
 
+  const ready = { issues: { '1': { title: 'a', status: 'ready' } } };
+  const old = '2026-11-09T12:00:00.000Z';
+  const OLD = { checkpoint: { refreshed_at: old } };
+  test.each([
+    ['idle', 'work is ready', ready, {}, 'Check that the campaign runs: work is ready and nothing is in flight. Start or continue it with /blackhole run.'],
+    ['idle', 'nothing can start', { issues: { '1': { title: 'a', status: 'blocked', notes: 'waits', blocked_by: [2] } } }, {}, 'Look at what the open issues wait for: none can start on its own.'],
+    ['stale', 'the state is old', { refreshed_at: old, issues: { '1': { title: 'a', status: 'in-flight', phase: 'plan' } } }, OLD, 'Check that the campaign still runs. If it stopped, continue it with /blackhole run.'],
+    ['done', 'every issue is done', { issues: { '1': { title: 'a', status: 'merged', pr: 9 } } }, {}, 'Nothing — no issue is active.'],
+    ['stale', 'every issue is done and the state is old', { refreshed_at: old, issues: { '1': { title: 'a', status: 'merged', pr: 9 } } }, OLD, 'Nothing — no issue is active.'],
+  ])('%s: the next action is true when %s', (kind, _when, queue, over, action) => {
+    expect(build(queue, over).state).toMatchObject({ kind, next_action: action });
+  });
+
   test('WAITING ON YOU when nothing runs and the owner has an item; next action is its next step', () => {
     const r = build({
       issues: { '5': { title: 'gate', status: 'blocked', phase: 'plan', notes: 'awaiting-plan-approval' } },

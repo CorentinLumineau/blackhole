@@ -291,6 +291,7 @@ function eventsSection(r: StatusReport): string {
 
 function prSizingEscapeSection(r: StatusReport): string {
   const fmt = (label: string, b: StatusReport['pr_sizing_escape']['grouped']) => {
+    if (b.merged_prs === null) return `${label}: n/a (merged pull requests not read)`;
     const rate = b.escape_rate == null ? 'n/a' : `${(b.escape_rate * 100).toFixed(0)}%`;
     return `${label}: ${b.merged_prs} merged, ${b.post_merge_regressions} post-merge BLOCK, escape ${rate}`;
   };
