@@ -13,7 +13,7 @@ const canonical = (value: unknown): string => {
 };
 
 /** The name a release row gives a hold it saw. The `PD-<n>` id stays out of it: the state merge may renumber it. */
-const holdKey = ({ id: _id, renumbered_from: _from, ...hold }: OwnerDecision & { renumbered_from?: unknown }): string =>
+const holdKey = ({ id: _id, renumbered_from: _from, ...hold }: OwnerDecision): string =>
   createHash('sha256').update(canonical(hold)).digest('hex').slice(0, 16);
 
 const covers = (d: OwnerDecision, refs: number[]): boolean => d.refs?.some((ref) => refs.includes(ref)) ?? false;

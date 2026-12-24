@@ -35,6 +35,8 @@ export type PendingDecision = {
   gate?: string;
   /** A design gate's `route.body_hash` per issue when parked: the body the owner is asked about. */
   body_hashes?: Record<string, string>;
+  /** The ids it had before state merges gave them to others. */
+  renumbered_from?: string[];
   created_at: string;
 };
 

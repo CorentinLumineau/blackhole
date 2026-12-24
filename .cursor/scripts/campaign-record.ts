@@ -546,6 +546,7 @@ export function runRecord(
           ...(prior.refs ? { refs: prior.refs } : {}),
           ...(prior.body_hashes ? { body_hashes: prior.body_hashes } : {}),
           ...(prior.evidence !== undefined ? { evidence: prior.evidence } : {}),
+          ...(prior.renumbered_from ? { renumbered_from: prior.renumbered_from } : {}),
           id,
           answer,
         };
@@ -561,6 +562,7 @@ export function runRecord(
         ...(approvals[0] ? { concept_approval: approvals[0] } : {}),
         ...(decision.body_hashes ? { body_hashes: decision.body_hashes } : {}),
         ...(decision.evidence !== undefined ? { evidence: decision.evidence } : {}),
+        ...(decision.renumbered_from ? { renumbered_from: decision.renumbered_from } : {}),
         id: decision.id,
         answer,
       };

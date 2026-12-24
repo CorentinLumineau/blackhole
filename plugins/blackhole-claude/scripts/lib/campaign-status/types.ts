@@ -238,6 +238,8 @@ export type OwnerDecision = {
   /** The `PD-<n>` id and the bare answer a `resolve` recorded; rows from before this carry neither. */
   id?: string;
   answer?: string;
+  /** The ids this row, or the question it answers, had before state merges gave them to others. */
+  renumbered_from?: string[];
   /** The `evidence` of the question a `resolve` answered: another reason is another question (`isSameAsk`). */
   evidence?: string;
   /** On a design card's answer: the `route.body_hash` each issue was asked about. */
