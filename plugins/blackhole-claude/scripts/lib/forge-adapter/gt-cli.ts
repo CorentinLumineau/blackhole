@@ -166,12 +166,6 @@ export function runGt(args: string[], target?: GtTarget): GtSpawnResult {
   return spawnGt(args, undefined, target && hostFor(target));
 }
 
-export function runGtText(args: string[]): string {
-  const result = runGt(args);
-  if (result.status !== 0) throw failure(args, result);
-  return result.stdout;
-}
-
 export type GtApiMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
 
 export type GtApiResult = { body: string; headers: string };

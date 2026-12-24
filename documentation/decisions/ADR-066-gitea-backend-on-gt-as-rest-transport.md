@@ -4,7 +4,7 @@ summary: "Gitea backend moves from the archived tea CLI to gt 2.0 used only as a
 status: accepted
 review_trigger: "on gt major release, on a Gitea REST v1 break, or on adding a fourth forge backend"
 created: 2026-11-29
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - documentation/decisions/ADR-027-forge-adapter-interface.md
   - documentation/investigations/research-gitea-gt-2-cli-for-forge-adapter.md
@@ -24,7 +24,7 @@ Half of the adapter had already left porcelain for REST because `tea` output lac
 
 ## Decision
 
-1. `scripts/lib/forge-adapter/gt-cli.ts` is the only place that spawns `gt`. It exports `runGt`, `runGtText`, `runGtApi`, `runGtApiJson` and `probeGt`. `tea` is not spawned anywhere.
+1. `scripts/lib/forge-adapter/gt-cli.ts` is the only place that spawns `gt`. It exports `runGt`, `runGtApi`, `runGtApiJson` and `probeGt`. `tea` is not spawned anywhere.
 2. `gt` is a transport: every Gitea read and write the adapter makes is a call to the Gitea v1 REST endpoint through `gt api`, with the JSON body on stdin (`--input -`). `gt api` exits 1 on any non-2xx, so no HTTP-code parsing remains in the wrapper. Issue list, comments, label create, label add and label remove move from porcelain to their REST endpoints; label names are resolved to ids through the existing label listing.
 3. Identity gate at the spawn site: the first call in a process runs `gt --version` and refuses to continue unless the output contains `gitea.com/gitea/cli`; only a pass is memoized. `probeGt(target)` reuses that check and then reads `gt auth status --json` for a login on the instance of point 7, and is the single probe behind forge-doctor and `GiteaForgeAdapter.authStatus`.
 4. V-FORGE-01 allows `gh`, `gt` and `glab` spawns only in their `*-cli.ts` file, bans a `tea` spawn everywhere, and no longer skips a CLI whose allowlist file is missing.
