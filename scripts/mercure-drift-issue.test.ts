@@ -97,7 +97,7 @@ describe('runMercureDriftIssue', () => {
       const lines: string[] = [];
       expect(await runMercureDriftIssue({ campaignDir: dir, adapter: () => adapter, log: (l) => lines.push(l) })).toBe(0);
       expect(calls.list).toHaveLength(0);
-      expect(lines).toEqual(['mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts']);
+      expect(lines).toEqual(['mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts, or GH_HOST or GH_REPO names another host']);
     });
   });
 

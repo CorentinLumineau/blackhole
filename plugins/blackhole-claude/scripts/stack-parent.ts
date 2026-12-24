@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parseFlags, requireFlag } from './lib/argv-flags.ts';
 import { ownsBuildOutput } from './lib/build/paths.ts';
-import { guardForge } from './lib/boundary.ts';
+import { guardCheckout } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { campaignSlug } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
@@ -66,7 +66,7 @@ const buildOutput = ownsBuildOutput(repoRoot);
 
 const readSnapshot = async (): Promise<OpenPrSnapshot> => {
   const forge = (typeof flags.forge === 'string' ? flags.forge : 'github') as ForgeType;
-  guardForge(path.dirname(path.resolve(queuePath)));
+  guardCheckout(repoRoot, { queue: queuePath, forge, repo: requireFlag(flags, 'repo-slug') });
   const adapter = createForgeAdapter({ repo: campaignSlug(forge, requireFlag(flags, 'repo-slug'), { queue: queuePath, checkout: repoRoot }), forge, checkout: repoRoot });
   return buildOpenPrSnapshot(
     adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),

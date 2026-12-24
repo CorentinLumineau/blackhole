@@ -1,4 +1,6 @@
+import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { pullState, pushState, STATE_BRANCH } from './lib/state-branch.ts';
 
 // Branch state store CLI (ADR-049). `push` at every turn end and `pull` before reading state on
@@ -18,6 +20,13 @@ const main = (): number => {
   }
   const repoRoot = process.cwd();
   const remote = typeof flags.remote === 'string' ? flags.remote : 'origin';
+
+  try {
+    guardForge(path.join(repoRoot, '.blackhole'), undefined, process.env, { remote });
+  } catch (error) {
+    console.error(`State: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
 
   if (command === 'push') {
     const message = typeof flags.message === 'string' ? flags.message : 'chore(state): campaign checkpoint';

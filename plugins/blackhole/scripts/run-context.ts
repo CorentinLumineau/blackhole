@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
 import { resolveUsageBudget } from './lib/usage-budget.ts';
 import { usageSourceFor, type UsageReading } from './lib/usage-source.ts';
@@ -114,6 +115,11 @@ const main = () => {
   const configStateStore = config.config.state_store;
   if (configStateStore !== undefined && !isStateStore(configStateStore)) fail('invalid config.json state_store (local|branch)');
   const stateStore = (stateStoreFlag ?? configStateStore) as StateStore | undefined;
+  try {
+    guardForge(campaignDir, config.config);
+  } catch (err) {
+    fail((err as Error).message);
+  }
   const resolvedForge = resolveForgeForRepo(
     process.cwd(),
     typeof config.config.forge === 'string' ? config.config.forge : undefined,

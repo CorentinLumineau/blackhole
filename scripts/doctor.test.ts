@@ -14,6 +14,7 @@ import {
   checkGitEnv,
   checkMergeGate,
   checkOrchestratorSession,
+  checkPipeline,
   checkPrSizing,
   checkProfile,
   checkRetiredConfigKeys,
@@ -530,6 +531,19 @@ describe('checkProfile (D-PROFILE-01) and checkBoundary (D-BOUNDARY-01)', () => 
     expect(detail({ profile: 'hybride' })).toContain('boundary.domain: required');
     expect(detail({ profile: 'work' })).toContain('profile: expected one of');
     expect(detail({ profile: 'custom' })).toBeUndefined();
+  });
+});
+
+describe('checkPipeline (D-PIPELINE-01)', () => {
+  test('reports the CI mode, blocking when the block is absent', () => {
+    expect(checkPipeline({})).toEqual({ id: 'D-PIPELINE-01', severity: 'WARN', ok: true, detail: 'ci_mode blocking' });
+    expect(checkPipeline({ pipeline: { ci_mode: 'async' } }).detail).toBe('ci_mode async');
+  });
+
+  test('an invalid block fails with the key path and never blocks', () => {
+    const check = checkPipeline({ pipeline: { ci_mode: 'fast' } });
+    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining('pipeline.ci_mode') });
+    expect(exitCodeFromChecks([check])).toBe(0);
   });
 });
 

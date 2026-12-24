@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { aiAccountIssue, loginIssue } from './lib/boundary.ts';
+import { aiAccountIssue, guardForge, loginIssue } from './lib/boundary.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -109,7 +109,7 @@ function readHolds(campaignDir: string): (pr: number) => boolean {
   }
 }
 
-/** Refuses a claim by a forge login or an AI account the campaign's boundary leaves out; the login is read from the forge, never from `--user`. A release stays allowed. */
+/** Refuses a claim by a forge login or an AI account the campaign's boundary leaves out; the login is read from the forge, never from `--user`. A release stays allowed to every account. */
 async function assertClaimBoundary(config: Config, adapter: ForgeAdapter): Promise<void> {
   const boundary = readBoundary(config as Record<string, unknown>);
   const refused = aiAccountIssue(boundary) ?? (boundary?.forge_accounts ? loginIssue(boundary, await adapter.viewerLogin()) : null);
@@ -145,6 +145,8 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const now = typeof flags.now === 'string' ? Number(flags.now) : undefined;
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
+  // The claim refs are read and pushed on the origin before any adapter exists.
+  if (!opts.adapter) guardForge(campaignDir, config as Record<string, unknown>);
   const claimedAt = now ?? Date.now();
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const store = opts.store ?? (opts.adapter ? null : gitClaimStore(path.dirname(campaignDir)));

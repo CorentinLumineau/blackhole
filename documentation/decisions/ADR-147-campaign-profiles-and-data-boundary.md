@@ -35,7 +35,10 @@ There is no single config loader: playbooks and scripts read `config.json` thems
 3. **The boundary names the campaign's own values.** `boundary` is an allowlist of hosts, logins and AI
    account labels plus a domain. It is enforced fail-closed, and no message or shared file names the other domain.
 4. **`hybride` requires the whole boundary** and takes the defaults of its domain.
-5. **No profile, no change.** Without `profile` and `boundary` nothing is written, refused or renamed.
+5. **The call is checked, not only the campaign.** The guard reads the checkout, remote, repository and CLI arguments a command
+   uses, because each of them wins over the host the guard sets. A command that finds no campaign config is not refused: CI and
+   users without a campaign run the same scripts, and nothing was declared for them.
+6. **No profile, no change.** Without `profile` and `boundary` nothing is written, refused or renamed.
 
 What a profile covers of the dimensions the issue lists:
 
@@ -57,6 +60,7 @@ What a profile covers of the dimensions the issue lists:
 | Print the defaults and let the owner paste them | No profile switch, and new defaults never arrive |
 | List the other domain's hosts as forbidden | Puts work identifiers into a personal repository's config |
 | Pass the host through every adapter call | Many call sites, and a missed one goes to the default host unseen |
+| Refuse a queue path without a config beside it | Copies of the queue are given to scripts on purpose; the campaign of the checkout and of its main worktree is checked instead |
 | Identify the AI account by a hash of its config directory | The hash differs per machine, so an allowlist would not travel |
 
 ## Consequences
@@ -66,3 +70,5 @@ What a profile covers of the dimensions the issue lists:
 - `gh` and `glab` pick a default host of their own, so the guard sets their host variable for its process. One command cannot
   work on two campaigns with different hosts.
 - Scripts that take only a repository name, and a forge CLI called by hand, are held by the session's environment and credentials.
+- The boundary guards against a mistake, not against a hostile session: one that may edit `config.json` may edit the list, and
+  `BLACKHOLE_ACCOUNT` is a label the session sets. Separate credentials per domain stay the real barrier.

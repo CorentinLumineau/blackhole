@@ -159,7 +159,7 @@ Before routing Genuine, when classification is **environment**:
 
 1. Pick the first `run_ids[]` entry from the diagnosis JSON.
 2. Run `gh run rerun <run-id>` once (same `&&`-chained convention as `phase-loop.md` step 2.1).
-3. Resume the background CI-wait poller (`merge-gate.md` § CI-wait poller).
+3. Resume the background CI-wait poller (`merge-gate.md` § CI-wait poller), or under `pipeline.ci_mode: async` leave the rerun to the next drain pass (`ci-pipeline.md`).
 4. If the rerun does not reach green within the poller cap, re-invoke diagnosis — environment
    repair is exhausted; route as Genuine per Fix-loop routing above.
 

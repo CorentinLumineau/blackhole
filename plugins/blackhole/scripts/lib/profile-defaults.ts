@@ -130,6 +130,13 @@ export function formatProfile(config: Record<string, unknown>): string {
   return `${profile}${profile === 'hybride' ? ` (${domain})` : ''}, ${count} default${count === 1 ? '' : 's'} applied${kept.length ? `, kept from the config: ${kept.join(', ')}` : ''}`;
 }
 
+/** `config` with every value below `block` the owner's: a profile no longer replaces or removes them. For an answer the owner gave to a question about the block. */
+export function claimForOwner(config: Record<string, unknown>, block: string): Record<string, unknown> {
+  const { [RECORD]: _, ...rest } = config;
+  const kept = readApplied(config).filter((a) => !a.key.startsWith(`${block}.`));
+  return kept.length ? { ...rest, [RECORD]: kept } : rest;
+}
+
 /** Whether the value in force at `key` was written by a profile, so nobody has decided it for this repository. */
 export const isSetByProfile = (config: Record<string, unknown>, key: string): boolean =>
   readApplied(config).some((a) => a.key === key && isDeepStrictEqual(a.value, getPath(config, key)));

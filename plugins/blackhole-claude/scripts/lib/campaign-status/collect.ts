@@ -123,8 +123,9 @@ export async function collectStatusReport(
   let outside: string | null = null;
   try {
     if (!skipGh && !adapter) guardForge(campaignDir);
-  } catch (error) {
-    outside = error instanceof Error ? error.message : String(error);
+  } catch {
+    // The report may be read by others, so the host itself stays with the doctor.
+    outside = 'the campaign boundary refuses this forge, run doctor.ts';
   }
   // Loaded only for a forge read, so `--no-gh` starts without the adapters.
   const source = skipGh || outside || !config.repo ? null : (adapter ?? (await import('../forge-adapter/index.ts')).createForgeAdapter({ repo: config.repo, forge: forgeType, checkout }));

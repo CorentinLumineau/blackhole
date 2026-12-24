@@ -34,7 +34,8 @@ part of the file a first bootstrap copies:
       "ac_tag_pattern": null, "gate_tiers": null
     }
   },
-  "orchestrator_session": { "granularity": "single" }
+  "orchestrator_session": { "granularity": "single" },
+  "pipeline": { "ci_mode": "async" }
 }
 ```
 
@@ -118,6 +119,7 @@ part of the file a first bootstrap copies:
 | `boundary.forge_hosts` | no | Non-empty array of forge hosts as the origin prints them, private addresses included; an entry without a port allows every port |
 | `boundary.forge_accounts` | no | Non-empty array of forge logins that may claim work |
 | `boundary.ai_accounts` | no | Non-empty array of `BLACKHOLE_ACCOUNT` labels that may work on the campaign |
+| `pipeline.ci_mode` | no | `blocking` \| `async`: whether a turn waits for the remote CI of a pull request (`readCiMode`, `scripts/lib/ci-watch.ts`). `async` records the pull request, starts the next issue and reads CI once per turn (`ci-pipeline.md`); every gate still runs. **Resolution**: absent block or key ⇒ `blocking`; a wrong type or an unknown key is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doctor.ts`, `D-PIPELINE-01`) |
 | `resource_policy` | no | Nested object holding the pace gate's cache and baseline paths and `stop_pct` (`pace`). **Resolution**: absent block ⇒ default paths and threshold |
 | `resource_policy.pace` | no | Settings for `scripts/pace-gate.ts`, the usage-pace check run beside `scripts/resource-gate.ts` before each spawn round. Its tuning thresholds are fixed (§ Retired config keys); only `cache_path`, `baseline_path` and `stop_pct` are read. **Resolution**: absent block or key ⇒ the defaults below; a stale Claude cache (`> 600` s) caps concurrency to `1` (`THROTTLE`), while an absent cache or non-Claude host returns `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding the canonical rate-limit snapshot `{ rate_limits, source, observed_at }` (default `cache/rate-limits.json` under the host config directory); `observed_at` is validated when present and falls back to file `mtime` when absent. A statusline command (such as Mercure's `statusbar.js`) or `scripts/usage-probe.ts` writes it atomically; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
@@ -403,6 +405,7 @@ cell leaves out.
 | `profile` | `config` | Profile | | Other config |
 | `profile_applied` | `config` | Profile | | Other config |
 | `boundary` | none | — | Hosts and account names stay off a page others may read; `profile.ts check` and the doctor report it | Other config |
+| `pipeline` | `config` | CI mode | | Other config |
 | `resource_policy` | none | — | Only the pace gate's paths and `stop_pct` remain; the host pace line is on the `--html` Host section | Other config |
 | `catchup` | none | — | Catchup pacing preset; catchup mode shows the floor on the catchup Pacing row, not on a status panel | Other config |
 | `ci_capacity` | none | — | Optional forge runner cap; lowering shows in the usage verdict reasons, not a dedicated panel row | Other config |

@@ -19,60 +19,186 @@ export const campaignConfig = (campaignDir: string): Config => {
   return fs.existsSync(file) ? (readJsonFile(file, file) as Config) : {};
 };
 
+/** The top of the main worktree `dir` belongs to; null outside a repository. Only a linked worktree, whose `.git` is a file, costs a git call. */
+function mainTop(dir: string): string | null {
+  const entry = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
+  if (entry?.isDirectory()) return dir;
+  if (!entry) return path.dirname(dir) === dir ? null : mainTop(path.dirname(dir));
+  const common = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf-8' });
+  return common.status === 0 ? path.dirname(common.stdout.trim()) : null;
+}
+
+/**
+ * Every campaign directory with a config that a command on `checkout` and `queue` touches: the one beside the queue, the checkout's
+ * and that of its main worktree. A copy of the queue has no config beside it, and a linked worktree has no `.blackhole/`.
+ */
+function campaignDirsOf(checkout: string, queue?: string): string[] {
+  const beside = path.join(path.resolve(checkout), '.blackhole');
+  const top = mainTop(path.resolve(checkout));
+  const dirs = [...(queue === undefined ? [] : [path.dirname(path.resolve(queue))]), beside, ...(top === null ? [] : [path.join(top, '.blackhole')])].filter((dir) => fs.existsSync(path.join(dir, 'config.json')));
+  return dirs.filter((dir, i) => dirs.findIndex((d) => real(d) === real(dir)) === i);
+}
+
+/** The campaign directory a command acts for: the first of `campaignDirsOf`, else the checkout's own. */
+export const campaignDirOf = (checkout: string, queue?: string): string => campaignDirsOf(checkout, queue)[0] ?? path.join(path.resolve(checkout), '.blackhole');
+
 /** The variables that point each forge CLI at a host. `guardForge` sets the first. */
 const FORGE_HOST_ENV: Readonly<Record<string, readonly string[]>> = {
   github: ['GH_HOST'],
   gitea: ['GITEA_CLI_HOST', 'GITEA_INSTANCE_URL'],
   gitlab: ['GITLAB_HOST', 'GL_HOST', 'GITLAB_URI'],
 };
+/** Variables that move only some calls to another host, so one of them does not replace the pin. */
+const SIDE_HOST_ENV: Readonly<Record<string, readonly string[]>> = { gitlab: ['GITLAB_API_HOST', 'GITLAB_URL'] };
+/** Variables that name a repository, which may carry its host. */
+const REPO_ENV: Readonly<Record<string, readonly string[]>> = { github: ['GH_REPO'], gitea: ['GITEA_CLI_REPO'], gitlab: ['GITLAB_REPO', 'GITLAB_HEAD_REPO'] };
 
 const bareHost = (value: string): string => value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split('/')[0].toLowerCase();
 const withoutPort = (host: string): string => host.replace(/:\d+$/, '');
 
-type Remote = { forge: string; /** The host in `repo`: only Gitea takes `host/owner/name`, a GitLab path of that length is a nested group. */ named: string; origins: string[] };
+/** On Windows git reads `C:\dir` as a path, elsewhere `C:dir` names a host. */
+const DRIVE_PATH = /^[a-z]:[\\/]/i;
 
-/** The forge of a campaign and every fetch and push URL of its `origin`. A branch or claim push goes to a push URL. */
-function remoteOf(campaignDir: string, config: Config): Remote {
-  const checkout = path.dirname(path.resolve(campaignDir));
-  const origins = [[], ['--push']].flatMap((kind) => {
-    const r = spawnSync('git', ['-C', checkout, 'remote', 'get-url', '--all', ...kind, 'origin'], { encoding: 'utf-8' });
-    return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
-  });
-  const forge = typeof config.forge === 'string' ? config.forge : ((origins[0] && detectForgeFromOrigin(origins[0])) || 'github');
-  return { forge, named: forge === 'gitea' && typeof config.repo === 'string' ? config.repo.split('/').slice(0, -2).join('/') : '', origins };
+/** The host a remote URL reaches, whatever its path looks like; null for a local path. A URL whose host cannot be read gives a name no list holds. */
+function remoteHost(url: string): string | null {
+  if (/^file:\/\//i.test(url) || (process.platform === 'win32' && DRIVE_PATH.test(url))) return null;
+  const read = url.includes('://') ? /^[^:]*:\/\/(?:[^@/]*@)?([^/]*)/.exec(url) : /^(?:[^@/:]*@)?(\[[^\]]*\]|[^/:]*):/.exec(url);
+  if (read) return read[1];
+  return url.includes('://') ? '(unreadable)' : null;
 }
 
-/** Every host a forge or git call of this campaign may reach: the one `repo` names, each of the origin's, and any the environment points the forge CLI at. */
-export function forgeHosts(campaignDir: string, config: Config, env: NodeJS.ProcessEnv = process.env): string[] {
-  const { forge, named, origins } = remoteOf(campaignDir, config);
-  const redirected = (FORGE_HOST_ENV[forge] ?? []).flatMap((name) => env[name] || []);
-  return [...new Set([...(named ? [named] : []), ...origins.flatMap((url) => repoPathFromOrigin(url)?.host ?? []), ...redirected].map(bareHost))];
+/**
+ * The host a repository value names, null when it names none. `gh` and `gt` read `host/owner/name`. `glab` reads four parts, or
+ * three with a dot in the first, as host first; `own` lists the paths of the campaign's own project, which may be nested that deep.
+ */
+function repoHost(forge: string, value: string, own: readonly string[]): string | null {
+  const repo = value.trim();
+  // `host:3000/owner/name` carries a port, any other colon before the path is that of an SSH address.
+  const isAddress = repo.includes('://') || /^[^/]*@/.test(repo) || /^[^/]*:(?!\d+\/)/.test(repo.replace(/^\[[^\]]*\]/, ''));
+  if (isAddress) return remoteHost(repo);
+  const parts = repo.split('/');
+  if (parts.length < 3 || own.includes(repo)) return null;
+  if (forge === 'gitea') return parts.slice(0, -2).join('/');
+  return forge === 'gitlab' && parts.length === 3 && !/[.:]/.test(parts[0]) ? null : parts[0];
+}
+
+/** What one command reaches beside the origin and `repo` of its campaign. */
+export type ForgeCall = {
+  /** The checkout whose origin it uses, when that is not the campaign's own. */
+  checkout?: string;
+  /** The git remote it uses, by name or URL, when that is not `origin`. */
+  remote?: string;
+  /** The repository it was given. */
+  repo?: string;
+  /** The forge it calls, when that is not the campaign's. */
+  forge?: string;
+};
+
+type Remote = { forge: string; /** The host in `repo`. */ named: string; /** The origin of the call's checkout first. */ origins: string[]; /** The paths of the campaign's own project. */ own: string[] };
+
+/** The forge of a campaign and every fetch and push URL it uses. A branch or claim push goes to a push URL. */
+function remoteOf(campaignDir: string, config: Config, call: ForgeCall = {}): Remote {
+  const home = path.dirname(path.resolve(campaignDir));
+  const urls = (checkout: string, remote: string): string[] => [[], ['--push']].flatMap((kind) => {
+    const r = spawnSync('git', ['-C', checkout, 'remote', 'get-url', '--all', ...kind, remote], { encoding: 'utf-8' });
+    return r.status === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+  });
+  const checkouts = call.checkout === undefined ? [home] : [path.resolve(call.checkout), home];
+  const extra = call.remote === undefined || call.remote === 'origin' ? [] : checkouts.slice(0, 1).flatMap((c) => {
+    const known = urls(c, call.remote as string);
+    return known.length ? known : [call.remote as string];
+  });
+  const origins = [...checkouts.flatMap((c) => urls(c, 'origin')), ...extra];
+  const forge = call.forge ?? ((origins[0] && detectForgeFromOrigin(origins[0])) || (typeof config.forge === 'string' ? config.forge : 'github'));
+  const own = origins.flatMap((url) => repoPathFromOrigin(url)?.path ?? []);
+  return { forge, named: (typeof config.repo === 'string' && repoHost(forge, config.repo, own)) || '', origins, own };
+}
+
+/** The hosts the environment points the CLI of `forge` at. */
+const envHosts = (forge: string, own: readonly string[], env: NodeJS.ProcessEnv): string[] => [
+  ...[...(FORGE_HOST_ENV[forge] ?? []), ...(SIDE_HOST_ENV[forge] ?? [])].flatMap((name) => env[name] || []),
+  ...(REPO_ENV[forge] ?? []).flatMap((name) => repoHost(forge, env[name] ?? '', own) ?? []),
+];
+
+/** Every host a forge or git call of this campaign may reach: the one `repo` names, each of the origin's, those of `call`, and any the environment points the forge CLI at. */
+export function forgeHosts(campaignDir: string, config: Config, env: NodeJS.ProcessEnv = process.env, call: ForgeCall = {}): string[] {
+  const { forge, named, origins, own } = remoteOf(campaignDir, config, call);
+  const project = typeof config.repo === 'string' ? [...own, config.repo] : own;
+  const given = call.repo === undefined ? null : repoHost(forge, call.repo, project);
+  return [...new Set([...(named ? [named] : []), ...(given ? [given] : []), ...origins.flatMap((url) => remoteHost(url) ?? []), ...envHosts(forge, project, env)].map(bareHost))];
 }
 
 /** An entry without a port allows every port of its host. */
 const hostAllowed = (host: string, allowed: readonly string[]): boolean => allowed.some((a) => [host, withoutPort(host)].includes(a.toLowerCase()));
 
 /** Why this campaign's forge host is outside its boundary; null when it is inside or no hosts are declared. */
-export function hostIssue(campaignDir: string, config: Config, env: NodeJS.ProcessEnv = process.env): string | null {
+export function hostIssue(campaignDir: string, config: Config, env: NodeJS.ProcessEnv = process.env, call: ForgeCall = {}): string | null {
   const allowed = readBoundary(config)?.forge_hosts;
   if (!allowed) return null;
-  const hosts = forgeHosts(campaignDir, config, env);
+  const hosts = forgeHosts(campaignDir, config, env, call);
   if (!hosts.length) return 'boundary.forge_hosts: the forge host cannot be read from the origin or `repo`';
   const outside = hosts.find((h) => !hostAllowed(h, allowed));
-  return outside === undefined ? null : `boundary.forge_hosts: "${outside}" is not an allowed forge host`;
+  return outside === undefined ? null : outsideIssue(outside);
+}
+
+const outsideIssue = (host: string): string => `boundary.forge_hosts: "${host}" is not an allowed forge host`;
+
+type CliHostFlags = { forge: string; /** Flags that take a repository. */ repo: readonly string[]; /** Flags that take a host. */ host: readonly string[]; /** Flags that take the repository from another checkout or remote. */ elsewhere: readonly string[] };
+const CLI_HOST_FLAGS: Readonly<Record<string, CliHostFlags>> = {
+  gh: { forge: 'github', repo: ['repo'], host: ['hostname'], elsewhere: [] },
+  glab: { forge: 'gitlab', repo: ['repo', 'head'], host: ['hostname'], elsewhere: [] },
+  gt: { forge: 'gitea', repo: ['repo'], host: ['host'], elsewhere: ['remote', 'cwd'] },
+};
+/** The forge a CLI calls. */
+export const forgeOfCli = (cli: string): string | undefined => CLI_HOST_FLAGS[cli]?.forge;
+
+/** Flags whose next argument is text or a file, never an address the CLI calls. */
+const TEXT_FLAG = /^(?:-[bBtTFlqSm]|--(?:body|body-file|title|template|description|notes|notes-file|label|milestone|message|search|jq|field|raw-field))$/;
+const HOST_PATH = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|\[[0-9a-f:.]+\])(?::\d+)?(?:\/[^/\s]+){2,}$/i;
+
+/**
+ * Why a forge CLI command line would leave the campaign's boundary; null when it stays inside. An argument wins over the
+ * variable `guardForge` sets, so every form that names a host is read: a repository or host flag, joined to its value or not, an
+ * address, and `host/owner/name`. What only looks like one is refused too.
+ */
+export function argsIssue(campaignDir: string, config: Config, cli: string, args: readonly string[]): string | null {
+  const allowed = readBoundary(config)?.forge_hosts;
+  const flags = CLI_HOST_FLAGS[cli];
+  if (!allowed || !flags) return null;
+  const own = [...remoteOf(campaignDir, config).own, ...(typeof config.repo === 'string' ? [config.repo] : [])];
+  const inRepo = (value: string | undefined): string | null => (value === undefined ? null : repoHost(flags.forge, value, own));
+  const hostOf = (arg: string, i: number): string | null => {
+    const [, name, joined] = /^--([\w-]+)(?:=([^]*))?$/.exec(arg) ?? [];
+    if (name !== undefined) {
+      if (flags.host.includes(name)) return joined ?? args[i + 1] ?? null;
+      return flags.repo.includes(name) ? inRepo(joined ?? args[i + 1]) : null;
+    }
+    const short = /^-[A-Za-z]*?R([^]*)$/.exec(arg) ?? (cli === 'glab' && args[0] !== 'api' ? /^-H([^]*)$/.exec(arg) : null);
+    if (short) return inRepo(short[1].replace(/^=/, '') || args[i + 1]);
+    if (arg.startsWith('-') || TEXT_FLAG.test(args[i - 1] ?? '')) return null;
+    const isAddress = /^[a-z][a-z0-9+.-]*:\/\//i.test(arg) || /^[^\s@/:]+@(?:\[[^\]\s]*\]|[^\s/:]+):\S+$/.test(arg);
+    return isAddress ? remoteHost(arg) : HOST_PATH.test(arg) ? inRepo(arg) : null;
+  };
+  for (const [i, arg] of args.entries()) {
+    const moved = flags.elsewhere.find((name) => arg === `--${name}` || arg.startsWith(`--${name}=`));
+    if (moved) return `boundary.forge_hosts: --${moved} can point ${cli} at another forge host; run the command in the campaign's checkout`;
+    const host = hostOf(arg, i);
+    if (host !== null && !hostAllowed(bareHost(host), allowed)) return outsideIssue(bareHost(host));
+  }
+  return null;
 }
 
 type HostPin = { name: string; host: string };
 
 /** The variable that keeps the forge CLI on the campaign's own instance; null when the environment or `gt-cli.ts` names one already. */
-function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv): HostPin | null {
-  const { forge, named, origins } = remoteOf(campaignDir, config);
+function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv, call: ForgeCall): HostPin | null {
+  const { forge, named, origins } = remoteOf(campaignDir, config, call);
   const names = FORGE_HOST_ENV[forge] ?? [];
   // `gt-cli.ts` picks the login of the named instance, except when all it has is a token that names no host.
   const isSettled = forge === 'gitea' && (!env.GITEA_TOKEN || env.GITEA_SERVER_URL || env.GITEA_ACTIONS);
   if (!names.length || isSettled || names.some((name) => env[name])) return null;
   if (named) return { name: names[0], host: named };
-  const host = repoPathFromOrigin(origins[0])?.host;
+  const host = origins[0] && remoteHost(origins[0]);
   if (!host) return null;
   const scheme = /^https?:/i.exec(origins[0])?.[0];
   // The port of an SSH origin is not the web port. `gt` takes a scheme with the host, `gh` and `glab` need none.
@@ -82,17 +208,17 @@ function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv): H
 const pins = new WeakMap<NodeJS.ProcessEnv, HostPin>();
 
 /**
- * Call it before the first forge call for a campaign. Throws when the campaign's forge host is outside its boundary, else points
+ * Call it before the first forge call for a campaign, or the first git call that carries its data. Throws when a host of the campaign or of `call` is outside the boundary, else points
  * the forge CLIs this process starts at that host: `gh` and `glab` do not read it from the origin and would call their default one.
  * A process keeps one such host, so a second campaign that needs another is refused. Without `boundary.forge_hosts` nothing changes.
  */
-export function guardForge(campaignDir: string, config: Config = campaignConfig(campaignDir), env: NodeJS.ProcessEnv = process.env): void {
+export function guardForge(campaignDir: string, config: Config = campaignConfig(campaignDir), env: NodeJS.ProcessEnv = process.env, call: ForgeCall = {}): void {
   const earlier = pins.get(env);
   const ownersEnv = { ...env };
   if (earlier) delete ownersEnv[earlier.name];
-  const issue = hostIssue(campaignDir, config, ownersEnv);
+  const issue = hostIssue(campaignDir, config, ownersEnv, call);
   if (issue) throw new Error(issue);
-  const pin = readBoundary(config)?.forge_hosts ? hostPin(campaignDir, config, ownersEnv) : null;
+  const pin = readBoundary(config)?.forge_hosts ? hostPin(campaignDir, config, ownersEnv, call) : null;
   if (earlier && (pin?.name !== earlier.name || pin.host !== earlier.host)) {
     throw new Error('boundary.forge_hosts: this command already works on a campaign with another forge host; run it once per campaign');
   }
@@ -101,10 +227,21 @@ export function guardForge(campaignDir: string, config: Config = campaignConfig(
   pins.set(env, pin);
 }
 
-/** Whether a campaign may call `host` for something other than its own repository. */
-export function reachesHost(config: Config, host: string): boolean {
+/**
+ * `guardForge` for a command that takes a checkout and perhaps a queue: every campaign either one belongs to must allow the host, and they must agree on their domain.
+ * Without a campaign config anywhere nothing is declared, so nothing is refused.
+ */
+export function guardCheckout(checkout: string, { queue, ...call }: Omit<ForgeCall, 'checkout' | 'remote'> & { queue?: string } = {}, env: NodeJS.ProcessEnv = process.env): void {
+  const dirs = campaignDirsOf(checkout, queue);
+  const issue = mixIssue(dirs.map(campaignConfig));
+  if (issue) throw new Error(issue);
+  for (const dir of dirs) guardForge(dir, undefined, env, { ...call, checkout });
+}
+
+/** Whether a campaign may call `host` with `gh` for something other than its own repository, and the environment leaves `gh` on it. */
+export function reachesHost(config: Config, host: string, env: NodeJS.ProcessEnv = process.env): boolean {
   const allowed = readBoundary(config)?.forge_hosts;
-  return !allowed || hostAllowed(host.toLowerCase(), allowed);
+  return !allowed || (hostAllowed(host.toLowerCase(), allowed) && envHosts('github', [], env).every((h) => bareHost(h) === host.toLowerCase()));
 }
 
 /** Why a login may not write to this campaign's forge; `login` is null when it could not be read. */
@@ -144,7 +281,13 @@ export function assertBoundary(campaignDirs: readonly string[], env: NodeJS.Proc
   if (issue) throw new Error(issue);
 }
 
-const real = (p: string): string => (fs.existsSync(p) ? fs.realpathSync(p) : path.resolve(p));
+/** `p` with its links resolved. A path that does not exist yet is resolved up to its nearest existing parent. */
+function real(p: string): string {
+  const full = path.resolve(p);
+  if (fs.existsSync(full)) return fs.realpathSync(full);
+  const parent = path.dirname(full);
+  return parent === full ? full : path.join(real(parent), path.basename(full));
+}
 const contains = (a: string, b: string): boolean => a === b || b.startsWith(a.endsWith(path.sep) ? a : `${a}${path.sep}`);
 const overlap = (a: string, b: string): boolean => contains(a, b) || contains(b, a);
 const shareEntry = (a: readonly string[] | null, b: readonly string[] | null): boolean => (a ?? []).some((x) => (b ?? []).some((y) => y.toLowerCase() === x.toLowerCase()));
@@ -155,7 +298,7 @@ const shareHost = (a: readonly string[] | null, b: readonly string[] | null): bo
 const repositories = (campaignDir: string, config: Config): string[] =>
   remoteOf(campaignDir, config).origins.flatMap((url) => {
     const at = repoPathFromOrigin(url);
-    return at ? [`${withoutPort(at.host)}/${at.path}`] : [];
+    return [at ? `${withoutPort(at.host)}/${at.path}` : url];
   });
 
 /**

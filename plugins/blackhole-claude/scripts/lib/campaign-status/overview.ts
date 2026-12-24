@@ -3,6 +3,7 @@ import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
 import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
+import { readCiMode } from '../ci-watch.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from '../orchestrator-session.ts';
 import { formatProfile } from '../profile-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
@@ -89,12 +90,12 @@ const formatPluginRow = (pluginVersion: string | null, pluginUpdateDetail: strin
   return pluginUpdateDetail ? `${base} — ${pluginUpdateDetail}` : base;
 };
 
-/** A row's text, or why its config block could not be read. */
-const orReason = (text: () => string): string => {
+/** The reader's message quotes a host or a login, which stay off this page. */
+const profileRow = (config: Record<string, unknown>): string => {
   try {
-    return text();
-  } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return formatProfile(config);
+  } catch {
+    return 'invalid `profile` or `boundary`, run doctor.ts';
   }
 };
 
@@ -112,12 +113,19 @@ export function buildConfigRows(
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
   ].filter(Boolean).join('; ');
   const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
-  const session = orReason(() => formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo));
+  const orError = (read: () => string): string => {
+    try {
+      return read();
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
   return [
-    { key: 'Profile', value: orReason(() => formatProfile(c as Record<string, unknown>)) },
+    { key: 'Profile', value: profileRow(c as Record<string, unknown>) },
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
-    { key: 'Orchestrator session', value: session },
+    { key: 'Orchestrator session', value: orError(() => formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo)) },
+    { key: 'CI mode', value: orError(() => readCiMode(c as Record<string, unknown>)) },
     { key: 'Autonomy', value: c.autonomy?.mode ?? `gates below confidence ${CONFIDENCE_THRESHOLD}` },
     { key: 'Concurrency', value: [concurrency.note ? `${plural(concurrency.workers, 'worker', 'workers')} (${concurrency.note})` : `${plural(concurrency.workers, 'worker', 'workers')}${incident}`, scalingNote(c as Record<string, unknown>)].filter(Boolean).join(', ') },
     { key: 'Verification', value: verification },

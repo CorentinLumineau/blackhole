@@ -65,7 +65,7 @@ export const runMercureDriftIssue = async ({ campaignDir, adapter = () => create
     const companion = asCompanion(record.companions?.mercure);
     if (!companion) return 0;
     if (!reachesHost(campaignConfig(campaignDir), new URL(projectIdentity.repository).host)) {
-      log('mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts');
+      log('mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts, or GH_HOST or GH_REPO names another host');
       return 0;
     }
     const host = typeof record.context?.host?.value === 'string' ? record.context.host.value : null;

@@ -12,6 +12,7 @@ import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-conf
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { listInvokedScripts } from './lib/script-invocations.ts';
 import { offlineIssues } from './lib/boundary.ts';
+import { readCiMode } from './lib/ci-watch.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
 import { readBoundary } from './lib/profile.ts';
 import { applyProfile, formatProfile, isSetByProfile } from './lib/profile-defaults.ts';
@@ -262,6 +263,16 @@ export function checkProfile(config: Record<string, unknown>): DoctorCheck {
     const pending = applyProfile(structuredClone(config));
     const detail = pending.length ? `${formatProfile(config)}; not applied yet, run \`bun run scripts/config-migrate.ts --campaign-dir .blackhole\`: ${pending.join('; ')}` : formatProfile(config);
     return { id, severity: 'WARN', ok: pending.length === 0, detail };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reports whether the campaign waits for remote CI; warns when the `pipeline` block is malformed. */
+export function checkPipeline(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-PIPELINE-01';
+  try {
+    return { id, severity: 'WARN', ok: true, detail: `ci_mode ${readCiMode(config)}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
@@ -841,6 +852,7 @@ export function runDoctorChecks(
         checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
         checks.push(checkOrchestratorSession(config));
+        checks.push(checkPipeline(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));
         checks.push(

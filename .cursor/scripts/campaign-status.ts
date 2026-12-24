@@ -111,6 +111,7 @@ async function writeReleaseContract(argv: string[]): Promise<void> {
     if (flags.answer !== 'confirm' && flags.answer !== 'edit' && flags.answer !== 'keep') throw new Error(`--answer requires confirm, edit or keep. ${RELEASE_CONTRACT_USAGE}`);
     if (flags.answer === 'keep') return;
     const { proposedReleaseBlock, releaseContractPatch } = await import('./lib/campaign-status/launch-config-rows.ts');
+    const { claimForOwner } = await import('./lib/profile-defaults.ts');
     const { readReleaseDiscovery } = await import('./lib/release-discovery.ts');
     const { readReleaseContract } = await import('./lib/version-bump-model.ts');
     const campaignDir = typeof flags['campaign-dir'] === 'string' ? path.resolve(flags['campaign-dir']) : path.join(process.cwd(), '.blackhole');
@@ -128,7 +129,7 @@ async function writeReleaseContract(argv: string[]): Promise<void> {
     const model = contract.versionBump.model;
     const proposal = answer.kind === 'confirm' ? proposedReleaseBlock(model, readReleaseDiscovery(path.dirname(campaignDir), model)) : {};
     const release = releaseContractPatch(answer, proposal);
-    if (release !== null) writeJsonAtomic(configPath, { ...config, release });
+    if (release !== null) writeJsonAtomic(configPath, claimForOwner({ ...config, release }, 'release'));
   } catch (error) {
     console.error(`status release-contract: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);

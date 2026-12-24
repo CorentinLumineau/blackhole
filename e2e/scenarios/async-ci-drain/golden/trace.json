@@ -1,0 +1,117 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "ci-drain",
+    "args": [],
+    "exit": 0,
+    "stdout": "{\"mode\":\"async\",\"at\":\"<ts>\",\"awaiting_ci\":[{\"pr\":21,\"head\":\"<sha:1>\",\"state\":\"awaiting-ci\",\"awaiting_since\":\"<ts>\",\"settled_at\":null,\"issues\":[11],\"pending\":[\"unit\"],\"started_meanwhile\":[]}],\"ready\":[],\"needs_fix\":[{\"pr\":22,\"head\":\"<sha:3>\",\"state\":\"needs-fix\",\"awaiting_since\":\"<ts>\",\"settled_at\":\"<ts>\",\"issues\":[12],\"failing\":[\"unit\"],\"started_meanwhile\":[]}],\"unread\":[],\"ci_queue\":null}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "wave-plan",
+    "args": [
+      "plan",
+      "--pace",
+      ".blackhole/e2e-pace.json",
+      "--usage",
+      ".blackhole/e2e-usage.json",
+      "--resource",
+      ".blackhole/e2e-resource.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"actions\":[],\"units\":[{\"id\":\"acme/widgets#12\",\"repo\":\"acme/widgets\",\"issue\":12,\"kind\":\"drain\",\"step\":\"ci-fix\",\"weight\":\"heavy\",\"chain\":[\"ci-fix\"]},{\"id\":\"acme/widgets#13\",\"repo\":\"acme/widgets\",\"issue\":13,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]}],\"held\":[{\"id\":\"acme/widgets#11\",\"issue\":11,\"reason\":\"awaiting-ci\"}],\"deferred\":[],\"slots\":2,\"scale\":{\"schema_version\":1,\"target\":2,\"capacity\":2,\"live\":0,\"slots\":2,\"from\":4,\"direction\":\"down\",\"limited_by\":\"tokens\",\"reason\":\"4 to 2: limited by tokens (usage left fits 2 workers)\",\"terms\":[{\"term\":\"cap\",\"limit\":4,\"reading\":\"parallel_max 4\"},{\"term\":\"tokens\",\"limit\":2,\"reading\":\"usage left fits 2 workers\"},{\"term\":\"ready\",\"limit\":2,\"reading\":\"2 units can start\"}]},\"testSlots\":2,\"lightOnly\":false,\"noNewStarts\":false,\"pause\":false,\"idle\":false,\"missingGates\":[]}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "pr-update-branch",
+    "args": [
+      "--repo-slug",
+      "acme/widgets",
+      "--forge",
+      "github",
+      "--pr",
+      "22",
+      "--expected-head-sha",
+      "<sha:3>"
+    ],
+    "exit": 0,
+    "stdout": "{\"verdict\":\"UPDATED\"}\n"
+  },
+  {
+    "step": 4,
+    "kind": "forge_event",
+    "name": "check-run",
+    "args": [
+      21,
+      "unit",
+      "success"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 5,
+    "kind": "run",
+    "name": "ci-drain",
+    "args": [],
+    "exit": 0,
+    "stdout": "{\"mode\":\"async\",\"at\":\"<ts>\",\"awaiting_ci\":[{\"pr\":22,\"head\":\"<sha:2>\",\"state\":\"awaiting-ci\",\"awaiting_since\":\"<ts>\",\"settled_at\":null,\"issues\":[12],\"pending\":[\"unit\"],\"started_meanwhile\":[]}],\"ready\":[{\"pr\":21,\"head\":\"<sha:1>\",\"state\":\"ready\",\"awaiting_since\":\"<ts>\",\"settled_at\":\"<ts>\",\"issues\":[11],\"started_meanwhile\":[]}],\"needs_fix\":[],\"unread\":[],\"ci_queue\":null}\n"
+  },
+  {
+    "step": 6,
+    "kind": "run",
+    "name": "wave-plan",
+    "args": [
+      "plan",
+      "--pace",
+      ".blackhole/e2e-pace.json",
+      "--usage",
+      ".blackhole/e2e-usage.json",
+      "--resource",
+      ".blackhole/e2e-resource.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"actions\":[{\"id\":\"acme/widgets#11\",\"repo\":\"acme/widgets\",\"issue\":11,\"action\":\"merge-gate\"}],\"units\":[{\"id\":\"acme/widgets#13\",\"repo\":\"acme/widgets\",\"issue\":13,\"kind\":\"new\",\"step\":\"plan\",\"weight\":\"light\",\"chain\":[\"plan\",\"implement\",\"review\"]}],\"held\":[{\"id\":\"acme/widgets#12\",\"issue\":12,\"reason\":\"awaiting-ci\"}],\"deferred\":[],\"slots\":2,\"scale\":{\"schema_version\":1,\"target\":1,\"capacity\":2,\"live\":0,\"slots\":1,\"from\":4,\"direction\":\"down\",\"limited_by\":\"ready\",\"reason\":\"4 to 1: limited by ready (1 unit can start)\",\"terms\":[{\"term\":\"cap\",\"limit\":4,\"reading\":\"parallel_max 4\"},{\"term\":\"tokens\",\"limit\":2,\"reading\":\"usage left fits 2 workers\"},{\"term\":\"ready\",\"limit\":1,\"reading\":\"1 unit can start\"}]},\"testSlots\":2,\"lightOnly\":false,\"noNewStarts\":false,\"pause\":false,\"idle\":false,\"missingGates\":[]}\n"
+  },
+  {
+    "step": 7,
+    "kind": "forge_event",
+    "name": "merge-pr",
+    "args": [
+      21,
+      "squash"
+    ],
+    "exit": 0,
+    "stdout": ""
+  },
+  {
+    "step": 8,
+    "kind": "run",
+    "name": "forge-sync",
+    "args": [],
+    "exit": 0,
+    "stdout": "Forge sync: 3 in queue, +0 new, 1 closed (#11), 0 PR linked, 0 landed, 0 released, 0 rechecked\n"
+  },
+  {
+    "step": 9,
+    "kind": "run",
+    "name": "ci-drain",
+    "args": [],
+    "exit": 0,
+    "stdout": "{\"mode\":\"async\",\"at\":\"<ts>\",\"awaiting_ci\":[{\"pr\":22,\"head\":\"<sha:2>\",\"state\":\"awaiting-ci\",\"awaiting_since\":\"<ts>\",\"settled_at\":null,\"issues\":[12],\"pending\":[\"unit\"],\"started_meanwhile\":[]}],\"ready\":[],\"needs_fix\":[],\"unread\":[],\"ci_queue\":null}\n"
+  },
+  {
+    "step": 10,
+    "kind": "run",
+    "name": "ci-drain",
+    "args": [
+      "--nope"
+    ],
+    "exit": 2,
+    "stdout": "",
+    "stderr": "usage: bun run scripts/ci-drain.ts [--campaign-dir <dir>]\n"
+  }
+]

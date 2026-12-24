@@ -7,6 +7,10 @@ import { disjointParts, nextRepo } from './wave-share.ts';
 const p = { gain: 8, effort: 5, priority: 48 };
 const ready = (extra: QueueIssue = {}): QueueIssue => ({ status: 'ready', pareto: p, ...extra });
 const live = (extra: QueueIssue = {}): QueueIssue => ({ status: 'in-flight', phase: 'implement', pareto: p, dispatch: { receipt_id: 'r', role: 'implementer', step: 'implement', at: 't' }, ...extra }) as QueueIssue;
+const awaitingCi = (pr: number): QueueIssue => ({
+  status: 'in-flight', phase: 'review', pr, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 't' },
+  ci_watch: { pr, head: 'sha', state: 'awaiting-ci', awaiting_since: 't', settled_at: null },
+});
 const many = (from: number, count: number, extra: QueueIssue = {}): Record<string, QueueIssue> => Object.fromEntries(Array.from({ length: count }, (_, i) => [String(from + i), ready(extra)]));
 const scaling = { floor: 1, cap: 12, mb_per_worker: 1000 };
 type Campaign = WaveInput['campaigns'][number];
@@ -223,8 +227,24 @@ describe('what a lane does when nothing can start', () => {
     ['only an owner decision is left', { '1': { status: 'blocked', notes: 'awaiting-user' } }, 'parked'],
     ['a unit can start', { '1': ready(), '2': ready({ notes: 'another lane: codex' }) }, undefined],
     ['a worker is still running', { '1': live() }, undefined],
+    ['only pull requests waiting for CI are left', { '1': awaitingCi(10) }, 'wait-ci'],
+    ['CI outranks an owner wait and another lane', { '1': awaitingCi(10), '2': { status: 'blocked', notes: 'awaiting-user' }, '3': ready({ notes: 'another lane: codex' }) }, 'wait-ci'],
+    ['a pull request waits for CI and an issue can start', { '1': awaitingCi(10), '2': ready() }, undefined],
   ] as Array<[string, Record<string, QueueIssue>, string | undefined]>)('%s', (_, issues, want) => {
     expect(rest(issues)).toBe(want as never);
+  });
+
+  test('a full open-PR cap of pull requests waiting for CI is a CI wait, not an end', () => {
+    const out = plan([{ repo: 'r', openPrCap: 1, issues: { '1': awaitingCi(10), '2': ready() } }], 4);
+    expect(out.held.map((h) => h.reason).sort()).toEqual(['awaiting-ci', 'open-pr-cap']);
+    expect(out.rest).toBe('wait-ci');
+  });
+
+  test('a pull request waiting for CI takes no slot, and a red one is fixed before a new issue starts', () => {
+    const waiting = plan([{ repo: 'r', issues: { '1': awaitingCi(10), '2': ready() } }], 1);
+    expect(waiting.units.map((u) => u.issue)).toEqual([2]);
+    const red = plan([{ repo: 'r', issues: { '1': { ...awaitingCi(10), ci_watch: { ...awaitingCi(10).ci_watch!, state: 'needs-fix' } }, '2': ready() } }], 1);
+    expect(red.units.map((u) => [u.issue, u.step])).toEqual([[1, 'ci-fix']]);
   });
 
   test('an issue a session on this campaign claimed is foreign work', () => {

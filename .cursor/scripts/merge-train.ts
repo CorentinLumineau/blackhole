@@ -11,6 +11,7 @@ import {
 } from './lib/merge-gate/ci-verdict.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { listCheckRunsSnapshot, listWorkflowRunsForSha, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
@@ -255,6 +256,7 @@ export const makeDeps = (configPath: string): StepDeps => {
   const targetHealthPolicy = targetHealthPolicyFromConfig(config);
   const gate: ReadinessGate = { ...owner, gate_workflow: primaryWorkflow, ignored_checks: ignored };
   const campaignDir = path.dirname(path.resolve(configPath));
+  guardForge(campaignDir, config);
   return {
     now: () => new Date(),
     targetHealth: (repo, branch) =>

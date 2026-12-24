@@ -4,10 +4,10 @@ import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { campaignConfig, sharedRepoName } from './lib/boundary.ts';
 import { acquireSlot, releaseSlots, resolveStore, slotStatus, DEFAULT_SLOT_LEASE_MINUTES } from './lib/worker-slots.ts';
 
-// Usage: bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <n> [--lease-minutes <m>]
-//        bun run scripts/worker-slots.ts release --session <id> [--repo <name> --issue <n>]
+// Usage: bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <n> [--lease-minutes <m>] [--campaign-dir <dir>]
+//        bun run scripts/worker-slots.ts release --session <id> [--repo <name> --issue <n>] [--campaign-dir <dir>]
 //        bun run scripts/worker-slots.ts status
-// Every form takes [--json] (the output is always JSON), [--dir <path>] [--account <id>] [--host <name>] [--now <epoch s>] [--campaign-dir <dir>].
+// Every form takes [--json] (the output is always JSON), [--dir <path>] [--account <id>] [--host <name>] [--now <epoch s>].
 // Every campaign of the machine reads the pool, so one with a boundary (`profiles.md`) is in it under a hash of its repository name.
 // The pool is one lock file per account and host, outside any repo (lib/worker-slots.ts), so every
 // campaign session on this workstation draws from the same `--cap`. `acquire` exits 0 with the slot,

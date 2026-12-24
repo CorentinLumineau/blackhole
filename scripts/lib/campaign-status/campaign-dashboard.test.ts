@@ -96,6 +96,7 @@ describe('a campaign with every record written, forge reachable', () => {
       'Merge mode': 'leave-open',
       'PR sizing': 'declared issue, effective issue',
       'Orchestrator session': 'single (default), 300min×85% guardrail, per-issue',
+      'CI mode': 'blocking',
       Autonomy: 'full',
       Concurrency: '3 workers',
       Verification: 'LGTM, CI green and no conflict before a merge; visual evidence at 1440 px',

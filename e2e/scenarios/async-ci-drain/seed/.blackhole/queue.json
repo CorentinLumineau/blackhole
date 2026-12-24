@@ -1,0 +1,53 @@
+{
+  "refreshed_at": "2026-01-01T00:00:00Z",
+  "issues": {
+    "11": {
+      "status": "in-flight",
+      "phase": "review",
+      "title": "Widget 11",
+      "pr": 21,
+      "route": {
+        "task_type": "feature"
+      },
+      "last_review": {
+        "status": "approved",
+        "head_sha": "1111111111111111111111111111111111111111",
+        "at": "2026-01-01T00:00:00Z"
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 3,
+        "priority": 40
+      }
+    },
+    "12": {
+      "status": "in-flight",
+      "phase": "review",
+      "title": "Widget 12",
+      "pr": 22,
+      "route": {
+        "task_type": "feature"
+      },
+      "last_review": {
+        "status": "approved",
+        "head_sha": "2222222222222222222222222222222222222222",
+        "at": "2026-01-01T00:00:00Z"
+      },
+      "pareto": {
+        "gain": 5,
+        "effort": 3,
+        "priority": 40
+      }
+    },
+    "13": {
+      "status": "ready",
+      "phase": "handle",
+      "title": "Widget 13",
+      "pareto": {
+        "gain": 8,
+        "effort": 2,
+        "priority": 72
+      }
+    }
+  }
+}

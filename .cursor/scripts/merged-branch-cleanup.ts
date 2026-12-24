@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
 import { LANE_NAME, ownLanes, readLaneConfig } from './lib/lane.ts';
 import {
@@ -63,6 +64,7 @@ export async function runMergedBranchCleanup(
   const branch = typeof flags.branch === 'string' ? flags.branch : undefined;
   const remote = typeof flags.remote === 'string' ? flags.remote : 'origin';
 
+  if (!opts.adapter) guardForge(campaignDir, config as Record<string, unknown>, process.env, { checkout: repoRoot, remote });
   const adapter = claimAdapter(campaignDir, config, configPath, 'read', opts.adapter);
   const extra = config as { target_branch?: unknown };
   const targetBranch = typeof extra.target_branch === 'string' && extra.target_branch ? extra.target_branch : 'main';

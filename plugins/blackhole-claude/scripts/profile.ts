@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { campaignConfig, forgeHosts, loginIssue, offlineIssues, separationIssues } from './lib/boundary.ts';
@@ -48,6 +49,8 @@ export async function run(argv: string[], deps: Deps = { env: process.env, adapt
   const several = command === 'separation';
   if (!['show', 'check', 'separation'].includes(command) || unknownFlagKeys(flags, ['campaign-dir']).length || flags['campaign-dir'] === true || (several ? dirs.length < 2 : dirs.length > 1)) return { code: 2, err: USAGE };
   const dir = dirs[0] ?? path.resolve('.blackhole');
+  const missing = (several ? dirs : [dir]).find((d) => !fs.existsSync(path.join(d, 'config.json')));
+  if (missing) return { code: 2, err: `profile: no config.json in ${missing}` };
   try {
     if (command === 'show') {
       const config = campaignConfig(dir);

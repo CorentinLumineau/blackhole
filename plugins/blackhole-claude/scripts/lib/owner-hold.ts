@@ -40,15 +40,19 @@ export function applyAnsweredHolds(issues: Record<string, QueueIssue>, decisions
 
 /**
  * An in-memory view in which the issues of a paused initiative carry an `awaiting-user:` note, the token `drainStep`
- * reads as an owner gate. A merge needs no worker, so an issue whose next step is a merge action keeps it.
+ * reads as an owner gate. A merge needs no worker, so an issue whose next step is a merge action, or the wait for CI before it, keeps it.
  */
 export function holdPaused(issues: Record<string, QueueIssue>, initiatives: QueueJson['initiatives'], loops: Loop[] = []): Record<string, QueueIssue> {
   if (!Object.values(initiatives ?? {}).some((i) => i.status === 'paused')) return issues;
   const members = initiativeMembers(issues, initiatives, loops);
+  const needsNoWorker = (issue: QueueIssue): boolean => {
+    const step = drainStep(issue);
+    return step?.kind === 'action' || (step?.kind === 'held' && step.reason === 'awaiting-ci');
+  };
   return Object.fromEntries(
     Object.entries(issues).map(([key, issue]) => {
       const id = members.get(key);
-      const free = id === undefined || initiatives?.[id]?.status !== 'paused' || DONE_STATUSES.includes(issue.status ?? '') || drainStep(issue)?.kind === 'action';
+      const free = id === undefined || initiatives?.[id]?.status !== 'paused' || DONE_STATUSES.includes(issue.status ?? '') || needsNoWorker(issue);
       if (free) return [key, issue];
       const note = `awaiting-user: initiative ${id} paused`;
       return [key, { ...issue, notes: issue.notes ? `${issue.notes}; ${note}` : note }];

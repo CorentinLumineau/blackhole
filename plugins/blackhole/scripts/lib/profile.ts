@@ -27,7 +27,7 @@ const oneOf = <T extends string>(value: unknown, values: readonly T[], key: stri
 export const readProfile = (config: Record<string, unknown>): Profile | null => (config.profile === undefined ? null : oneOf(config.profile, PROFILES, 'profile'));
 
 const ENTRY = {
-  forge_hosts: { pattern: /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:\d+)?$/, want: 'a host name such as "forge.example"' },
+  forge_hosts: { pattern: /^(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:\d+)?$/, want: 'a host name such as "code.example"' },
   forge_accounts: { pattern: /^\S+$/, want: 'a forge login' },
   ai_accounts: { pattern: /^[A-Za-z0-9._-]{1,64}$/, want: 'a BLACKHOLE_ACCOUNT label ([A-Za-z0-9._-], 64 characters at most)' },
 } as const;

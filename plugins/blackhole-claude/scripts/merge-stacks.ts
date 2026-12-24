@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import path from 'node:path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
-import { guardForge } from './lib/boundary.ts';
+import { guardCheckout } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { merge_stacks, readRecordedStackApi, type MergeStackMethod, type MergeStacksResult, type NativeStackRef } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
@@ -50,7 +50,7 @@ const main = async (argv: string[]): Promise<number> => {
 
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const campaignDir = path.join(repoRoot, '.blackhole');
-  guardForge(campaignDir);
+  guardCheckout(repoRoot, { forge: 'github', repo });
   const stackApi = readRecordedStackApi(campaignDir);
 
   let nativeStack: NativeStackRef | null = null;

@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_NAME, readLaneConfig } from './lib/lane.ts';
 import { defaultGit } from './lib/merged-branch-cleanup.ts';
@@ -39,6 +40,12 @@ const main = (): number => {
   }
   const configFile = path.join(campaignDir, 'config.json');
   const config = (fs.existsSync(configFile) ? readJsonFile(configFile, configFile) : {}) as { catchup?: unknown };
+  try {
+    guardForge(campaignDir, config as Record<string, unknown>, process.env, { checkout: worktree });
+  } catch (error) {
+    console.error(`push-recovered: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
   const result = pushRecovered({
     repoRoot: path.dirname(campaignDir),
     worktree,

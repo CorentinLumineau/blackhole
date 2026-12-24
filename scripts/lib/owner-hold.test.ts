@@ -129,6 +129,11 @@ describe('holdPaused', () => {
     expect(issues['1'].notes).toBe('auto-sync ingest');
   });
 
+  test('a reviewed pull request waiting for CI keeps its merge, as one whose CI is green does', () => {
+    const waiting = { status: 'in-flight', pr: 5, route: {}, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 't' }, ci_watch: { pr: 5, head: 'sha', state: 'awaiting-ci', awaiting_since: 't', settled_at: null } } as QueueIssue;
+    expect(holdPaused({ '1': waiting }, paused)['1']).toBe(waiting);
+  });
+
   test('an issue another lane holds is held with its initiative: the claim may be back before the owner answers', () => {
     const milestones = [milestone([1], { dropped: [{ issue: 1, reason: 'claimed-elsewhere', at: '2026-12-22T09:00:00Z' }] })];
     expect(holdPaused({ '1': ready() }, { a: { ...paused.a, milestones } })['1'].notes).toContain('initiative a paused');

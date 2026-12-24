@@ -1,10 +1,12 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { assertBoundary, guardForge } from './lib/boundary.ts';
+import { aiAccountIssue, argsIssue, campaignConfig, campaignDirOf, forgeOfCli, guardForge } from './lib/boundary.ts';
 import { runGh } from './lib/forge-adapter/cli.ts';
 import { runGlab } from './lib/forge-adapter/glab-cli.ts';
 import { runGt } from './lib/forge-adapter/gt-cli.ts';
+import { readOriginUrl } from './lib/forge-detection.ts';
 import { readJsonFile } from './lib/fs.ts';
+import { readBoundary } from './lib/profile.ts';
 
 export type CampaignScope = {
   milestone?: string;
@@ -141,10 +143,16 @@ export function loadConfig(): CampaignConfig {
 /** A `-` file argument (`-`, `--body-file=-`, `-F-`): the CLI reads stdin, which a captured spawn only gets when it is passed on. */
 const readsStdin = (arg: string): boolean => /^(?:-|-F=?-|--[\w-]+=-)$/.test(arg);
 
+/** The checkout whose origin names the instance: the campaign's, or the working directory for a config kept outside a checkout. */
+const gtCheckout = (): string => {
+  const own = path.dirname(path.dirname(path.resolve(resolveConfigPath())));
+  return readOriginUrl(own) === null ? process.cwd() : own;
+};
+
 const FORGE_CLIS = {
   gh: (args: string[]) => runGh(args, args.some(readsStdin) ? { input: fs.readFileSync(0, 'utf-8') } : {}),
   glab: (args: string[]) => runGlab(args),
-  gt: (args: string[]) => runGt(args, { repo: loadConfig().repo ?? '', checkout: path.dirname(path.dirname(path.resolve(resolveConfigPath()))) }),
+  gt: (args: string[]) => runGt(args, { repo: loadConfig().repo ?? '', checkout: gtCheckout() }),
 };
 
 const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <args…> | <list-args|create-args>';
@@ -156,8 +164,13 @@ const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <arg
 function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
   const campaignDir = path.dirname(path.resolve(resolveConfigPath()));
   try {
-    assertBoundary([campaignDir]);
-    guardForge(campaignDir);
+    const given = loadConfig() as Record<string, unknown>;
+    // A scope preview passes a config that holds only the scope, so the boundary of this checkout's campaign applies.
+    const config = given.profile || given.boundary ? given : { ...campaignConfig(campaignDirOf(process.cwd())), ...given };
+    const issue = aiAccountIssue(readBoundary(config)) ?? argsIssue(campaignDir, config, cli, args);
+    if (issue) throw new Error(issue);
+    // The CLI runs here and reads its repository from this checkout, also when CAMPAIGN_CONFIG names a config elsewhere.
+    guardForge(campaignDir, config, process.env, { checkout: process.cwd(), forge: forgeOfCli(cli) });
   } catch (error) {
     console.error(`forge-scope: ${error instanceof Error ? error.message : String(error)}`);
     return 1;

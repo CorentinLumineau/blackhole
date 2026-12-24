@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { guardForge } from './lib/boundary.ts';
 import { readJsonFile } from './lib/fs.ts';
 import {
   addDecision,
@@ -318,6 +319,7 @@ export const systemPublisher: Publisher = (campaignDir, message) => {
   const repoRoot = path.dirname(campaignDir);
   try {
     const config = readOptionalJson(path.join(campaignDir, 'config.json')) as { target_branch?: unknown; decide_publish?: unknown } | null;
+    guardForge(campaignDir);
     const configured = config?.target_branch;
     return publishDecideState({
       campaignDir,

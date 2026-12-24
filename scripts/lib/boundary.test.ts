@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { aiAccountIssue, assertBoundary, campaignDirOf, forgeHosts, guardForge, hostIssue, loginIssue, mixIssue, offlineIssues, reachesHost, separationIssues, sharedRepoName } from './boundary.ts';
+import { aiAccountIssue, argsIssue, assertBoundary, campaignDirOf, forgeHosts, guardCheckout, guardForge, hostIssue, loginIssue, mixIssue, offlineIssues, reachesHost, separationIssues, sharedRepoName } from './boundary.ts';
 import { makeTempDir } from './fs.ts';
 import { readBoundary } from './profile.ts';
 import { resolveWorktreeRoot } from '../worktree-path.ts';
@@ -47,6 +47,23 @@ describe('hostIssue', () => {
     expect(hostIssue(dir, PRO, { GITEA_INSTANCE_URL: 'https://forge.home.example/' })).toContain('"forge.home.example"');
     expect(hostIssue(dir, PRO, { GH_HOST: 'forge.home.example' })).toBeNull();
     expect(forgeHosts(dir, { repo: 'group/sub/project', forge: 'gitlab' }, {})).toEqual(['forge.work.example:2222']);
+  });
+
+  test('a repository value names its host the way the forge CLI reads it', () => {
+    const issue = (forge: string, repo: string, env: NodeJS.ProcessEnv = {}, origin = 'https://forge.work.example/acme/widgets.git') => {
+      const config = { repo, forge, boundary: { forge_hosts: ['forge.work.example'] } };
+      return hostIssue(campaign(config, origin), config, env);
+    };
+    expect(issue('github', 'forge.home.example/acme/widgets')).toContain('"forge.home.example"');
+    expect(issue('github', 'forge.work.example/acme/widgets')).toBeNull();
+    expect(issue('gitlab', 'forge.home.example/acme/widgets')).toContain('"forge.home.example"');
+    expect(issue('gitlab', 'group/sub/project')).toBeNull();
+    expect(issue('gitlab', 'my.group/sub/project', {}, 'git@forge.work.example:my.group/sub/project.git')).toBeNull();
+    expect(issue('github', 'acme/widgets', { GH_REPO: 'forge.home.example/acme/widgets' })).toContain('"forge.home.example"');
+    expect(issue('github', 'acme/widgets', { GH_REPO: 'acme/other' })).toBeNull();
+    expect(issue('gitlab', 'acme/widgets', { GITLAB_REPO: 'https://forge.home.example/acme/widgets' })).toContain('"forge.home.example"');
+    expect(issue('gitlab', 'acme/widgets', { GITLAB_API_HOST: 'api.home.example' })).toContain('"api.home.example"');
+    expect(issue('gitea', 'acme/widgets', { GITEA_CLI_REPO: 'forge.home.example/acme/widgets' })).toContain('"forge.home.example"');
   });
 
   test('a second fetch URL, a push URL and the host in `repo` count beside the origin', () => {
@@ -97,6 +114,12 @@ describe('hostIssue', () => {
     expect(reachesHost(PRO, 'github.com')).toBe(false);
     expect(reachesHost({ profile: 'pro' }, 'github.com')).toBe(true);
     expect(reachesHost({}, 'github.com')).toBe(true);
+    const both = { boundary: { forge_hosts: ['github.com', 'forge.work.example'] } };
+    expect(reachesHost(both, 'github.com', {})).toBe(true);
+    for (const env of [{ GH_HOST: 'forge.work.example' }, { GH_REPO: 'forge.work.example/acme/widgets' }]) {
+      expect(reachesHost(both, 'github.com', env)).toBe(false);
+      expect(reachesHost({}, 'github.com', env)).toBe(true);
+    }
   });
 });
 
@@ -153,6 +176,10 @@ describe('separationIssues', () => {
     const shared = makeTempDir('boundary-wt');
     roots.push(shared);
     expect(separation([pro({ scratchpad_dir: shared }), perso({ scratchpad_dir: path.join(shared, 'in') })])).toEqual(['a perso and a pro campaign share a worktree root (scratchpad_dir), or one contains the other']);
+    const link = path.join(makeTempDir('boundary-link'), 'to-shared');
+    roots.push(path.dirname(link));
+    fs.symlinkSync(shared, link, 'junction');
+    expect(separation([pro({ scratchpad_dir: shared }), perso({ scratchpad_dir: path.join(link, 'not', 'yet') })])).toEqual(['a perso and a pro campaign share a worktree root (scratchpad_dir), or one contains the other']);
     const outer = pro();
     const inner = campaign(PERSO, 'https://forge.home.example/jo/garden.git', fs.mkdtempSync(path.join(path.dirname(outer), 'nested-')));
     expect(separation([outer, inner])).toEqual(['a perso and a pro campaign share a checkout, or one contains the other']);
@@ -181,7 +208,8 @@ test('campaignDirOf finds the campaign of a queue copy and of a linked worktree'
   git('worktree', 'add', '--quiet', linked);
   expect(campaignDirOf(checkout, path.join(dir, 'queue.json'))).toBe(dir);
   expect(campaignDirOf(checkout, path.join(copy, 'queue.json'))).toBe(dir);
-  expect(fs.realpathSync(campaignDirOf(linked))).toBe(fs.realpathSync(dir));
+  fs.mkdirSync(path.join(linked, 'sub'));
+  for (const inside of [linked, path.join(linked, 'sub')]) expect(fs.realpathSync(campaignDirOf(inside))).toBe(fs.realpathSync(dir));
   expect(campaignDirOf(copy)).toBe(path.join(copy, '.blackhole'));
 });
 
@@ -230,6 +258,113 @@ describe('guardForge', () => {
   });
 });
 
+describe('guardForge with the call it is for', () => {
+  const HOSTS = { forge_hosts: ['forge.work.example', '10.20.30.40'] };
+  const bounded = (origin = 'https://forge.work.example/acme/widgets.git') => campaign({ repo: 'acme/widgets', boundary: HOSTS }, origin);
+  const plain = (origin: string) => {
+    const root = makeTempDir('boundary-plain');
+    roots.push(root);
+    spawnSync('git', ['init', '--quiet'], { cwd: root });
+    spawnSync('git', ['remote', 'add', 'origin', origin], { cwd: root });
+    return root;
+  };
+
+  test('the checkout, the remote and the repository of the call are checked too', () => {
+    const dir = bounded();
+    const away = plain('https://forge.home.example/a/b.git');
+    expect(() => guardForge(dir, undefined, {}, { checkout: away })).toThrow('"forge.home.example"');
+    expect(() => guardForge(dir, undefined, {}, { checkout: plain('http://10.20.30.40:3000/a/b.git') })).not.toThrow();
+    expect(() => guardForge(dir, undefined, {}, { repo: 'forge.home.example/a/b' })).toThrow('"forge.home.example"');
+    expect(() => guardForge(dir, undefined, {}, { remote: 'https://forge.home.example/a/b.git' })).toThrow('"forge.home.example"');
+    spawnSync('git', ['remote', 'add', 'mirror', 'git@forge.home.example:a/b.git'], { cwd: path.dirname(dir) });
+    expect(() => guardForge(dir, undefined, {}, { remote: 'mirror' })).toThrow('"forge.home.example"');
+    expect(() => guardForge(dir, undefined, {}, { remote: 'origin' })).not.toThrow();
+  });
+
+  test('a call to another forge than the campaign its own is pinned with the variable of that CLI', () => {
+    const env: NodeJS.ProcessEnv = {};
+    guardForge(bounded(), undefined, env, { forge: 'gitlab' });
+    expect(env).toEqual({ GITLAB_HOST: 'forge.work.example' });
+    expect(() => guardForge(bounded(), undefined, { GL_HOST: 'forge.home.example' }, { forge: 'gitlab' })).toThrow('"forge.home.example"');
+  });
+
+  test('guardCheckout holds every campaign of the queue and of the checkout', () => {
+    const dir = bounded();
+    const queue = path.join(dir, 'queue.json');
+    const env: NodeJS.ProcessEnv = {};
+    guardCheckout(path.dirname(dir), { queue }, env);
+    expect(env).toEqual({ GH_HOST: 'forge.work.example' });
+    expect(() => guardCheckout(plain('https://forge.home.example/a/b.git'), { queue }, {})).toThrow('"forge.home.example"');
+    const open = campaign({ repo: 'a/b' }, 'https://forge.home.example/a/b.git');
+    expect(() => guardCheckout(path.dirname(dir), { queue: path.join(open, 'queue.json') }, {})).toThrow('different domains');
+    expect(() => guardCheckout(path.dirname(open), { queue }, {})).toThrow('different domains');
+    const second = campaign({ repo: 'a/b', boundary: { forge_hosts: ['two.work.example'] } }, 'https://two.work.example/a/b.git');
+    expect(() => guardCheckout(path.dirname(dir), { queue: path.join(second, 'queue.json') }, {})).toThrow('is not an allowed forge host');
+  });
+
+  test('guardCheckout finds the campaign from a linked worktree, and refuses nothing without one', () => {
+    const dir = bounded();
+    const checkout = path.dirname(dir);
+    const linked = path.join(makeTempDir('boundary-linked'), 'wt');
+    roots.push(path.dirname(linked));
+    const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', ...args], { cwd: checkout });
+    git('commit', '--quiet', '--allow-empty', '-m', 'x');
+    git('worktree', 'add', '--quiet', linked);
+    const env: NodeJS.ProcessEnv = {};
+    guardCheckout(linked, { queue: path.join(dir, 'queue.json') }, env);
+    expect(env).toEqual({ GH_HOST: 'forge.work.example' });
+    git('remote', 'set-url', 'origin', 'https://forge.home.example/a/b.git');
+    expect(() => guardCheckout(linked, {}, {})).toThrow('"forge.home.example"');
+    expect(() => guardCheckout(plain('https://forge.home.example/a/b.git'), {}, {})).not.toThrow();
+  });
+});
+
+describe('argsIssue', () => {
+  const issue = (cli: string, args: string[], repo = 'acme/widgets') => {
+    const config = { repo, boundary: { forge_hosts: ['forge.work.example', '10.20.30.40', '[fd00::10]'] } };
+    return argsIssue(campaign(config, `https://forge.work.example/${repo}.git`), config, cli, args);
+  };
+  const refused = expect.stringContaining('is not an allowed forge host');
+
+  test.each(['gh', 'glab', 'gt'])('every form that gives %s another host is refused, and the same form with a listed host passes', (cli) => {
+    const host = cli === 'gt' ? '--host' : '--hostname';
+    const forms = (h: string): string[][] => [
+      ['-R', `${h}/o/n`], [`-R${h}/o/n`], [`-R=${h}/o/n`], [`-wR${h}/o/n`], ['-wR', `${h}/o/n`],
+      ['--repo', `${h}/o/n`], [`--repo=${h}/o/n`], ['--repo', `https://${h}/o/n`], ['-R', `git@${h}:o/n.git`], [`--repo=ssh://git@${h}:22/o/n`],
+      [host, h], [`${host}=${h}`], [host, `https://${h}/`],
+      [`https://${h}/o/n/issues/1`], [`git@${h}:o/n.git`], [`${h}/o/n`], ['--draft', `https://${h}/o/n/pull/1`],
+    ];
+    for (const form of forms('forge.home.example')) expect({ form, issue: issue(cli, ['issue', 'list', ...form]) }).toEqual({ form, issue: refused });
+    for (const listed of ['forge.work.example', '10.20.30.40', '[fd00::10]']) {
+      for (const form of forms(listed)) expect({ form, issue: issue(cli, ['issue', 'list', ...form]) }).toEqual({ form, issue: null });
+    }
+    expect(issue(cli, ['issue', 'list', '-R', '10.20.30.40:3000/o/n'])).toBeNull();
+    expect(issue(cli, ['issue', 'list', '-R', '10.20.30.41:3000/o/n'])).toContain('"10.20.30.41:3000"');
+  });
+
+  test('text that holds an address is no address', () => {
+    for (const args of [['--body', 'https://forge.home.example/o/n'], ['-b', 'see git@forge.home.example:o/n'], ['--title=https://forge.home.example'], ['-t', 'a.b/c/d'], ['--search', 'label:bug sort:created'], ['--head', 'me:branch'], ['--body-file', '/tmp/a.b/c/d.md']]) {
+      expect({ args, issue: issue('gh', ['issue', 'create', ...args]) }).toEqual({ args, issue: null });
+    }
+    expect(issue('gh', ['issue', 'list', '-R', 'acme/other', '--label', 'type: bug'])).toBeNull();
+    expect(issue('glab', ['api', '-H', 'Content-Type: application/json', 'projects/1'])).toBeNull();
+  });
+
+  test('glab: a nested group is no host, a dotted one only when it is the campaign its own', () => {
+    expect(issue('glab', ['mr', 'list', '-R', 'group/sub/project'])).toBeNull();
+    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'], 'my.group/sub/project')).toBeNull();
+    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'])).toEqual(refused);
+    expect(issue('glab', ['mr', 'list', '-R', 'intranet/group/sub/project'])).toEqual(refused);
+    expect(issue('glab', ['mr', 'create', '-H', 'forge.home.example/o/n'])).toEqual(refused);
+  });
+
+  test('gt: another checkout or remote is refused, and nothing is without a declared host', () => {
+    for (const flag of ['--cwd', '--cwd=/srv/other', '--remote', '--remote=mirror']) expect(issue('gt', ['issue', 'list', flag])).toContain('run the command in the campaign');
+    const config = { repo: 'acme/widgets' };
+    expect(argsIssue(campaign(config, null), config, 'gh', ['-R', 'forge.home.example/o/n'])).toBeNull();
+  });
+});
+
 test('separation sees one repository under two address forms, a host with and without its port, and the default worktree root', () => {
   const b = (over: Config) => ({ boundary: { ...(PERSO.boundary as Config), ...over } });
   expect(separation([pro(), perso({}, 'https://FORGE.work.example/acme/widgets')])).toContain('a perso and a pro campaign share one repository');
@@ -241,10 +376,12 @@ test('separation sees one repository under two address forms, a host with and wi
 const PURE = new Set([
   'approvalGap', 'campaignSlug', 'decideNativeStack', 'dedupeRefs', 'formatStateMarker', 'getGhConcurrencyLimit', 'giteaApiSlug', 'guardNativeMember', 'headArrivalPath',
   'headArrivalTime', 'isNotFound', 'isPhaseLabel', 'isUnavailable', 'latestClosingPrActivity', 'mapRestCheckRun', 'mapRestIssue', 'mapRestStatus', 'mapStackMergeAfter',
-  'mergeAfterFromStackNative', 'parentFromSnapshot', 'parseFoldMarker', 'phaseLabelFor', 'qualifiedRepo', 'readAgentWait', 'readRecordedStackApi', 'refKey',
+  'mergeAfterFromStackNative', 'ownerGateConfig', 'parentFromSnapshot', 'parseFoldMarker', 'phaseLabelFor', 'qualifiedRepo', 'readAgentWait', 'readRecordedStackApi', 'refKey',
   'repoSlugFromOrigin', 'suiteProducers', 'summarizeAgentWait', 'useNativeStack',
 ]);
 const CONSTANT = /^[A-Z][A-Z_]+$/;
+// Git calls that carry campaign data to a remote: they need the guard as much as a forge call.
+const GIT_DATA = new Set(['gitClaimStore', 'pullState', 'publishDecideState', 'pushRecovered', 'pushState', 'sweepMergedBranches']);
 
 // Files that reach a forge without a guard of their own. The callers of a `lib/` file here are checked like callers of a forge module.
 const UNGUARDED: Record<string, string> = {
@@ -254,7 +391,6 @@ const UNGUARDED: Record<string, string> = {
   'gh-budget.ts': 'reads the rate limit of the login, no repository',
   'pr-update-branch.ts': 'takes a repository name',
   'release-cadence.ts': 'the repository of the checkout, for its maintainer',
-  'release-policy.ts': 'the repository of the checkout, for its maintainer',
   'release.ts': 'the repository of the checkout, for its maintainer',
   'doctor.ts': 'reads the login state, no repository',
   'mercure-drift-issue.ts': 'checks the host of the plugin repository with reachesHost',
@@ -274,12 +410,16 @@ test('every file that can reach a forge guards it first, or is listed with its r
   const found = [...new Bun.Glob('**/*.ts').scanSync(scripts)].map((f) => f.replaceAll('\\', '/')).filter((file) => {
     if (/\.test\.ts$|-fake\.ts$|test-fixtures|^lib\/forge-adapter\//.test(file)) return false;
     const text = fs.readFileSync(path.join(scripts, file), 'utf-8');
-    const reaches = [...text.matchAll(/\bimport\s+(type\s+)?([^;'"]*?)\s+from\s+'(\.[^']+)'/g)].some(([, type, names, from]) => {
-      if (type || !isForgeModule(path.posix.join(path.posix.dirname(file), from))) return false;
-      const listed = names.startsWith('{') ? names.slice(1, -1).split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type ')) : [names];
-      return listed.some((n) => !PURE.has(n.split(' ')[0]) && !CONSTANT.test(n.split(' ')[0]));
-    }) || [...text.matchAll(/\bimport\('(\.[^']+)'\)/g)].some(([, from]) => isForgeModule(path.posix.join(path.posix.dirname(file), from)));
-    return reaches && !/\b(guardForge|adapterForCampaign)\(/.test(text);
+    const imported = (names: string): string[] =>
+      (names.startsWith('{') ? names.slice(1, -1).split(',') : [names]).map((n) => n.trim()).filter((n) => n && !n.startsWith('type ')).map((n) => n.split(' ')[0]);
+    const imports = [...text.matchAll(/\bimport\s+(type\s+)?([^;'"]*?)\s+from\s+'(\.[^']+)'/g)].filter(([, type]) => !type);
+    const isGuarded = /\b(guardForge|guardCheckout|adapterForCampaign)\(/.test(text);
+    const wrapsGitData = [...GIT_DATA].some((n) => new RegExp(`export (?:const|(?:async )?function) ${n}\\b`).test(text));
+    // These need no pinned forge CLI, so the check of `assertBoundary` is enough for them.
+    if (!isGuarded && !wrapsGitData && !text.includes('assertBoundary(') && imports.some(([, , names]) => imported(names).some((n) => GIT_DATA.has(n)))) return true;
+    const reaches = imports.some(([, , names, from]) => isForgeModule(path.posix.join(path.posix.dirname(file), from)) && imported(names).some((n) => !PURE.has(n) && !CONSTANT.test(n)))
+      || [...text.matchAll(/\bimport\('(\.[^']+)'\)/g)].some(([, from]) => isForgeModule(path.posix.join(path.posix.dirname(file), from)));
+    return reaches && !isGuarded;
   });
   expect(found.sort()).toEqual(Object.keys(UNGUARDED).sort());
 });

@@ -14,6 +14,7 @@ import { applyMilestoneDrops } from './lib/wave-group.ts';
 import { readScaling, type ScaleInput } from './lib/scale.ts';
 import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
+import { readCiMode, withoutCiWatch } from './lib/ci-watch.ts';
 import { readOrchestratorSession, type OrchestratorSession } from './lib/orchestrator-session.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
@@ -83,6 +84,24 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
 
 type Config = { repo?: string; parallel_max?: number; scaling?: unknown; incident_mode?: unknown; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; default_touch_paths?: string[]; decisions?: unknown; catchup?: unknown };
 
+/** The issues as this campaign's `pipeline.ci_mode` plans them; a malformed block is a usage error. */
+function issuesOf(queue: QueueJson, config: Config): Record<string, QueueIssue> {
+  try {
+    return readCiMode(config as Record<string, unknown>) === 'async' ? queue.issues ?? {} : withoutCiWatch(queue.issues ?? {});
+  } catch (error) {
+    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** Exits 2 when the boundary refuses the campaigns. Call it before a queue, a peer record or a claim ref is read. */
+function requireBoundary(dirs: string[]): void {
+  try {
+    assertBoundary(dirs);
+  } catch (error) {
+    fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
 function checkBatchMain(argv: string[]): void {
   const lightOnly = argv.includes('--light-only');
   const rest = argv.filter((a) => a !== '--light-only');
@@ -94,13 +113,14 @@ function checkBatchMain(argv: string[]): void {
     fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}` : `Invalid batch: ${list}`}\n${USAGE}`);
   }
   const dir = path.resolve(process.cwd(), typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  requireBoundary([dir]);
   const queuePath = path.join(dir, 'queue.json');
   if (!fs.existsSync(queuePath)) fail(1, `wave-plan: no queue at ${queuePath}`);
   const queue = readJsonFile(queuePath, queuePath) as QueueJson;
   const configPath = path.join(dir, 'config.json');
   const config = (fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {}) as Config;
   const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
-  const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, 1).issues ?? {};
+  const issues = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(issuesOf(queue, config), peer.own) }, 1).issues ?? {};
   const r = checkBatch(issues, proposed, lightOnly, peer.claims);
   if (!r.ok) {
     fail(1, `wave-plan: drain first. The batch holds new issue(s) ${r.offenders.map((n) => `#${n}`).join(', ')} while spawnable drain item(s) ${r.skipped.map((n) => `#${n}`).join(', ')} are left out.`);
@@ -191,11 +211,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
   const dirs = flagValues(argv, 'campaign-dir').map((d) => path.resolve(process.cwd(), d));
   if (dirs.length === 0) dirs.push(path.resolve(process.cwd(), '.blackhole'));
-  try {
-    assertBoundary(dirs);
-  } catch (error) {
-    fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
-  }
+  requireBoundary(dirs);
 
   const dirOf = new Map<string, string>();
   const configs: Config[] = [];
@@ -232,7 +248,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     configs.push(config);
     const peer = peerView(dir, queue.issues ?? {}, config, laneOf(flags, config));
     // Released before the holds are added: a hold note behind a session note would keep the session note from being recognised.
-    const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(queue.issues ?? {}, peer.own) }, noQueueCode);
+    const held = heldQueue(dir, { ...queue, issues: releaseOwnSessionHolds(issuesOf(queue, config), peer.own) }, noQueueCode);
     const issues = held.issues ?? {};
     // The strict read of the decisions already passed in `heldQueue`.
     const isHeld = answeredPrHolds(issues, readDecisions(dir));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import path from 'node:path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { guardForge } from './lib/boundary.ts';
+import { guardCheckout } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { guardNativeMember, readRecordedStackApi, type NativeAction } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
@@ -41,9 +41,10 @@ const main = async (argv: string[]): Promise<number> => {
   const action = flags.action as NativeAction;
   const pr = typeof flags.pr === 'string' ? Number(flags.pr) : NaN;
   if (!ACTIONS.includes(action) || !Number.isInteger(pr) || pr < 1) usage();
-  if (typeof flags['repo-slug'] !== 'string' || typeof flags['repo-root'] !== 'string') usage();
+  if (typeof flags['repo-slug'] !== 'string' || typeof flags['repo-root'] !== 'string') return usage();
 
-  const repoRoot = path.resolve(flags['repo-root'] as string);
+  const repo = flags['repo-slug'];
+  const repoRoot = path.resolve(flags['repo-root']);
   const campaignDir = path.join(repoRoot, '.blackhole');
   // Without a recorded `available` stack API no PR is treated as a stack member: behaviour before native stacks.
   const stackApi = readRecordedStackApi(campaignDir);
@@ -51,8 +52,8 @@ const main = async (argv: string[]): Promise<number> => {
     console.log(`native-stack: stack API ${stackApi}; ${action} of PR #${pr} allowed`);
     return 0;
   }
-  guardForge(campaignDir);
-  const adapter = createForgeAdapter({ repo: flags['repo-slug'] as string, forge: 'github' });
+  guardCheckout(repoRoot, { forge: 'github', repo });
+  const adapter = createForgeAdapter({ repo, forge: 'github' });
   const snapshot = await buildOpenPrSnapshot(adapterSnapshotIo(adapter, repoRoot, path.join(campaignDir, 'pr-files-cache.json'), stackApi));
   const result = evaluateGuard(action, pr, snapshot);
   (result.exit === 1 || result.exit === 3 ? console.error : console.log)(result.message);

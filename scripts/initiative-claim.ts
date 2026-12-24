@@ -2,6 +2,7 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
@@ -62,6 +63,8 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   if (!ini || !m) throw new UsageError(`unknown initiative or milestone: ${initiative} ${milestone}`);
 
   const { config, configPath } = loadClaimConfig(campaignDir);
+  // `lsRemoteHeads` asks the origin of the working directory.
+  if (!deps.adapter) guardForge(campaignDir, config as Record<string, unknown>, process.env, { checkout: process.cwd() });
   const adapter = claimAdapter(campaignDir, config, configPath, 'written', deps.adapter);
   const hostLane = typeof flags.lane === 'string' ? flags.lane : readLaneConfig(config).lane;
   const claimLane = resolveInitiativeLane(hostLane);
