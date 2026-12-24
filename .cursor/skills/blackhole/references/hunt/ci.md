@@ -97,7 +97,8 @@ not be conflated with a dry wave — a repo that later adds a workflow should ge
 
 Re-detecting the *same* gap across waves must yield the *same* `(file, line)` pair so the
 ledger's dedup check (`findings-ledger.md` § Write protocol, step 3) collapses re-reports
-into one row:
+into one row. For the same reason, two gaps on one line (an uncached and unpinned `uses:`) are
+one finding whose `summary` names each:
 
 | Heuristic | `file` | `line` | Rationale |
 |-----------|--------|--------|-----------|

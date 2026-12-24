@@ -37,6 +37,7 @@ describe('finding locations', () => {
   });
 
   test('the hunter contract folds two gaps on one line into one finding', () => {
+    expect(guide('ci.md')).toMatch(/two gaps on one line [^.]*are\s+one finding/);
     const schemas = readFileSync(join(HUNT, '..', 'worker-schemas.md'), 'utf8').split('### Finding shape (Hunter)')[1].split('\n## ')[0];
     expect(schemas).toMatch(/same `file` and `line` are one finding/);
   });
