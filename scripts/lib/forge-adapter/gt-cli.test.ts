@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { probeGt, resetGtIdentityCache, runGt, runGtApi, runGtApiJson, runGtText } from './gt-cli.ts';
+import { probeGt, resetGtIdentityCache, runGt, runGtApi, runGtApiJson } from './gt-cli.ts';
 import { DEFAULT_FORGE_CLI_TIMEOUT_MS, FORGE_CLI_MAX_BUFFER } from './spawn.ts';
 
 const fixture = (name: string): string => fs.readFileSync(path.join(import.meta.dir, '../../../fixtures/gt', name), 'utf-8');
@@ -71,22 +71,9 @@ describe('gt-cli', () => {
     expect(message).toContain('{"message":"not found"}');
   });
 
-  test('runGtText returns stdout on success and throws stderr then stdout on failure', () => {
-    spy = routeSpawn(() => spawned('posted', 0));
-    expect(runGtText(['x'])).toBe('posted');
-
-    spy.mockRestore();
-    spy = routeSpawn(() => spawned('', 1, 'not found'));
-    expect(() => runGtText(['x'])).toThrow('not found');
-
-    spy.mockRestore();
+  test('runGtApi names the call when a failed one printed nothing', () => {
     spy = routeSpawn(() => spawned('', 1));
-    expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed');
-
-    // A call that timed out has no exit code and no output: the spawn error is its only cause.
-    spy.mockRestore();
-    spy = routeSpawn(() => ({ ...spawned('', 0), status: null, error: new Error('spawnSync gt ETIMEDOUT') }) as unknown as Spawned);
-    expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed: spawnSync gt ETIMEDOUT');
+    expect(() => runGtApi('GET', 'user')).toThrow('gt api -i -X GET user failed');
   });
 
   test('runGtApiJson passes timeoutMs through and names the timeout on ETIMEDOUT', () => {

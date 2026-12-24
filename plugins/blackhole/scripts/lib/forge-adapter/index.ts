@@ -1,24 +1,8 @@
-export type {
-  ForgeAdapter,
-  ForgeAdapterConfig,
-  ForgeAuthStatus,
-  ForgeCheck,
-  ForgeIssue,
-  ForgePr,
-  ForgeType,
-  IssueCreateParams,
-  IssueEditParams,
-  IssueListFilter,
-  PrCreateParams,
-  PrUpdateBranchResult,
-} from './types.ts';
+export type { ForgeAdapter, ForgeIssue, IssueCreateParams } from './types.ts';
 
-export { runGh, runGhJsonAsync, runGhTextAsync, runGhApiJsonAsync, runGhApiTextAsync } from './cli.ts';
 export { GitHubForgeAdapter, createGitHubAdapter } from './github.ts';
-export { GiteaForgeAdapter, createGiteaAdapter } from './gitea.ts';
-export { GitLabForgeAdapter, createGitLabAdapter } from './gitlab.ts';
-export { runGt, runGtText } from './gt-cli.ts';
-export { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
+export { GiteaForgeAdapter } from './gitea.ts';
+export { GitLabForgeAdapter } from './gitlab.ts';
 
 import { createGiteaAdapter } from './gitea.ts';
 import { createGitLabAdapter } from './gitlab.ts';
