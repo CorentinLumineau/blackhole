@@ -1524,6 +1524,46 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
         });
       });
 
+      describe('and the local one, asked later, was approved under its new id', () => {
+        const approvedUnderNewId = (fn: (a: string, b: string) => void) =>
+          slots((a, b) => {
+            const at = (repo: string, reason: string, day: string, publish: Publisher) =>
+              runRecord(
+                ['park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, '--refs', '7', '--campaign-dir', path.join(repo, '.blackhole')],
+                new Date(`2026-12-${day}T10:00:00.000Z`), undefined, undefined, undefined, publish,
+              );
+            at(a, 'reason a', '20', online);
+            at(b, 'reason b', '21', offline);
+            pushState(b, 'turn end');
+            resolve(b, online, 'PD-2', 'Approve');
+            fn(a, b);
+          });
+
+        test.each([
+          ['told the old id', false],
+          ['that never saw it', true],
+        ])('a refusal by the old id from a copy %s is recorded under the new one', (_name, fresh) => {
+          approvedUnderNewId((a, b) => {
+            if (fresh) {
+              pullState(a, { force: true });
+              fs.rmSync(path.join(a, '.blackhole/.tmp/pd-shown.json'));
+            }
+            expect(() => resolve(a, online, 'PD-1', 'Approve')).toThrow('No pending decision PD-1: it is now PD-2 and was already answered "Approve"');
+            expect(resolve(a, online, 'PD-1', 'No')).toContain('Recorded PD-2 → No (PD-1 is now PD-2). It was already answered "Approve".');
+            pullState(b, { force: true });
+            for (const repo of [a, b]) expect(apply(repo, 'PD-2', 7)).toThrow('was answered "No"');
+          });
+        });
+
+        test('a refusal meant for another question that had the old id is not recorded', () => {
+          approvedUnderNewId((a, b) => {
+            write(a, { '.blackhole/.tmp/pd-shown.json': '{"PD-1":"approve PR 9?"}' });
+            expect(() => resolve(a, online, 'PD-1', 'No')).toThrow('No pending decision PD-1. Parked: none.');
+            expect(apply(b, 'PD-2', 7)).toThrow('credential does not belong to a user account');
+          });
+        });
+      });
+
       test('a late refusal names the other id only when both are about the same PR', () => {
         slots((a, b) => {
           ask(b, 'reason b', offline, '8');
