@@ -29,7 +29,7 @@
     "8": {
       "title": "Red CI on the copy",
       "phase": "review",
-      "status": "in-flight",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,

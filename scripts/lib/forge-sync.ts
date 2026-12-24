@@ -604,7 +604,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
-      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      const rounds = Number(entry.review_iteration) || 0;
+      const counted = mergedPr && rounds > 0 ? { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds, review_iteration: 0 } : {};
+      issues[key] = { ...rest, ...counted, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }
@@ -623,7 +625,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, last_review: _review, dispatch: _stamp, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, review_iteration: _rounds, dispatch: _stamp, ...rest } = entry;
         const gated = entry.status === 'blocked' && waitReason(entry, issues, ownerGateHoldLabelOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
 import { drainStep } from './pareto-order.ts';
+import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
 
 const HEAD = 'a'.repeat(40);
@@ -63,10 +64,17 @@ describe('planRecordCiFix', () => {
     const entry = p.queue.issues['7'];
     expect(entry.review_iteration).toBe(MAX_REVIEW_ITERATIONS);
     expect(entry.phase).toBe('review');
-    expect(entry.status).toBe('in-flight');
     expect(entry.notes).toBe(exhaustedNote(12, MAX_REVIEW_ITERATIONS));
     expect(entry.notes).toMatch(/^awaiting-user:/);
     expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  test('exhausted rounds are a question on the list of the owner', () => {
+    const p = recorded({ queue: queue({ review_iteration: MAX_REVIEW_ITERATIONS, status: 'in-flight' }) });
+    const [card] = blockedReturnDecisions(p.queue.issues, [], now);
+    expect(card).toMatchObject({ id: 'BR-7', question: expect.stringContaining('CI fix rounds exhausted') });
+    expect(card!.options.map((o) => o.label)).toEqual(['More rounds', 'Hold']);
+    expect(card!.options[0]!.consequence).toContain('settle-review.ts --pr 12 --answer more-rounds');
   });
 
   // One pull request (12) that closes #7 and #8; #6 is on another one.

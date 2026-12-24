@@ -1,4 +1,5 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { CI_ROUNDS_EXHAUSTED } from './campaign-status/blocked-classes.ts';
 import { issuesOfPr, prReviewOf } from './campaign-status/queue.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
@@ -30,7 +31,7 @@ const SUMMARY_MAX = 1200;
 
 export const CI_RED_NOTE = 'ci-red';
 export const exhaustedNote = (pr: number, rounds: number): string =>
-  `awaiting-user: CI fix rounds exhausted at ${rounds}/${MAX_REVIEW_ITERATIONS} on PR #${pr}`;
+  `${CI_ROUNDS_EXHAUSTED} at ${rounds}/${MAX_REVIEW_ITERATIONS} on PR #${pr}`;
 
 const describeFailure = (diagnosis: State): { file: string; summary: string } => {
   const jobs: State[] = Array.isArray(diagnosis.failing_jobs) ? diagnosis.failing_jobs : [];
@@ -84,7 +85,8 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // The count and the stamp belong to the PR. The routing and its token go on the one entry, which then carries the PR
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
-  const routed = exhausted ? { notes: exhaustedNote(pr, iteration) } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
+  // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
+  const routed = exhausted ? { status: 'blocked', notes: exhaustedNote(pr, iteration) } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
   const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : {}), ...shared }]);
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {

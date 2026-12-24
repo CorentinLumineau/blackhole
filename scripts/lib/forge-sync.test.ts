@@ -186,6 +186,18 @@ describe('syncQueue — reconcile', () => {
     expect(r.closed).toEqual([2, 3]);
   });
 
+  test('a merge resets the round count and keeps its last value as rounds_to_lgtm', () => {
+    const merge = (entry: Record<string, unknown>) =>
+      sync({
+        queue: { issues: { '3': { title: 'three', phase: 'review', status: 'in-flight', pr: 30, ...entry } } },
+        issues: [issue(3, { state: 'CLOSED' })],
+        prs: [pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+      }).queue.issues['3'];
+    expect(merge({ review_iteration: 2 })).toMatchObject({ status: 'merged', review_iteration: 0, rounds_to_lgtm: 2 });
+    expect(merge({ review_iteration: 2, rounds_to_lgtm: 3 })).toMatchObject({ review_iteration: 0, rounds_to_lgtm: 3 });
+    expect('rounds_to_lgtm' in merge({})!).toBe(false);
+  });
+
   test('moving an entry to merged or closed drops its dispatch stamp', () => {
     const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-16T00:00:00Z' };
     const stamped = { issues: {
@@ -728,6 +740,11 @@ describe('syncQueue — linked PR reconcile', () => {
     expect('pr_facts' in r.queue.issues['42']).toBe(false);
     expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
     expect(r.landed).toEqual([]);
+  });
+
+  test('the rounds of a pull request closed unmerged do not count for the next one', () => {
+    const r = sync({ queue: queue({ review_iteration: 3 }), issues: [issue(42)], prs: [closedUnmerged] });
+    expect(r.queue.issues['42']!.review_iteration ?? 0).toBe(0);
   });
 
   const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
