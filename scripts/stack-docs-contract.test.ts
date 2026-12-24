@@ -21,6 +21,36 @@ describe('stacked-child conflict recovery doc', () => {
   });
 });
 
+describe('a stacked child that conflicts while its parent is open', () => {
+  const protocol = ref('merge-conflict-protocol.md');
+  const heading = 'Stacked child while its parent is open';
+  const body = section(protocol, `## ${heading}`);
+
+  test('merges the parent branch in and pushes normally, after restack was tried', () => {
+    expect(body).toMatch(/stack-repair\.ts restack --apply[\s\S]*git merge origin\/<parent_branch>/);
+    expect(body).toMatch(/normal push/);
+    expect(body).toMatch(/never[^.]*rebase[^.]*force-push/i);
+  });
+
+  test('is the first test of Attempt 1, ahead of the rebase onto the target branch', () => {
+    const attempt = section(protocol, '## Attempt strategy');
+    expect(attempt).toContain(`§ ${heading}`);
+    expect(attempt.indexOf(`§ ${heading}`)).toBeLessThan(attempt.indexOf('git rebase origin/<target_branch>'));
+  });
+
+  test('is named by the trigger, the worker contract, the edge cases, Step 0.5 and the conflict gate', () => {
+    for (const part of ['## Trigger', '## Worker delegation', '## Edge cases']) expect(section(protocol, part)).toContain(`§ ${heading}`);
+    expect(section(ref('phase-loop.md'), '**Step 0.5').split('**Step 0.6')[0]).toContain(`§ ${heading}`);
+    expect(ref('gate-modules/05-conflict-resolution-gate.md')).toContain(`§ ${heading}`);
+  });
+
+  test('the restack row says a rejected push restores the base and asks for a local update first', () => {
+    const row = ref('phase-loop.md').split('\n').find((l) => l.startsWith('| `restack` |')) ?? '';
+    expect(row).not.toContain('the base has already moved');
+    expect(row).toMatch(/`push-rejected`[^;]*base[^;]*back[^;]*local child branch/);
+  });
+});
+
 describe('queue-dag Step 3 conflict filter', () => {
   const body = section(ref('queue-dag.md'), '### Step 3 — Conflict filter');
 
