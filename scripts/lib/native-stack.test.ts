@@ -569,9 +569,9 @@ describe('merge_stacks', () => {
   });
 
   test('polls until merged for a stack bottom', () => {
-    const calls: { method: string; endpoint: string }[] = [];
-    const call: MergeAsyncCall = (method, endpoint) => {
-      calls.push({ method, endpoint });
+    const calls: { method: string; endpoint: string; body?: unknown }[] = [];
+    const call: MergeAsyncCall = (method, endpoint, body) => {
+      calls.push({ method, endpoint, body });
       if (method === 'PUT') {
         return { status: 0, stdout: '{"status":"pending","details":{"uuid":"job-1","message":"enqueued"}}', stderr: '' };
       }
@@ -588,7 +588,11 @@ describe('merge_stacks', () => {
       pollIntervalMs: 0,
     });
     expect(r).toMatchObject({ transport: 'async', status: 'merged', uuid: 'job-1' });
-    expect(calls[0]).toEqual({ method: 'PUT', endpoint: 'repos/owner/repo/pulls/9/merge-async' });
+    expect(calls[0]).toEqual({
+      method: 'PUT',
+      endpoint: 'repos/owner/repo/pulls/9/merge-async',
+      body: { sha: 'c'.repeat(40), merge_method: 'squash' },
+    });
     expect(calls.at(-1)?.endpoint).toBe('repos/owner/repo/pulls/9/merge-async/job-1');
   });
 

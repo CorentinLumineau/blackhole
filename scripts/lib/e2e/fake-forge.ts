@@ -688,6 +688,10 @@ export function handle(given: ForgeState, argv: string[], stdin = '', ctx: Forge
   if (method === 'PUT' && kind === 'pulls' && path.length === 6 && sub === 'merge-async') {
     if (prIndex < 0) return notFound(state);
     const body = input();
+    // Stricter than the synchronous merge: a request that does not name the reviewed head is a bug of the caller.
+    if (body.sha !== prRow(state.prs[prIndex], state.repo).head.sha) {
+      return { state, status: 1, stdout: '', stderr: 'gh: Head branch was modified (HTTP 409)\n' };
+    }
     const mergeMethod = String(body.merge_method ?? 'squash');
     const configured = state.mergeAsync?.[id];
     if (configured?.status === 'refused') return { state, status: 1, stdout: '', stderr: 'gh: Pull request cannot be merged (HTTP 409)\n' };
