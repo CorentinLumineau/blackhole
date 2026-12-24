@@ -106,8 +106,10 @@ describe('hostIssue', () => {
   test('no readable host is refused, and no declared list restricts nothing', () => {
     const dir = campaign(PRO, null);
     expect(hostIssue(dir, PRO, {})).toContain('cannot be read');
-    expect(hostIssue(dir, { repo: 'acme/widgets' }, {})).toBeNull();
-    expect(hostIssue(dir, { repo: 'acme/widgets', profile: 'pro' }, {})).toBeNull();
+    for (const config of [{ repo: 'acme/widgets' }, { repo: 'acme/widgets', profile: 'pro' }]) {
+      expect(hostIssue(campaign(config, null), config, {})).toBeNull();
+      expect(hostIssue(dir, config, {})).toContain('cannot be read');
+    }
   });
 
   test('reachesHost judges a forge other than the campaign its own', () => {
@@ -238,6 +240,21 @@ test('campaignDirOf finds the campaign of a submodule and of a worktree beside a
   git(sub, 'worktree', 'add', '--quiet', path.join(root, 'sub-linked'));
   expect(campaignDirOf(path.join(root, 'sub-linked'))).toBe(inner);
 
+  // The superproject's host list holds the submodule, with and without a campaign of its own.
+  const outerDir = path.join(outer, '.blackhole');
+  fs.mkdirSync(outerDir);
+  fs.writeFileSync(path.join(outerDir, 'config.json'), JSON.stringify({ boundary: { forge_hosts: ['forge.work.example'] } }));
+  git(sub, 'remote', 'set-url', 'origin', 'https://forge.home.example/a/b.git');
+  const guards = [() => guardCheckout(sub, {}, {}), () => guardCheckout(path.join(root, 'sub-linked'), {}, {}), () => guardForge(inner, undefined, {})];
+  for (const guard of guards) expect(guard).toThrow('"forge.home.example"');
+  fs.rmSync(inner, { recursive: true });
+  for (const guard of guards) expect(guard).toThrow('"forge.home.example"');
+  expect(campaignDirOf(sub)).toBe(inner);
+  git(sub, 'remote', 'set-url', 'origin', 'https://forge.work.example/a/b.git');
+  const env: NodeJS.ProcessEnv = {};
+  guardCheckout(sub, {}, env);
+  expect(env).toEqual({ GH_HOST: 'forge.work.example' });
+
   git(root, 'clone', '--quiet', '--bare', source, bare);
   git(bare, 'worktree', 'add', '--quiet', '-b', 'one', path.join(root, 'one'));
   git(bare, 'worktree', 'add', '--quiet', '-b', 'two', path.join(root, 'two'));
@@ -283,6 +300,24 @@ describe('guardForge', () => {
     const env: NodeJS.ProcessEnv = {};
     guardForge(web, undefined, env);
     expect(() => guardForge(at('github', 'https://forge.work.example:9443/a/b.git'), undefined, env)).toThrow('run it once per campaign');
+  });
+
+  test('an SSH address does not send another project to the web port of the first one', () => {
+    const web = at('github', 'http://10.20.30.40:8888/o/a.git', '10.20.30.40');
+    const ssh = at('github', 'git@10.20.30.40:o/b.git', '10.20.30.40');
+    for (const order of [[web, ssh], [ssh, web]]) {
+      const env: NodeJS.ProcessEnv = {};
+      guardForge(order[0], undefined, env);
+      expect(() => guardForge(order[1], undefined, env)).toThrow('run it once per campaign');
+    }
+  });
+
+  test('a listed private address passes with and without a port', () => {
+    for (const host of ['10.20.30.40', '192.168.7.7', '172.16.0.9', '[fd00::10]']) {
+      for (const [entry, origin] of [[host, `http://${host}:3000/o/a.git`], [host, `https://${host}/o/a.git`], [host, `ssh://git@${host}:2222/o/a.git`], [`${host}:3000`, `http://${host}:3000/o/a.git`]]) {
+        expect(() => pinnedEnv(at('github', origin, entry))).not.toThrow();
+      }
+    }
   });
 
   test('pins the CLI of the forge the config names, as the adapter does, and else that of the origin', () => {

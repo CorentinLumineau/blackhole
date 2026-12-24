@@ -166,13 +166,13 @@ function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
   let isBounded = false;
   try {
     const given = loadConfig() as Record<string, unknown>;
-    // A scope preview passes a config that holds only the scope, with or without a profile, so the boundary of this checkout's campaign applies.
-    const config = given.boundary !== undefined ? given : { ...campaignConfig(campaignDirOf(process.cwd())), ...given };
-    const issue = aiAccountIssue(readBoundary(config)) ?? argsIssue(campaignDir, config, cli, args);
+    // The CLI runs here and reads its repository from this checkout, so the boundary of the campaign here holds whatever CAMPAIGN_CONFIG names or declares.
+    const here = campaignConfig(campaignDirOf(process.cwd()));
+    const config = given.boundary !== undefined ? given : { ...here, ...given };
+    const issue = aiAccountIssue(readBoundary(config)) ?? aiAccountIssue(readBoundary(here)) ?? argsIssue(campaignDir, config, cli, args, process.cwd());
     if (issue) throw new Error(issue);
-    // The CLI runs here and reads its repository from this checkout, also when CAMPAIGN_CONFIG names a config elsewhere.
     guardForge(campaignDir, config, process.env, { checkout: process.cwd(), forge: forgeOfCli(cli) });
-    isBounded = Boolean(readBoundary(config)?.forge_hosts);
+    isBounded = Boolean(readBoundary(config)?.forge_hosts ?? readBoundary(here)?.forge_hosts);
   } catch (error) {
     console.error(`forge-scope: ${error instanceof Error ? error.message : String(error)}`);
     return 1;

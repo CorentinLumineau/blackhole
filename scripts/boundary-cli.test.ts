@@ -91,6 +91,7 @@ describe('a linked worktree without a config keeps the boundary of the main chec
     ['claim', '--release', '1'],
     ['claim', '--claim', '1', '--lane', 'a'],
     ['state-branch', 'push'],
+    ['state-branch', 'pull'],
     ['merged-branch-cleanup', '--dry-run'],
     ['wave-plan', 'check-batch', '1'],
     ['forge-scope', 'list', 'gh', 'issue', 'list'],
@@ -136,6 +137,21 @@ describe('a listed campaign that is given something off the list', () => {
     }
     expect(run(listed, 'forge-scope', 'list', 'gh', 'issue', 'list', 'LOCALHOST:9999/A/B')).toMatchObject({ code: 1, out: expect.stringContaining('"localhost:9999" is not an allowed forge host'), called: false });
   }, 30_000);
+
+  test('audit-route respects the boundary of the audited checkout too', () => {
+    const other = checkout('audited', 'https://10.20.30.40/a/b.git');
+    fs.mkdirSync(state(other));
+    fs.writeFileSync(state(other, 'config.json'), JSON.stringify({ repo: 'a/b', boundary: { forge_hosts: ['forge.home.example'] } }));
+    const r = run(listed, 'audit-route', 'run', '--issue-file', auditIssue, '--config-file', state(listed, 'config.json'), '--repo-dir', other);
+    expect(r).toMatchObject({ code: 1, out: expect.stringContaining('is not an allowed forge host'), called: false });
+  });
+
+  test('forge-scope with a config kept elsewhere whose boundary names no hosts keeps the list of the checkout', () => {
+    const scratch = path.join(root, 'domain-only.json');
+    fs.writeFileSync(scratch, JSON.stringify({ boundary: { domain: 'pro' } }));
+    expect(run(listed, 'forge-scope', 'list', 'gh', 'issue', 'list', '-R', 'forge.home.example/a/b', { CAMPAIGN_CONFIG: scratch })).toMatchObject(REFUSED);
+    expect(run(outside, 'forge-scope', 'list', 'gh', 'issue', 'list', { CAMPAIGN_CONFIG: scratch })).toMatchObject(REFUSED);
+  });
 
   test('initiative-claim given the campaign by --campaign-dir checks the checkout it runs in', () => {
     expect(run(elsewhere, 'initiative-claim', '--campaign-dir', state(listed), '--initiative', 'a', '--milestone', 'M1')).toMatchObject(REFUSED);
