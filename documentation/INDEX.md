@@ -46,6 +46,7 @@
 | audits/hunt-bug-wave-6.md | Improvement hunt report: bug, wave 6 | analysis | current | on release |
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
+| audits/hunt-coverage-wave-6.md | Improvement hunt report: coverage, wave 6 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-quickwins-wave-6.md | Improvement hunt report: quickwins, wave 6 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
@@ -543,6 +544,7 @@
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
+| plans/plan-test-merge-gate-the-producer-check-of-the-403-fallback-and-the-red-stop-of-the-w.md | Specs for the producer check of the 403 fallback and the red stop of the target walk-back | plan | archived | on issue-close #3191 |
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
 | plans/plan-test-two-scripts-checks-modules-have-no-test-under-any-convention-found-by-876-s.md | Test-coverage plan for the two scripts/checks modules (forge-adapter-routing, reformulation-surface) shipped with no test under any existing convention (found by #876's detector on first dogfood) | plan | current | on file change |
