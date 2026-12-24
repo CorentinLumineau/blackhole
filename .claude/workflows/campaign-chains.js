@@ -614,7 +614,7 @@ const securityMode = (route) =>
   route.security_review_required === true || route.confidence?.security < SECURITY_CONFIDENCE_THRESHOLD
 
 // model-routing.md § Route-derived tier bumps, the security row: only the explicit flag raises the model, never a low
-// confidence, so the extra cost stays on flagged issues. A parity test pins these models to its tables.
+// confidence. A parity test pins these models to its tables.
 const dispatchModel = (route) => (route.security_review_required === true ? 'opus' : 'sonnet')
 
 const reviewModeDirective = (route) =>
