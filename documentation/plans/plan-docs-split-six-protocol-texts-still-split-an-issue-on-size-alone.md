@@ -1,8 +1,7 @@
 ---
 type: plan
 summary: "Every protocol text splits an issue on separately-revertable concerns, never on size"
-status: archived
-outcome: implemented
+status: current
 review_trigger: "on issue-close #3179"
 created: 2026-12-24
 last_updated: 2026-12-24
@@ -23,12 +22,13 @@ An agent gets the same answer to "do I split this issue" from every text it may 
 - `src/references/clarify-gates.md`
 - `src/references/issue-splitting.md`
 - `src/references/epic-orchestration.md`
+- `documentation/architecture/adaptive-routing.md` (the `needs_split` row of the situation table)
 - `scripts/pr-sizing-docs-contract.test.ts`
 - `documentation/reference/decision-log.md` (the decision records)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 ## Documentation Impact
-The six texts are the change. `src/SKILL.md` has a similar index line, but two open pull requests hold that file; it has its own ledger row.
+The six texts are the change, with the `needs_split` row of `documentation/architecture/adaptive-routing.md`, which gave size as the reason too. `src/SKILL.md` has a similar index line, but two open pull requests hold that file; it has its own ledger row.
 
 ## Approach
 - **Chosen**: each place names separately-revertable concerns and keeps its pointer to `issue-splitting.md`, which stays the one place with the rule.

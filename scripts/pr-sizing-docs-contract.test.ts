@@ -182,10 +182,11 @@ describe('splitting follows the revert unit, not size', () => {
     ['clarify-gates.md', /^4\. .*issue-splitting\.md.*$/m],
     ['issue-splitting.md', /^Labels: target .*$/m],
     ['epic-orchestration.md', /^- Target `size:s` .*$/m],
+    ['../../documentation/architecture/adaptive-routing.md', /^\|.*\| `needs_split` \|.*$/m],
   ])('%s: the line %p splits on separately-revertable concerns, not on size', (file, line) => {
     const text = line.exec(ref(file))?.[0] ?? '';
     expect(text).toMatch(/separately-revertable concern/);
-    expect(text).not.toMatch(/reviewable PR|too large/);
+    expect(text).not.toMatch(/reviewable PR|too large|too big/);
   });
 
   test('phase-handle.md does not route size:l/xl straight into the epic runbook', () => {

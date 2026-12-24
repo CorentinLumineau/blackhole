@@ -141,7 +141,7 @@ labels — each one changes concrete agent behavior:
 
 | Situation | Flag / mechanism | What actually happens |
 |---|---|---|
-| Issue is too big for one reviewable PR | `needs_split` | Split into child issues; each gets its own independent route |
+| Issue holds more than one separately-revertable concern (size alone never splits) | `needs_split` | Split into child issues; each gets its own independent route |
 | Requirements are ambiguous | `needs_clarification` | `status: blocked`, async `AskQuestion` — resolved whenever a human next engages, no live turn required |
 | Issue names a specific external dependency/API/breaking change | `needs_research` | `investigator · research` — multi-source lookup (codebase + external docs/changelogs), every claim cited and cross-referenced against actual code |
 | Bug-type issue with unclear root cause | `needs_investigation` | `investigator · investigate` — ranked hypotheses with evidence for/against, cheapest test first, loops until confirmed or exhausted |
