@@ -757,7 +757,7 @@ describe('failed chains surface as error outcomes', () => {
       expect(properties.status.enum).toEqual([...ROUTE_STATUSES]);
       expect(properties.route.type).toEqual(['object', 'null']);
       expect(when.properties.status.const).toBe('error');
-      expect(then.required).toEqual(['error']);
+      expect(then).toEqual({ required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } });
       expect(otherwise.properties.route.type).toBe('object');
     });
 

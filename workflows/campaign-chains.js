@@ -39,7 +39,7 @@ const ROUTE_SCHEMA = {
   properties: { status: { type: 'string', enum: ['routed', 'error', 'partial'] }, error: { type: 'string' }, route: { type: ['object', 'null'] }, trigger: { type: 'string' }, local_analyze: { type: ['object', 'null'] }, rationale: { type: 'string', maxLength: 500 } },
   required: ['status', 'route', 'trigger', 'local_analyze'],
   if: { properties: { status: { const: 'error' } }, required: ['status'] },
-  then: { required: ['error'], properties: { error: { pattern: '\\S' } } },
+  then: { required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } },
   else: { properties: { route: OBJECT } },
 }
 const DONE_SCHEMA = { type: 'object', properties: { status: { type: 'string', enum: STATUS_ENUM } }, required: ['status'] }
