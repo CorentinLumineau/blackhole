@@ -1,4 +1,4 @@
-import { FORGE_DEP_LINE_RE, placeDependencyLines } from '../../forge-deps.ts';
+import { FORGE_DEP_LINE_RE, placeDependencyLines, splitDependencyLines } from '../../forge-deps.ts';
 import type { DependencyRef, DependencyTarget, ForgeDependencies, ForgeType } from './types.ts';
 
 // The one get/set flow behind every backend's `getDependencies`/`setDependencies` (ADR-027): a
@@ -59,22 +59,31 @@ const sameKeys = (a: DependencyRef[], b: DependencyRef[], forge: ForgeType): boo
   return ka.size === kb.size && [...ka].every((k) => kb.has(k));
 };
 
-/** The dependency lines of a PR body, in order, each once. A line without a repo names `repo`. */
+/** The ref of a `FORGE_DEP_LINE_RE` match. A line without a repo names `repo`. */
+const refOf = (m: RegExpMatchArray, repo: string): DependencyRef => ({ repo: repoAsNamed(m[1], repo), number: Number(m[3]), kind: m[2] === '!' ? 'pr' : 'issue' });
+
+/** The dependency lines of a PR body, in order, each once. */
 export const parseBodyRefs = (body: string, repo: string, forge: ForgeType): DependencyRef[] => {
   const refs: DependencyRef[] = [];
   for (const line of body.split('\n')) {
     const m = line.trim().match(FORGE_DEP_LINE_RE[forge]);
-    if (m) refs.push({ repo: repoAsNamed(m[1], repo), number: Number(m[3]), kind: m[2] === '!' ? 'pr' : 'issue' });
+    if (m) refs.push(refOf(m, repo));
   }
   return dedupeRefs(refs, forge);
 };
 
-/** `body` with exactly one canonical `Blocked by` line per ref and no other dependency line. */
+/** `body` with exactly one dependency line per ref, canonical unless the body has one with a note, and no other. */
 export const writeBodyRefs = (body: string, refs: DependencyRef[], repo: string, forge: ForgeType): string => {
-  const kept = (body.trim() ? body.split('\n') : []).filter((line) => !FORGE_DEP_LINE_RE[forge].test(line.trim()));
-  const lines = dedupeRefs(refs, forge).map(
-    (ref) => `Blocked by ${ref.repo === repo ? '' : ref.repo}${sigil(ref, forge)}${ref.number}`,
+  const wanted = dedupeRefs(refs, forge);
+  const { kept, noted } = splitDependencyLines(
+    body.trim() ? body.split('\n') : [],
+    FORGE_DEP_LINE_RE[forge],
+    (m) => refKey(refOf(m, repo), forge),
+    new Set(wanted.map((ref) => refKey(ref, forge))),
   );
+  const lines = wanted
+    .filter((ref) => !noted.has(refKey(ref, forge)))
+    .map((ref) => `Blocked by ${ref.repo === repo ? '' : ref.repo}${sigil(ref, forge)}${ref.number}`);
   return placeDependencyLines(kept, lines);
 };
 
