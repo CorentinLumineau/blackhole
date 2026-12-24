@@ -118,7 +118,9 @@
       "covers": [
         "script:stack-check",
         "script:stack-merge-after",
-        "script:stack-parent"
+        "script:stack-parent",
+        "vcode:V-STACK-02#near-miss",
+        "vcode:V-STACK-02#trigger"
       ]
     }
   ]
