@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, issuesOfPr, NEEDS_CHEF_LABEL, prReviewOf, unmetDependencies } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -701,6 +701,16 @@ export function syncQueue(input: SyncInput): SyncResult {
       }
     }
     issues[key] = next;
+  }
+
+  // An issue that joined a pull request later takes its verdict and round count from the others (`prReviewOf`). Only entries of an open
+  // issue give or take: the loop above cleared their outdated verdicts, and left those of an issue it did not read.
+  const read = Object.fromEntries(Object.entries(issues).filter(([key]) => forgeState.get(key) === 'OPEN'));
+  for (const pr of new Set(Object.values(read).flatMap((e) => e.pr ?? []))) {
+    const members = issuesOfPr(read, pr);
+    if (members.length < 2) continue;
+    const { review_iteration: rounds, ...verdict } = prReviewOf(members.map((n) => read[String(n)]));
+    for (const n of members) issues[String(n)] = { ...read[String(n)], ...verdict, ...(rounds > 0 ? { review_iteration: rounds } : {}) };
   }
 
   // One recorded before and on no list now is not read again, so the record stands.

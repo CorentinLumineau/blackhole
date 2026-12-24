@@ -1,4 +1,5 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { issuesOfPr, prReviewOf } from './campaign-status/queue.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
 // files give the candidate contents of both, or a refusal reason (`ci-diagnosis.md` § Fix-loop routing).
@@ -54,8 +55,9 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   }
   const entry = queue?.issues?.[String(issue)];
   if (!queue || !entry) return { ok: false, reason: `issue #${issue} is not in queue.json` };
-  // A second record of the same red head would double the iteration count and the rows.
-  if (entry.last_ci_fix?.pr === pr && entry.last_ci_fix?.head_sha === head) return { ok: true, recorded: false };
+  const members = [...new Set([issue, ...issuesOfPr(queue.issues, pr)])];
+  // A second record of the same red head, through whichever issue of the PR, would double the iteration count and the rows.
+  if (members.map((n) => queue.issues[String(n)].last_ci_fix).some((fix) => fix?.pr === pr && fix.head_sha === head)) return { ok: true, recorded: false };
 
   const base: State = ledger ?? { next_id: 1, findings: [] };
   const rows: State[] = (base.findings ?? []).map((r: State) => ({ ...r }));
@@ -76,18 +78,20 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   });
   const nextLedger = { ...base, refreshed_at: now, next_id: next + 1, findings: rows };
 
-  const iteration = Number(entry.review_iteration ?? 0) || 0;
+  const { review_iteration: iteration } = prReviewOf(members.map((n) => queue.issues[String(n)]));
   const exhausted = iteration >= MAX_REVIEW_ITERATIONS;
-  const stamp = { last_ci_fix: { pr, head_sha: head, at: now } };
-  const nextEntry = exhausted
-    ? { ...entry, notes: exhaustedNote(pr, iteration), ...stamp }
-    : { ...entry, phase: 'implement', status: 'ready', notes: CI_RED_NOTE, review_iteration: iteration + 1, ...stamp };
-  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, [String(issue)]: nextEntry } };
+  const reviewIteration = exhausted ? iteration : iteration + 1;
+  // The count and the stamp belong to the PR. The routing and its token go on the one entry, which then carries the PR
+  // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
+  const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
+  const routed = exhausted ? { notes: exhaustedNote(pr, iteration) } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
+  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : {}), ...shared }]);
+  const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {
     ok: true,
     recorded: true,
     round: exhausted ? 'exhausted' : 'started',
-    reviewIteration: exhausted ? iteration : iteration + 1,
+    reviewIteration,
     ledger: nextLedger,
     queue: nextQueue,
   };
