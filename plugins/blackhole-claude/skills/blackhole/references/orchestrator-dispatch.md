@@ -48,7 +48,9 @@ git for-each-ref --format='%(refname:short)|%(upstream:short)' 'refs/heads/*/iss
 ```
 
 Any branch name printed by this sweep tracks a protected branch instead of its own remote
-branch — dispatch MUST NOT proceed for that issue until it is repaired:
+branch. Hold and repair only the campaign's own branches (its lane, else `blackhole/` and `claude/`) and the
+branch of an issue about to be dispatched; leave any other lane's branch as it is and name it in
+the turn's report. For a held one, dispatch MUST NOT proceed for that issue until it is repaired:
 
 1. If `origin/<branch>` already exists (the worker already pushed once under the corrupted
    tracking): `git branch --set-upstream-to=origin/<branch> <branch>` repairs the pointer
