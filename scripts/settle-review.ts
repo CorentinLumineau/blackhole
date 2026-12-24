@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
-import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readTextIfPresent } from './lib/fs.ts';
 import { planSettleReview, SETTLE_ANSWERS, type SettleAnswer } from './lib/settle-review.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 import { ensureHeartbeatForCampaign } from './peer-campaigns.ts';
@@ -32,8 +32,8 @@ const dir = campaignDir as string;
 const queuePath = path.join(dir, 'queue.json');
 
 try {
-  const queue = fs.existsSync(queuePath) ? JSON.parse(fs.readFileSync(queuePath, 'utf-8')) : null;
-  const plan = planSettleReview({ queue, pr: Number(pr), answer: answer as SettleAnswer, now: new Date().toISOString() });
+  const queueText = readTextIfPresent(queuePath);
+  const plan = planSettleReview({ queue: queueText === null ? null : JSON.parse(queueText), pr: Number(pr), answer: answer as SettleAnswer, now: new Date().toISOString() });
   if (!plan.ok) fail(plan.reason);
   else {
     const install = installStateFile({ livePath: queuePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(plan.queue, null, 2)}\n`, entityKey: 'issues' });

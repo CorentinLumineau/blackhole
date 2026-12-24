@@ -13,6 +13,7 @@ type State = Record<string, any>;
 export type SettlePlan = { ok: false; reason: string } | { ok: true; issues: number[]; queue: State };
 
 const withoutVerdict = ({ last_review: _settled, ...entry }: QueueIssue): QueueIssue => entry;
+const asChangesRequested = (verdict: QueueIssue['last_review'], now: string): QueueIssue['last_review'] => verdict && { ...verdict, status: 'changes_requested', at: now };
 
 /** What each answer to a verdict needs it to be, and what it makes of one entry of the pull request. */
 const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'changes_requested' | 'rethink'; settle: (entry: QueueIssue, now: string) => QueueIssue }> = {
@@ -23,7 +24,7 @@ const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'chang
   // The findings still stand, so the next step is a fix round and not a review of the same code.
   replan: {
     verdict: 'rethink',
-    settle: (entry, now) => ({ ...entry, last_review: { ...entry.last_review, status: 'changes_requested', at: now }, review_iteration: 0 }),
+    settle: (entry, now) => ({ ...entry, last_review: asChangesRequested(entry.last_review, now), review_iteration: 0 }),
   },
 };
 

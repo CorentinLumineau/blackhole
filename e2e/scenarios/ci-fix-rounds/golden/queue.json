@@ -33,7 +33,7 @@
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": 12,
+      "pr": 13,
       "migration_slot": false,
       "touch_paths": [
         "src/ui/**"
@@ -43,13 +43,33 @@
         "bug"
       ],
       "milestone": null,
-      "notes": "awaiting-user: CI fix rounds exhausted at 3/3 on PR #12",
+      "notes": "awaiting-user: CI fix rounds exhausted at 3/3 on PR #13",
       "review_iteration": 3,
       "last_ci_fix": {
-        "pr": 12,
+        "pr": 13,
         "head_sha": "<sha:1>",
         "at": "<ts>"
       }
+    },
+    "9": {
+      "title": "Copy review at the round limit",
+      "phase": "review",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 14,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/copy/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug"
+      ],
+      "milestone": null,
+      "notes": "",
+      "review_iteration": 0
     }
   }
 }
