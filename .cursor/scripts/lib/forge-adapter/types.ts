@@ -181,10 +181,14 @@ export interface DependencyTarget {
   pr: number | null;
 }
 
-/** The children of one parent issue as the forge lists them; `supported` is false when the forge has no native sub-issues. */
+/**
+ * The children of one parent issue as the forge lists them; `supported` is false when the forge has no native sub-issues.
+ * `unread` says why this one parent could not be read: `children` is then empty and proves nothing.
+ */
 export interface SubIssueList {
   supported: boolean;
   children: number[];
+  unread?: string;
 }
 
 /**
@@ -298,7 +302,7 @@ export interface ForgeAdapter {
    */
   setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies>;
 
-  /** The same-repo children of `parent` (native sub-issues); `supported: false` when the forge has none (404/410, or no such API). A parent that is gone has no children. */
+  /** The same-repo children of `parent` (native sub-issues); `supported: false` when the forge has none (404/410, or no such API). */
   getSubIssues(parent: number): Promise<SubIssueList>;
   /** Links `child` under `parent`. Refuses a pull request and never replaces a parent the child already has. */
   addSubIssue(parent: number, child: number): Promise<void>;

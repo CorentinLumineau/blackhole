@@ -453,6 +453,7 @@ export async function syncPrDependencies(
 
   const sub = await syncSubIssues(adapter, issues, next, now);
   if (sub.skipped) skipped.push({ kind: 'sub-issues', reason: sub.skipped });
+  for (const [parent, reason] of Object.entries(sub.unread)) skipped.push({ kind: 'sub-issues', issue: Number(parent), reason: `not read, so its links stay as they are: ${reason}` });
   errors.push(...sub.errors);
   return {
     queue: next ? { ...queue, issues: next, refreshed_at: now } : null,

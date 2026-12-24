@@ -382,7 +382,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   /**
    * GitHub's native sub-issues: the children of `parent` are paged from `sub_issues`; a repo
-   * without the feature answers 404 or 410 and reads as unsupported, a parent that is gone has no children, any other failure, a 403
+   * without the feature answers 404 or 410 and reads as unsupported, any other failure, a 403
    * included, throws. An add names the child by its global issue `id`, so it reads the child first
    * and refuses a pull request; it never sends `replace_parent`, so a child that already has
    * another parent fails with the forge's 422 instead of being moved.
@@ -393,8 +393,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       const endpoint = `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`;
       const result = await runGhApiAsync('GET', endpoint);
       if (result.status !== 0) {
-        // An issue that is gone answers like a repo without the feature: only an issue that can still be read tells them apart.
-        if (page === 1 && isUnavailable(result.stderr)) return { supported: (await this.issueView(parent)) === null, children: [] };
+        if (page === 1 && isUnavailable(result.stderr)) return this.withoutSubIssues(parent);
         throw forgeSpawnFailure(result, `reading the sub-issues of issue #${parent} failed`);
       }
       const rows = parseForgeJson<Array<{ number: number; repository_url?: string }>>(result.stdout, `gh api GET ${endpoint}`) ?? [];
@@ -402,6 +401,19 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       if (rows.length < BLOCKER_PAGE) return { supported: true, children };
     }
     throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
+  }
+
+  /**
+   * What a 404 or 410 for the sub-issues of `parent` means: no such feature only when the issue itself can be read. A deleted
+   * issue, missing access and issues turned off all answer alike, so none of them says that `parent` has no children.
+   */
+  private async withoutSubIssues(parent: number): Promise<SubIssueList> {
+    try {
+      if (await this.issueView(parent)) return { supported: false, children: [] };
+      return { supported: true, children: [], unread: 'deleted, moved, or not readable with this access' };
+    } catch (error) {
+      return { supported: true, children: [], unread: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   private repoOf(row: { repository_url?: string }): string {
