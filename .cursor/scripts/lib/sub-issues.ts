@@ -124,7 +124,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /**
  * Reads the parents (a read failure, a 403 included, aborts the run), plans, and with `next` set
  * writes the forge and records `epic_parent` and `forge_parent` into `next` only for a child whose
- * link reads back as planned.
+ * link reads back as planned. Every other child whose parents were read gets the new read time only.
  */
 export async function syncSubIssues(
   adapter: ForgeAdapter,
@@ -184,6 +184,12 @@ export async function syncSubIssues(
       row.applied = false;
       result.errors.push(`#${row.child}: writing sub-issues failed: ${message(error)}`);
     }
+  }
+  // A child that needed no write was read too: without its new `read_at` the same oldest parents fill the read budget on every sync.
+  for (const [key, entry] of Object.entries(next)) {
+    const named = [entry.epic_parent, entry.forge_parent?.synced].filter((p) => p != null);
+    if (!live(entry) || !entry.forge_parent || named.length === 0 || named.some((p) => children[String(p)] === undefined)) continue;
+    next[key] = { ...entry, forge_parent: { ...entry.forge_parent, read_at: now } };
   }
   return result;
 }
