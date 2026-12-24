@@ -135,7 +135,8 @@ Later refreshes rewrite the same file silently.
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --record-refresh <the file step 1 wrote: status-batch/writes.json, or status.html>`.
    It stores that file's mtime in `.blackhole/status-refresh.json` (per machine, never committed), and
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/campaign-status.ts --stale-check` exits 1 with the refresh command while
-   `queue.json`, `findings-ledger.json` or `owner-decisions.json` is newer than it. A failed refresh is never recorded.
+   `queue.json`, `findings-ledger.json`, `owner-decisions.json`, `pending-decisions.json`, `config.json` or
+   `campaign-checkpoint.md` is newer than it. A failed refresh is never recorded.
 
 ## Page layout
 

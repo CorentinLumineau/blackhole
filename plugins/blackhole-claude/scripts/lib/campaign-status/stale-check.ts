@@ -5,8 +5,15 @@ import { scriptCommand } from '../script-command.ts';
 import { statusPageEnabled } from './staleness.ts';
 import type { ConfigSummaryInput } from './types.ts';
 
-/** The state files whose change makes the status page out of date. */
-export const STATE_FILES = ['queue.json', 'findings-ledger.json', 'owner-decisions.json'] as const;
+/** The files holding the recorded facts the status page shows: a write to any of them puts the page out of date. */
+export const STATE_FILES = [
+  'queue.json',
+  'findings-ledger.json',
+  'owner-decisions.json',
+  'pending-decisions.json',
+  'config.json',
+  'campaign-checkpoint.md',
+] as const;
 
 /** The last-refresh record, per machine and never committed (`.blackhole/*` is ignored). */
 export const REFRESH_RECORD = 'status-refresh.json';

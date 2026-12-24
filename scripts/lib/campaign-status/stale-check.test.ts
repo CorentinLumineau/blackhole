@@ -40,11 +40,22 @@ describe('checkStale', () => {
     expect(result.newer).toEqual([name]);
   });
 
+  test.each(['pending-decisions.json', 'config.json', 'campaign-checkpoint.md'])('a write of %s alone after the refresh makes the page stale', (name) => {
+    const { dir, batch } = fixture();
+    for (const n of fs.readdirSync(dir)) touch(path.join(dir, n), T - 10);
+    touch(batch, T);
+    recordRefresh(dir, batch);
+    expect(checkStale(dir).stale).toBe(false);
+    fs.writeFileSync(path.join(dir, name), '{}');
+    touch(path.join(dir, name), T + 1);
+    expect(checkStale(dir)).toMatchObject({ stale: true, newer: [name] });
+  });
+
   test('state files at or before the record are current; a missing one is ignored', () => {
     const { dir, batch } = fixture();
-    fs.rmSync(path.join(dir, 'owner-decisions.json'));
+    for (const n of STATE_FILES) touch(path.join(dir, n), T - 5);
     touch(path.join(dir, 'queue.json'), T);
-    touch(path.join(dir, 'findings-ledger.json'), T - 5);
+    fs.rmSync(path.join(dir, 'owner-decisions.json'));
     touch(batch, T);
     recordRefresh(dir, batch);
     expect(checkStale(dir)).toMatchObject({ stale: false, newer: [] });
