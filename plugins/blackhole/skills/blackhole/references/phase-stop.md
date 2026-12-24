@@ -138,8 +138,8 @@ them.
    `recovery-protocol.md` §9 drift-detection case: §9 detects a worker that finished silently and
    left an artifact; an abandoned worker leaves no artifact to detect.
 3. **Worktree dirty-check** — for every affected worktree, before step 2 resets its issue, run `recovery-protocol.md` §2
-   detection: push the commits it finds unpushed, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
-   cherry-pick here). Never silently discard a dirty worktree, and name in the report each path whose push failed.
+   detection once the kill is confirmed: push the commits it finds unpushed with its script, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
+   cherry-pick here). Never silently discard a dirty worktree, and name in the report each path whose push was refused, with the reason.
 4. **Drift heal pass** — run `recovery-protocol.md` §9 by reference across all in-flight
    issues (not only the ones just killed) as a general consistency sweep.
 5. **Terminate side-processes** — the memory watchdog, via the variable-indirection form so
