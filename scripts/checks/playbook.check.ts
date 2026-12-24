@@ -58,6 +58,14 @@ export const validatePhaseNames = (
   return { id: 'V-PHASE-01', ok: true };
 };
 
+/** The texts that can cite a V-code. The table that defines them is left out: in it every code finds itself. */
+export const vcodeCorpus = (dir: string): string =>
+  ['references', 'agents']
+    .flatMap((sub) => walkMdFilesAbs(path.join(dir, sub)))
+    .filter((f) => path.basename(f) !== 'blackhole-vcodes.md')
+    .map((f) => fs.readFileSync(f, 'utf-8'))
+    .join('\n');
+
 export const validateVcodeReferences = (vcodesContent: string, corpus: string): CheckResult => {
   const codeMatches = [...vcodesContent.matchAll(/\| (V-[A-Z]+-\d+)/g)];
   const codes = new Set(codeMatches.map((m) => m[1]));
@@ -82,7 +90,7 @@ export const validatePlanArtifacts = (
     return { id: 'V-PLAN-01', ok: true };
   }
 
-  let queue: { issues?: Record<string, { phase?: string; status?: string }> };
+  let queue: { issues?: Record<string, { phase?: string; status?: string; group_lead?: number; plan_path?: string }> };
   try {
     queue = readJsonFile(queueFile, queueFile);
   } catch {
@@ -99,8 +107,10 @@ export const validatePlanArtifacts = (
     if (issue.status !== 'in-flight') continue;
     if (!issue.phase || !PLAN_REQUIRED_PHASES.has(issue.phase)) continue;
 
-    const planPath = path.join(campaignDir, 'plans', `issue-${id}.md`);
-    if (!fs.existsSync(planPath)) {
+    // The plan of the lead is the plan of its group; the children of an epic milestone name theirs in `plan_path`.
+    const planPath = path.join(campaignDir, 'plans', `issue-${issue.group_lead ?? id}.md`);
+    const recorded = issue.plan_path && path.join(campaignDir, 'plans', path.basename(issue.plan_path));
+    if (!fs.existsSync(planPath) && !(recorded && fs.existsSync(recorded))) {
       errors.push(`issue #${id} (${issue.phase}): missing ${path.relative(rootDir, planPath)}`);
     }
   }
@@ -165,18 +175,10 @@ const checkPhaseNames = (): CheckResult => {
 
 // V-VCODE-01: V-codes referenced in agents or phases
 const checkVcodeReferences = (): CheckResult => {
-  const vcodesContent = read('src/references/blackhole-vcodes.md');
-  const refDir = path.join(srcDir, 'references');
-  const agentDir = path.join(srcDir, 'agents');
-  const corpus = [
-    ...walkMdFilesAbs(refDir).map((f) => fs.readFileSync(f, 'utf-8')),
-    ...walkMdFilesAbs(agentDir).map((f) => fs.readFileSync(f, 'utf-8')),
-  ].join('\n');
-
-  return validateVcodeReferences(vcodesContent, corpus);
+  return validateVcodeReferences(read('src/references/blackhole-vcodes.md'), vcodeCorpus(srcDir));
 };
 
-// V-PLAN-01: In-flight plan/implement/review entries require plans/issue-N.md
+// V-PLAN-01: In-flight plan/implement/review entries require their plan
 const checkPlanArtifacts = (): CheckResult => {
   const { campaignDir, queueFile } = resolveCampaignPaths();
   return validatePlanArtifacts(campaignDir, queueFile, root);

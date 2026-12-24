@@ -8,6 +8,7 @@ import {
   validatePlanArtifacts,
   validateSkillModes,
   validateVcodeReferences,
+  vcodeCorpus,
 } from './checks/playbook.check.ts';
 import { PHASE_PLAYBOOK_FILES } from './lib/build/facts.ts';
 import { makeTempDir } from './lib/fs.ts';
@@ -144,6 +145,35 @@ describe('validateVcodeReferences (V-VCODE-01 — #372)', () => {
   });
 });
 
+describe('vcodeCorpus (V-VCODE-01)', () => {
+  test('a V-code that only the table names counts as unreferenced', () => {
+    const srcDir = makeTempDir('playbook-vcodes-');
+    try {
+      const table = '| V-AAA-01 | rule |\n| V-BBB-01 | rule |\n| V-CCC-01 | rule |';
+      const write = (rel: string, text: string) => {
+        fs.mkdirSync(path.dirname(path.join(srcDir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(srcDir, rel), text);
+      };
+      write('references/blackhole-vcodes.md', table);
+      write('references/gate-modules/01-gate.md', 'cites V-AAA-01');
+      write('agents/reviewer.md', 'cites V-BBB-01');
+
+      const corpus = vcodeCorpus(srcDir);
+      expect(['V-AAA-01', 'V-BBB-01', 'V-CCC-01'].filter((code) => corpus.includes(code))).toEqual(['V-AAA-01', 'V-BBB-01']);
+
+      fs.rmSync(path.join(srcDir, 'agents'), { recursive: true });
+      fs.mkdirSync(path.join(srcDir, 'agents'));
+      expect(validateVcodeReferences(table, vcodeCorpus(srcDir))).toEqual({
+        id: 'V-VCODE-01',
+        ok: false,
+        detail: 'Many unreferenced codes: V-BBB-01, V-CCC-01...',
+      });
+    } finally {
+      fs.rmSync(srcDir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('validatePlanArtifacts (V-PLAN-01 — #372)', () => {
   const tempDirs: string[] = [];
 
@@ -192,6 +222,32 @@ describe('validatePlanArtifacts (V-PLAN-01 — #372)', () => {
     expect(result.id).toBe('V-PLAN-01');
     expect(result.detail).toContain('issue #42');
     expect(result.detail).toContain('plans/issue-42.md');
+  });
+
+  const campaignWith = (issues: Record<string, object>, plans: number[]) => {
+    const campaignDir = makeTempCampaign();
+    fs.mkdirSync(path.join(campaignDir, 'plans'));
+    for (const n of plans) fs.writeFileSync(path.join(campaignDir, 'plans', `issue-${n}.md`), `# Plan for issue ${n}`);
+    const queueFile = path.join(campaignDir, 'queue.json');
+    fs.writeFileSync(queueFile, JSON.stringify({ issues }));
+    return validatePlanArtifacts(campaignDir, queueFile, campaignDir);
+  };
+
+  test('a grouped issue needs the plan of its lead, not one of its own', () => {
+    const group = { group_id: 'g1', group_lead: 1, group_members: [1, 2] };
+    const issues = { '1': { phase: 'implement', status: 'in-flight', ...group }, '2': { phase: 'implement', status: 'in-flight', ...group } };
+    expect(campaignWith(issues, [1])).toEqual({ id: 'V-PLAN-01', ok: true });
+    expect(campaignWith({ '2': issues['2'] }, [])).toEqual({
+      id: 'V-PLAN-01',
+      ok: false,
+      detail: `issue #2 (implement): missing ${path.join('plans', 'issue-1.md')}`,
+    });
+  });
+
+  test('a recorded plan_path counts when that plan exists, as for the children of an epic milestone', () => {
+    const child = { phase: 'review', status: 'in-flight', plan_path: '.blackhole/plans/issue-7.md' };
+    expect(campaignWith({ '8': child }, [7])).toEqual({ id: 'V-PLAN-01', ok: true });
+    expect(campaignWith({ '8': child }, []).ok).toBe(false);
   });
 
   test('pass: in-flight review entry with matching plan artifact on disk', () => {
