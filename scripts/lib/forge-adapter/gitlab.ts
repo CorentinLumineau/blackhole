@@ -574,8 +574,9 @@ export class GitLabForgeAdapter implements ForgeAdapter {
    * The pipeline GitLab judges `head` by: the newest merge request pipeline that ran on it, else the newest branch one. A
    * merged-results pipeline runs on a merge commit made of the target branch and the head, so that commit's parents tell
    * which head it tested; only the newest one of each ref is asked, because an older one tested the same head or an earlier
-   * one. A merge train that squashes, rebases or fast-forwards has no commit with the head as a parent: its pipeline counts
-   * when an older one is proven to be the head's, since a train starts from the head of its moment and no later push came.
+   * one. A merge train that squashes, rebases or fast-forwards has no commit with the head as a parent. An older pipeline of
+   * the head makes it likely that the train started from it, but a force push back to that head looks the same. So such a
+   * train can hold the merge request while it runs or when it failed, and a passed one is left out.
    */
   private headPipeline(pipelines: GlabPipelineRow[], head: string): GlabPipelineRow | undefined {
     const asked = new Set<string>();
@@ -588,7 +589,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         asked.add(kind);
         const commit = runGlabJson<{ parent_ids?: string[] }>(['api', `projects/${encodeURIComponent(this.repo)}/repository/commits/${pipeline.sha}`]);
         if (!commit.parent_ids?.includes(head)) {
-          if (kind === 'train') unprovenTrain = pipeline;
+          if (kind === 'train' && pipeline.status !== 'success') unprovenTrain = pipeline;
           continue;
         }
       }
