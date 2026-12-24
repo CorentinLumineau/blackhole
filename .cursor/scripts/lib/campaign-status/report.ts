@@ -293,7 +293,16 @@ const sectionLines = (body: string | undefined, heading: string): string[] =>
     .filter(Boolean);
 
 const RECENTLY_DONE_CAP = 5;
-const SELF_DRIVING = 'Nothing — the campaign is running on its own.';
+
+/** The next action when nothing waits on the owner. A finished campaign goes stale by itself, so `done` comes before `stale`. */
+function unattendedAction(underlying: StatusState['underlying'], stale: boolean, readyCount: number): string {
+  if (underlying === 'done') return 'Nothing — no issue is active.';
+  if (stale) return 'Check that the campaign still runs. If it stopped, continue it with /blackhole run.';
+  if (underlying === 'running') return 'Nothing — the campaign is running on its own.';
+  return readyCount > 0
+    ? 'Check that the campaign runs: work is ready and nothing is in flight. Start or continue it with /blackhole run.'
+    : 'Look at what the open issues wait for: none can start on its own.';
+}
 
 type StateInput = {
   generatedAt: string;
@@ -312,12 +321,6 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 function computeState(i: StateInput): StatusState {
   const lastActivity = newestStateWrite(i.checkpointRefreshedAt, i.queueRefreshedAt);
   const ageHours = stateAgeHours(lastActivity, i.generatedAt);
-  const nextAction = i.waitingOnOwner[0]
-    ? `${ownerDetail(i.waitingOnOwner[0])} (#${i.waitingOnOwner[0].issue})`
-    : i.readyToMerge[0]
-      ? `Review and merge PR #${i.readyToMerge[0].pr} (#${i.readyToMerge[0].issue})`
-      : SELF_DRIVING;
-
   let underlying: StatusState['underlying'];
   let reason: string;
   if (i.activeCount === 0) {
@@ -338,6 +341,11 @@ function computeState(i: StateInput): StatusState {
   }
 
   const stale = isStateStale(ageHours);
+  const nextAction = i.waitingOnOwner[0]
+    ? `${ownerDetail(i.waitingOnOwner[0])} (#${i.waitingOnOwner[0].issue})`
+    : i.readyToMerge[0]
+      ? `Review and merge PR #${i.readyToMerge[0].pr} (#${i.readyToMerge[0].issue})`
+      : unattendedAction(underlying, stale, i.readyCount);
   return {
     kind: stale ? 'stale' : underlying,
     underlying,
