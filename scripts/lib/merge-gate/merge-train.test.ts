@@ -356,6 +356,19 @@ describe('evaluateTargetHealth walkback', () => {
     ).toMatchObject({ verdict: 'pending', missing_config: 'merge_ready.required_checks' });
   });
 
+  test('stops at a red check on a commit it walks back over, even when the commit below is green', () => {
+    const reader: TargetHealthReader = {
+      viewBranchHeadSha: () => tip,
+      listWorkflowRunsForSha: () => [],
+      listCheckRunsSnapshot: (_repo, sha) =>
+        snap(sha === tip ? [] : [{ name: sha === mid ? 'secret-scan' : 'verify main', status: 'completed', conclusion: sha === mid ? 'failure' : 'success' }]),
+      viewCommitSummary: (_repo, sha) => ({ sha, files: ['memory/AGENTS.md'], parentShas: [sha === tip ? mid : base], filesTruncated: false }),
+    };
+    expect(
+      evaluateTargetHealth({ repo: 'o/n', branch: 'main', required: ['verify main'], ignored: [], ignoredPaths: ['memory/**'] }, reader),
+    ).toMatchObject({ verdict: 'red', failing: ['secret-scan'] });
+  });
+
   test('never walks past a red check on the tip commit itself', () => {
     let summaryCalls = 0;
     const reader: TargetHealthReader = {
