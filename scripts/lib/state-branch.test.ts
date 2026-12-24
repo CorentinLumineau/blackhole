@@ -1474,17 +1474,60 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
       });
     });
 
-    describe('when the other copy approved the PR for its own reason', () => {
-      const approvedElsewhere = (fn: (a: string, b: string) => void) =>
+    describe('when both copies asked to approve the PR, each for its own reason', () => {
+      const ask = (repo: string, reason: string, publish: Publisher, refs = '7') =>
+        record(repo, publish, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--evidence', reason, ...(refs ? ['--refs', refs] : []));
+      const approvedElsewhere = (fn: (a: string, b: string) => void, refs = '7') =>
         slots((a, b) => {
-          const ask = (repo: string, reason: string, publish: Publisher) =>
-            record(repo, publish, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--refs', '7', '--evidence', reason);
-          ask(b, 'reason b', offline);
+          ask(b, 'reason b', offline, refs);
           ask(a, 'reason a', online);
           resolve(a, online, 'PD-1', 'Approve');
           pushState(b, 'turn end');
           fn(a, b);
         });
+
+      test('the local approval does not outlive a refusal of the published id given here', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline);
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          resolve(a, online, 'PD-1', 'Approve');
+          pushState(b, 'turn end');
+          expect(resolve(b, online, 'PD-1', 'No')).toContain('It also counts against PD-2, the same question asked for another reason.');
+          expect(apply(b, 'PD-1', 7)).toThrow('was answered "No", which');
+          expect(apply(b, 'PD-2', 7)).toThrow('was answered "No" as PD-1');
+        });
+      });
+
+      test('the local approval does not go ahead of the published question, nor outlive its refusal', () => {
+        slots((a, b) => {
+          ask(b, 'reason b', offline);
+          resolve(b, offline, 'PD-1', 'Approve');
+          ask(a, 'reason a', online);
+          pushState(b, 'turn end');
+          expect(apply(b, 'PD-2', 7)).toThrow('is also parked as PD-1');
+          resolve(a, online, 'PD-1', 'No');
+          pullState(b, { force: true });
+          expect(apply(b, 'PD-2', 7)).toThrow('was answered "No" as PD-1');
+        });
+      });
+
+      test('a local question parked without refs counts for any PR', () => {
+        approvedElsewhere((_a, b) => {
+          expect(apply(b, 'PD-1', 7)).toThrow('is also parked as PD-2');
+          resolve(b, online, 'PD-2', 'No');
+          expect(apply(b, 'PD-1', 7)).toThrow('was answered "No" as PD-2');
+        }, '');
+      });
+
+      test('a question parked again after the refusal is approved under its own id', () => {
+        approvedElsewhere((_a, b) => {
+          resolve(b, online, 'PD-2', 'No');
+          ask(b, 'reason b', online);
+          resolve(b, online, 'PD-3', 'Approve');
+          expect(apply(b, 'PD-3', 7)).toThrow('credential does not belong to a user account');
+        });
+      });
 
       test('a refusal meant for the local one is pointed at its new id, and its answer overrides the approval', () => {
         approvedElsewhere((a, b) => {

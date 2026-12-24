@@ -48,6 +48,25 @@ describe('conceptApprovalsFor', () => {
     expect(conceptApprovalsFor(dir, 7)).toHaveLength(1);
   });
 
+  test.each([
+    ['refused the same day', {}, 0],
+    ['refused without refs', { refs: undefined }, 0],
+    ['refused the day before', { date: '2026-11-30' }, 1],
+    ['refused for another issue', { refs: [8] }, 1],
+    ['refused as a separate question, not one a merge moved', { renumbered_from: undefined }, 1],
+    ['another question', { text: 'Design #7 again? → Reject' }, 1],
+    ['approved', { text: 'Design #7? → Approve', answer: 'Approve' }, 1],
+  ])('an approval beside the id a merge moved the question to, %s', (_name, change, count) => {
+    const approve = { date: '2026-12-01', text: 'Design #7? → Approve', answer: 'Approve', refs: [7], concept_approval: { issue: 7, body_hash: 'hash-7' } };
+    const other = { date: '2026-12-01', text: 'Design #7? → Reject', answer: 'Reject', refs: [7], ...change };
+    writeDecisions({ decisions: [{ ...approve, id: 'PD-1' }, { renumbered_from: ['PD-1'], ...other, id: 'PD-2' }] });
+    expect(conceptApprovalsFor(dir, 7)).toHaveLength(count);
+    // The same rule from the other side: the approval is the moved one.
+    const from = 'renumbered_from' in change ? {} : { renumbered_from: ['PD-1'] };
+    writeDecisions({ decisions: [{ ...other, id: 'PD-1' }, { ...from, ...approve, id: 'PD-2' }] });
+    expect(conceptApprovalsFor(dir, 7)).toHaveLength(count);
+  });
+
   test('a row whose recorded answer is not an approval does not count', () => {
     writeDecisions({ decisions: [{ date: '2026-12-01', text: 'Design #7? → Revise', id: 'PD-1', answer: 'Revise', concept_approval: { issue: 7, body_hash: 'hash-7' } }] });
     expect(conceptApprovalsFor(dir, 7)).toEqual([]);

@@ -1,8 +1,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { isAffirmativeAnswer, readDecisions } from './lib/campaign-status/record.ts';
+import { readDecisions } from './lib/campaign-status/record.ts';
 import { readPendingDecisions, readShownIds } from './lib/campaign-status/pending-decisions.ts';
+import { concerns, isTwinAsk, questionOf } from './lib/concept-approval.ts';
 import { isNotFound, runGh, runGhApi } from './lib/forge-adapter/cli.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { runOwnerApproval, type OwnerApprovalResult, type Rest } from './lib/owner-approval.ts';
@@ -79,20 +80,17 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
       throw new Error(`decision ${decision} was printed here for "${meant}" but now records "${row.text}": another slot's state renumbered it.`);
     }
   }
-  // The same question asked for another reason, which a state merge moved off this id: an approval of the id does not
-  // outlive a refusal of that one, nor go ahead of its answer.
-  const question = row?.text.slice(0, -` → ${row.answer}`.length);
-  const parked = readPendingDecisions(campaignDir).decisions.find((d) => d.question === question && d.renumbered_from?.includes(decision) && d.blocks.includes(pr));
-  if (parked) throw new Error(`decision ${decision} asks "${question}", which is also parked as ${parked.id} for another reason: answer ${parked.id} first.`);
-  const isRefusalOfTwin = (d: (typeof decisions)[number]): boolean =>
-    d.text === `${question} → ${d.answer}` && !isAffirmativeAnswer(d.answer ?? '') && !!d.renumbered_from?.includes(decision) && !!d.refs?.includes(pr);
+  // An approval does not go ahead of the answer to its twin, as a refusal of that one would count against it.
+  const asked = row && { ...row, question: questionOf(row) };
+  const parked = asked && readPendingDecisions(campaignDir).decisions.find((d) => isTwinAsk(asked, d) && concerns(d.blocks, pr));
+  if (parked) throw new Error(`decision ${decision} asks "${parked.question}", which is also parked as ${parked.id} for another reason: answer ${parked.id} first.`);
   return runOwnerApproval({
     pr,
     expectedHead,
     decision,
     repo,
     label: text('label') ?? 'owner-approved',
-    decisions: decisions.map((d) => (isRefusalOfTwin(d) ? { ...d, id: decision } : d)),
+    decisions,
     ownerToken: token,
     agentTokens: [deps.env.GH_TOKEN ?? '', deps.env.GITHUB_TOKEN ?? ''],
     rest: deps.rest ?? ghRest(token),
