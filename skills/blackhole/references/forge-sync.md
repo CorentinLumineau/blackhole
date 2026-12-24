@@ -224,7 +224,7 @@ Patterns (case-insensitive):
 - `After #123 merges`
 - `Part of #298` → set `epic_parent: 298` (not a hard dependency)
 
-Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply.
+A full stop may end each; a dependency may also end in a note, `Blocked by #123 (why)`. Other text after the number makes the line prose. Add to `depends_on` array (dedupe). Re-run on every sync so new body edits apply.
 
 `Part of #N` sets `epic_parent` only — not written back by write-back (§6.5).
 

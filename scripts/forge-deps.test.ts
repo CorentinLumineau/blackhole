@@ -7,6 +7,7 @@ import {
   mergeDependsIntoBody,
   parseCrossRepoDepsFromBody,
   parseDependsFromBody,
+  parseEpicParentFromBody,
 } from './forge-deps';
 
 describe('parseDependsFromBody', () => {
@@ -106,6 +107,42 @@ See tracking sheet for context.
     const merged = mergeDependsIntoBody(body, [11]);
     expect(merged).toContain('Part of #298');
     expect(merged).toContain('Blocked by #11');
+  });
+});
+
+describe('a dependency line that ends in a full stop or a note', () => {
+  const body = `Depends on #2141.
+Blocked by #2009 (both edit \`parse()\`, see there).
+After #7 merges (the schema)
+Part of #298.`;
+
+  test('is read, for the own repo, another repo and an epic', () => {
+    expect(parseDependsFromBody(body)).toEqual([2141, 2009, 7]);
+    expect(parseEpicParentFromBody(body)).toBe(298);
+    const cross = 'Depends on acme/lib#5.\nBlocked by acme/lib#6 (shared types)';
+    for (const forge of ['github', 'gitea', 'gitlab'] as const) {
+      expect(parseCrossRepoDepsFromBody(cross, forge).map((d) => d.number)).toEqual([5, 6]);
+    }
+  });
+
+  test('is still prose when a sentence follows the number', () => {
+    const prose = `After #1420, two reference docs are out of date
+Depends on #1 (a) and #2 (b)
+Depends on #2225 (PR #2226) landing.
+After #2607 the hook does two things.
+Blocked by #3 (never closed
+Part of #298. See there`;
+    expect(parseDependsFromBody(prose)).toEqual([]);
+    expect(parseCrossRepoDepsFromBody(prose.replaceAll(' #', ' a/b#'))).toEqual([]);
+    expect(parseEpicParentFromBody(prose)).toBeNull();
+  });
+
+  test('keeps its note through the write-back while it holds, without a second line', () => {
+    expect(mergeDependsIntoBody('Depends on #11 (why)\nDepends on #12.', [11, 12, 13])).toBe(
+      'Depends on #11 (why)\n\n## Dependencies\nBlocked by #12\nBlocked by #13',
+    );
+    expect(mergeDependsIntoBody('Depends on #11 (why)', [11])).toBe('Depends on #11 (why)');
+    expect(mergeDependsIntoBody('Text\nDepends on #11 (why)', [])).toBe('Text');
   });
 });
 

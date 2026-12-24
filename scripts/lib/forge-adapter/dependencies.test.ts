@@ -62,6 +62,14 @@ describe('PR body dependency lines', () => {
     expect(parseBodyRefs(out, REPO, 'github').map((r) => refKey(r, 'github'))).toEqual(['acme/app#12', 'other/lib#185']);
   });
 
+  test('a line with a note stays while its ref is wanted and goes with it', () => {
+    const noted = 'Closes #9\nDepends on #12 (shared schema)\nBlocked by other/lib#185.';
+    expect(writeBodyRefs(noted, [pr(12), pr(185, 'other/lib')], REPO, 'github')).toBe(
+      'Closes #9\nDepends on #12 (shared schema)\n\n## Dependencies\nBlocked by other/lib#185',
+    );
+    expect(writeBodyRefs(noted, [], REPO, 'github')).toBe('Closes #9');
+  });
+
   test('GitLab writes a merge request as `!N`', () => {
     expect(writeBodyRefs('', [pr(7, 'group/app')], 'group/app', 'gitlab')).toBe('## Dependencies\nBlocked by !7');
   });

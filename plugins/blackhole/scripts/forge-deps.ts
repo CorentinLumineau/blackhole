@@ -1,10 +1,16 @@
 import type { PrLanding, PrLandingState } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 
-const DEP_LINE_RE =
-  /^(?:blocked by|depends on|after)\s+#(\d+)(?:\s+merges)?\s*$/i;
+/**
+ * What may follow the number of a dependency line: a note in parentheses and a full stop. Any other text makes the line
+ * prose, such as `After #12, the docs are out of date`.
+ */
+const LINE_END = String.raw`(?:\s+merges)?(?:\s*(?<note>\([^()]*(?:\([^()]*\)[^()]*)*\)))?\.?\s*$`;
+const depLine = (target: string): RegExp => new RegExp(String.raw`^(?:blocked by|depends on|after)\s+${target}${LINE_END}`, 'i');
 
-const EPIC_PARENT_RE = /^part of\s+#(\d+)\s*$/i;
+const DEP_LINE_RE = depLine(String.raw`#(\d+)`);
+
+const EPIC_PARENT_RE = /^part of\s+#(\d+)\.?\s*$/i;
 
 /** The epic a body names with a `Part of #N` line (`forge-sync.md` § 6), or null: a parent, not a dependency. */
 export function parseEpicParentFromBody(body: string): number | null {
@@ -36,16 +42,16 @@ export function parseDependsFromBody(body: string): number[] {
   return deps;
 }
 
-const OWNER_NAME_LINE = /^(?:blocked by|depends on|after)\s+(?:([A-Za-z0-9][\w.-]*\/[\w.-]+))?(#)(\d+)(?:\s+merges)?\s*$/i;
+const OWNER_NAME_LINE = depLine(String.raw`(?:([A-Za-z0-9][\w.-]*\/[\w.-]+))?(#)(\d+)`);
 /**
  * A dependency line per forge, with the keywords of `DEP_LINE_RE`: the repo (absent for the own one), the sigil, the
- * number. GitHub and Gitea name another repo as exactly `owner/name`; a GitLab project path may nest groups, and `!N` is
+ * number, and the group `note`. GitHub and Gitea name another repo as exactly `owner/name`; a GitLab project path may nest groups, and `!N` is
  * a merge request.
  */
 export const FORGE_DEP_LINE_RE: Record<ForgeType, RegExp> = {
   github: OWNER_NAME_LINE,
   gitea: OWNER_NAME_LINE,
-  gitlab: /^(?:blocked by|depends on|after)\s+(?:([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)+))?([#!])(\d+)(?:\s+merges)?\s*$/i,
+  gitlab: depLine(String.raw`(?:([A-Za-z0-9][\w.-]*(?:\/[\w.-]+)+))?([#!])(\d+)`),
 };
 
 /** A dependency on pull request `number` of `repo` (`owner/repo`) on the campaign's forge. */
@@ -130,8 +136,31 @@ function isDepLine(line: string): boolean {
   return DEP_LINE_RE.test(line.trim());
 }
 
-function isCanonicalDepLine(line: string): boolean {
-  return /^Blocked by #\d+$/.test(line.trim());
+/** A dependency line the write-back leaves as it is: the canonical form, or one with a note its author wrote. */
+function isSettledDepLine(line: string): boolean {
+  return /^Blocked by #\d+$/.test(line.trim()) || DEP_LINE_RE.exec(line.trim())?.groups?.note !== undefined;
+}
+
+/**
+ * Splits `lines` for a write-back: `kept` is every line but the dependency lines, plus the first line with a note per
+ * wanted dependency; `noted` names those, which need no canonical line. `keyOf` identifies the dependency of a match.
+ */
+export function splitDependencyLines(
+  lines: string[],
+  re: RegExp,
+  keyOf: (match: RegExpMatchArray) => string,
+  wanted: ReadonlySet<string>,
+): { kept: string[]; noted: Set<string> } {
+  const noted = new Set<string>();
+  const kept = lines.filter((line) => {
+    const match = line.trim().match(re);
+    if (!match) return true;
+    const key = keyOf(match);
+    if (match.groups?.note === undefined || !wanted.has(key) || noted.has(key)) return false;
+    noted.add(key);
+    return true;
+  });
+  return { kept, noted };
 }
 
 function formatDepLine(issueNum: number): string {
@@ -163,18 +192,12 @@ export function mergeDependsIntoBody(body: string, dependsOn: number[]): string 
     targetDeps.every((d, i) => d === existingDeps[i]);
 
   if (depsUnchanged) {
-    const hasAlias = body.split('\n').some((line) => isDepLine(line) && !isCanonicalDepLine(line));
+    const hasAlias = body.split('\n').some((line) => isDepLine(line) && !isSettledDepLine(line));
     if (!hasAlias) return body;
   }
 
-  const lines = body.split('\n');
-  const nonDepLines: string[] = [];
-  for (const line of lines) {
-    if (isDepLine(line)) continue;
-    nonDepLines.push(line);
-  }
-
-  return placeDependencyLines(nonDepLines, targetDeps.map(formatDepLine));
+  const { kept, noted } = splitDependencyLines(body.split('\n'), DEP_LINE_RE, (m) => String(Number(m[1])), new Set(targetDeps.map(String)));
+  return placeDependencyLines(kept, targetDeps.filter((d) => !noted.has(String(d))).map(formatDepLine));
 }
 
 /**
