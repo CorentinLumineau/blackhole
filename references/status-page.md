@@ -25,9 +25,12 @@ goes through the forge adapter of the configured forge (`github`, `gitea` or `gi
 campaign gets the same page as a GitHub one. CI comes from each forge's own source: check runs and
 commit statuses on GitHub, the jobs of one pipeline on GitLab, and on Gitea the combined commit
 status of the PR's head commit (Gitea has no per-PR CI command, so it is read through the REST API).
-On GitLab only the newest pipeline that tested the head commit counts: one that ran on the head
-itself, or a merged-results or merge-train pipeline built from it. When pipelines exist but none
-tested that head, CI reads as running. A finished check passes only when it succeeded, was neutral
+On GitLab the page follows GitLab's own order: the newest merge request pipeline that tested the head
+commit counts (one that ran on the head itself, or a merged-results or merge-train pipeline built from
+it), and the newest branch pipeline only when there is none. The jobs of a branch pipeline that does
+not count are not read, so `merge_ready.required_checks` cannot name them. When pipelines exist but
+none tested that head, CI reads as running; so does a manual job that nobody started, unless it is
+allowed to fail. A finished check passes only when it succeeded, was neutral
 or was skipped, so a timed-out or stale one fails CI. A PR on which nothing ran (no check at all, or
 every one skipped) reads as "no CI", never as green; skipped checks beside one that still runs read
 as running.
