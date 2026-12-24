@@ -68,11 +68,7 @@ Selects which TDD-mandate variant governs the implementer's session:
   verification (content spec stays in `implementer.md` § Execution Mode `docs-only` gate —
   `V-DRY`), audited by `reviewer.md` § Docs-Only Execution Mode Compliance.
 
-**Non-goal for this issue**: no orchestrator/agent logic computes or passes
-`execution_mode` yet — that derivation from `route.task_type` (`feature`/`bugfix` →
-`standard`, `refactor` → `refactor-strict`, `docs` → `docs-only`) is future work (`router`
-agent, #95; orchestrator dispatch, #93). This field is documentation of future intent, not
-a behavior claim about the current codebase.
+The orchestrator derives it from `route.task_type`: `phase-implement.md` § `execution_mode` branches.
 
 ### `task_type` (optional — ADR-004)
 
@@ -80,12 +76,9 @@ Mirrors the plan frontmatter's `task_type: bugfix` stamp (`planner.md` § Quick 
 implementer's Bugfix Gate applies. Values reuse `TASK_TYPES` verbatim
 (`scripts/validate-worker-json.ts:21`): `feature` \| `bugfix` \| `refactor` \| `docs`.
 
-**Non-goal**: no orchestrator/router logic computes or passes `route.task_type` to implementer at
-spawn time yet — documentation of future intent, mirroring `execution_mode` above.
-
 ### `escalation_trigger` (optional — ADR-004)
 
-`failed_attempts` \| `touch_paths_overrun` (Bugfix Gate) \| `merge_conflict_semantic` (Conflict Resolution Gate — requires non-empty `conflict_hunks[]`) \| `environmental_blocker` (delivery-boundary command failed for an infrastructure/environment reason, not a code defect — see `blocked_step` below) \| `dispatch_refused` (Dispatch Gate — `route-artifacts.ts --phase dispatch` exited non-zero) \| `claim_lost` (another campaign took the issue over: `claim.ts --check` answered `LOST` before a push). Single-valued. Consumers: `orchestrator-dispatch.md` § Escalation dispatch — never `investigator` for either.
+`failed_attempts` \| `touch_paths_overrun` (Bugfix Gate) \| `merge_conflict_semantic` (Conflict Resolution Gate — requires non-empty `conflict_hunks[]`) \| `environmental_blocker` (delivery-boundary command failed for an infrastructure/environment reason, not a code defect — see `blocked_step` below) \| `dispatch_refused` (Dispatch Gate — `route-artifacts.ts --phase dispatch` exited non-zero) \| `claim_lost` (another campaign took the issue over: `claim.ts --check` answered `LOST` before a push). Single-valued. Consumer: `orchestrator-dispatch.md` § Escalation dispatch, which sends only `failed_attempts` and `touch_paths_overrun` to `investigator`.
 
 ### `conflict_hunks[]` (optional — issue #450)
 

@@ -16,6 +16,9 @@ import { validateWorker } from '../scripts/validate-worker-json.ts';
 // workflow hooks passed in as parameters.
 const SOURCE_PATH = path.join(import.meta.dir, 'campaign-chains.js');
 const SOURCE = fs.readFileSync(SOURCE_PATH, 'utf-8');
+const reference = (name: string) => fs.readFileSync(path.join(import.meta.dir, '..', 'src', 'references', name), 'utf-8');
+const phaseImplement = reference('phase-implement.md');
+const implementerSchemas = reference('implementer-schemas.md');
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...a: string[]) => (...b: unknown[]) => Promise<any>;
 const body = SOURCE.replace('export const meta', 'const meta');
 
@@ -1218,6 +1221,35 @@ describe('dispatch implementer prompt requirements', () => {
     const prompt = String(byRole(calls, 'implementer')[0].prompt);
     expect(prompt).not.toContain('Root-Cause Decision Record');
     expect(prompt).not.toContain('kind: "root-cause"');
+  });
+
+  test.each([
+    ['docs', 'docs-only'],
+    ['refactor', 'refactor-strict'],
+  ])('a %s route carries execution_mode %s, as phase-implement.md derives it', async (taskType, mode) => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, route: { task_type: taskType } }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).toContain(`execution_mode: ${mode}`);
+    expect(phaseImplement).toMatch(new RegExp(`\\| \`${mode}\` \\| [^|]*\`${taskType}\``));
+  });
+
+  test.each([
+    ['feature', { task_type: 'feature' }],
+    ['bugfix', { task_type: 'bugfix' }],
+    ['no task_type', {}],
+  ])('a %s route names no execution_mode: absent is standard', async (_name, route) => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, route }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).not.toContain('execution_mode');
+  });
+
+  test('no schema text denies that the mode is passed, or that investigator takes an escalation', () => {
+    expect(implementerSchemas).not.toMatch(/computes or passes/);
+    expect(implementerSchemas).not.toContain('never `investigator` for either');
   });
 
   test.each([
