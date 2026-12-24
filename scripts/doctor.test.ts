@@ -734,7 +734,7 @@ describe('checkStateProtection (D-SANDBOX-01)', () => {
         path.join(home, '.claude', 'settings.json'),
         JSON.stringify({
           sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: [realQueue] } },
-          permissions: { deny: [`Edit(${realQueue})`, `Write(${realQueue})`] },
+          permissions: { deny: [`Edit(/${realQueue})`] },
         }),
       );
 

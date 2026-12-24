@@ -66,7 +66,7 @@ describe('collectCampaignDirs and resolveProtectedStatePaths', () => {
 describe('evaluateStateProtection', () => {
   const samplePaths = ['/repo/.blackhole/queue.json', '/repo/.blackhole/config.json'];
 
-  test('reports kernel-protected when sandbox, denyWrite, allowUnsandboxedCommands=false, and Edit/Write deny rules cover all paths', () => {
+  test('reports kernel-protected when sandbox, denyWrite, allowUnsandboxedCommands=false, and Edit deny rules cover all paths', () => {
     const verdict = evaluateStateProtection({
       protectedPaths: samplePaths,
       platform: 'darwin',
@@ -79,10 +79,8 @@ describe('evaluateStateProtection', () => {
         },
         permissions: {
           deny: [
-            'Edit(/repo/.blackhole/queue.json)',
-            'Write(/repo/.blackhole/queue.json)',
-            'Edit(/repo/.blackhole/config.json)',
-            'Write(/repo/.blackhole/config.json)',
+            'Edit(//repo/.blackhole/queue.json)',
+            'Edit(//repo/.blackhole/config.json)',
           ],
         },
       },
@@ -101,7 +99,7 @@ describe('evaluateStateProtection', () => {
       env: {},
       settings: {
         sandbox: { allowUnsandboxedCommands: false, filesystem: { denyWrite: samplePaths }, ...over },
-        permissions: { deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'] },
+        permissions: { deny: ['Edit(//repo/.blackhole/**)'] },
       },
     });
     expect(verdict).toMatchObject({ posture: 'detect-only', uncoveredPaths: samplePaths, reason });
@@ -119,7 +117,7 @@ describe('evaluateStateProtection', () => {
           filesystem: { denyWrite: ['/repo/.blackhole/queue.json'] },
         },
         permissions: {
-          deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'],
+          deny: ['Edit(//repo/.blackhole/**)'],
         },
       },
     });
@@ -138,7 +136,7 @@ describe('evaluateStateProtection', () => {
           allowUnsandboxedCommands: true,
           filesystem: { denyWrite: samplePaths },
         },
-        permissions: { deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'] },
+        permissions: { deny: ['Edit(//repo/.blackhole/**)'] },
       },
     });
     expect(verdict.posture).toBe('detect-only');
@@ -152,30 +150,43 @@ describe('evaluateStateProtection', () => {
       env: {},
       settings: {
         sandbox: { enabled: true, filesystem: { denyWrite: samplePaths } },
-        permissions: { deny: ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)'] },
+        permissions: { deny: ['Edit(//repo/.blackhole/**)'] },
       },
     });
     expect(verdict.posture).toBe('detect-only');
     expect(verdict.reason).toContain('allowUnsandboxedCommands');
   });
 
-  test('reports detect-only when permissions.deny omits Edit or Write', () => {
-    const verdict = evaluateStateProtection({
+  const withDeny = (deny: string[]) =>
+    evaluateStateProtection({
       protectedPaths: samplePaths,
       platform: 'darwin',
       env: {},
-      settings: {
-        sandbox: {
-          enabled: true,
-          allowUnsandboxedCommands: false,
-          filesystem: { denyWrite: samplePaths },
-        },
-        permissions: {
-          deny: ['Edit(/repo/.blackhole/**)'],
-        },
-      },
+      homeDir: '/repo',
+      settings: { sandbox: { enabled: true, allowUnsandboxedCommands: false, filesystem: { denyWrite: samplePaths } }, permissions: { deny } },
     });
-    expect(verdict.posture).toBe('detect-only');
+
+  test.each([
+    [['Edit(//repo/.blackhole/**)']],
+    [['Edit(//repo/.blackhole/*)']],
+    [['Edit(//repo/.blackhole)']],
+    [['Edit(//**)']],
+    [['Edit(~/.blackhole/**)']],
+    [['Edit', 'Write']],
+  ])('counts deny rules that Claude Code applies to every path: %j', (deny) => {
+    expect(withDeny(deny).posture).toBe('kernel-protected');
+  });
+
+  test.each([
+    ['a single slash, relative to the settings file', ['Edit(/repo/.blackhole/**)', 'Write(/repo/.blackhole/**)']],
+    ['a path relative to the working directory', ['Edit(./.blackhole/**)', 'Edit(.blackhole/**)']],
+    ['a Write rule with a path, which is never matched', ['Write(//repo/.blackhole/**)']],
+    ['a bare Edit without a bare Write', ['Edit']],
+    ['a sibling directory with the same prefix', ['Edit(//repo/.black/**)']],
+    ['no rule', []],
+  ])('reports detect-only for %s', (_name, deny) => {
+    const verdict = withDeny(deny);
+    expect(verdict).toMatchObject({ posture: 'detect-only', uncoveredPaths: samplePaths });
     expect(verdict.reason).toContain('permissions.deny');
   });
 

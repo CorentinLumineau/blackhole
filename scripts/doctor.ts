@@ -415,6 +415,7 @@ export function checkStateProtection(
     settingsError: error,
     env,
     platform,
+    homeDir,
   });
 
   return result(
