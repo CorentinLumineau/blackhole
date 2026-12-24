@@ -2,6 +2,7 @@ import { extractSection } from './member-criteria.ts';
 import type { PrSizing } from './pr-sizing.ts';
 import { declaredTouchPaths } from './plan-touch-path-ssot-pairs.ts';
 import { mayTouch } from './stack-parent.ts';
+import { isTestFile } from './test-path.ts';
 import { measurePlan } from './unit-size.ts';
 
 // A group plan (one PR closing several issues) lists every member under `## Issues`, one `### #N`
@@ -28,7 +29,7 @@ export type GroupBlock = { member: number; criteria: GroupCriterion[] };
 const MEMBER_HEADING = /^###\s+#(\d+)\s*$/;
 const CRITERION_LINE = /^\s*[-*]\s+#(\d+)\.(\d+):\s*(.*)$/;
 const TEST_CELL = /\s-\s+test:\s*(.*)$/;
-const TEST_PATH = /\.(test|spec)\.|(^|\/)e2e\//;
+const E2E_SCENARIO = /(^|\/)e2e\//;
 
 // The test cell must name a path in backticks (`<file>[::<test name>]`), so `test: tbd` fails.
 const testOf = (rest: string): string | null => {
@@ -36,7 +37,7 @@ const testOf = (rest: string): string | null => {
   if (!cell) return null;
   const quoted = /`([^`]+)`/.exec(cell[1]);
   const target = quoted?.[1].split('::')[0].trim() ?? '';
-  return TEST_PATH.test(target) ? quoted![1].trim() : null;
+  return isTestFile(target) || E2E_SCENARIO.test(target) ? quoted![1].trim() : null;
 };
 
 export function parseIssuesSection(planText: string): GroupBlock[] {

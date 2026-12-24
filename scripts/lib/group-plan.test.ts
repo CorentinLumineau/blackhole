@@ -22,6 +22,27 @@ describe('parseIssuesSection', () => {
     const blocks = parseIssuesSection(fixture('unmapped-criterion.md'));
     expect(blocks[0].criteria[1].test).toBeNull();
   });
+
+  const targetOf = (cell: string): string | null =>
+    parseIssuesSection(`## Issues\n\n### #7\n- #7.1: it works - test: ${cell}\n`)[0].criteria[0].test;
+
+  test.each([
+    'internal/parse/parse_test.go::TestHeader',
+    'tests/test_empty.py::test_rejects',
+    'app/header_test.py',
+    'hooks/guard.bats',
+    'src/a.test.tsx::renders',
+    'e2e/scenarios/gap',
+  ])('a test target of any language is a proof: %s', (target) => {
+    expect(targetOf(`\`${target}\``)).toBe(target);
+  });
+
+  test.each(['tbd', 'internal/parse/parse.go', 'app/empty.py', 'src/spec/parser.ts', 'tests/README.md', 'tests/', 'src/a.test.ts:42'])(
+    'a target that holds no test is not a proof: %s',
+    (target) => {
+      expect(targetOf(`\`${target}\``)).toBeNull();
+    },
+  );
 });
 
 describe('parseGroupSize', () => {
