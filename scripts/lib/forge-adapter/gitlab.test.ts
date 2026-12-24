@@ -301,6 +301,36 @@ describe('GitLabForgeAdapter', () => {
     runGlabSpy.mockRestore();
   });
 
+  test('authStatus names the timeout when glab auth status times out', async () => {
+    const runGlabSpy = spyOn(glabCli, 'runGlab').mockReturnValue({
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: Object.assign(new Error('spawnSync glab ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+    });
+    try {
+      const status = await new GitLabForgeAdapter('group/project').authStatus();
+      expect(status.ok).toBe(false);
+      expect(status.detail).toMatch(/^glab auth status timed out after \d+ms$/);
+    } finally {
+      runGlabSpy.mockRestore();
+    }
+  });
+
+  test('issueClose names the timeout instead of a generic failure', async () => {
+    const runGlabSpy = spyOn(glabCli, 'runGlab').mockReturnValue({
+      status: null,
+      stdout: '',
+      stderr: '',
+      error: Object.assign(new Error('spawnSync glab ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+    });
+    try {
+      await expect(new GitLabForgeAdapter('group/project').issueClose(4, 'completed')).rejects.toThrow(/^glab issue close 4 timed out after \d+ms$/);
+    } finally {
+      runGlabSpy.mockRestore();
+    }
+  });
+
   test('authStatus surfaces a non-zero glab auth status exit', async () => {
     const runGlabSpy = spyOn(glabCli, 'runGlab').mockReturnValue({
       status: 1,

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import * as childProcess from 'child_process';
 import { EventEmitter } from 'events';
 import { readFileSync } from 'node:fs';
-import { GitHubForgeAdapter, listNativeStacks } from './github.ts';
+import { GitHubForgeAdapter, listNativeStacks, listNativeStacksAsync } from './github.ts';
 import { classifyUpdateBranchFailure, mapRestCheckRun, mapRestStatus, repoSlugFromOrigin, suiteProducers } from './github-rest.ts';
 
 function fakeSpawnChild(reply: {
@@ -540,6 +540,32 @@ describe('GitHubForgeAdapter (REST)', () => {
     expect(calls[0].endpoint).toBe('repos/owner/repo');
   });
 
+  test('authStatus names the timeout when gh api times out', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({ error: Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) }),
+    );
+    expect((await adapter.authStatus()).detail).toMatch(/^gh api timed out after \d+ms$/);
+  });
+
+  test('getSubIssues and the blocker list name the timeout and the endpoint of a malformed reply', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({ error: Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) }),
+    );
+    await expect(adapter.getSubIssues(5)).rejects.toThrow(/^reading the sub-issues of issue #5 timed out after \d+ms$/);
+    await expect(adapter.getDependencies({ issue: 6 })).rejects.toThrow(/timed out after \d+ms/);
+    spawnSpy.mockRestore();
+
+    mockApi(() => ({ stdout: '<html>' }));
+    await expect(adapter.getSubIssues(5)).rejects.toThrow(/^gh api GET repos\/owner\/repo\/issues\/5\/sub_issues\?per_page=100&page=1: malformed JSON response/);
+  });
+
+  test('ensurePhaseLabel names the timeout of a label create', async () => {
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({ error: Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) }),
+    );
+    await expect(adapter.setPhase({ type: 'issue', number: 7 }, 'plan')).rejects.toThrow(/timed out after \d+ms/);
+  });
+
   test('authStatus reports a missing gh binary and a failed REST read', async () => {
     spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() =>
       fakeSpawnChild({
@@ -1015,6 +1041,26 @@ describe('GitHubForgeAdapter bounded reads, bodies and runs', () => {
     expect(await adapter.getFailedRunLog(9)).toBe('=== unit ===\nlog 2\n=== e2e ===\nlog 3');
     expect(sent()).toContain('GET repos/owner/repo/actions/runs?head_sha=sha1&per_page=20');
     expect(sent()).not.toContain('GET repos/owner/repo/actions/jobs/1/logs');
+  });
+
+  test('listNativeStacks and listNativeStacksAsync name the timeout and the endpoint of a malformed reply', async () => {
+    const etimedout = Object.assign(new Error('spawnSync gh ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    const sync = spyOn(childProcess, 'spawnSync').mockImplementation(() => ({ status: null, stdout: '', stderr: '', error: etimedout }) as never);
+    try {
+      expect(() => listNativeStacks('owner/repo')).toThrow(/^reading the native stacks timed out after \d+ms$/);
+      sync.mockImplementation(() => ({ status: 0, stdout: '<html>', stderr: '' }) as never);
+      expect(() => listNativeStacks('owner/repo')).toThrow(/^gh api GET repos\/owner\/repo\/stacks\?per_page=100&page=1: malformed JSON response/);
+    } finally {
+      sync.mockRestore();
+    }
+    const spawnAsync = spyOn(childProcess, 'spawn').mockImplementation(() =>
+      fakeSpawnChild({ error: Object.assign(new Error('spawn gh ETIMEDOUT'), { code: 'ETIMEDOUT' }) }),
+    );
+    try {
+      await expect(listNativeStacksAsync('owner/repo')).rejects.toThrow(/^reading the native stacks timed out after \d+ms$/);
+    } finally {
+      spawnAsync.mockRestore();
+    }
   });
 
   test('listNativeStacks refuses to truncate past ten pages', () => {

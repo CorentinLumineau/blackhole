@@ -39,3 +39,31 @@ export function toForgeSpawnResult(tool: string, args: string[], raw: SpawnSyncR
   }
   return { status: raw.status, stdout: raw.stdout ?? '', stderr: raw.stderr ?? '', error };
 }
+
+/**
+ * The error a failed forge CLI spawn raises, so a timeout or a missing binary never reads as an
+ * opaque `fallback`. A timeout (`ETIMEDOUT`, `status: null`, empty output) names the limit
+ * (`timeoutMs`, else the default); otherwise stderr, then stdout, then `result.error.message`
+ * (`fallback: message`), then `fallback` alone.
+ */
+export function forgeSpawnFailure(result: ForgeSpawnResult, fallback: string, timeoutMs?: number): Error {
+  if (result.error?.code === 'ETIMEDOUT') {
+    return new Error(`${fallback.replace(/ failed$/, '')} timed out after ${resolveForgeTimeoutMs(timeoutMs)}ms`);
+  }
+  const detail = result.stderr.trim() || result.stdout.trim();
+  if (detail) return new Error(detail);
+  return new Error(result.error?.message ? `${fallback}: ${result.error.message}` : fallback);
+}
+
+/**
+ * Parses a forge CLI's JSON reply, mapping a blank body to `null` and naming `context` (the command
+ * or endpoint) when the body is not JSON, instead of a bare `SyntaxError`.
+ */
+export function parseForgeJson<T>(text: string, context: string): T | null {
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch (error) {
+    throw new Error(`${context}: malformed JSON response (${error instanceof Error ? error.message : String(error)})`);
+  }
+}

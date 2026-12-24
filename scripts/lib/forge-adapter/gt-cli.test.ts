@@ -89,6 +89,26 @@ describe('gt-cli', () => {
     expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed: spawnSync gt ETIMEDOUT');
   });
 
+  test('runGtApiJson passes timeoutMs through and names the timeout on ETIMEDOUT', () => {
+    const etimedout = Object.assign(new Error('spawnSync gt ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    spy = routeSpawn(() => ({ ...spawned('', 0), status: null, error: etimedout }) as unknown as Spawned);
+
+    expect(() => runGtApiJson('GET', 'user')).toThrow(`gt api -i -X GET user timed out after ${DEFAULT_FORGE_CLI_TIMEOUT_MS}ms`);
+    expect(() => runGtApiJson('GET', 'user', undefined, undefined, { timeoutMs: 777 })).toThrow('gt api -i -X GET user timed out after 777ms');
+    expect((spy.mock.calls.at(-1)?.[2] as { timeout?: number }).timeout).toBe(777);
+  });
+
+  test('runGtApi keeps the spawn error message on ENOENT-style failures with no output', () => {
+    const enoent = Object.assign(new Error('spawnSync gt ENOENT'), { code: 'ENOENT' });
+    spy = routeSpawn(() => ({ ...spawned('', 0), status: null, error: enoent }) as unknown as Spawned);
+    expect(() => runGtApi('GET', 'user')).toThrow('gt api -i -X GET user failed: spawnSync gt ENOENT');
+  });
+
+  test('runGtApiJson names the endpoint on malformed JSON', () => {
+    spy = routeSpawn(() => spawned('<html>', 0));
+    expect(() => runGtApiJson('GET', 'repos/o/r/issues')).toThrow(/^gt api GET repos\/o\/r\/issues: malformed JSON response \(/);
+  });
+
   test('runGtApiJson parses the reply and maps an empty body to null', () => {
     spy = routeSpawn(() => spawned('{"id":3}', 0, 'HTTP/2.0 200 OK\r\n'));
     expect(runGtApiJson<{ id: number }>('GET', 'user').data).toEqual({ id: 3 });

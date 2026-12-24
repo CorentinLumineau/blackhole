@@ -114,6 +114,49 @@ describe('glab-cli', () => {
     expect(() => runGlabJson(['mr', 'list'])).toThrow('glab mr list failed');
   });
 
+  test('runGlabJson and runGlabText name the timeout and honour an explicit timeoutMs', () => {
+    const etimedout = Object.assign(new Error('spawnSync glab ETIMEDOUT'), { code: 'ETIMEDOUT' });
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
+      status: null,
+      stdout: null,
+      stderr: null,
+      error: etimedout,
+      pid: 0,
+      output: [],
+      signal: 'SIGTERM',
+    } as unknown as ReturnType<typeof childProcess.spawnSync>);
+
+    expect(() => runGlabJson(['mr', 'list'])).toThrow(`glab mr list timed out after ${DEFAULT_FORGE_CLI_TIMEOUT_MS}ms`);
+    expect(() => runGlabJson(['mr', 'list'], { timeoutMs: 777 })).toThrow('glab mr list timed out after 777ms');
+    expect((spawnSyncSpy.mock.calls[1]?.[2] as { timeout?: number }).timeout).toBe(777);
+    expect(() => runGlabText(['mr', 'note', '4'], { timeoutMs: 555 })).toThrow('glab mr note 4 timed out after 555ms');
+    expect((spawnSyncSpy.mock.calls[2]?.[2] as { timeout?: number }).timeout).toBe(555);
+  });
+
+  test('runGlabJson and runGlabText keep the spawn error message on ENOENT', () => {
+    const enoent = Object.assign(new Error('spawnSync glab ENOENT'), { code: 'ENOENT' });
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue({
+      status: null,
+      stdout: null,
+      stderr: null,
+      error: enoent,
+      pid: 0,
+      output: [],
+      signal: null,
+    } as unknown as ReturnType<typeof childProcess.spawnSync>);
+
+    expect(() => runGlabJson(['mr', 'list'])).toThrow('glab mr list failed: spawnSync glab ENOENT');
+    expect(() => runGlabText(['mr', 'list'])).toThrow('glab mr list failed: spawnSync glab ENOENT');
+  });
+
+  test('runGlabJson names the command on malformed or empty JSON', () => {
+    spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('<html>502</html>', 0));
+    expect(() => runGlabJson(['mr', 'list'])).toThrow(/^glab mr list: malformed JSON response \(/);
+
+    spawnSyncSpy.mockReturnValue(mockSpawnResult('', 0));
+    expect(() => runGlabJson(['mr', 'list'])).toThrow('glab mr list: empty JSON response');
+  });
+
   test('runGlabText returns raw stdout on success and throws the same way on failure', () => {
     spawnSyncSpy = spyOn(childProcess, 'spawnSync').mockReturnValue(mockSpawnResult('note posted', 0));
     expect(runGlabText(['mr', 'note', '4'])).toBe('note posted');

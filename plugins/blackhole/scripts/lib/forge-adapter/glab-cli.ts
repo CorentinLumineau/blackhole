@@ -1,5 +1,12 @@
 import { spawnSync } from 'child_process';
-import { FORGE_CLI_MAX_BUFFER, resolveForgeTimeoutMs, toForgeSpawnResult, type ForgeSpawnResult } from './spawn.ts';
+import {
+  FORGE_CLI_MAX_BUFFER,
+  forgeSpawnFailure,
+  parseForgeJson,
+  resolveForgeTimeoutMs,
+  toForgeSpawnResult,
+  type ForgeSpawnResult,
+} from './spawn.ts';
 
 export type GlabSpawnResult = ForgeSpawnResult;
 
@@ -14,19 +21,17 @@ export function runGlab(args: string[], options?: { timeoutMs?: number }): GlabS
   return toForgeSpawnResult('glab', args, result);
 }
 
-export function runGlabJson<T>(args: string[]): T {
+export function runGlabJson<T>(args: string[], options?: { timeoutMs?: number }): T {
   const jsonArgs = args.includes('--output') ? args : [...args, '--output', 'json'];
-  const result = runGlab(jsonArgs);
-  if (result.status !== 0) {
-    throw new Error(result.stderr.trim() || result.stdout.trim() || `glab ${args.join(' ')} failed`);
-  }
-  return JSON.parse(result.stdout) as T;
+  const result = runGlab(jsonArgs, options);
+  if (result.status !== 0) throw forgeSpawnFailure(result, `glab ${args.join(' ')} failed`, options?.timeoutMs);
+  const parsed = parseForgeJson<T>(result.stdout, `glab ${args.join(' ')}`);
+  if (parsed === null) throw new Error(`glab ${args.join(' ')}: empty JSON response`);
+  return parsed;
 }
 
-export function runGlabText(args: string[]): string {
-  const result = runGlab(args);
-  if (result.status !== 0) {
-    throw new Error(result.stderr.trim() || result.stdout.trim() || `glab ${args.join(' ')} failed`);
-  }
+export function runGlabText(args: string[], options?: { timeoutMs?: number }): string {
+  const result = runGlab(args, options);
+  if (result.status !== 0) throw forgeSpawnFailure(result, `glab ${args.join(' ')} failed`, options?.timeoutMs);
   return result.stdout;
 }
