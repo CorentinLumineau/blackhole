@@ -414,24 +414,21 @@ describe('GitLabForgeAdapter', () => {
     runGlabTextSpy.mockRestore();
   });
 
-  test('issueCreate maps the created glab issue row', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
-      iid: 21,
-      title: 'New bug',
-      description: 'Steps to reproduce',
-      labels: ['bug'],
-      state: 'opened',
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const issue = await adapter.issueCreate({ title: 'New bug', body: 'Steps to reproduce', labels: ['bug'] });
-    expect(issue).toEqual({
-      number: 21,
-      title: 'New bug',
-      body: 'Steps to reproduce',
-      labels: [{ name: 'bug' }],
-      milestone: null,
-      state: 'OPEN',
-    });
+  const spawnedText = (reply: unknown) => {
+    const spy = spyOn(glabCli, 'runGlabText').mockReturnValue(JSON.stringify(reply));
+    return { spy, call: () => spy.mock.calls[0] as [string[], { input: string }] };
+  };
+  const POST_JSON = ['--method', 'POST', '--header', 'Content-Type: application/json', '--input', '-'];
+
+  test('issueCreate posts the texts unchanged and maps the created row', async () => {
+    const body = '[42]\n@file "quoted" é';
+    const glab = spawnedText({ iid: 21, title: '123', description: body, labels: ['bug', 'P1'], state: 'opened' });
+    const issue = await new GitLabForgeAdapter('group/project').issueCreate({ title: '123', body, labels: ['bug', 'P1'] });
+    expect(issue).toMatchObject({ number: 21, title: '123', body, labels: [{ name: 'bug' }, { name: 'P1' }], state: 'OPEN' });
+    const [args, options] = glab.call();
+    expect(args).toEqual(['api', 'projects/group%2Fproject/issues', ...POST_JSON]);
+    expect(JSON.parse(options.input)).toEqual({ title: '123', description: body, labels: 'bug,P1' });
+    glab.spy.mockRestore();
   });
 
   test('issueEdit pins the exact glab argv', async () => {
@@ -468,30 +465,14 @@ describe('GitLabForgeAdapter', () => {
     runGlabTextSpy.mockRestore();
   });
 
-  test('prCreate maps the created glab merge request row', async () => {
-    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({
-      iid: 30,
-      title: 'Add feature',
-      description: 'description',
-      source_branch: 'feature-branch',
-      state: 'opened',
-      merged_at: null,
-    });
-    const adapter = new GitLabForgeAdapter('group/project');
-    const pr = await adapter.prCreate({
-      title: 'Add feature',
-      body: 'description',
-      head: 'feature-branch',
-      base: 'main',
-    });
-    expect(pr).toEqual({
-      number: 30,
-      title: 'Add feature',
-      body: 'description',
-      headRefName: 'feature-branch',
-      state: 'OPEN',
-      mergedAt: null,
-    });
+  test('prCreate posts the merge request and maps the created row', async () => {
+    const glab = spawnedText({ iid: 30, title: 'Add feature', description: 'description', source_branch: 'feature-branch', state: 'opened', merged_at: null });
+    const pr = await new GitLabForgeAdapter('group/project').prCreate({ title: 'Add feature', body: 'description', head: 'feature-branch', base: 'main' });
+    expect(pr).toEqual({ number: 30, title: 'Add feature', body: 'description', headRefName: 'feature-branch', state: 'OPEN', mergedAt: null });
+    const [args, options] = glab.call();
+    expect(args).toEqual(['api', 'projects/group%2Fproject/merge_requests', ...POST_JSON]);
+    expect(JSON.parse(options.input)).toEqual({ title: 'Add feature', description: 'description', source_branch: 'feature-branch', target_branch: 'main' });
+    glab.spy.mockRestore();
   });
 
   test('prComment pins the exact glab argv', async () => {

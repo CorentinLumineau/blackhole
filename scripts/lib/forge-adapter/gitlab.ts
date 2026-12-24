@@ -114,8 +114,12 @@ const unlistedState = (pipeline: GlabPipelineRow, jobs: ForgeCheck[]): ForgeChec
   return own.conclusion === 'SUCCESS' || own.conclusion === 'SKIPPED' ? [] : [own];
 };
 
-const glabApiJson = <T>(endpoint: string, method = 'GET'): T => {
-  const text = runGlabText(['api', endpoint, '--method', method]);
+/** A `body` goes in as JSON on standard input: `glab api` reads a field's value for `@file`, numbers and lists, and a query string has a size limit. */
+const glabApiJson = <T>(endpoint: string, method = 'GET', body?: Record<string, string>): T => {
+  const args = ['api', endpoint, '--method', method];
+  const text = body
+    ? runGlabText([...args, '--header', 'Content-Type: application/json', '--input', '-'], { input: JSON.stringify(body) })
+    : runGlabText(args);
   return (text.trim() ? JSON.parse(text) : null) as T;
 };
 
@@ -322,17 +326,13 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async issueCreate(params: IssueCreateParams): Promise<ForgeIssue> {
-    const args = [
-      'issue',
-      'create',
-      ...this.repoFlag(),
-      '--title',
-      params.title,
-      '--description',
-      params.body,
-    ];
-    if (params.labels?.length) args.push('--label', params.labels.join(','));
-    return mapIssue(runGlabJson<GlabIssueRow>(args));
+    return mapIssue(
+      glabApiJson<GlabIssueRow>(`projects/${encodeURIComponent(this.repo)}/issues`, 'POST', {
+        title: params.title,
+        description: params.body,
+        ...(params.labels?.length ? { labels: params.labels.join(',') } : {}),
+      }),
+    );
   }
 
   async issueEdit(number: number, params: IssueEditParams): Promise<void> {
@@ -374,20 +374,14 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async prCreate(params: PrCreateParams): Promise<ForgePr> {
-    const args = [
-      'mr',
-      'create',
-      ...this.repoFlag(),
-      '--title',
-      params.title,
-      '--description',
-      params.body,
-      '--source-branch',
-      params.head,
-      '--target-branch',
-      params.base,
-    ];
-    return mapMr(runGlabJson<GlabMrRow>(args));
+    return mapMr(
+      glabApiJson<GlabMrRow>(`projects/${encodeURIComponent(this.repo)}/merge_requests`, 'POST', {
+        title: params.title,
+        description: params.body,
+        source_branch: params.head,
+        target_branch: params.base,
+      }),
+    );
   }
 
   async prComment(number: number, body: string): Promise<void> {
