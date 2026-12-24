@@ -22,6 +22,9 @@ The overlap gate sees two conflicting pull requests of a live end-to-end run.
 - `scripts/e2e-forge.test.ts`
 - `documentation/reference/decision-log.md` (the decision records)
 
+## Scope Amendments
+- 2026-12-24 — widen — `e2e/scenarios/stacked-child-replay-after-parent-merges/golden/trace.json` — `stack-repair` can now read the parent pull request's head, so the recorded line about the tip changes.
+
 ## Documentation Impact
 None: the comment of the context type states the rule.
 

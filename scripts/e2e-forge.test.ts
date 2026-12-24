@@ -267,9 +267,13 @@ describe('originHeadSha and originMerge', () => {
       originPullHeads(work)([{ number: 4, sha: 'f'.repeat(40) }]);
       expect(pull(bare, 4)).toBe('');
       const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
-      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      const url = 'https://github.com/acme/widgets.git';
+      git(work, 'remote', 'set-url', 'origin', url);
+      // A push to the URL would land in the bare repository, so a write by push is seen too.
+      git(work, 'config', `url.${bare}.pushInsteadOf`, url);
       originPullHeads(work)([{ number: 4, sha }]);
       expect(pull(bare, 4)).toBe('');
+      expect(git(work, 'for-each-ref', 'refs/pull').stdout).toBe('');
     });
   });
 
@@ -284,7 +288,7 @@ describe('originHeadSha and originMerge', () => {
         push(work, 'a.txt', 'from other\n');
         gh(work, empty, 'pr', 'create', '--title', 'One', '--body', 'x', '--base', 'main', '--head', 'feat');
         const { prs } = gh(work, undefined, 'pr', 'create', '--title', 'Two', '--body', 'x', '--base', 'main', '--head', 'other');
-        for (const p of prs) heads.push({ number: p.number, headRefName: p.head!.ref, headRefOid: p.head!.sha, baseRefName: 'main', headRepo: 'acme/widgets', state: 'OPEN' } as ForgePr);
+        for (const p of prs) heads.push({ number: p.number, headRefName: p.head!.ref, headRefOid: p.head!.sha, baseRefName: 'main', headRepo: 'acme/widgets', headRepoIsFork: false, state: 'OPEN' } as ForgePr);
         // The origin is removed when this callback returns, so the snapshot reads a copy.
         fs.cpSync(bare, path.join(dir, 'origin.git'), { recursive: true });
       });
