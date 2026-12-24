@@ -495,7 +495,7 @@ not restate it (V-DRY-01, issue #477).
 
 Under ADR-065 and ADR-081, no blocking PreToolUse hook guards `.blackhole/` writes. Because workers
 legitimately write plans, designs, and staged artifacts inside `.blackhole/`, OS-level sandbox
-protection (`sandbox.filesystem.denyWrite` plus matching `permissions.deny` `Edit`/`Write` rules
+protection (`sandbox.filesystem.denyWrite` plus matching `permissions.deny` `Edit` rules
 in user or managed settings) targets only the single-writer state surface (`queue.json`,
 `findings-ledger.json`, `config.json`, `owner-decisions.json`, `pending-decisions.json`,
 `decide-baseline.json`, and `archive/`).
@@ -504,7 +504,9 @@ in user or managed settings) targets only the single-writer state surface (`queu
 reports the resolved posture across the anchored campaign and live ADR-057 clone peers:
 
 - `kernel-protected` — `sandbox.enabled` is `true`, `allowUnsandboxedCommands` is `false`, and
-  both `denyWrite` and `permissions.deny` cover every concrete single-writer path.
+  both `denyWrite` and `permissions.deny` cover every concrete single-writer path. A deny rule counts
+  only in a form that Claude Code applies to the path: `Edit(//<absolute path>)` or `Edit(~/<path>)`.
+  With one slash the path is relative to the settings file, and a `Write(<path>)` rule is never matched.
 - `detect-only` — sandbox is off, misconfigured, or missing any state path; ADR-065's
   validated-install detection and snapshot recovery remain active.
 - `unavailable` — host or harness provides no Claude Code built-in OS sandbox; `detect-only`
