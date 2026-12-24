@@ -60,6 +60,16 @@ describe('GitLab lists longer than one page', () => {
     expect(await new GitLabForgeAdapter('group/project').prList({ state: 'closed', limit: 400 })).toHaveLength(240);
   });
 
+  test('closedPrsOf reads the merged and the closed requests of each branch, not the whole history', async () => {
+    const asked: string[] = [];
+    serveLists((args) => {
+      asked.push([args[args.indexOf('--source-branch') + 1], ...args.filter((arg) => arg === '--merged' || arg === '--closed')].join(' '));
+      return [];
+    });
+    expect(await new GitLabForgeAdapter('group/project').closedPrsOf(['b/issue-1', 'b/issue-2'])).toEqual({ prs: [], truncated: false });
+    expect(asked).toEqual(['b/issue-1 --merged', 'b/issue-1 --closed', 'b/issue-2 --merged', 'b/issue-2 --closed']);
+  });
+
   test.each(['issue', 'pr'] as const)('%s comments include the ones after the first hundred', async (type) => {
     serveApi(Array.from({ length: 103 }, (_, i) => ({ id: i + 1, body: `note ${i + 1}`, system: false, author: { id: 5 } })));
     const adapter = new GitLabForgeAdapter('group/project');

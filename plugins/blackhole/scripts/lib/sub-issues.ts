@@ -1,6 +1,6 @@
 import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit } from './forge-adapter/cli.ts';
-import type { ForgeAdapter } from './forge-adapter/types.ts';
+import type { ForgeAdapter, SubIssueList } from './forge-adapter/types.ts';
 
 // Mirrors a queue issue's `epic_parent` to a native GitHub sub-issue link and reads a forge-added
 // parent back (forge-sync.md § 6.8). The queue stays the source of truth: a forge sub-issue edge
@@ -57,10 +57,11 @@ export function parentsToRead(issues: Record<string, SubIssueEntry>): { read: nu
 }
 
 /**
- * `children` is the forge's child list of each parent that was read, keyed by parent number. A
- * child whose queue or recorded parent was not read is deferred, never guessed.
+ * `children` is the forge's child list of each parent that was read, keyed by parent number; `unread` the reason of each one
+ * the forge could not answer for. A child whose queue or recorded parent was not read is deferred, never guessed. The
+ * exception is a child the queue moved away from an unread parent: it is linked to its new one, which the forge refuses while the old link stands.
  */
-export function planSubIssues(issues: Record<string, SubIssueEntry>, children: Record<string, number[]>): SubIssueRow[] {
+export function planSubIssues(issues: Record<string, SubIssueEntry>, children: Record<string, number[]>, unread: Record<string, string> = {}): SubIssueRow[] {
   const rows: SubIssueRow[] = [];
   let writes = 0;
   for (const [key, e] of Object.entries(issues).sort(([a], [b]) => Number(a) - Number(b))) {
@@ -75,8 +76,11 @@ export function planSubIssues(issues: Record<string, SubIssueEntry>, children: R
       child, queue, forge, action, ops, epicParent, synced, ...(reason ? { reason } : {}),
     });
 
-    if (forge === null && [queue, last].some((p) => p !== null && children[String(p)] === undefined)) {
-      rows.push(row('deferred', [], queue, last, 'parent read deferred by the per-sync read budget'));
+    const missing = [queue, last].find((p) => p !== null && children[String(p)] === undefined);
+    const movedOn = queue !== null && missing !== queue && unread[String(missing)] !== undefined;
+    if (forge === null && missing != null && !movedOn) {
+      const why = unread[String(missing)];
+      rows.push(row('deferred', [], queue, last, why ? `#${missing} not read: ${why}` : 'parent read deferred by the per-sync read budget'));
       continue;
     }
 
@@ -116,6 +120,8 @@ export type SubIssueSync = {
   deferredReads: number[];
   /** Set when the forge has no native sub-issues: the stage did nothing. */
   skipped: string | null;
+  /** Parents the forge could not answer for, with the reason: no link of theirs was changed. */
+  unread: Record<string, string>;
   errors: string[];
 };
 
@@ -124,7 +130,7 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 /**
  * Reads the parents (a read failure, a 403 included, aborts the run), plans, and with `next` set
  * writes the forge and records `epic_parent` and `forge_parent` into `next` only for a child whose
- * link reads back as planned. Every other child whose parents were read gets the new read time only.
+ * link reads back as planned. Every other child whose parents were read, or could not be, gets the new read time only.
  */
 export async function syncSubIssues(
   adapter: ForgeAdapter,
@@ -133,8 +139,12 @@ export async function syncSubIssues(
   now: string,
 ): Promise<SubIssueSync> {
   const { read, deferred } = parentsToRead(issues);
-  const result: SubIssueSync = { rows: [], deferredReads: deferred, skipped: null, errors: [] };
+  const result: SubIssueSync = { rows: [], deferredReads: deferred, skipped: null, unread: {}, errors: [] };
   const children: Record<string, number[]> = {};
+  const take = (parent: number, list: SubIssueList): void => {
+    if (list.unread === undefined) children[String(parent)] = list.children;
+    else result.unread[String(parent)] = list.unread;
+  };
   if (read.length > 0) {
     const firstParent = read[0]!;
     const first = await adapter.getSubIssues(firstParent);
@@ -143,7 +153,7 @@ export async function syncSubIssues(
       result.deferredReads = [];
       return result;
     }
-    children[String(firstParent)] = first.children;
+    take(firstParent, first);
 
     if (read.length > 1) {
       const readConcurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
@@ -157,12 +167,12 @@ export async function syncSubIssues(
           result.deferredReads = [];
           return result;
         }
-        children[String(parent)] = list.children;
+        take(parent, list);
       }
     }
   }
 
-  result.rows = planSubIssues(issues, children);
+  result.rows = planSubIssues(issues, children, result.unread);
   if (!next) return result;
   for (const row of result.rows) {
     if (row.action === 'deferred') continue;
@@ -188,7 +198,7 @@ export async function syncSubIssues(
   // A child that needed no write was read too: without its new `read_at` the same oldest parents fill the read budget on every sync.
   for (const [key, entry] of Object.entries(next)) {
     const named = [entry.epic_parent, entry.forge_parent?.synced].filter((p) => p != null);
-    if (!live(entry) || !entry.forge_parent || named.length === 0 || named.some((p) => children[String(p)] === undefined)) continue;
+    if (!live(entry) || !entry.forge_parent || named.length === 0 || named.some((p) => children[String(p)] === undefined && result.unread[String(p)] === undefined)) continue;
     next[key] = { ...entry, forge_parent: { ...entry.forge_parent, read_at: now } };
   }
   return result;

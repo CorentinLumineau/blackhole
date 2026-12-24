@@ -13,6 +13,7 @@ import {
   type NativeDependencyChannel,
   type NativeEdge,
 } from './dependencies.ts';
+import { syncSubIssues, type SubIssueEntry } from '../sub-issues.ts';
 import * as glabCli from './glab-cli.ts';
 import { GitHubForgeAdapter } from './github.ts';
 import { GiteaForgeAdapter } from './gitea.ts';
@@ -784,8 +785,10 @@ describe('GitHub sub-issues (REST)', () => {
     });
     return child;
   }
-  function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' = 'ok') {
+  /** `unread`: the sub-issues of epic #1 answer 410 and the epic itself `failure`; epic #2 starts without children. */
+  function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' | 'unread' = 'ok', failure = '') {
     calls.length = 0;
+    const linked: number[] = [];
     spies.push(
       spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
         const [, , method, endpoint] = args as string[];
@@ -795,6 +798,12 @@ describe('GitHub sub-issues (REST)', () => {
         };
         const ok = (stdout: unknown) => fakeChild(0, JSON.stringify(stdout), '', onStdin);
         const fail = (stderr: string) => fakeChild(1, '', stderr, onStdin);
+        if (mode === 'unread' && endpoint.startsWith('repos/o/r/issues/1/')) return fail('gh: Gone (HTTP 410)');
+        if (mode === 'unread' && endpoint === 'repos/o/r/issues/1') return fail(failure);
+        if (mode === 'unread' && endpoint.startsWith('repos/o/r/issues/2/sub_issues')) {
+          if (method === 'POST') linked.push(linked.length === 0 ? 8 : 9);
+          return ok(linked.map((number) => ({ number })));
+        }
         if (endpoint.startsWith('repos/o/r/issues/1/sub_issue')) {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
           if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
@@ -808,7 +817,7 @@ describe('GitHub sub-issues (REST)', () => {
           return method === 'GET' ? ok([{ number: 7 }, { number: 8 }]) : ok(null);
         }
         const one = endpoint.match(/^repos\/o\/r\/issues\/(\d+)$/);
-        if (one) return ok({ id: 1000 + Number(one[1]), ...(mode === 'pr' ? { pull_request: {} } : {}) });
+        if (one) return ok({ number: Number(one[1]), title: 't', labels: [], state: 'open', id: 1000 + Number(one[1]), ...(mode === 'pr' ? { pull_request: {} } : {}) });
         throw new Error(`unexpected gh api ${method} ${endpoint}`);
       }),
     );
@@ -832,6 +841,30 @@ describe('GitHub sub-issues (REST)', () => {
     spies.pop()!.mockRestore();
     sub('403');
     await expect(gh().getSubIssues(1)).rejects.toThrow('HTTP 403');
+  });
+
+  describe('an epic whose sub-issues answer 404 or 410', () => {
+    const issues = {
+      '7': { status: 'ready', epic_parent: 1, forge_parent: { synced: 1, read_at: 'old' } },
+      '8': { status: 'ready', epic_parent: 2 },
+      '9': { status: 'ready', epic_parent: 2, forge_parent: { synced: 1, read_at: 'old' } },
+    };
+
+    test.each([
+      ['deleted (410)', 'gh: This issue was deleted (HTTP 410)', 'deleted, moved, or not readable'],
+      ['not readable with this token (404)', 'gh: Not Found (HTTP 404)', 'deleted, moved, or not readable'],
+      ['in a rate-limited repo (403)', 'gh: API rate limit exceeded (HTTP 403)', 'HTTP 403'],
+      ['on a failing server (502)', 'gh: Bad Gateway (HTTP 502)', 'HTTP 502'],
+    ])('%s keeps its links, is reported, and the other epics are synced', async (_name, failure, reason) => {
+      sub('unread', failure);
+      const next: Record<string, SubIssueEntry> = { ...issues };
+      const r = await syncSubIssues(gh(), issues, next, 'now');
+      expect(r).toMatchObject({ skipped: null, errors: [], unread: { '1': expect.stringContaining(reason) } });
+      expect(next['7']).toEqual({ status: 'ready', epic_parent: 1, forge_parent: { synced: 1, read_at: 'now' } });
+      expect(next['8']).toMatchObject({ epic_parent: 2, forge_parent: { synced: 2, read_at: 'now' } });
+      // The queue moved #9 away from the epic that cannot be read.
+      expect(next['9']).toMatchObject({ epic_parent: 2, forge_parent: { synced: 2 } });
+    });
   });
 
   test('add posts the child global id and never sends replace_parent', async () => {

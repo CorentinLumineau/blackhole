@@ -114,6 +114,35 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
+  describe('closedPrsOf, on a history of 300 closed pull requests', () => {
+    const PER = 50;
+    const history = () =>
+      gtApi((_m, endpoint) => ({
+        stdout: Array.from({ length: PER }, (_, i) => {
+          const n = 300 - (pageNo(endpoint) - 1) * PER - i;
+          return apiPr(n, { state: 'closed', merged: true, merged_at: '2026-12-01T00:00:00Z', head: { ref: `b/issue-${n}`, sha: 's', repo: { full_name: 'owner/repo' } } });
+        }),
+        stderr: 'X-Total-Count: 300\n',
+      }));
+
+    test('reads the list once and stops at the page that settles the last branch', async () => {
+      const spy = history();
+      const r = await new GiteaForgeAdapter('host/owner/repo').closedPrsOf(['b/issue-290', 'b/issue-240']);
+      expect(r.truncated).toBe(false);
+      expect(r.prs.map((p) => p.headRefName)).toContain('b/issue-240');
+      expect(spy.mock.calls).toHaveLength(2);
+      spy.mockRestore();
+    });
+
+    test('reads every page once for a branch without a pull request', async () => {
+      const spy = history();
+      const r = await new GiteaForgeAdapter('host/owner/repo').closedPrsOf(['b/issue-900']);
+      expect(r).toMatchObject({ truncated: false });
+      expect(spy.mock.calls).toHaveLength(6);
+      spy.mockRestore();
+    });
+  });
+
   test('prList without a state reads open pull requests (the default the old porcelain list had)', async () => {
     const spy = gtApi(() => ({ stdout: [apiPr(7, { head: { ref: 'feature', sha: 's', repo: { full_name: 'owner/repo' } } })], stderr: 'X-Total-Count: 1\n' }));
     const prs = await new GiteaForgeAdapter('host/owner/repo').prList();

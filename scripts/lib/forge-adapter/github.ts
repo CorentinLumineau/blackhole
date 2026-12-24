@@ -1,5 +1,8 @@
 import { readOriginUrl } from '../forge-detection.ts';
+import { mapWithConcurrency } from '../bounded-concurrency.ts';
 import {
+  DEFAULT_GH_CONCURRENCY,
+  getGhConcurrencyLimit,
   runGhApi,
   runGhApiAsync,
   runGhApiJsonAsync,
@@ -11,6 +14,7 @@ import {
   changePrBaseAsync,
   updatePrBranchAsync,
   listChecksAsync,
+  listClosedPrsOfAsync,
   listPrFilesAsync,
   listIssuesAsync,
   listPagedAsync,
@@ -92,6 +96,9 @@ const stacksEndpoint = (repo: string, page: number): string => `repos/${repo}/st
 const stacksReadError = (result: ForgeSpawnResult): Error => forgeSpawnFailure(result, 'reading the native stacks failed');
 const parseStacks = (result: ForgeSpawnResult, endpoint: string): RestStackRow[] =>
   parseForgeJson<RestStackRow[]>(result.stdout, `gh api GET ${endpoint}`) ?? [];
+/** Closed pull requests read per head branch: one page, far above any branch's real count. */
+const CLOSED_PRS_PER_BRANCH = 100;
+
 const stacksOverrun = (repo: string): Error => new Error(`${repo} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} native stacks`);
 
 /**
@@ -199,6 +206,12 @@ export class GitHubForgeAdapter implements ForgeAdapter {
     const prs = await listPrsAsync(this.repo, filter.state ?? 'open', filter.limit ?? 100);
     for (const pr of prs) this.prBodyCache.set(pr.number, pr.body);
     return prs;
+  }
+
+  async closedPrsOf(branches: readonly string[]): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+    const concurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
+    const lists = await mapWithConcurrency([...branches], concurrency, (branch) => listClosedPrsOfAsync(this.repo, branch, CLOSED_PRS_PER_BRANCH));
+    return { prs: lists.flat(), truncated: lists.some((list) => list.length >= CLOSED_PRS_PER_BRANCH) };
   }
 
   async prView(number: number): Promise<ForgePr> {
@@ -393,7 +406,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       const endpoint = `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`;
       const result = await runGhApiAsync('GET', endpoint);
       if (result.status !== 0) {
-        if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
+        if (page === 1 && isUnavailable(result.stderr)) return this.withoutSubIssues(parent);
         throw forgeSpawnFailure(result, `reading the sub-issues of issue #${parent} failed`);
       }
       const rows = parseForgeJson<Array<{ number: number; repository_url?: string }>>(result.stdout, `gh api GET ${endpoint}`) ?? [];
@@ -401,6 +414,19 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       if (rows.length < BLOCKER_PAGE) return { supported: true, children };
     }
     throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
+  }
+
+  /**
+   * What a 404 or 410 for the sub-issues of `parent` means: no such feature only when the issue itself can be read. A deleted
+   * issue, missing access and issues turned off all answer alike, so none of them says that `parent` has no children.
+   */
+  private async withoutSubIssues(parent: number): Promise<SubIssueList> {
+    try {
+      if (await this.issueView(parent)) return { supported: false, children: [] };
+      return { supported: true, children: [], unread: 'deleted, moved, or not readable with this access' };
+    } catch (error) {
+      return { supported: true, children: [], unread: error instanceof Error ? error.message : String(error) };
+    }
   }
 
   private repoOf(row: { repository_url?: string }): string {

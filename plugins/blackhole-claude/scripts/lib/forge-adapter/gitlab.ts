@@ -369,6 +369,13 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return listCli<GlabMrRow>(args, limit).map(mapMr);
   }
 
+  async closedPrsOf(branches: readonly string[]): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+    const lists = branches.flatMap((branch) =>
+      ['--merged', '--closed'].map((state) => listCli<GlabMrRow>(['mr', 'list', ...this.repoFlag(), '--source-branch', branch, state], API_PAGE)),
+    );
+    return { prs: lists.flat().map(mapMr), truncated: lists.some((list) => list.length >= API_PAGE) };
+  }
+
   /** Read from the API, because `glab mr view` prints no `merge_status`. Any status but the two settled ones is a check still to come. */
   async prView(number: number): Promise<ForgePr> {
     const row = runGlabJson<GlabMrRow>(['api', `projects/${encodeURIComponent(this.repo)}/merge_requests/${number}`]);

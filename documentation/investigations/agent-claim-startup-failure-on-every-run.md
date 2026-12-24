@@ -1,9 +1,9 @@
 ---
 type: analysis
-summary: "Evidence on the agent-claim startup_failure since 2026-12-03 (issue #1847): file is valid, cause not visible through the API"
+summary: "The agent-claim startup_failure of 2026-12-03 to 2026-12-07 (issue #1847): GitHub's default policy refused pull_request_target; fixed by a repository Actions policy"
 status: current
 created: 2026-12-03
-last_updated: 2026-12-03
+last_updated: 2026-12-24
 review_trigger: "on issue-close #1847"
 ---
 
@@ -23,3 +23,9 @@ Read-only pass by the planner (no tests run, no state written).
 ## Conclusion
 
 The cause is not determinable from the file or the REST API. The plan separates a file-level cause from an event/settings-level cause with three `pull_request` probe workflows (identical copy; without `permissions: {}`; without `concurrency`).
+
+## Outcome
+
+All three probes succeeded on the head where the real workflow ended in `startup_failure` (PR #1872), so the file was not the cause: only the `pull_request_target` event was refused.
+
+The annotation on the page of run 47694860929 names the cause (issue #1887): GitHub now restricts `pull_request_target` on public repositories by default, until an Actions policy allows it. The repository policy `allow-pull_request_target` allows it for `.github/workflows/agent-claim.yml` only, since 2026-12-07. The first run after it, on PR #2027, passed and applied the claim labels. The workflow file did not change.
