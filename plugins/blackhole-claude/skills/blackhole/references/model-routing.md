@@ -130,6 +130,13 @@ base context is ~155k tokens per subagent, one probe agent reading ~110k tokens 
 | cap removed, frontmatter `model: opus[1m]` | 302k | 0 |
 
 The tier ladder above still picks the spawn `model`; it does not size the window.
+
+**Instruction files.** `router` ships `omitClaudeMd: true` (it needs Claude Code 2.1.271 or later): it starts
+without your own and the project's `CLAUDE.md` files and rules, about 19,000 tokens on the machine it was measured on. Files a
+managed policy sets still load, and so do a subdirectory's `CLAUDE.md` and a path-scoped rule once the router reads a file they
+cover. Do not count on that: it often reads none. A rule that should steer routing, such as a directory that always needs a
+security review, belongs in the issue. Its own limits stand in `router.md` § Limits. Every other agent loads those files, because
+it runs commands in the project or checks the project's rules; `V-AGENT-01` refuses the field on them.
 ### Unharnessed
 
 Runtime host, not a build target: it installs the skills.sh tree, so this ladder ships in every

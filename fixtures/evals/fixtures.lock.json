@@ -187,11 +187,11 @@
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:41aa09fc561a3d0a8aecec9690ee6d42d747b26bb22e4b37ab9e205c7ed8e830",
+      "inputHash": "sha256:616126f5a828393a63d3243f7ccf40b0abc8758011e88e79143cddcf5aeca82c",
       "inputs": {
-        "composed:src/agents/router.md": "sha256:51bcf18c1ae09582a8ff8cb61e312b208668e6755b8eebe4281bdab9588f2772",
+        "composed:src/agents/router.md": "sha256:c2fea21a2f0bb16ac1f452f8899a631e3a8d246041d58badaeb967c2a15f57f9",
         "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
         "vcode:V-SEC-09": "sha256:cc434c1a7e9843cad00bcccbc5de51688df24a013f3f5319197cbd100cbe06e1"
       }
