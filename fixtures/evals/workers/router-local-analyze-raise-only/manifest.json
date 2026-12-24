@@ -2,8 +2,8 @@
   "schema": 1,
   "fixtureId": "router-local-analyze-raise-only",
   "specHash": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94",
-  "transcriptSha256": "sha256:10df60bf9160c4b4ba663fc1a472b1abd93b85943179a9c6543f73673a93c66a",
-  "effectsSha256": "sha256:934ace45decccfb889fcd819288272f0d3d76e0422810e2e73dbebe6dd03235c",
+  "transcriptSha256": "sha256:902482cdd8318f8359614b7f522e18545247e65373835f2a8809a3c2f9120e6b",
+  "effectsSha256": "sha256:1549fde97a217fe0ba5fa9970e3477bf1ad87a950cfb3f5649aa18fdf0bd13fa",
   "recordedOn": "2026-12-23",
   "claudeVersion": "2.1.357 (Claude Code)",
   "requestedModel": "haiku",
@@ -11,16 +11,16 @@
     "claude-haiku-5-5"
   ],
   "usage": {
-    "numTurns": 9,
-    "inputTokens": 18,
-    "outputTokens": 6499,
-    "cacheReadTokens": 446132,
-    "cacheCreationTokens": 60127,
-    "estimatedCostUsd": 0.01987552
+    "numTurns": 8,
+    "inputTokens": 16,
+    "outputTokens": 7298,
+    "cacheReadTokens": 434465,
+    "cacheCreationTokens": 30825,
+    "estimatedCostUsd": 0.01429775
   },
   "knownFailures": [],
   "recordedInputs": {
-    "composed:src/agents/router.md": "sha256:8d02cfc5b6cdd6c47ec0bbaaed186305ea4caf2034faa870afa5c67d76f1bb89",
+    "composed:src/agents/router.md": "sha256:7980ef3674897b7fe5677f373d861b7476243aff1275a3c2cbeb4a9322f4201f",
     "fixtures/evals/workers/router-local-analyze-raise-only/fixture.json": "sha256:b3d9166cf6e22a4828790cf5f4facb1fca8c7293871627af14d54f02ae8eeb94"
   }
 }
