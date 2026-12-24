@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { runGit, withTempDir } from './lib/test-fixtures.ts';
+import { cleanGitEnv, runGit, withTempDir } from './lib/test-fixtures.ts';
 
 const ROOT = path.resolve(import.meta.dir, '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf-8');
@@ -23,7 +23,7 @@ describe('playbooks honour target_branch (#2868)', () => {
     expect(hits).toEqual([]);
   });
 
-  test('the branch tracking sweep also reports a branch tracking the target branch', () => {
+  test('the branch tracking sweep also reports a worker branch of any lane tracking the target branch', () => {
     const block = read(SWEEP).match(/```bash\n(git for-each-ref[\s\S]*?)```/)?.[1];
     expect(block).toBeDefined();
     withTempDir('tracking-sweep-', (dir) => {
@@ -31,10 +31,13 @@ describe('playbooks honour target_branch (#2868)', () => {
       runGit(dir, ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '--quiet', '--allow-empty', '-m', 'i']);
       runGit(dir, ['remote', 'add', 'origin', dir]);
       runGit(dir, ['fetch', '--quiet', 'origin']);
-      runGit(dir, ['branch', '--quiet', '--track', 'blackhole/issue-1', 'origin/develop']);
+      for (const branch of ['blackhole/issue-1', 'claude/issue-2', 'cursor/issue-4-slug', 'feature/other']) {
+        runGit(dir, ['branch', '--quiet', '--track', branch, 'origin/develop']);
+      }
+      runGit(dir, ['branch', '--quiet', '--no-track', 'claude/issue-3', 'origin/develop']);
 
-      const out = spawnSync('bash', ['-c', block!.replaceAll('<target_branch>', 'develop')], { cwd: dir, encoding: 'utf-8' });
-      expect(out.stdout.trim()).toBe('blackhole/issue-1');
+      const out = spawnSync('bash', ['-c', block!.replaceAll('<target_branch>', 'develop')], { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() });
+      expect(out.stdout.trim().split('\n')).toEqual(['blackhole/issue-1', 'claude/issue-2', 'cursor/issue-4-slug']);
     });
   });
 });

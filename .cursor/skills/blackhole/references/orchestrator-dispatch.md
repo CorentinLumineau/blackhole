@@ -39,16 +39,18 @@ the mis-tracking outright for every branch created after that change lands. This
 the safety net — for branches created before the fix, and for any path that reaches `git
 worktree add` without the `--no-track` flag.
 
-Before spawning any wave of workers, sweep every local `blackhole/issue-*` branch for upstream
+Before spawning any wave of workers, sweep every local worker branch, of any lane, for upstream
 corruption:
 
 ```bash
-git for-each-ref --format='%(refname:short)|%(upstream:short)' refs/heads/blackhole/ \
+git for-each-ref --format='%(refname:short)|%(upstream:short)' 'refs/heads/*/issue-*' \
   | awk -F'|' -v target='origin/<target_branch>' '$2 == target || $2 == "origin/main" || $2 == "origin/master" {print $1}'
 ```
 
 Any branch name printed by this sweep tracks a protected branch instead of its own remote
-branch — dispatch MUST NOT proceed for that issue until it is repaired:
+branch. Hold and repair only the campaign's own branches (its lane, else `blackhole/` and `claude/`) and the
+branch of an issue about to be dispatched; leave any other lane's branch as it is and name it in
+the turn's report. For a held one, dispatch MUST NOT proceed for that issue until it is repaired:
 
 1. If `origin/<branch>` already exists (the worker already pushed once under the corrupted
    tracking): `git branch --set-upstream-to=origin/<branch> <branch>` repairs the pointer
