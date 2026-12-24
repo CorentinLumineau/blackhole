@@ -1,4 +1,5 @@
-import { filesFromNameStatus, isTestPath as isJsTestPath, patchesFromUnifiedDiff } from '../merge-gate/merge-risk.ts';
+import { filesFromNameStatus, patchesFromUnifiedDiff } from '../merge-gate/merge-risk.ts';
+import { holdsTests } from '../test-path.ts';
 import { LEDGER_DIR, LOOPS_DIR } from './manifest.ts';
 
 // The ways a diff can move a number without improving anything. Every rule reads the diff text only,
@@ -12,10 +13,6 @@ export type GuardRule =
 export type GuardFinding = { rule: GuardRule; path: string; detail: string };
 
 type FileDiff = { path: string; added: string[]; removed: string[] };
-
-/** `isJsTestPath` knows the JS and directory conventions, and counts fixtures, which hold no test. */
-const OTHER_TEST = /(?:_test\.(?:go|py)|(?:^|\/)test_[^/]+\.py|\.(?:test|spec)\.\w+|\.bats)$/;
-const isTestPath = (p: string): boolean => OTHER_TEST.test(p) || (isJsTestPath(p) && !/(?:^|\/)fixtures\//i.test(p));
 
 const COMMENT_LINE = /^\s*(?:\/\/|\/?\*|#)/;
 const SKIP = /\.(?:skip|only|skipIf|todo)\s*[.(]|\b(?:xit|xdescribe|xtest|xcontext)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip(?:f|Now)?\s*\(/;
@@ -135,12 +132,12 @@ export function findGamedChanges({ nameStatus, diff, metricPaths }: GuardInput):
 
   for (const f of files) {
     const was = f.previousPath ?? f.path;
-    if (isTestPath(was) && (f.status === 'D' || (f.status === 'R' && !isTestPath(f.path)))) out.push({ rule: 'test-removed', path: was, detail: f.status === 'D' ? 'deleted' : `moved to ${f.path}` });
+    if (holdsTests(was) && (f.status === 'D' || (f.status === 'R' && !holdsTests(f.path)))) out.push({ rule: 'test-removed', path: was, detail: f.status === 'D' ? 'deleted' : `moved to ${f.path}` });
     const measured = [was, f.path].find((p) => p.startsWith(`${LOOPS_DIR}/`) || metricPaths.some((g) => new Bun.Glob(g).match(p)));
     if (measured) out.push({ rule: 'measure-changed', path: measured, detail: 'change how a metric is measured or judged in its own PR' });
   }
 
-  const tests = diffs.filter((d) => isTestPath(d.path));
+  const tests = diffs.filter((d) => holdsTests(d.path));
   for (const d of tests) {
     const skips = d.added.filter(isSkip).length - d.removed.filter(isSkip).length;
     if (skips > 0) out.push({ rule: 'test-skipped', path: d.path, detail: `${skips} skip or only marker(s) added` });
