@@ -412,7 +412,7 @@
     "scripts/kaizen-ci-kind.test.ts": 102,
     "scripts/kaizen-docs-kind.test.ts": 102,
     "scripts/lane-claim-docs.test.ts": 102,
-    "scripts/lib/campaign-status/launch-overrides.test.ts": 102,
+    "scripts/lib/campaign-status/launch-flags.test.ts": 102,
     "scripts/lib/campaign-status/parallel-rows.test.ts": 102,
     "scripts/lib/campaign-status/pr-signals.test.ts": 102,
     "scripts/lib/campaign-status/test-host-env.test.ts": 102,

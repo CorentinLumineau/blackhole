@@ -172,7 +172,7 @@ async function main() {
     console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchOverrides } = args;
+  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchFlags } = args;
   // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
   const includeSecurityText = parseFlags(process.argv.slice(2))['include-security-text'] === true && (mode === 'json' || mode === 'dashboard');
 
@@ -201,7 +201,7 @@ async function main() {
 
   if (mode === 'summary') {
     const { printLaunchSummary } = await import('./lib/campaign-status/launch-cli.ts');
-    return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended, launchOverrides);
+    return printLaunchSummary(campaignDir, skipGh, usage, now, summaryJson, catchup, unattended, launchFlags);
   }
 
   const { CampaignNotFoundError, loadCampaignState } = await import('./lib/campaign-status/state.ts');
