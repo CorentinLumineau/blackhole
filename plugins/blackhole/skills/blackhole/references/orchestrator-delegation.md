@@ -224,7 +224,8 @@ note, not a plan: the plan comes from the spawn after the owner approval
 
 `bun run verify` enforces the same plan-on-disk rule via **V-PLAN-01** for any
 queue entry in `plan`, `implement`, or `review` with `status: in-flight` (use
-`--campaign-dir .blackhole` for live campaign state).
+`--campaign-dir .blackhole` for live campaign state). A group member passes with its lead's plan, and a child
+of an epic milestone with the plan its `plan_path` names.
 
 If either is missing, stay in Phase 2 Plan — spawn or re-spawn `planner`.
 Queue entry must be `phase: implement`, `status: ready` before implement spawn.
