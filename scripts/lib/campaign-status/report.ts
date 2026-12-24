@@ -331,7 +331,7 @@ function computeState(i: StateInput): StatusState {
     reason = `${plural(i.working.length, 'issue', 'issues')} in flight`;
   } else if (i.waitingOnOwner.length > 0 || i.readyToMerge.length > 0) {
     underlying = 'waiting_on_you';
-    reason = `${i.waitingOnOwner.length + i.readyToMerge.length} waiting on you`;
+    reason = `${i.waitingOnOwner.length + new Set(i.readyToMerge.map((r) => r.pr)).size} waiting on you`;
   } else {
     underlying = 'idle';
     reason = i.readyCount > 0 ? 'nothing in flight, work is ready to start' : 'nothing runnable';

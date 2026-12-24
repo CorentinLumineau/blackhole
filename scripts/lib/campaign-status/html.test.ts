@@ -202,6 +202,20 @@ describe('renderStatusHtml — Ready to merge', () => {
     expect(renderStatusHtml(report({ issues: {} }))).toContain('Nothing is waiting on you.');
   });
 
+  test('a pull request that closes several issues waits on the owner once, everywhere on the page', () => {
+    const shared = (title: string, notes: string) => ({ title, status: 'in-flight', phase: 'review', pr: 50, notes });
+    const r = report({ issues: { '1': shared('First', 'delivered-at-LGTM (leave-open)'), '2': shared('Second', 'needs-chef: workflows') } });
+    const html = renderStatusHtml(r);
+    expect(r.state).toMatchObject({ kind: 'waiting_on_you', reason: '1 waiting on you' });
+    expect(r.moves).toHaveLength(1);
+    const section = html.slice(html.indexOf('Waiting on you <span class="count">'));
+    expect(section).toStartWith('Waiting on you <span class="count">1</span>');
+    const row = section.slice(section.indexOf('<li>'), section.indexOf('</li>'));
+    expect(row).toContain('First <span class="meta">#1</span>');
+    expect(row).toContain('Second <span class="meta">#2</span>');
+    expect(row).toContain('workflows');
+  });
+
   test('a non-http(s) or hostile pr_url is never rendered as a link; href values are escaped', () => {
     const base = report(READY);
     const mk = (pr_url: string) => renderStatusHtml({ ...base, ready_to_merge: [{ ...base.ready_to_merge[0], pr_url }] });

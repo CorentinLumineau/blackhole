@@ -188,7 +188,9 @@ function configSection(r: StatusReport): string {
   return section('Config', lineList(r.config_rows.map((c) => `${c.key}: ${c.value}`)));
 }
 
-function readyLi(r: StatusReport, item: ReadyToMergeItem): string {
+/** One row per pull request, with every issue it closes. A held issue holds the whole pull request, so its reason is the one shown. */
+function readyLi(r: StatusReport, items: ReadyToMergeItem[]): string {
+  const item = items.find((i) => i.held_for !== undefined) ?? items[0];
   const ref = `${r.campaign.repo ?? ''}#${item.pr}`;
   const links = isHttpUrl(item.pr_url)
     ? ` ${link(item.pr_url, 'Open PR ↗')} ${link(`${item.pr_url}/files`, 'Files changed ↗')}`
@@ -196,7 +198,7 @@ function readyLi(r: StatusReport, item: ReadyToMergeItem): string {
   return [
     '<li>',
     `<span class="num">${escapeHtml(ref)}</span>${links}`,
-    `<div>${escapeHtml(item.title)} <span class="meta">#${escapeHtml(item.issue)}</span></div>`,
+    ...items.map((i) => `<div>${escapeHtml(i.title)} <span class="meta">#${escapeHtml(i.issue)}</span></div>`),
     `<div class="next">${escapeHtml(readyToMergeDetail(item))}</div>`,
     '</li>',
   ].join('');
@@ -209,7 +211,7 @@ function progressSection(r: StatusReport): string {
 
 function ownerSection(r: StatusReport): string {
   const rows = [
-    ...r.ready_to_merge.map((i) => readyLi(r, i)),
+    ...[...Map.groupBy(r.ready_to_merge, (i) => i.pr).values()].map((items) => readyLi(r, items)),
     ...r.waiting_on_owner.map((i) => itemLi(i, ownerDetail(i))),
   ];
   const body = rows.length ? `<ul class="items">${rows.join('')}</ul>` : empty('Nothing is waiting on you.');
