@@ -536,7 +536,13 @@ export function runRecord(
       const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.answer !== undefined);
       // A merge can keep the question only under the id it moved it to: a refusal given by the old id is about that answer.
       const movedOn = answered.filter((d) => d.renumbered_from?.includes(id) && (meant === undefined || isNotedFor(meant, questionOf(d))));
-      const prior = answered.filter((d) => d.id === id).at(-1) ?? (new Set(movedOn.map(questionOf)).size === 1 ? movedOn.at(-1) : undefined);
+      const own = answered.filter((d) => d.id === id).at(-1);
+      if (!own && meant === undefined && movedOn.length) {
+        // Two questions can have had the id, and this clone does not know which one it was told for.
+        const now = new Map(movedOn.map((d) => [d.id, `${d.id} ("${questionOf(d)}", answered "${d.answer}")`]));
+        throw new Error(`No pending decision ${id}: a merge moved it, and it may now be ${[...now.values()].join(' or ')}. Nothing recorded; give a refusal by the current id (\`decide\` lists the parked ones).`);
+      }
+      const prior = own ?? movedOn.at(-1);
       if (prior) {
         const question = questionOf(prior) ?? prior.text;
         const quoted = `No pending decision ${id}: it ${prior.id === id ? '' : `is now ${prior.id} and `}was already answered "${prior.answer}" ("${question}")`;
@@ -581,7 +587,10 @@ export function runRecord(
     if ('late' in written) {
       const { late } = written;
       const sent = publish(flags.campaignDir, `chore(state): resolve ${late?.id}`);
-      if (json) return published(JSON.stringify(late, null, 2), true, sent);
+      if (json) {
+        if (late?.id !== id) process.stderr.write(`Recorded ${late?.id}: ${id} is now ${late?.id}\n`);
+        return published(JSON.stringify(late, null, 2), true, sent);
+      }
       return published(`Recorded ${late?.id} → ${answer}${late?.id === id ? '' : ` (${id} is now ${late?.id})`}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
