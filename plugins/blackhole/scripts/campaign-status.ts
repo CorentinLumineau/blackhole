@@ -172,9 +172,7 @@ async function main() {
     console.error(`status: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(2);
   }
-  const { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchFlags } = args;
-  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
-  const includeSecurityText = parseFlags(process.argv.slice(2))['include-security-text'] === true && (mode === 'json' || mode === 'dashboard');
+  const { mode, campaignDir, skipGh, includeSecurityText, outPath, dataDir, dbBatchDir, versionsDir, usage, now, summaryJson, catchup, unattended, launchFlags } = args;
 
   // Both modes answer from the filesystem alone: no forge call, no report build.
   if (mode === 'stale-check') {

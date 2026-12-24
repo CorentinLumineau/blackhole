@@ -890,6 +890,20 @@ describe('parseStatusArgs', () => {
   test('an unknown subcommand is not silently treated as the dashboard', () => {
     expect(() => parseStatusArgs(['bogus-command'])).toThrow(/bogus-command/);
   });
+
+  test.each([
+    [['--campaign-dir=/x', '--json'], 'Unknown argument "--campaign-dir=/x"'],
+    [['--jsno'], 'Unknown argument "--jsno"'],
+    [['--html', 'page.html'], 'Unknown argument "page.html"'],
+    [['--no-gh', 'config-summary'], 'Unknown argument "config-summary"'],
+    [['config-summary', '--jsno'], 'Unknown argument "--jsno"'],
+    [['--json', '--campaign-dir'], '--campaign-dir requires a directory'],
+    [['--campaign-dir', '--json'], '--campaign-dir requires a directory'],
+    [['--html', '--out'], '--out requires a file'],
+    [['--html', '--out', '--no-gh'], '--out requires a file'],
+  ])('rejects %j instead of dropping an argument', (argv, message) => {
+    expect(() => parseStatusArgs(argv)).toThrow(message);
+  });
 });
 
 describe('main() CLI entrypoint — no campaign directory', () => {
