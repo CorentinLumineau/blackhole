@@ -8,7 +8,7 @@ last_updated: 2026-12-24
 issue: 3167
 ---
 
-# Review: `claude/issue-3167` (ed6a9b4)
+# Review: `claude/issue-3167` (44498e2)
 
 **Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.
 
