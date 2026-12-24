@@ -682,6 +682,11 @@ export function syncQueue(input: SyncInput): SyncResult {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;
       }
+      // So is a CI verdict. The drain replaces it, but not for a pull request it cannot read.
+      if (next.ci_watch && head && next.ci_watch.head !== head) {
+        const { ci_watch: _older, ...fresh } = next;
+        next = fresh;
+      }
       // Preserve a forge `needs-chef` label hold on an open own PR so `drainStep` / `wave-plan`
       // does not reschedule it for review; removing the label clears only the bare sync marker.
       const openRow = typeof next.pr === 'number' ? prRows.get(next.pr) : undefined;

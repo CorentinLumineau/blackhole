@@ -37,7 +37,8 @@ report. The wave plan then acts on it:
   rerun of a failed environment, drain and plan again: the head is `awaiting-ci` once more.
 - A watch belongs to one commit. A push starts a new wait, whatever the old head's CI said.
 - An owner gate workflow that failed does not make a head red: it waits for a person. The merge gate still refuses it.
-- `unread` lists what the forge did not answer for. Those keep their last state until the next turn.
+- `unread` lists what the forge did not answer for, and heads that moved during the read. Those keep their last state until the next turn. The forge sync
+  removes a `ci_watch` of an older head, so that state is never the verdict of a commit the sync knows was replaced.
 - A warning that names `merge_ready.required_checks` means skipped checks keep that head waiting until the key is set.
 - `stuck: true` marks a head that has waited two hours (`STUCK_AFTER_MS`). `ci-drain.ts` writes it to `ci_watch.stuck`, so the queue keeps it
   between turns. `drainStep` holds a stuck head as `owner`, so the plan stops resting on `wait-ci` for it: diagnose it
