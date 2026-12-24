@@ -245,6 +245,18 @@ test('a late conditional answer on an approved design withdraws the approval', (
   });
 });
 
+test('a late conditional answer on an approved pull request is recorded, so the approval no longer stands', () => {
+  withCampaign((campaignDir) => {
+    runRecord(['park', '--question', 'Merge PR 7?', '--options', 'Approve|Hold', '--recommended', 'Approve', '--refs', '7', '--campaign-dir', campaignDir]);
+    const resolve = (answer: string) => runRecord(['resolve', '--id', 'PD-1', '--answer', answer, '--campaign-dir', campaignDir]);
+    resolve('Approve');
+    expect(() => resolve('yes, go')).toThrow(/already answered "Approve".*Nothing recorded/);
+    resolve('yes, but fix the migration first');
+    const rows = JSON.parse(fs.readFileSync(path.join(campaignDir, 'owner-decisions.json'), 'utf-8')).decisions as { answer: string }[];
+    expect(rows.map((d) => d.answer)).toEqual(['Approve', 'yes, but fix the migration first']);
+  });
+});
+
 describe('decide over a design that waits with no parked question', () => {
   const decide = (campaignDir: string, issue: object) => {
     fs.writeFileSync(path.join(campaignDir, 'queue.json'), JSON.stringify({ issues: { '7': { status: 'blocked', title: 'Motion', notes: 'awaiting-design-approval', ...issue } } }));
