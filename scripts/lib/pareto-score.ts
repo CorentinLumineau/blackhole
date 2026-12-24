@@ -86,10 +86,11 @@ export function parseScores(raw: unknown): Score[] {
   return raw.map((row, idx) => {
     const r = row as Partial<Score> | null;
     if (!r || !Number.isInteger(r.number) || typeof r.rationale !== 'string' || !r.rationale.trim()) throw new TypeError(`scores[${idx}] needs an integer number and a non-empty rationale`);
-    paretoPriority(r.gain as number, r.effort as number);
-    if (seen.has(r.number)) throw new DuplicateScoreError(r.number);
-    seen.add(r.number);
-    return { number: r.number as number, gain: r.gain as number, effort: r.effort as number, rationale: r.rationale };
+    const { number, gain, effort, rationale } = r as Score;
+    paretoPriority(gain, effort);
+    if (seen.has(number)) throw new DuplicateScoreError(number);
+    seen.add(number);
+    return { number, gain, effort, rationale };
   });
 }
 

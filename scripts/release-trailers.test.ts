@@ -40,6 +40,17 @@ describe('release-trailers CLI', () => {
     });
   });
 
+  test('a config file that does not parse is named', async () => {
+    await withTempGitRepo('release-trailers-', async (dir) => {
+      const config = path.join(dir, '.blackhole', 'config.json');
+      fs.mkdirSync(path.dirname(config));
+      fs.writeFileSync(config, '{ broken');
+      const result = run(['--repo-root', dir]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toStartWith(`${config}: `);
+    });
+  });
+
   test('an unknown flag exits 1 with a message', () => {
     const result = run(['--bogus']);
     expect(result.status).toBe(1);

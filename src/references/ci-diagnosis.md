@@ -105,8 +105,9 @@ When classification is **genuine** (or environment repair is exhausted):
 
 1. **Ledger**: append `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
    `summary`, failing job/step names, PR number). Every diagnosis is recorded — never drop.
-2. **`queue.json`**: set `phase: implement`, `status: ready`, `review_iteration += 1` for the
-   issue.
+2. **`queue.json`**: set `phase: implement`, `status: ready`, `notes: "ci-red"`, `review_iteration += 1`
+   for the issue. Without the token an approved PR is planned as `merge-gate`, not as a CI fix; it is
+   cleared per `merge-gate.md` § Refusal note tokens.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).

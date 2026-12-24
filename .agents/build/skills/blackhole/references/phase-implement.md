@@ -23,7 +23,7 @@
 - [ ] Fix round (`review_iteration >= 1`): continue the warm implementer via `SendMessage` when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds, else spawn fresh with a lean brief; a fix-round respawn has no new router return, so skip the Record step
 - [ ] Worker returns new_findings[] — orchestrator appends to ledger
 - [ ] Worker returns companion_repairs[] — orchestrator matches (vcode, file) against open/deferred V-ADA-01/V-ADA-05 ledger rows and sets fixed-in-pr (findings-ledger.md § Status transitions)
-- [ ] implementer status: blocked with escalation_trigger set → orchestrator-dispatch.md § Escalation dispatch (do not re-spawn implementer directly; spawn investigator instead)
+- [ ] implementer status: blocked with escalation_trigger set → orchestrator-dispatch.md § Escalation dispatch (the branch of that trigger decides who runs next)
 - [ ] File issues for unfixed discoveries
 - [ ] New/changed endpoint (route handler, server action, API/MCP tool) ships with an authz test, RED first → § Authz test for new endpoints (V-SEC-13)
 - [ ] lint + test in worktree; prepare PR with Closes #N in body (V-GIT-01)

@@ -178,7 +178,8 @@ the orchestrator includes an issue's existing entries verbatim in the next
 Per-issue counter tracked in `campaign-checkpoint.md` body, complementing the
 Failed-Approaches Log above: incremented once per orchestrator turn an issue's `status`
 remains `blocked` with no transition since the prior turn; reset to `0` the moment
-`status` leaves `blocked`. See `orchestrator.md` § Human-in-the-Loop (HITL) & Blocker
+`status` leaves `blocked`. Exception: an `environmental_blocker` return leaves the entry `ready`
+for a retry, so it is counted per return (+1 each) and reset by any other return. See `orchestrator.md` § Human-in-the-Loop (HITL) & Blocker
 Gating, "Blocked-Iteration Escalation" for the count-`3` escalation rule this counter
 feeds — reusing `queue.json`'s existing free-form `notes` field
 (`blocked-escalated:<Transient|Permanent|Partial>:<short-reason>`), no new schema field.

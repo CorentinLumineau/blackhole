@@ -333,7 +333,7 @@ export const renderIndexRowLine = (row: RootIndexRow): string => {
 // across machines/Node builds. The sorted-insert guarantee this file exists to provide only
 // holds if two machines compute the same position for the same row, so the comparator must not
 // depend on locale.
-export const byPathByteOrder = (a: RootIndexRow, b: RootIndexRow): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+export const byPathByteOrder = (a: Pick<RootIndexRow, 'path'>, b: Pick<RootIndexRow, 'path'>): number => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 
 // Locates a pipe-table's header-separator line and the contiguous block of `|`-prefixed row
 // lines that follows it, in a raw line array. Schema-agnostic — it never inspects row content,

@@ -81,11 +81,10 @@ const remediateRun = (runId: number): Remediation => {
 
 const nowMs = Date.now();
 
-let runs: WorkflowRunRow[];
+const runs: WorkflowRunRow[] = [];
 try {
   const listResult = runGhApi('GET', `repos/${repo}/actions/runs?status=queued&per_page=100&page=1`);
   if (listResult.status !== 0) throw new Error(listResult.stderr.trim() || 'list queued runs failed');
-  runs = [];
   let page = 1;
   let batch: WorkflowRunRow[] = JSON.parse(listResult.stdout || '{}').workflow_runs ?? [];
   runs.push(...batch);

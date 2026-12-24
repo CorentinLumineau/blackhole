@@ -243,6 +243,7 @@ per-host setup (Cursor submodule, Claude Code plugin marketplace, skills.sh).
 bun install                # install
 bun run build               # compile src/ -> all platform targets, incl. Antigravity/Gemini (tracked ⇒ built-by-default)
 bun run verify               # validate plugin coherence across compiled targets
+bun run typecheck            # strict type check of scripts/, test files excluded
 bun test                     # run all *.test.ts (build, verify, forge-*, review-aggregate, ...)
 ```
 

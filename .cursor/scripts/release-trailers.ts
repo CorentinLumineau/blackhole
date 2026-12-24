@@ -14,7 +14,7 @@ export function main(argv: string[]): void {
   if (unknown.length > 0) throw new Error(`Unknown argument: --${unknown[0]}`);
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const configPath = path.join(repoRoot, '.blackhole', 'config.json');
-  const contract = readReleaseContract(fs.existsSync(configPath) ? readJsonFile(configPath) : {});
+  const contract = readReleaseContract(fs.existsSync(configPath) ? readJsonFile(configPath, configPath) : {});
   const result = readReleaseDiscovery(repoRoot, contract.versionBump.model);
   console.log(JSON.stringify(result));
 }

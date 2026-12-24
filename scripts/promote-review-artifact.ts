@@ -48,7 +48,7 @@ function parseArgs(argv: string[]) {
 
 function main(): void {
   const parsed = parseArgs(process.argv);
-  const ledger = readJsonFile(parsed.ledgerPath) as LedgerFile;
+  const ledger = readJsonFile(parsed.ledgerPath, parsed.ledgerPath) as LedgerFile;
   const rendered = renderReviewMarkdown({
     issueNumber: parsed.issueNumber,
     issueTitle: issueTitle(path.dirname(parsed.ledgerPath), parsed.issueNumber, parsed.title),
