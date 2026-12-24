@@ -147,6 +147,15 @@ Part of acme/workflows#1
     ]);
   });
 
+  test('on GitLab a project may nest groups, and !N names a merge request like #N', () => {
+    const body = 'Depends on group/sub/app#5\nBlocked by group/app!6\nAfter group/app#6 merges\nDepends on !7\nDepends on group#8';
+    expect(parseCrossRepoDepsFromBody(body, 'gitlab')).toEqual([
+      { repo: 'group/sub/app', number: 5 },
+      { repo: 'group/app', number: 6 },
+    ]);
+    expect(parseCrossRepoDepsFromBody(body, 'gitea')).toEqual([{ repo: 'group/app', number: 6 }]);
+  });
+
   test('same-repo parsing is unchanged by cross-repo lines', () => {
     const body = 'Depends on #12\nDepends on acme/workflows#185\nBlocked by #13';
     expect(parseDependsFromBody(body)).toEqual([12, 13]);

@@ -283,7 +283,8 @@ keywords as § 6 (case-insensitive):
 `N` is the **PR** number in `owner/repo`. Owner ruling: these live **only in the issue body** —
 no `queue.json` field, so they never enter `depends_on` and § 6.5 write-back never touches them
 (`mergeDependsIntoBody` matches same-repo lines only). A line that is not exactly
-`<keyword> owner/repo#N` is ignored. Parser: `parseCrossRepoDepsFromBody(body)` in
+`<keyword> owner/repo#N` is ignored; on GitLab the project path may nest groups (`group/sub/app#N`)
+and `!N` reads like `#N`. Parser: `parseCrossRepoDepsFromBody(body)` in
 `scripts/forge-deps.ts`.
 
 A cross-repo dependency is satisfied **only** by the other repo's forge merged state, read with

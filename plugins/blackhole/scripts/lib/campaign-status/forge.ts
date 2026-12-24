@@ -1,7 +1,7 @@
 import { crossRepoBlockers, type CrossRepoBlocker, type CrossRepoDep, type CrossRepoLandingReader } from '../../forge-deps.ts';
 import { issueMatchesScope, type CampaignScope } from '../../forge-scope.ts';
 import { errorLine } from '../error-line.ts';
-import type { ForgeAdapter, ForgeIssue } from '../forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeIssue, ForgeType } from '../forge-adapter/types.ts';
 import { closedIssues } from './merged.ts';
 import { isCutInsideWindow, type MergedRead } from './issues-per-pr.ts';
 import type { ForgeCounts } from './types.ts';
@@ -81,9 +81,10 @@ export function crossRepoBlockersOf(
   queueIssues: Set<number>,
   read: CrossRepoLandingReader,
   forgeDeclared?: Map<number, CrossRepoDep[]>,
+  forge?: ForgeType,
 ): CrossRepoBlocker[] | null {
   if (!open.ok) return null;
-  return crossRepoBlockers(open.issues.filter((i) => queueIssues.has(i.number)), read, forgeDeclared);
+  return crossRepoBlockers(open.issues.filter((i) => queueIssues.has(i.number)), read, forgeDeclared, forge);
 }
 
 function errorText(error: unknown): string {
