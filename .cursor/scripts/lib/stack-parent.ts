@@ -33,9 +33,11 @@ export type StackParentPick = {
 
 const CLOSED_STATUSES = new Set(['merged', 'closed']);
 
-// Touch paths name dynamic routes such as `app/[id]/page.tsx`, so a bracket is a plain character here, never a character class.
+// A bracket is no wildcard: a plan names dynamic routes such as `app/[id]/page.tsx`. In a config it may also be a character
+// class, and nothing tells the two apart, so a match by either reading counts: a wrong yes only delays an issue.
 const WILDCARD = /[*?{]/;
-const globMatches = (glob: string, file: string): boolean => new Bun.Glob(glob.replace(/[[\]]/g, '\\$&')).match(file);
+const globMatches = (glob: string, file: string): boolean =>
+  new Bun.Glob(glob).match(file) || (glob.includes('[') && new Bun.Glob(glob.replace(/[[\]]/g, '\\$&')).match(file));
 
 const staticPrefix = (glob: string): string => {
   const cut = glob.search(WILDCARD);
@@ -56,8 +58,7 @@ const looksLikeFile = (path: string): boolean => /[^/]\.[^/.]+$/.test(path);
 /**
  * Whether a declared path can reach a file that `glob` matches. It says yes when it cannot tell: a pattern or a directory
  * reaches the glob when the literal directories of either lie inside the other. A glob that names a directory means all of
- * it, and case is not looked at, since a disk may ignore it. The glob comes from the config, where a bracket may also be a
- * character class: either reading reaches it.
+ * it, and case is not looked at, since a disk may ignore it.
  */
 export const mayTouch = (declared: string, pattern: string): boolean => {
   const clean = (name: string): string => path.posix.normalize(name).replace(/^\/+|\/+$/g, '').replace(/^\.$/, '').toLowerCase();
@@ -67,7 +68,7 @@ export const mayTouch = (declared: string, pattern: string): boolean => {
     const from = hasWildcard(file) ? literalDir(file) : file;
     return contains(from, zone) || contains(zone, from);
   }
-  return [glob, `${glob}/**`].some((g) => new Bun.Glob(g).match(file) || globMatches(g, file)) || contains(file, zone);
+  return [glob, `${glob}/**`].some((g) => globMatches(g, file)) || contains(file, zone);
 };
 
 /** A path that names one file, not a pattern or a directory. */
@@ -98,11 +99,11 @@ const expandBraces = (glob: string): string[] | null => {
 const segmentsMeet = (a: string, b: string): boolean => {
   if (a === b) return true;
   const [wa, wb] = [hasWildcard(a), hasWildcard(b)];
-  if (!wa && !wb) return false;
+  if (!wa && !wb) return globMatches(a, b) || globMatches(b, a);
   if (!wa) return globMatches(b, a);
   if (!wb) return globMatches(a, b);
-  const head = (s: string): string => s.slice(0, s.search(WILDCARD));
-  const tail = (s: string): string => s.split(/[*?}]/).at(-1)!;
+  const head = (s: string): string => s.slice(0, s.search(/[*?{[]/));
+  const tail = (s: string): string => s.split(/[*?}\]]/).at(-1)!;
   return (head(a).startsWith(head(b)) || head(b).startsWith(head(a))) && (tail(a).endsWith(tail(b)) || tail(b).endsWith(tail(a)));
 };
 
@@ -136,7 +137,7 @@ export const globsMatchFiles = (globs: string[], files: string[]): boolean =>
   globs.some((g) => {
     if (!hasWildcard(g)) {
       const named = g.replace(/\/+$/, '');
-      return files.some((f) => f === named || f.startsWith(`${named}/`));
+      return files.some((f) => f === named || f.startsWith(`${named}/`) || (named.includes('[') && [named, `${named}/**`].some((n) => globMatches(n, f))));
     }
     return files.some((f) => globMatches(g, f));
   });

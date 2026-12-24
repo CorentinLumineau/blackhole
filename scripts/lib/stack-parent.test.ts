@@ -110,9 +110,9 @@ describe('globsMatchFiles', () => {
     ['app/[id]', 'app/[id]/page.tsx', true],
     ['app/[id]/**', 'app/[id]/page.tsx', true],
     ['app/[...slug]/{page,layout}.tsx', 'app/[...slug]/layout.tsx', true],
-    ['app/[id]/**', 'app/i/page.tsx', false],
+    ['app/[id]/**', 'app/i/page.tsx', true],
     ['app/[id]/*.tsx', 'app/[slug]/page.tsx', false],
-  ])('a bracket is a plain character, as in a dynamic route: %s and %s give %p', (glob, file, expected) => {
+  ])('a bracket names a dynamic route, or is a character class: %s and %s give %p', (glob, file, expected) => {
     expect(globsMatchFiles([glob], [file])).toBe(expected);
   });
 });
@@ -632,5 +632,27 @@ describe('lane-prefixed and PR headRefName stack parent resolution (#2096)', () 
     expect(isOwnedQueueBranch('antigravity/issue-9999', issues)).toBe(false);
     expect(isOwnedQueueBranch('feature/custom', issues)).toBe(false);
     expect(isOwnedQueueBranch('main', issues)).toBe(false);
+  });
+});
+
+describe('a bracket is a folder name in a plan and may be a character class in a config', () => {
+  test.each([
+    [['db/v1.sql'], ['db/v[0-9].sql'], true],
+    [['db/va.sql'], ['db/v[0-9].sql'], false],
+    [['db/v[0-9].sql'], ['db/v*.sql'], true],
+    [['db/v1*.sql'], ['db/v[0-9]*.sql'], true],
+    [['db/v1*.sql'], ['db/[a-z][0-9]_*.sql'], true],
+    [['db/*1.sql'], ['db/*[0-9].sql'], true],
+    [['app/[id]/page.tsx'], ['app/[id]/page.tsx'], true],
+    [['app/[id]/page.tsx'], ['app/[slug]/page.tsx'], false],
+    [['app/[id]/**'], ['app/[id]/page.tsx'], true],
+  ])('%j and %j overlap: %p', (a, b, expected) => {
+    expect(touchPathsOverlap(a, b)).toBe(expected);
+    expect(touchPathsOverlap(b, a)).toBe(expected);
+  });
+
+  test('a configured class matches the files of a pull request', () => {
+    expect(globsMatchFiles(['db/v[0-9].sql'], ['db/v1.sql'])).toBe(true);
+    expect(globsMatchFiles(['db/v[0-9].sql'], ['db/va.sql'])).toBe(false);
   });
 });
