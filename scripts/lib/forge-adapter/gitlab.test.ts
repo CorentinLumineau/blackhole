@@ -270,6 +270,13 @@ describe('GitLabForgeAdapter', () => {
         expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' }]);
       });
 
+      // A push of a newer commit, its passed train, then a force push back to this head.
+      test.each(['feature', 'refs/merge-requests/9/head'])('does not when it passed: the head\'s own failed one (%s) shows', async (ref) => {
+        const pipelines = [{ ...train, status: 'success' }, { id: 80, sha: HEAD, ref }];
+        const checks = await mrApi({ pipelines, jobs: { 90: passed('train'), 80: () => [{ name: 'unit', status: 'failed' }] }, parents });
+        expect(checks).toEqual([{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }]);
+      });
+
       test('does not when no pipeline is the head\'s', async () => {
         const pipelines = [train, { id: 80, sha: OLD }];
         expect(await mrApi({ pipelines, jobs, parents })).toEqual(NOT_STARTED as ForgeCheck[]);
