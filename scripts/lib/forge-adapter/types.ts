@@ -298,7 +298,7 @@ export interface ForgeAdapter {
    */
   setDependencies(target: DependencyTarget, blockedBy: DependencyRef[]): Promise<ForgeDependencies>;
 
-  /** The same-repo children of `parent` (native sub-issues); `supported: false` when the forge has none (404/410, or no such API). */
+  /** The same-repo children of `parent` (native sub-issues); `supported: false` when the forge has none (404/410, or no such API). A parent that is gone has no children. */
   getSubIssues(parent: number): Promise<SubIssueList>;
   /** Links `child` under `parent`. Refuses a pull request and never replaces a parent the child already has. */
   addSubIssue(parent: number, child: number): Promise<void>;

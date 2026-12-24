@@ -382,7 +382,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
 
   /**
    * GitHub's native sub-issues: the children of `parent` are paged from `sub_issues`; a repo
-   * without the feature answers 404 or 410 and reads as unsupported, any other failure, a 403
+   * without the feature answers 404 or 410 and reads as unsupported, a parent that is gone has no children, any other failure, a 403
    * included, throws. An add names the child by its global issue `id`, so it reads the child first
    * and refuses a pull request; it never sends `replace_parent`, so a child that already has
    * another parent fails with the forge's 422 instead of being moved.
@@ -393,7 +393,8 @@ export class GitHubForgeAdapter implements ForgeAdapter {
       const endpoint = `repos/${this.repo}/issues/${parent}/sub_issues?per_page=${BLOCKER_PAGE}&page=${page}`;
       const result = await runGhApiAsync('GET', endpoint);
       if (result.status !== 0) {
-        if (page === 1 && isUnavailable(result.stderr)) return { supported: false, children: [] };
+        // An issue that is gone answers like a repo without the feature: only an issue that can still be read tells them apart.
+        if (page === 1 && isUnavailable(result.stderr)) return { supported: (await this.issueView(parent)) === null, children: [] };
         throw forgeSpawnFailure(result, `reading the sub-issues of issue #${parent} failed`);
       }
       const rows = parseForgeJson<Array<{ number: number; repository_url?: string }>>(result.stdout, `gh api GET ${endpoint}`) ?? [];

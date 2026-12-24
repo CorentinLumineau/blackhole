@@ -13,6 +13,7 @@ import {
   type NativeDependencyChannel,
   type NativeEdge,
 } from './dependencies.ts';
+import { syncSubIssues, type SubIssueEntry } from '../sub-issues.ts';
 import * as glabCli from './glab-cli.ts';
 import { GitHubForgeAdapter } from './github.ts';
 import { GiteaForgeAdapter } from './gitea.ts';
@@ -776,8 +777,10 @@ describe('GitHub sub-issues (REST)', () => {
     });
     return child;
   }
-  function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' = 'ok') {
+  /** `gone`: epic #1 was deleted and epic #2 starts without children. */
+  function sub(mode: 'ok' | '404' | '403' | 'pr' | 'foreign' | 'gone' = 'ok') {
     calls.length = 0;
+    let linked = false;
     spies.push(
       spyOn(childProcess, 'spawn').mockImplementation((_cmd, args) => {
         const [, , method, endpoint] = args as string[];
@@ -787,6 +790,11 @@ describe('GitHub sub-issues (REST)', () => {
         };
         const ok = (stdout: unknown) => fakeChild(0, JSON.stringify(stdout), '', onStdin);
         const fail = (stderr: string) => fakeChild(1, '', stderr, onStdin);
+        if (mode === 'gone' && /issues\/1(\/|$)/.test(endpoint)) return fail('gh: This issue was deleted (HTTP 410)');
+        if (mode === 'gone' && endpoint.startsWith('repos/o/r/issues/2/sub_issues')) {
+          linked ||= method === 'POST';
+          return ok(linked ? [{ number: 8 }] : []);
+        }
         if (endpoint.startsWith('repos/o/r/issues/1/sub_issue')) {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
           if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
@@ -800,7 +808,7 @@ describe('GitHub sub-issues (REST)', () => {
           return method === 'GET' ? ok([{ number: 7 }, { number: 8 }]) : ok(null);
         }
         const one = endpoint.match(/^repos\/o\/r\/issues\/(\d+)$/);
-        if (one) return ok({ id: 1000 + Number(one[1]), ...(mode === 'pr' ? { pull_request: {} } : {}) });
+        if (one) return ok({ number: Number(one[1]), title: 't', labels: [], state: 'open', id: 1000 + Number(one[1]), ...(mode === 'pr' ? { pull_request: {} } : {}) });
         throw new Error(`unexpected gh api ${method} ${endpoint}`);
       }),
     );
@@ -824,6 +832,20 @@ describe('GitHub sub-issues (REST)', () => {
     spies.pop()!.mockRestore();
     sub('403');
     await expect(gh().getSubIssues(1)).rejects.toThrow('HTTP 403');
+  });
+
+  test('a deleted epic has no children, and the links of the other epics are still synced', async () => {
+    sub('gone');
+    expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [] });
+    const issues = {
+      '7': { status: 'ready', epic_parent: 1, forge_parent: { synced: 1 } },
+      '8': { status: 'ready', epic_parent: 2 },
+    };
+    const next: Record<string, SubIssueEntry> = { ...issues };
+    const r = await syncSubIssues(gh(), issues, next, 'now');
+    expect(r).toMatchObject({ skipped: null, errors: [] });
+    expect(next['7']).toMatchObject({ epic_parent: null, forge_parent: { synced: null } });
+    expect(next['8']).toMatchObject({ epic_parent: 2, forge_parent: { synced: 2, read_at: 'now' } });
   });
 
   test('add posts the child global id and never sends replace_parent', async () => {
