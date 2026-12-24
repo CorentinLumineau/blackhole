@@ -905,8 +905,8 @@ describe('syncQueue — last_review', () => {
     expect(r.queue.issues['42'].last_review).toEqual(lr('changes_requested'));
   });
   test('cleared when the PR closed unmerged', () => {
-    const r = sync({ queue: queue(), issues: [issue(42)], prs: [pr(5825, { state: 'CLOSED', body: 'Part of #42' })] });
-    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready' });
+    const r = sync({ queue: queue({ review_iteration: 3 }), issues: [issue(42)], prs: [pr(5825, { state: 'CLOSED', body: 'Part of #42' })] });
+    expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', review_iteration: 0 });
     expect('last_review' in r.queue.issues['42']).toBe(false);
   });
   test('cleared when the entry switches to another own PR', () => {
@@ -969,6 +969,30 @@ describe('syncQueue — last_review', () => {
     test('the verdict kept across a promotion push is kept for all of them', () => {
       const out = run(two({ last_review: lr('approved') }, { last_review: lr('approved'), notes: 'artifact-unpromoted' }), { prs: [both({ headRefOid: 'bbb' })], promotedReviews: { '42': 'aaa' } });
       expect([out['41'].last_review, out['42'].last_review]).toEqual([lr('approved'), lr('approved')]);
+    });
+    test('an old verdict on an issue the forge did not list is cleared, so it cannot hold the review of the new head', () => {
+      const q = two({ last_review: lr('rethink') }, { last_review: lr('rethink') });
+      const out = run(q, { issues: [issue(41)], prs: [both({ headRefOid: 'bbb' })] });
+      for (const n of ['41', '42']) expect('last_review' in out[n]).toBe(false);
+      expect(run(q, { issues: [issue(41)] })['42'].last_review).toEqual(lr('rethink'));
+    });
+    test('a verdict with an unreadable date is older than any other', () => {
+      const bad = { ...lr('approved'), at: 'bad' };
+      for (const q of [two({ last_review: bad }, { last_review: lr('rethink') }), two({ last_review: lr('rethink') }, { last_review: bad })]) {
+        const out = run(q);
+        expect([out['41'].last_review, out['42'].last_review]).toEqual([lr('rethink'), lr('rethink')]);
+      }
+    });
+    test.each<[string, Record<string, unknown>]>([
+      ['another pull request', { pr: 5700 }],
+      ['no pull request', { pr: null, last_ci_fix: { pr: 5700, head_sha: 'zzz', at: 't' } }],
+    ])('rounds spent before, on %s, count for none of its issues', (_name, before) => {
+      const out = run(two({ ...before, review_iteration: 3 }, { review_iteration: 0 }));
+      expect([out['41'].pr, out['41'].review_iteration, out['42'].review_iteration]).toEqual([5825, 0, 0]);
+    });
+    test('rounds recorded for it before the link was written do count', () => {
+      const out = run(two({ pr: null, review_iteration: 1, last_ci_fix: { pr: 5825, head_sha: 'zzz', at: 't' } }, {}));
+      expect([out['41'].review_iteration, out['42'].review_iteration]).toEqual([1, 1]);
     });
     test('without a verdict or a round count nothing is added', () => {
       const out = run(two({}, {}));
