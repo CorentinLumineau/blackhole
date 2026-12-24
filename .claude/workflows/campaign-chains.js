@@ -559,6 +559,14 @@ const bugfixRequirement = (it, route) =>
       'and return a matching `decision_records[]` row with `kind: "root-cause"`.'
     : ''
 
+// phase-implement.md § `execution_mode` branches; a task type missing here is `standard`, the worker's default.
+const EXECUTION_MODE = { refactor: 'refactor-strict', docs: 'docs-only' }
+const executionModeDirective = (it, route) => {
+  // Only the lead's route is known here, and a refactor shares its chain with features and bug fixes. A docs lead keeps its mode: the audit asks its pull request for the Drift-Check Table.
+  const mode = membersOf(it).length > 1 && route?.task_type === 'refactor' ? undefined : EXECUTION_MODE[route?.task_type]
+  return mode ? ` This route has \`task_type: ${route.task_type}\`: work in \`execution_mode: ${mode}\`, whose gate says where the failing-tests-first mandate applies.` : ''
+}
+
 const implementPrompt = (it, route) =>
   `Implement ${context(it)} in its own worktree and open the pull request. ${implementPaths(it)} ` +
   // The agent starts in the orchestrator's checkout (often the plugin root): a branch made there moves the orchestrator.
@@ -567,7 +575,7 @@ const implementPrompt = (it, route) =>
   `Never check out, switch or create a branch in your starting cwd, the repo root (${repoRoot}) or the plugin root (${pluginRoot}). ` +
   'Keep the worktree on its named branch (never leave it on a detached HEAD; push with explicit refspec `git -C <worktree> push origin <branch>:<branch>` and report `branch`).' +
   (membersOf(it).length > 1 ? ` Make one commit per member, its message naming that issue, and give the pull request body one line per member: ${membersOf(it).map((n) => `Closes #${n}`).join(', ')}.` : '') +
-  `${bugfixRequirement(it, route)} Follow the implementer role contract.${briefOf(it)}`
+  `${bugfixRequirement(it, route)}${executionModeDirective(it, route)} Follow the implementer role contract.${briefOf(it)}`
 
 const auditModulesFor = (it, prNumber) =>
   agent(
