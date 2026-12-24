@@ -667,6 +667,60 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
   });
 
+  const LOG = 'documentation/reference/decision-log.md';
+  const logText = (date: string, ...rows: string[]): string => `---\nlast_updated: ${date}\n---\n\n${['| 1 |', ...rows].join('\n')}\n`;
+  /** p1 and p2 each write the decision log, and `extra` a source file, from a base dated 2026-01-01 with one row. */
+  const logFixture = (p1: string, p2: string, extra = false): string => {
+    const repo = makeTempDir('merge-tree-decision-log');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.mkdirSync(path.join(repo, path.dirname(LOG)), { recursive: true });
+    fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01'));
+    fs.writeFileSync(path.join(repo, 'a.ts'), 'x\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-q', '-m', 'base');
+    for (const [b, text] of [['p1', p1], ['p2', p2]] as const) {
+      git(repo, 'checkout', '-q', '-b', b, 'main');
+      fs.writeFileSync(path.join(repo, LOG), text);
+      if (extra) fs.writeFileSync(path.join(repo, 'a.ts'), `${b}\n`);
+      git(repo, 'commit', '-q', '-am', b);
+    }
+    return repo;
+  };
+
+  test.each([
+    ['on the same day', '2026-01-01', '2026-01-01'],
+    ['and one writes the date of a new day', '2026-01-02', '2026-01-01'],
+    ['and both write a date', '2026-01-02', '2026-01-03'],
+  ])('two PRs that only append rows to the decision log %s are no overlap', (_when, d1, d2) => {
+    const run = runner(logFixture(logText(d1, '| 2 |'), logText(d2, '| 3 |')));
+    expect(run(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('clean');
+  });
+
+  test.each([
+    ['edits a row', logText('2026-01-01').replace('| 1 |', '| 1 edited |\n| 3 |')],
+    ['removes a row', logText('2026-01-01', '| 3 |').replace('| 1 |\n', '')],
+    ['removes a row and writes a date', logText('2026-01-02', '| 3 |').replace('| 1 |\n', '')],
+    ['writes something else on the date line', logText('soon', '| 3 |')],
+  ])('a PR that %s of the decision log still overlaps', (_what, p2) => {
+    const run = runner(logFixture(logText('2026-01-01', '| 2 |'), p2));
+    expect(run(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
+  });
+
+  test('a source conflict next to appended decision log rows still overlaps', () => {
+    const run = runner(logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |'), true));
+    expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
+  });
+
+  test('at dispatch a parent PR that appends rows and writes the date is a pure row addition', () => {
+    const run = runner(logFixture(logText('2026-01-02', '| 2 |'), logText('2026-01-02')));
+    expect(pureAdditionFiles(run, 'main', 'p1', [LOG])).toEqual([LOG]);
+    // Only the date: no row was added.
+    expect(pureAdditionFiles(run, 'main', 'p2', [LOG])).toEqual([]);
+  });
+
   test('#1303 git channel: a same-line source conflict beside the INDEX row still conflicts', () => {
     const run = runner(indexFixture('1', '1'));
     expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');

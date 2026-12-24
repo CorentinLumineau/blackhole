@@ -4,7 +4,7 @@ summary: "A path regenerated wholesale from the merged tree, with a blocking sta
 status: accepted
 review_trigger: "on a change to the V-STACK-02 overlap predicate, or a request to exempt another path from it"
 created: 2026-11-18
-last_updated: 2026-11-26
+last_updated: 2026-12-25
 related:
   - documentation/decisions/ADR-051-stacking-only-overlap-strategy.md
   - documentation/decisions/ADR-031-generate-documentation-index.md
@@ -251,3 +251,10 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   `mapStackMergeAfter` still unions `merge_after` with `stacked_on` whether `stack-native` returned
   `created`, `extended`, or `manual`, so merge-time ordering matches manual stacks even when native
   creation falls back.
+- **2026-12-25 - append-only rows in `documentation/reference/decision-log.md` (#3197).** Almost every
+  PR adds rows at the end of the decision log, so any two open PRs conflicted there and the younger one
+  was refused (#3195 over #3194, #3196 over both). The file joins `APPEND_ONLY_PATHS` under the terms of
+  the 2026-11-25 amendment. One removed line is allowed in such a file: the `last_updated:` date, replaced
+  by another date, because `decision-log-append.ts` sets it to the day of the run. Every other removed or
+  edited line, a rotation included, stays an overlap. At merge time the rows resolve as a two-sided
+  insertion and the later date wins (`merge-conflict-protocol.md` class 3).

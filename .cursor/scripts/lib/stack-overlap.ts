@@ -18,11 +18,11 @@ export const STACK_DEPTH_CAP = 4;
 export const REGENERATED_PATHS: ReadonlySet<string> = new Set([ROOT_DOC_INDEX_PATH]);
 
 /**
- * Hand-appended index files whose conflict is not a stack overlap while both PRs only add rows
- * (ADR-055 amendment). Unlike `REGENERATED_PATHS` no tool regenerates them, so the exemption
- * is conditional: it holds only when neither side removed or edited a line (`onlyAddsLines`).
+ * Row tables whose conflict is not a stack overlap while both PRs only add rows
+ * (ADR-055 amendments). Unlike `REGENERATED_PATHS` no tool regenerates them, so the exemption
+ * is conditional: it holds only when neither side removed or edited a row (`onlyAddsLines`).
  */
-export const APPEND_ONLY_PATHS: ReadonlySet<string> = new Set(['documentation/decisions/INDEX.md']);
+export const APPEND_ONLY_PATHS: ReadonlySet<string> = new Set(['documentation/decisions/INDEX.md', 'documentation/reference/decision-log.md']);
 
 /**
  * `files` minus the exact members of `regenerated` and, when `buildOutput` holds, every path in a
@@ -161,7 +161,7 @@ const withRenames = (git: (args: string[]) => GitResult, a: string, b: string, t
   return widened;
 };
 
-/** True when, against their merge base, both `a` and `b` add lines to `file` and delete none. Any doubt is false. */
+/** True when, against their merge base, both `a` and `b` only add lines to `file` (`addsLinesSince`). Any doubt is false. */
 export const onlyAddsLines = (git: (args: string[]) => GitResult, a: string, b: string, file: string): boolean => {
   const mb = git(['merge-base', a, b]);
   const base = mb.stdout.trim();
@@ -170,14 +170,24 @@ export const onlyAddsLines = (git: (args: string[]) => GitResult, a: string, b: 
 };
 
 /**
- * True when `rev` adds lines to `file` and deletes none since `base`. Absent at the base means the
- * file is created, an add/add conflict candidate and never a row addition. Any doubt is false.
+ * True when `rev` adds lines to `file` and deletes none since `base`, a new `last_updated:` date aside: the writer
+ * of the decision log sets that line to the day of the run, so the first append of a day replaces it. Absent at the
+ * base means the file is created, an add/add conflict candidate and never a row addition. Any doubt is false.
  */
 const addsLinesSince = (git: (args: string[]) => GitResult, base: string, rev: string, file: string): boolean => {
   if (git(['cat-file', '-e', `${base}:${file}`]).code !== 0) return false;
   const r = git(['diff', '--numstat', '--no-renames', base, rev, '--', file]);
   const m = /^(\d+)\t(\d+)\t/.exec(r.stdout);
-  return r.code === 0 && m !== null && Number(m[1]) > 0 && Number(m[2]) === 0;
+  if (r.code !== 0 || m === null) return false;
+  const [added, deleted] = [Number(m[1]), Number(m[2])];
+  return added > deleted && (deleted === 0 || (deleted === 1 && replacesDate(git, base, rev, file)));
+};
+
+/** True when the diff of `file` takes out one `last_updated:` date line and puts one in. */
+const replacesDate = (git: (args: string[]) => GitResult, base: string, rev: string, file: string): boolean => {
+  const r = git(['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', base, rev, '--', file]);
+  const dates = (sign: string): number => r.stdout.split('\n').filter((l) => l.startsWith(sign) && /^last_updated: \d{4}-\d{2}-\d{2}$/.test(l.slice(1))).length;
+  return r.code === 0 && dates('-') === 1 && dates('+') === 1;
 };
 
 /**

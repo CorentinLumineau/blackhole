@@ -59,7 +59,8 @@ A conflict hunk is **mechanical** iff it matches one of:
 3. **Pure two-sided insertion.** Both `<<<<<<<`/`>>>>>>>` sides *add* content at the same anchor
    point and neither side deletes or modifies a line the other side also touches (e.g.
    changelog/list appends). Resolution: keep both insertions, ours-then-theirs order, remove
-   conflict markers.
+   conflict markers. In an `APPEND_ONLY_PATHS` file (ADR-055) a hunk where both sides replaced only the
+   `last_updated:` date belongs here too: keep one line, with the later date.
 4. **Import-block reordering** with no changed import targets — only ordering/whitespace differs
    within an import/require block. Resolution: keep the union of imports, run the project's
    format/lint autofix command to normalize order.
