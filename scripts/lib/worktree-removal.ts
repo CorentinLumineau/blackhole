@@ -88,6 +88,8 @@ const refuse = (reason: RemovalRefusal): RemovalVerdict => ({ ok: false, reason 
 
 const IGNORED_STATE_PATHS = ['.blackhole/queue.json', '.blackhole/findings-ledger.json', '.blackhole/plans', '.blackhole/staged'];
 const NO_LOCKS = '--no-optional-locks';
+/** Names the untracked mode, because `status.showUntrackedFiles=no` would hide files that a removal deletes. */
+const STATUS = [NO_LOCKS, 'status', '--porcelain', '--untracked-files=normal'];
 const ACTIVITY_FILES = ['HEAD', 'index', 'logs/HEAD'];
 
 const fileMtimeMs = (p: string): number | null => {
@@ -172,7 +174,7 @@ export function assessWorktreeRemoval(wt: RemovalTarget, ctx: RemovalContext): R
   });
   if (nested) return refuse('contains-worktree');
 
-  const state = ctx.git(wt.path, [NO_LOCKS, 'status', '--porcelain', '--ignored', '--', ...IGNORED_STATE_PATHS]);
+  const state = ctx.git(wt.path, [...STATUS, '--ignored', '--', ...IGNORED_STATE_PATHS]);
   if (!state.ok) return refuse('status-failed');
   if (state.stdout.trim() !== '') return refuse('ignored-campaign-state');
 
@@ -185,7 +187,7 @@ export function assessWorktreeRemoval(wt: RemovalTarget, ctx: RemovalContext): R
     if (recent) return recent;
   }
 
-  const status = ctx.git(wt.path, [NO_LOCKS, 'status', '--porcelain']);
+  const status = ctx.git(wt.path, STATUS);
   if (!status.ok) return refuse('status-failed');
   if (status.stdout.trim() !== '') return refuse('dirty-worktree');
 
