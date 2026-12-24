@@ -5,7 +5,7 @@ import { isCampaignWorkerBranch } from './campaign-branch.ts';
 import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
-import { assessWorktreeRemoval, type PrLists, type RemovalContext, type RemovalRefusal, type StaleWorktreeReport } from './worktree-removal.ts';
+import { assessWorktreeRemoval, type PrListReader, type RemovalContext, type RemovalRefusal, type StaleWorktreeReport } from './worktree-removal.ts';
 
 export type GitRun = { ok: boolean; code: number; stdout: string; stderr: string };
 export type GitRunner = (cwd: string, args: string[]) => GitRun;
@@ -52,30 +52,46 @@ export type MergedBranchCleanupReport = {
 
 const HEX_40 = /^[0-9a-f]{40}$/i;
 
+/** The forge reads of a sweep. */
+export type PrReads = Pick<ForgeAdapter, 'prList' | 'closedPrsOf'>;
+
 const PR_LIST_START_LIMIT = 100;
 const PR_LIST_MAX_LIMIT = 6400;
 
 /**
- * Reads a whole PR state list. `prList` takes only a limit, so a list is complete when it comes back
+ * Reads the whole open PR list. `prList` takes only a limit, so a list is complete when it comes back
  * shorter than the limit asked for; a full page grows the limit (x4) and re-reads, up to
  * PR_LIST_MAX_LIMIT, past which the list is reported `truncated` rather than trusted.
  */
-export async function listAllPrs(
-  adapter: Pick<ForgeAdapter, 'prList'>,
-  state: 'open' | 'closed',
-): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+async function listOpenPrs(adapter: Pick<ForgeAdapter, 'prList'>): Promise<{ prs: ForgePr[]; truncated: boolean }> {
   for (let limit = PR_LIST_START_LIMIT; ; limit *= 4) {
-    const prs = await adapter.prList({ state, limit });
+    const prs = await adapter.prList({ state: 'open', limit });
     if (prs.length < limit) return { prs, truncated: false };
     if (limit >= PR_LIST_MAX_LIMIT) return { prs, truncated: true };
   }
 }
 
-/** Reads both PR state lists once; the passes of one sweep share the result. */
-export async function loadPrLists(adapter: Pick<ForgeAdapter, 'prList'>): Promise<PrLists> {
-  const [open, closed] = await Promise.all([listAllPrs(adapter, 'open'), listAllPrs(adapter, 'closed')]);
-  return { open: open.prs, closed: closed.prs, openTruncated: open.truncated };
-}
+/**
+ * The PR lists the passes of one sweep share: the open list is read once, and the closed PRs once per branch. The first
+ * read also covers `later`, the branches a later pass will ask for, because not every forge can look up a single branch.
+ */
+export const prListReader = (adapter: PrReads, later: () => readonly string[] = () => []): PrListReader => {
+  let open: ReturnType<typeof listOpenPrs> | undefined;
+  const asked = new Set<string>();
+  const closed: ForgePr[] = [];
+  let closedTruncated = false;
+  return async (branches) => {
+    const missing = [...new Set([...branches, ...(asked.size === 0 ? later() : [])])].filter((branch) => !asked.has(branch));
+    const [openList, found] = await Promise.all([
+      (open ??= listOpenPrs(adapter)),
+      missing.length > 0 ? adapter.closedPrsOf(missing) : { prs: [], truncated: false },
+    ]);
+    for (const branch of missing) asked.add(branch);
+    closed.push(...found.prs);
+    closedTruncated ||= found.truncated;
+    return { open: openList.prs, closed, openTruncated: openList.truncated, closedTruncated };
+  };
+};
 
 /** Default git runner: runs `git -C <cwd>` with inherited GIT_DIR/GIT_WORK_TREE/GIT_INDEX_FILE cleared. */
 export const defaultGit: GitRunner = (cwd, args) => {
@@ -241,11 +257,11 @@ export type SweepMergedBranchesOptions = {
   targetBranch?: string;
   remote?: string;
   dryRun?: boolean;
-  adapter: Pick<ForgeAdapter, 'prList'>;
+  adapter: PrReads;
   git?: GitRunner;
   realpath?: (p: string) => string;
-  /** Shared PR lists; fetched from `adapter` when omitted. */
-  prLists?: PrLists | (() => Promise<PrLists>);
+  /** Shared PR lists; read from `adapter` when omitted. */
+  prLists?: PrListReader;
   /** Issue number to live peer session, from the peer registry. */
   peerClaims?: Readonly<Record<string, string>>;
   peersUnreadable?: boolean;
@@ -277,7 +293,7 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
   const wtRes = git(opts.repoRoot, ['worktree', 'list', '--porcelain']);
   if (!wtRes.ok) throw new Error(`git worktree list failed: ${wtRes.stderr.trim()}`);
 
-  const lists = typeof opts.prLists === 'function' ? await opts.prLists() : (opts.prLists ?? (await loadPrLists(opts.adapter)));
+  const lists = await (opts.prLists ?? prListReader(opts.adapter))(candidates.map((c) => c.branch));
   const { open: openPrs, closed: closedPrs } = lists;
 
   const worktrees = parseWorktreeList(wtRes.stdout);
@@ -317,7 +333,7 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
     const mergedPr = pickLatestMergedPr(closedPrs, branch);
     if (!mergedPr) {
       const closedUnmerged = closedPrs.find((p) => p.headRefName === branch);
-      const reason = closedUnmerged ? 'closed-unmerged' : 'no-merged-pr';
+      const reason = lists.closedTruncated ? 'closed-list-truncated' : closedUnmerged ? 'closed-unmerged' : 'no-merged-pr';
       results.push({
         branch,
         pr: closedUnmerged?.number ?? null,

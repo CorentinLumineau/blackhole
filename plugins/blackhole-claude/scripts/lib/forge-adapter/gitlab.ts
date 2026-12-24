@@ -367,6 +367,13 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     return listCli<GlabMrRow>(args, limit).map(mapMr);
   }
 
+  async closedPrsOf(branches: readonly string[]): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+    const lists = branches.flatMap((branch) =>
+      ['--merged', '--closed'].map((state) => listCli<GlabMrRow>(['mr', 'list', ...this.repoFlag(), '--source-branch', branch, state], API_PAGE)),
+    );
+    return { prs: lists.flat().map(mapMr), truncated: lists.some((list) => list.length >= API_PAGE) };
+  }
+
   async prView(number: number): Promise<ForgePr> {
     return mapMr(runGlabJson<GlabMrRow>(['mr', 'view', String(number), ...this.repoFlag()]));
   }

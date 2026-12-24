@@ -10,8 +10,9 @@ import {
   type GitRun,
   defaultGit,
   type GitRunner,
+  type PrReads,
 } from './merged-branch-cleanup.ts';
-import type { ForgeAdapter, ForgePr } from './forge-adapter/types.ts';
+import type { ForgePr } from './forge-adapter/types.ts';
 
 const HEAD_SHA = '1111111111111111111111111111111111111111';
 const OTHER_SHA = '2222222222222222222222222222222222222222';
@@ -31,8 +32,9 @@ const makePr = (overrides: Partial<ForgePr>): ForgePr => ({
   ...overrides,
 });
 
-const makeAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): Pick<ForgeAdapter, 'prList'> => ({
-  prList: async (filter) => (filter?.state === 'open' ? openPrs : closedPrs),
+const makeAdapter = (openPrs: ForgePr[], closedPrs: ForgePr[]): PrReads => ({
+  prList: async () => openPrs,
+  closedPrsOf: async () => ({ prs: closedPrs, truncated: false }),
 });
 
 describe('parsers', () => {
@@ -398,6 +400,10 @@ describe('sweepMergedBranches', () => {
           prListCalls++;
           return [];
         },
+        closedPrsOf: async () => {
+          prListCalls++;
+          return { prs: [], truncated: false };
+        },
       },
       git,
       realpath: (p) => p,
@@ -416,13 +422,12 @@ describe('sweepMergedBranches', () => {
       if (args[0] === 'branch' && args[1] === '-D') return ok('');
       return fail('unexpected');
     };
-    const adapter: Pick<ForgeAdapter, 'prList'> = {
+    const adapter: PrReads = {
       prList: async (filter) =>
-        filter?.state === 'open'
-          ? Array.from({ length: filter.limit ?? 0 }, (_, i) =>
-              makePr({ number: 1000 + i, headRefName: `feature/x-${i}`, state: 'OPEN', mergedAt: null }),
-            )
-          : [makePr({})],
+        Array.from({ length: filter?.limit ?? 0 }, (_, i) =>
+          makePr({ number: 1000 + i, headRefName: `feature/x-${i}`, state: 'OPEN', mergedAt: null }),
+        ),
+      closedPrsOf: async () => ({ prs: [makePr({})], truncated: false }),
     };
 
     const report = await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
@@ -440,15 +445,15 @@ describe('sweepMergedBranches', () => {
       return fail('unexpected');
     };
     const child = makePr({ number: 200, headRefName: 'antigravity/issue-20', baseRefName: 'antigravity/issue-10', state: 'OPEN', mergedAt: null });
-    const adapter: Pick<ForgeAdapter, 'prList'> = {
+    const adapter: PrReads = {
       prList: async (filter) => {
-        if (filter?.state !== 'open') return [makePr({})];
-        limits.push(filter.limit ?? 0);
+        limits.push(filter?.limit ?? 0);
         const filler = Array.from({ length: 100 }, (_, i) =>
           makePr({ number: 1000 + i, headRefName: `feature/x-${i}`, state: 'OPEN', mergedAt: null }),
         );
-        return filter.limit === 100 ? filler : [...filler, child];
+        return filter?.limit === 100 ? filler : [...filler, child];
       },
+      closedPrsOf: async () => ({ prs: [makePr({})], truncated: false }),
     };
 
     const report = await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
@@ -480,6 +485,41 @@ describe('sweepMergedBranches', () => {
     expect(calls.some((a) => a[0] === 'push')).toBe(false);
   });
 
+  test('asks for the closed pull requests of the candidate branches only, once', async () => {
+    const asked: string[][] = [];
+    const states: unknown[] = [];
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\nantigravity/issue-11|${HEAD_SHA}\nfeat/other|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      return ok('');
+    };
+    const adapter: PrReads = {
+      prList: async (filter) => (states.push(filter?.state), []),
+      closedPrsOf: async (branches) => (asked.push([...branches]), { prs: [makePr({})], truncated: false }),
+    };
+
+    await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
+
+    expect(asked).toEqual([['antigravity/issue-10', 'antigravity/issue-11']]);
+    expect(states).toEqual(['open']);
+  });
+
+  test.each([
+    ['no pull request', []],
+    ['only an unmerged one', [makePr({ state: 'CLOSED', mergedAt: null })]],
+  ])('a branch with %s in a cut closed list is reported as undecided, not as unmerged', async (_name, prs) => {
+    const git: GitRunner = (_cwd, args) => {
+      if (args[0] === 'for-each-ref') return ok(`antigravity/issue-10|${HEAD_SHA}\n`);
+      if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
+      return fail('unexpected');
+    };
+    const adapter: PrReads = { prList: async () => [], closedPrsOf: async () => ({ prs, truncated: true }) };
+
+    const report = await sweepMergedBranches({ repoRoot: '/repo', lane: 'antigravity', adapter, git, realpath: (p) => p });
+
+    expect(report.results[0]).toMatchObject({ status: 'skipped', local: { outcome: 'skipped', reason: 'closed-list-truncated' } });
+  });
+
   test('a throwing prList deletes nothing and rejects', async () => {
     const calls: string[][] = [];
     const git: GitRunner = (_cwd, args) => {
@@ -488,10 +528,11 @@ describe('sweepMergedBranches', () => {
       if (args[0] === 'worktree' && args[1] === 'list') return ok('worktree /repo\nbranch refs/heads/main\n');
       return fail('unexpected');
     };
-    const adapter: Pick<ForgeAdapter, 'prList'> = {
+    const adapter: PrReads = {
       prList: async () => {
         throw new Error('forge down');
       },
+      closedPrsOf: async () => ({ prs: [makePr({})], truncated: false }),
     };
 
     await expect(
