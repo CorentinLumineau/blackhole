@@ -358,7 +358,7 @@ async function main() {
         '       bun run scripts/validate-worker-json.ts --role <planner|implementer|reviewer|router|investigator|hunter|auditor> (--file <path> | --json <string>) [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       bun run scripts/validate-worker-json.ts --role <role> --recover-transcript <path> [--campaign-dir <abs .blackhole> --issue <N>] [--receipt <abs wave-receipt.json> --issue <N>]\n' +
         '       --receipt refuses a return the wave receipt does not hold for (role, issue) (V-WAVE-02); it requires --issue\n' +
-        '       --print <reformulation-comment|partial-notes|partial-status> also writes that text of a valid --file or --json return\n' +
+        '       --print <reformulation-comment|partial-notes|partial-status|partial-brief> also writes that text of a valid --file or --json return\n' +
         '       add --enum-source <tree root> to any of the above to read the role schema enums\n' +
         '       from that tree instead of this one — role resolution stays local (exit 2 when the\n' +
         '       named tree holds no validator module, or when the flag carries no value)',

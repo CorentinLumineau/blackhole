@@ -18,10 +18,12 @@ export type PushRefusal =
   | 'secret-found'
   | 'scan-failed'
   | 'push-failed'
-  | 'head-moved';
+  | 'other-push-url';
 
 export type RecoveredPush =
   | { outcome: 'pushed' | 'nothing-to-push'; branch: string; sha: string; commits: number }
+  /** `sha` is pushed, and the worktree has moved to `later` since: its worker has not ended. */
+  | { outcome: 'pushed-behind'; branch: string; sha: string; commits: number; later: string }
   | { outcome: 'refused'; reason: PushRefusal; branch: string | null; detail?: string };
 
 export type RecoveredPushOptions = {
@@ -63,6 +65,11 @@ export function pushRecovered({ repoRoot, worktree, issue, lane, targetBranch, g
   if (!gitDir.ok) return refuse('git-failed', gitDir.stderr);
   if (fs.existsSync(path.join(gitDir.stdout.trim(), 'index.lock'))) return refuse('worktree-in-use', 'index.lock');
 
+  // Everything below is judged against what `origin` is fetched from, so a push must not go anywhere else.
+  const urls = [['--all'], ['--push', '--all']].map((which) => git(worktree, ['remote', 'get-url', ...which, REMOTE]));
+  if (urls.some((u) => !u.ok)) return refuse('git-failed', urls.map((u) => u.stderr).join(''));
+  if (lines(urls[1].stdout).some((url) => url !== lines(urls[0].stdout)[0])) return refuse('other-push-url');
+
   const fetched = git(repoRoot, ['fetch', '--quiet', '--prune', REMOTE]);
   if (!fetched.ok) return refuse('fetch-failed', fetched.stderr);
 
@@ -94,6 +101,7 @@ export function pushRecovered({ repoRoot, worktree, issue, lane, targetBranch, g
 
   const pushed = git(worktree, ['push', '--quiet', '--no-follow-tags', REMOTE, `${sha}:refs/heads/${branch}`]);
   if (!pushed.ok) return refuse('push-failed', pushed.stderr);
-  if (git(worktree, ['rev-parse', 'HEAD']).stdout.trim() !== sha) return refuse('head-moved', `${sha} is pushed, and a later commit is not`);
+  const later = git(worktree, ['rev-parse', 'HEAD']).stdout.trim();
+  if (later !== sha) return { outcome: 'pushed-behind', branch, sha, commits: commits.length, later };
   return { outcome: 'pushed', branch, sha, commits: commits.length };
 }
