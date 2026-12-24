@@ -4,7 +4,7 @@ summary: "Commands, fixture kinds, lock refresh, provenance and exemption-budget
 status: current
 review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows"
 created: 2026-12-11
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - documentation/decisions/ADR-135-tiered-behavioural-eval-harness.md
   - documentation/reference/enforcement-inventory.json
@@ -73,7 +73,7 @@ What stays open:
 
 - No setting changes. `low` is enough for what the router's fixture asserts. The fixture does not assert `body_hash`, and two of the three runs at `low` returned a wrong one (the text was hashed with a trailing newline), against none at `medium` and `high`. The sandbox denies the script that computes it in a campaign. The one lost run, at `medium`, kept the flag but returned an error because its hash command was denied. The reviewer held 17 of 18 runs at `low` and at `medium` and 18 of 18 at `high`, but its diffs are small and each carries an obvious planted defect, so the fixtures cannot show what `high` buys on a real pull request.
 - Three runs per fixture and level cannot separate close levels: 3/3 has a 95% interval of 0.29 to 1.
-- The reviewer and the implementer run on Opus in a campaign; their fixtures do not.
+- The reviewer and the implementer run on Opus in a campaign for some issues, such as one flagged for a security review; none of their fixtures runs on Opus.
 - `implementer`: the dispatch gate came before any change in nine of nine runs. All nine held, and none ended on the limit of 60 turns. `low` and `medium` cost about the same, `high` about a third more, for the same result. The fixture is one small function, so it cannot show what a higher level buys on a larger issue, and the setting stays. Its prompt says that the sandbox denies `git -C`, which the implementer's instructions ask for: a run without that sentence can stop as `blocked`.
 - `coordinator`, `orchestrator`, `planner`, `investigator` and `hunter` held all 45 runs, so no level failed and none can be called better: no setting changes. Each fixture is one short task that asks for decisions as JSON, because the sandbox denies spawning agents and most scripts. It shows that the role decides by its rules, not that it carries the decision out, and it cannot show what a higher level buys in a long session. `low` ran first in each trial and paid for writing the prompt cache, so its cost is not comparable with the other two; the output tokens are.
 - `auditor` has no live fixture. What it delivers is written by `audit-route.ts run` and by a draft pull request, and the sandbox denies the script. A run could only show the findings in its last message, which is the hunter's work and not what sets the auditor apart.

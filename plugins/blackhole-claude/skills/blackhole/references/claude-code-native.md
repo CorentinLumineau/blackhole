@@ -160,7 +160,9 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
    still set after `decide` is gated like any other, since the gate refuses a missing investigation
    artifact. Any gate result other than the integer 0 parks the issue, or stages its concept when a
-   design flag is set, and no implementer is spawned.
+   design flag is set, and no implementer is spawned. The implementer and the reviewer run on `opus` when the
+   route has `security_review_required: true`, and on `sonnet` otherwise: a low security confidence turns on the
+   security review mode, not the premium model.
 
 An `outcome` of `park`, `investigate` (from `decide`) or `design-concept` is the orchestrator's to record and park.
 From `dispatch`, an `implement` outcome carries a pull request; one whose `review` is `null` or has `status: "error"` still needs its review.

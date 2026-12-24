@@ -1358,6 +1358,59 @@ describe('dispatch reviewer mode and implementer return', () => {
   });
 });
 
+describe('dispatch worker models', () => {
+  const ROLES = ['implementer', 'reviewer'] as const;
+  const modelsFor = async (route: object) => {
+    const { calls } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route }] }, { agent: answer({ exit: 0 }) });
+    return Object.fromEntries(ROLES.map((name) => [name, byRole(calls, name).map((c) => c.opts.model)]));
+  };
+
+  test.each<[string, object, string]>([
+    ['the security flag', { security_review_required: true }, 'opus'],
+    ['the security flag, whatever its confidence', { security_review_required: true, confidence: { security: 10 } }, 'opus'],
+    ['the security flag, whatever the rest of the route', { security_review_required: true, task_type: 'docs', plan_mode: 'skip', ui: true }, 'opus'],
+    ['no flag', {}, 'sonnet'],
+    ['no flag, whatever the rest of the route', { security_review_required: false, task_type: 'docs', plan_mode: 'skip', ui: true }, 'sonnet'],
+    ['a low security confidence without the flag', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD - 1 } }, 'sonnet'],
+    ['a flag that is not the boolean true', { security_review_required: 'true' }, 'sonnet'],
+  ])('%s sets the model of the implementer and the reviewer', async (_name, route, model) => {
+    expect(await modelsFor(route)).toEqual({ implementer: [model], reviewer: [model] });
+  });
+
+  test('each issue of a wave gets the models of its own route', async () => {
+    const issues = [{ issue: 1, route: { security_review_required: true } }, { issue: 2, route: {} }];
+    const { calls } = await run({ mode: 'dispatch', ...BASE, issues }, { agent: answer({ exit: 0 }) });
+    const models = Object.fromEntries(calls.map((c) => [c.opts.label, c.opts.model]));
+    expect(models).toMatchObject({ 'implement #1': 'opus', 'review #1': 'opus', 'implement #2': 'sonnet', 'review #2': 'sonnet' });
+  });
+
+  // Every spawn with its model, read from the source: a run would leave out the spawns it does not reach.
+  const SPAWNS = [...SOURCE.matchAll(/agentType: (?:role\()?'([\w-]+)'\)?, model: (.+?), label: /g)].map(([, name, model]) => ({ name, fixed: /^'\w+'$/.test(model) }));
+
+  test('the raised roles and their models match the tables of model-routing.md', async () => {
+    const routing = reference('model-routing.md');
+    const cellsUnder = (heading: string, firstCell: string) => {
+      const section = routing.split(`\n${heading}`)[1]?.split(/\n#{2,3} /)[0];
+      if (section === undefined) throw new Error(`model-routing.md has no heading ${heading}`);
+      const rows = section.split('\n').filter((line) => line.startsWith('|')).map((line) => line.split('|').slice(1, -1).map((cell) => cell.replaceAll('**', '').trim()));
+      const row = rows.find((cells) => cells[0] === firstCell);
+      if (!row) throw new Error(`model-routing.md ${heading} has no row ${firstCell}`);
+      return row;
+    };
+    const codeWords = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    const familyOf = (tierCell: string) => /\w+/.exec(cellsUnder('### Claude Code', `\`${codeWords(tierCell)[0]}\``)[1])![0].toLowerCase();
+    const [, spawns, bumped] = cellsUnder('### Route-derived tier bumps', '`route.security_review_required: true`');
+    const raised = codeWords(spawns.replace(/\(.*?\)/g, '')).sort();
+
+    expect(SPAWNS).toHaveLength(SOURCE.match(/\bagent\(/g)!.length);
+    expect([...new Set(SPAWNS.filter((s) => !s.fixed).map((s) => s.name))].sort()).toEqual(raised);
+    expect(SPAWNS.filter((s) => s.fixed && raised.includes(s.name))).toEqual([]);
+    const base = Object.fromEntries(ROLES.map((name) => [name, [familyOf(cellsUnder('### Base tier by role and track', `\`${name}\``)[1])]]));
+    expect(await modelsFor({ security_review_required: true })).toEqual(Object.fromEntries(ROLES.map((name) => [name, [familyOf(bumped)]])));
+    expect(await modelsFor({ security_review_required: false })).toEqual(base);
+  });
+});
+
 describe('dispatch reviewer required audit modules', () => {
   test('computes required modules via audit-context.ts --required-modules and names them in the reviewer prompt', async () => {
     const ctx = {

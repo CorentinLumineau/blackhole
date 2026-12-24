@@ -71,6 +71,9 @@ Apply after base tier. Take the **maximum** tier when multiple rows match.
 | Issue label `size:l` | `implementer` | `standard` (already default) |
 | `review_iteration` ≥ 3 on queue entry | `reviewer`, next `implementer` respawn | `premium` |
 
+The security row reads the recorded flag. A low `route.confidence.security` turns on the security review mode
+(`review-core.md` § Security-mode review) but raises no tier, so the extra cost stays on flagged issues.
+
 ### Tier ordering
 
 `economy` < `standard` < `premium` (cheapest capable → most capable).

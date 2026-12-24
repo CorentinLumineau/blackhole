@@ -4,7 +4,7 @@ summary: "Adaptive phase routing architecture — router-agent flag contract and
 status: current
 review_trigger: "on ADR-004 amendment"
 created: 2026-07-08
-last_updated: 2026-07-08
+last_updated: 2026-12-24
 related:
   - documentation/decisions/ADR-004-adaptive-phase-routing.md
   - documentation/decisions/ADR-001-five-phase-lifecycle.md
@@ -41,8 +41,8 @@ Seven agents, each with one job:
 | `router` | Classifies each issue into the complete `route{}` object in one pass; never plans, implements, or spawns workers | sonnet |
 | `investigator` | Evidence-gathering only — `research` (external docs/changelog lookup) and `investigate` (root-cause hypothesis loop) sub-modes; never plans or implements | sonnet |
 | `planner` | Produces plan/design artifacts across four tracks: `skip`, `quick`, `standard`, `design` | sonnet |
-| `implementer` | Builds in an isolated git worktree, TDD-first, execution discipline set by `task_type` | sonnet |
-| `reviewer` | Audits every PR; security-mode when flagged; docs-only and skip-mode get their own compensating checks | sonnet |
+| `implementer` | Builds in an isolated git worktree, TDD-first, execution discipline set by `task_type` | sonnet; opus when security-flagged |
+| `reviewer` | Audits every PR; security-mode when flagged; docs-only and skip-mode get their own compensating checks | sonnet; opus when security-flagged |
 
 `router` and `investigator` are new. `planner` and `implementer` are extended (new tracks / new
 execution modes) — their core default behavior (a normal feature or bugfix, full plan, standard
