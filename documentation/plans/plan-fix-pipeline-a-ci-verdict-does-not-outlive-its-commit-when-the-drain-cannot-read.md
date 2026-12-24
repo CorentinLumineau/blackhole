@@ -21,6 +21,9 @@ A red CI verdict of an older commit never plans a `ci-fix`, also when the CI dra
 - `scripts/lib/forge-sync.test.ts`
 - `src/references/ci-pipeline.md`
 - `src/references/gate-modules/11-promote-review-artifact.md`
+- `scripts/lib/ci-watch.ts` (header comment, added in review)
+- `documentation/decisions/ADR-146-async-ci-mode.md` (one sentence, added in review)
+- `documentation/reference/decision-log.md` (the decision records)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 ## Documentation Impact
