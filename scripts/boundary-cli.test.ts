@@ -153,6 +153,20 @@ describe('a listed campaign that is given something off the list', () => {
     expect(run(outside, 'forge-scope', 'list', 'gh', 'issue', 'list', { CAMPAIGN_CONFIG: scratch })).toMatchObject(REFUSED);
   });
 
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('doc-lifecycle-sweep points gh at the origin host when the config names no forge', () => {
+    const dir = campaign('gitea-origin', 'https://gitea.work.example/acme/widgets.git');
+    fs.writeFileSync(state(dir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', boundary: { forge_hosts: ['gitea.work.example'] } }));
+    fs.writeFileSync(state(dir, 'queue.json'), JSON.stringify({ issues: { 7: { status: 'merged' } } }));
+    const seen = path.join(root, 'gh-host');
+    const own = path.join(root, 'gh-bin');
+    fs.mkdirSync(own);
+    writeBunCliStub(own, 'gh', `require('fs').writeFileSync(${JSON.stringify(seen)}, String(process.env.GH_HOST)); console.log('[]')`);
+    fs.mkdirSync(path.join(dir, 'documentation', 'plans'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'documentation', 'plans', 'a.md'), '---\ntype: plan\nstatus: current\nissue: 7\nreview_trigger: on release\ncreated: 2026-01-01\nlast_updated: 2026-01-01\n---\n\n# Plan - Issue #7\n');
+    const r = spawnSync('bun', [path.join(import.meta.dir, 'doc-lifecycle-sweep.ts'), '--repo-root', dir, '--apply'], { cwd: dir, encoding: 'utf-8', env: { ...env, PATH: `${own}${path.delimiter}${env.PATH}` } });
+    expect({ status: r.status, host: fs.existsSync(seen) ? fs.readFileSync(seen, 'utf-8') : null }).toEqual({ status: 0, host: 'gitea.work.example' });
+  });
+
   test('initiative-claim given the campaign by --campaign-dir checks the checkout it runs in', () => {
     expect(run(elsewhere, 'initiative-claim', '--campaign-dir', state(listed), '--initiative', 'a', '--milestone', 'M1')).toMatchObject(REFUSED);
   });

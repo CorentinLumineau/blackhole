@@ -338,6 +338,7 @@ describe('guardForge', () => {
     expect(pinnedEnv(dir)).toEqual({});
     expect(pinnedEnv(dir, { GITEA_TOKEN: 't' })).toEqual({ GITEA_TOKEN: 't', GITEA_CLI_HOST: 'http://forge.work.example:3000' });
     expect(pinnedEnv(dir, { GITEA_TOKEN: 't', GITEA_SERVER_URL: 'x' })).not.toHaveProperty('GITEA_CLI_HOST');
+    expect(pinnedEnv(at('gitea', 'https://forge.work.example/gitea/acme/widgets.git'), { GITEA_TOKEN: 't' })).toMatchObject({ GITEA_CLI_HOST: 'https://forge.work.example/gitea' });
   });
 
   test('a variable of the owner wins when listed, and is refused when not', () => {
@@ -419,6 +420,15 @@ describe('guardForge with the call it is for', () => {
     expect(env).toEqual({ GH_HOST: 'forge.work.example' });
     git('remote', 'set-url', 'origin', 'https://forge.home.example/a/b.git');
     expect(() => guardCheckout(linked, {}, {})).toThrow('"forge.home.example"');
+    // A repository of another owner: git refuses it, the campaign is still found.
+    const owner = process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+    process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1';
+    try {
+      expect(() => guardCheckout(linked, {}, {})).toThrow('boundary.forge_hosts');
+    } finally {
+      if (owner === undefined) delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER;
+      else process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = owner;
+    }
     expect(() => guardCheckout(plain('https://forge.home.example/a/b.git'), {}, {})).not.toThrow();
   });
 });

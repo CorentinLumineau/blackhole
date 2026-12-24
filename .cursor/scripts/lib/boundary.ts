@@ -24,17 +24,21 @@ const gitText = (args: string[]): string => {
   return r.status === 0 ? r.stdout.trim() : '';
 };
 
+/** The path after `gitdir:` in a `.git` file. */
+const gitdirOf = (dir: string): string => path.resolve(dir, fs.readFileSync(path.join(dir, '.git'), 'utf-8').replace(/^gitdir:\s*/, '').trim());
+
 /**
- * The worktree `dir` is in and the main one it belongs to; empty outside a repository. Only a `.git` that is a file costs git calls.
- * The shared git directory sits in the main worktree, except that of a submodule, which names its worktree itself, and that of a bare
+ * The worktree `dir` is in and the main one it belongs to; empty outside a repository. The layout is read from the files of git, so
+ * a repository git itself refuses to open (another owner) hides no campaign. The shared git directory sits in the main worktree, except that of a submodule, which names its worktree itself, and that of a bare
  * repository, whose worktrees are all equal.
  */
 function worktreeTops(dir: string): string[] {
   const entry = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
   if (entry?.isDirectory()) return [dir];
   if (!entry) return path.dirname(dir) === dir ? [] : worktreeTops(path.dirname(dir));
-  const common = gitText(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
-  if (!common) return [dir];
+  const gitdir = gitdirOf(dir);
+  const shared = path.join(gitdir, 'commondir');
+  const common = fs.existsSync(shared) ? path.resolve(gitdir, fs.readFileSync(shared, 'utf-8').trim()) : gitdir;
   if (path.basename(common) === '.git') return [dir, path.dirname(common)];
   const own = gitText([`--git-dir=${common}`, 'config', 'core.worktree']);
   if (own) return [dir, path.resolve(common, own)];
@@ -270,12 +274,14 @@ function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv, ca
   if (named) return { name: names[0], host: named };
   const remotes = origins.flatMap((url) => {
     const host = remoteHost(url);
-    return host ? [{ host, scheme: /^https?:/i.exec(url)?.[0] }] : [];
+    // A Gitea instance under a sub-path keeps it in front of `owner/name`, and `gt` needs it.
+    const below = forge === 'gitea' ? (repoPathFromOrigin(url)?.path.split('/').slice(0, -2) ?? []) : [];
+    return host ? [{ host, below, scheme: /^https?:/i.exec(url)?.[0] }] : [];
   });
   if (!remotes.length) return null;
-  const { host, scheme } = remotes.find((r) => r.scheme && hostname(r.host) === hostname(remotes[0].host)) ?? remotes[0];
+  const { host, below, scheme } = remotes.find((r) => r.scheme && hostname(r.host) === hostname(remotes[0].host)) ?? remotes[0];
   // `gt` takes a scheme with the host, `gh` and `glab` need none.
-  return scheme ? { name: names[0], host: `${forge === 'gitea' ? `${scheme}//` : ''}${host}`, own } : { name: names[0], host: withoutPort(host), ssh: true, own };
+  return scheme ? { name: names[0], host: `${forge === 'gitea' ? `${scheme}//` : ''}${[host, ...below].join('/')}`, own } : { name: names[0], host: withoutPort(host), ssh: true, own };
 }
 
 /** Whether two pins are one instance. An SSH address fits a web address of its host only for the same project: another one may be on an instance at another port. */

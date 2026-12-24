@@ -81,7 +81,8 @@ the list, as must the host in `GH_REPO`, `GITLAB_REPO`, `GITLAB_HEAD_REPO`, `GIT
 instance of `GITEA_TOKEN`, and a token of another instance than the campaign's is refused. Set it when the origin uses an SSH alias or an SSH-only host name, and list both names.
 
 Each campaign keeps its own `.blackhole/`, so queues, ledgers and logs are separate per checkout. The boundary
-covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A `git fetch` of the
+covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A linked worktree of a repository made
+with `git init --separate-git-dir` finds its main checkout only when `core.worktree` names it: git records no other way back. A `git fetch` of the
 code from the origin and the read of the plugin's own release tags are not checked. A script that takes a repository name and no campaign directory (such as `pr-update-branch.ts`,
 `cancel-stale-queued-runs.ts`, `gh-budget.ts`), and the maintainer's release commands, call the host of their
 environment, so set `GH_HOST` for the session when that is not `github.com`. An agent that calls a forge CLI itself, or reads a file by
