@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
 import { isNotedFor, readPendingDecisions, readShownIds } from './lib/campaign-status/pending-decisions.ts';
 import { isTwinAsk, questionOf, shareItem } from './lib/concept-approval.ts';
@@ -65,6 +66,7 @@ export function runApplyOwnerApproval(argv: string[], deps: Deps = { env: proces
   const repo = text('repo') ?? config.repo;
   if (!repo || !/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new UsageError('give --repo <owner/name> or set "repo" in config.json');
 
+  guardForge(campaignDir);
   const token = ownerToken(deps.env);
   if (!token) throw new Error('owner credential not configured: set BLACKHOLE_OWNER_GH_TOKEN, or BLACKHOLE_OWNER_LOGIN for a keyring entry.');
   const pr = Number(prText);

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import path from 'node:path';
 import { parseFlags, requireFlag, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { applyNativeStack, decideNativeStack, parentFromSnapshot, readRecordedStackApi, useNativeStack, type ApplyResult } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
@@ -47,6 +48,7 @@ const run = async (argv: string[]): Promise<ApplyResult> => {
   const stackApi = { status, reason: null };
   // Decided before any read: a repo whose stack API is not `available` makes no REST call at all.
   if (!useNativeStack(stackApi)) return manual(`stack API is not available (${status})`);
+  guardForge(campaignDir);
   const adapter = createForgeAdapter({ repo, forge: 'github' });
   const snapshot = await buildOpenPrSnapshot(adapterSnapshotIo(adapter, repoRoot, path.join(campaignDir, 'pr-files-cache.json'), status));
   if (snapshot.status !== 'ok') return manual(`open PR snapshot unknown: ${snapshot.reason}`);

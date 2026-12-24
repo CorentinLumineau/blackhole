@@ -10,6 +10,7 @@ import { readOriginUrl, resolveForgeForRepo } from './lib/forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { isRecheckNotFixed, type LedgerFinding as ReviewedFinding } from './lib/promote-review-artifact.ts';
 import { promoteFindings, tagPattern, type PromotionAdapter } from './lib/finding-promotion.ts';
+import { guardForge } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapterConfig } from './lib/forge-adapter/types.ts';
 
@@ -522,6 +523,7 @@ export async function runPatternMode(
     const checkout = path.dirname(campaignDir);
     const forge = resolveForgeForRepo(checkout, config.forge);
     if (!forge.ok) throw new Error(forge.detail);
+    guardForge(campaignDir);
     const adapter = createAdapter({ repo: config.repo, forge: forge.forge, checkout });
 
     const { due, filed, reused } = await promoteFindings({ ledgerPath, adapter, config, dryRun });

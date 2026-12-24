@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { assertBoundary, guardForge } from './lib/boundary.ts';
 import { runGh } from './lib/forge-adapter/cli.ts';
 import { runGlab } from './lib/forge-adapter/glab-cli.ts';
 import { runGt } from './lib/forge-adapter/gt-cli.ts';
@@ -153,6 +154,14 @@ const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <arg
  * reads the scope values, so a milestone or label holding spaces or quotes stays one argument.
  */
 function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
+  const campaignDir = path.dirname(path.resolve(resolveConfigPath()));
+  try {
+    assertBoundary([campaignDir]);
+    guardForge(campaignDir);
+  } catch (error) {
+    console.error(`forge-scope: ${error instanceof Error ? error.message : String(error)}`);
+    return 1;
+  }
   const run = FORGE_CLIS[cli as keyof typeof FORGE_CLIS];
   if (cli !== 'gh' && args.some(readsStdin)) {
     console.error(`forge-scope: stdin is not passed to ${cli}; give the body as an argument`);

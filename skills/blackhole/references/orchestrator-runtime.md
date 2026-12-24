@@ -64,9 +64,9 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    means no reading, so log the warning and keep the usage `workers` (fail-open, never a pause). A CI cap
    shows in the verdict's `reasons` (`ci capacity: ...`) and can only lower `workers`.
    When the owner pacing decision sets a worker cap shared by every campaign session on this account and host, take a slot per
-   worker with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N>` (exit 1: cap held; exit 2: the pool cannot be read or written, report the message; spawn nothing for it on either),
+   worker with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <N> --campaign-dir <abs repo-root>/.blackhole` (exit 1: cap held; exit 2: the pool cannot be read or written, report the message; spawn nothing for it on either),
    renew it by repeating `acquire` for the same session, repo and issue while a worker outlives the 40-minute lease (only a repeat `acquire` extends it),
-   release it with `release` at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
+   release it with `release` (same `--campaign-dir`) at merge or blocker, and pass `--slot-cap <n>` to `usage-budget.ts` and `resource-gate.ts` so a round never plans
    past the free slots. The pool is one lock file outside any repo; a crashed session's slot is reclaimed once its lease (40 minutes) lapses.
    `decideScale` (`scripts/lib/scale.ts`) takes the **smallest** limit on the total, live workers included, and `plan` prints it as `scale` with the reason; pass every gate's stdout unchanged.
    With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/wave-plan.ts plan [--lane <pinned>] --pace '<pace-gate JSON>' --usage

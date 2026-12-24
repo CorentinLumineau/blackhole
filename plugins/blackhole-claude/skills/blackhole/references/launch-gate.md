@@ -63,6 +63,9 @@ The form writes a first bootstrap's `config.json`, so by now it exists. The scri
   removing it, so an owner choice is never dropped silently; a value equal to the key's fixed default
   (`defaults`) is removed without one;
 - adds each registered new setting (`added`) that is absent, never overwriting an owner value.
+- writes the defaults of the declared `profile` for absent keys (`profiles.md`), and takes back the ones a former profile wrote.
+
+An invalid `profile` or `boundary` exits `1` like an unreadable file.
 
 It never reads, writes or defaults `merge_mode`, `repo`, `target_branch` or `forge`: an unset
 `merge_mode` is still the form's question, or the print-only refusal. A migration that changes the

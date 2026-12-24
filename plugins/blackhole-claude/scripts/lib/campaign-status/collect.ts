@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { guardForge } from '../boundary.ts';
 import { readScope } from '../../forge-scope.ts';
 import { readLaneConfig } from '../lane.ts';
 import { readBudgetPanel } from './budget.ts';
@@ -119,13 +120,19 @@ export async function collectStatusReport(
   const checkout = path.dirname(path.resolve(campaignDir));
   const resolved = resolveForgeForRepo(checkout, config.forge);
   const forgeType = resolved.ok ? resolved.forge : config.forge && isForgeType(config.forge) ? config.forge : 'github';
+  let outside: string | null = null;
+  try {
+    if (!skipGh && !adapter) guardForge(campaignDir);
+  } catch (error) {
+    outside = error instanceof Error ? error.message : String(error);
+  }
   // Loaded only for a forge read, so `--no-gh` starts without the adapters.
-  const source = skipGh || !config.repo ? null : (adapter ?? (await import('../forge-adapter/index.ts')).createForgeAdapter({ repo: config.repo, forge: forgeType, checkout }));
+  const source = skipGh || outside || !config.repo ? null : (adapter ?? (await import('../forge-adapter/index.ts')).createForgeAdapter({ repo: config.repo, forge: forgeType, checkout }));
   // One open-issue read per run, shared by the counts and the cross-repo blockers.
   const openIssues = source ? await readOpenIssues(source) : null;
   const forge = source && openIssues
     ? await fetchForgeCounts(scope, source, openIssues)
-    : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : 'no repo in config.json' };
+    : { openIssues: 0, openPrs: 0, ok: false, error: skipGh ? 'skipped' : (outside ?? 'no repo in config.json') };
   const prSignals = !summaryOnly && source && forge.ok ? await fetchPrSignals(source, boardPrs(queue, forge.openPrList)) : null;
   const merged = source && forge.ok ? await fetchMergedPrs(source, Date.parse(generatedAt)) : null;
   const crossRepoBlockers = !summaryOnly && openIssues

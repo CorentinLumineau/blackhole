@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { CI_CAPACITY_DEADLINE_MS, readCiCapacity, resolveCiCapacityConfig, withDeadline } from './lib/ci-capacity-reader.ts';
 import { runGhApiRestJson } from './lib/forge-adapter/cli.ts';
 import { isForgeType, resolveForgeForRepo } from './lib/forge-detection.ts';
@@ -46,6 +47,11 @@ if (!repo) {
 } else if (forge !== 'github') {
   console.error(`ci-capacity-read: ci capacity unread, workers unchanged: no runner reader for forge ${forge}`);
 } else {
+  try {
+    guardForge(path.dirname(path.resolve(configPath)), raw);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
+  }
   const { capacity, warning } = readCiCapacity(repo, config, withDeadline((endpoint, left) => runGhApiRestJson('GET', endpoint, undefined, { timeoutMs: left }), timeoutMs));
   if (warning) console.error(`ci-capacity-read: ${warning}`);
   if (capacity) console.log(JSON.stringify(capacity));

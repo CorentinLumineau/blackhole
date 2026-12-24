@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import { assertBoundary } from './lib/boundary.ts';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownerGateHoldLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
@@ -190,6 +191,11 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
   if (parallelFlag !== null && (!Number.isInteger(parallelFlag) || parallelFlag < 1)) fail(2, `--parallel-max must be a positive integer\n${USAGE}`);
   const dirs = flagValues(argv, 'campaign-dir').map((d) => path.resolve(process.cwd(), d));
   if (dirs.length === 0) dirs.push(path.resolve(process.cwd(), '.blackhole'));
+  try {
+    assertBoundary(dirs);
+  } catch (error) {
+    fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
 
   const dirOf = new Map<string, string>();
   const configs: Config[] = [];

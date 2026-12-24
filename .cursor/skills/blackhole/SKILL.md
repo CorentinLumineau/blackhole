@@ -152,6 +152,7 @@ require `gh issue create` + `deferred_to_issue`.
 - [queue-dag.md](references/queue-dag.md)
 - [forge-sync.md](references/forge-sync.md)
 - [config-template.md](references/config-template.md)
+- [profiles.md](references/profiles.md)
 - [orchestrator-session.md](references/orchestrator-session.md)
 - [worker-schemas.md](references/worker-schemas.md)
 - [reviewer-schemas.md](references/reviewer-schemas.md)

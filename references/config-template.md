@@ -111,6 +111,13 @@ part of the file a first bootstrap copies:
 | `orchestrator_session.guardrail_percent` | no | Percent of `guardrail_minutes` at which to write a clean handoff (default `85`, integer 1–100). Matches the 5-hour usage window's ~85% guard. Lot delivery still wins if it happens first |
 | `orchestrator_session.batch_min_issues` | no | Soft floor for a `batch` lot (default `5`, integer 1–10, must be `<= batch_max_issues`) |
 | `orchestrator_session.batch_max_issues` | no | Cap for a `batch` lot (default `10`, integer 5–10). `planWave` uses this (hard-ceiling 10) when grouping for a batch session |
+| `profile` | no | `perso` \| `pro` \| `hybride` \| `custom` (`readProfile`, `scripts/lib/profile.ts`): which set of defaults `config-migrate.ts` writes for absent keys. **Resolution**: absent or `custom` ⇒ no default is written. An explicit key always wins. Full contract: `profiles.md`. An unknown name is refused (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts`, `D-CONFIG-02`) |
+| `profile_applied` | no | Written by `config-migrate.ts`, not by hand: the `{key, value}` pairs the profile put into this file (`profiles.md` § How defaults reach the config) |
+| `boundary` | no | Nested object naming who may touch this campaign's data (`readBoundary`, `scripts/lib/profile.ts`; `profiles.md` § Boundary). **Resolution**: absent ⇒ nothing is refused. `hybride` requires every sub-key; an unknown one is refused with its key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/doctor.ts`, `D-CONFIG-02`); a session outside it fails `D-BOUNDARY-01` |
+| `boundary.domain` | no | `perso` \| `pro`. The `perso` and `pro` profiles name it themselves; another value under them is refused |
+| `boundary.forge_hosts` | no | Non-empty array of forge hosts as the origin prints them, private addresses included; an entry without a port allows every port |
+| `boundary.forge_accounts` | no | Non-empty array of forge logins that may claim work |
+| `boundary.ai_accounts` | no | Non-empty array of `BLACKHOLE_ACCOUNT` labels that may work on the campaign |
 | `resource_policy` | no | Nested object holding the pace gate's cache and baseline paths and `stop_pct` (`pace`). **Resolution**: absent block ⇒ default paths and threshold |
 | `resource_policy.pace` | no | Settings for `scripts/pace-gate.ts`, the usage-pace check run beside `scripts/resource-gate.ts` before each spawn round. Its tuning thresholds are fixed (§ Retired config keys); only `cache_path`, `baseline_path` and `stop_pct` are read. **Resolution**: absent block or key ⇒ the defaults below; a stale Claude cache (`> 600` s) caps concurrency to `1` (`THROTTLE`), while an absent cache or non-Claude host returns `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding the canonical rate-limit snapshot `{ rate_limits, source, observed_at }` (default `cache/rate-limits.json` under the host config directory); `observed_at` is validated when present and falls back to file `mtime` when absent. A statusline command (such as Mercure's `statusbar.js`) or `scripts/usage-probe.ts` writes it atomically; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
@@ -393,6 +400,9 @@ cell leaves out.
 | `campaign_scope` | `scope` | — | | Other config |
 | `wave_scheduling` | none | — | The hot-file lock (PR grouping is the Overview PR sizing row); the board shows what is in flight | Wave scheduling |
 | `orchestrator_session` | `config` | Orchestrator session | | Other config |
+| `profile` | `config` | Profile | | Other config |
+| `profile_applied` | `config` | Profile | | Other config |
+| `boundary` | none | — | Hosts and account names stay off a page others may read; `profile.ts check` and the doctor report it | Other config |
 | `resource_policy` | none | — | Only the pace gate's paths and `stop_pct` remain; the host pace line is on the `--html` Host section | Other config |
 | `catchup` | none | — | Catchup pacing preset; catchup mode shows the floor on the catchup Pacing row, not on a status panel | Other config |
 | `ci_capacity` | none | — | Optional forge runner cap; lowering shows in the usage verdict reasons, not a dedicated panel row | Other config |

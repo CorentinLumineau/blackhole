@@ -4,6 +4,7 @@ import { formatScopeLabel } from './scope-label.ts';
 import { cappedParallelMax, scalingNote } from './budget.ts';
 import { CONFIDENCE_THRESHOLD, WORKER_EFFORT_POLICY, WORKER_MODEL_POLICY } from '../config-defaults.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from '../orchestrator-session.ts';
+import { formatProfile } from '../profile-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from '../pr-sizing.ts';
 import { roadmapRow } from './roadmap-row.ts';
 import type { BlockedClass, BoardItem, ConfigSummaryInput, QueueJson, StageCounts, StatusReport, Tone } from './types.ts';
@@ -88,6 +89,15 @@ const formatPluginRow = (pluginVersion: string | null, pluginUpdateDetail: strin
   return pluginUpdateDetail ? `${base} — ${pluginUpdateDetail}` : base;
 };
 
+/** A row's text, or why its config block could not be read. */
+const orReason = (text: () => string): string => {
+  try {
+    return text();
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
+
 export function buildConfigRows(
   c: ConfigSummaryInput,
   pluginVersion: string | null,
@@ -102,14 +112,9 @@ export function buildConfigRows(
     c.display_targets?.length ? `visual evidence at ${c.display_targets.join(', ')} px` : null,
   ].filter(Boolean).join('; ');
   const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
-  const session = (() => {
-    try {
-      return formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo);
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error);
-    }
-  })();
+  const session = orReason(() => formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo));
   return [
+    { key: 'Profile', value: orReason(() => formatProfile(c as Record<string, unknown>)) },
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
     { key: 'Orchestrator session', value: session },

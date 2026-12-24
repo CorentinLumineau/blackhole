@@ -4,6 +4,7 @@
 // release document). `readReleaseContract` is the one resolver for every surface that reads them.
 // `discoverTrailers` and `proposeVersionBump` are the pure read side over commit messages.
 
+import { isSetByProfile } from './profile-defaults.ts';
 import { classifyBatch, type MergedPr } from './release-cadence.ts';
 
 export type VersionBumpModel = 'per-pr' | 'at-cut';
@@ -146,7 +147,7 @@ const readReleaseDoc = (release: Record<string, unknown> | null): string | null 
 
 /**
  * Reads the whole release contract from a parsed `.blackhole/config.json`. `declared` is true when
- * the `release` block holds any of the four keys; an invalid key throws an `Error` that starts with
+ * the `release` block holds any of the four keys (one a profile wrote does not count, so the owner is still asked); an invalid key throws an `Error` that starts with
  * its full key path.
  */
 export function readReleaseContract(config: unknown): ReleaseContract {
@@ -155,7 +156,7 @@ export function readReleaseContract(config: unknown): ReleaseContract {
   const release = readReleaseBlock(config);
   const prTrailers = readPrTrailers(release);
   const doc = readReleaseDoc(release);
-  const declared = release !== null && ['version_bump', 'hold_paths', 'pr_trailers', 'doc'].some((k) => release[k] !== undefined);
+  const declared = release !== null && ['version_bump', 'hold_paths', 'pr_trailers', 'doc'].some((k) => release[k] !== undefined && !isSetByProfile(config as Record<string, unknown>, `release.${k}`));
   return { declared, versionBump, holdPaths, prTrailers, doc };
 }
 
