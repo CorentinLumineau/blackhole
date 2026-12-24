@@ -314,8 +314,8 @@ For issue N, PR P:
    turn's normal `hunt_state` read-modify-write. If `loop_counter % 5 == 0` (a fixed interval),
    dispatch **one** hunt wave — round-robin kind selection per the "Round-robin kind selection"
    convention (cycle `kaizen.kinds` in array order; among kinds where
-   `hunt_state.kinds.<kind>.exhausted != true` and `waves < kaizen.max_waves`, pick the lowest
-   `waves` count, ties broken by array order) — following the full wave protocol in § Kaizen hunt dispatch below, **before**
+   `hunt_state.kinds.<kind>.exhausted != true` and `waves - waves_at_reset < kaizen.max_waves`, pick the lowest
+   `waves - waves_at_reset`, ties broken by array order) — following the full wave protocol in § Kaizen hunt dispatch below, **before**
    building the ready set in step 2. Hunted issues never displace human-authored ones beyond
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
@@ -369,7 +369,7 @@ if kaizen.enabled AND `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?b
     continue the loop (do not report campaign complete this turn)
 else if kaizen.enabled AND territory not exhausted (some kind in kaizen.kinds has
    hunt_state.kinds.<kind>.exhausted != true) AND that candidate kind's
-   hunt_state.kinds.<kind>.waves < kaizen.max_waves:
+   waves - waves_at_reset < kaizen.max_waves:
     dispatch one hunt wave (§ Kaizen hunt dispatch below, round-robin kind selection)
     re-run forge auto-sync
     continue the loop (do not report campaign complete this turn)
@@ -449,7 +449,10 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
 
 ### 5-step wave protocol
 
-1. **Spawn.** Spawn `hunter` with the round-robin-selected `kind` and its territory directive
+1. **Spawn.** Run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/hunt-wave.ts --campaign-dir <abs repo-root>/.blackhole --kind <kind>`:
+   it prints the number of this wave (`wave`), above every earlier wave and note of the kind, and the `waves_at_reset` for
+   step 5. On a non-zero exit skip this turn's hunt wave like the broken-journal no-op. Spawn `hunter` with that number,
+   the round-robin-selected `kind` and its territory directive
    (unscanned bands, derived from `hunt_state.kinds.<kind>.bands_done`) — 5-Field Delegation
    Contract per `orchestrator-dispatch.md` § Kaizen hunt dispatch.
 2. **Dedup.** Against the ledger idempotency key `(vcode, file, line, issue_ref)` **and** open
@@ -504,7 +507,7 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
    resolves `true`, run `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/stage-document.ts hunt-report --issue <first filed issue> --kind <kind> --wave <n> --campaign-dir <abs repo-root>/.blackhole`:
    that issue's pull request carries the report into `documentation/audits/`. A wave that filed nothing keeps its
    findings in the ledger only. Then update `hunt_state.kinds.<kind>` atomically in the same write: merge this
-   wave's `territory.bands_scanned` into `bands_done`, increment `waves`, set
+   wave's `territory.bands_scanned` into `bands_done`, set `waves` to `wave` and `waves_at_reset` as step 1 printed them, set
    `last_wave_at` to now, and set `exhausted: true` when `territory.exhausted` is. Same atomic write protocol as every other `hunt_state`/ledger
    mutation (`blackhole-state.md` § Write protocol): validate via `state-write-guard.ts`
    (never `jq empty` alone), `.tmp` + `mv`, bump `refreshed_at`.
@@ -523,14 +526,14 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
   signal, or via 3 dry waves below) or has reached `max_waves`: no further
   automatic hunt waves dispatch; the on-empty check in § Campaign complete falls through to
   campaign-complete.
-- **`max_waves` reached (per-kind)** — while `hunt_state.kinds.<kind>.waves >= kaizen.max_waves`
+- **`max_waves` reached (per-kind)** — while `waves - waves_at_reset >= kaizen.max_waves`
   the kind gets no wave; other, non-exhausted kinds remain eligible for round-robin selection.
   The cap is compared at each dispatch and never written as `exhausted`, so raising
   `kaizen.max_waves` reopens the kind where it stopped.
 - **3 consecutive dry waves (per-kind)** — see step 5's dry-wave counter above; forces that
   kind `exhausted: true` in the same atomic write as the third dry wave.
 - **Reopening** — `exhausted` lasts for the campaign. `scripts/hunt-reset.ts` clears it, with
-  `waves`, `dry_waves` and `bands_done`, for every kind in `kaizen.kinds` when a new campaign
+  `dry_waves` and `bands_done`, and sets `waves_at_reset` to `waves`, for every kind in `kaizen.kinds` when a new campaign
   starts or the owner asks to hunt again (`coordinator.md` § Bootstrap preflight, steps 5 and 6).
   Restate its one line; exit `1` changes nothing, so report it and go on.
 - **Gated-batch mid-flight no-op** — see above; a per-turn skip, not a per-kind exhaustion —

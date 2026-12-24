@@ -9,7 +9,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf
 
 const LAST = '2026-12-01T00:00:00.000Z';
 const spent = () => ({ bands_done: ['src'], waves: 6, dry_waves: 3, exhausted: true, last_wave_at: LAST });
-const fresh = { bands_done: [], waves: 0, dry_waves: 0, exhausted: false, last_wave_at: LAST };
+const fresh = { bands_done: [], waves: 6, waves_at_reset: 6, dry_waves: 0, exhausted: false, last_wave_at: LAST };
 
 describe('resetHuntKinds', () => {
   test('reopens an exhausted enabled kind and keeps when its last wave ran', () => {
@@ -26,6 +26,14 @@ describe('resetHuntKinds', () => {
 
   test('a config with no kinds list enables every kind', () => {
     expect(resetHuntKinds({ hunt_state: { kinds: { bug: spent(), docs: spent() } } }, null).reset).toEqual(['bug', 'docs']);
+  });
+
+  test('a kind is spent again only after a wave of the new campaign', () => {
+    const once = resetHuntKinds({ hunt_state: { kinds: { bug: spent() } } }, null).ledger;
+    expect(resetHuntKinds(once, null)).toEqual({ ledger: once, reset: [] });
+    const { ledger, reset } = resetHuntKinds({ hunt_state: { kinds: { bug: { ...fresh, waves: 7 } } } }, null);
+    expect(reset).toEqual(['bug']);
+    expect(ledger.hunt_state).toEqual({ kinds: { bug: { ...fresh, waves: 7, waves_at_reset: 7 } } });
   });
 
   test('a kind already at its start, and a ledger with no hunt state, are not a change', () => {
@@ -106,6 +114,20 @@ describe('the playbooks reset a kind and never count a no-op wave as dry', () =>
     const stop = section(phaseLoop, '**`max_waves` reached (per-kind)**', '**3 consecutive dry waves');
     expect(stop).not.toMatch(/forces that kind `exhausted: true`/);
     expect(stop).toContain('never written as `exhausted`');
-    expect(section(phaseLoop, '**Every-n-loops kaizen interleave**', '1. Run forge sync')).toContain('waves < kaizen.max_waves');
+  });
+
+  test('every count compared with max_waves, or multiplied by the issue cap, leaves out the earlier campaigns', () => {
+    const compared = [phaseLoop, read('src/references/campaign-audit.md'), read('src/agents/coordinator.md')].join('\n').match(/[^\n]*(?:[<>]=? |\/ )`?kaizen\.max_waves[^\n]*/g) ?? [];
+    expect(compared).toHaveLength(5);
+    for (const line of compared) expect(line).toContain('waves - waves_at_reset');
+    expect(read('src/references/campaign-audit.md')).toContain('`(waves - waves_at_reset) * 10`');
+    expect(read('src/references/findings-ledger.md')).toContain('| `hunt_state.kinds.<kind>.waves_at_reset` |');
+  });
+
+  test('a wave takes its number from the script, and the watermark writes the two counts it printed', () => {
+    const protocol = section(phaseLoop, '### 5-step wave protocol', '### Stop conditions');
+    expect(section(protocol, '1. **Spawn.**', '2. **Dedup.**')).toContain('scripts/hunt-wave.ts --campaign-dir');
+    expect(section(protocol, '5. **Keep the report', '- **Dry-wave counter.**')).toMatch(/`waves` to `wave` and `waves_at_reset`/);
+    expect(protocol).not.toContain('increment `waves`');
   });
 });

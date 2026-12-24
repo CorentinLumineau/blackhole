@@ -168,7 +168,7 @@ The full 6-step form follows:
    fixed `10` issues per wave, and `kaizen.max_waves`.
    Then, only when `.blackhole/findings-ledger.json` already has a `hunt_state` object (absent until the
    first hunt wave runs), append a per-kind territory/waves summary read directly from `hunt_state.kinds.<kind>`:
-   bands scanned (`bands_done.length`), waves consumed vs. cap (`waves` / `kaizen.max_waves`), and `exhausted`
+   bands scanned (`bands_done.length`), waves consumed vs. cap (`waves - waves_at_reset` / `kaizen.max_waves`), and `exhausted`
    status. When it shows an exhausted kind and condition 2 does not hold, use `AskQuestion`: "Keep the hunt
    progress (default)" | "Hunt every enabled kind again from the start".
 
