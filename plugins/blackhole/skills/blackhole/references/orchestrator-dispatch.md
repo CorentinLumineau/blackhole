@@ -255,7 +255,7 @@ Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
-routing through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ci-fix.ts` (one call: ledger `V-CI-01` append, `queue.json` → `phase: implement`, `notes: "ci-red"`, `review_iteration += 1`; at `MAX_REVIEW_ITERATIONS` it parks the entry `awaiting-user:` instead),
+routing through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <diagnosis.json>` (one call: ledger `V-CI-01` append, `queue.json` → `phase: implement`, `notes: "ci-red"`, `review_iteration += 1`; at `MAX_REVIEW_ITERATIONS` it parks the entry `awaiting-user:` instead),
 STOP merge steps 3–5; `environment` and `undiagnosed` follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 

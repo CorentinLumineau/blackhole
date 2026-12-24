@@ -1,0 +1,79 @@
+[
+  {
+    "step": 1,
+    "kind": "run",
+    "name": "record-ci-fix",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--pr",
+      "12",
+      "--head",
+      "<sha:1>",
+      "--diagnosis-file",
+      ".blackhole/diagnosis-genuine.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":7,\"round\":\"started\",\"review_iteration\":1}\n"
+  },
+  {
+    "step": 2,
+    "kind": "run",
+    "name": "record-ci-fix",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--pr",
+      "12",
+      "--head",
+      "<sha:1>",
+      "--diagnosis-file",
+      ".blackhole/diagnosis-genuine.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":false,\"issue\":7}\n"
+  },
+  {
+    "step": 3,
+    "kind": "run",
+    "name": "record-ci-fix",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "7",
+      "--pr",
+      "12",
+      "--head",
+      "<sha:1>",
+      "--diagnosis-file",
+      ".blackhole/diagnosis-undiagnosed.json"
+    ],
+    "exit": 1,
+    "stdout": "",
+    "stderr": "record-ci-fix: diagnosis is undiagnosed: no failing job names this PR as the cause, so no fix round starts\n"
+  },
+  {
+    "step": 4,
+    "kind": "run",
+    "name": "record-ci-fix",
+    "args": [
+      "--campaign-dir",
+      "<repo>/.blackhole",
+      "--issue",
+      "8",
+      "--pr",
+      "12",
+      "--head",
+      "<sha:1>",
+      "--diagnosis-file",
+      ".blackhole/diagnosis-genuine.json"
+    ],
+    "exit": 0,
+    "stdout": "{\"recorded\":true,\"issue\":8,\"round\":\"exhausted\",\"review_iteration\":3}\n"
+  }
+]
