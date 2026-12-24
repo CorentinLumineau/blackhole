@@ -155,6 +155,7 @@ require `gh issue create` + `deferred_to_issue`.
 - [forge-sync.md](references/forge-sync.md)
 - [config-template.md](references/config-template.md)
 - [orchestrator-session.md](references/orchestrator-session.md)
+- [ci-pipeline.md](references/ci-pipeline.md)
 - [worker-schemas.md](references/worker-schemas.md)
 - [reviewer-schemas.md](references/reviewer-schemas.md)
 - [checkpoint-protocol.md](references/checkpoint-protocol.md)

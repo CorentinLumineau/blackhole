@@ -75,6 +75,7 @@ golden. An empty golden proves nothing, and:
 | worker-return.per-role-validation | every worker role return is validated and malformed decision records are rejected |
 | forge-sync.large-repo | forge-sync ingests a repo whose forge API payload exceeds 1 MiB without buffer truncation |
 | ci.red-ci-trunk-red | red CI job logs are fingerprinted and shared unowned failures across PRs classify as trunk-red |
+| ci.async-drain | with `pipeline.ci_mode: async` a new issue is planned while a pull request waits for CI, a red one is planned as a `ci-fix` ahead of it, a push starts a new wait, a green one goes to the merge gate, and once merged its record says so |
 | review.changes-loop-converges | a review that still blocks is changes_requested until the third iteration and then rethink, a repeated finding is not raised twice, and a recheck-fixed finding is approved |
 | design.aggregate-verdict | the design aggregate is ready only when three scorers agree on a winner by more than the dominance margin with no critical finding and no breaking consumer, otherwise blocked with the reason |
 | forge-sync.queue-status-edges | forge-sync moves each queue entry along the status edges the forge decides: a closed issue ends it merged or closed, a landed PR on an open issue parks it blocked, and a PR closed unmerged releases it to ready |

@@ -11,6 +11,7 @@ import { readJsonFile } from './lib/fs.ts';
 import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-config-registry.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { listInvokedScripts } from './lib/script-invocations.ts';
+import { readCiMode } from './lib/ci-watch.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
@@ -242,6 +243,16 @@ export function checkOrchestratorSession(config: Record<string, unknown>): Docto
   try {
     const session = readOrchestratorSession(config);
     return { id, severity: 'WARN', ok: true, detail: formatOrchestratorSession(session, config.repo) };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reports whether the campaign waits for remote CI; warns when the `pipeline` block is malformed. */
+export function checkPipeline(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-PIPELINE-01';
+  try {
+    return { id, severity: 'WARN', ok: true, detail: `ci_mode ${readCiMode(config)}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
@@ -807,6 +818,7 @@ export function runDoctorChecks(
         checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
         checks.push(checkOrchestratorSession(config));
+        checks.push(checkPipeline(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));
         checks.push(

@@ -82,6 +82,7 @@ describe('checkProposal accepts what planWave prints', () => {
           ...maybe(10, { route: undefined }),
           ...maybe(10, { dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' } }),
           ...maybe(12, { merge_hold: true }),
+          ...maybe(6, { ci_watch: { pr: 200, head: 'sha', state: pick(['awaiting-ci', 'ready', 'needs-fix'] as const), awaiting_since: 't', settled_at: null } }),
           ...maybe(12, { pr_facts: { state: 'unknown' as const, verdict: null, mergeable: null, read_at: 't' } }),
         };
       }
@@ -125,7 +126,7 @@ describe('checkProposal accepts what planWave prints', () => {
       expect({ round, violations: r.violations }).toEqual({ round, violations: [] });
     }
     expect([...reasons].sort()).toEqual(
-      ['dispatch-refused', 'foreign', 'grouped', 'hot-file', 'migration-slot', 'milestone-dependency', 'milestone-mismatch', 'no-new-starts', 'no-next-step', 'no-slot', 'open-pr-cap', 'overlap', 'owner', 'owner-merge', 'park', 'peer-claim', 'pr-state-unknown', 'running', 'trunk-fix', 'unmet-dependency', 'unscored'],
+      ['awaiting-ci', 'dispatch-refused', 'foreign', 'grouped', 'hot-file', 'migration-slot', 'milestone-dependency', 'milestone-mismatch', 'no-new-starts', 'no-next-step', 'no-slot', 'open-pr-cap', 'overlap', 'owner', 'owner-merge', 'park', 'peer-claim', 'pr-state-unknown', 'running', 'trunk-fix', 'unmet-dependency', 'unscored'],
     );
   });
 });

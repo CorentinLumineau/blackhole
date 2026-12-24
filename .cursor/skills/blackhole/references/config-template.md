@@ -34,7 +34,8 @@ part of the file a first bootstrap copies:
       "ac_tag_pattern": null, "gate_tiers": null
     }
   },
-  "orchestrator_session": { "granularity": "single" }
+  "orchestrator_session": { "granularity": "single" },
+  "pipeline": { "ci_mode": "async" }
 }
 ```
 
@@ -111,6 +112,7 @@ part of the file a first bootstrap copies:
 | `orchestrator_session.guardrail_percent` | no | Percent of `guardrail_minutes` at which to write a clean handoff (default `85`, integer 1–100). Matches the 5-hour usage window's ~85% guard. Lot delivery still wins if it happens first |
 | `orchestrator_session.batch_min_issues` | no | Soft floor for a `batch` lot (default `5`, integer 1–10, must be `<= batch_max_issues`) |
 | `orchestrator_session.batch_max_issues` | no | Cap for a `batch` lot (default `10`, integer 5–10). `planWave` uses this (hard-ceiling 10) when grouping for a batch session |
+| `pipeline.ci_mode` | no | `blocking` \| `async`: whether a turn waits for the remote CI of a pull request (`readCiMode`, `scripts/lib/ci-watch.ts`). `async` records the pull request, starts the next issue and reads CI once per turn (`ci-pipeline.md`); every gate still runs. **Resolution**: absent block or key ⇒ `blocking`; a wrong type or an unknown key is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/doctor.ts`, `D-PIPELINE-01`) |
 | `resource_policy` | no | Nested object holding the pace gate's cache and baseline paths and `stop_pct` (`pace`). **Resolution**: absent block ⇒ default paths and threshold |
 | `resource_policy.pace` | no | Settings for `scripts/pace-gate.ts`, the usage-pace check run beside `scripts/resource-gate.ts` before each spawn round. Its tuning thresholds are fixed (§ Retired config keys); only `cache_path`, `baseline_path` and `stop_pct` are read. **Resolution**: absent block or key ⇒ the defaults below; a stale Claude cache (`> 600` s) caps concurrency to `1` (`THROTTLE`), while an absent cache or non-Claude host returns `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding the canonical rate-limit snapshot `{ rate_limits, source, observed_at }` (default `cache/rate-limits.json` under the host config directory); `observed_at` is validated when present and falls back to file `mtime` when absent. A statusline command (such as Mercure's `statusbar.js`) or `scripts/usage-probe.ts` writes it atomically; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
@@ -393,6 +395,7 @@ cell leaves out.
 | `campaign_scope` | `scope` | — | | Other config |
 | `wave_scheduling` | none | — | The hot-file lock (PR grouping is the Overview PR sizing row); the board shows what is in flight | Wave scheduling |
 | `orchestrator_session` | `config` | Orchestrator session | | Other config |
+| `pipeline` | `config` | CI mode | | Other config |
 | `resource_policy` | none | — | Only the pace gate's paths and `stop_pct` remain; the host pace line is on the `--html` Host section | Other config |
 | `catchup` | none | — | Catchup pacing preset; catchup mode shows the floor on the catchup Pacing row, not on a status panel | Other config |
 | `ci_capacity` | none | — | Optional forge runner cap; lowering shows in the usage verdict reasons, not a dedicated panel row | Other config |
