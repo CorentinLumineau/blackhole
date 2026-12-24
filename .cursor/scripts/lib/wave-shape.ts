@@ -26,6 +26,10 @@ export const STEP_WEIGHT: Record<DrainWorkerStep | DrainAction | ChainStep, 'lig
   audit: 'light',
 };
 
+const READ_STEPS: readonly string[] = ['router', 'review', 'promote-artifact', 'merge-gate', 'fix-metadata', 'brainstorm', 'design', 'investigate', 'research', 'plan', 'audit'];
+/** Whether a worker at `step` changes the repository's files. A step nobody listed counts as one that does. */
+export const writesCode = (step: string | undefined): boolean => !READ_STEPS.includes(step ?? '');
+
 export const DEFAULT_CHAIN: ChainStep[] = ['plan', 'implement', 'review'];
 
 type Flags = Record<string, unknown>;

@@ -26,6 +26,7 @@ import { detectForCampaign, ensureHeartbeatForCampaign, ownViewForCampaign, same
 import { evaluateCampaignDispatch } from './lib/route-artifacts.ts';
 import { countTasks, measurePlan, type PlanMeasure } from './lib/unit-size.ts';
 import { extractSection } from './lib/member-criteria.ts';
+import type { Basis } from './lib/optimizer.ts';
 import type { Proposal, SizeContext } from './lib/wave-plan.ts';
 
 // Prints the next wave as JSON: merge actions, then drain, continuing and new units in Pareto order
@@ -35,6 +36,8 @@ import type { Proposal, SizeContext } from './lib/wave-plan.ts';
 // `--record-milestones` appends the plan's initiative-milestone drops to each queue's `initiatives` through the
 // state write guard; exit 1 when the guard refuses and the queue stays as it was, or when `plan` cannot read
 // the queue or the recorded worker cap (`run-context.json`).
+// With `optimizer.enabled` both `plan` and `check` plan from a tightened input (`tightenWave`), and the plan carries `optimizer`: why
+// these lots, this many and of this size (`optimizer.md`).
 // `check-batch` is the drain-first gate for a fan-out built any other way: exit 1 when the batch holds
 // new issues while a spawnable drain item (own open PR that needs a worker) is left out (`checkBatch`).
 // `check --proposal` is the spawn gate (V-WAVE-01, `checkProposal` R1-R6): exit 0 writes the receipt
@@ -82,7 +85,7 @@ function heldQueue(dir: string, queue: QueueJson, failCode: number): QueueJson {
   }
 }
 
-type Config = { repo?: string; parallel_max?: number; scaling?: unknown; incident_mode?: unknown; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; default_touch_paths?: string[]; decisions?: unknown; catchup?: unknown };
+type Config = { [key: string]: unknown; repo?: string; parallel_max?: number; scaling?: unknown; incident_mode?: unknown; wave_scheduling?: { hot_files_max_one_per_wave?: string[] }; default_touch_paths?: string[]; decisions?: unknown; catchup?: unknown };
 
 /** The issues as this campaign's `pipeline.ci_mode` plans them; a malformed block is a usage error. */
 function issuesOf(queue: QueueJson, config: Config): Record<string, QueueIssue> {
@@ -298,7 +301,7 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     ...(parallelFlag !== null ? [{ workers: parallelFlag, reason: `--parallel-max ${parallelFlag}` }] : []),
     ...(caps.length ? [{ workers: Math.min(...caps), reason: 'worktrees cannot be added in this checkout' }] : []),
   ];
-  const input: WaveInput = {
+  const read: WaveInput = {
     campaigns,
     parallelMax,
     scaling,
@@ -312,7 +315,39 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     session: sessionOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
-  return { input, dirs, dirOf, configs };
+  let basis: Basis | null = null;
+  let input = read;
+  try {
+    const { readOptimizer, tightenWave } = await import('./lib/optimizer.ts');
+    if (readOptimizer(configs[0])) ({ input, basis } = tightenWave(read, configs.some((c) => readCiMode(c) === 'async')));
+  } catch (error) {
+    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  return { input, dirs, dirOf, configs, basis, capFromUsage: parallelFlag === null && isCatchup && usage !== null };
+}
+
+/** The optimizer's explanation of a plan; null while it is off. `units` are the approved ones of a checked wave. */
+async function explain({ input, dirs, configs, basis, capFromUsage }: Awaited<ReturnType<typeof loadInput>>, plan: ReturnType<typeof planWave>, now: Date, units = plan.units) {
+  if (!basis) return null;
+  const { allowedAccounts, explainWave } = await import('./lib/optimizer.ts');
+  const { resolveUsageBudget } = await import('./lib/usage-budget.ts');
+  const { readUsageHistory, USAGE_HISTORY_FILE } = await import('./lib/usage-history.ts');
+  const { resolveStore } = await import('./lib/worker-slots.ts');
+  try {
+    const { account, host } = resolveStore();
+    return explainWave({
+      input, basis, plan, units, capFromUsage,
+      session: { account, host },
+      accounts: allowedAccounts(configs),
+      history: dirs.flatMap((dir) => readUsageHistory(path.join(dir, USAGE_HISTORY_FILE))),
+      budget: resolveUsageBudget(configs[0]),
+      now: Math.floor(now.getTime() / 1000),
+    });
+  } catch (error) {
+    // The wave is planned and gated without it.
+    console.error(`wave-plan: no optimizer report: ${error instanceof Error ? error.message : String(error)}`);
+    return null;
+  }
 }
 
 /** R6's context: the budgets of the first campaign's config, and the measured plan of each implement unit whose plan file exists. */
@@ -344,7 +379,8 @@ async function checkMain(argv: string[]): Promise<void> {
   }
   const proposal = jsonFlag(flags.proposal, 'proposal') as Proposal | null;
   if (!proposal || !Array.isArray(proposal.units)) fail(2, `--proposal needs {"units":[{"id","step","chain"}],"actions":[],"skips":[]}\n${USAGE}`);
-  const { input, dirs, dirOf, configs } = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
+  const loaded = await loadInput(argv, flags, 3, proposal!.units.map((u) => u.id));
+  const { input, dirs, dirOf, configs } = loaded;
   const result = checkProposal(input, proposal!, sizeContext(proposal!, dirOf, configs));
   if (result.expected.missingGates.length) {
     fail(3, `wave-plan: cannot check, a heavy step is a candidate and ${result.expected.missingGates.map((g) => `--${g}`).join(', ')} is missing`);
@@ -372,6 +408,7 @@ async function checkMain(argv: string[]): Promise<void> {
       receipt,
       input.ghBudget ?? null,
       result.expected.scale,
+      await explain(loaded, result.expected, now, result.expected.units.filter((u) => receipt.units.some((r) => r.id === u.id))),
     );
     // The receipt above already approves the wave; a diagnostic log must not turn that into a refusal.
     for (const dir of dirs) {
@@ -406,15 +443,18 @@ async function main(): Promise<void> {
   const flags = parseFlags(argv);
   const unknown = unknownFlagKeys(flags, PLAN_FLAGS);
   if (argv[0] !== 'plan' || unknown.length) fail(2, `${unknown.length ? `Unknown flag(s): ${unknown.join(', ')}\n` : ''}${USAGE}`);
-  const { input, dirs, dirOf } = await loadInput(argv, flags, 1);
+  const loaded = await loadInput(argv, flags, 1);
+  const { input, dirs, dirOf } = loaded;
   const plan = planWave(input);
   if (plan.missingGates.length) {
     fail(2, `wave-plan: a heavy step is a candidate, so the gate verdicts are required; missing ${plan.missingGates.map((g) => `--${g}`).join(', ')}\n${USAGE}`);
   }
   for (const h of plan.held) console.error(`held ${h.id}: ${h.reason}${h.detail ? ` (${h.detail.join('; ')})` : ''}`);
   if (flags['record-milestones']) recordMilestones(plan.milestoneDrops ?? [], dirOf);
-  if (flags.write) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), plan);
-  console.log(JSON.stringify(plan));
+  const optimizer = await explain(loaded, plan, new Date());
+  const printed = optimizer ? { ...plan, optimizer } : plan;
+  if (flags.write) writeJsonAtomic(path.join(dirs[0], 'wave-plan.json'), printed);
+  console.log(JSON.stringify(printed));
 }
 
 if (import.meta.main) await main();

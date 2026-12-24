@@ -153,6 +153,7 @@ require `gh issue create` + `deferred_to_issue`.
 - [profiles.md](references/profiles.md)
 - [orchestrator-session.md](references/orchestrator-session.md)
 - [ci-pipeline.md](references/ci-pipeline.md)
+- [optimizer.md](references/optimizer.md)
 - [worker-schemas.md](references/worker-schemas.md)
 - [reviewer-schemas.md](references/reviewer-schemas.md)
 - [checkpoint-protocol.md](references/checkpoint-protocol.md)

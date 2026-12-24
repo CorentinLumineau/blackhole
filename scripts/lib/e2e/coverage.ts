@@ -32,6 +32,7 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'improvement-loop-verify': { tier: 'T1', reason: 'measures real commits in worktrees it creates; its CLI test drives a fixture repo' },
   'install-verify': { tier: 'T1', reason: "inspects the host's installed plugin copies" },
   'issues-per-pr': { tier: 'T1', reason: 'reads merges by the clock, so any golden changes with the day' },
+  'optimizer-metrics': { tier: 'T1', reason: 'reads merges and budget windows by the clock; its test drives fixture files' },
   profile: { tier: 'T1', reason: "reads the host's forge login and this session's account label" },
   'project-identity': { tier: 'T1', reason: 'a library module with no CLI to run' },
   'session-lot': { tier: 'T1', reason: 'pure config/queue reader; unit tests drive fixtures' },

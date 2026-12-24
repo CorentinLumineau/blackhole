@@ -1,5 +1,6 @@
 import { readJsonl, writeJsonlCapped } from './fs.ts';
 import { VERDICT_NAMES, type GhBudgetVerdict, type GhBudgetVerdictName } from './gh-budget.ts';
+import type { OptimizerReport } from './optimizer.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import type { ScaleDecision, ScaleInput } from './scale.ts';
@@ -42,6 +43,8 @@ export type PaceRecord = {
   gh_budget?: { verdict: GhBudgetVerdictName; reset: number | null } | null;
   /** How many workers the wave aimed at and why (`decideScale`); the next wave grows from it. */
   scale?: ScaleDecision;
+  /** Why these units, this many, in lots of this size (`optimizer.enabled`). */
+  optimizer?: OptimizerReport;
   effective: number;
   rate_limit_stop: boolean;
   reasons: string[];
@@ -60,6 +63,7 @@ export const buildPaceRecord = (
   receipt: ReceiptInput | null = null,
   ghBudget: GhBudgetInput | null = null,
   scale: ScaleDecision | null = null,
+  optimizer: OptimizerReport | null = null,
 ): PaceRecord => {
   // A rate-limit stop must never be read as a task failure: this flag is what the next turn and the dashboard see.
   const rateLimitStop = pace.verdict === 'STOP-NEW' || (usage !== null && USAGE_PAUSES.includes(usage.verdict)) || ghBudget?.verdict === 'stop';
@@ -76,6 +80,7 @@ export const buildPaceRecord = (
       : {}),
     gh_budget: ghBudget ? { verdict: ghBudget.verdict, reset: ghBudget.reset } : null,
     ...(scale ? { scale } : {}),
+    ...(optimizer ? { optimizer } : {}),
     // Workers spawn only from an accepted wave, and none in a stopped round, whose receipt is the previous wave's.
     effective: rateLimitStop ? 0 : (receipt?.units.length ?? scale?.slots ?? 0),
     rate_limit_stop: rateLimitStop,
@@ -119,9 +124,10 @@ export const appendPaceLog = (logPath: string, record: PaceRecord, maxLines = MA
   const rid = record.receipt?.receipt_id;
   const all = readRecords(logPath);
   const existing = rid ? all.filter((r) => r.receipt?.receipt_id !== rid) : all;
-  // `pace-log.ts` records the round of a receipt again without the plan at hand: the decision `check` logged stays.
-  const scale = record.scale ?? (rid ? all.find((r) => r.receipt?.receipt_id === rid)?.scale : undefined);
-  writeJsonlCapped(logPath, [...existing, scale ? { ...record, scale } : record], maxLines);
+  // `pace-log.ts` records the round of a receipt again without the plan at hand: what `check` logged about it stays.
+  const logged = rid ? all.find((r) => r.receipt?.receipt_id === rid) : undefined;
+  const [scale, optimizer] = [record.scale ?? logged?.scale, record.optimizer ?? logged?.optimizer];
+  writeJsonlCapped(logPath, [...existing, { ...record, ...(scale ? { scale } : {}), ...(optimizer ? { optimizer } : {}) }], maxLines);
 };
 
 export const readLatestPaceRecord = (logPath: string): PaceRecord | null => readRecords(logPath).at(-1) ?? null;

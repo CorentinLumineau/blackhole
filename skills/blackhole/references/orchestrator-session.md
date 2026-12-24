@@ -46,7 +46,8 @@ The next session continues the same lot from the recorded lead and members unles
 allows (`parallel_max` / usage fit / `decideScale`) and the lots are disjoint:
 distinct domains and files, no shared members (`sessionLotsConflict`,
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/session-lot.ts disjoint --leads <a,b[,c...]>`). Overlapping lots
-are held `overlap` by `planWave`. `single` stays one issue per worktree.
+are held `overlap` by `planWave`. `single` stays one issue per worktree. With `optimizer.enabled` the
+lot size moves between `batch_min_issues` and `batch_max_issues` with the CI queue (`optimizer.md`).
 
 With `pipeline.ci_mode: async` a lot is delivered to CI, not waited for: the session records its
 pull request and takes the next lot (`ci-pipeline.md`).

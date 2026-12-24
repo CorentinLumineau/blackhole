@@ -484,6 +484,7 @@ An eligible initiative milestone (initiative `active`, milestone `pending` or `i
 - **Between repos** (several `--campaign-dir`): each repo with work gets one slot before any gets a second, the one served longest ago first (`pace-log.jsonl`). After that a slot goes to the repo with the most startable units per worker. Drain-first applies inside each repo.
 - **Inside a milestone**, only with a `scaling` block: slots no other unit can use go to parts of the milestone nobody started, when a part's `touch_paths` are known and touch neither the rest nor a hot file it shares. Each part is its own unit, plan and pull request, and stays apart for good. Unknown, default or broad paths keep an issue in the milestone's main unit; on a started issue they keep the whole milestone together.
 - **Open pull requests**: a new unit is held `open-pr-cap` once the repo's open pull requests, without the drafts (`pr_facts.draft`) an answered owner decision holds, plus the units at work without one, reach `wave_scheduling.max_open_agent_prs`. `priority:P0` is exempt.
+- **Unknown paths**, only with `optimizer.enabled`: a unit whose step writes code is held `unknown-paths` while another one that writes code runs or starts in its repo and the paths of either are not known (`optimizer.md`).
 
 **`rest`** is printed when nothing runs and nothing can start:
 

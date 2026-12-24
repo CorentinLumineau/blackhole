@@ -19,6 +19,8 @@ export type HostSample = {
   dState: number;
   /** Percent of the last minute in which some task waited on memory (Linux pressure stall information); absent where the kernel does not report it. */
   memPressure60?: number;
+  /** Percent of the swap space in use (Linux); absent without swap, and where its size is not fixed. */
+  swapUsedPct?: number;
 };
 
 export type ResourceGateThresholds = {
@@ -36,6 +38,8 @@ export type ResourceGateVerdict = {
   reasons: string[];
   /** The sample the verdict judged, for `decideScale`; null when none was taken. */
   host?: HostReading | null;
+  /** Percent of the swap space in use, for the optimizer; absent when it was not read. */
+  swap_used_pct?: number;
 };
 
 export const DEFAULT_RESOURCE_GATE: ResourceGateThresholds = {
@@ -51,6 +55,16 @@ export const DEFAULT_RESOURCE_GATE: ResourceGateThresholds = {
 export const parseMemAvailableMb = (meminfo: string): number | null => {
   const match = meminfo.match(/^MemAvailable:\s+(\d+)\s+kB/m);
   return match ? Math.round(Number(match[1]) / 1024) : null;
+};
+
+/** Percent of the swap space in use; null without swap. */
+export const parseSwapUsedPct = (meminfo: string): number | null => {
+  const kb = (key: string): number | null => {
+    const match = meminfo.match(new RegExp(`^${key}:\\s+(\\d+)\\s+kB`, 'm'));
+    return match ? Number(match[1]) : null;
+  };
+  const [total, free] = [kb('SwapTotal'), kb('SwapFree')];
+  return total && free !== null ? Math.round(((total - free) / total) * 100) : null;
 };
 
 export const parseLoad1 = (loadavg: string): number | null => {
@@ -101,7 +115,8 @@ export const readHostSample = (procRoot: string, nproc: number): HostSample | nu
   // skipped, so D-state can undercount on such hosts; MemAvailable and load still gate.
   const stats = pids.map((pid) => read(path.join(pid, 'stat'))).filter((stat): stat is string => stat !== null);
   const memPressure60 = parseMemPressure60(read('pressure/memory') ?? '');
-  return { memAvailableMb, load1, nproc, dState: countDState(stats), ...(memPressure60 === null ? {} : { memPressure60 }) };
+  const swapUsedPct = parseSwapUsedPct(meminfo ?? '');
+  return { memAvailableMb, load1, nproc, dState: countDState(stats), ...(memPressure60 === null ? {} : { memPressure60 }), ...(swapUsedPct === null ? {} : { swapUsedPct }) };
 };
 
 /** Available RAM in MB from `vm_stat`: (free + speculative + inactive + purgeable) × page size. */

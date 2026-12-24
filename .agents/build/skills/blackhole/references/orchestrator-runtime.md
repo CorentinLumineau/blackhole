@@ -72,6 +72,7 @@ call without a receipt, whoever built it. `check-batch` is the drain-first sub-c
    With a `scaling` block (`config-template.md`) the count may pass `parallel_max`, so also run step 2 every round: its `host` reading sizes the wave. `bun run scripts/wave-plan.ts plan [--lane <pinned>] --pace '<pace-gate JSON>' --usage
    '<usage-budget JSON>' --resource '<resource-gate JSON>' [--gh-budget '<gh-budget JSON>']` (`planWave`, `scripts/lib/pareto-order.ts`)
    applies the three verdicts below and the optional gh-budget verdict (`back-off` plans one slot, `stop` pauses the wave, `ok` and `unavailable` change nothing) and prints the wave to spawn; the prose is its contract, the code is the rule.
+   With `optimizer.enabled`, then read `optimizer.md` § Reading the plan: say the `why` of each lot in the turn report, and wake no later than `recompute.at`.
    Pace gate: `STOP-NEW` spawns nothing (let in-flight workers finish, checkpoint, tell the owner),
    `THROTTLE` targets one, `ok` changes nothing, and `unavailable` or a non-zero exit
    changes nothing and logs the reason. Thresholds: `resource_policy.pace`

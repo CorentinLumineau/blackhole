@@ -30,7 +30,7 @@ const sample = collectHostSample({
   nproc,
   ...(typeof flags['proc-root'] === 'string' ? { procRoot: flags['proc-root'] } : {}),
 });
-const verdict = { ...evaluateResourceGate(sample, requested, DEFAULT_RESOURCE_GATE), host: hostReading(sample) };
+const verdict = { ...evaluateResourceGate(sample, requested, DEFAULT_RESOURCE_GATE), host: hostReading(sample), ...(sample?.swapUsedPct === undefined ? {} : { swap_used_pct: sample.swapUsedPct }) };
 const pressure = readSlotPressure(flags['slot-cap'], flags['slots-dir']);
 if (pressure.warning) console.error(`resource-gate: ${pressure.warning}`);
 const slots = capWorkersBySlots(verdict.batch_size, pressure.cap, pressure.live);

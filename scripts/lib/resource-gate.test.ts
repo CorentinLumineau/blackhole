@@ -136,6 +136,13 @@ describe('readHostSample', () => {
     expect(readHostSample(dir, 12)).toEqual({ memAvailableMb: 3000, load1: 5, nproc: 12, dState: 2 });
   });
 
+  test('reads how full the swap space is, and nothing on a host without swap', () => {
+    const swapOf = (swap: string) => readHostSample(fakeProc(`MemAvailable: 3072000 kB\n${swap}`, '5.00 1 1 1/1 1\n', []), 12)?.swapUsedPct;
+    expect(swapOf('SwapTotal: 8000 kB\nSwapFree: 2000 kB\n')).toBe(75);
+    expect(swapOf('SwapTotal: 0 kB\nSwapFree: 0 kB\n')).toBeUndefined();
+    expect(swapOf('')).toBeUndefined();
+  });
+
   test('reads the memory pressure of the last minute when the kernel reports it', () => {
     const dir = fakeProc('MemAvailable: 3072000 kB\n', '5.00 1 1 1/1 1\n', []);
     fs.mkdirSync(path.join(dir, 'pressure'));

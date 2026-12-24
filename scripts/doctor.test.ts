@@ -13,6 +13,7 @@ import {
   checkGeminiSymlinks,
   checkGitEnv,
   checkMergeGate,
+  checkOptimizer,
   checkOrchestratorSession,
   checkPipeline,
   checkPrSizing,
@@ -543,6 +544,19 @@ describe('checkPipeline (D-PIPELINE-01)', () => {
   test('an invalid block fails with the key path and never blocks', () => {
     const check = checkPipeline({ pipeline: { ci_mode: 'fast' } });
     expect(check).toMatchObject({ ok: false, detail: expect.stringContaining('pipeline.ci_mode') });
+    expect(exitCodeFromChecks([check])).toBe(0);
+  });
+});
+
+describe('checkOptimizer (D-OPTIMIZER-01)', () => {
+  test('reports whether it is on, off when the block is absent', () => {
+    expect(checkOptimizer({})).toEqual({ id: 'D-OPTIMIZER-01', severity: 'WARN', ok: true, detail: 'optimizer off' });
+    expect(checkOptimizer({ optimizer: { enabled: true } }).detail).toBe('optimizer on');
+  });
+
+  test('an invalid block fails with the key path and never blocks', () => {
+    const check = checkOptimizer({ optimizer: { enabled: 1 } });
+    expect(check).toMatchObject({ ok: false, detail: expect.stringContaining('optimizer.enabled') });
     expect(exitCodeFromChecks([check])).toBe(0);
   });
 });

@@ -9,12 +9,12 @@ import { sessionRequestsAffinityGroups, type OrchestratorSession } from './orche
 import { PR_SIZING_HARD_CEILINGS, resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
-import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
+import { globsMatchFiles, narrowPaths, touchPathsOverlap } from './stack-parent.ts';
 import type { UsageVerdict, UsageVerdictName } from './usage-budget.ts';
 import { OPEN_PR_CAP_EXEMPT_LABEL } from './open-pr-cap.ts';
 import { milestoneUnits, needsOwnPr, proposeGroups, waitingOnMilestones, type MilestoneDrop, type SoloZones } from './wave-group.ts';
 import { disjointParts, nextRepo } from './wave-share.ts';
-import { chainFor, STEP_WEIGHT, stepAfterPhase, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
+import { chainFor, STEP_WEIGHT, stepAfterPhase, writesCode, type ChainStep, type DrainAction, type DrainWorkerStep } from './wave-shape.ts';
 
 export type { DrainAction, DrainWorkerStep } from './wave-shape.ts';
 
@@ -287,6 +287,11 @@ export type WaveInput = {
   sizing?: PrSizing;
   /** When `granularity` is `batch`, related candidates form one unit even if effective pr_sizing mode is `issue`. */
   session?: OrchestratorSession;
+  /**
+   * Set by the optimizer (`tightenWave`), whose lot size changes from wave to wave. A started lot keeps the members it was
+   * planned with, and a unit that writes code never runs beside another of its repo while the paths of either are unknown (`unknown-paths`).
+   */
+  strictLots?: boolean;
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
@@ -346,6 +351,15 @@ function groupingSizing(input: WaveInput): PrSizing | undefined {
   return input.sizing;
 }
 
+const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
+const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
+/** The workers of this holder that run now, over every campaign. */
+export const liveWorkers = (campaigns: WaveInput['campaigns']): number => campaigns.reduce((n, c) => n + liveIn(c), 0);
+
+/** Whether every issue of a unit names paths somebody narrowed (`narrowPaths`). */
+export const hasKnownPaths = (c: WaveInput['campaigns'][number], members: number[]): boolean =>
+  members.every((n) => narrowPaths(c.issues[String(n)]?.touch_paths ?? [], c.defaultTouchPaths));
+
 /**
  * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
  * campaign; a pause verdict (`stop` included) gives 0 and keeps the
@@ -357,9 +371,7 @@ function groupingSizing(input: WaveInput): PrSizing | undefined {
 export function planWave(input: WaveInput): WavePlan {
   const { campaigns, parallelMax, pace, usage, resource, ghBudget, verdictFor } = input;
   const skipped = new Set(input.skip ?? []);
-  const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
-  const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
-  const live = campaigns.reduce((n, c) => n + liveIn(c), 0);
+  const live = liveWorkers(campaigns);
   const stop = stopReason(input);
   const pause = stop !== null;
   const lightOnly = resource?.verdict === 'defer';
@@ -471,6 +483,14 @@ export function planWave(input: WaveInput): WavePlan {
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
+        if (input.strictLots && same[0].unit.kind === 'continue') {
+          for (const lot of Map.groupBy(same, (x) => x.issue.group_id ?? x.unit.id).values()) {
+            const members = lot.map((x) => x.unit.issue).sort((a, b) => a - b);
+            const lead = lot.find((x) => x.unit.issue === (x.issue.group_lead ?? members[0])) ?? lot.find((x) => x.unit.issue === members[0])!;
+            if (members.length >= 2) absorb(c, lead, [lead.unit.issue, ...members.filter((n) => n !== lead.unit.issue)]);
+          }
+          continue;
+        }
         for (const g of proposeGroups(c.issues, { ...grouping, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
@@ -498,7 +518,7 @@ export function planWave(input: WaveInput): WavePlan {
     const units: WaveUnit[] = [];
     const held: WaveHold[] = [];
     const deferred: WavePlan['deferred'] = [];
-    const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue }))]));
+    const claimed = new Map(campaigns.map((c) => [c.repo, Object.entries(c.issues).filter(([, i]) => holdsStamp(i)).map(([key, issue]) => ({ id: `${c.repo}#${key}`, issue, writes: writesCode(issue.dispatch?.step), known: hasKnownPaths(c, [Number(key)]) }))]));
     const lines = campaigns.map((c) => ({
       c,
       queue: (['drain', 'continue', 'new'] as const).flatMap((kind) => cands.filter((x) => x.unit.repo === c.repo && x.unit.kind === kind)),
@@ -524,6 +544,9 @@ export function planWave(input: WaveInput): WavePlan {
         const overlap = paths.length ? peers.find((o) => o.issue.touch_paths && touchPathsOverlap(paths, o.issue.touch_paths)) : undefined;
         const migration = issue.migration_slot ? peers.find((o) => o.issue.migration_slot) : undefined;
         const hotPeer = paths.length && globsMatchFiles(paths, hot) ? peers.find((o) => o.issue.touch_paths && globsMatchFiles(o.issue.touch_paths, hot)) : undefined;
+        const writes = writesCode(unit.step);
+        const known = hasKnownPaths(line.c, unit.members ?? [unit.issue]);
+        const unknown = input.strictLots && writes ? peers.find((o) => o.writes && !(known && o.known)) : undefined;
         if (units.length >= slots) {
           hold('no-slot');
           line.running++;
@@ -531,6 +554,7 @@ export function planWave(input: WaveInput): WavePlan {
         else if (overlap) hold('overlap', [overlap.id]);
         else if (migration) hold('migration-slot', [migration.id]);
         else if (hotPeer) hold('hot-file', [hotPeer.id]);
+        else if (unknown) hold('unknown-paths', [unknown.id]);
         else {
           const verdict = unit.step === 'implement' || unit.step === 'implement-docs' ? verdictOf(unit) : undefined;
           if (verdict && !verdict.ok) hold('dispatch-refused', verdict.reasons);
@@ -540,7 +564,7 @@ export function planWave(input: WaveInput): WavePlan {
             if (noPr(issue)) line.pullRequests++;
             line.running++;
             units.push(unit);
-            claimed.get(unit.repo)!.push({ id: unit.id, issue });
+            claimed.get(unit.repo)!.push({ id: unit.id, issue, writes, known });
           }
         }
       }

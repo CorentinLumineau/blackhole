@@ -1099,6 +1099,55 @@ describe('wave-plan and pipeline.ci_mode', () => {
   });
 });
 
+describe('wave-plan with the optimizer', () => {
+  const env = { ...process.env, BLACKHOLE_ACCOUNT: 'north' };
+  const runAs = (...args: string[]) => {
+    const r = Bun.spawnSync(['bun', SCRIPT, ...args], { stderr: 'pipe', stdout: 'pipe', env });
+    return { code: r.exitCode, out: r.stdout.toString().trim(), err: r.stderr.toString() };
+  };
+  const build = (n: number, paths?: string[]) => ({ status: 'ready', phase: 'implement', pareto: p(n, 5), route: { task_type: 'feature' }, ...(paths ? { touch_paths: paths } : {}) });
+  const queue = { issues: { '1': build(9, ['src/a.ts']), '2': build(8), '3': build(7, ['src/c.ts']) } };
+  const config = (over: object = {}) => ({ repo: 'o/a', docs_governance: { enabled: false }, parallel_max: 4, ...over });
+  const on = { optimizer: { enabled: true } };
+  const ids = (out: string) => JSON.parse(out).units.map((u: { issue: number }) => u.issue);
+
+  test('absent or off, the plan is byte for byte the same and has no optimizer block', () => {
+    const [absent, off] = [config(), config({ optimizer: { enabled: false } })].map((c) => runAs('plan', '--campaign-dir', campaign(queue, c), ...GATES).out);
+    expect(off).toBe(absent);
+    expect(JSON.parse(absent)).not.toHaveProperty('optimizer');
+    expect(ids(absent)).toEqual([1, 2, 3]);
+  });
+
+  test('on, it explains the plan, and check accepts that plan and logs the explanation', () => {
+    const dir = campaign(queue, config({ ...on, boundary: { ai_accounts: ['north', 'south'] } }));
+    const now = Math.floor(Date.now() / 1000);
+    fs.writeFileSync(path.join(dir, 'usage-history.jsonl'), `${JSON.stringify({ observed_at: now - 60, used_percentage: 5, resets_at: now + 7200, account: 'south' })}\n`);
+    const r = runAs('plan', '--campaign-dir', dir, ...GATES);
+    const plan = JSON.parse(r.out);
+    expect(ids(r.out)).toEqual([1, 3]);
+    expect(plan.held).toContainEqual({ id: 'o/a#2', issue: 2, reason: 'unknown-paths', detail: ['o/a#1'] });
+    expect(plan.optimizer).toMatchObject({ session: { account: 'north' }, waiting: { 'unknown-paths': 1 }, other_accounts: [{ account: 'south', weekly_pct: 5 }], recompute: { reason: 'the weekly budget of south resets' } });
+
+    const refused = runAs('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [...plan.units, { id: 'o/a#2', step: 'implement', chain: plan.units[0].chain }] }));
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain('held (unknown-paths)');
+
+    expect(runAs('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: plan.units })).code).toBe(0);
+    const logged = () => JSON.parse(fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim().split('\n').at(-1)!);
+    expect(logged().optimizer.lots.map((l: { id: string }) => l.id)).toEqual(['o/a#1', 'o/a#3']);
+
+    const again = Bun.spawnSync(['bun', path.join(import.meta.dir, 'pace-log.ts'), '--receipt', path.join(dir, 'wave-receipt.json'), ...GATES.slice(0, 2), '--log', path.join(dir, 'pace-log.jsonl')], { env });
+    expect(again.exitCode).toBe(0);
+    expect(logged().optimizer.lots).toHaveLength(2);
+  });
+
+  test('a malformed block exits 2 with its key', () => {
+    const r = runAs('plan', '--campaign-dir', campaign(queue, config({ optimizer: { enabled: 'on' } })), ...GATES);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain('optimizer.enabled');
+  });
+});
+
 describe('wave-plan and an approved design', () => {
   const design = (governance: boolean, staged: { note?: boolean; approved?: string; manifest?: boolean }) => {
     const dir = campaign({ issues: { '7': { status: 'ready', phase: 'plan', pareto: p(8, 5), route: { needs_design: true, body_hash: 'abc' } } } }, { repo: 'o/a', docs_governance: { enabled: governance }, parallel_max: 4 });
