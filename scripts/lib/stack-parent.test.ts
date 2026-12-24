@@ -5,6 +5,7 @@ import {
   isFilePath,
   isOwnedQueueBranch,
   mayTouch,
+  narrowPaths,
   pickStackParent,
   planPackageRoot,
   planTouchPaths,
@@ -102,6 +103,46 @@ describe('globsMatchFiles', () => {
       expect(globsMatchFiles([dir], ['src/ab/x.ts', 'lib/src/a/x.ts'])).toBe(false);
     }
     expect(globsMatchFiles(['src/a/x.ts'], ['src/a/x.ts'])).toBe(true);
+  });
+
+  test.each([
+    ['app/[id]/page.tsx', 'app/[id]/page.tsx', true],
+    ['app/[id]', 'app/[id]/page.tsx', true],
+    ['app/[id]/**', 'app/[id]/page.tsx', true],
+    ['app/[...slug]/{page,layout}.tsx', 'app/[...slug]/layout.tsx', true],
+    ['app/[id]/**', 'app/i/page.tsx', false],
+    ['app/[id]/*.tsx', 'app/[slug]/page.tsx', false],
+  ])('a bracket is a plain character, as in a dynamic route: %s and %s give %p', (glob, file, expected) => {
+    expect(globsMatchFiles([glob], [file])).toBe(expected);
+  });
+});
+
+describe('a route folder in brackets', () => {
+  const route = 'app/[id]/page.tsx';
+
+  test('names one narrowed file', () => {
+    expect(isFilePath(route)).toBe(true);
+    expect(narrowPaths([route])).toBe(true);
+  });
+
+  test('overlaps itself and a pattern that covers it, not another route', () => {
+    expect(touchPathsOverlap([route], ['app/[id]/**'])).toBe(true);
+    expect(touchPathsOverlap([route], ['app/*/page.tsx'])).toBe(true);
+    expect(touchPathsOverlap([route], ['app/[slug]/page.tsx'])).toBe(false);
+  });
+
+  test('is reached by a configured pattern that names it, and a character class in such a pattern still counts', () => {
+    expect(mayTouch(route, 'app/[id]/*.tsx')).toBe(true);
+    expect(mayTouch('db/v1.sql', 'db/v[0-9].sql')).toBe(true);
+  });
+
+  test('stacks on the open pull request that changes it', () => {
+    const issues = {
+      '10': { status: 'in-flight', pr: 100, touch_paths: [route] },
+      '11': { status: 'ready', pr: null, touch_paths: [route] },
+    };
+    expect(pickStackParent(issues, 11, { parentFiles: { '10': [route] } })?.parent).toBe(10);
+    expect(pickStackParent(issues, 11)?.parent).toBe(10);
   });
 });
 
