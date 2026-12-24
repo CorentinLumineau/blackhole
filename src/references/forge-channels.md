@@ -45,7 +45,7 @@ to an issue in the PR's own repo.
 | Comment on issue or PR | `gh issue comment N` / `gh pr comment N` | `POST repos/{repo}/issues/N/comments` `{body}` | `add_issue_comment` |
 | Add labels | `gh issue edit N --add-label …` | `POST repos/{repo}/issues/N/labels` `{labels}` | `issue_write` (`update`, full label set) |
 | Remove a label | `gh issue edit N --remove-label L` | `DELETE repos/{repo}/issues/N/labels/L` (404 means already absent) | `issue_write` (`update`, full label set) |
-| List labels | `gh label list --json name` | `GET repos/{repo}/labels?per_page=100` | `get_label` per name |
+| List labels | `gh label list --json name --limit 1000` | `GET repos/{repo}/labels?per_page=100&page=N` | `get_label` per name |
 | List PRs | `gh pr list --state open --json …` | `GET repos/{repo}/pulls?state=open&per_page=100` | `list_pull_requests` |
 | View PR | `gh pr view N --json state,mergedAt,headRefOid,…` | `GET repos/{repo}/pulls/N` (`merged_at` set means MERGED; head sha is `head.sha`) | `pull_request_read` (`get`) |
 | Create PR | `gh pr create --title … --body … --head … --base …` | `POST repos/{repo}/pulls` `{title, body, head, base}` | `create_pull_request` |

@@ -180,13 +180,13 @@ mutating `status` prematurely.
 
 ## Interaction with issue #450
 
-Issue #450 owns **merge conflict** detection (`mergeStateStatus: CONFLICTING`) and its
+Issue #450 owns **merge conflict** detection (`mergeable: CONFLICTING`) and its
 implementer routing. Issue #451 owns **red required checks** after transient CI retries.
 
 | Signal | Owner | Routing primitive |
 |--------|-------|-------------------|
 | `gh pr checks` red (required checks) | #451 / this doc | `V-CI-01` → `phase: implement` |
-| `mergeStateStatus: CONFLICTING` | #450 | conflict-resolution dispatch |
+| `mergeable: CONFLICTING` | #450 | conflict-resolution dispatch |
 
 Both share the same `review_iteration` escalation primitive from `review-core.md` — **not**
 parallel counters. An issue may hit both signals in one campaign lifetime; each appends its own

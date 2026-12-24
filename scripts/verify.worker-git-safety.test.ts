@@ -48,10 +48,10 @@ const IMPLEMENTER_FIXTURE_STALE = `
 const ORCHESTRATOR_DISPATCH_FIXTURE_FIXED = `
 ## Branch Tracking Sweep (issue #516)
 
-Before spawning any wave of workers, sweep every local \`blackhole/issue-*\` branch:
+Before spawning any wave of workers, sweep every local worker branch:
 
 \`\`\`bash
-git for-each-ref --format='%(refname:short)|%(upstream:short)' refs/heads/blackhole/
+git for-each-ref --format='%(refname:short)|%(upstream:short)' 'refs/heads/*/issue-*'
 \`\`\`
 
 This sweep is the check that the protection against pushing to \`main\` does not rest solely on

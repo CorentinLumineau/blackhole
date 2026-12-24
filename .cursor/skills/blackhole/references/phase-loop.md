@@ -44,7 +44,7 @@
   merge-readiness dry run with no `gh pr merge` call at the end. Once `review-core.md`'s
   `isLgtm(issue)` is true **and** `mergeReady(issue)` is true (a small helper composing
   C1+C2+C3 — `isLgtm(issue) AND pipelineVerdict(pr, queue) != "needs_changes" AND
-  mergeStateStatus != "CONFLICTING" AND ci_green`, distinct from `mergeEligible()` which stays
+  mergeable != "CONFLICTING" AND ci_green`, distinct from `mergeEligible()` which stays
   scoped to admin scheduling), treat the issue as delivered for campaign-complete purposes only:
   annotate `queue.json`'s `notes` field (not `status`/`phase`) — e.g.
   `"delivered-at-LGTM (leave-open) — awaiting human merge"` — and leave the PR

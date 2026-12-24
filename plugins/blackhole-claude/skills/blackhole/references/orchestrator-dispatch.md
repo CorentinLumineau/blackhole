@@ -39,11 +39,11 @@ the mis-tracking outright for every branch created after that change lands. This
 the safety net — for branches created before the fix, and for any path that reaches `git
 worktree add` without the `--no-track` flag.
 
-Before spawning any wave of workers, sweep every local `blackhole/issue-*` branch for upstream
+Before spawning any wave of workers, sweep every local worker branch, of any lane, for upstream
 corruption:
 
 ```bash
-git for-each-ref --format='%(refname:short)|%(upstream:short)' refs/heads/blackhole/ \
+git for-each-ref --format='%(refname:short)|%(upstream:short)' 'refs/heads/*/issue-*' \
   | awk -F'|' -v target='origin/<target_branch>' '$2 == target || $2 == "origin/main" || $2 == "origin/master" {print $1}'
 ```
 
