@@ -12,26 +12,41 @@ defaults to `batch` while `granularity` is unset. An explicit `granularity` alwa
 wins. A wrong type or unknown key is refused with the full key path
 (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-SESSION-01`). CLI:
 `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts resolve`, `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts worktree --issue <n>`,
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`.
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts handoff --lead <n> --started-at <iso> [--complete] [--stalled] [--write]`,
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts disjoint --leads <a,b[,c...]>`.
 
 | `granularity` | Thread | Worktree | PR | Grouping |
 |---------------|--------|----------|----|----------|
 | `single` | one issue | `wt-<issue>` | one issue | none extra |
-| `batch` | one ~90–120 min slot | `wt-<lead>` for the lot | one PR, `Closes #N` per member | `proposeGroups`, 3–6 issues (`batch_min_issues` / `batch_max_issues`) |
-| `initiative` | one ~90–120 min slot | `wt-<lead>` for the milestone unit | one PR per milestone unit | existing `milestoneUnits` only |
+| `batch` | one lot until delivered | `wt-<lead>` for the lot | one PR, `Closes #N` per member | `proposeGroups`, 5–10 issues (`batch_min_issues` / `batch_max_issues`) |
+| `initiative` | one milestone unit until delivered | `wt-<lead>` for the milestone unit | one PR per milestone unit | existing `milestoneUnits` only |
 
 `batch` turns on affinity grouping even when effective `pr_sizing.mode` is `issue`, so a
 pilot repo can lot without `consumer_gate_ready`. `initiative` does not add a second
 affinity pass. An issue that `needsOwnPr` (security review, owner wait, protected or
-unknown path) stays a singleton in every granularity.
+unknown path) stays a singleton in every granularity. A lot is one domain (same epic /
+touch-path family), mix of fix and features, sized by priority / effort / gain: large
+enough to amortize overhead, bounded enough to stay one reviewable PR.
 
-## Slot and handoff
+## Lot delivery, not a timer
 
-Default slot is 120 minutes (range 90–120). At slot end the orchestrator writes
-`.blackhole/session-handoff.json` (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`) and rotates:
-the next session continues the same lot from the recorded lead and members. Sub-tasks
-stay fresh-context workers (`planner`, `implementer`, `reviewer`); the long thread is
-the orchestrator only.
+The unit of work in `batch` / `initiative` is the lot. The session ends when that lot
+is delivered (`handoff --complete`, `next: deliver`). The 5-hour window
+(`guardrail_minutes` default 300) at `guardrail_percent` (default 85) is a guardrail
+only: write `.blackhole/session-handoff.json` and rotate if that point is reached or
+the lot stalls (`handoff --stalled`). Duration is never the objective.
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`.
+The next session continues the same lot from the recorded lead and members unless
+`next` is `deliver`. Sub-tasks stay fresh-context workers (`planner`, `implementer`,
+`reviewer`); the long thread is the orchestrator only.
+
+## Disjoint parallelism (compute-capped)
+
+`batch` / `initiative` may run several orchestrator threads at once when compute
+allows (`parallel_max` / usage fit / `decideScale`) and the lots are disjoint:
+distinct domains and files, no shared members (`sessionLotsConflict`,
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/session-lot.ts disjoint --leads <a,b[,c...]>`). Overlapping lots
+are held `overlap` by `planWave`. `single` stays one issue per worktree.
 
 ## Gates (unchanged)
 

@@ -6,7 +6,7 @@ import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
 import { sessionRequestsAffinityGroups, type OrchestratorSession } from './orchestrator-session.ts';
-import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
+import { PR_SIZING_HARD_CEILINGS, resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -328,14 +328,14 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
   return ghBudget?.verdict === 'stop' ? 'no forge API calls left' : null;
 };
 
-/** Affinity grouping budgets: effective `milestone` mode, or a `batch` orchestrator session. Caps `max_issues` at the session lot size. */
+/** Affinity grouping budgets: effective `milestone` mode, or a `batch` orchestrator session. A batch lot uses `batch_max_issues` (hard ceiling 10). */
 function groupingSizing(input: WaveInput): PrSizing | undefined {
   if (!input.sizing) return undefined;
   const milestone = resolveEffectiveMode(input.sizing).effective === 'milestone';
   const batch = input.session !== undefined && sessionRequestsAffinityGroups(input.session);
   if (!milestone && !batch) return undefined;
   if (batch && input.session !== undefined) {
-    return { ...input.sizing, max_issues: Math.min(input.sizing.max_issues, input.session.batch_max_issues) };
+    return { ...input.sizing, max_issues: Math.min(PR_SIZING_HARD_CEILINGS.max_issues, input.session.batch_max_issues) };
   }
   return input.sizing;
 }

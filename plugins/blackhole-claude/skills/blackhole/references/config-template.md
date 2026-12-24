@@ -106,10 +106,11 @@ part of the file a first bootstrap copies:
 | `wave_scheduling.pr_sizing.solo_paths` | no | Array of globs relative to the repository root, such as `["db/migrations/**"]` (default `[]`): protected zones. An issue whose `touch_paths` may reach one gets a pull request of its own: it joins no proposed group, no designed milestone and no milestone unit (only the issues a recorded group already holds it with), and a group plan that may reach one gets a `solo-path` finding. With the key set, so does an issue whose paths are unknown (none, or an entry of `default_touch_paths`). Case is ignored. An empty glob, a backslash, a space at either end, and a leading `/`, `./`, `../` or `!` are refused, since such a glob would match nothing |
 | `wave_scheduling.pr_sizing.initiatives` | no | Map of initiative id to a budget override (default `{}`). Each entry may set `max_loc`, `max_files` and `max_issues` (positive integers) and they are applied by `wave-plan` R6, `group-check` and `plan-quality-gate --budget` to a unit whose lead queue entry carries `initiative`; `merge-batch` reads no budget, and the generic `proposeGroups` pass and `initiative-design` keep the global budget. Every other budget stays fixed. A value above its hard ceiling (`1200` lines, `24` files, `10` issues) or an unknown key is refused, not clamped, and `doctor` reports it as `D-PRSIZING-01` with the full key path. `mode` is unaffected |
 | `orchestrator_session` | no | Nested object for the orchestrator thread / worktree / PR topology (`readOrchestratorSession`, `scripts/lib/orchestrator-session.ts`). Orthogonal to `wave_scheduling.pr_sizing`. Full contract: `orchestrator-session.md`. **Resolution**: absent block ⇒ `single` (one issue, one worktree, one PR), except the measured personal-repo pilot (`SESSION_PILOT_REPOS`: `CorentinLumineau/blackhole`, `CorentinLumineau/monorepo`) defaults to `batch` while `granularity` is unset; a wrong type or unknown key is refused with the full key path (`bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/doctor.ts`, `D-SESSION-01`) |
-| `orchestrator_session.granularity` | no | `single` \| `batch` \| `initiative`. **Resolution**: omitted ⇒ `single`, or `batch` on a pilot repo; an explicit value always wins. `single` stays first-class. `batch` lots 3–6 related issues in one ~90–120 min thread on `wt-<lead>` and one PR (`Closes #N` per member) even when effective `pr_sizing` is `issue`. `initiative` reuses `milestoneUnits` packing plus the shared worktree/session/handoff. Setting `single` is the rollback |
-| `orchestrator_session.slot_minutes` | no | Length of one orchestrator slot in minutes (default `120`, integer 90–120). At zero remaining the orchestrator writes `.blackhole/session-handoff.json` and rotates |
-| `orchestrator_session.batch_min_issues` | no | Soft floor for a `batch` lot (default `3`, integer 1–6, must be `<= batch_max_issues`) |
-| `orchestrator_session.batch_max_issues` | no | Cap for a `batch` lot (default `6`, integer 3–10). `planWave` uses `min(pr_sizing.max_issues, this)` when grouping for a batch session |
+| `orchestrator_session.granularity` | no | `single` \| `batch` \| `initiative`. **Resolution**: omitted ⇒ `single`, or `batch` on a pilot repo; an explicit value always wins. `single` stays first-class. `batch` lots 5–10 related issues of one domain on `wt-<lead>` until the lot is delivered (one PR, `Closes #N` per member) even when effective `pr_sizing` is `issue`; disjoint lots may run in parallel up to compute. `initiative` reuses `milestoneUnits` packing plus the shared worktree/session/handoff. Setting `single` is the rollback |
+| `orchestrator_session.guardrail_minutes` | no | 5-hour window used only as a guardrail (default `300`, integer 60–600). Never a duration target: the lot is done when it is delivered. Rotation fires at `guardrail_percent` of this window, or on stall (`orchestrator-session.md`) |
+| `orchestrator_session.guardrail_percent` | no | Percent of `guardrail_minutes` at which to write a clean handoff (default `85`, integer 1–100). Matches the 5-hour usage window's ~85% guard. Lot delivery still wins if it happens first |
+| `orchestrator_session.batch_min_issues` | no | Soft floor for a `batch` lot (default `5`, integer 1–10, must be `<= batch_max_issues`) |
+| `orchestrator_session.batch_max_issues` | no | Cap for a `batch` lot (default `10`, integer 5–10). `planWave` uses this (hard-ceiling 10) when grouping for a batch session |
 | `resource_policy` | no | Nested object holding the pace gate's cache and baseline paths and `stop_pct` (`pace`). **Resolution**: absent block ⇒ default paths and threshold |
 | `resource_policy.pace` | no | Settings for `scripts/pace-gate.ts`, the usage-pace check run beside `scripts/resource-gate.ts` before each spawn round. Its tuning thresholds are fixed (§ Retired config keys); only `cache_path`, `baseline_path` and `stop_pct` are read. **Resolution**: absent block or key ⇒ the defaults below; a stale Claude cache (`> 600` s) caps concurrency to `1` (`THROTTLE`), while an absent cache or non-Claude host returns `unavailable` (gate not applied, reason logged) |
 | `resource_policy.pace.cache_path` | no | File holding the canonical rate-limit snapshot `{ rate_limits, source, observed_at }` (default `cache/rate-limits.json` under the host config directory); `observed_at` is validated when present and falls back to file `mtime` when absent. A statusline command (such as Mercure's `statusbar.js`) or `scripts/usage-probe.ts` writes it atomically; `rate_limits` is present only for Pro/Max subscribers, after the session's first response |
@@ -201,10 +202,12 @@ only when a parent PR merges and what its stacked children wait for (`merge-gate
 overlapping issue stays stacked on it.
 
 **`orchestrator_session` contract note**: **Resolution**: absent block ⇒ `single`, except the
-pilot repos named in the field row default to `batch` until `granularity` is set. Granularity
-never turns a quality, security, AI-review, local-check or CI gate off: a lot PR is still one
-reviewable PR (`orchestrator-session.md` § Gates). `single` remains a first-class opt-in for a
-repo that wants one issue per PR.
+pilot repos named in the field row default to `batch` until `granularity` is set. A `batch` /
+`initiative` unit is the lot (delivered), not a timer; the 5-hour × 85% window is a guardrail
+only. Disjoint lots may run in parallel up to compute. Granularity never turns a quality,
+security, AI-review, local-check or CI gate off: a lot PR is still one reviewable PR
+(`orchestrator-session.md` § Gates). `single` remains a first-class opt-in for a repo that
+wants one issue per PR.
 
 **`display_targets` contract note**: **Resolution**: absent or empty array ⇒ inert (visual
 evidence gate is a no-op end to end). When the array is absent or empty, the visual evidence
@@ -238,7 +241,7 @@ Runtime state files (gitignored in consumer repos; `scripts/run-context.ts` adds
 | `owner-decisions.json` | The owner's decisions, one dated line each (`status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | Owner questions parked for the decide round, `/blackhole decide` (`decision-parking.md`) |
 | `decisions.jsonl` | What the campaign decided and why, append only (`blackhole-state.md` § Paths) |
-| `session-handoff.json` | Slot remaining and rotation for a `batch` / `initiative` orchestrator session (`orchestrator-session.md`; gitignored, per machine) |
+| `session-handoff.json` | Lot delivery, 5h×85% guardrail remaining, and rotation for a `batch` / `initiative` session (`orchestrator-session.md`; gitignored, per machine) |
 
 On first bootstrap, copy template to runtime if missing fields — do not
 overwrite existing runtime config without user confirmation.

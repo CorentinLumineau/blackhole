@@ -792,6 +792,19 @@ describe('planWave grouping', () => {
     const plan = planWave({ campaigns: [{ repo: 'r', issues: issues() }], parallelMax: 4, sizing: issueMode, session: initiative });
     expect(plan.units.every((u) => u.members === undefined)).toBe(true);
   });
+
+  test('disjoint batch lots fill parallel slots up to compute', () => {
+    const issueMode: PrSizing = { ...milestone, consumer_gate_ready: false };
+    const batch = readOrchestratorSession({ orchestrator_session: { granularity: 'batch' } });
+    const lots = {
+      '1': related({ epic_parent: 10, touch_paths: ['scripts/a.ts'] }),
+      '2': related({ epic_parent: 10, touch_paths: ['scripts/b.ts'] }),
+      '3': related({ epic_parent: 20, touch_paths: ['src/a.ts'] }),
+      '4': related({ epic_parent: 20, touch_paths: ['src/b.ts'] }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: lots }], parallelMax: 2, sizing: issueMode, session: batch });
+    expect(plan.units.map((u) => u.members ?? [u.issue])).toEqual([[1, 2], [3, 4]]);
+  });
 });
 
 describe('milestone units', () => {
