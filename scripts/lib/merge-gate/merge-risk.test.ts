@@ -421,7 +421,7 @@ describe('parseMergeRiskSnapshot', () => {
   });
 
   test.each([['removed', 'D'], ['deleted', 'D'], ['added', 'A'], ['modified', 'M'], ['changed', 'M'], ['renamed', 'R'], ['copied', 'C'], ['R100', 'R'], ['T', 'T']])('reads the status %s as %s', (status, letter) => {
-    expect(parseMergeRiskSnapshot({ files: [{ path: 'a', status }] }).files).toEqual([{ path: 'a', status: letter }]);
+    expect(parseMergeRiskSnapshot({ files: [{ path: 'a', status, previousPath: 'b' }] }).files).toEqual([{ path: 'a', status: letter, previousPath: 'b' }]);
   });
 
   test.each(['gone', '', 'DELETE', 'constructor'])('refuses the unknown status %j', (status) => {
@@ -439,6 +439,19 @@ describe('isTestPath', () => {
     expect(isTestPath('scripts/lib/merge-gate/merge-risk.test.ts')).toBe(true);
     expect(isTestPath('fixtures/ci-verdict/pr-event-green.json')).toBe(true);
     expect(isTestPath('src/cleanup.ts')).toBe(false);
+  });
+});
+
+describe('a renamed data file', () => {
+  const held = (status: string, previousPath: string, path: string) =>
+    classifyMergeRisk({ files: [{ path, status, previousPath }] }).reasons.map((r) => [r.category, ...r.paths]);
+
+  test('counts as deleted at its old path only', () => {
+    expect(held('R', 'db/old.sql', 'src/a.ts')).toEqual([['deletes-data', 'db/old.sql']]);
+    expect(held('R', 'data/rows.json', 'tests/rows.json')).toEqual([['deletes-data', 'data/rows.json']]);
+    expect(held('R', 'src/a.ts', 'db/new.sql')).toEqual([]);
+    expect(held('C', 'db/old.sql', 'src/a.ts')).toEqual([]);
+    expect(held('R', 'tests/fixtures/old.sql', 'src/a.ts')).toEqual([]);
   });
 });
 

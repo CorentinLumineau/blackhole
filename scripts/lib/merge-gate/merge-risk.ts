@@ -195,9 +195,15 @@ const diffHeader = (line: string): Omit<FilePatch, 'patch'> | null => {
   return before === after ? { path: after } : { path: after, previousPath: before };
 };
 
-/** The listed files a diff holds no change of. A listed rename is covered by its new path, and a deletion by the rename it became. */
+const EMPTY_BLOB = 'e69de29|473a0f4';
+/** A section that stops on a header line git always writes more after: the diff was cut there. An `index` line ends one only when a side is empty. */
+const isCutPatch = (patch: string): boolean =>
+  !/^@@/m.test(patch) &&
+  new RegExp(`^(?:diff --git |old mode |(?:new|deleted) file mode |(?:dis)?similarity |(?:rename|copy) from |--- |\\+\\+\\+ |index (?!.*\\b(?:${EMPTY_BLOB})))`).test(patch.trimEnd().split('\n').at(-1) ?? '');
+
+/** The listed files a diff holds no change of, or only a cut header. A listed rename is covered by its new path, and a deletion by the rename it became. */
 export const filesWithoutPatch = (files: ChangedFile[], patches: FilePatch[]): string[] => {
-  const covered = new Set(patches.flatMap((p) => [p.path, ...(p.previousPath ? [p.previousPath] : [])]));
+  const covered = new Set(patches.filter((p) => !isCutPatch(p.patch)).flatMap((p) => [p.path, ...(p.previousPath ? [p.previousPath] : [])]));
   return files.map((f) => f.path).filter((path) => !covered.has(path));
 };
 
@@ -299,7 +305,9 @@ export const classifyMergeRisk = (input: {
       if (holdMatchers.some((match) => match(p))) {
         addPath(bucket, 'release-tag', p);
       }
-      if (file.status.startsWith('D') && !isTestPath(p) && (DATA_DIR.test(p) || DATA_EXT.test(p))) {
+      // A rename removes its old path as a deletion does.
+      const gone = file.status.startsWith('D') || (file.status.startsWith('R') && p !== paths[0]);
+      if (gone && !isTestPath(p) && (DATA_DIR.test(p) || DATA_EXT.test(p))) {
         addPath(bucket, 'deletes-data', p);
       }
     }
@@ -340,6 +348,7 @@ export const parseMergeRiskSnapshot = (raw: unknown): { files: ChangedFile[]; pa
     }
     const status = STATUS_WORDS.get(f.status) ?? (SINGLE_PATH_STATUS.test(f.status) || RENAME_OR_COPY_STATUS.test(f.status) ? f.status.charAt(0) : undefined);
     if (status === undefined) throw new Error(`files[${i}] has an unknown status ${JSON.stringify(f.status)}`);
+    if (status === 'R' && typeof f.previousPath !== 'string') throw new Error(`files[${i}] is a rename and needs its previousPath`);
     return {
       path: f.path,
       status,
