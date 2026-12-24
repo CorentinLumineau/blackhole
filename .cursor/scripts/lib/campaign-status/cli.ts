@@ -47,6 +47,7 @@ const launchFlags = (flags: Record<string, string>): LaunchFlags => {
   }
   const scopeLabels = flags['--scope-labels']?.split(',').map((l) => l.trim()).filter(Boolean);
   if (scopeLabels !== undefined && scopeLabels.length === 0) throw new Error(`--scope-labels requires at least one label. ${USAGE}`);
+  if (flags['--scope-milestone']?.trim() === '') throw new Error(`--scope-milestone requires a name. ${USAGE}`);
   const parallelMax = capFlag(flags, '--parallel-max');
   const candidates: LaunchFlags = {
     mergeMode: flags['--merge-mode'],
@@ -98,6 +99,8 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let now: number | null = null;
   let summaryMode = 'run';
   const catchupFlags: Record<string, string> = {};
+  const unknown: string[] = [];
+  const repeated: string[] = [];
   const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane', '--parallel-max'];
   const RUN_LAUNCH_FLAGS = ['--merge-mode', '--scope-milestone', '--scope-labels', '--usage-budget', '--kaizen', '--staging'];
   const SHARED_FLAGS = ['--stop-workers-at', '--parallel-max'];
@@ -142,6 +145,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
       i++;
     } else if (CATCHUP_FLAGS.includes(argv[i]) || RUN_LAUNCH_FLAGS.includes(argv[i])) {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${argv[i]} requires a value. ${USAGE}`);
+      if (catchupFlags[argv[i]] !== undefined) repeated.push(argv[i]);
       catchupFlags[argv[i]] = argv[i + 1];
       i++;
     } else if (argv[i] === '--summary') {
@@ -159,17 +163,22 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
         throw new Error(`Unknown subcommand "${argv[i]}". ${USAGE}`);
       }
       mode = 'config-summary';
+    } else {
+      unknown.push(argv[i]);
     }
   }
 
   if (summary && (html || dataDir || dbBatchDir || staleCheck || recordRefreshFile || outPath || mode === 'config-summary')) {
     throw new Error(`--summary takes only --usage, --now and --json. ${USAGE}`);
   }
+  // A launch flag that is dropped is one the run does not follow (`launch-flags.ts`), so `--summary` takes no argument it does not know.
+  if (summary && unknown.length) throw new Error(`Unknown argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}: a flag and its value are two arguments. ${USAGE}`);
   if (!summary && unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
   if (!summary && (usage !== null || now !== null)) throw new Error(`--usage and --now require --summary. ${USAGE}`);
   if (!summary && summaryMode !== 'run') throw new Error(`--mode requires --summary. ${USAGE}`);
   const given = Object.keys(catchupFlags);
   const runLaunch = summaryMode === 'run' && unattended;
+  if (runLaunch && repeated.length) throw new Error(`${repeated.join(', ')} given more than once. ${USAGE}`);
   const stray = given.filter((f) => !(runLaunch && (RUN_LAUNCH_FLAGS.includes(f) || SHARED_FLAGS.includes(f))));
   if (summaryMode !== 'catchup' && stray.length) {
     const runOnly = stray.filter((f) => RUN_LAUNCH_FLAGS.includes(f));

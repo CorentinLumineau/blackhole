@@ -176,16 +176,17 @@ export async function printLaunchSummary(
   try {
     collected = await collectStatusReport(campaignDir, skipGh, nowIso, undefined, { summaryOnly: true });
   } catch (error) {
-    if (error instanceof CampaignNotFoundError) return console.log(error.message);
-    throw error;
+    if (!(error instanceof CampaignNotFoundError)) throw error;
+    if (!launchFlags) return console.log(error.message);
+    console.error(error.message);
+    process.exit(4);
   }
   const config = collected.state.config as Record<string, unknown>;
   if (launchFlags) {
     // Headless run: nobody is there to ask, so a flag the run would not follow or a missing required setting stops the launch.
-    const refused = flagRefusals(config, launchFlags);
-    const refusal = refused.length ? refused.join('\n') : launchRefusal(config);
-    if (refusal) {
-      console.error(refusal);
+    const refusals = [...flagRefusals(config, launchFlags), launchRefusal(config)].filter((line) => line !== null);
+    if (refusals.length) {
+      console.error(refusals.join('\n'));
       process.exit(4);
     }
   }

@@ -285,8 +285,8 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --summary
 |------|------------|
 | `--merge-mode` | `merge_mode` |
 | `--scope-milestone`, `--scope-labels` | `scope_milestone`, `scope_labels` (in any order) |
-| `--parallel-max` | `parallel_max` |
-| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at` |
+| `--parallel-max` | what caps the workers: `parallel_max`, `scaling.cap` with a `scaling` block, or the incident cap |
+| `--stop-workers-at` | `usage_budget.five_hour.stop_workers_at`, with the budget on and its `five_hour` window in use |
 | `--usage-budget` | `usage_budget.enabled` |
 | `--kaizen` | `kaizen.enabled` |
 | `--staging` | `docs_governance.enabled` |
@@ -294,10 +294,11 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/campaign-status.ts --summary
 Every part of the run reads these settings from `config.json`, so a flag never changes one: it states what
 the caller expects. A flag that differs from the key, or from the default of an unset one, refuses the
 start with exit `4`, nothing on stdout and one stderr line per flag that names the flag and the key. To
-change a setting, edit `config.json`; the launch never writes it. An invalid value is a usage error (exit `2`).
+change a setting, edit `config.json`; the launch never writes it. An invalid value, a repeated flag or an
+argument `--summary` does not know (`--merge-mode=immediate`, a typo) is a usage error (exit `2`).
 
 Required in `config.json`: a valid `merge_mode` and a `decisions.mode` other than `ask`
-(owner questions park for `/blackhole decide`). A missing one refuses the start the same way, with one
+(owner questions park for `/blackhole decide`). A missing one, or a missing file, refuses the start the same way, with one
 stderr line naming the key; the run never picks a merge mode for the owner (R-002):
 
 - `merge_mode is unset; print-only mode cannot ask for it (R-002)`;
