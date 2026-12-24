@@ -39,13 +39,20 @@ describe('flagRefusals', () => {
 
   const gives = (config: Record<string, unknown>, flags: Parameters<typeof flagRefusals>[1]) => flagRefusals({ ...BASE, ...config }, flags).map((line) => /gives (.*), and the run/.exec(line)?.[1]);
 
-  test('--parallel-max is held to what caps the workers: the incident cap, then the scaling cap', () => {
-    const incident = { incident_mode: { enabled: true, parallel_max_override: 2 }, scaling: { cap: 8 } };
-    expect(gives(incident, { parallelMax: 3 })).toEqual(['incident_mode.parallel_max_override 2']);
-    expect(gives(incident, { parallelMax: 2 })).toEqual([]);
-    expect(gives({ scaling: { cap: 8 } }, { parallelMax: 3 })).toEqual(['scaling.cap 8']);
-    expect(gives({ scaling: { cap: 8 } }, { parallelMax: 8 })).toEqual([]);
-    expect(gives({ scaling: {} }, { parallelMax: 3 })).toEqual([]);
+  test.each([
+    ['scaling with the budget off stays at parallel_max', { scaling: { cap: 8 } }, 3, 8, 'parallel_max 3'],
+    ['scaling with the budget on goes to its cap', { scaling: { cap: 8 }, usage_budget: { enabled: true } }, 8, 3, 'scaling.cap 8'],
+    ['a scaling cap below parallel_max holds either way', { scaling: { cap: 2 } }, 2, 3, 'scaling.cap 2'],
+    ['a scaling floor above parallel_max raises the default cap', { scaling: { floor: 5 }, usage_budget: { enabled: true } }, 5, 3, 'scaling.floor 5'],
+    ['a scaling block without a cap stays at parallel_max', { scaling: {}, usage_budget: { enabled: true } }, 3, 4, 'parallel_max 3'],
+    ['the incident cap lowers it', { scaling: { cap: 8 }, usage_budget: { enabled: true }, incident_mode: { enabled: true } }, 1, 3, 'incident_mode.parallel_max_override 1'],
+    ['an incident cap above parallel_max does not raise it', { incident_mode: { enabled: true, parallel_max_override: 8 } }, 3, 8, 'parallel_max 3'],
+  ])('--parallel-max: %s', (_name, config, limit, other, line) => {
+    expect(gives(config, { parallelMax: limit })).toEqual([]);
+    expect(gives(config, { parallelMax: other })).toEqual([line]);
+  });
+
+  test('--parallel-max matches no invalid scaling block', () => {
     expect(gives({ scaling: { cap: 0 } }, { parallelMax: 3 })).toEqual(['scaling invalid']);
   });
 

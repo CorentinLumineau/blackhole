@@ -169,7 +169,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   }
 
   if (summary && (html || dataDir || dbBatchDir || staleCheck || recordRefreshFile || outPath || mode === 'config-summary')) {
-    throw new Error(`--summary takes only --usage, --now and --json. ${USAGE}`);
+    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
   // A launch flag that is dropped is one the run does not follow (`launch-flags.ts`), so `--summary` takes no argument it does not know.
   if (summary && unknown.length) throw new Error(`Unknown argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}: a flag and its value are two arguments. ${USAGE}`);
