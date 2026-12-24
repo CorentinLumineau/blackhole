@@ -722,6 +722,45 @@ describe('failed chains surface as error outcomes', () => {
     expect(result.outcomes[0]).toMatchObject({ issue: 3, outcome: 'error' });
   });
 
+  describe('a router that did not route', () => {
+    const TEXT = 'gh issue view: 404 not found';
+    const refusal = { status: 'error', route: null, trigger: 'initial', local_analyze: null, error: TEXT };
+    const REASON = `router returned error: ${TEXT}`;
+    const SHAPES: [string, unknown, string][] = [
+      ['the contract shape', refusal, REASON],
+      ['an empty route', { ...refusal, route: {} }, REASON],
+      ['a partly filled route', { ...refusal, route: { needs_research: true } }, REASON],
+      ['the whole return inside route', { status: 'routed', route: refusal }, REASON],
+      ['the whole return as a string in status', { status: JSON.stringify(refusal), route: {} }, REASON],
+      ['the text in status', { status: `error: ${TEXT}`, route: {} }, `router returned error: ${TEXT}`],
+      ['no text', { status: 'error', route: {} }, 'router returned error'],
+      ['a partial return', { status: 'partial', route: {} }, 'router returned partial'],
+    ];
+    const roles = (calls: Call[]) => calls.map(roleOf);
+
+    test.each(SHAPES)('%s on the first routing is an error and starts no other agent', async (_name, ret, reason) => {
+      const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => ret });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'error', reason }]);
+      expect(roles(calls)).toEqual(['router']);
+    });
+
+    test.each(SHAPES)('%s on the re-route after an investigation is an error', async (_name, ret, reason) => {
+      const stub = (p: string, o: Record<string, any>) => (String(o.label).startsWith('route') ? ret : answer(null)(p, o));
+      const { result, calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: { needs_research: true } }] }, { agent: stub });
+      expect(result.outcomes).toEqual([{ issue: 5, outcome: 'error', reason }]);
+      expect(roles(calls)).toEqual(['investigator', 'planner', 'router']);
+    });
+
+    test('the router schema takes the contract error shape and asks for its text', async () => {
+      const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: null }] }, { agent: () => refusal });
+      const { properties, if: when, then, else: otherwise } = calls[0].opts.schema;
+      expect(properties.route.type).toEqual(['object', 'null']);
+      expect(when.properties.status).toEqual({ const: 'error' });
+      expect(then).toEqual({ required: ['error'], properties: { error: { type: 'string', pattern: '\\S' } } });
+      expect(otherwise).toEqual({ properties: { route: { type: 'object' } } });
+    });
+  });
+
   test('dispatch surfaces a thrown agent as an error outcome', async () => {
     const stub = (p: string, o: Record<string, any>) => { if (String(o.label).startsWith('implement')) throw new Error('boom'); return answer({ exit: 0 })(p, o); };
     const { result } = await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 9, route: {} }] }, { agent: stub });
