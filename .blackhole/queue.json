@@ -1,5 +1,5 @@
 {
-  "refreshed_at": "2026-12-23T23:47:31.749Z",
+  "refreshed_at": "2026-12-24T02:28:02.932Z",
   "campaign_started_at": "2026-12-03T06:24:11.669Z",
   "user_queue_order": [],
   "issues": {
@@ -3442,8 +3442,8 @@
     },
     "3008": {
       "title": "perf(agents): every worker loads the skill listing and all instruction files it never uses",
-      "phase": "handle",
-      "status": "ready",
+      "phase": "done",
+      "status": "closed",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -3547,12 +3547,12 @@
     },
     "3016": {
       "title": "perf(agents): decide which agents start without the user's and project's CLAUDE.md files",
-      "phase": "handle",
-      "status": "blocked",
+      "phase": "done",
+      "status": "merged",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
-      "pr": null,
+      "pr": 3036,
       "migration_slot": false,
       "touch_paths": [
         "scripts/checks/agents.check.ts",
@@ -3567,8 +3567,7 @@
         "size:m",
         "blackhole/backlog",
         "pareto:P3",
-        "kind/performance",
-        "in-progress:claude"
+        "kind/performance"
       ],
       "milestone": null,
       "epic_parent": 3008,
@@ -3742,6 +3741,170 @@
         "effort": 3,
         "priority": 40
       }
+    },
+    "3048": {
+      "title": "[Kaizen] status page: a pull request that closes several issues is one move, not one per issue",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/lib/campaign-status/board.ts"
+      ],
+      "touch_paths_stamp": [
+        "scripts/lib/campaign-status/board.ts"
+      ],
+      "size": "xs",
+      "labels": [
+        "size:xs",
+        "blackhole/backlog",
+        "ready",
+        "pareto:P3",
+        "kind/bug",
+        "in-progress:claude"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 5,
+        "effort": 2,
+        "priority": 45
+      },
+      "ac_count": 4,
+      "notes": "auto-sync ingest"
+    },
+    "3049": {
+      "title": "[Kaizen] playbook checks: V-PLAN-01 refuses a valid group, and V-VCODE-01 can never fail",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/checks/playbook.check.ts",
+        "plans/issue-1.md",
+        "plans/issue-2.md"
+      ],
+      "touch_paths_stamp": [
+        "scripts/checks/playbook.check.ts",
+        "plans/issue-1.md",
+        "plans/issue-2.md"
+      ],
+      "size": "xs",
+      "labels": [
+        "size:xs",
+        "blackhole/backlog",
+        "ready",
+        "pareto:P3",
+        "kind/bug",
+        "in-progress:claude"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 4,
+        "effort": 2,
+        "priority": 36
+      },
+      "ac_count": 4,
+      "notes": "open PR: claude/issue-3049"
+    },
+    "3050": {
+      "title": "fix(scripts): nothing type-checks the scripts, so a folded cross-repo dependency reads \"undefined\" and a broken config error names no file",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/lib/forge-adapter/pr-landing.ts",
+        "scripts/forge-deps.ts",
+        "scripts/lib/merge-next.ts",
+        "scripts/lib/fs.ts",
+        "scripts/release-trailers.ts",
+        "scripts/promote-review-artifact.ts",
+        "scripts/campaign-record.ts",
+        ".github/workflows/verify.yml",
+        "scripts/lib/campaign-status/overview.ts",
+        "scripts/lib/forge-adapter/github.ts",
+        "scripts/lib/campaign-status/pr-sizing-escape.ts",
+        "scripts/lib/campaign-status/types.ts",
+        "scripts/lib/usage-source.ts"
+      ],
+      "touch_paths_stamp": [
+        "scripts/lib/forge-adapter/pr-landing.ts",
+        "scripts/forge-deps.ts",
+        "scripts/lib/merge-next.ts",
+        "scripts/lib/fs.ts",
+        "scripts/release-trailers.ts",
+        "scripts/promote-review-artifact.ts",
+        "scripts/campaign-record.ts",
+        ".github/workflows/verify.yml",
+        "scripts/lib/campaign-status/overview.ts",
+        "scripts/lib/forge-adapter/github.ts",
+        "scripts/lib/campaign-status/pr-sizing-escape.ts",
+        "scripts/lib/campaign-status/types.ts",
+        "scripts/lib/usage-source.ts"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P3",
+        "kind/bug",
+        "in-progress:claude"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 6,
+        "effort": 5,
+        "priority": 36
+      },
+      "ac_count": 6,
+      "notes": "open PR: claude/issue-3050"
+    },
+    "3051": {
+      "title": "fix(state): two copies that park one question under the same id keep the older reason",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [
+        "scripts/forge-sync.ts",
+        "scripts/lib/state-branch.ts",
+        "scripts/campaign-record.ts"
+      ],
+      "touch_paths_stamp": [
+        "scripts/forge-sync.ts",
+        "scripts/lib/state-branch.ts",
+        "scripts/campaign-record.ts"
+      ],
+      "size": null,
+      "labels": [
+        "ready",
+        "pareto:P3",
+        "kind/bug",
+        "in-progress:claude"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "pareto": {
+        "gain": 4,
+        "effort": 3,
+        "priority": 32
+      },
+      "ac_count": 8,
+      "notes": "open PR: claude/issue-3051"
     }
   }
 }
