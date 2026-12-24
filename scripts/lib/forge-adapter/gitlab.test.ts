@@ -206,31 +206,39 @@ describe('GitLabForgeAdapter', () => {
       expect(await mrApi({ pipelines, jobs: { 90: passed('merged') }, parents: { [MERGE]: ['d'.repeat(40), OLD] } })).toEqual(NOT_STARTED as ForgeCheck[]);
     });
 
+    // GitLab judges the merge by the newest merge request pipeline, and by a branch pipeline only when there is no other.
     describe('a branch pipeline and a merge request pipeline of the same head', () => {
-      const failed = (name: string) => () => [{ name, status: 'failed' }];
-      const ok = (name: string) => ({ name, status: 'COMPLETED', conclusion: 'SUCCESS' }) as const;
-      const bad = (name: string) => ({ name, status: 'COMPLETED', conclusion: 'FAILURE' }) as const;
       const parents = { [MERGE]: ['d'.repeat(40), HEAD] };
-      const branch = (id: number, sha = HEAD) => ({ id, sha, ref: 'feature' });
+      const branch = (id: number) => ({ id, sha: HEAD, ref: 'feature' });
       const mr = (id: number, kind = 'merge') => ({ id, sha: kind === 'head' ? HEAD : MERGE, ref: `refs/merge-requests/9/${kind}` });
+      const ended = (name: string, status: string) => () => [{ name, status }];
 
-      test.each(['head', 'merge', 'train'])('are both read, so a passing one (%s) does not hide a failed one', async (kind) => {
-        const checks = await mrApi({ pipelines: [mr(90, kind), branch(55)], jobs: { 90: passed('merged'), 55: failed('unit') }, parents });
-        expect(checks).toEqual([ok('merged'), bad('unit')]);
-        expect(ciOf(checks).ci).toBe('failing');
+      test.each([
+        ['canceled', 'merge', 90],
+        ['failed', 'merge', 90],
+        ['failed', 'head', 90],
+        ['failed', 'merge', 40],
+      ])('a %s branch one does not hold a passing one (%s, id %i)', async (status, kind, id) => {
+        const checks = await mrApi({ pipelines: [mr(id, kind), branch(55)], jobs: { [id]: passed('merged'), 55: ended('unit', status) }, parents });
+        expect(checks).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+        expect(ciOf(checks).ci).toBe('green');
       });
 
-      test('are both read when the branch one is newer', async () => {
-        expect(await mrApi({ pipelines: [branch(95), mr(90)], jobs: { 95: passed('unit'), 90: failed('merged') }, parents })).toEqual([ok('unit'), bad('merged')]);
+      test.each(['merge', 'head', 'train'])('a failed one (%s) is not hidden by a newer passing branch one', async (kind) => {
+        const checks = await mrApi({ pipelines: [branch(95), mr(90, kind)], jobs: { 95: passed('unit'), 90: ended('merged', 'failed') }, parents });
+        expect(checks).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'FAILURE' }]);
       });
 
-      test('each lose to a newer one of their own kind', async () => {
-        const pipelines = [branch(99), mr(98), mr(97, 'head'), branch(55)];
-        expect(await mrApi({ pipelines, jobs: { 99: passed('unit'), 98: passed('merged') }, parents })).toEqual([ok('unit'), ok('merged')]);
+      test('the newest merge request one counts, whatever its ref', async () => {
+        const pipelines = [branch(99), mr(98), mr(97, 'head')];
+        expect(await mrApi({ pipelines, jobs: { 98: passed('merged') }, parents })).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
       });
 
-      test('leave out a branch one of an earlier commit', async () => {
-        expect(await mrApi({ pipelines: [mr(90), branch(55, OLD)], jobs: { 90: passed('merged') }, parents })).toEqual([ok('merged')]);
+      test('a branch one counts when the merge request one is of an earlier head', async () => {
+        const stale = { [MERGE]: ['d'.repeat(40), OLD] };
+        expect(await mrApi({ pipelines: [mr(90), branch(55)], jobs: { 55: ended('unit', 'failed') }, parents: stale })).toEqual([
+          { name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' },
+        ]);
       });
     });
 
@@ -257,12 +265,9 @@ describe('GitLabForgeAdapter', () => {
         expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
       });
 
-      test('counts when an older branch pipeline is the head\'s, which is read too', async () => {
+      test('counts when an older branch pipeline is the head\'s', async () => {
         const pipelines = [train, { id: 80, sha: HEAD, ref: 'feature' }];
-        expect(await mrApi({ pipelines, jobs, parents })).toEqual([
-          { name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' },
-          { name: 'merged', status: 'COMPLETED', conclusion: 'SUCCESS' },
-        ]);
+        expect(await mrApi({ pipelines, jobs, parents })).toEqual([{ name: 'train', status: 'COMPLETED', conclusion: 'FAILURE' }]);
       });
 
       test('does not when no pipeline is the head\'s', async () => {

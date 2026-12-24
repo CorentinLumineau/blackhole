@@ -571,21 +571,18 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   /**
-   * The newest branch pipeline and the newest merge request pipeline that ran on `head`, newest first. A project can run
-   * both for one push, with different jobs, so neither stands in for the other. A merged-results pipeline runs on a merge
-   * commit made of the target branch and the head, so that commit's parents tell which head it tested; only the newest one
-   * of each ref is asked, because an older one tested the same head or an earlier one. A merge train that squashes, rebases
-   * or fast-forwards has no commit with the head as a parent: its pipeline counts when an older one is proven to be the
-   * head's, since a train starts from the head of its moment and no later push came.
+   * The pipeline GitLab judges `head` by: the newest merge request pipeline that ran on it, else the newest branch one. A
+   * merged-results pipeline runs on a merge commit made of the target branch and the head, so that commit's parents tell
+   * which head it tested; only the newest one of each ref is asked, because an older one tested the same head or an earlier
+   * one. A merge train that squashes, rebases or fast-forwards has no commit with the head as a parent: its pipeline counts
+   * when an older one is proven to be the head's, since a train starts from the head of its moment and no later push came.
    */
-  private headPipelines(pipelines: GlabPipelineRow[], head: string): GlabPipelineRow[] {
+  private headPipeline(pipelines: GlabPipelineRow[], head: string): GlabPipelineRow | undefined {
     const asked = new Set<string>();
     let ofBranch: GlabPipelineRow | undefined;
-    let ofMr: GlabPipelineRow | undefined;
     let unprovenTrain: GlabPipelineRow | undefined;
     for (const pipeline of pipelines.slice().sort((a, b) => b.id - a.id)) {
       const kind = MR_PIPELINE_REF.exec(pipeline.ref ?? '')?.[1];
-      if (kind ? ofMr : ofBranch) continue;
       if (pipeline.sha !== head) {
         if (!kind || kind === 'head' || asked.has(kind)) continue;
         asked.add(kind);
@@ -595,14 +592,14 @@ export class GitLabForgeAdapter implements ForgeAdapter {
           continue;
         }
       }
-      ofMr ??= unprovenTrain;
-      if (kind) ofMr ??= pipeline;
-      else ofBranch = pipeline;
+      if (unprovenTrain) return unprovenTrain;
+      if (kind) return pipeline;
+      ofBranch ??= pipeline;
     }
-    return [ofBranch, ofMr].filter((p) => p !== undefined).sort((a, b) => b.id - a.id);
+    return ofBranch;
   }
 
-  /** The jobs of the head commit's pipelines, and a pipeline's own state when they do not tell it. A merge request whose pipelines all ran on another commit has one queued check. */
+  /** The jobs of the head commit's pipeline, and its own state when they do not tell it. A merge request whose pipelines all ran on another commit has one queued check. */
   async prChecks(number: number): Promise<ForgeCheck[]> {
     const project = encodeURIComponent(this.repo);
     const pipelines = readAllRows(`merge request !${number} pipeline list`, (page, perPage) =>
@@ -611,14 +608,12 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     if (pipelines.length === 0) return [];
     const { sha: head } = runGlabJson<GlabMrRow>(['api', `projects/${project}/merge_requests/${number}`]);
     if (!head) throw new Error(`merge request !${number} has no head commit, so no pipeline can be matched to it`);
-    const ofHead = this.headPipelines(pipelines, head);
-    if (ofHead.length === 0) return [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
-    return ofHead.flatMap((pipeline) => {
-      const jobs = readAllRows(`pipeline ${pipeline.id} job list`, (page, perPage) =>
-        runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${pipeline.id}/jobs?per_page=${perPage}&page=${page}`]),
-      ).map(mapGitlabJob);
-      return [...jobs, ...unlistedState(pipeline, jobs)];
-    });
+    const latest = this.headPipeline(pipelines, head);
+    if (!latest) return [{ name: 'pipeline for the head commit', status: 'QUEUED', conclusion: null }];
+    const jobs = readAllRows(`pipeline ${latest.id} job list`, (page, perPage) =>
+      runGlabJson<GlabJobRow[]>(['api', `projects/${project}/pipelines/${latest.id}/jobs?per_page=${perPage}&page=${page}`]),
+    ).map(mapGitlabJob);
+    return [...jobs, ...unlistedState(latest, jobs)];
   }
 }
 
