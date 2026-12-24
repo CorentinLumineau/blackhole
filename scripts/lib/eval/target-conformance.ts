@@ -58,8 +58,9 @@ const nonEmptyDir = (abs: string): boolean => fs.existsSync(abs) && fs.statSync(
 
 /** Declared agents (`AGENT_NAMES`, the build's agent SSOT) and skills (`blackhole`, `shadcn`, each `src/skills/<name>/`). */
 export const declaredTargetAssets = (repoRoot: string): DeclaredTargetAssets => {
-  if (AGENT_NAMES.length === 0) throw new Error('AGENT_NAMES is empty: the load check would pass with nothing declared');
-  return { agents: [...AGENT_NAMES], skills: ['blackhole', 'shadcn', ...listStandaloneSkillNames(path.join(repoRoot, 'src/skills'))] };
+  const agents: string[] = [...AGENT_NAMES];
+  if (agents.length === 0) throw new Error('AGENT_NAMES is empty: the load check would pass with nothing declared');
+  return { agents, skills: ['blackhole', 'shadcn', ...listStandaloneSkillNames(path.join(repoRoot, 'src/skills'))] };
 };
 
 const declaredNameOf = (file: string, text: string): string | undefined =>

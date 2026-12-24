@@ -48,7 +48,6 @@ import type {
   ForgeDependencies,
   SubIssueList,
   ForgeStack,
-  SubIssueList,
   ForgeAuthStatus,
   ForgeCheck,
   ForgeIssue,

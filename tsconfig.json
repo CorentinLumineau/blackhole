@@ -1,0 +1,18 @@
+{
+  // Read by `bun run typecheck` only. Bun strips the types without checking them.
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ESNext"],
+    "types": ["bun"],
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    // The declaration files of dependencies are not this repo's to fix.
+    "skipLibCheck": true
+  },
+  "include": ["scripts/**/*.ts"],
+  // The tests pass partial fixtures on purpose, and running them already proves what they call.
+  "exclude": ["scripts/**/*.test.ts"]
+}

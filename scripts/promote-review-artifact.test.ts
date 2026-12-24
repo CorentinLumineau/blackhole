@@ -4,6 +4,7 @@ import * as path from 'path';
 import { renderReviewMarkdown, selectReviewFindings } from './lib/promote-review-artifact.ts';
 import { buildDocIndexRows } from './lib/doc-index-generate.ts';
 import { makeTempDir } from './lib/fs.ts';
+import { withTempDir } from './lib/test-fixtures.ts';
 import { reviewArtifactContentMatchesLedger } from './lib/merge-gate/review-artifact.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -289,6 +290,16 @@ describe('promote-review-artifact CLI', () => {
     const [code, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
     expect(code).toBe(2);
     expect(stderr).toContain('Usage:');
+  });
+
+  test('a ledger that does not parse is named', () => {
+    withTempDir('promote-review-', (dir) => {
+      const ledger = path.join(dir, 'findings-ledger.json');
+      fs.writeFileSync(ledger, '{ broken');
+      const proc = Bun.spawnSync(['bun', 'run', path.join(root, 'scripts/promote-review-artifact.ts'), '--ledger', ledger, '--issue', '445', '--title', 't', '--pr', '901', '--branch', 'b', '--head', 'deadbeefcafebabe'], { cwd: root });
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toStartWith(`promote-review-artifact: ${ledger}: `);
+    });
   });
 
   test('without --title it reads the title from the queue beside the ledger', () => {
