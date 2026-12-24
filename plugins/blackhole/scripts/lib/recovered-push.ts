@@ -23,7 +23,7 @@ export type PushRefusal =
 export type RecoveredPush =
   | { outcome: 'pushed' | 'nothing-to-push'; branch: string; sha: string; commits: number }
   /** `sha` is pushed, and the worktree has moved to `later` since: its worker has not ended. */
-  | { outcome: 'pushed-behind'; branch: string; sha: string; commits: number; later: string }
+  | { outcome: 'pushed-behind'; reason: 'worktree-moved'; branch: string; sha: string; commits: number; later: string }
   | { outcome: 'refused'; reason: PushRefusal; branch: string | null; detail?: string };
 
 export type RecoveredPushOptions = {
@@ -66,9 +66,13 @@ export function pushRecovered({ repoRoot, worktree, issue, lane, targetBranch, g
   if (fs.existsSync(path.join(gitDir.stdout.trim(), 'index.lock'))) return refuse('worktree-in-use', 'index.lock');
 
   // Everything below is judged against what `origin` is fetched from, so a push must not go anywhere else.
-  const urls = [['--all'], ['--push', '--all']].map((which) => git(worktree, ['remote', 'get-url', ...which, REMOTE]));
-  if (urls.some((u) => !u.ok)) return refuse('git-failed', urls.map((u) => u.stderr).join(''));
-  if (lines(urls[1].stdout).some((url) => url !== lines(urls[0].stdout)[0])) return refuse('other-push-url');
+  const urlsOf = (...which: string[]): string[] => lines(git(worktree, ['remote', 'get-url', ...which, '--all', REMOTE]).stdout);
+  const [judged] = urlsOf();
+  const pushesToJudged = (): boolean => {
+    const targets = urlsOf('--push');
+    return targets.length > 0 && targets.every((url) => url === judged);
+  };
+  if (!pushesToJudged()) return refuse('other-push-url');
 
   const fetched = git(repoRoot, ['fetch', '--quiet', '--prune', REMOTE]);
   if (!fetched.ok) return refuse('fetch-failed', fetched.stderr);
@@ -99,9 +103,11 @@ export function pushRecovered({ repoRoot, worktree, issue, lane, targetBranch, g
   const scanned = scan(worktree, start, sha);
   if (scanned.code !== 0) return refuse(scanned.code === 1 ? 'secret-found' : 'scan-failed', scanned.output.trim());
 
+  // The scan can take minutes, and the configuration is shared with every other session of this clone.
+  if (!pushesToJudged()) return refuse('other-push-url');
   const pushed = git(worktree, ['push', '--quiet', '--no-follow-tags', REMOTE, `${sha}:refs/heads/${branch}`]);
   if (!pushed.ok) return refuse('push-failed', pushed.stderr);
   const later = git(worktree, ['rev-parse', 'HEAD']).stdout.trim();
-  if (later !== sha) return { outcome: 'pushed-behind', branch, sha, commits: commits.length, later };
+  if (later !== sha) return { outcome: 'pushed-behind', reason: 'worktree-moved', branch, sha, commits: commits.length, later };
   return { outcome: 'pushed', branch, sha, commits: commits.length };
 }

@@ -208,7 +208,7 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
 1. **Phase**: leave `queue.json`'s `phase` at `partial_result.phase_reached` — never advance on
    a partial return, however much work looks done.
 2. **Status & notes**: first run `recovery-protocol.md` §2's push on the worktree, if it has one: a `clean` return may have left
-   commits no remote holds, and a refused push makes the issue `blocked` with `awaiting-recovery-approval: <worktree path> (<reason>)`
+   commits no remote holds, and exit 1 of that push makes the issue `blocked` with `awaiting-recovery-approval: <worktree path> (<reason>)`
    in front of the line below. Then run `bun run scripts/lifecycle.ts move --campaign-dir <abs .blackhole> --issue <N> --to <status> --notes <line>`
    with what `bun run scripts/validate-worker-json.ts --role <role> --file <return JSON> --print partial-status`
    and `--print partial-notes` print, once what `--print partial-brief` prints

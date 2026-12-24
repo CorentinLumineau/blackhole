@@ -137,7 +137,7 @@ describe('pushRecovered', () => {
     open();
     const head = commit(wt, 'a');
     let later = '';
-    expect(push({ scan: () => { later = commit(wt, 'late'); return { code: 0, output: '' }; } })).toMatchObject({ outcome: 'pushed-behind', sha: head, commits: 1 });
+    expect(push({ scan: () => { later = commit(wt, 'late'); return { code: 0, output: '' }; } })).toEqual({ outcome: 'pushed-behind', reason: 'worktree-moved', branch: BRANCH, sha: head, commits: 1, later: git(wt, 'rev-parse', 'HEAD') });
     expect(git(wt, 'rev-parse', 'HEAD')).toBe(later);
     expect(remoteBranches()).toContain(`${BRANCH} ${head}`);
   });
@@ -155,6 +155,17 @@ describe('pushRecovered', () => {
     expect(scans).toEqual([]);
     git(clone, 'config', '--replace-all', 'remote.origin.pushurl', remote);
     expect(push()).toMatchObject({ outcome: 'pushed' });
+  });
+
+  test.each([['pushurl'], ['url']])('refuses when remote.origin.%s changes during the scan', (key) => {
+    open();
+    commit(wt, 'a');
+    const other = path.join(dir, 'other.git');
+    spawnSync('git', ['init', '-q', '--bare', '-b', 'main', other]);
+    const was = remoteBranches();
+    expect(push({ scan: () => { git(clone, 'config', `remote.origin.${key}`, other); return { code: 0, output: '' }; } })).toMatchObject({ reason: 'other-push-url' });
+    expect(git(other, 'for-each-ref')).toBe('');
+    expect(remoteBranches()).toEqual(was);
   });
 
   test('refuses a worktree git is writing to, a detached one, another clone\'s, and a remote it cannot read', () => {
