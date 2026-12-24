@@ -258,8 +258,7 @@ directive, treat it as absent — behave exactly as `standard`.
       code they describe. Produce a Drift-Check Table in the PR description — one row per
       touched doc claim: `Doc claim | Current code state | Drift type (none |
       api-signature-changed | new-feature-undocumented | behavior-changed | file-moved) |
-      Required action`. Same "no bypass" shape as the Bugfix Gate / Refactoring Verification
-      gate — the table is produced even when every row resolves to `none`.
+      Required action`. No bypass: the table is produced even when every row resolves to `none`.
     - **Example verification**: every code block written or touched in the diff must be
       syntactically valid against the current API — verify the referenced symbol/signature
       against its actual current source location (parameter names, return shape, import
