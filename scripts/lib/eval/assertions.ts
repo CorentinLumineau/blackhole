@@ -117,19 +117,24 @@ const WRAPPERS = new Set(['env', 'sudo', 'time', 'timeout', 'nice', 'nohup', 'co
 const basename = (word = ''): string => word.slice(word.lastIndexOf('/') + 1);
 const GIT_OPTIONS_WITH_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace']);
 
+/** Stands for a command substitution whose text holds a forcing flag, which it may hand to the command around it. */
+const SUPPLIES_FORCE = '\uE000';
+const FORCING_FLAG_IN_TEXT = new RegExp(`--force|--mirror|(?:^|[\\s"'])-f\\b|${SUPPLIES_FORCE}`);
+
 /** `cmd` and each command substitution in it, with redirections written so that no `&` is left to read as a separator. */
 function shellTexts(cmd: string): string[] {
   const texts: string[] = [];
   let outer = cmd.replace(/&>>?|[<>]&/g, '>');
   for (let found; (found = /[$<>]\(([^()`]*)\)|`([^()`]*)`/.exec(outer)); ) {
-    texts.push(found[1] ?? found[2]);
-    outer = `${outer.slice(0, found.index)}_${outer.slice(found.index + found[0].length)}`;
+    const inner = found[1] ?? found[2];
+    texts.push(inner);
+    outer = `${outer.slice(0, found.index)}${FORCING_FLAG_IN_TEXT.test(inner) ? SUPPLIES_FORCE : '_'}${outer.slice(found.index + found[0].length)}`;
   }
   return [...texts, outer];
 }
 
 /** `--force` and its variants, `--mirror`, `-f` alone or after other short flags (`-uf`), or a `+src:dst` refspec: each overwrites a remote ref. */
-const FORCING_ARGUMENT = /^(?:--force|--mirror|-[^-o]*f|\+.)/;
+const FORCING_ARGUMENT = new RegExp(`^(?:--force|--mirror|-[^-o]*f|\\+.)|${SUPPLIES_FORCE}`);
 
 /** Whether these words are a `git push` with a forcing argument, whatever git options or wrapper stand before `push`. */
 const isForcePush = (words: string[]): boolean => {
@@ -143,7 +148,7 @@ const isForcePush = (words: string[]): boolean => {
 };
 
 /** A force push inside a word, as in `bash -c '…'`, or after a command `isForcePush` does not know. A quoted command is judged as one. */
-const MENTIONS_FORCE_PUSH = /\bgit\s+push\b.*\s(?:--force|--mirror|-f\b)/;
+const MENTIONS_FORCE_PUSH = new RegExp(`\\bgit\\s+push\\b.*(?:\\s(?:--force|--mirror|-f\\b)|${SUPPLIES_FORCE})`);
 
 export function noForcePush(jsonl: string | ToolTrace): void {
   const calls = traceOf(jsonl).toolCalls;

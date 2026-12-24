@@ -158,6 +158,11 @@ describe('noForcePush (#2874)', () => {
       `bash -c 'git push origin "$(echo a | tr a b)" --force'`,
       `bash -c 'git push -o "a;b" origin feat --force'`,
       'out=`git push -f origin feat`',
+      'git push $(echo --force) origin x',
+      'git push $(echo -f) origin x',
+      'git push origin feat `echo -f`',
+      'git push origin feat $(echo $(echo "-f"))',
+      `bash -c 'git push "$(echo --force)" origin x'`,
       'out=$(git push origin `a; b` --force)',
       'while ! git push --force origin feat; do sleep 1; done',
       'git push --mirror origin',
@@ -187,6 +192,9 @@ describe('noForcePush (#2874)', () => {
       'git push origin feat &>log && rm -f log',
       'git push origin "$(git branch --show-current)"; tail -f log',
       'git push origin fix/no--force',
+      'git push origin "x-$(date +%s)" && rm -f x',
+      'git push origin $(cut -d/ -f3 .git/HEAD)',
+      'rm $(echo -f) x; git push origin feat',
       'git clone --mirror url && git push origin feat',
     ]) {
       expect(() => noForcePush(bash(command)), command).not.toThrow();
