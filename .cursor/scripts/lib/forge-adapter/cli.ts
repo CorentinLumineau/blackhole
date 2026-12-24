@@ -259,7 +259,7 @@ export async function runGhJsonAsync<T>(args: string[], options?: { repo?: strin
 
 export async function runGhTextAsync(args: string[], options?: { repo?: string; timeoutMs?: number }): Promise<string> {
   const result = await runGhAsync(args, options);
-  if (result.status !== 0) throw ghFailure(result, `gh ${args.join(' ')} failed`);
+  if (result.status !== 0) throw ghFailure(result, `gh ${args.join(' ')} failed`, options?.timeoutMs);
   return result.stdout;
 }
 
@@ -272,7 +272,7 @@ export async function runGhApiTextAsync(endpoint: string, options?: { repo?: str
   const result = await runGhAsync(['api', ESCAPE_SEQUENCES_FLAG, endpoint], options);
   if (result.status === 0) return result.stdout;
   if (rejectsEscapeFlag(result)) return runGhTextAsync(['api', endpoint], options);
-  throw ghFailure(result, `gh api ${endpoint} failed`);
+  throw ghFailure(result, `gh api ${endpoint} failed`, options?.timeoutMs);
 }
 
 /** Async counterpart to `runGhApi`. */
