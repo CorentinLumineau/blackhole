@@ -61,7 +61,7 @@ Blocked by #N (if any)
 - path/glob
 ```
 
-Labels: target `size:s` or `size:m`. If child still too large → split again in handle.
+Labels: target `size:s` or `size:m`. If a child still holds more than one separately-revertable concern → split again in handle.
 
 ## Parent issue after split
 

@@ -173,6 +173,21 @@ describe('splitting follows the revert unit, not size', () => {
     expect(body).toMatch(/size label|LOC/);
   });
 
+  // Each line of these texts that tells an agent when to split, or what may proceed unsplit.
+  test.each([
+    ['blackhole-protocol.md', /^- Split when .*$/m],
+    ['blackhole-protocol.md', /^- Auto-proceed only when .*$/m],
+    ['campaign-prompt.md', /^- Split into child issues .*$/m],
+    ['phase-plan.md', /^ ## Scope growth\n \n.*\n.*$/m],
+    ['clarify-gates.md', /^4\. .*issue-splitting\.md.*$/m],
+    ['issue-splitting.md', /^Labels: target .*$/m],
+    ['epic-orchestration.md', /^- Target `size:s` .*$/m],
+  ])('%s: the line %p splits on separately-revertable concerns, not on size', (file, line) => {
+    const text = line.exec(ref(file))?.[0] ?? '';
+    expect(text).toMatch(/separately-revertable concern/);
+    expect(text).not.toMatch(/reviewable PR|too large/);
+  });
+
   test('phase-handle.md does not route size:l/xl straight into the epic runbook', () => {
     expect(handle).not.toMatch(/Epic-shaped \/ size:l\/xl/);
     expect(handle).not.toMatch(/`size:l` \/ `size:xl` \/ epic-shaped/);
