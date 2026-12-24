@@ -10,7 +10,7 @@ See also: `phase-implement.md` (worktree naming), `queue-dag.md` (wave schedulin
 
 ## §1 Problem
 
-Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `blackhole/issue-<issue>`; under `route.worker_isolation`, an Agent isolation worktree{{#claude}} under `.claude/worktrees/`{{/claude}} (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues. That violates `V-BRANCH-02` (one issue per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
+Campaign workers operate in isolated worktrees (`<scratchpad>/wt-<issue>` on branch `${lane}/issue-<issue>`, or `blackhole/issue-<issue>` with no lane; under `route.worker_isolation`, an Agent isolation worktree{{#claude}} under `.claude/worktrees/`{{/claude}} (`phase-implement.md` § Blocked worktrees), read every `wt-<issue>` below as that directory). When a session crashes, compacts, or an implementer edits outside touch-path scope, a single worktree may accumulate uncommitted changes or commits spanning **multiple** issues. That violates `V-BRANCH-02` (one issue per branch/worktree) and `V-SCOPE-02` (touch-path boundaries).
 
 Recovery must restore the **one-issue-per-worktree** invariant before any `implementer` is (re)spawned.
 
@@ -60,7 +60,7 @@ When ambiguous overlaps occur (one file matches multiple issues), escalate to co
 |-----------|--------|
 | All dirty files map to **one** issue `#N` and worktree is `wt-N` | **Resume** — clean staging if needed, re-spawn implementer |
 | Dirty files map to **multiple** issues, changes are **uncommitted** only | **Split** — per-issue partial stash or `git add -p` by touch_paths; park non-target files in stash tagged `recovery-issue-<N>`; one issue at a time |
-| Dirty files map to multiple issues but include **commits** on wrong branch | **Cherry-pick** — identify commits per issue (`git log --oneline`), cherry-pick onto correct `blackhole/issue-N` branches in correct worktrees |
+| Dirty files map to multiple issues but include **commits** on wrong branch | **Cherry-pick** — identify commits per issue (`git log --oneline`), cherry-pick onto each issue's own branch (`${lane}/issue-N`, or `blackhole/issue-N` with no lane) in correct worktrees |
 | Unmappable files, corrupted state, or wrong base branch | **Abort** — `git stash push -u -m "recovery-abort-wt-<issue> <ISO8601>"` or discard if user approves; check for unpushed commits before removal exactly as §6(c) — `--force` bypasses git's own dirty-tree refusal, not this check; `git worktree remove --force` (§6(c) for the exact standalone/literal-path form); reset queue issue to `ready` / re-plan |
 | Worktree branch PR already merged | **Stale cleanup** — see Example (c); check for unpushed commits before removal; no cherry-pick unless unmerged commits remain |
 

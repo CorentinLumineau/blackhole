@@ -129,7 +129,7 @@ different paths off an initiative milestone, each with its own plan and PR (`que
   `stack_on`. A cycle between milestones exits 1 naming the ids.
 - **Stacking**: a milestone with a child that `depends_on` a child of another milestone gets
   `stack_on: <that milestone id>` (V-STACK-02); an independent milestone has `stack_on: null`.
-- **One plan, one PR**: the plan is `plans/issue-<lead>.md` on branch `blackhole/issue-<lead>`; its
+- **One plan, one PR**: the plan is `plans/issue-<lead>.md` on branch `${lane}/issue-<lead>` (`blackhole/issue-<lead>` with no lane); its
   frontmatter adds `milestone_plan_id` and `children`, every child's `plan_path` points to it, and
   the PR body closes every child (`Closes #a, #b`).
 - **Queue**: the planner returns the ids and children; the orchestrator, the sole queue writer,

@@ -26,7 +26,7 @@ this section documents the worker-side git mechanics and return shape, not the a
     Check scope (`phase-implement.md` § Quality gate (pre-PR)) forbids locally is left to CI.
 *   **Quality gate**: run the project's lint and test commands before push, within the same Check
     scope — same bar as a normal implement session.
-*   **Push**: `git push --force-with-lease` (a plain `git push` for a stacked child) to the existing `blackhole/issue-N` branch (explicit
+*   **Push**: `git push --force-with-lease` (a plain `git push` for a stacked child) to the PR's own head branch (`headRefName`; explicit
     refspec per `phase-implement.md` § Explicit Git Targeting Gate).
 *   **Ledger**: append one `V-MERGE-03` (INFO) row per mechanically-resolved hunk per
     `merge-conflict-protocol.md` § Ledger recording.
