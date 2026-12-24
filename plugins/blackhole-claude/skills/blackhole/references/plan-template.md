@@ -116,7 +116,7 @@ carry `## Member Criteria` with `AC<k>:` bullets, which the readers accept.
 
 ## Task Breakdown
 - [ ] **TDD Baseline Verification**: Run the project's tests first, within the Check scope of `phase-implement.md` § Quality gate (pre-PR), before modifying any codebase files. — **AC**: baseline suite run, pass/fail counts quoted in the completion evidence.
-- [ ] **Write Failing Tests**: Author new unit/integration tests covering the feature/bug fix (`V-TEST-01/02`). — **AC**: new tests exist and fail for the expected reason before implementation lands.
+- [ ] **Write Failing Tests**: Author new unit/integration tests covering the feature/bug fix (`V-TEST-01/02`). Leave this task out for a `refactor` issue, and for a `docs` issue whose Touch-Paths list no code: their execution mode replaces it (`gates/06-execution-mode.md`). — **AC**: new tests exist and fail for the expected reason before implementation lands.
 - [ ] **Implement Minimal Logic**: Implement code changes restricted strictly to the Touch-Paths. — **AC**: previously-failing tests now pass; no file outside Touch-Paths modified.
 - [ ] **Verify Integrity**: Verify all tests and lints are clean (use the project's test and lint commands). — **AC**: tests in Check scope green, lint clean, both quoted in the completion evidence.
 - [ ] Task steps (with any [NEEDS CLARIFICATION: ...] markers if needed) — **AC**: <machine-verifiable condition for this task; Standard track only, BLOCKING per Step 8's `ac_mapping` check>.

@@ -233,8 +233,9 @@ directive, treat it as absent — behave exactly as `standard`.
     first, then implement (`V-TEST-01/02`). No behavior change for the common case.
 *   **`refactor-strict`**: zero-regression branch. Failing-tests-first is suppressed in
     favor of: capture the baseline test file list and pass/fail state **before** editing,
-    then again **after**. The pre-existing test suite must pass **unmodified** — the diff
-    must show zero added or deleted test files during the session.
+    then again **after**. Every pre-existing test case still exists and passes, with no
+    assertion dropped or loosened; a test file changes only where the restructuring moves or
+    renames what it uses. A new source file gets its test (`V-TEST-01`).
     - **Refactoring Verification gate (unconditional)**: before the first edit, produce a short
       Decision Record (deep vs. shallow restructuring choice, coupling-impact assessment),
       recorded in the PR description — same "no bypass" shape, reusing the Bugfix Gate's
@@ -246,9 +247,10 @@ directive, treat it as absent — behave exactly as `standard`.
       the next; a failing step rolls back, not just "stop and diagnose": `git revert --no-edit
       <failing-sha>` if committed, else `git restore --source=<last-good-sha> --staged
       --worktree -- <step paths>`.
-*   **`docs-only`**: failing-test-first mandate suppressed entirely. Touch-Paths are
-    restricted to documentation paths (e.g. `**/*.md`, `documentation/**`) — touching any
-    non-doc file is a Touch-Paths violation (`V-SCOPE-02`), not merely a style note.
+*   **`docs-only`**: failing-test-first mandate suppressed for documentation paths (e.g.
+    `**/*.md`, `documentation/**`). A non-doc file the plan lists in its Touch-Paths is still
+    written test-first, as in `standard`; touching any other non-doc file is a Touch-Paths
+    violation (`V-SCOPE-02`), not merely a style note.
     - **Staleness/Drift-Check gate (unconditional)**: before editing any doc, compare the
       doc's existing claims (signatures, examples, described behavior) against the current
       code they describe. Produce a Drift-Check Table in the PR description — one row per

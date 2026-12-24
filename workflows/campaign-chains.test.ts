@@ -1247,9 +1247,31 @@ describe('dispatch implementer prompt requirements', () => {
     expect(String(byRole(calls, 'implementer')[0].prompt)).not.toContain('execution_mode');
   });
 
-  test('no schema text denies that the mode is passed, or that investigator takes an escalation', () => {
+  test('a group led by a refactor names no execution_mode, because its other members may be features or bug fixes', async () => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, milestone: { initiative: 'a', milestone: 'M1', members: [12, 13] }, route: { task_type: 'refactor' } }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).not.toContain('execution_mode');
+  });
+
+  test('the playbook orders the mode, and the delegation contract points to it instead of restating it', () => {
+    expect(phaseImplement).toContain('Carry `execution_mode: <mode>` as § `execution_mode` branches below derives it');
+    const toolGuidance = reference('orchestrator-delegation.md').split('\n').find((l) => l.includes('**Tool Guidance**'))!;
+    expect(toolGuidance).toContain('`phase-implement.md` § `execution_mode` branches');
+    expect(toolGuidance).not.toContain('refactor-strict');
+  });
+
+  test('neither mode forbids what the review asks for: a test for a new file, and code a docs plan lists', () => {
+    const gate = reference('gates/06-execution-mode.md');
+    for (const text of [gate, phaseImplement, implementerSchemas]) expect(text).not.toMatch(/added or deleted test files|no new(?:\/| or\s+)deleted\s+test files|must\s+pass\s+\**unmodified/);
+    expect(gate).toContain('A new source file gets its test');
+    expect(gate).toMatch(/non-doc file the plan lists[^.]*written test-first/);
+  });
+
+  test('no schema text denies that the mode is passed, and the escalation text names what goes to investigator', () => {
     expect(implementerSchemas).not.toMatch(/computes or passes/);
-    expect(implementerSchemas).not.toContain('never `investigator` for either');
+    expect(implementerSchemas).toContain('sends only `failed_attempts` and `touch_paths_overrun` to `investigator`');
   });
 
   test.each([

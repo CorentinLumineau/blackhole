@@ -5,7 +5,7 @@ tracking_initiative: blackhole-adaptive-routing
 status: accepted
 review_trigger: "on protocol change"
 created: 2026-07-08
-last_updated: 2026-12-11
+last_updated: 2026-12-24
 scope: orchestration
 supersedes: partial (amends ADR-001, does not replace it)
 ---
@@ -414,3 +414,9 @@ Replaces "reviewer runs in security mode (OWASP/V-SEC focus)":
   `queue.json` with `initiative` and `milestone_id` on entries, guarded by `state-write-guard.ts`)
   and as a later design step. The mercure `Workflow` loop stays rejected (parity row PM-110).
   Parity row PM-109 is updated to match. The rest of ADR-004 is unchanged.
+- **2026-12-24 — the two non-standard execution modes are sent, and loosened where they contradicted the
+  review (#3068).** The orchestrator now derives `execution_mode` from `task_type`, as this ADR planned.
+  `refactor-strict` no longer forbids new or edited test files: the review asks for a test with every new
+  source file, and most merged refactors moved code that tests import. Its guarantee is now that every
+  pre-existing test case still passes with no assertion dropped or loosened. `docs-only` no longer forbids a
+  code file that the plan lists: that file is written test-first. `gates/06-execution-mode.md` holds the text.
