@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { guardForge } from './lib/boundary.ts';
+import { campaignConfig, guardForge } from './lib/boundary.ts';
 import { pullState, pushState, STATE_BRANCH } from './lib/state-branch.ts';
 
 // Branch state store CLI (ADR-049). `push` at every turn end and `pull` before reading state on
@@ -21,10 +21,14 @@ const main = (): number => {
   const repoRoot = process.cwd();
   const remote = typeof flags.remote === 'string' ? flags.remote : 'origin';
 
+  const campaignDir = path.join(repoRoot, '.blackhole');
+  let config: Record<string, unknown> | null = null;
   try {
-    guardForge(path.join(repoRoot, '.blackhole'), undefined, process.env, { remote });
+    config = campaignConfig(campaignDir);
+    guardForge(campaignDir, config, process.env, { remote });
   } catch (error) {
     console.error(`State: ${error instanceof Error ? error.message : String(error)}`);
+    if (config === null) console.error(`Without a readable config the allowed forge hosts are unknown. Repair it, or restore the pushed copy: git fetch ${remote} ${STATE_BRANCH} && git show FETCH_HEAD:.blackhole/config.json > .blackhole/config.json`);
     return 1;
   }
 

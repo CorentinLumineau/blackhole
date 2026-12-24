@@ -262,7 +262,7 @@ export function checkProfile(config: Record<string, unknown>): DoctorCheck {
   const id = 'D-PROFILE-01';
   try {
     const pending = applyProfile(structuredClone(config));
-    const detail = pending.length ? `${formatProfile(config)}; not applied yet, run \`bun run scripts/config-migrate.ts --campaign-dir .blackhole\`: ${pending.join('; ')}` : formatProfile(config);
+    const detail = pending.length ? `${formatProfile(config)}; run \`bun run scripts/config-migrate.ts --campaign-dir .blackhole\` to write: ${pending.join('; ')}` : formatProfile(config);
     return { id, severity: 'WARN', ok: pending.length === 0, detail };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };

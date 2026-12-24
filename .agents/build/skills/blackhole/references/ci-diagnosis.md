@@ -86,12 +86,12 @@ once, inline, then:
 
 | Case | Evidence | Action |
 |------|----------|--------|
-| Check never finishes | `gh pr checks <n>` lists a check `IN_PROGRESS` or `QUEUED` for the whole wait | One `gh run cancel <run-id>` then `gh run rerun <run-id>` per diagnosis (the one rerun of § Environment repair, not an extra one). The head waits again from the next drain, without `stuck` |
+| Check never finishes | `gh pr checks <n>` lists a check `IN_PROGRESS` or `QUEUED` for the whole wait | One `gh run cancel <run-id>` then `gh run rerun <run-id>` per diagnosis (the one rerun of § Environment repair, not an extra one). A rerun does not clear `stuck`: the head stays held for the owner on the same head while its checks stay pending, until a green or red read or a push clears it |
 | Head without checks | `gh pr checks <n>` prints no check, and `gh run list --commit <head>` lists no run | Push no empty commit. Comment on the PR naming the head, record `ci-diagnosis: no-checks pr=<n>` in the entry's `notes`, and leave the head held for the owner |
 | Still stuck after the rerun | The next drain reports `stuck` again | Comment on the PR with the check names and park the entry for the owner (`awaiting-user:` note). Never loop on reruns |
 
 `drainStep` already holds the entry as `owner`, so no worker is spawned and `wave-plan.ts plan` no longer prints `rest: wait-ci` for it.
-A green result, a red result (diagnose it as above) or a push clears `stuck` on the next `ci-drain.ts` read.
+Only a green result, a red result (diagnose it as above) or a push clears `stuck` on the next `ci-drain.ts` read. A rerun that stays pending does not: the head stays held for the owner.
 
 ## Trunk-red
 

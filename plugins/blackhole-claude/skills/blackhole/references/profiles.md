@@ -76,13 +76,13 @@ requires all four keys. What cannot be read counts as outside.
 | `mercure-drift-issue.ts` | An issue on the plugin's own repository when its host is off the list, or `GH_HOST` or `GH_REPO` names another |
 
 `gh` and `glab` do not read the host from the origin for every call, so `guardForge` also sets `GH_HOST`, `GITLAB_HOST` or,
-for a Gitea token without a host, `GITEA_CLI_HOST` for the calls of its process. A variable you set yourself wins and must be on
+for a Gitea token without a host or an origin `gt` cannot read, `GITEA_CLI_HOST` for the calls of its process. A variable you set yourself wins and must be on
 the list, as must the host in `GH_REPO`, `GITLAB_REPO`, `GITLAB_HEAD_REPO`, `GITLAB_API_HOST`, `GITLAB_URL` and `GITEA_CLI_REPO`. Set it when the origin uses an SSH alias or an SSH-only host name, and list both names.
 
 Each campaign keeps its own `.blackhole/`, so queues, ledgers and logs are separate per checkout. The boundary
 covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A `git fetch` of the
-code from the origin and the read of the plugin's own release tags are not checked. A script that takes a repository name and no campaign directory (such as `pr-update-branch.ts`, `ci-diagnosis.ts`,
-`cancel-stale-queued-runs.ts`, `audit-route.ts`, `gh-budget.ts`), and the maintainer's release commands, call the host of their
+code from the origin and the read of the plugin's own release tags are not checked. A script that takes a repository name and no campaign directory (such as `pr-update-branch.ts`,
+`cancel-stale-queued-runs.ts`, `gh-budget.ts`), and the maintainer's release commands, call the host of their
 environment, so set `GH_HOST` for the session when that is not `github.com`. An agent that calls a forge CLI itself, or reads a file by
 its path, is held by the credentials and permissions of its session. Give each domain its own login and AI account.
 

@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { booleanFlag, parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
-import { guardForge } from './lib/boundary.ts';
+import { guardCheckout } from './lib/boundary.ts';
 import { applyLifecycle, makeGhClosedIssuePager } from './lib/doc-lifecycle-apply.ts';
 import { sweepDocLifecycle } from './lib/doc-lifecycle-sweep.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -69,7 +69,7 @@ function main(): void {
 
   try {
     const repo = resolveApplyRepo(repoRoot, typeof flags.repo === 'string' ? flags.repo : undefined);
-    guardForge(path.join(repoRoot, '.blackhole'));
+    guardCheckout(repoRoot, { queue: queuePath, repo });
     const applied = applyLifecycle(repoRoot, { pager: makeGhClosedIssuePager(repo), queuePath });
     process.stdout.write(`${JSON.stringify({ ...report, apply: applied })}\n`);
     process.exit(0);

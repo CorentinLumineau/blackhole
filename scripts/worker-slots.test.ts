@@ -57,6 +57,10 @@ test('a campaign with a boundary takes and frees its slot without writing its re
   expect(run('acquire', '--cap', '1', ...slot).status).toBe(0);
   expect(fs.readFileSync(path.join(dir, 'acct@host.json'), 'utf-8')).not.toContain('widgets');
   expect(run('release', ...slot).out.released).toHaveLength(1);
+  expect(run('acquire', '--cap', '1', ...slot).status).toBe(0);
+  fs.writeFileSync(path.join(campaignDir, 'config.json'), '{');
+  expect(run('acquire', '--cap', '2', ...slot).status).toBe(2);
+  expect(run('release', ...slot).out.released).toHaveLength(1);
 });
 
 test('a --campaign-dir without a config exits 2: whether its name is private cannot be told', () => {
