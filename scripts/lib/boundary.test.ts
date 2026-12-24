@@ -600,7 +600,7 @@ describe('the list of the main checkout holds in every layout of git', () => {
     ['is empty', (l) => fs.writeFileSync(path.join(l.linked, '.git'), ''), 'names no git directory'],
     ['names no path', (l) => fs.writeFileSync(path.join(l.linked, '.git'), 'gitdir:\n'), 'names no git directory'],
     ['names a directory that is gone', (l) => fs.rmSync(gitdir(l), { recursive: true }), 'names a git directory that is gone'],
-    ['names one that lost its link to the main checkout', (l) => fs.rmSync(path.join(gitdir(l), 'commondir')), 'names an incomplete git directory'],
+    ['names one that lost its link to the main checkout', (l) => fs.rmSync(path.join(gitdir(l), 'commondir')), 'gone or incomplete'],
     ['names one that shares another repository', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), `${path.join(l.other, '.git')}\n`), 'names another repository'],
     ['names one that shares a repository that is gone', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), '../../gone\n'), 'names another repository'],
   ])('a worktree whose .git file %s is refused, not read as a checkout of its own', (_name, damage, why) => {
@@ -612,19 +612,111 @@ describe('the list of the main checkout holds in every layout of git', () => {
     }
   });
 
+  const offList = '"127.0.0.2:9999" is not an allowed forge host';
+  /** Runs `fn` with variables set for the git calls of the guard. */
+  const withEnv = (vars: Record<string, string>, fn: () => void) => {
+    const before = Object.keys(vars).map((key) => [key, process.env[key]] as const);
+    Object.assign(process.env, vars);
+    try {
+      fn();
+    } finally {
+      for (const [key, value] of before) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    }
+  };
+
   test('a .git directory that is no repository hides the checkout around it no more than it does from git', () => {
     const l = layout();
     const inner = path.join(l.main, 'inner');
     fs.mkdirSync(path.join(inner, '.git'), { recursive: true });
-    expect(() => guardForge(l.state(inner, l.config), undefined, {}, off)).toThrow('"127.0.0.2:9999" is not an allowed forge host');
+    const dir = l.state(inner, l.config);
+    expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    fs.writeFileSync(path.join(inner, '.git', 'HEAD'), 'junk\n');
+    expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
   });
 
-  test.skipIf(process.platform === 'win32')('a checkout whose .git is a link to that of another one is a worktree of it', () => {
+  test.skipIf(process.platform === 'win32')('a checkout whose .git, or the config in it, is that of another one is a worktree of it', () => {
     const l = layout();
+    const shared = path.join(l.main, '.git');
     const twin = path.join(l.base, 'twin');
     fs.mkdirSync(twin);
-    fs.symlinkSync(path.join(l.main, '.git'), path.join(twin, '.git'));
-    expect(() => guardForge(l.state(twin, l.config), undefined, {}, off)).toThrow('"127.0.0.2:9999" is not an allowed forge host');
+    fs.symlinkSync(shared, path.join(twin, '.git'));
+    expect(() => guardForge(l.state(twin, l.config), undefined, {}, off)).toThrow(offList);
+
+    // What the git-new-workdir script makes.
+    const workdir = path.join(l.base, 'workdir');
+    fs.mkdirSync(path.join(workdir, '.git'), { recursive: true });
+    for (const name of ['config', 'objects', 'refs']) fs.symlinkSync(path.join(shared, name), path.join(workdir, '.git', name));
+    fs.copyFileSync(path.join(shared, 'HEAD'), path.join(workdir, '.git', 'HEAD'));
+    expect(() => guardForge(l.state(workdir, l.config), undefined, {}, off)).toThrow(offList);
+
+    const pointed = path.join(l.base, 'pointed');
+    fs.mkdirSync(path.join(pointed, '.git'), { recursive: true });
+    fs.copyFileSync(path.join(shared, 'HEAD'), path.join(pointed, '.git', 'HEAD'));
+    fs.writeFileSync(path.join(pointed, '.git', 'commondir'), `${shared}\n`);
+    expect(() => guardForge(l.state(pointed, l.config), undefined, {}, off)).toThrow(offList);
+  });
+
+  test.skipIf(process.platform === 'win32')('a checkout reached through a link is the one the link leads to', () => {
+    const l = layout();
+    git(l.main, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', l.other, 'sub');
+    const sub = path.join(l.main, 'sub');
+    l.state(sub, l.config);
+    fs.writeFileSync(path.join(l.linked, '.git'), `gitdir: ${path.relative(l.linked, gitdir(l))}\n`);
+    fs.mkdirSync(path.join(l.main, 'plain'));
+    l.state(path.join(l.main, 'plain'), l.config);
+    fs.mkdirSync(path.join(l.base, 'deep', 'er'), { recursive: true });
+    for (const [name, target] of Object.entries({ sub, linked: l.linked, plain: path.join(l.main, 'plain') })) {
+      const link = path.join(l.base, 'deep', 'er', name);
+      fs.symlinkSync(target, link);
+      expect(() => guardForge(path.join(link, '.blackhole'), undefined, {}, off)).toThrow(offList);
+    }
+  });
+
+  test('a worktree of a bare repository inside another checkout works where git reads a bare one only when named', () => {
+    const l = layout();
+    const project = path.join(l.main, 'project');
+    git(l.base, 'clone', '--quiet', '--bare', l.other, path.join(project, '.bare'));
+    fs.writeFileSync(path.join(project, '.git'), 'gitdir: ./.bare\n');
+    const tree = path.join(project, 'tree');
+    git(path.join(project, '.bare'), 'worktree', 'add', '--quiet', '-b', 'tree', tree);
+    const dir = l.state(tree, l.config);
+    withEnv({ GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'safe.bareRepository', GIT_CONFIG_VALUE_0: 'explicit' }, () => {
+      expect(() => guardForge(dir, undefined, {}, off)).not.toThrow();
+      // The directory that holds the bare repository is one of its checkouts.
+      l.state(project, { boundary: { forge_hosts: ['10.20.30.40'] } });
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    });
+  });
+
+  test('a repository of another owner inside a checkout works, and is held by the list around it', () => {
+    const l = layout();
+    for (const [outer, refused] of [[l.other, false], [l.main, true]] as const) {
+      const inner = path.join(outer, 'inner');
+      git(outer, 'init', '--quiet', inner);
+      const dir = l.state(inner, l.config);
+      withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' }, () => {
+        const call = expect(() => guardForge(dir, undefined, {}, off));
+        if (refused) call.toThrow(offList);
+        else call.not.toThrow();
+      });
+    }
+  });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a campaign that cannot be read is refused, not taken for none', () => {
+    const l = layout();
+    const state = path.join(l.main, '.blackhole');
+    fs.chmodSync(state, 0o000);
+    try {
+      expect(() => guardForge(l.dir, undefined, {}, off)).toThrow('EACCES');
+    } finally {
+      fs.chmodSync(state, 0o700);
+    }
+    fs.rmSync(path.join(state, 'config.json'));
+    fs.symlinkSync(path.join(l.base, 'nowhere.json'), path.join(state, 'config.json'));
+    expect(() => guardForge(l.dir, undefined, {}, off)).toThrow('config.json');
   });
 
   test('a checkout with its git directory elsewhere works, and a bare repository keeps a list whose sibling was deleted', () => {
