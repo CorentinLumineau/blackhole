@@ -53,7 +53,7 @@ One question both copies minted under one id with different `evidence` follows t
 its recorded answer, took the next free id with `renumbered_from`: the published id keeps its reason. `resolve` stores
 the `evidence` it answered, and an answer settles only a question with that reason; an answer that stores none (an
 older one, or a question parked without a reason) settles any. An id a merge left parked with another reason than this copy had is refused by
-`resolve` until `decide` has listed it, and once another copy has answered it takes only a refusal (a forced pull replaces the local copy and says nothing). A refusal of either
+`resolve` until `decide` has listed it, and once another copy has answered it, there or under the id a merge moved it to, takes only a refusal (a forced pull replaces the local copy and says nothing). A refusal of either
 of two ids a merge split that way counts against an approval of the other one given for the same item that day or before, and
 `apply-owner-approval.ts` refuses an id while the other one is still parked. A row without `refs` is about any item.
 Items another slot added to a question that was answered without them are parked again under a new id: the

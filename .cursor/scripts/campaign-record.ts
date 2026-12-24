@@ -533,11 +533,13 @@ export function runRecord(
             `${held ? `, and ${id} names "${held.question}"` : ''}. Nothing recorded; \`decide\` lists the current ids.`,
         );
       }
-      const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
-      const prior = answered.at(-1);
+      const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.answer !== undefined);
+      // A merge can keep the question only under the id it moved it to: a refusal given by the old id is about that answer.
+      const movedOn = answered.filter((d) => d.renumbered_from?.includes(id) && (meant === undefined || isNotedFor(meant, questionOf(d))));
+      const prior = answered.filter((d) => d.id === id).at(-1) ?? (new Set(movedOn.map(questionOf)).size === 1 ? movedOn.at(-1) : undefined);
       if (prior) {
         const question = questionOf(prior) ?? prior.text;
-        const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
+        const quoted = `No pending decision ${id}: it ${prior.id === id ? '' : `is now ${prior.id} and `}was already answered "${prior.answer}" ("${question}")`;
         const approves = prior.concept_approval ? isDesignApproval : isAffirmativeAnswer;
         if (approves(answer) || (meant !== undefined && !isNotedFor(meant, question))) throw new Error(`${quoted}. Nothing recorded.`);
         // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
@@ -548,7 +550,7 @@ export function runRecord(
           ...(prior.body_hashes ? { body_hashes: prior.body_hashes } : {}),
           ...(prior.evidence !== undefined ? { evidence: prior.evidence } : {}),
           ...(prior.renumbered_from ? { renumbered_from: prior.renumbered_from } : {}),
-          id,
+          id: prior.id,
           answer,
         };
         const decisions = addDecision(readDecisions(flags.campaignDir, true), late);
@@ -577,9 +579,10 @@ export function runRecord(
       return { decision, record, notes, uncovered };
     });
     if ('late' in written) {
-      const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
-      if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
-      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
+      const { late } = written;
+      const sent = publish(flags.campaignDir, `chore(state): resolve ${late?.id}`);
+      if (json) return published(JSON.stringify(late, null, 2), true, sent);
+      return published(`Recorded ${late?.id} → ${answer}${late?.id === id ? '' : ` (${id} is now ${late?.id})`}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
