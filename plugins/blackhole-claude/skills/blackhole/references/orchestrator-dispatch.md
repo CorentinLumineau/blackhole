@@ -474,6 +474,8 @@ row above for that issue, and plan the wave again. `--check` and `--release` tak
 renews the claim and answers `OWN`; an expired claim that this session may take over without the 4 hours
 is taken over the same way. On `LOST` another campaign took the issue over: do not push, do not merge, stop the
 worker and leave branch and PR as they are; the next forge sync blocks the entry. `NONE` and `UNAVAILABLE` go on.
+The push of a stopped worker's commits (`recovery-protocol.md` §2) needs this check too, before `push-recovered.ts`: on `LOST`, or when the
+check fails with no verdict (exit 1), do not push, keep the worktree and use §7 there with its path in the note.
 
 **Release.** Run `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/claim.ts --release <N> --campaign-dir .blackhole` on merge (after
 `phase-loop.md` § Merge protocol step 5), when a worker returns failed, when a dispatch fails after

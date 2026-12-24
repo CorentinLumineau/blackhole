@@ -140,7 +140,7 @@ them.
    `recovery-protocol.md` §9 drift-detection case: §9 detects a worker that finished silently and
    left an artifact; an abandoned worker leaves no artifact to detect.
 3. **Worktree dirty-check** — for every affected issue, before step 2 resets it, run `claim.ts --check` once, even with
-   nothing to push (`recovery-protocol.md` §2 says what `LOST` means), then run that §2's
+   nothing to push (`orchestrator-dispatch.md` § Lane claim and release says what `LOST` asks for), then run `recovery-protocol.md` §2's
    detection on its worktree once the kill is confirmed: push the commits it finds unpushed with its script, and, if dirty, use its §4 decision tree by reference (do not restate abort/split/
    cherry-pick here). Never silently discard a dirty worktree, and name in the report each path that was not pushed, with the reason.
 4. **Drift heal pass** — run `recovery-protocol.md` §9 by reference across all in-flight
