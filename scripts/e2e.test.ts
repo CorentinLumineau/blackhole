@@ -197,7 +197,7 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
   test('stacked-child-replay-after-parent-merges replays the child onto main with stack-repair', async () => {
     const dir = path.join(SCENARIOS_DIR, 'stacked-child-replay-after-parent-merges');
     const out = await committedRun('stacked-child-replay-after-parent-merges');
-    const writes = (o: typeof out) => o['forge-writes.jsonl'] as Array<{ op: string; number?: number; fields?: string[]; via?: string }>;
+    const writes = (o: typeof out) => o['forge-writes.jsonl'] as Array<{ op: string; number?: number; fields?: string[]; sha?: string; via?: string }>;
     const byScripts = writes(out).filter((w) => w.via === undefined);
     expect(byScripts).toEqual([{ op: 'pr-edit', number: 14, fields: ['base'] }]);
     const trace = out['trace.json'] as Array<{ name: string; args: string[]; exit: number; stdout: string }>;
@@ -205,7 +205,10 @@ describe('grouped dispatch and stacking lifecycle scenarios', () => {
     expect(runs('parent-landed').map((t) => [t.exit, (JSON.parse(t.stdout) as { state: string }).state])).toEqual([[1, 'open'], [0, 'merged']]);
     const repaired = runs('repair')[0].stdout;
     expect(repaired).toContain('parent landing is "rewrite" — action replay');
-    expect(repaired).toContain('changed-file count 1 matches the pre-merge value; pushed <sha:');
+    const pushed = /changed-file count 1 matches the pre-merge value; pushed (<sha:\d+>)/.exec(repaired)?.[1];
+    expect(pushed).toBeDefined();
+    // The check run lands on the child branch's tip in the origin, so it carries the pushed commit only if the push happened.
+    expect(writes(out).filter((w) => w.op === 'check-run').at(-1)?.sha).toBe(pushed);
     const issues = (out['queue.json'] as { issues: Record<string, { status: string; pr: number | null }> }).issues;
     expect(issues['11']).toMatchObject({ status: 'merged', pr: 13 });
     expect(issues['12']).toMatchObject({ status: 'ready', pr: 14, stacked_on: null, parent_tip_sha: null });

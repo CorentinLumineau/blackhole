@@ -424,7 +424,9 @@ const porcelainForm = (state: ForgeState, argv: string[], ctx: ForgeContext): Po
     if (head !== undefined) query.set('head', `${state.repo.split('/')[0]}:${head}`);
     const rows = (stdout: string): RestPrRow[] => (JSON.parse(stdout) as RestPrRow[]).filter((row) => wanted !== 'merged' || row.merged_at).slice(0, limit);
     const text = (stdout: string): string => rows(stdout).map((row) => `${row.number}\t${row.title}\t${row.head.ref}\t${prStateWord(row)}\t${row.created_at}\n`).join('');
-    const gh = (stdout: string): string | null => jsonOut(prJson(rows(stdout)), false);
+    // `gh pr list` reads GraphQL, which reports the mergeability the REST list row leaves out (`PR_ROW_KEYS`).
+    const seeded = (row: RestPrRow): RestPrRow => ({ ...row, mergeable: state.prs.find((p) => p.number === row.number)?.mergeable ?? null });
+    const gh = (stdout: string): string | null => jsonOut(prJson(rows(stdout).map(seeded)), false);
     return { argv: ['api', '-X', 'GET', `${base}/pulls?${query}`], stdin: '', render: fields ? gh : text };
   }
   // `--delete-branch` is accepted and not acted on: branches live in the run's git origin, which the fake does not own.

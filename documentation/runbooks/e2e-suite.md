@@ -4,7 +4,7 @@ summary: "How to run the scenario e2e suite (bun run e2e), add a scenario, read 
 status: current
 review_trigger: "on change to e2e/, scripts/e2e.ts or scripts/lib/e2e/"
 created: 2026-11-29
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 ---
 
 # Scenario e2e suite
@@ -416,10 +416,12 @@ to ADR-053's default 2/3: no case declares its own threshold, and the attestatio
 
 ## Row shapes and recordings
 
-`e2e/forge-recordings/{issue,pull}.json` are real `gh api` rows with their values scrubbed and their key set kept.
+`e2e/forge-recordings/{issue,pull,pull-list}.json` are real `gh api` rows with their values scrubbed and their key set
+kept: `pull.json` is the read of one pull request, `pull-list.json` a row of the pull list.
 `scripts/lib/e2e/fake-forge.test.ts` checks the fake's rows carry the keys `mapRestIssue` and `mapRestPr` read, so a
-forge that renames a field fails a test instead of a scenario. Re-record by fetching one row with `gh api` and
-scrubbing its values.
+forge that renames a field fails a test instead of a scenario. A REST pull list row has no `mergeable`, on GitHub and
+in the fake: only the single read has it. `gh pr list --json mergeable` still reports it, because gh reads GraphQL.
+Re-record by fetching one row with `gh api` and scrubbing its values.
 
 ## Narrowings of ADR-053 slice S1
 
