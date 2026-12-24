@@ -37,8 +37,32 @@ describe('flagRefusals', () => {
     expect(flagRefusals({}, { mergeMode: 'immediate', scopeMilestone: 'v1', scopeLabels: ['bug'] }).map((line) => /gives (.*?),/.exec(line)?.[1])).toEqual(['merge_mode unset', 'scope_milestone unset', 'scope_labels none']);
   });
 
-  test('--parallel-max is held to the incident cap while it replaces parallel_max', () => {
-    expect(flagRefusals({ ...BASE, incident_mode: { enabled: true } }, { parallelMax: 3 })[0]).toContain('parallel_max 1');
+  const gives = (config: Record<string, unknown>, flags: Parameters<typeof flagRefusals>[1]) => flagRefusals({ ...BASE, ...config }, flags).map((line) => /gives (.*), and the run/.exec(line)?.[1]);
+
+  test('--parallel-max is held to what caps the workers: the incident cap, then the scaling cap', () => {
+    const incident = { incident_mode: { enabled: true, parallel_max_override: 2 }, scaling: { cap: 8 } };
+    expect(gives(incident, { parallelMax: 3 })).toEqual(['incident_mode.parallel_max_override 2']);
+    expect(gives(incident, { parallelMax: 2 })).toEqual([]);
+    expect(gives({ scaling: { cap: 8 } }, { parallelMax: 3 })).toEqual(['scaling.cap 8']);
+    expect(gives({ scaling: { cap: 8 } }, { parallelMax: 8 })).toEqual([]);
+    expect(gives({ scaling: {} }, { parallelMax: 3 })).toEqual([]);
+    expect(gives({ scaling: { cap: 0 } }, { parallelMax: 3 })).toEqual(['scaling invalid']);
+  });
+
+  test('--stop-workers-at is refused when nothing would stop the workers there', () => {
+    const five_hour = { no_spawn_at: 55, stop_workers_at: 60 };
+    expect(gives({ usage_budget: { enabled: false, five_hour } }, { stopWorkersAt: 60 })).toEqual(['usage_budget.enabled false']);
+    expect(gives({}, { stopWorkersAt: 90 })).toEqual(['usage_budget.enabled false']);
+    expect(gives({ usage_budget: { enabled: true, windows: ['seven_day'], five_hour } }, { stopWorkersAt: 60 })).toEqual(['usage_budget.windows seven_day']);
+    expect(gives({ usage_budget: { enabled: true, windows: ['five_hour'], five_hour } }, { stopWorkersAt: 60 })).toEqual([]);
+  });
+
+  test('an invalid usage_budget block matches no budget flag', () => {
+    expect(gives({ usage_budget: { enabled: 'yes' } }, { stopWorkersAt: 60, usageBudget: false })).toEqual(['usage_budget invalid', 'usage_budget invalid']);
+  });
+
+  test('a value that is not one plain word is quoted, so the difference shows', () => {
+    expect(gives({ scope_labels: ['a,b'], scope_milestone: 'v2 ' }, { scopeLabels: ['a', 'b'], scopeMilestone: 'v2' })).toEqual(['scope_milestone "v2 "', 'scope_labels "a,b"']);
   });
 });
 

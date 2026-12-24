@@ -2,7 +2,9 @@ import { isDeepStrictEqual } from 'util';
 import { writeGovernanceActive, type DocsGovernanceConfig } from '../merge-gate/review-artifact.ts';
 import { isObject } from '../worker-json/predicates.ts';
 import { MERGE_MODES } from '../merge-modes.ts';
-import { parallelMaxOf, resolveBudgetSettings } from './budget.ts';
+import { readScaling } from '../scale.ts';
+import type { UsageBudgetConfig } from '../usage-budget.ts';
+import { incidentArmed, parallelMaxOf, resolveBudgetSettings } from './budget.ts';
 import { decisionsMode } from './pending-decisions.ts';
 import type { LaunchFlags } from './types.ts';
 
@@ -58,31 +60,70 @@ export function effectiveConfig(config: Config): EffectiveConfig {
 
 type Setting = EffectiveConfig[keyof EffectiveConfig];
 
-const spell = (value: Setting): string => (value === null ? 'unset' : Array.isArray(value) ? value.join(',') || 'none' : String(value));
+/** Quoted unless it is one plain word, so a comma, a space or an empty name inside a value shows. */
+const word = (value: string): string => (/^[\w.:/-]+$/.test(value) ? value : JSON.stringify(value));
 
-const FLAGS: ReadonlyArray<readonly [keyof LaunchFlags, string, keyof EffectiveConfig]> = [
-  ['mergeMode', '--merge-mode', 'merge_mode'],
-  ['scopeMilestone', '--scope-milestone', 'scope_milestone'],
-  ['scopeLabels', '--scope-labels', 'scope_labels'],
-  ['parallelMax', '--parallel-max', 'parallel_max'],
-  ['stopWorkersAt', '--stop-workers-at', 'usage_budget.five_hour.stop_workers_at'],
-  ['usageBudget', '--usage-budget', 'usage_budget.enabled'],
-  ['kaizen', '--kaizen', 'kaizen.enabled'],
-  ['staging', '--staging', 'docs_governance.enabled'],
+const spell = (value: Setting): string =>
+  value === null ? 'unset' : Array.isArray(value) ? value.map(word).join(',') || 'none' : typeof value === 'string' ? word(value) : String(value);
+
+/** The config key that decides what the run does about a flag, with its value. */
+type Decider = readonly [key: string, value: Setting];
+
+/** What caps the workers: incident mode replaces `parallel_max`, and a `scaling` block may take the count up to its own cap. */
+function workerCap(config: Config): Decider {
+  const max = parallelMaxOf(config);
+  if (incidentArmed(config)) return ['incident_mode.parallel_max_override', max];
+  try {
+    const cap = readScaling(config, max)?.cap ?? max;
+    return cap === max ? ['parallel_max', max] : ['scaling.cap', cap];
+  } catch {
+    return ['scaling', 'invalid'];
+  }
+}
+
+/** What stops workers at a five-hour reading: nothing does with the budget off or that window left out. */
+function fiveHourStop(budget: UsageBudgetConfig | null): Decider {
+  if (!budget) return ['usage_budget', 'invalid'];
+  if (!budget.enabled) return ['usage_budget.enabled', false];
+  if (budget.windows && !budget.windows.includes('five_hour')) return ['usage_budget.windows', budget.windows];
+  return ['usage_budget.five_hour.stop_workers_at', budget.five_hour.stop_workers_at];
+}
+
+const FLAGS: ReadonlyArray<readonly [keyof LaunchFlags, string]> = [
+  ['mergeMode', '--merge-mode'],
+  ['scopeMilestone', '--scope-milestone'],
+  ['scopeLabels', '--scope-labels'],
+  ['parallelMax', '--parallel-max'],
+  ['stopWorkersAt', '--stop-workers-at'],
+  ['usageBudget', '--usage-budget'],
+  ['kaizen', '--kaizen'],
+  ['staging', '--staging'],
 ];
 
 /** Scope labels are a set: neither their order nor a repeat makes a difference. */
 const isSameSetting = (a: Setting, b: Setting): boolean =>
   Array.isArray(a) && Array.isArray(b) ? isDeepStrictEqual(new Set(a), new Set(b)) : a === b;
 
-/** One line for each given flag that differs from the setting the run reads, naming the flag and the key. */
+/** One line for each given flag that differs from the setting that decides, naming the flag and the key. */
 export function flagRefusals(config: Config, flags: LaunchFlags): string[] {
   const settings = effectiveConfig(config);
-  return FLAGS.flatMap(([name, flag, key]) => {
+  const { budget } = resolveBudgetSettings(config);
+  const deciders: Record<keyof LaunchFlags, Decider> = {
+    mergeMode: ['merge_mode', settings.merge_mode],
+    scopeMilestone: ['scope_milestone', settings.scope_milestone],
+    scopeLabels: ['scope_labels', settings.scope_labels],
+    parallelMax: workerCap(config),
+    stopWorkersAt: fiveHourStop(budget),
+    usageBudget: budget ? ['usage_budget.enabled', budget.enabled] : ['usage_budget', 'invalid'],
+    kaizen: ['kaizen.enabled', settings['kaizen.enabled']],
+    staging: ['docs_governance.enabled', settings['docs_governance.enabled']],
+  };
+  return FLAGS.flatMap(([name, flag]) => {
     const given = flags[name];
-    if (given === undefined || isSameSetting(given, settings[key])) return [];
-    const value = typeof given === 'boolean' ? (given ? 'on' : 'off') : spell(given);
-    return [`${flag} ${value} refused: config.json gives ${key} ${spell(settings[key])}, and the run reads only config.json; change it there or drop the flag`];
+    const [key, value] = deciders[name];
+    if (given === undefined || isSameSetting(given, value)) return [];
+    const stated = typeof given === 'boolean' ? (given ? 'on' : 'off') : spell(given);
+    return [`${flag} ${stated} refused: config.json gives ${key} ${spell(value)}, and the run reads only config.json; change it there or drop the flag`];
   });
 }
 

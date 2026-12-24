@@ -1109,6 +1109,18 @@ describe('status --summary (the launch summary)', () => {
     expect(() => parseStatusArgs(['--summary', '--unattended', '--stop-workers-at', '5'])).toThrow(/--stop-workers-at/);
     expect(() => parseStatusArgs(['--summary', '--unattended', '--kaizen', 'maybe'])).toThrow(/--kaizen/);
     expect(() => parseStatusArgs(['--summary', '--unattended', '--usage-budget'])).toThrow(/--usage-budget/);
+    expect(() => parseStatusArgs(['--summary', '--unattended', '--scope-milestone', ''])).toThrow(/--scope-milestone requires a name/);
+    expect(() => parseStatusArgs(['--summary', '--unattended', '--scope-labels', 'bug', '--scope-labels', 'ui'])).toThrow(/--scope-labels given more than once/);
+  });
+
+  test.each([
+    [['--merge-mode=leave-open'], '"--merge-mode=leave-open"'],
+    [['--mergemode', 'leave-open'], '"--mergemode", "leave-open"'],
+    [['--scope-labels', 'bug,', 'ui'], '"ui"'],
+    [['--mode=catchup'], '"--mode=catchup"'],
+  ])('--summary refuses %j, naming what it does not know', (args, named) => {
+    expect(() => parseStatusArgs(['--summary', '--unattended', ...args])).toThrow(`Unknown argument ${named}`);
+    expect(() => parseStatusArgs(['--summary', ...args.slice(-1)])).toThrow('Unknown argument');
   });
 
   test('--summary combined with --html or --data throws', () => {
@@ -1384,6 +1396,28 @@ describe('status --summary (the launch summary)', () => {
       const { proc } = unattendedJson(withoutMergeMode(tempCampaign({})), '--merge-mode', 'gated-batch');
       expect(proc.exitCode).toBe(4);
       expect(proc.stderr.toString()).toContain('--merge-mode gated-batch refused: config.json gives merge_mode unset');
+    });
+
+    test('a differing flag and a missing merge_mode are both named', () => {
+      const { proc } = unattendedJson(withoutMergeMode(tempCampaign({})), '--parallel-max', '5');
+      expect(proc.exitCode).toBe(4);
+      expect(proc.stderr.toString().trim().split('\n')).toEqual([expect.stringContaining('--parallel-max 5 refused'), R002]);
+    });
+
+    test('a campaign without config.json exits 4 with one stderr line and nothing on stdout', () => {
+      const dir = tempCampaign({});
+      fs.rmSync(path.join(dir, 'config.json'));
+      const { proc } = unattendedJson(dir, '--merge-mode', 'leave-open');
+      expect(proc.exitCode).toBe(4);
+      expect(proc.stdout.toString()).toBe('');
+      expect(proc.stderr.toString().trim()).toMatch(/^Campaign not configured yet: no config\.json in .*$/);
+      expect(summary('--campaign-dir', dir, '--now', NOW_S).exitCode).toBe(0);
+    });
+
+    test('a launch flag written as one word with its value exits 2', () => {
+      const { proc } = unattendedJson(tempCampaign({ merge_mode: 'immediate' }), '--merge-mode=leave-open');
+      expect(proc.exitCode).toBe(2);
+      expect(proc.stderr.toString()).toContain('Unknown argument "--merge-mode=leave-open"');
     });
 
     test('a run-mode flag without --unattended exits 2', () => {
