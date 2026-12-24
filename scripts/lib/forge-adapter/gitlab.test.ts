@@ -630,11 +630,11 @@ describe('GitLabForgeAdapter claim and release', () => {
 
   test('issueList maps assignees and updated_at, and omits them when absent', async () => {
     jsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([
-      { iid: 1, title: 'a', updated_at: 'U', assignees: [{ id: 1, username: 'me' }] },
+      { iid: 1, title: 'a', updated_at: 'U', closed_at: 'C', assignees: [{ id: 1, username: 'me' }] },
       { iid: 2, title: 'b' },
     ]);
     const [withFields, without] = await adapter.issueList();
-    expect(withFields).toMatchObject({ assignees: ['me'], updatedAt: 'U' });
+    expect(withFields).toMatchObject({ assignees: ['me'], updatedAt: 'U', closedAt: 'C' });
     expect(without).not.toHaveProperty('updatedAt');
   });
 

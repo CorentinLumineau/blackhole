@@ -77,6 +77,7 @@ describe('checkProposal accepts what planWave prints', () => {
       if (rand(2) === 0) {
         return {
           ...openPr(n, pick([null, 'LGTM', 'NEEDS_CHANGES'])),
+          ...maybe(4, { pr: 200 }),
           ...common,
           ...maybe(10, { route: undefined }),
           ...maybe(10, { dispatch: { receipt_id: 'r', role: 'implementer', step: 'fix-round', at: 't' } }),
@@ -421,5 +422,26 @@ describe('checkProposal R6 per-initiative budget', () => {
   test('a lead without an initiative is judged by the global budget whatever the overrides say', () => {
     expect(r6(sizingWith({ max_files: 16, max_issues: 2 }), false, wide)).toContain('max_files');
     expect(r6(sizingWith({ max_issues: 2 }), false)).not.toContain('max_issues');
+  });
+});
+
+describe('checkProposal: one pull request that closes several issues', () => {
+  const pr50 = { status: 'in-flight', phase: 'review', pr: 50, route: {}, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true, read_at: '2026-12-02T00:00:00.000Z' } };
+  const campaigns = [{ repo: 'r', issues: { '1': pr50, '2': pr50, '3': { status: 'ready', phase: 'handle', route: {}, touch_paths: ['src/c/**'] } } }] as unknown as WaveInput['campaigns'];
+  const input: WaveInput = { campaigns, parallelMax: 3 };
+  const fix = (n: number) => ({ id: `r#${n}`, step: 'fix-round', chain: ['fix-round'] });
+  const messages = (...units: Array<{ id: string; step: string; chain: string[] }>) => checkProposal(input, { units }).violations.map((v) => `${v.rule} ${v.message}`);
+
+  test('accepts one worker for it', () => {
+    expect(messages(fix(1))).toEqual([]);
+  });
+
+  test('refuses a second one, and names the issue that carries it', () => {
+    expect(messages(fix(1), fix(2))).toEqual(['R1 r#2 cannot run now: held (grouped: r#1)']);
+    expect(messages(fix(2))).toContain('R1 r#2 cannot run now: held (grouped: r#1)');
+  });
+
+  test('refuses it once when the sizes are checked too', () => {
+    expect(rules(checkProposal(input, { units: [fix(1), fix(2)] }, { sizing: PR_SIZING_DEFAULTS }))).toEqual(['R6']);
   });
 });
