@@ -45,6 +45,7 @@ type GlabIssueRow = {
   labels?: string[];
   milestone?: { title: string } | null;
   state?: string;
+  closed_at?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ id?: number; username?: string }> | null;
 };
@@ -154,6 +155,7 @@ function mapIssue(row: GlabIssueRow): ForgeIssue {
     state: state === 'CLOSED' ? 'CLOSED' : 'OPEN',
     ...(row.assignees ? { assignees: row.assignees.map((a) => a.username ?? '').filter(Boolean) } : {}),
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
+    ...(row.closed_at ? { closedAt: row.closed_at } : {}),
   };
 }
 

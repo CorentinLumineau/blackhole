@@ -114,6 +114,7 @@ export const mapRestIssue = (row: RestIssueRow): ForgeIssue => ({
   ...(row.pull_request ? { pullRequest: true } : {}),
   ...(row.assignees ? { assignees: row.assignees.map((a) => a.login) } : {}),
   ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
+  ...(row.closed_at ? { closedAt: row.closed_at } : {}),
   ...(row.author_association && row.user?.type !== 'Bot' ? { authorAssociation: row.author_association } : {}),
 });
 

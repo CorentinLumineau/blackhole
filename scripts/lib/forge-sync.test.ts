@@ -637,6 +637,55 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', notes: 'linked-pr-landed #5825' });
   });
 
+  describe('an issue still open after its PR with `Closes #N` merged', () => {
+    const closing = (mergedAt: string) => pr(5825, { state: 'MERGED', body: 'Closes #42', mergedAt });
+
+    test('waits while the forge may still close it', () => {
+      const r = sync({ queue: queue({ status: 'in-flight' }), issues: [issue(42)], prs: [closing('2026-11-17T11:00:00Z')] });
+      expect(r.queue.issues['42']).toMatchObject({ status: 'in-flight', pr: 5825, notes: null });
+      expect(r.landed).toEqual([]);
+    });
+
+    test('is parked for the owner after that', () => {
+      const r = sync({ queue: queue({ status: 'in-flight' }), issues: [issue(42)], prs: [closing('2026-11-17T10:59:59Z')] });
+      expect(r.queue.issues['42']).toMatchObject({ status: 'blocked', pr: 5825, notes: 'linked-pr-landed #5825' });
+      expect(r.landed).toEqual([{ issue: 42, pr: 5825 }]);
+    });
+
+    test('is merged by that PR when the owner then closes it, however late', () => {
+      const parked = queue({ status: 'blocked', notes: 'linked-pr-landed #5825' });
+      const r = sync({ queue: parked, issues: [issue(42, { state: 'CLOSED', closedAt: '2026-11-17T11:59:00Z' })], prs: [closing('2026-11-10T10:00:00Z')] });
+      expect(r.queue.issues['42']).toMatchObject({ status: 'merged', phase: 'done', pr: 5825 });
+    });
+  });
+
+  describe('which merged PR closed an issue', () => {
+    const closes = (n: number, mergedAt: string) => pr(n, { state: 'MERGED', body: 'Closes #42', mergedAt });
+    const january = closes(100, '2026-01-10T10:00:00Z');
+    const today = closes(200, '2026-11-17T09:00:00Z');
+    const settle = (entry: Record<string, unknown>, closedAt: string | undefined, prs: ForgePr[]) =>
+      sync({ queue: queue(entry), issues: [issue(42, { state: 'CLOSED', ...(closedAt ? { closedAt } : {}) })], prs }).queue.issues['42'];
+
+    test.each([[[january, today]], [[today, january]]])('the one merged when the issue closed, not the oldest', (prs) => {
+      expect(settle({ pr: 200 }, '2026-11-17T09:00:02Z', prs)).toMatchObject({ status: 'merged', pr: 200 });
+      expect(settle({ pr: null }, '2026-11-17T09:00:02Z', prs)).toMatchObject({ status: 'merged', pr: 200 });
+      expect(settle({ pr: 100 }, '2026-11-17T09:00:02Z', prs)).toMatchObject({ status: 'merged', pr: 200 });
+    });
+
+    test('not one merged after the issue was closed by another', () => {
+      expect(settle({ pr: null }, '2026-11-17T09:00:02Z', [today, closes(210, '2026-11-17T09:40:00Z')])).toMatchObject({ status: 'merged', pr: 200 });
+    });
+
+    test('none, when the issue closed long after the merge and no PR of its own landed', () => {
+      expect(settle({ pr: null }, '2026-11-17T09:00:02Z', [january])).toMatchObject({ status: 'closed', phase: 'done', pr: null });
+    });
+
+    test('its own, else the latest, when the forge gives no close time', () => {
+      expect(settle({ pr: 100 }, undefined, [january, today])).toMatchObject({ status: 'merged', pr: 100 });
+      expect(settle({ pr: null }, undefined, [today, january])).toMatchObject({ status: 'merged', pr: 200 });
+    });
+  });
+
   test('a linked PR closed unmerged frees the entry: pr null, ready, back to handle', () => {
     const r = sync({ queue: queue({ pr_facts: { state: 'open', verdict: null, mergeable: null, read_at: 'old' } }), issues: [issue(42)], prs: [closedUnmerged] });
     expect(r.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', phase: 'handle', notes: 'pr-closed-unmerged #5825' });

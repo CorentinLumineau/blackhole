@@ -51,6 +51,7 @@ type GiteaApiIssueRow = {
   labels?: Array<{ id?: number; name: string }> | null;
   milestone?: { title: string } | null;
   state?: string;
+  closed_at?: string | null;
   updated_at?: string | null;
   assignees?: Array<{ login?: string }> | null;
   pull_request?: unknown;
@@ -176,6 +177,7 @@ function mapIssue(row: GiteaApiIssueRow): ForgeIssue {
     ...(row.pull_request ? { pullRequest: true } : {}),
     ...(assignees ? { assignees } : {}),
     ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
+    ...(row.closed_at ? { closedAt: row.closed_at } : {}),
   };
 }
 

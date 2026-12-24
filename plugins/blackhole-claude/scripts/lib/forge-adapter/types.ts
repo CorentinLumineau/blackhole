@@ -16,6 +16,8 @@ export interface ForgeIssue {
   assignees?: string[];
   /** Last update time; absent when the channel does not report it. */
   updatedAt?: string | null;
+  /** When a closed issue was closed; absent when the channel does not report it. */
+  closedAt?: string | null;
   /** The author's association with the repo (`OWNER`, `NONE`, …); absent for a bot, or when the channel does not report it. */
   authorAssociation?: string;
 }
