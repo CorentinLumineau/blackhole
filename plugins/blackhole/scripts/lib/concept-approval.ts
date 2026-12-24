@@ -61,8 +61,9 @@ const idsOf = ({ id, renumbered_from }: AskedRow): unknown[] => [id, ...(Array.i
 export const isTwinAsk = (a: AskedRow, b: AskedRow): boolean =>
   a.id !== b.id && a.question !== undefined && a.question === b.question && idsOf(a).some((id) => idsOf(b).includes(id));
 
-/** Whether a row whose `refs` or `blocks` are `about` concerns `item`; an empty list names none, so it concerns any. */
-export const concerns = (about: unknown, item: number): boolean => !Array.isArray(about) || about.length === 0 || about.includes(item);
+/** Whether two lists of `refs` or `blocks` have an item in common; an empty or absent list names none, so it is about any. */
+export const shareItem = (a: unknown, b: unknown): boolean =>
+  !Array.isArray(a) || !Array.isArray(b) || a.length === 0 || b.length === 0 || a.some((item) => b.includes(item));
 
 /**
  * What `id` was answered on its latest date: `latest` is the last such row, `refusal` the first that does not approve.
@@ -72,7 +73,7 @@ export const concerns = (about: unknown, item: number): boolean => !Array.isArra
 export const latestAnswers = <T extends AnswerRow>(rows: T[], id: string, item: number, approves: (row: T) => boolean): { latest?: T; refusal?: T } => {
   const own = rows.filter((row) => row.id === id);
   const asked = (row: T): AskedRow => ({ ...row, question: questionOf(row) });
-  const isTwinRefusal = (row: T): boolean => !approves(row) && concerns(row.refs, item) && own.some((o) => isTwinAsk(asked(o), asked(row)));
+  const isTwinRefusal = (row: T): boolean => !approves(row) && shareItem(row.refs, [item]) && own.some((o) => isTwinAsk(asked(o), asked(row)));
   const of = [...own, ...rows.filter(isTwinRefusal)];
   const date = of.reduce((max, row) => (String(row.date) > max ? String(row.date) : max), '');
   const today = of.filter((row) => String(row.date) === date);

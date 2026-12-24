@@ -8,7 +8,8 @@ import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
 import { GIT_NETWORK_TIMEOUT_MS, gitNoPromptEnv, gitSpawnGuard } from './git-network.ts';
 import { DECISIONS_LOG } from './decision-events.ts';
-import { noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
+import { questionOf } from './concept-approval.ts';
+import { noteForReason, noteShownIdsLocked, readShownIds, sameOptions, withDecisionsLock, type PendingOption } from './campaign-status/pending-decisions.ts';
 import { GROUP_FIELDS, groupError, initiativeError, validateStateWrite } from './state-write-guard.ts';
 
 // Branch state store (ADR-049). On a machine whose disk does not outlive the session, or in a
@@ -430,9 +431,9 @@ const askOf = ({ question, evidence }: Row): Ask => ({ question, evidence });
 /** The rows that record the answer to a parked question (`campaign-record.ts resolve`). */
 const answeredIn = (rows: Row[]): Answer[] =>
   rows.flatMap((row): Answer[] => {
-    const suffix = ` → ${String(row.answer)}`;
-    if (typeof row.id !== 'string' || typeof row.text !== 'string' || !row.text.endsWith(suffix)) return [];
-    return [{ id: row.id, question: row.text.slice(0, -suffix.length), evidence: row.evidence, answered: true, refs: Array.isArray(row.refs) ? (row.refs as number[]) : [] }];
+    const question = questionOf(row);
+    if (typeof row.id !== 'string' || question === undefined) return [];
+    return [{ id: row.id, question, evidence: row.evidence, answered: true, refs: Array.isArray(row.refs) ? (row.refs as number[]) : [] }];
   });
 
 const asksOf = (pending: Row[], owner: Row[]): Map<string, Ask> =>
@@ -596,7 +597,7 @@ export const mergeDecisionsOnDisk = (
   const isToldForOther = ({ to, question }: Renumbered): boolean => told[to] !== undefined && told[to] !== question;
   // An id that now asks the same question for another reason is noted with the old one, so it matches no question and
   // an answer to it is refused until `decide` has listed it.
-  const stoodFor = ({ question, reason, reused }: Renumbered): string => (reason !== undefined && reused ? `${question} (asked for: ${reason})` : question);
+  const stoodFor = ({ question, reason, reused }: Renumbered): string => (reason !== undefined && reused ? noteForReason(question, reason) : question);
   if (moves.length) {
     // The former ids come last: where one is also a new id, an answer to it is refused, not applied to a guess.
     noteShownIdsLocked(

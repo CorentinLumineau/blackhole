@@ -13,7 +13,7 @@ import {
 } from './lib/campaign-status/record.ts';
 import { ownerGateLabelOf } from './lib/campaign-status/blocked-classes.ts';
 import { parseParkJson, parseResolveJson, readJsonIn, readSource } from './lib/campaign-status/record-json.ts';
-import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval, isTwinAsk, questionOf } from './lib/concept-approval.ts';
+import { conceptApprovalsFor, DESIGN_NEXT_STEP, designAnswerKind, isDesignApproval, isTwinAsk, questionOf, shareItem } from './lib/concept-approval.ts';
 import { heldDesigns } from './lib/design-approval.ts';
 import { latestRoute } from './lib/route-artifacts.ts';
 import {
@@ -21,6 +21,7 @@ import {
   askOrPark,
   readPendingDecisions,
   resolvePendingDecision,
+  isNotedFor,
   noteShownIds,
   noteShownIdsLocked,
   readShownIds,
@@ -535,10 +536,10 @@ export function runRecord(
       const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.id === id && d.answer !== undefined);
       const prior = answered.at(-1);
       if (prior) {
-        const question = prior.text.slice(0, -` → ${prior.answer}`.length);
+        const question = questionOf(prior) ?? prior.text;
         const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
         const approves = prior.concept_approval ? isDesignApproval : isAffirmativeAnswer;
-        if (approves(answer) || (meant !== undefined && meant !== question)) throw new Error(`${quoted}. Nothing recorded.`);
+        if (approves(answer) || (meant !== undefined && !isNotedFor(meant, question))) throw new Error(`${quoted}. Nothing recorded.`);
         // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
         const late: OwnerDecision = {
           date: dateOf(input ? { ...flags, date: input.date } : flags, now),
@@ -552,7 +553,7 @@ export function runRecord(
         };
         const decisions = addDecision(readDecisions(flags.campaignDir, true), late);
         writeDecisionsFile(flags.campaignDir, decisions);
-        const isTwin = (d: OwnerDecision): boolean => isTwinAsk({ ...late, question }, { ...d, question: questionOf(d) });
+        const isTwin = (d: OwnerDecision): boolean => isTwinAsk({ ...late, question }, { ...d, question: questionOf(d) }) && shareItem(d.refs, late.refs);
         const twins = [...new Set(decisions.filter((d) => isTwin(d) && approves(d.answer ?? '') && d.date <= late.date).map((d) => d.id))];
         return { late, priorAnswer: prior.answer, twins };
       }
