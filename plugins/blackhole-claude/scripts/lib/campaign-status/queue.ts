@@ -1,4 +1,4 @@
-import type { LedgerFinding, QueueIssue, Route, StatusCounts } from './types.ts';
+import type { LastReview, LedgerFinding, QueueIssue,Route, StatusCounts } from './types.ts';
 import { MACHINES, statesOf, terminalOf } from '../lifecycle.ts';
 import { normalizeSeverity } from '../worker-json/constants.ts';
 
@@ -48,6 +48,22 @@ const SECTIONED_ACTIVE_STATUSES = ['in-flight', 'blocked', 'ready'];
 // `blackhole#1162` has no number, so `Number(key)` is NaN; every key-to-number conversion goes
 // through this guard and lists the skipped keys via `crossRepoKeys` instead of dropping them.
 export const isSameRepoKey = (key: string): boolean => /^\d+$/.test(key);
+
+/**
+ * The unfinished issues pull request `pr` closes, lowest first. Its review verdict, its round count and a hold on its merge
+ * belong to the pull request, so who writes or reads one of them goes through all of these.
+ */
+export const issuesOfPr = (issues: Record<string, QueueIssue>, pr: number): number[] =>
+  Object.keys(issues)
+    .filter((key) => isSameRepoKey(key) && issues[key].pr === pr && !isDone(issues[key]))
+    .map(Number)
+    .sort((a, b) => a - b);
+
+/** The review state of one pull request, read off its entries: the newest verdict and the highest round count. */
+export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
+  const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
+};
 
 export const crossRepoKeys = (issues: Record<string, QueueIssue>): string[] =>
   Object.keys(issues).filter((key) => !isSameRepoKey(key));

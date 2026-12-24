@@ -18,6 +18,9 @@ export const MERGE_ORDER_CYCLE_WAIT = 'merge-order-cycle';
 /** Someone else is already on the item: the investigator, or the orchestrator that runs the refused gate again. Whoever set the note clears it. */
 export const BEING_RESOLVED = /^(?:investigator-escalated|dispatch-refused)\b/;
 
+/** How the note of a pull request starts that used all its fix rounds with CI still red (`ci-diagnosis.md` § Fix-loop routing). */
+export const CI_ROUNDS_EXHAUSTED = 'awaiting-user: CI fix rounds exhausted';
+
 /** Default label name for owner-gated issues when `decisions.owner_gate.pending_label` is unset. */
 export const DEFAULT_OWNER_GATE_LABEL = 'needs-owner';
 

@@ -290,8 +290,8 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/native-stack.ts gu
 
 For issue N, PR P:
 
-- Before resetting, record the final `review_iteration` as `rounds_to_lgtm` and the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-noise-report.ts` reads it)
-- Reset `review_iteration` to 0 on merge
+- The forge sync that marks the entry `merged` records a non-zero `review_iteration` as `rounds_to_lgtm` and resets it to 0
+- Record the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-noise-report.ts` reads it)
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges

@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, issuesOfPr, NEEDS_CHEF_LABEL, prReviewOf, unmetDependencies } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -604,7 +604,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
-      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      const rounds = Number(entry.review_iteration) || 0;
+      const counted = mergedPr && rounds > 0 ? { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds, review_iteration: 0 } : {};
+      issues[key] = { ...rest, ...counted, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }
@@ -623,7 +625,7 @@ export function syncQueue(input: SyncInput): SyncResult {
         continue;
       }
       if (facts.state === 'closed-unmerged') {
-        const { pr_facts: _dropped, last_review: _review, dispatch: _stamp, ...rest } = entry;
+        const { pr_facts: _dropped, last_review: _review, review_iteration: _rounds, dispatch: _stamp, ...rest } = entry;
         const gated = entry.status === 'blocked' && waitReason(entry, issues, ownerGateHoldLabelOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
@@ -701,6 +703,16 @@ export function syncQueue(input: SyncInput): SyncResult {
       }
     }
     issues[key] = next;
+  }
+
+  // An issue that joined a pull request later takes its verdict and round count from the others (`prReviewOf`). Only entries of an open
+  // issue give or take: the loop above cleared their outdated verdicts, and left those of an issue it did not read.
+  const read = Object.fromEntries(Object.entries(issues).filter(([key]) => forgeState.get(key) === 'OPEN'));
+  for (const pr of new Set(Object.values(read).flatMap((e) => e.pr ?? []))) {
+    const members = issuesOfPr(read, pr);
+    if (members.length < 2) continue;
+    const { review_iteration: rounds, ...verdict } = prReviewOf(members.map((n) => read[String(n)]));
+    for (const n of members) issues[String(n)] = { ...read[String(n)], ...verdict, ...(rounds > 0 ? { review_iteration: rounds } : {}) };
   }
 
   // One recorded before and on no list now is not read again, so the record stands.

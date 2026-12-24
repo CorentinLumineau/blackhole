@@ -132,9 +132,12 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-ci-f
 2. **`queue.json`**: in the same call it sets `phase: implement`, `status: ready`, `notes: "ci-red"`,
    `review_iteration += 1` for the issue. Without the token an approved PR is planned as `merge-gate`,
    not as a CI fix; it is cleared per `merge-gate.md` § Refusal note tokens.
+   - **PR that closes several issues**: name any one of them. The new `review_iteration` and the once-per-head
+     stamp go on every open issue of the PR; the token and the routing go on the named one only, which then carries the PR.
    - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
-     convergence) it starts no other round: the row is still appended and the entry gets an
-     `awaiting-user:` note, so `drainStep` holds it for the owner (`round: "exhausted"` in the output).
+     convergence) it starts no other round: the row is still appended and the entry gets
+     `status: blocked` and an `awaiting-user:` note, so `drainStep` holds it and `/blackhole decide` asks the owner
+     (`round: "exhausted"` in the output). On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
    - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
    - **Refusals** (exit 1, nothing written): an `undiagnosed` result, and an `environment` one unless
      `--environment-rerun-used` says the one repair rerun was spent. A refused queue write restores the ledger.

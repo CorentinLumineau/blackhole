@@ -1,7 +1,7 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
-import { MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
+import { CI_ROUNDS_EXHAUSTED, MERGE_ORDER_CYCLE,MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
 import { isSameRepoKey } from './queue.ts';
@@ -214,6 +214,11 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
               { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
+            ]
+          : typeof i.pr === 'number' && (i.notes ?? '').startsWith(CI_ROUNDS_EXHAUSTED)
+          ? [
+              { label: 'More rounds', consequence: `the orchestrator runs settle-review.ts --pr ${i.pr} --answer more-rounds: the count starts again at 0 and the next step is a CI fix` },
+              { label: 'Hold', consequence: `${subject} stays blocked` },
             ]
           : [
               { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },

@@ -100,7 +100,7 @@ entry for it; a `not_fixed` entry that names no prior row lands in `unresolved_r
 
 ## Review convergence
 
-SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or the issue returns to plan phase. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
+SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) is tracked on the queue entry and incremented after each aggregate run that returns `changes_requested`; reset to 0 when the PR merges or closes unmerged (`forge-sync.ts`), and when the owner answers a stop at the round limit (§ Settling a verdict on the same head). It is one count per PR: on a PR that closes several issues every open entry carries the same number, so a reset is written on all of them, or the forge sync restores the highest. CI-genuine failures diagnosed per `ci-diagnosis.md` consume the same counter — no separate CI-fix budget.
 
 1. **Max 3 rounds.** Rounds 1–3: BLOCK → implementer fix → re-review, automatically. Round 4 does **not** re-review: it returns a `rethink` verdict naming the open findings and asks the author to re-plan or escalate to the user via the coordinator (`AskQuestion` via `askOrPark()`, `clarify-gates.md` § C3 adapter). There is no "one more auto pass" and no hard-ceiling tier above it.
 2. **Round ≥2 is interdiff-only.** Review the fix commits since the last reviewed head SHA, plus the objective-fulfilment check § Recheck mode already performs. Untouched code is not re-reviewed.
@@ -109,7 +109,25 @@ SSOT for how a PR's review rounds end. `review_iteration` (integer, default 0) i
 5. **Pre-existing is not blocking.** A finding on lines the PR did not change carries `origin: "pre-existing"`, never blocks, and is filed or deferred under the existing Pareto rule (`V-PARETO-03`).
 6. **Every BLOCK is independently verified** by a second reviewer instance before it is posted, per § Independent security verification (which covers every BLOCK, `V-SEC-*` included). A `refuted` BLOCK is downgraded to WARN; a BLOCK the supplied verification file does not cover stays BLOCK and is reported in the aggregate's `unverified` list; with no verification file at all every BLOCK stays BLOCK (fail-closed).
 
-Rules 1, 3, 4, 5 and 6 are enforced by `aggregateReview` in `scripts/review-aggregate.ts` when the orchestrator passes `--review-iteration <review_iteration>` (the CLI warns on stderr when it is omitted; the flag stays optional so non-convergence callers keep legacy behaviour): `rethink` fires when the aggregate runs with `review_iteration >= MAX_REVIEW_ITERATIONS` (the counter as read before the run — it reads 3 after three `changes_requested` rounds) and is still not LGTM. The no-repeat key and the verification input are documented at that function; `rethink` is not LGTM and is never routed back to implement.
+Rules 1, 3, 4, 5 and 6 are enforced by `aggregateReview` in `scripts/review-aggregate.ts` when the orchestrator passes `--review-iteration <review_iteration>` (the CLI warns on stderr when it is omitted; the flag stays optional so non-convergence callers keep legacy behaviour): `rethink` fires when the aggregate runs with `review_iteration >= MAX_REVIEW_ITERATIONS` (the counter as read before the run — it reads 3 after three `changes_requested` rounds) and is still not LGTM. The no-repeat key and the verification input are documented at that function; `rethink` is not LGTM and is never routed back to implement without the owner's `replan` below.
+
+### Settling a verdict on the same head
+
+A push clears a verdict by itself (forge sync). When the answer is not a commit, record it, or `drainStep` plans the same step again:
+
+```bash
+bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/settle-review.ts --campaign-dir <abs .blackhole> --pr <P> --answer <answer>
+```
+
+| Answer | When | Next step | `review_iteration` |
+|---|---|---|---|
+| `body-fixed` | `changes_requested`, and the fix is only in the PR body | review | kept |
+| `accept` | the owner accepts and defers the findings of a `rethink`; defer their ledger rows first (`findings-ledger.md`) | review | 0 |
+| `manual-fix` | the owner fixed what a `rethink` named, without a push | review | 0 |
+| `replan` | the owner wants a new plan after a `rethink`; write the plan first | fix round | 0 |
+| `more-rounds` | the owner allows more CI fix rounds (`ci-diagnosis.md` § Fix-loop routing) | CI fix | 0 |
+
+Every answer but `body-fixed` is the owner's: never record one that was not given. The call writes every open issue of the PR and refuses (exit 1) an answer that does not fit the recorded verdict, or a verdict that comes from an `ai-review:*` label.
 
 ## Security-mode review (ADR-004 step 8)
 
