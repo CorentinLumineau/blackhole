@@ -86,9 +86,9 @@ stdin: `gt api -X POST <endpoint> --input - <<<'<json>'`, and `GITEA_CLI_HOST=<h
 
 | Operation | Gitea (`gt api`) | GitLab (`glab`) |
 |-----------|------------------|-----------------|
-| Merge PR, pinned to the reviewed head | `POST repos/{repo}/pulls/N/merge` `{"do": "squash", "head_commit_id": "<green sha>"}`. For another method, `do` is `merge` or `rebase` | `glab mr merge N --squash --sha <green sha> --auto-merge=false --yes`. For another method, leave `--squash` out (merge commit) or write `--rebase` |
+| Merge PR, pinned to the reviewed head | `POST repos/{repo}/pulls/N/merge` `{"do": "squash", "head_commit_id": "<green sha>", "delete_branch_after_merge": false}`. For another method, `do` is `merge` or `rebase` | `glab mr merge N --squash --sha <green sha> --auto-merge=false --yes`. For another method, leave `--squash` out (merge commit) or write `--rebase` |
 | View PR | `GET repos/{repo}/pulls/N` (head sha is `head.sha`) | `glab api projects/{project}/merge_requests/N` (head sha is `sha`; `merge_status: can_be_merged` means no conflict) |
-| List PRs | `GET repos/{repo}/pulls?state=open&page=N&limit=50` until a short page | `glab mr list --opened --output json --per-page 100 --page N` until a short page |
+| List PRs | `GET repos/{repo}/pulls?state=open&page=N&limit=50` until a short page | `glab mr list --output json --per-page 100 --page N` until a short page |
 | PR checks | `GET repos/{repo}/commits/{sha}/status?page=N&limit=50` | `glab api projects/{project}/merge_requests/N/pipelines`, then `glab api projects/{project}/pipelines/<id>/jobs?per_page=100` and the pipeline's own `status`, which alone tells a failed child pipeline |
 | Create PR | `POST repos/{repo}/pulls` `{title, body, head, base}` | `glab api projects/{project}/merge_requests --method POST --input - --header 'Content-Type: application/json'` with `{title, description, source_branch, target_branch}` |
 | Comment | `POST repos/{repo}/issues/N/comments` `{body}`, issues and PRs alike | `glab issue note N --message …` or `glab mr note N --message …` |
@@ -100,6 +100,9 @@ stdin: `gt api -X POST <endpoint> --input - <<<'<json>'`, and `GITEA_CLI_HOST=<h
 - **Merge now, or not at all.** `glab mr merge` waits for a running pipeline and merges later unless `--auto-merge=false`
   is given, and Gitea's `merge_when_checks_succeed` also schedules a later merge. Neither fits a gate that has read green CI.
   Never send Gitea's `force_merge`.
+- **No merge row asks to delete the head branch.** From 1.25 on, Gitea falls back to the repository's own default when
+  `delete_branch_after_merge` is missing, so it is always sent. `glab` has no flag that refuses: the merge request's own
+  "delete source branch" setting still applies.
 - **GitLab numbers merge requests apart from issues.** `#N` is an issue and `!N` a merge request; one never stands for the other.
 - The merge rows, field names included, come from Gitea's `MergePullRequestForm` source and the `glab mr merge` manual page.
   They were not run on a real instance: read the PR back after the first merge before you write `merged`.
