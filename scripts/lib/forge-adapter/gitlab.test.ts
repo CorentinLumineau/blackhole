@@ -42,7 +42,7 @@ describe('GitLab lists longer than one page', () => {
 
   test.each([
     ['all', ['--all']],
-    ['open', ['--opened']],
+    ['open', []],
     ['closed', ['--closed']],
     [undefined, []],
   ] as const)('issueList asks glab for the issues in state %s with %j', async (state, flags) => {
@@ -52,6 +52,20 @@ describe('GitLab lists longer than one page', () => {
       return [];
     });
     await new GitLabForgeAdapter('group/project').issueList({ state });
+    expect(asked).toEqual([...flags]);
+  });
+
+  test.each([
+    ['all', ['--all']],
+    ['open', []],
+    [undefined, []],
+  ] as const)('prList asks glab for the merge requests in state %s with %j', async (state, flags) => {
+    let asked: string[] = [];
+    serveLists((args) => {
+      asked = args.filter((arg) => ['--all', '--opened', '--closed', '--merged'].includes(arg));
+      return [];
+    });
+    await new GitLabForgeAdapter('group/project').prList({ state });
     expect(asked).toEqual([...flags]);
   });
 

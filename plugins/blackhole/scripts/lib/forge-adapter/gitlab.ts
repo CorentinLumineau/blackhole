@@ -308,9 +308,9 @@ export class GitLabForgeAdapter implements ForgeAdapter {
   }
 
   async issueList(filter: IssueListFilter = {}): Promise<ForgeIssue[]> {
+    // Open is what `glab issue list` and `glab mr list` show with no state flag; `--opened` is deprecated.
     const args = ['issue', 'list', ...this.repoFlag()];
     if (filter.state === 'closed') args.push('--closed');
-    if (filter.state === 'open') args.push('--opened');
     if (filter.state === 'all') args.push('--all');
     if (filter.labels?.length) args.push('--label', filter.labels.join(','));
     return listCli<GlabIssueRow>(args, filter.limit ?? 200).map(mapIssue);
@@ -363,7 +363,6 @@ export class GitLabForgeAdapter implements ForgeAdapter {
       return [...listCli<GlabMrRow>([...base, '--merged'], limit), ...listCli<GlabMrRow>([...base, '--closed'], limit)].map(mapMr);
     }
     const args = [...base];
-    if (filter.state === 'open') args.push('--opened');
     // `glab mr list` shows opened merge requests only unless told otherwise; merged ones need --all.
     if (filter.state === 'all') args.push('--all');
     return listCli<GlabMrRow>(args, limit).map(mapMr);
