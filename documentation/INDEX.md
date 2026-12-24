@@ -39,6 +39,7 @@
 | audits/hunt-best-practices-wave-3.md | Improvement hunt report: best-practices, wave 3 | analysis | current | on release |
 | audits/hunt-best-practices-wave-4.md | Improvement hunt report: best-practices, wave 4 | analysis | current | on release |
 | audits/hunt-best-practices-wave-5.md | Improvement hunt report: best-practices, wave 5 | analysis | current | on release |
+| audits/hunt-best-practices-wave-6.md | Improvement hunt report: best-practices, wave 6 | analysis | current | on release |
 | audits/hunt-bug-wave-3.md | Improvement hunt report: bug, wave 3 | analysis | current | on release |
 | audits/hunt-bug-wave-4.md | Improvement hunt report: bug, wave 4 | analysis | current | on release |
 | audits/hunt-bug-wave-5.md | Improvement hunt report: bug, wave 5 | analysis | current | on release |
