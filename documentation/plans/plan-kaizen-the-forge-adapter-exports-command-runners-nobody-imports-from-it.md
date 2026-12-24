@@ -23,8 +23,11 @@ supersedes_adr: null
 - `documentation/reference/decision-log.md` (the decision records)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
+## Scope Amendments
+- 2026-12-24 — widen — `documentation/decisions/ADR-066-gitea-backend-on-gt-as-rest-transport.md` — its first decision lists `runGtText` among the exports of `gt-cli.ts`.
+
 ## Documentation Impact
-None: no reference names these exports.
+ADR-066, decision 1, lists the exports of `gt-cli.ts`: `runGtText` leaves that list. No protocol text names the others.
 
 ## Approach
 - **Chosen**: remove the export lines without an importer, and `runGtText` with its spec.
