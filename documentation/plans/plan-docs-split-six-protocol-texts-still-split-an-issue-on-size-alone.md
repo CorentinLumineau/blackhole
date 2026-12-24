@@ -1,7 +1,8 @@
 ---
 type: plan
 summary: "Every protocol text splits an issue on separately-revertable concerns, never on size"
-status: current
+status: archived
+outcome: implemented
 review_trigger: "on issue-close #3179"
 created: 2026-12-24
 last_updated: 2026-12-24
