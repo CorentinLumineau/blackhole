@@ -374,3 +374,18 @@ test('collectStatusReport ignores ambient host and usage-probe env vars', () => 
     expect(proc.exitCode).toBe(0);
   }
 });
+
+test('a forge host outside the boundary is not read, and the report says why', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-boundary-'));
+  try {
+    const campaignDir = path.join(dir, '.blackhole');
+    fs.cpSync(path.join(FIXTURES, 'full'), campaignDir, { recursive: true });
+    const file = path.join(campaignDir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf-8')), boundary: { forge_hosts: ['forge.work.example'] } }));
+    const { report } = await collectStatusReport(campaignDir, false, GENERATED_AT);
+    expect(report.forge_checked).toBe(false);
+    expect(JSON.stringify(report)).toContain('boundary.forge_hosts');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

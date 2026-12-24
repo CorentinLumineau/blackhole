@@ -1,3 +1,4 @@
+import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
 import { campaignConfig, sharedRepoName } from './lib/boundary.ts';
@@ -36,7 +37,9 @@ const main = (): void => {
     ...(typeof flags.account === 'string' ? { account: flags.account } : {}),
     ...(typeof flags.host === 'string' ? { host: flags.host } : {}),
   });
-  const repoName = (): string => sharedRepoName(campaignConfig(path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole')), text(flags, 'repo'));
+  const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
+  if (flags['campaign-dir'] !== undefined && !fs.existsSync(path.join(campaignDir, 'config.json'))) fail(`no config.json in --campaign-dir ${campaignDir}`);
+  const repoName = (): string => sharedRepoName(campaignConfig(campaignDir), text(flags, 'repo'));
   const nowMs = flags.now === undefined ? Date.now() : positiveInt(flags, 'now') * 1000;
 
   if (mode === 'acquire') {

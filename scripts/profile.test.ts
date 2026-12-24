@@ -57,7 +57,7 @@ describe('profile check', () => {
 });
 
 test('separation passes for apart campaigns and fails on a shared account', async () => {
-  const home = campaign({ profile: 'hybride', boundary: boundary('perso', 'home') }, 'forge.home.example');
+  const home = campaign({ repo: 'jo/garden', profile: 'hybride', boundary: boundary('perso', 'home') }, 'forge.home.example');
   expect((await run(['separation', '--campaign-dir', work(), '--campaign-dir', home])).code).toBe(0);
   const mixed = campaign({ profile: 'hybride', boundary: { ...boundary('perso', 'home'), ai_accounts: ['work'] } }, 'forge.home.example');
   expect(await run(['separation', '--campaign-dir', work(), '--campaign-dir', mixed])).toMatchObject({ code: 1 });

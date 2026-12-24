@@ -6,6 +6,7 @@ import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readBoundary, readProfile } from './lib/profile.ts';
 import { explainProfile } from './lib/profile-defaults.ts';
 import { accountKey } from './lib/worker-slots.ts';
+import { resolveWorktreeRoot } from './worktree-path.ts';
 
 // The campaign's profile and data boundary (`profiles.md`). Read-only.
 //   show        what the profile sets, what the owner overrides, and the hosts and account label this session has
@@ -60,7 +61,7 @@ export async function run(argv: string[], deps: Deps = { env: process.env, adapt
         }, null, 2),
       };
     }
-    const issues = several ? separationIssues(dirs) : await checkSession(dir, deps);
+    const issues = several ? separationIssues(dirs, resolveWorktreeRoot) : await checkSession(dir, deps);
     return { code: issues.length ? 1 : 0, out: JSON.stringify({ ok: issues.length === 0, issues }) };
   } catch (error) {
     return { code: 2, err: `profile: ${messageOf(error)}` };

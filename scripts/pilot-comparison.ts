@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { resolveForgeForRepo } from './lib/forge-detection.ts';
@@ -41,6 +42,7 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
     const checkout = path.dirname(path.resolve(campaignDir));
     const resolved = resolveForgeForRepo(checkout, config.forge);
     if (!resolved.ok) throw new Error(resolved.detail);
+    guardForge(campaignDir);
     adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge, checkout });
   }
   const readCap = opts.readCap ?? MERGED_PR_LIMIT;

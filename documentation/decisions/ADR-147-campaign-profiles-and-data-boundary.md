@@ -56,10 +56,13 @@ What a profile covers of the dimensions the issue lists:
 | Resolve the profile in one config loader | Dozens of direct readers, prose included, would each need the change, and a missed one silently ignores the profile |
 | Print the defaults and let the owner paste them | No profile switch, and new defaults never arrive |
 | List the other domain's hosts as forbidden | Puts work identifiers into a personal repository's config |
+| Pass the host through every adapter call | Many call sites, and a missed one goes to the default host unseen |
 | Identify the AI account by a hash of its config directory | The hash differs per machine, so an allowlist would not travel |
 
 ## Consequences
 
 - `config.json` gains keys the owner did not type; `profile.ts show` says who set each one.
 - A new command that takes several campaign directories must call `assertBoundary` first.
-- The boundary covers the plugin's scripts. A forge CLI called by hand is held by its credentials alone.
+- `gh` and `glab` pick a default host of their own, so the guard sets their host variable for its process. One command cannot
+  work on two campaigns with different hosts.
+- Scripts that take only a repository name, and a forge CLI called by hand, are held by the session's environment and credentials.

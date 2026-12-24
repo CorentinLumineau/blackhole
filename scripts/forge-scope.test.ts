@@ -439,3 +439,24 @@ process.exit(argv.includes('--boom') ? 4 : 0);`,
     expect(run.stderr).toContain('Usage:');
   });
 });
+
+test('a boundary the session is outside refuses the call before the forge CLI starts', () => {
+  const dir = makeTempDir('forge-scope-boundary');
+  try {
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    writeBunCliStub(bin, 'gh', `require('fs').writeFileSync(${JSON.stringify(path.join(dir, 'called'))}, '1')`);
+    const config = path.join(dir, '.blackhole', 'config.json');
+    fs.mkdirSync(path.dirname(config));
+    const create = (boundary: object) => {
+      fs.writeFileSync(config, JSON.stringify({ repo: 'acme/widgets', boundary }));
+      const r = Bun.spawnSync(['bun', SCRIPT_PATH, 'create', 'gh', 'issue', 'create', '--title', 't'], { env: { ...process.env, CAMPAIGN_CONFIG: config, PATH: `${bin}${path.delimiter}${process.env.PATH}`, BLACKHOLE_ACCOUNT: 'work' }, stdout: 'pipe', stderr: 'pipe' });
+      return { code: r.exitCode, err: r.stderr.toString() };
+    };
+    expect(create({ ai_accounts: ['home'] })).toEqual({ code: 1, err: expect.stringContaining('"work" is not an allowed AI account') });
+    expect(create({ forge_hosts: ['forge.work.example'] })).toEqual({ code: 1, err: expect.stringContaining('boundary.forge_hosts') });
+    expect(fs.existsSync(path.join(dir, 'called'))).toBe(false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

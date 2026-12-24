@@ -3,6 +3,7 @@ import { scriptCommand } from './lib/script-command.ts';
 import path from 'node:path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { ownsBuildOutput } from './lib/build/paths.ts';
+import { guardForge } from './lib/boundary.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
 import { campaignSlug } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
@@ -111,6 +112,7 @@ const main = async (): Promise<number> => {
     const forgeFlag = typeof flags.forge === 'string' ? flags.forge : 'github';
     if (!FORGES.includes(forgeFlag)) usage();
     const forge = forgeFlag as ForgeType;
+    guardForge(queue ? path.dirname(path.resolve(queue)) : path.join(repoRoot, '.blackhole'));
     const adapter = createForgeAdapter({ repo: campaignSlug(forge, flags['repo-slug'] as string, { queue, checkout: repoRoot }), forge, checkout: repoRoot });
     snapshot = await buildOpenPrSnapshot(
       adapterSnapshotIo(adapter, repoRoot, path.join(repoRoot, '.blackhole', 'pr-files-cache.json'), readRecordedStackApi(path.join(repoRoot, '.blackhole'))),

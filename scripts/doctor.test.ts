@@ -515,6 +515,16 @@ describe('checkProfile (D-PROFILE-01) and checkBoundary (D-BOUNDARY-01)', () => 
     expect(exitCodeFromChecks([outside])).toBe(1);
   });
 
+  test('a doctor run reports both, and the boundary one blocks', () => {
+    withTempDir('doctor-boundary-', (dir) => {
+      fs.mkdirSync(path.join(dir, '.blackhole'));
+      fs.writeFileSync(path.join(dir, '.blackhole', 'config.json'), JSON.stringify({ ...JSON.parse(validConfig), profile: 'pro', boundary: { ai_accounts: ['nobody-here'] } }));
+      const checks = runDoctorChecks(dir);
+      expect(checks.find((c) => c.id === 'D-PROFILE-01')).toMatchObject({ ok: false });
+      expect(checks.find((c) => c.id === 'D-BOUNDARY-01')).toMatchObject({ severity: 'BLOCK', ok: false });
+    });
+  });
+
   test('validateConfigJson names the key path of an invalid profile or boundary', () => {
     const detail = (over: object) => validateConfigJson(JSON.stringify({ ...JSON.parse(validConfig), ...over })).detail;
     expect(detail({ profile: 'hybride' })).toContain('boundary.domain: required');

@@ -77,3 +77,8 @@ describe('repoPathFromOrigin', () => {
     expect(repoPathFromOrigin('')).toBeNull();
   });
 });
+
+test('repoPathFromOrigin reads an IPv6 host in both address forms', () => {
+  expect(repoPathFromOrigin('git@[fd00::10]:o/r.git')).toEqual({ host: '[fd00::10]', path: 'o/r' });
+  expect(repoPathFromOrigin('https://[fd00::10]:3000/o/r')).toEqual({ host: '[fd00::10]:3000', path: 'o/r' });
+});

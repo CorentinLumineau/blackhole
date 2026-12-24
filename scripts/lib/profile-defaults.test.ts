@@ -133,3 +133,24 @@ test('formatProfile names the profile and no host or account', () => {
   const { config } = applied({ profile: 'hybride', boundary: { domain: 'pro', ...LISTS } });
   expect(formatProfile(config)).toBe('hybride (pro), 7 defaults applied');
 });
+
+test('a deleted key is restored with one line, and never reported as an owner change', () => {
+  const { parallel_max: _gone, ...left } = applied({ profile: 'pro' }).config;
+  expect(applied(left).lines).toEqual(['profile pro: set parallel_max=2']);
+});
+
+test('a null block reads as absent, so the default replaces it', () => {
+  expect(applied({ profile: 'pro', release: null, autonomy: null }).config).toMatchObject({ release: { version_bump: 'at-cut' }, autonomy: { design_autonomy: false } });
+});
+
+test('formatProfile names the keys the config keeps against the profile', () => {
+  const { config } = applied({ profile: 'pro', parallel_max: 4, autonomy: { design_autonomy: true, plan_critic: true } });
+  expect(formatProfile(config)).toBe('pro, 4 defaults applied, kept from the config: parallel_max, autonomy.design_autonomy');
+});
+
+test('a release model only the profile set is not a declared contract', () => {
+  const { config } = applied({ profile: 'pro' });
+  expect(readReleaseContract(config)).toMatchObject({ declared: false, versionBump: { model: 'at-cut' } });
+  expect(readReleaseContract({ ...config, release: { version_bump: 'per-pr' } }).declared).toBe(true);
+  expect(readReleaseContract({ ...config, release: { version_bump: 'at-cut', pr_trailers: [] } }).declared).toBe(true);
+});

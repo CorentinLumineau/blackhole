@@ -1107,6 +1107,14 @@ describe('wave-plan and the data boundary', () => {
     for (const dir of [a, b]) expect(files(dir)).toEqual(['config.json', 'queue.json']);
   });
 
+  test('one campaign with another AI account is refused before it is written', () => {
+    const dir = campaign(light, cfg('acme/widgets', { boundary: { ai_accounts: ['nobody-here'] } }));
+    const r = run('plan', '--campaign-dir', dir, ...GATES);
+    expect(r).toMatchObject({ code: 2, out: '' });
+    expect(r.err).toContain('boundary.ai_accounts');
+    expect(files(dir)).toEqual(['config.json', 'queue.json']);
+  });
+
   test('two campaigns of one domain are planned together', () => {
     const r = run('plan', '--campaign-dir', campaign(light, cfg('acme/widgets', { profile: 'pro' })), '--campaign-dir', campaign(light, cfg('acme/gears', { profile: 'pro' })), ...GATES);
     expect(r.code).toBe(0);

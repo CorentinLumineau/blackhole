@@ -31,7 +31,15 @@ export async function main(argv: string[], read: typeof readRatio = readRatio): 
     return 2;
   }
   const dirs = flagValues(argv, 'campaign-dir');
-  const mixed = dirs.length > 1 ? mixIssue(dirs.map((dir) => campaignConfig(path.resolve(dir)))) : null;
+  // A config that cannot be read takes no part here: its own read below reports it and adds no row.
+  const readable = dirs.flatMap((dir) => {
+    try {
+      return [campaignConfig(path.resolve(dir))];
+    } catch {
+      return [];
+    }
+  });
+  const mixed = mixIssue(readable);
   if (mixed) {
     console.error(`issues-per-pr: ${mixed}`);
     return 2;

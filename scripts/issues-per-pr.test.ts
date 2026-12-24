@@ -79,3 +79,18 @@ test('two domains in one table are refused before any forge read', async () => {
     err.mockRestore();
   }
 });
+
+test('an unreadable config is reported and the other repository still prints', async () => {
+  const broken = campaign({});
+  fs.writeFileSync(path.join(broken, 'config.json'), '{ not json');
+  const merged = prRow(1, { state: 'MERGED', mergedAt: '2026-12-23T08:00:00Z', body: 'Closes #7' });
+  const out = spyOn(console, 'log').mockImplementation(() => {});
+  const err = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await main(['--campaign-dir', campaign({ repo: 'acme/widgets' }), '--campaign-dir', broken], (dir) => readRatio(dir, NOW, fakeForge({ prs: { all: [merged] } })))).toBe(1);
+    expect(String(out.mock.calls[0][0])).toContain('acme/widgets');
+  } finally {
+    out.mockRestore();
+    err.mockRestore();
+  }
+});

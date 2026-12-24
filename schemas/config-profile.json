@@ -29,7 +29,7 @@
     }
   },
   "$defs": {
-    "hosts": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Za-z0-9.-]+(:\\d+)?$" }, "description": "Forge hosts as the origin names them. An entry without a port allows every port." },
+    "hosts": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^(\\[[0-9A-Fa-f:.]+\\]|[A-Za-z0-9._-]+)(:\\d+)?$" }, "description": "Forge hosts as the origin names them. An entry without a port allows every port." },
     "logins": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^\\S+$" }, "description": "Forge logins that may claim work." },
     "labels": { "type": "array", "minItems": 1, "items": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" }, "description": "BLACKHOLE_ACCOUNT labels of the AI accounts that may work on the campaign." }
   }

@@ -63,6 +63,12 @@ const readApplied = (config: Record<string, unknown>): AppliedDefault[] => {
   return raw as AppliedDefault[];
 };
 
+/** A null block reads as an absent one everywhere, so a default may replace it. */
+const dropNullParent = (config: Record<string, unknown>, key: string): void => {
+  const parent = key.split('.')[0];
+  if (parent !== key && config[parent] === null) delete config[parent];
+};
+
 /**
  * Applies the declared profile to `config` in place and returns one line per change, none when nothing changed. A value the owner
  * set is never touched. Values an earlier profile wrote are replaced by the current one's, or removed when it has none.
@@ -85,27 +91,19 @@ export function applyProfile(config: Record<string, unknown>): string[] {
   for (const [key, value] of Object.entries(defaults)) {
     if (!was.has(key) && getPath(config, key) !== undefined) continue;
     if (!was.has(key) || !isDeepStrictEqual(was.get(key), value)) {
+      dropNullParent(config, key);
       if (!setPath(config, key, value)) throw new Error(`${key}: ${label} cannot set it, a parent key holds a value that is not an object`);
       lines.push(`${label}: set ${key}=${JSON.stringify(value)}${was.has(key) ? ` (the former profile set ${JSON.stringify(was.get(key))})` : ''}`);
     }
     applied.push({ key, value });
   }
   for (const { key } of before) {
-    if (!was.has(key) && getPath(config, key) !== undefined) lines.push(`${label}: kept ${key}=${JSON.stringify(getPath(config, key))}, the owner changed it`);
+    if (!was.has(key) && !applied.some((a) => a.key === key) && getPath(config, key) !== undefined) lines.push(`${label}: kept ${key}=${JSON.stringify(getPath(config, key))}, the owner changed it`);
   }
   if (applied.length) config[RECORD] = applied;
   else delete config[RECORD];
   if (!lines.length && !isDeepStrictEqual(before, applied)) lines.push(`${label}: updated ${RECORD}`);
   return lines;
-}
-
-/** One line for the doctor and the status page, such as `hybride (pro), 6 defaults applied`. Names no host or account. */
-export function formatProfile(config: Record<string, unknown>): string {
-  const profile = readProfile(config);
-  if (profile === null) return 'none, every key is the owner\'s';
-  const domain = readBoundary(config)?.domain;
-  const count = readApplied(config).length;
-  return `${profile}${profile === 'hybride' ? ` (${domain})` : ''}, ${count} default${count === 1 ? '' : 's'} applied`;
 }
 
 export type ExplainedDefault = { key: string; profile_value: unknown; value: unknown; set_by: 'profile' | 'owner' | 'pending' };
@@ -121,3 +119,17 @@ export function explainProfile(config: Record<string, unknown>): ExplainedDefaul
     return { key, profile_value, value: value ?? null, set_by: isOwners ? 'owner' : isInForce ? 'profile' : 'pending' };
   });
 }
+
+/** One line for the doctor and the status page, such as `pro, 5 defaults applied, kept from the config: parallel_max`. Names no host or account. */
+export function formatProfile(config: Record<string, unknown>): string {
+  const profile = readProfile(config);
+  if (profile === null) return 'none, every key is the owner\'s';
+  const domain = readBoundary(config)?.domain;
+  const count = readApplied(config).length;
+  const kept = explainProfile(config).filter((e) => e.set_by === 'owner' && !isDeepStrictEqual(e.value, e.profile_value)).map((e) => e.key);
+  return `${profile}${profile === 'hybride' ? ` (${domain})` : ''}, ${count} default${count === 1 ? '' : 's'} applied${kept.length ? `, kept from the config: ${kept.join(', ')}` : ''}`;
+}
+
+/** Whether the value in force at `key` was written by a profile, so nobody has decided it for this repository. */
+export const isSetByProfile = (config: Record<string, unknown>, key: string): boolean =>
+  readApplied(config).some((a) => a.key === key && isDeepStrictEqual(a.value, getPath(config, key)));

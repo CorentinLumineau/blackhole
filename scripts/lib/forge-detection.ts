@@ -106,7 +106,7 @@ export function repoPathFromOrigin(url: string | null | undefined): { host: stri
   if (!trimmed) return null;
   const parsed = trimmed.includes('://')
     ? /^(?!file:)[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?([^/]+)\/(.+)$/i.exec(trimmed)
-    : /^(?:[^@/:]*@)?([^/:]+):(?!\/)(.+)$/.exec(trimmed);
+    : /^(?:[^@/:]*@)?(\[[^\]/]+\]|[^/:]+):(?!\/)(.+)$/.exec(trimmed);
   if (!parsed) return null;
   const path = parsed[2].split('/').filter(Boolean).join('/');
   return path.includes('/') ? { host: parsed[1], path } : null;
