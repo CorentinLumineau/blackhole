@@ -181,10 +181,14 @@ export interface DependencyTarget {
   pr: number | null;
 }
 
-/** The children of one parent issue as the forge lists them; `supported` is false when the forge has no native sub-issues. */
+/**
+ * The children of one parent issue as the forge lists them; `supported` is false when the forge has no native sub-issues.
+ * `unread` says why this one parent could not be read: `children` is then empty and proves nothing.
+ */
 export interface SubIssueList {
   supported: boolean;
   children: number[];
+  unread?: string;
 }
 
 /**
