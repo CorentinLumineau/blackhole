@@ -8,6 +8,7 @@ import {
   buildOpenPrSnapshot,
   fsPrFilesCacheIo,
   MAX_OPEN_PRS,
+  prBaseRevs,
   type GitResult,
   type PrFilesCache,
   type SnapshotIo,
@@ -304,5 +305,14 @@ describe('native stacks in the snapshot', () => {
       expect(calls).toHaveLength(1);
       expect(adapterSnapshotIo(adapterWith('gitea', calls), '/repo', '/repo/cache.json', 'available').listNativeStacks).toBeUndefined();
     });
+  });
+});
+
+describe('prBaseRevs', () => {
+  test('gives the PR ref for a stacked PR, the origin branch for any other, and nothing git resolves for an unknown one', async () => {
+    const prs = [pr(1), pr(2, { baseRefName: 'feat-1' }), pr(3, { headRefName: 'main', headRepoIsFork: true })];
+    const revOf = prBaseRevs(await buildOpenPrSnapshot(harness({ prs, files: {} }).io));
+    expect([1, 2, 3, 4].map(revOf)).toEqual(['refs/remotes/origin/main', 'refs/blackhole/pr/1', 'refs/remotes/origin/main', '']);
+    expect(prBaseRevs({ status: 'unknown', reason: 'x' })(1)).toBe('');
   });
 });

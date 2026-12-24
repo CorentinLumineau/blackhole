@@ -120,6 +120,17 @@ const baseRevOf = (pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): strin
   return parent ? prRef(parent.number) : `${ORIGIN_REF_PREFIX}${pr.baseRefName}`;
 };
 
+/** A fork's head branch name is its own: it can never be the base another PR targets. */
+const ownHeadBranches = (prs: SnapshotPr[]): Map<string, SnapshotPr> => new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
+
+/** The base revision of each PR in `snapshot`, by number; empty, which no git command resolves, for a PR it does not hold. */
+export const prBaseRevs = (snapshot: OpenPrSnapshot): ((pr: number) => string) => {
+  const prs = snapshot.status === 'ok' ? snapshot.prs : [];
+  const byHeadBranch = ownHeadBranches(prs);
+  const revs = new Map(prs.map((p) => [p.number, baseRevOf(p, byHeadBranch)]));
+  return (pr) => revs.get(pr) ?? '';
+};
+
 const filesFromRefs = (io: SnapshotIo, pr: SnapshotPr, byHeadBranch: Map<string, SnapshotPr>): string[] | null => {
   const mergeBase = io.git(['merge-base', baseRevOf(pr, byHeadBranch), prRef(pr.number)]);
   const base = mergeBase.stdout.trim();
@@ -164,8 +175,7 @@ export const buildOpenPrSnapshot = async (io: SnapshotIo): Promise<OpenPrSnapsho
     }
   }
 
-  // A fork's head branch name is its own: it can never be the base another PR targets.
-  const byHeadBranch = new Map(prs.filter((p) => !p.isFork).map((p) => [p.headRefName, p]));
+  const byHeadBranch = ownHeadBranches(prs);
   const fetched = fetchOpenPrRefs(io, prs, byHeadBranch);
   const cache = io.readCache();
   const next: PrFilesCache = { version: 1, entries: {} };

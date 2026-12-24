@@ -202,10 +202,32 @@ describe('gitConflicts (real git)', () => {
   const other = { number: 7, headSha: 's7', files: ['shared.txt', 'trunk.txt'] };
 
   test('forwards the shared files: a conflict only on an unrelated file is clean', () => {
-    expect(gitConflicts(runner(fixture(8)), false)(me, other)).toBe('clean');
+    expect(gitConflicts(runner(fixture(8)), false, () => 'main')(me, other)).toBe('clean');
   });
 
   test('a conflict on a file both PRs changed stays a conflict', () => {
-    expect(gitConflicts(runner(fixture(1)), false)(me, other)).toBe('conflict');
+    expect(gitConflicts(runner(fixture(1)), false, () => 'main')(me, other)).toBe('conflict');
+  });
+
+  test('measures each PR against its own base: removing a row that landed after the older PR forked is a conflict', () => {
+    const log = 'documentation/reference/decision-log.md';
+    const repo = makeTempDir('git-conflicts-log');
+    dirs.push(repo);
+    git(repo, 'init', '-q', '-b', 'main');
+    fs.mkdirSync(path.join(repo, path.dirname(log)), { recursive: true });
+    const commit = (branch: string, from: string, ...rows: string[]) => {
+      git(repo, 'checkout', '-q', '-B', branch, from);
+      fs.writeFileSync(path.join(repo, log), `${['| 1 |', ...rows].join('\n')}\n`);
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-q', '-m', branch);
+    };
+    commit('main', 'HEAD');
+    commit('old', 'main', '| 2 |');
+    commit('main', 'main', '| 5 |');
+    commit('fresh', 'main', '| 3 |');
+    git(repo, 'update-ref', `${PR_REF_PREFIX}7`, git(repo, 'rev-parse', 'old'));
+    git(repo, 'update-ref', `${PR_REF_PREFIX}9`, git(repo, 'rev-parse', 'fresh'));
+    const verdict = gitConflicts(runner(repo), false, () => 'main');
+    expect(verdict({ ...me, files: [log] }, { ...other, files: [log] })).toBe('conflict');
   });
 });

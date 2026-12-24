@@ -256,5 +256,8 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   was refused (#3195 over #3194, #3196 over both). The file joins `APPEND_ONLY_PATHS` under the terms of
   the 2026-11-25 amendment. One removed line is allowed in such a file: the `last_updated:` date, replaced
   by another date, because `decision-log-append.ts` sets it to the day of the run. Every other removed or
-  edited line, a rotation included, stays an overlap. At merge time the rows resolve as a two-sided
-  insertion and the later date wins (`merge-conflict-protocol.md` class 3).
+  edited line, a rotation included, stays an overlap. For both files each PR is now measured against every
+  merge base of the pair and against its merge base with its own base branch (`prBaseRevs`). The merge base
+  of the pair alone hid an edit or a removal of a row that landed after the older PR forked. At merge time
+  the rows resolve as a two-sided insertion, in ascending id order because both tables are sorted by id, and
+  the later date wins (`merge-conflict-protocol.md` class 3).

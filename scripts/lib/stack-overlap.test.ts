@@ -714,6 +714,80 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
   });
 
+  /**
+   * p1 forks from main and appends row 2; row 5 then lands on main; p2 forks from there and writes `p2`.
+   * The merge base of the pair is older than row 5, so only p2's own base shows what p2 does to that row.
+   */
+  const landedRowFixture = (p2: string): string => {
+    const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01'));
+    git(repo, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01', '| 5 |'));
+    git(repo, 'commit', '-q', '-am', 'row 5 lands');
+    git(repo, 'checkout', '-q', '-B', 'p2', 'main');
+    fs.writeFileSync(path.join(repo, LOG), p2);
+    git(repo, 'commit', '-q', '-am', 'p2 on the new main');
+    return repo;
+  };
+  const verdictOnMain = (repo: string) => mergeTreeVerdict(runner(repo), 'p1', 'p2', undefined, undefined, false, undefined, ['main', 'main']);
+
+  test.each([
+    ['removes', logText('2026-01-01', '| 3 |')],
+    ['edits', logText('2026-01-01', '| 5 edited |', '| 3 |')],
+  ])('a PR that %s a row that landed after the other PR forked still overlaps', (_what, p2) => {
+    expect(verdictOnMain(landedRowFixture(p2))).toBe('conflict');
+  });
+
+  test('a PR that appends below a row that landed after the other PR forked is no overlap', () => {
+    const repo = landedRowFixture(logText('2026-01-01', '| 5 |', '| 3 |'));
+    expect(runner(repo)(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(verdictOnMain(repo)).toBe('clean');
+  });
+
+  test('a base that git cannot resolve is an overlap, never a pure addition', () => {
+    const run = runner(logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |')));
+    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, ['main', 'main'])).toBe('clean');
+    expect(mergeTreeVerdict(run, 'p1', 'p2', undefined, undefined, false, undefined, ['main', ''])).toBe('conflict');
+  });
+
+  // Branches x (row 2) and y (row 3) are both merged into p1 and p2, so the pair has two merge bases,
+  // and each of them knows only one of the two rows.
+  test.each(['| 2 |', '| 3 |'])('with two merge bases, a PR that removes row %s still overlaps', (removed) => {
+    const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |'));
+    git(repo, 'branch', '-m', 'p1', 'x');
+    git(repo, 'branch', '-m', 'p2', 'y');
+    const kept = ['| 2 |', '| 3 |'].filter((r) => r !== removed);
+    for (const [b, first, second, rows] of [['p1', 'x', 'y', ['| 2 |', '| 3 |', '| 7 |']], ['p2', 'y', 'x', [...kept, '| 8 |']]] as const) {
+      git(repo, 'checkout', '-q', '-b', b, first);
+      git(repo, 'merge', '-q', '--no-commit', second);
+      fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01', '| 2 |', '| 3 |'));
+      git(repo, 'add', '.');
+      git(repo, 'commit', '-q', '-m', `${b} merges both`);
+      fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01', ...rows));
+      git(repo, 'commit', '-q', '-am', b);
+    }
+    const run = runner(repo);
+    expect(run(['merge-base', '--all', 'p1', 'p2']).stdout.trim().split('\n')).toHaveLength(2);
+    expect(run(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
+  });
+
+  test('a PR that moves the date line out of the frontmatter still overlaps', () => {
+    const moved = `${logText('2026-01-01', '| 3 |').replace('last_updated: 2026-01-01\n', '')}last_updated: 2026-01-03\n`;
+    const run = runner(logFixture(logText('2026-01-01', '| 2 |'), moved));
+    expect(run(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(mergeTreeVerdict(run, 'p1', 'p2')).toBe('conflict');
+  });
+
+  test('verifiedPrMergeTree measures each PR against its own base', () => {
+    const repo = landedRowFixture(logText('2026-01-01', '| 3 |'));
+    const pr = (number: number, branch: string) => {
+      const headSha = git(repo, 'rev-parse', branch);
+      git(repo, 'update-ref', `refs/blackhole/pr/${number}`, headSha);
+      return { number, headSha, files: [LOG] };
+    };
+    expect(verifiedPrMergeTree(runner(repo), 'refs/blackhole/pr/', pr(9, 'p2'), pr(7, 'p1'), false, () => 'main')).toBe('conflict');
+  });
+
   test('at dispatch a parent PR that appends rows and writes the date is a pure row addition', () => {
     const run = runner(logFixture(logText('2026-01-02', '| 2 |'), logText('2026-01-02')));
     expect(pureAdditionFiles(run, 'main', 'p1', [LOG])).toEqual([LOG]);

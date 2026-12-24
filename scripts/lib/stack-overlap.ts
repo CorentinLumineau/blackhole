@@ -118,7 +118,7 @@ export const chainTip = (
  * base, not from the pair. It is widened with the rename sources and targets of both sides, since a
  * rename-vs-edit or rename-vs-rename conflict is reported under the source path, which a new-names
  * file list never carries; when that rename probe fails nothing is dropped. Omitted, every
- * conflicted path counts.
+ * conflicted path counts. `ownBases` as in `onlyAddsLines`; a caller that compares two PRs passes it.
  */
 export const mergeTreeVerdict = (
   git: (args: string[]) => GitResult,
@@ -128,6 +128,7 @@ export const mergeTreeVerdict = (
   appendOnly: ReadonlySet<string> = APPEND_ONLY_PATHS,
   buildOutput = false,
   touched?: ReadonlySet<string>,
+  ownBases?: readonly [string, string],
 ): ConflictVerdict => {
   const r = git(['merge-tree', '--write-tree', '--no-messages', '--name-only', a, b]);
   if (r.code === 0) return 'clean';
@@ -139,7 +140,7 @@ export const mergeTreeVerdict = (
   const scope = touched && withRenames(git, a, b, touched);
   const relevant = scope ? conflicted.filter((f) => scope.has(f)) : conflicted;
   const rest = withoutRegenerated(relevant, regenerated, buildOutput);
-  return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f)) ? 'clean' : 'conflict';
+  return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f, ownBases)) ? 'clean' : 'conflict';
 };
 
 /** `touched` plus both columns of every rename `a` and `b` make since their merge base; undefined when the probe fails. */
@@ -161,12 +162,31 @@ const withRenames = (git: (args: string[]) => GitResult, a: string, b: string, t
   return widened;
 };
 
-/** True when, against their merge base, both `a` and `b` only add lines to `file` (`addsLinesSince`). Any doubt is false. */
-export const onlyAddsLines = (git: (args: string[]) => GitResult, a: string, b: string, file: string): boolean => {
-  const mb = git(['merge-base', a, b]);
-  const base = mb.stdout.trim();
-  if (mb.code !== 0 || !base) return false;
-  return [a, b].every((rev) => addsLinesSince(git, base, rev, file));
+const mergeBases = (git: (args: string[]) => GitResult, a: string, b: string): string[] => {
+  const r = git(['merge-base', '--all', a, b]);
+  return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+};
+
+/**
+ * True when both `a` and `b` only add lines to `file` (`addsLinesSince`), measured against every merge base of the
+ * pair and, with `ownBases` (the revisions `a` and `b` are proposed onto), against each side's own merge base. The
+ * pair alone is not enough: a row that landed after the older side forked is missing from the pair's merge base, so
+ * a younger side that edits or removes it would look like a pure addition. Any doubt is false.
+ */
+export const onlyAddsLines = (
+  git: (args: string[]) => GitResult,
+  a: string,
+  b: string,
+  file: string,
+  ownBases?: readonly [string, string],
+): boolean => {
+  const pair = mergeBases(git, a, b);
+  if (pair.length === 0) return false;
+  return [a, b].every((rev, i) => {
+    const own = ownBases ? mergeBases(git, ownBases[i], rev) : [];
+    if (ownBases && own.length === 0) return false;
+    return [...pair, ...own].every((base) => addsLinesSince(git, base, rev, file));
+  });
 };
 
 /**
@@ -183,11 +203,10 @@ const addsLinesSince = (git: (args: string[]) => GitResult, base: string, rev: s
   return added > deleted && (deleted === 0 || (deleted === 1 && replacesDate(git, base, rev, file)));
 };
 
-/** True when the diff of `file` takes out one `last_updated:` date line and puts one in. */
+/** True when the diff of `file` replaces one `last_updated:` date line by another in place: a hunk of exactly these two lines. */
 const replacesDate = (git: (args: string[]) => GitResult, base: string, rev: string, file: string): boolean => {
   const r = git(['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', base, rev, '--', file]);
-  const dates = (sign: string): number => r.stdout.split('\n').filter((l) => l.startsWith(sign) && /^last_updated: \d{4}-\d{2}-\d{2}$/.test(l.slice(1))).length;
-  return r.code === 0 && dates('-') === 1 && dates('+') === 1;
+  return r.code === 0 && /^@@ -\d+ \+\d+ @@.*\n-last_updated: \d{4}-\d{2}-\d{2}\n\+last_updated: \d{4}-\d{2}-\d{2}$/m.test(r.stdout);
 };
 
 /**
@@ -224,12 +243,14 @@ export const verifiedPrMergeTree = (
   me: { number: number; headSha: string; files?: readonly string[] | null },
   other: { number: number; headSha: string; files?: readonly string[] | null },
   buildOutput = false,
+  baseRevOf?: (pr: number) => string,
 ): ConflictVerdict => {
   for (const pr of [me, other]) {
     const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
     if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
   }
-  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other));
+  const ownBases = baseRevOf && ([baseRevOf(me.number), baseRevOf(other.number)] as const);
+  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other), ownBases);
 };
 
 export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; stacked_on_pr?: number | null };

@@ -8,7 +8,7 @@ import { campaignSlug } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
-import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
+import { adapterSnapshotIo, buildOpenPrSnapshot, prBaseRevs, PR_REF_PREFIX, type GitResult, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { olderOnly } from './lib/stack-lifecycle.ts';
 import { mergeTreeVerdict, pickParent, sharedFiles, type ConflictVerdict } from './lib/stack-overlap.ts';
 
@@ -23,11 +23,14 @@ type Conflicts = (
   other: { number: number; headSha: string; files?: readonly string[] | null },
 ) => ConflictVerdict;
 
-/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed. */
+/** The `conflicts` callback over the PR refs: the merge-tree verdict narrowed to the files both PRs changed, each PR also measured against its own base. */
 export const gitConflicts =
-  (git: (args: string[]) => GitResult, buildOutput: boolean): Conflicts =>
+  (git: (args: string[]) => GitResult, buildOutput: boolean, baseRevOf: (pr: number) => string): Conflicts =>
   (me, other) =>
-    mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other));
+    mergeTreeVerdict(git, `${PR_REF_PREFIX}${me.number}`, `${PR_REF_PREFIX}${other.number}`, undefined, undefined, buildOutput, sharedFiles(me, other), [
+      baseRevOf(me.number),
+      baseRevOf(other.number),
+    ]);
 
 /** Only older open PRs count: a younger overlapping PR is the one that must stack on this one. */
 export const evaluateStackGate = (pr: number, snapshot: OpenPrSnapshot, conflicts: Conflicts, buildOutput = false): GateResult => {
@@ -118,7 +121,7 @@ const main = async (): Promise<number> => {
     conflicts = gitConflicts((args) => {
       const r = Bun.spawnSync(['git', ...args], { cwd: repoRoot });
       return { code: r.exitCode ?? 1, stdout: r.stdout.toString(), stderr: r.stderr.toString() };
-    }, buildOutput);
+    }, buildOutput, prBaseRevs(snapshot));
   }
 
   const result = snapshot
