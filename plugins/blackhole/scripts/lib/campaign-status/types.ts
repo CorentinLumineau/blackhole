@@ -37,7 +37,7 @@ export type LastReview = { status: 'approved' | 'changes_requested' | 'rethink';
  * The remote CI of the entry's `pr` under `pipeline.ci_mode: async`, on one head: written by `scripts/ci-drain.ts` alone, live only while `pr` equals the entry's.
  * `ready` means CI is green there, not that the merge gate passed. `settled_at` is null while the head waits.
  */
-export type CiWatch = { pr: number; head: string; state: 'awaiting-ci' | 'ready' | 'needs-fix' | 'merged'; awaiting_since: string; settled_at: string | null };
+export type CiWatch = { pr: number; head: string; state: 'awaiting-ci' | 'ready' | 'needs-fix' | 'merged'; awaiting_since: string; settled_at: string | null; stuck?: true };
 
 export type QueueIssue = {
   title?: string;

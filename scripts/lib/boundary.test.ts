@@ -343,7 +343,7 @@ describe('argsIssue', () => {
   });
 
   test('text that holds an address is no address', () => {
-    for (const args of [['--body', 'https://forge.home.example/o/n'], ['-b', 'see git@forge.home.example:o/n'], ['--title=https://forge.home.example'], ['-t', 'a.b/c/d'], ['--search', 'label:bug sort:created'], ['--head', 'me:branch'], ['--body-file', '/tmp/a.b/c/d.md']]) {
+    for (const args of [['--body', 'https://forge.home.example/o/n'], ['-b', 'see git@forge.home.example:o/n'], ['--title=https://forge.home.example'], ['-t', 'a.b/c/d'], ['--search', 'label:bug sort:created'], ['--head', 'me:branch'], ['--body-file', '/srv/a.b/c/d.md']]) {
       expect({ args, issue: issue('gh', ['issue', 'create', ...args]) }).toEqual({ args, issue: null });
     }
     expect(issue('gh', ['issue', 'list', '-R', 'acme/other', '--label', 'type: bug'])).toBeNull();

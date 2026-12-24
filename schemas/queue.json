@@ -214,7 +214,8 @@
             "head": { "type": "string" },
             "state": { "enum": ["awaiting-ci", "ready", "needs-fix", "merged"] },
             "awaiting_since": { "type": "string" },
-            "settled_at": { "type": ["string", "null"] }
+            "settled_at": { "type": ["string", "null"] },
+            "stuck": { "const": true, "description": "The head waited past STUCK_AFTER_MS with no verdict. Set by nextCiWatch, cleared by a new state or head. drainStep holds the entry for the owner." }
           }
         },
         "adopted": {

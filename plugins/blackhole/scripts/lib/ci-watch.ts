@@ -41,11 +41,18 @@ const STATE_OF = { pending: 'awaiting-ci', green: 'ready', red: 'needs-fix' } as
 export function nextCiWatch(prev: CiWatch | undefined, read: { pr: number; head: string; verdict: CiVerdict['verdict'] }, now: string): CiWatch {
   const state = STATE_OF[read.verdict];
   const same = prev && prev.pr === read.pr && prev.head === read.head ? prev : undefined;
-  if (same?.state === state) return same;
   const waiting = state === 'awaiting-ci';
+  if (same?.state === state) return waiting ? withStuck(same, now) : same;
   // A rerun on a settled head is a new wait.
   const since = same && !(waiting && same.settled_at !== null) ? same.awaiting_since : now;
+  // A new head or a new state never carries `stuck`: a green result or a push ends it.
   return { pr: read.pr, head: read.head, state, awaiting_since: since, settled_at: waiting ? null : now };
+}
+
+/** A head that has waited `STUCK_AFTER_MS` is marked `stuck`, so the queue keeps what the drain report says. The mark stays until the state or the head changes. */
+function withStuck(watch: CiWatch, now: string): CiWatch {
+  if (watch.stuck || Date.parse(now) - Date.parse(watch.awaiting_since) < STUCK_AFTER_MS) return watch;
+  return { ...watch, stuck: true };
 }
 
 /**
@@ -110,7 +117,6 @@ export function planCiDrain({ queue, reads, waves = [], now }: { queue: QueueJso
       issues: members,
       ...(watch.state === 'needs-fix' ? { failing: read.failing } : {}),
       ...(watch.state === 'awaiting-ci' ? { pending: read.pending } : {}),
-      ...(watch.state === 'awaiting-ci' && until - since >= STUCK_AFTER_MS ? { stuck: true as const } : {}),
       started_meanwhile: [...new Set(meanwhile)].filter((id) => !own(id)),
     });
   }
