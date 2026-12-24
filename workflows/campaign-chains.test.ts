@@ -16,6 +16,9 @@ import { validateWorker } from '../scripts/validate-worker-json.ts';
 // workflow hooks passed in as parameters.
 const SOURCE_PATH = path.join(import.meta.dir, 'campaign-chains.js');
 const SOURCE = fs.readFileSync(SOURCE_PATH, 'utf-8');
+const reference = (name: string) => fs.readFileSync(path.join(import.meta.dir, '..', 'src', 'references', name), 'utf-8');
+const phaseImplement = reference('phase-implement.md');
+const implementerSchemas = reference('implementer-schemas.md');
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor as new (...a: string[]) => (...b: unknown[]) => Promise<any>;
 const body = SOURCE.replace('export const meta', 'const meta');
 
@@ -1218,6 +1221,59 @@ describe('dispatch implementer prompt requirements', () => {
     const prompt = String(byRole(calls, 'implementer')[0].prompt);
     expect(prompt).not.toContain('Root-Cause Decision Record');
     expect(prompt).not.toContain('kind: "root-cause"');
+  });
+
+  test.each([
+    ['docs', 'docs-only'],
+    ['refactor', 'refactor-strict'],
+  ])('a %s route carries execution_mode %s, as phase-implement.md derives it', async (taskType, mode) => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, route: { task_type: taskType } }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).toContain(`execution_mode: ${mode}`);
+    expect(phaseImplement).toMatch(new RegExp(`\\| \`${mode}\` \\| [^|]*\`${taskType}\``));
+  });
+
+  test.each([
+    ['feature', { task_type: 'feature' }],
+    ['bugfix', { task_type: 'bugfix' }],
+    ['no task_type', {}],
+  ])('a %s route names no execution_mode: absent is standard', async (_name, route) => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, route }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).not.toContain('execution_mode');
+  });
+
+  test('a group led by a refactor names no execution_mode, because its other members may be features or bug fixes', async () => {
+    const { calls } = await run(
+      { mode: 'dispatch', ...BASE, issues: [{ issue: 12, milestone: { initiative: 'a', milestone: 'M1', members: [12, 13] }, route: { task_type: 'refactor' } }] },
+      { agent: answer({ exit: 0 }) },
+    );
+    expect(String(byRole(calls, 'implementer')[0].prompt)).not.toContain('execution_mode');
+  });
+
+  test('the playbook orders the mode, and the delegation contract points to it instead of restating it', () => {
+    expect(phaseImplement).toContain('Carry `execution_mode: <mode>` as § `execution_mode` branches below derives it');
+    const toolGuidance = reference('orchestrator-delegation.md').split('\n').find((l) => l.includes('**Tool Guidance**'))!;
+    expect(toolGuidance).toContain('`phase-implement.md` § `execution_mode` branches');
+    expect(toolGuidance).not.toContain('refactor-strict');
+  });
+
+  test('neither mode forbids what the review asks for: a test for a new file, and code a docs plan lists', () => {
+    const gate = reference('gates/06-execution-mode.md');
+    for (const text of [gate, phaseImplement, implementerSchemas]) expect(text).not.toMatch(/added or deleted test files|no new(?:\/| or\s+)deleted\s+test files|must\s+pass\s+\**unmodified/);
+    expect(gate).toContain('A new source file gets its test');
+    expect(gate).toMatch(/A test case goes only with the code it tests/);
+    expect(reference('plan-template.md')).toMatch(/previously-failing tests now pass, or, where that task is left out, the baseline tests still pass/);
+    expect(gate).toMatch(/non-doc file the plan lists[^.]*written test-first/);
+  });
+
+  test('no schema text denies that the mode is passed, and the escalation text names what goes to investigator', () => {
+    expect(implementerSchemas).not.toMatch(/computes or passes/);
+    expect(implementerSchemas).toContain('sends only `failed_attempts` and `touch_paths_overrun` to `investigator`');
   });
 
   test.each([

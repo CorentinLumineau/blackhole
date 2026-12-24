@@ -194,13 +194,29 @@ function openPrIndex(
   return { own, foreign };
 }
 
-/** Merged PRs per issue, by closing keyword only: a `Part of #N` or branch match never closes an issue. */
-function mergedPrIndex(prs: ForgePr[]): Map<number, ForgePr> {
-  const merged = new Map<number, ForgePr>();
-  for (const p of prs.filter((x) => x.state === 'MERGED').sort((a, b) => a.number - b.number)) {
-    for (const n of closedIssues(p.body ?? '')) if (!merged.has(n)) merged.set(n, p);
+/** Merged PRs per issue, the latest merge first, by closing keyword only: a `Part of #N` or branch match never closes an issue. */
+function mergedPrIndex(prs: ForgePr[]): Map<number, ForgePr[]> {
+  const merged = new Map<number, ForgePr[]>();
+  const at = (p: ForgePr) => Date.parse(p.mergedAt ?? '') || 0;
+  for (const p of prs.filter((x) => x.state === 'MERGED').sort((a, b) => at(b) - at(a) || b.number - a.number)) {
+    for (const n of new Set(closedIssues(p.body ?? ''))) merged.set(n, [...(merged.get(n) ?? []), p]);
   }
   return merged;
+}
+
+/**
+ * The merged PR that finished a closed issue: the one merged when the issue closed, else the entry's own, which the
+ * owner may close by hand much later. None finished an issue closed as not planned or as a duplicate; a forge that gives no
+ * reason cannot tell that apart, so there its own merged PR counts.
+ */
+function closingPr(merged: ForgePr[], issue: ForgeIssue | undefined, ownPr: number | null | undefined): ForgePr | undefined {
+  if (issue?.stateReason === 'not_planned' || issue?.stateReason === 'duplicate') return undefined;
+  const own = merged.find((p) => p.number === ownPr);
+  const closed = Date.parse(issue?.closedAt ?? '');
+  if (Number.isNaN(closed)) return own ?? merged[0];
+  const gap = (p: ForgePr) => Math.abs(closed - Date.parse(p.mergedAt ?? ''));
+  const [closest] = merged.filter((p) => gap(p) <= CLOSE_LAG_MS).sort((a, b) => gap(a) - gap(b));
+  return closest ?? own;
 }
 
 /**
@@ -512,6 +528,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   const reopened: number[] = [];
   const lost: number[] = [];
   const forgeState = new Map<string, ForgeIssue['state']>();
+  const issueRows = new Map(input.issues.map((i) => [String(i.number), i] as const));
   for (const i of input.issues) forgeState.set(String(i.number), i.state);
 
   // An audit x repo pair is one queue entry: the lowest-numbered open issue holding its key, whether
@@ -577,10 +594,10 @@ export function syncQueue(input: SyncInput): SyncResult {
     const n = Number(key);
     const state = forgeState.get(key);
     if (DONE_STATUSES.includes(entry.status ?? '')) {
-      if (state === 'OPEN' && isReopened(entry, n, merged.get(n), nowMs)) reopened.push(n);
+      if (state === 'OPEN' && isReopened(entry, n, merged.get(n)?.[0], nowMs)) reopened.push(n);
       continue;
     }
-    const mergedPr = state === 'OPEN' ? undefined : merged.get(n);
+    const mergedPr = state === 'OPEN' ? undefined : closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr);
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
@@ -592,9 +609,10 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (state === 'OPEN' && typeof entry.pr === 'number') {
       const facts = prFactsOf(entry.pr, prRows, input);
       const tag = `#${entry.pr}`;
-      // A merged PR that closes this issue by keyword is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
-      const closesIt = closedIssues(prRows.get(entry.pr)?.body ?? '').includes(n);
-      if (facts.state === 'merged' && !closesIt) {
+      // A PR that closes this issue by keyword and has just merged is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
+      const row = prRows.get(entry.pr);
+      const closeLags = closedIssues(row?.body ?? '').includes(n) && nowMs - Date.parse(row?.mergedAt ?? '') <= CLOSE_LAG_MS;
+      if (facts.state === 'merged' && !closeLags) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
         if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
         const { dispatch: _stamp, ...rest } = entry;

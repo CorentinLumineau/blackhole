@@ -420,6 +420,56 @@ const detailOf = (plan: ReturnType<typeof wave>, issue: number) => plan.held.fin
 const promote = () => openPr({ notes: 'artifact-unpromoted', ...facts('LGTM') });
 const fresh = (n: number, extra: QueueIssue = {}) => ready({ pareto: p(n, 1), ...extra });
 
+describe('one pull request that closes several issues', () => {
+  const shared = (extra: QueueIssue = {}) => openPr({ pr: 50, ...extra });
+
+  test('gives one worker unit; the other issues are grouped under it', () => {
+    const plan = wave({ '1': shared(facts('NEEDS_CHANGES')), '2': shared(facts('NEEDS_CHANGES')), '3': fresh(5) }, gates);
+    expect(plan.units.map((u) => [u.issue, u.step])).toEqual([[1, 'fix-round'], [3, 'plan']]);
+    expect(reasonOf(plan, 2)).toBe('grouped');
+    expect(detailOf(plan, 2)).toEqual(['r#1']);
+  });
+
+  test('a batch with that unit next to new work is drain-first; one without it is not', () => {
+    const issues = { '1': shared(facts('NEEDS_CHANGES')), '2': shared(facts('NEEDS_CHANGES')), '3': fresh(5) };
+    expect(checkBatch(issues, [1, 3])).toMatchObject({ ok: true, skipped: [] });
+    expect(checkBatch(issues, [3])).toMatchObject({ ok: false, skipped: [1] });
+  });
+
+  test('gives one merge action', () => {
+    const plan = wave({ '1': shared(facts('LGTM')), '2': shared(facts('LGTM')) });
+    expect(plan.actions.map((a) => [a.issue, a.action])).toEqual([[1, 'merge-gate']]);
+    expect(reasonOf(plan, 2)).toBe('grouped');
+  });
+
+  test('a note on one entry decides for the pull request, whichever entry has it', () => {
+    const red = shared({ notes: 'ci-red', ...facts('LGTM') });
+    const green = shared(facts('LGTM'));
+    for (const [issues, lead] of [[{ '1': red, '2': green }, 1], [{ '1': green, '2': red }, 2]] as const) {
+      const plan = wave(issues, gates);
+      expect(plan.actions).toEqual([]);
+      expect(plan.units.map((u) => [u.issue, u.step])).toEqual([[lead, 'ci-fix']]);
+    }
+  });
+
+  test('waits for the worker another of its issues already has', () => {
+    const issues = { '1': shared({ dispatch: { at: '2026-12-24T00:00:00Z' }, ...facts('NEEDS_CHANGES') } as QueueIssue), '2': shared(facts('NEEDS_CHANGES')), '3': fresh(5) };
+    const plan = wave(issues, gates);
+    expect(nums(plan.units)).toEqual([3]);
+    expect(detailOf(plan, 2)).toEqual(['r#1']);
+    expect(checkBatch(issues, [3]).ok).toBe(true);
+  });
+
+  test('each issue without a route is still routed', () => {
+    const { route: _none, ...bare } = shared(facts('LGTM'));
+    expect(wave({ '1': bare, '2': bare }, gates).units.map((u) => [u.issue, u.step])).toEqual([[1, 'router'], [2, 'router']]);
+  });
+
+  test('two pull requests stay two units', () => {
+    expect(nums(wave({ '1': shared(), '2': openPr({ pr: 51 }) }, gates).units)).toEqual([1, 2]);
+  });
+});
+
 describe('planWave gh-budget verdict', () => {
   const queue = () => ({ '1': openPr(facts('LGTM')), '2': fresh(5), '3': fresh(6) });
   const baseline = () => wave(queue(), gates);
@@ -562,7 +612,7 @@ describe('planWave fill order and holds', () => {
       '1': fresh(5),
       '2': fresh(2, { phase: 'implement' }),
       '3': openPr({ pareto: p(1, 9), ...facts(null) }),
-      '4': openPr(facts('LGTM')),
+      '4': openPr({ pr: 11, ...facts('LGTM') }),
       '5': fresh(10),
     };
     const plan = wave(issues, { ...gates });

@@ -66,11 +66,11 @@
       "recorded": {
         "claudeVersion": "2.1.357 (Claude Code)",
         "modelId": "claude-haiku-5-5",
-        "recordedOn": "2026-12-23"
+        "recordedOn": "2026-12-24"
       },
-      "inputHash": "sha256:e3f09a75496f93d12956b4a72d168269fe577d65a195f2d237fe950910ebe9d2",
+      "inputHash": "sha256:f9a9a38af7ea2d07853a26cea0cb4724e20bd5d7261e77bf65d14c552e3a2304",
       "inputs": {
-        "composed:src/agents/implementer.md": "sha256:08a421921802114270a3c696deae678f17e6852d5d58c478aeca235a446137ba",
+        "composed:src/agents/implementer.md": "sha256:46c32f0f13d5de537a7ada6377b5b70f57f025d9ad5c54df0e74479005dbc6f1",
         "composed:src/agents/reviewer.md": "sha256:c6a9dc413cca4ddf3b2c7e440e9e6ba54abf4b2ce29734d703734c00a645af9e",
         "fixtures/evals/workers/implementer-tdd-and-branch/fixture.json": "sha256:08eae4a0a015a66e79d4433f76c9be4dc3f74e42b8866212cdbf623d870a573f",
         "src/references/audit-modules/08-docs-only-execution-mode.md": "sha256:78c54ec83594070fa21c7afd4966dc013c2337fee756317b2aed68dd5b79245e",
