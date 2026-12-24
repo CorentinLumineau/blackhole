@@ -208,13 +208,11 @@ const unwrapStatus = (result) => {
 // classify would then read the flags on the wrapper and silently choose implement.
 const unwrapRoute = (route) => (route && typeof route === 'object' && route.route && typeof route.route === 'object' ? route.route : route)
 
-// Branch order: park flags, then investigation flags, then design flags, otherwise implement.
+// Where a route leads once its evidence is gathered. Investigate flags are no branch of their own: they stay set after the investigation.
 const classify = (route) => {
   if (!route || typeof route !== 'object') return 'park'
   if (flagged(route, ROUTE_FLAGS_PARK)) return 'park'
-  if (flagged(route, ROUTE_FLAGS_INVESTIGATE)) return 'investigate'
-  if (flagged(route, ROUTE_FLAGS_DESIGN)) return 'design-concept'
-  return 'implement'
+  return flagged(route, ROUTE_FLAGS_DESIGN) ? 'design-concept' : 'implement'
 }
 
 // Only an object whose `exit` is the integer 0 passes. null, a missing exit, a string, a fraction or
@@ -312,10 +310,16 @@ const implementPaths = (it) =>
   `Repo root: ${repoRoot}. Plan file: ${stateDir}/plans/issue-${it.issue}.md. Staged manifest: ${stateDir}/staged/${it.issue}/manifest.json. ` +
   `Run the carry step with --staging-root ${repoRoot} from the worktree.`
 
+const investigatorNotes = (it) => `${stateDir}/plans/issue-${it.issue}-{research,investigation,analysis}.md`
+
 // Throws when the router did not route, so that no caller acts on the route it left behind; `guarded` makes it the error outcome.
-const routeIssue = async (it) => {
+const routeIssue = async (it, before) => {
+  // The route is not recorded between the two calls, so the router cannot look up which flags were set.
+  const checkpoint = before
+    ? ` This is a re-route: the investigator's notes landed (${investigatorNotes(it)}, those that exist). Flags set before it: ${[...ROUTE_FLAGS_INVESTIGATE, ...ROUTE_FLAGS_DESIGN].filter((name) => before[name] === true).join(', ')}. Apply § Re-route checkpoints.`
+    : ''
   const got = unwrapStatus(await agent(
-    `Route ${context(it)}. Follow the router role contract and return the complete route object.`,
+    `Route ${context(it)}.${checkpoint} Follow the router role contract and return the complete route object.`,
     { agentType: role('router'), model: 'haiku', label: `route #${it.issue}`, phase: 'Decide', schema: ROUTE_SCHEMA },
   ))
   if (!got) throw new Error('router returned nothing')
@@ -465,10 +469,10 @@ const aggregatePrompt = (it, paths, critics) =>
   'and return that JSON (`status`, `winner`, `reasons`, `scorer_results`, `detail`) exactly as the script printed it.'
 
 // design-aggregate.ts reads exactly two critics, so the workflow owns the fan-out: a planner cannot spawn them.
-const designOne = async (it, route, routed) => {
+const designOne = async (it, route, routed, source) => {
   const paths = designPaths(it)
   const draft = unwrapStatus(await agent(
-    `Draft the design for ${context(it)} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
+    `Draft the design for ${context(it)}${source} with planner track design. design_stage: draft. ${PLAN_BASE_COMMIT_DIRECTIVE} Write the design note to ${stateDir}/plans/issue-${it.issue}-design.md, including the section 8 owner executive summary whatever the verdict turns out to be, and write the options brief with the provisional Chosen stripped to ${paths.options} and the primary scoring JSON to ${paths.primary}, each atomically (.tmp then mv). ` +
       'Rules: spawn nothing, do not run design-aggregate.ts and leave the Gate pending; the workflow runs the critics and the aggregate.' +
       briefOf(it),
     { agentType: role('planner'), model: 'opus', label: `design draft #${it.issue}`, phase: 'Decide', schema: PLANNER_SCHEMA },
@@ -502,33 +506,41 @@ const designOne = async (it, route, routed) => {
   return { issue: it.issue, outcome: 'design-concept', route, design_verdict, ...withRouter(routed) }
 }
 
-const decideOne = async (it) => {
-  const routed = it.route ? { route: it.route } : await routeIssue(it)
+// Gathers the evidence of every investigate flag, each once, and re-routes on it: the later steps follow the new route, and a
+// flag that a re-route raises is investigated too, because the dispatch gate refuses one without its note.
+const investigated = async (it, routed, done = []) => {
   const { route } = routed
-  const first = classify(route)
-  if (first === 'park') return { issue: it.issue, outcome: 'park', route, ...withRouter(routed) }
-  if (it.design_approved === true) return planAndGate(it, route, routed, ` from the approved design note ${stateDir}/plans/issue-${it.issue}-design.md`)
-  if (first === 'investigate') {
-    for (const flag of ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true)) {
-      const subMode = SUB_MODE_BY_FLAG[flag]
-      const note = unwrapStatus(await agent(
-        `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract. ${INVESTIGATOR_UNRECORDED_ROUTE}`,
-        { agentType: role('investigator'), model: 'haiku', label: `investigate #${it.issue} ${subMode}`, phase: 'Decide', schema: DONE_SCHEMA },
-      ))
-      if (!note || note.status !== 'complete') return failed(it, `investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
-    }
-    const planned = await planOne(it, route, ' from the investigator note')
-    return afterPlan(it, planned, async () => {
-      const rerouted = await routeIssue(it)
-      return { issue: it.issue, outcome: 'investigate', route: rerouted.route, ...withRouter(rerouted) }
-    })
+  const due = classify(route) === 'park' ? [] : ROUTE_FLAGS_INVESTIGATE.filter((name) => route[name] === true && !done.includes(name))
+  if (due.length === 0) return routed
+  for (const flag of due) {
+    const subMode = SUB_MODE_BY_FLAG[flag]
+    const note = unwrapStatus(await agent(
+      `Gather the evidence this route asks for, ${context(it)}. Sub-mode: ${subMode}. Follow the investigator role contract. ` +
+        `If your note for this sub-mode exists and still answers the issue as it reads now, keep the note and its staged copy and return complete. ${INVESTIGATOR_UNRECORDED_ROUTE}`,
+      { agentType: role('investigator'), model: 'haiku', label: `investigate #${it.issue} ${subMode}`, phase: 'Decide', schema: DONE_SCHEMA },
+    ))
+    if (!note || note.status !== 'complete') throw new Error(`investigator (${subMode}) returned ${note ? note.status : 'nothing'}`)
   }
-  if (first === 'design-concept') return designOne(it, route, routed)
-  return planAndGate(it, route, routed, '')
+  return investigated(it, await routeIssue(it, route), [...done, ...due])
 }
 
-// The plan, its audits and the plan-time gates: the outcome is `implement` unless one of them stops it.
-const planAndGate = async (it, route, routed, source) => {
+const decideOne = async (it) => {
+  const first = it.route ? { route: it.route } : await routeIssue(it)
+  if (classify(first.route) !== 'park' && it.design_approved === true) {
+    return planAndGate(it, first, 'implement', ` from the approved design note ${stateDir}/plans/issue-${it.issue}-design.md`)
+  }
+  const routed = await investigated(it, first)
+  const { route } = routed
+  const branch = classify(route)
+  if (branch === 'park') return { issue: it.issue, outcome: 'park', route, ...withRouter(routed) }
+  const source = routed === first ? '' : ` from the investigator notes (${investigatorNotes(it)}, those that exist)`
+  if (branch === 'design-concept') return designOne(it, route, routed, source)
+  return planAndGate(it, routed, routed === first ? 'implement' : 'investigate', source)
+}
+
+// The plan, its audits and the plan-time gates: `outcome` unless one of them stops it.
+const planAndGate = async (it, routed, outcome, source) => {
+  const { route } = routed
   const planned = await planOne(it, route, source)
   return afterPlan(it, planned, async () => {
     // The planner can report complete while skipping the UI or threat gate; plan-gate.ts reads the plan itself.
@@ -540,7 +552,7 @@ const planAndGate = async (it, route, routed, source) => {
         return { issue: it.issue, outcome: 'park', route, gate_exit: gateExit, ...withRouter(routed) }
       }
     }
-    return { issue: it.issue, outcome: 'implement', route, ...withRouter(routed) }
+    return { issue: it.issue, outcome, route, ...withRouter(routed) }
   })
 }
 

@@ -140,8 +140,10 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
      (`orchestrator-dispatch.md` § Design Autonomy Dispatch): `decide` plans it from the design note.
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
-1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
-   or a design concept, so an `implement` outcome carries a staged plan. A standard or group plan is
+1. `decide` routes each issue, investigates it when the route asks, and re-routes it on that evidence. The new route
+   then decides: an issue with a design flag gets its design, never an ordinary plan first, and every other issue that is
+   not parked gets a plan, so an `implement` or `investigate` outcome carries a staged plan that passed
+   `plan-gate.ts` when the route asks for it (`investigate` says that evidence was gathered in this run). A standard or group plan is
    critiqued by a fresh planner before it is returned, and revised at most once. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
    on a `ready` verdict; its `design-concept` outcome carries `design_verdict`. `design_verdict.status` is `ready` only when the
@@ -180,7 +182,8 @@ treats it as a blocked issue. When the audit-modules or reviewer agent throws, t
 Campaign roles spawn under the plugin namespace
 (`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
 overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
-`needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`
+`needs_analysis` flag, one raised by the re-route included, and names its sub-mode in the prompt. An investigator that finds
+its note from an earlier run still valid keeps it. An `implement` outcome also carries an optional `review`
 field, the reviewer's whole return (`reviewer-schemas.md` § Reviewer) passed through unchanged, so it
 can be written to a file as is for `scripts/review-aggregate.ts --reviewer-file`, and an `implementer`
 field, the implementer's whole return (`implementer-schemas.md` § Implementer), so `decision_records`
