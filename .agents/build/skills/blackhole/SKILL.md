@@ -43,7 +43,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 
 | Mode | Trigger | Who runs it |
 |------|---------|-------------|
-| `run` | `run`, `campaign`, "finish the backlog" | Coordinator spawns orchestrator; holds keep-awake while a worker is in flight or a wake is armed ([keep-awake.md](references/keep-awake.md)); `run --unattended` is the headless form: the launch config comes from `config.json` plus flags, nothing is asked, and a missing `merge_mode` refuses the start ([launch-gate.md](references/launch-gate.md) § Headless run) |
+| `run` | `run`, `campaign`, "finish the backlog" | Coordinator spawns orchestrator; holds keep-awake while a worker is in flight or a wake is armed ([keep-awake.md](references/keep-awake.md)); `run --unattended` is the headless form: the launch config comes from `config.json`, nothing is asked, and a missing `merge_mode` or a flag that differs from the file refuses the start ([launch-gate.md](references/launch-gate.md) § Headless run) |
 | `catchup` | `catchup`, "pace usage to the weekly line" | Coordinator spawns orchestrator — gated by `usage-budget.ts --floor` ([phase-catchup.md](references/phase-catchup.md)); `--unattended` (the scheduled task) makes the launch gate print-only for that invocation ([launch-gate.md](references/launch-gate.md) § Print-only mode) |
 | `status` | default, `status`, `sync` | Coordinator or orchestrator — auto-sync + dashboard, then refresh the status page ([status-page.md](references/status-page.md)) |
 | `handle #N` | `handle #N` | Orchestrator — phase 1 only |

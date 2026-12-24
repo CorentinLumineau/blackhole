@@ -125,7 +125,7 @@ describe('campaign-record CLI', () => {
     runRecord(['park', '--question', 'Ship PR 9?', '--options', 'Approve|Hold', '--recommended', 'Approve', '--refs', '9', '--campaign-dir', dir], NOW);
     runRecord(['resolve', '--id', 'PD-1', '--answer', 'Approve', '--campaign-dir', dir], NOW);
     const rows = readDecisions(dir);
-    expect(rows.find((d) => d.id === 'PD-1')).toEqual({ date: '2026-11-13', text: 'Ship PR 9? → Approve', refs: [9], id: 'PD-1', answer: 'Approve', releases: [] });
+    expect(rows.find((d) => d.id === 'PD-1')).toEqual({ date: '2026-11-13', text: 'Ship PR 9? → Approve', refs: [9], id: 'PD-1', answer: 'Approve', evidence: '', releases: [] });
     expect(rows.find((d) => d.text === 'Old question → yes')).toEqual({ date: '2026-11-01', text: 'Old question → yes' });
   });
 

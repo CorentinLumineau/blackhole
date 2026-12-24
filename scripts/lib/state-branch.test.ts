@@ -1353,6 +1353,17 @@ describe('decision files written by two slots (#2936)', () => {
         expect(rows).toMatchObject([{ question: 'resume?', evidence: second.evidence, blocks: [8] }]);
       });
 
+      test('an answer to the question asked without a reason does not settle the one asked with a reason', () => {
+        const settled = slot([], [{ ...answeredFor(undefined, [7, 8]), evidence: '' }]);
+        expect(mergeSlots(slot([later]), settled)).toMatchObject({ parked: [{ ...later, id: 'PD-2' }], owner: settled.owner.decisions });
+        const { parked: rows, owner, moves } = mergeSlots(settled, slot([later]));
+        expect(rows).toEqual([later]);
+        expect(owner).toMatchObject([{ id: 'PD-2', evidence: '' }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-2', reason: 'no stated reason' }]);
+        const { evidence: _none, ...reasonless } = later;
+        expect(mergeSlots(slot([reasonless]), settled)).toEqual({ parked: [], owner: settled.owner.decisions, moves: [] });
+      });
+
       test.each([
         ['the same reason', second.evidence],
         ['no recorded reason', undefined],
@@ -1648,6 +1659,24 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
           resolve(b, online, 'PD-2', 'Approve');
           for (const id of ['PD-1', 'PD-2']) expect(apply(b, id, 7)).toThrow('credential does not belong to a user account');
         });
+      });
+    });
+
+    test.each([
+      ['published', true],
+      ['local', false],
+    ])('is still asked after the other copy answered it as parked without a reason, when the one with a reason is the %s one', (_name, isPublished) => {
+      slots((a, b) => {
+        const [withReason, without] = isPublished ? [a, b] : [b, a];
+        const via = (repo: string) => (repo === a ? online : offline);
+        record(withReason, offline, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--refs', '7', '--evidence', 'a reason');
+        park(without, offline, 7);
+        resolve(without, via(without), 'PD-1', 'Approve');
+        pushState(a, 'a');
+        pushState(b, 'turn end');
+        const [kept, moved] = isPublished ? ['PD-1', 'PD-2'] : ['PD-2', 'PD-1'];
+        expect(reasons(b)).toEqual([[kept, 'a reason']]);
+        expect(apply(b, moved!, 7)).toThrow(`is also parked as ${kept}`);
       });
     });
 
@@ -2203,5 +2232,53 @@ describe('decision files are written under decisions.lock', () => {
       expect(held.length).toBeGreaterThan(0);
       expect(held).not.toContain(true);
     });
+  });
+});
+
+describe('merging hunt_state', () => {
+  const kind = (over: Record<string, unknown> = {}) => ({ bands_done: ['a'], waves: 2, waves_at_reset: 0, dry_waves: 0, exhausted: false, last_wave_at: '2026-12-01T00:00:00Z', ...over });
+  const ledger = (hunt_state?: unknown) => ({ findings: [], next_id: 1, ...(hunt_state ? { hunt_state } : {}) });
+  const mergeHunt = (base: unknown, local: unknown, remote: unknown) => mergeFindingsLedgerJson(base ? ledger(base) : undefined, ledger(local), ledger(remote)).hunt_state;
+  const wave = kind({ bands_done: ['a', 'b'], waves: 3, exhausted: true, last_wave_at: '2026-12-02T00:00:00Z' });
+
+  test('a wave survives a clone that only counted a loop, on either side', () => {
+    const base = { loop_counter: 10, kinds: { coverage: kind() } };
+    const counted = { ...base, loop_counter: 11 };
+    const hunted = { loop_counter: 10, kinds: { coverage: wave } };
+    const expected = { loop_counter: 11, kinds: { coverage: wave } };
+    expect(mergeHunt(base, counted, hunted)).toEqual(expected);
+    expect(mergeHunt(base, hunted, counted)).toEqual(expected);
+  });
+
+  test('waves of two kinds both survive, with and without a base, also when only one copy holds a kind', () => {
+    const local = { kinds: { bug: wave, coverage: kind(), ux: wave } };
+    const remote = { kinds: { bug: kind(), coverage: wave } };
+    const expected = { kinds: { bug: wave, coverage: wave, ux: wave } };
+    expect(mergeHunt({ kinds: { bug: kind(), coverage: kind() } }, local, remote)).toEqual(expected);
+    expect(mergeHunt(undefined, { kinds: { bug: wave, ux: wave } }, { kinds: { coverage: wave } })).toEqual(expected);
+  });
+
+  test('two waves of one kind keep the higher number, every band and the later result', () => {
+    const later = kind({ bands_done: ['a', 'c'], waves: 4, dry_waves: 1, last_wave_at: '2026-12-03T00:00:00Z' });
+    const expected = { bands_done: ['a', 'b', 'c'], waves: 4, waves_at_reset: 0, dry_waves: 1, exhausted: true, last_wave_at: '2026-12-03T00:00:00Z' };
+    for (const base of [{ kinds: { bug: kind() } }, undefined]) {
+      for (const [local, remote] of [[wave, later], [later, wave]]) {
+        const merged = mergeHunt(base, { kinds: { bug: local } }, { kinds: { bug: remote } }) as { kinds: { bug: { bands_done: string[] } } };
+        expect({ ...merged.kinds.bug, bands_done: [...merged.kinds.bug.bands_done].sort() }).toEqual(expected);
+      }
+    }
+  });
+
+  test('a reset for a new campaign clears the old bands, and keeps the wave the other clone ran meanwhile', () => {
+    const base = { kinds: { bug: kind({ bands_done: ['a', 'b'], exhausted: true }) } };
+    const reset = { kinds: { bug: kind({ bands_done: [], waves_at_reset: 2 }) } };
+    const hunted = { kinds: { bug: kind({ bands_done: ['a', 'b', 'c'], waves: 3, exhausted: true, last_wave_at: '2026-12-02T00:00:00Z' }) } };
+    const expected = { kinds: { bug: kind({ bands_done: ['c'], waves: 3, waves_at_reset: 2, last_wave_at: '2026-12-02T00:00:00Z' }) } };
+    expect(mergeHunt(base, reset, hunted)).toEqual(expected);
+    expect(mergeHunt(base, hunted, reset)).toEqual(expected);
+  });
+
+  test('a ledger without hunt_state gets none', () => {
+    expect(mergeFindingsLedgerJson(ledger(), ledger(), ledger())).not.toHaveProperty('hunt_state');
   });
 });
