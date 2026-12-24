@@ -233,9 +233,7 @@ function readyToMerge(
     const notes = (issue.notes ?? '').trim();
     const held = heldFor(notes);
     if (held === null && !notes.startsWith(DELIVERED_PREFIX)) continue;
-    const prUrl = prWebUrl(forge, host, repo ?? '', issue.pr);
-    if (!prUrl) continue;
-    const item = { ...toItem({ num: Number(key), issue }), pr_url: prUrl };
+    const item = { ...toItem({ num: Number(key), issue }), pr_url: prWebUrl(forge, host, repo ?? '', issue.pr) || null };
     items.push(held === null ? item : { ...item, held_for: held });
   }
   return items.sort((a, b) => a.issue - b.issue);
