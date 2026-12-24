@@ -828,7 +828,9 @@ export function runDoctorChecks(
 
   const configPath = resolveConfigPath(repoRoot);
   const hasExplicitConfig = Boolean(process.env.CAMPAIGN_CONFIG);
-  const skipCampaignConfig = inCheckout && !hasExplicitConfig && !fs.existsSync(configPath);
+  // A queue shows a campaign: without its config nobody knows the boundary, so the start is blocked instead of skipped.
+  const hasQueue = fs.existsSync(path.join(path.dirname(configPath), 'queue.json'));
+  const skipCampaignConfig = inCheckout && !hasExplicitConfig && !hasQueue && !fs.existsSync(configPath);
 
   if (skipCampaignConfig) {
     checks.push({

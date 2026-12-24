@@ -55,6 +55,15 @@ function campaignDirsOf(checkout: string, queue?: string): string[] {
 /** The campaign directory a command acts for: the first of `campaignDirsOf`, else the checkout's own. */
 export const campaignDirOf = (checkout: string, queue?: string): string => campaignDirsOf(checkout, queue)[0] ?? path.join(path.resolve(checkout), '.blackhole');
 
+/**
+ * What a campaign directory declares: `config`, by default its own file. A directory without one, as in a linked worktree, takes what
+ * `config` leaves out from the campaign its checkout belongs to, so the boundary holds there too.
+ */
+export function boundConfig(campaignDir: string, config?: Config): Config {
+  if (fs.existsSync(path.join(campaignDir, 'config.json'))) return config ?? campaignConfig(campaignDir);
+  return { ...campaignConfig(campaignDirOf(path.dirname(path.resolve(campaignDir)))), ...config };
+}
+
 /** The variables that point each forge CLI at a host. `guardForge` sets the first. */
 const FORGE_HOST_ENV: Readonly<Record<string, readonly string[]>> = {
   github: ['GH_HOST'],
@@ -165,7 +174,7 @@ const outsideIssue = (host: string): string => `boundary.forge_hosts: "${host}" 
 type CliHostFlags = { forge: string; /** Flags that take a repository. */ repo: readonly string[]; /** Flags that take a host. */ host: readonly string[]; /** Flags that take the repository from another checkout or remote. */ elsewhere: readonly string[] };
 const CLI_HOST_FLAGS: Readonly<Record<string, CliHostFlags>> = {
   gh: { forge: 'github', repo: ['repo'], host: ['hostname'], elsewhere: [] },
-  glab: { forge: 'gitlab', repo: ['repo', 'head'], host: ['hostname'], elsewhere: [] },
+  glab: { forge: 'gitlab', repo: ['repo'], host: ['hostname'], elsewhere: [] },
   gt: { forge: 'gitea', repo: ['repo'], host: ['host'], elsewhere: ['remote', 'cwd'] },
 };
 /** The forge a CLI calls. */
@@ -173,17 +182,26 @@ export const forgeOfCli = (cli: string): string | undefined => CLI_HOST_FLAGS[cl
 
 /** Flags whose next argument is text or a file, never an address the CLI calls. */
 const TEXT_FLAG = /^(?:-[bBtTFlqSm]|--(?:body|body-file|title|template|description|notes|notes-file|label|milestone|message|search|jq|field|raw-field))$/;
-const HOST_PATH = /^(?:[a-z0-9-]+(?:\.[a-z0-9-]+)+|\[[0-9a-f:.]+\])(?::\d+)?(?:\/[^/\s]+){2,}$/i;
+const HOST_PATH = /^[^\s/]+(?:\/[^\s/]+){2,}$/;
+
+/**
+ * The commands `forge-scope.ts` runs for a campaign that lists its forge hosts, which are those the playbooks give it. Others take a
+ * host in more ways than `argsIssue` reads, or keep one for a later call: an alias, an extension, a setting.
+ */
+const SCOPED_COMMANDS = ['list', 'create'];
 
 /**
  * Why a forge CLI command line would leave the campaign's boundary; null when it stays inside. An argument wins over the
- * variable `guardForge` sets, so every form that names a host is read: a repository or host flag, joined to its value or not, an
- * address, and `host/owner/name`. What only looks like one is refused too.
+ * variable `guardForge` sets, so every form in which a scoped command names a host is read: a repository or host flag, joined to its
+ * value or not, an address, and `host/owner/name`. What only looks like one is refused too.
  */
 export function argsIssue(campaignDir: string, config: Config, cli: string, args: readonly string[]): string | null {
   const allowed = readBoundary(config)?.forge_hosts;
   const flags = CLI_HOST_FLAGS[cli];
   if (!allowed || !flags) return null;
+  if (args[0] !== 'issue' || !SCOPED_COMMANDS.includes(args[1])) {
+    return `boundary.forge_hosts: forge-scope runs only ${SCOPED_COMMANDS.map((c) => `"${cli} issue ${c}"`).join(' and ')} for a campaign that lists its forge hosts`;
+  }
   const own = [...remoteOf(campaignDir, config).own, ...(typeof config.repo === 'string' ? [config.repo] : [])];
   const inRepo = (value: string | undefined): string | null => (value === undefined ? null : repoHost(flags.forge, value, own));
   const hostOf = (arg: string, i: number): string | null => {
@@ -192,7 +210,7 @@ export function argsIssue(campaignDir: string, config: Config, cli: string, args
       if (flags.host.includes(name)) return joined ?? args[i + 1] ?? null;
       return flags.repo.includes(name) ? inRepo(joined ?? args[i + 1]) : null;
     }
-    const short = /^-[A-Za-z]*?R([^]*)$/.exec(arg) ?? (cli === 'glab' && args[0] !== 'api' ? /^-H([^]*)$/.exec(arg) : null);
+    const short = /^-[A-Za-z]*?R([^]*)$/.exec(arg);
     if (short) return inRepo(short[1].replace(/^=/, '') || args[i + 1]);
     if (arg.startsWith('-') || TEXT_FLAG.test(args[i - 1] ?? '')) return null;
     const isAddress = /^[a-z][a-z0-9+.-]*:\/\//i.test(arg) || /^[^\s@/:]+@(?:\[[^\]\s]*\]|[^\s/:]+):\S+$/.test(arg);
@@ -244,7 +262,8 @@ const pins = new WeakMap<NodeJS.ProcessEnv, HostPin>();
  * the forge CLIs this process starts at that host: `gh` and `glab` do not read it from the origin and would call their default one.
  * A process keeps one such host, so a second campaign that needs another is refused. Without `boundary.forge_hosts` nothing changes.
  */
-export function guardForge(campaignDir: string, config: Config = campaignConfig(campaignDir), env: NodeJS.ProcessEnv = process.env, call: ForgeCall = {}): void {
+export function guardForge(campaignDir: string, given?: Config, env: NodeJS.ProcessEnv = process.env, call: ForgeCall = {}): void {
+  const config = boundConfig(campaignDir, given);
   const earlier = pins.get(env);
   const ownersEnv = { ...env };
   if (earlier) delete ownersEnv[earlier.name];
@@ -308,7 +327,7 @@ export function mixIssue(configs: readonly Config[]): string | null {
 
 /** `mixIssue` and `offlineIssues` of every campaign a command covers; throws the first. Call it before the command reads or writes anything else. */
 export function assertBoundary(campaignDirs: readonly string[], env: NodeJS.ProcessEnv = process.env): void {
-  const configs = campaignDirs.map(campaignConfig);
+  const configs = campaignDirs.map((dir) => boundConfig(dir));
   const issue = mixIssue(configs) ?? campaignDirs.flatMap((dir, i) => offlineIssues(dir, configs[i], env))[0];
   if (issue) throw new Error(issue);
 }

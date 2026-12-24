@@ -360,6 +360,16 @@ describe('runDoctorChecks repo root', () => {
     });
   });
 
+  test('in a checkout a missing config is skipped, unless a queue shows a campaign that lost it', () => {
+    withCheckout((checkout) => {
+      const config = () => withEnv({ DOCTOR_SKIP_VERIFY: '1', CAMPAIGN_CONFIG: undefined }, () => runDoctorChecks(checkout)).find((c) => c.id === 'D-CONFIG-01');
+      expect(config()).toMatchObject({ ok: true, status: 'skip' });
+      fs.mkdirSync(path.join(checkout, '.blackhole'));
+      fs.writeFileSync(path.join(checkout, '.blackhole', 'queue.json'), '{}');
+      expect(config()).toMatchObject({ severity: 'BLOCK', ok: false, detail: expect.stringContaining('config.json not found') });
+    });
+  }, 60_000);
+
   test('a failing verify in a checkout is a BLOCK with its stderr as detail', () => {
     withCheckout((checkout) => {
       fs.writeFileSync(

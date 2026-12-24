@@ -416,15 +416,31 @@ describe('argsIssue', () => {
       expect({ args, issue: issue('gh', ['issue', 'create', ...args]) }).toEqual({ args, issue: null });
     }
     expect(issue('gh', ['issue', 'list', '-R', 'acme/other', '--label', 'type: bug'])).toBeNull();
-    expect(issue('glab', ['api', '-H', 'Content-Type: application/json', 'projects/1'])).toBeNull();
   });
 
   test('glab: a nested group is no host, a dotted one only when it is the campaign its own', () => {
-    expect(issue('glab', ['mr', 'list', '-R', 'group/sub/project'])).toBeNull();
-    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'], 'my.group/sub/project')).toBeNull();
-    expect(issue('glab', ['mr', 'list', '-R', 'my.group/sub/project'])).toEqual(refused);
-    expect(issue('glab', ['mr', 'list', '-R', 'intranet/group/sub/project'])).toEqual(refused);
-    expect(issue('glab', ['mr', 'create', '-H', 'forge.home.example/o/n'])).toEqual(refused);
+    expect(issue('glab', ['issue', 'list', '-R', 'group/sub/project'])).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'my.group/sub/project'], 'my.group/sub/project')).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'My.Group/sub/project'], 'my.group/sub/project')).toBeNull();
+    expect(issue('glab', ['issue', 'list', '-R', 'my.group/sub/project'])).toEqual(refused);
+    expect(issue('glab', ['issue', 'list', '-R', 'intranet/group/sub/project'])).toEqual(refused);
+  });
+
+  test.each(['gh', 'glab', 'gt'])('%s: a host without a dot is a host', (cli) => {
+    for (const h of ['localhost:9999', 'LOCALHOST:9999', 'intranet:3000']) {
+      for (const form of [['-R', `${h}/o/n`], [`--repo=${h}/o/n`], [`${h}/o/n`]]) expect({ form, issue: issue(cli, ['issue', 'list', ...form]) }).toEqual({ form, issue: refused });
+    }
+    if (cli !== 'glab') expect(issue(cli, ['issue', 'list', '-R', 'intranet/o/n'])).toEqual(refused);
+    const config = { repo: 'acme/widgets', boundary: { forge_hosts: ['intranet'] } };
+    expect(argsIssue(campaign(config, 'http://intranet:3000/acme/widgets.git'), config, cli, ['issue', 'list', '-R', 'intranet:3000/o/n'])).toBeNull();
+  });
+
+  test.each(['gh', 'glab', 'gt'])('%s: only issue list and issue create run for a campaign that lists its hosts', (cli) => {
+    const only = expect.stringContaining(`only "${cli} issue list" and "${cli} issue create"`);
+    for (const args of [['alias', 'set', 'x', 'issue list -R forge.home.example/o/n'], ['x'], ['extension', 'install', 'o/gh-x'], ['config', 'set', 'editor', 'x'], ['api', 'user'], ['repo', 'view'], ['issue', 'view', '1'], ['issue list'], ['-R', 'o/n', 'issue', 'list'], ['pr', 'list'], []]) {
+      expect({ args, issue: issue(cli, args) }).toEqual({ args, issue: only });
+    }
+    expect(argsIssue(campaign({}, null), {}, cli, ['alias', 'list'])).toBeNull();
   });
 
   test('gt: another checkout or remote is refused, and nothing is without a declared host', () => {

@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { aiAccountIssue, guardForge, loginIssue } from './lib/boundary.ts';
+import { aiAccountIssue, boundConfig, guardCheckout, loginIssue } from './lib/boundary.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -110,8 +110,8 @@ function readHolds(campaignDir: string): (pr: number) => boolean {
 }
 
 /** Refuses a claim by a forge login or an AI account the campaign's boundary leaves out; the login is read from the forge, never from `--user`. A release stays allowed to every account. */
-async function assertClaimBoundary(config: Config, adapter: ForgeAdapter): Promise<void> {
-  const boundary = readBoundary(config as Record<string, unknown>);
+async function assertClaimBoundary(config: Record<string, unknown>, adapter: ForgeAdapter): Promise<void> {
+  const boundary = readBoundary(config);
   const refused = aiAccountIssue(boundary) ?? (boundary?.forge_accounts ? loginIssue(boundary, await adapter.viewerLogin()) : null);
   if (refused) throw new Error(refused);
 }
@@ -146,7 +146,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
   // The claim refs are read and pushed on the origin before any adapter exists.
-  if (!opts.adapter) guardForge(campaignDir, config as Record<string, unknown>);
+  if (!opts.adapter) guardCheckout(path.dirname(campaignDir), { queue: path.join(campaignDir, 'queue.json') });
   const claimedAt = now ?? Date.now();
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const store = opts.store ?? (opts.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
@@ -162,7 +162,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
-  await assertClaimBoundary(config, adapter);
+  await assertClaimBoundary(boundConfig(campaignDir, config), adapter);
 
   const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, opts.git ?? runGit)] as const));
   const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
