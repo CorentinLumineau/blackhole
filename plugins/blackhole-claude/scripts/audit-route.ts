@@ -3,6 +3,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, requireFlag } from './lib/argv-flags.ts';
+import { guardForge } from './lib/boundary.ts';
 import { runGh } from './lib/forge-adapter/cli.ts';
 import { readScope } from './forge-scope.ts';
 import { assertCheckoutMatches, dispatchRoute, ledgerRowsFor, resolveAuditTarget, runAudit, type AuditOps, type AuditRouteIssue, type AuditorReturn } from './lib/audit-route.ts';
@@ -118,7 +119,8 @@ if (import.meta.main) {
   try {
     const flags = parseFlags(rest);
     const issue = readJsonFile(requireFlag(flags, 'issue-file'), 'issue file') as AuditRouteIssue;
-    const config = readJsonFile(requireFlag(flags, 'config-file'), 'config file') as { repo: string; forge?: string };
+    const configFile = requireFlag(flags, 'config-file');
+    const config = readJsonFile(configFile, 'config file') as { repo: string; forge?: string };
     requireGithubForge(config.forge, readOriginUrl(process.cwd()));
     if (cmd === 'route') {
       console.log(JSON.stringify({ route: dispatchRoute(issue, readScope(config)) }));
@@ -127,8 +129,10 @@ if (import.meta.main) {
     } else if (cmd === 'run') {
       const ledger = typeof flags['ledger-file'] === 'string' ? flags['ledger-file'] : undefined;
       const repoDir = requireFlag(flags, 'repo-dir');
+      const { repo } = resolveAuditTarget(issue, config.repo);
+      guardForge(path.dirname(path.resolve(configFile)), config, process.env, { checkout: repoDir, repo, forge: 'github' });
       const origin = defaultSh(['git', '-C', repoDir, 'remote', 'get-url', 'origin']);
-      assertCheckoutMatches(resolveAuditTarget(issue, config.repo).repo, origin);
+      assertCheckoutMatches(repo, origin);
       const result = await runAudit(
         {
           issue,

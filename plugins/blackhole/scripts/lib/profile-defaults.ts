@@ -120,14 +120,17 @@ export function explainProfile(config: Record<string, unknown>): ExplainedDefaul
   });
 }
 
-/** One line for the doctor and the status page, such as `pro, 5 defaults applied, kept from the config: parallel_max`. Names no host or account. */
+/** One line for the doctor and the status page, such as `pro, 5 defaults applied, not applied yet: release.version_bump, kept from the config: parallel_max`. Names no host or account. */
 export function formatProfile(config: Record<string, unknown>): string {
   const profile = readProfile(config);
   if (profile === null) return 'none, every key is the owner\'s';
   const domain = readBoundary(config)?.domain;
-  const count = readApplied(config).length;
-  const kept = explainProfile(config).filter((e) => e.set_by === 'owner' && !isDeepStrictEqual(e.value, e.profile_value)).map((e) => e.key);
-  return `${profile}${profile === 'hybride' ? ` (${domain})` : ''}, ${count} default${count === 1 ? '' : 's'} applied${kept.length ? `, kept from the config: ${kept.join(', ')}` : ''}`;
+  const explained = explainProfile(config);
+  const count = explained.filter((e) => e.set_by === 'profile').length;
+  const named = (label: string, keys: ExplainedDefault[]): string => (keys.length ? `, ${label}: ${keys.map((e) => e.key).join(', ')}` : '');
+  const pending = named('not applied yet', explained.filter((e) => e.set_by === 'pending'));
+  const kept = named('kept from the config', explained.filter((e) => e.set_by === 'owner' && !isDeepStrictEqual(e.value, e.profile_value)));
+  return `${profile}${profile === 'hybride' ? ` (${domain})` : ''}, ${count} default${count === 1 ? '' : 's'} applied${pending}${kept}`;
 }
 
 /** `config` with every value below `block` the owner's: a profile no longer replaces or removes them. For an answer the owner gave to a question about the block. */

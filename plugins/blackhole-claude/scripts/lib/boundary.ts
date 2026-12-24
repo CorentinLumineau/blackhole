@@ -2,7 +2,7 @@ import { spawnSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { detectForgeFromOrigin, repoPathFromOrigin } from './forge-detection.ts';
+import { detectForgeFromOrigin, isForgeType, repoPathFromOrigin } from './forge-detection.ts';
 import { readJsonFile } from './fs.ts';
 import { BOUNDARY_LISTS, readBoundary, type Boundary } from './profile.ts';
 import { accountKey } from './worker-slots.ts';
@@ -19,13 +19,26 @@ export const campaignConfig = (campaignDir: string): Config => {
   return fs.existsSync(file) ? (readJsonFile(file, file) as Config) : {};
 };
 
-/** The top of the main worktree `dir` belongs to; null outside a repository. Only a linked worktree, whose `.git` is a file, costs a git call. */
-function mainTop(dir: string): string | null {
+const gitText = (args: string[]): string => {
+  const r = spawnSync('git', args, { encoding: 'utf-8' });
+  return r.status === 0 ? r.stdout.trim() : '';
+};
+
+/**
+ * The worktree `dir` is in and the main one it belongs to; empty outside a repository. Only a `.git` that is a file costs git calls.
+ * The shared git directory sits in the main worktree, except that of a submodule, which names its worktree itself, and that of a bare
+ * repository, whose worktrees are all equal.
+ */
+function worktreeTops(dir: string): string[] {
   const entry = fs.statSync(path.join(dir, '.git'), { throwIfNoEntry: false });
-  if (entry?.isDirectory()) return dir;
-  if (!entry) return path.dirname(dir) === dir ? null : mainTop(path.dirname(dir));
-  const common = spawnSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf-8' });
-  return common.status === 0 ? path.dirname(common.stdout.trim()) : null;
+  if (entry?.isDirectory()) return [dir];
+  if (!entry) return path.dirname(dir) === dir ? [] : worktreeTops(path.dirname(dir));
+  const common = gitText(['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir']);
+  if (!common) return [dir];
+  if (path.basename(common) === '.git') return [dir, path.dirname(common)];
+  const own = gitText([`--git-dir=${common}`, 'config', 'core.worktree']);
+  if (own) return [dir, path.resolve(common, own)];
+  return [dir, ...gitText(['-C', dir, 'worktree', 'list', '--porcelain']).split('\n').flatMap((line) => (line.startsWith('worktree ') ? line.slice('worktree '.length) : []))];
 }
 
 /**
@@ -34,8 +47,8 @@ function mainTop(dir: string): string | null {
  */
 function campaignDirsOf(checkout: string, queue?: string): string[] {
   const beside = path.join(path.resolve(checkout), '.blackhole');
-  const top = mainTop(path.resolve(checkout));
-  const dirs = [...(queue === undefined ? [] : [path.dirname(path.resolve(queue))]), beside, ...(top === null ? [] : [path.join(top, '.blackhole')])].filter((dir) => fs.existsSync(path.join(dir, 'config.json')));
+  const tops = worktreeTops(path.resolve(checkout)).map((top) => path.join(top, '.blackhole'));
+  const dirs = [...(queue === undefined ? [] : [path.dirname(path.resolve(queue))]), beside, ...tops].filter((dir) => fs.existsSync(path.join(dir, 'config.json')));
   return dirs.filter((dir, i) => dirs.findIndex((d) => real(d) === real(dir)) === i);
 }
 
@@ -77,7 +90,7 @@ function repoHost(forge: string, value: string, own: readonly string[]): string 
   const isAddress = repo.includes('://') || /^[^/]*@/.test(repo) || /^[^/]*:(?!\d+\/)/.test(repo.replace(/^\[[^\]]*\]/, ''));
   if (isAddress) return remoteHost(repo);
   const parts = repo.split('/');
-  if (parts.length < 3 || own.includes(repo)) return null;
+  if (parts.length < 3 || own.some((p) => p.toLowerCase() === repo.toLowerCase())) return null;
   if (forge === 'gitea') return parts.slice(0, -2).join('/');
   return forge === 'gitlab' && parts.length === 3 && !/[.:]/.test(parts[0]) ? null : parts[0];
 }
@@ -96,6 +109,12 @@ export type ForgeCall = {
 
 type Remote = { forge: string; /** The host in `repo`. */ named: string; /** The origin of the call's checkout first. */ origins: string[]; /** The paths of the campaign's own project. */ own: string[] };
 
+/** The forge `adapterForCampaign` picks: the config's, else the one the origin names, else GitHub. */
+const forgeOf = (config: Config, origin: string | undefined): string => {
+  if (config.forge) return typeof config.forge === 'string' && isForgeType(config.forge) ? config.forge : 'github';
+  return (origin && detectForgeFromOrigin(origin)) || 'github';
+};
+
 /** The forge of a campaign and every fetch and push URL it uses. A branch or claim push goes to a push URL. */
 function remoteOf(campaignDir: string, config: Config, call: ForgeCall = {}): Remote {
   const home = path.dirname(path.resolve(campaignDir));
@@ -109,7 +128,7 @@ function remoteOf(campaignDir: string, config: Config, call: ForgeCall = {}): Re
     return known.length ? known : [call.remote as string];
   });
   const origins = [...checkouts.flatMap((c) => urls(c, 'origin')), ...extra];
-  const forge = call.forge ?? ((origins[0] && detectForgeFromOrigin(origins[0])) || (typeof config.forge === 'string' ? config.forge : 'github'));
+  const forge = call.forge ?? forgeOf(config, origins[0]);
   const own = origins.flatMap((url) => repoPathFromOrigin(url)?.path ?? []);
   return { forge, named: (typeof config.repo === 'string' && repoHost(forge, config.repo, own)) || '', origins, own };
 }
@@ -188,22 +207,35 @@ export function argsIssue(campaignDir: string, config: Config, cli: string, args
   return null;
 }
 
-type HostPin = { name: string; host: string };
+/** `ssh`: read from an SSH address, which says nothing of the web port. */
+type HostPin = { name: string; host: string; ssh?: boolean };
+
+const hostname = (host: string): string => withoutPort(bareHost(host));
+
+/** Whether `gt-cli.ts` itself finds the instance of a campaign: `repo` names it, or it reads it from the origin. */
+const gtFindsInstance = (named: string, origin: string | undefined): boolean =>
+  named !== '' || (repoPathFromOrigin(origin) !== null && [null, 'gitea'].includes(detectForgeFromOrigin(origin as string)));
 
 /** The variable that keeps the forge CLI on the campaign's own instance; null when the environment or `gt-cli.ts` names one already. */
 function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv, call: ForgeCall): HostPin | null {
   const { forge, named, origins } = remoteOf(campaignDir, config, call);
   const names = FORGE_HOST_ENV[forge] ?? [];
-  // `gt-cli.ts` picks the login of the named instance, except when all it has is a token that names no host.
-  const isSettled = forge === 'gitea' && (!env.GITEA_TOKEN || env.GITEA_SERVER_URL || env.GITEA_ACTIONS);
+  // `gt-cli.ts` picks the login of the instance it finds, except when all it has is a token that names no host.
+  const isSettled = forge === 'gitea' && gtFindsInstance(named, origins[0]) && (!env.GITEA_TOKEN || env.GITEA_SERVER_URL || env.GITEA_ACTIONS);
   if (!names.length || isSettled || names.some((name) => env[name])) return null;
   if (named) return { name: names[0], host: named };
-  const host = origins[0] && remoteHost(origins[0]);
-  if (!host) return null;
-  const scheme = /^https?:/i.exec(origins[0])?.[0];
-  // The port of an SSH origin is not the web port. `gt` takes a scheme with the host, `gh` and `glab` need none.
-  return { name: names[0], host: scheme ? `${forge === 'gitea' ? `${scheme}//` : ''}${host}` : withoutPort(host) };
+  const remotes = origins.flatMap((url) => {
+    const host = remoteHost(url);
+    return host ? [{ host, scheme: /^https?:/i.exec(url)?.[0] }] : [];
+  });
+  if (!remotes.length) return null;
+  const { host, scheme } = remotes.find((r) => r.scheme && hostname(r.host) === hostname(remotes[0].host)) ?? remotes[0];
+  // `gt` takes a scheme with the host, `gh` and `glab` need none.
+  return scheme ? { name: names[0], host: `${forge === 'gitea' ? `${scheme}//` : ''}${host}` } : { name: names[0], host: withoutPort(host), ssh: true };
 }
+
+/** Whether two pins are one instance. The web address of a host and its SSH address are, whatever port the first has. */
+const isSamePin = (a: HostPin, b: HostPin): boolean => a.name === b.name && (a.host === b.host || ((a.ssh || b.ssh) === true && hostname(a.host) === hostname(b.host)));
 
 const pins = new WeakMap<NodeJS.ProcessEnv, HostPin>();
 
@@ -219,10 +251,10 @@ export function guardForge(campaignDir: string, config: Config = campaignConfig(
   const issue = hostIssue(campaignDir, config, ownersEnv, call);
   if (issue) throw new Error(issue);
   const pin = readBoundary(config)?.forge_hosts ? hostPin(campaignDir, config, ownersEnv, call) : null;
-  if (earlier && (pin?.name !== earlier.name || pin.host !== earlier.host)) {
+  if (earlier && !(pin && isSamePin(earlier, pin))) {
     throw new Error('boundary.forge_hosts: this command already works on a campaign with another forge host; run it once per campaign');
   }
-  if (!pin) return;
+  if (!pin || (earlier && pin.ssh)) return;
   env[pin.name] = pin.host;
   pins.set(env, pin);
 }
@@ -334,6 +366,7 @@ export function separationIssues(campaignDirs: readonly string[], worktreeRoot: 
   return [...new Set(issues)];
 }
 
+export const hashedRepoName = (repo: string): string => `private-${crypto.createHash('sha256').update(repo).digest('hex').slice(0, 12)}`;
+
 /** The repository name a campaign may leave in a file every campaign of the machine reads: a hash once it has a boundary. */
-export const sharedRepoName = (config: Config, repo: string): string =>
-  readBoundary(config) ? `private-${crypto.createHash('sha256').update(repo).digest('hex').slice(0, 12)}` : repo;
+export const sharedRepoName = (config: Config, repo: string): string => (readBoundary(config) ? hashedRepoName(repo) : repo);
