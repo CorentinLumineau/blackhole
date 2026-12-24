@@ -37,6 +37,7 @@
 | audits/full-audit.md | Full-codebase x-analyze audit (coverage + best-practices + ux): 87.4% line coverage with 3 test-isolation failures in hook-event-triage.test.ts that CI cannot see, a carry-target-allowlist.ts reject-branch gap later corrected to the CLI boundary only (unit-level rejection was already tested; closed by #994), SOLID/DRY debt concentrated in the shared PreToolUse hook modules, no UX findings (CLI-only tool), and a post-audit discovery that main was red from 2026-09-07 on the self-hosted runner while PRs went green on ubuntu-latest (resolved 2026-09-22 by #987). Remediation filed as epic #978. | analysis | current | on file change |
 | audits/harness-alignment-and-rule-enforcement.md | Audit of blackhole against current Claude Code, Cursor and Grok features, and of V-code enforcement coverage, with ranked gaps | analysis | current | on release |
 | audits/hunt-best-practices-wave-3.md | Improvement hunt report: best-practices, wave 3 | analysis | current | on release |
+| audits/hunt-best-practices-wave-4.md | Improvement hunt report: best-practices, wave 4 | analysis | current | on release |
 | audits/hunt-bug-wave-3.md | Improvement hunt report: bug, wave 3 | analysis | current | on release |
 | audits/hunt-bug-wave-4.md | Improvement hunt report: bug, wave 4 | analysis | current | on release |
 | audits/hunt-bug-wave-5.md | Improvement hunt report: bug, wave 5 | analysis | current | on release |
