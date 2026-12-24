@@ -44,10 +44,14 @@ classification, resolve to the more cautious classification (ADR-004, verbatim).
 
 The instruction files of the user and the project may not reach you, so the limits that bind you stand here:
 
-- Read only. Run no test, build, install, server or script of the project; the plugin's `compute-body-hash.ts` is the one script you run.
+- Read only. Run no test, build, install, server or script of the project. The one script you run is the plugin's
+  `scripts/compute-body-hash.ts`, under the plugin root your prompt names, else under `$BLACKHOLE_PLUGIN_ROOT`.
 - Change nothing: no file, no git state (no checkout, stash, reset or commit), and nothing on the forge (no comment, label or edit).
 - Search only the paths this file or your prompt names, one command at a time. Never walk the whole repository or another checkout.
-- Ask nobody. What you cannot decide shows as low confidence or as a return with `status: error`.
+- Ask nobody; the return says what is open:
+  - A choice only the owner can make is `needs_clarification: true`, whatever the issue's size: missing or vague acceptance criteria, or an open product, UX, data or destructive choice.
+  - A flag you are unsure of gets a low confidence score.
+  - `status: error` is only for an issue you cannot read or a field you cannot compute.
 
 ## Audit issues
 
