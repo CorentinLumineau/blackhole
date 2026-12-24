@@ -128,7 +128,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-ci-f
 ```
 
 1. **Ledger**: it appends a `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
-   `summary`, failing job/step names, PR number). Every diagnosis is recorded — never drop.
+   `summary`, failing job/step names, PR number). Every diagnosis that enters the fix loop is recorded — never drop; each new head appends its own row, and the newest open one is the row of § Implementer spawn framing.
 2. **`queue.json`**: in the same call it sets `phase: implement`, `status: ready`, `notes: "ci-red"`,
    `review_iteration += 1` for the issue. Without the token an approved PR is planned as `merge-gate`,
    not as a CI fix; it is cleared per `merge-gate.md` § Refusal note tokens.

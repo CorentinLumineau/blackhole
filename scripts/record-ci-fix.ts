@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
-import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { booleanFlag, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { planRecordCiFix } from './lib/record-ci-fix.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
@@ -53,7 +53,7 @@ try {
     issue,
     pr,
     head: head as string,
-    environmentRerunUsed: flags['environment-rerun-used'] === true,
+    environmentRerunUsed: booleanFlag(flags, 'environment-rerun-used', usage),
     now: new Date().toISOString(),
   });
   if (!plan.ok) fail(plan.reason);

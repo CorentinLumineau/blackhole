@@ -75,3 +75,23 @@ describe('record-ci-fix CLI', () => {
     expect((await run(['--bogus'])).code).toBe(2);
   });
 });
+
+describe('record-ci-fix CLI round limit and switches', () => {
+  test('at the round limit the CLI parks the entry and keeps the row', async () => {
+    const q = read('queue.json');
+    q.issues['7'].review_iteration = 3;
+    fs.writeFileSync(path.join(dir, 'queue.json'), JSON.stringify(q));
+    const r = await record(diagFile(genuine));
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)).toEqual({ recorded: true, issue: 7, round: 'exhausted', review_iteration: 3 });
+    const entry = read('queue.json').issues['7'];
+    expect(entry.phase).toBe('review');
+    expect(entry.notes).toMatch(/^awaiting-user:/);
+    expect(read('findings-ledger.json').findings).toHaveLength(1);
+  });
+
+  test('--environment-rerun-used given a value is a usage error', async () => {
+    const r = await record(diagFile({ ...genuine, classification: 'environment' }), ['--environment-rerun-used', 'true']);
+    expect(r.code).toBe(2);
+  });
+});
