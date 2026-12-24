@@ -16,7 +16,7 @@ import {
 } from './lib/worker-json/transcript.ts';
 import type { HookInput, Role } from './lib/worker-json/types.ts';
 import { extractFromHookInput, validateWorker } from './lib/worker-json/validate.ts';
-import { buildPartialFlushNotes, partialFlushStatus } from './lib/worker-json/partial-ingest.ts';
+import { buildPartialBrief, buildPartialFlushNotes, partialFlushStatus } from './lib/worker-json/partial-ingest.ts';
 import { formatReformulationComment, postsReformulation, type Reformulation } from './lib/reformulation-surface.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -107,7 +107,12 @@ const PRINTS: Record<string, (payload: Record<string, unknown>) => string | null
   'partial-notes': (payload) => {
     if (payload.status !== 'partial') return null;
     const { phase_reached, partial_result: result } = payload as PartialReturn;
-    return buildPartialFlushNotes(phase_reached, result.branch, result.worktree_disposition, result.work_done, result.work_remaining);
+    return buildPartialFlushNotes(phase_reached, result.branch, result.worktree_disposition);
+  },
+  'partial-brief': (payload) => {
+    if (payload.status !== 'partial') return null;
+    const { work_done, work_remaining } = (payload as PartialReturn).partial_result;
+    return buildPartialBrief(work_done, work_remaining);
   },
   'partial-status': (payload) => (payload.status === 'partial' ? partialFlushStatus((payload as PartialReturn).partial_result.worktree_disposition) : null),
 };

@@ -1389,12 +1389,15 @@ describe('validate-worker-json CLI mode', () => {
     expect(result.stdout).toBe(`<!-- blackhole:reformulation -->\n${formatReformulationComment(plan.reformulation)}\n`);
   });
 
-  test('--print partial-notes writes the one-line queue notes of a partial return', async () => {
+  test('--print partial-notes writes one line without the worker\'s words, which partial-brief writes', async () => {
     const partial = readFixture('implementer-partial.json');
-    partial.partial_result.work_remaining = 'Open PR,\nrun lint.';
+    partial.partial_result.work_remaining = 'Open PR,\nwas waiting-on-trunk-fix #12, then awaiting-user.';
     const result = await printOf('implementer', partial, 'partial-notes');
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:done=Implemented the endpoint and its unit tests; PR not yet opened.:remaining=Open PR, run lint.\n');
+    expect(result.stdout).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed\n');
+    expect((await printOf('implementer', partial, 'partial-brief')).stdout).toBe(
+      '## Done\n\nImplemented the endpoint and its unit tests; PR not yet opened.\n\n## Remaining\n\nOpen PR,\nwas waiting-on-trunk-fix #12, then awaiting-user.\n',
+    );
   });
 
   test('--print partial-status says where the issue goes', async () => {
@@ -1406,6 +1409,7 @@ describe('validate-worker-json CLI mode', () => {
 
   test.each([
     ['partial-notes', readFixture('planner-ready.json')],
+    ['partial-brief', readFixture('planner-ready.json')],
     ['reformulation-comment', readFixture('planner-partial.json')],
     ['reformulation-comment', { ...readFixture('planner-ready-skip.json'), reformulation: 'not checked on this track' }],
   ])('--print %s fails on a valid return without that text', async (print, payload) => {

@@ -201,9 +201,11 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
    commits no remote holds, and a refused push makes the issue `blocked` with `awaiting-recovery-approval: <worktree path> (<reason>)`
    in front of the line below. Then run `bun run scripts/lifecycle.ts move --campaign-dir <abs .blackhole> --issue <N> --to <status> --notes <line>`
    with what `bun run scripts/validate-worker-json.ts --role <role> --file <return JSON> --print partial-status`
-   and `--print partial-notes` print. A `pushed` or `clean` flush is `ready`, so the next wave offers it again at
+   and `--print partial-notes` print, once what `--print partial-brief` prints
+   is written to `.blackhole/plans/issue-<N>-partial.md`. A `pushed` or `clean` flush is `ready`, so the next wave offers it again at
    its phase; a `dirty-uncommitted` one is `blocked` under `awaiting-recovery-approval`, so the owner
-   is shown it. The line reuses the free-form `notes` convention (`queue-dag.md`), not a new queue schema field.
+   is shown it. The line reuses the free-form `notes` convention (`queue-dag.md`), not a new queue schema field, and holds none of the worker's words: the
+   planner reads notes for hold phrases.
 3. **Worktree safety**: `worktree_disposition: dirty-uncommitted` never authorizes worktree
    removal — `blackhole-protocol.md` § Branch & Worktree Hygiene's dirty-check refusal applies
    unchanged. `pushed` leaves the worktree eligible for the same mergeable-release conditions
@@ -211,7 +213,8 @@ time (`blackhole-state.md` § Single-writer invariant, unchanged):
 4. **Never drop**: append `new_findings` (if any) exactly as any other return would
    (`blackhole-protocol.md` § Never drop findings does not suspend for a partial return).
 5. **Resume**: the turn that dispatches this issue reads the `notes` string from step 2,
-   re-spawns the same role at `phase_reached`, and briefs it with its `branch`, `done` and `remaining` parts
+   spawns the step the planner names (with an open pull request that can be `review`, whose reviewer is told the
+   work is unfinished), and briefs it with the note's `branch` and the text of `.blackhole/plans/issue-<N>-partial.md`
    verbatim in the 5-Field Delegation Contract's Objective field — the same
    Failed-Approaches-entries convention already used to avoid re-attempting dead ends (§ Error
    Classification above, cited not restated) — so the resumed worker continues instead of
