@@ -562,9 +562,9 @@ const bugfixRequirement = (it, route) =>
 // phase-implement.md § `execution_mode` branches; a task type missing here is `standard`, the worker's default.
 const EXECUTION_MODE = { refactor: 'refactor-strict', docs: 'docs-only' }
 const executionModeDirective = (it, route) => {
-  // Only the lead's route is known here: a refactor shares its chain with features and bug fixes, docs shares it with docs alone.
+  // Only the lead's route is known here, and a refactor shares its chain with features and bug fixes. A docs lead keeps its mode: the audit asks its pull request for the Drift-Check Table.
   const mode = membersOf(it).length > 1 && route?.task_type === 'refactor' ? undefined : EXECUTION_MODE[route?.task_type]
-  return mode ? ` This route has \`task_type: ${route.task_type}\`: work in \`execution_mode: ${mode}\`, whose gate replaces the failing-tests-first mandate.` : ''
+  return mode ? ` This route has \`task_type: ${route.task_type}\`: work in \`execution_mode: ${mode}\`, whose gate says where the failing-tests-first mandate applies.` : ''
 }
 
 const implementPrompt = (it, route) =>

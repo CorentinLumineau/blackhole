@@ -173,7 +173,7 @@ none, because its other members may be features or bug fixes. Full spec of each 
 | Mode | `route.task_type` | TDD mandate |
 |------|-------------------|-------------|
 | `standard` (default) | `feature`, `bugfix`, or none | Unchanged failing-tests-first mandate |
-| `refactor-strict` | `refactor` | Every pre-existing test case still passes, no assertion dropped or loosened; Refactoring Verification gate + per-step commit/rollback |
+| `refactor-strict` | `refactor` | Every pre-existing test case still passes, no assertion dropped or loosened, unless the code it tests is removed; Refactoring Verification gate + per-step commit/rollback |
 | `docs-only` | `docs` | Failing-test-first suppressed for documentation; code the plan lists is still written test-first; Drift-Check Table |
 
 ### `task_type` / Bugfix Gate (optional — ADR-004)

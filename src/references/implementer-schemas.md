@@ -62,7 +62,7 @@ Selects which TDD-mandate variant governs the implementer's session:
 - `standard` — default (and the mode used when `execution_mode` is absent): unchanged
   failing-tests-first mandate.
 - `refactor-strict` — every pre-existing test case still passes, with no assertion dropped or
-  loosened.
+  loosened, unless the code it tests is removed.
 - `docs-only` — failing-test-first mandate suppressed for documentation paths. Also gates a Staleness/Drift-Check Table and per-code-block example
   verification (content spec stays in `implementer.md` § Execution Mode `docs-only` gate —
   `V-DRY`), audited by `reviewer.md` § Docs-Only Execution Mode Compliance.

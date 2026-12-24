@@ -233,9 +233,10 @@ directive, treat it as absent — behave exactly as `standard`.
     first, then implement (`V-TEST-01/02`). No behavior change for the common case.
 *   **`refactor-strict`**: zero-regression branch. Failing-tests-first is suppressed in
     favor of: capture the baseline test file list and pass/fail state **before** editing,
-    then again **after**. Every pre-existing test case still exists and passes, with no
-    assertion dropped or loosened; a test file changes only where the restructuring moves or
-    renames what it uses. A new source file gets its test (`V-TEST-01`).
+    then again **after**. Every pre-existing test case still passes, with no assertion dropped
+    or loosened; a test file changes only where the restructuring moves or renames what it uses.
+    A test case goes only with the code it tests, when the issue asks for that removal, and the
+    PR description names it. A new source file gets its test (`V-TEST-01`).
     - **Refactoring Verification gate (unconditional)**: before the first edit, produce a short
       Decision Record (deep vs. shallow restructuring choice, coupling-impact assessment),
       recorded in the PR description — same "no bypass" shape, reusing the Bugfix Gate's

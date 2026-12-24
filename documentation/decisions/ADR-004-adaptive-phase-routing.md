@@ -418,5 +418,5 @@ Replaces "reviewer runs in security mode (OWASP/V-SEC focus)":
   review (#3068).** The orchestrator now derives `execution_mode` from `task_type`, as this ADR planned.
   `refactor-strict` no longer forbids new or edited test files: the review asks for a test with every new
   source file, and most merged refactors moved code that tests import. Its guarantee is now that every
-  pre-existing test case still passes with no assertion dropped or loosened. `docs-only` no longer forbids a
+  pre-existing test case still passes with no assertion dropped or loosened, unless the issue removes the code it tests. `docs-only` no longer forbids a
   code file that the plan lists: that file is written test-first. `gates/06-execution-mode.md` holds the text.

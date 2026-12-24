@@ -1266,6 +1266,8 @@ describe('dispatch implementer prompt requirements', () => {
     const gate = reference('gates/06-execution-mode.md');
     for (const text of [gate, phaseImplement, implementerSchemas]) expect(text).not.toMatch(/added or deleted test files|no new(?:\/| or\s+)deleted\s+test files|must\s+pass\s+\**unmodified/);
     expect(gate).toContain('A new source file gets its test');
+    expect(gate).toMatch(/A test case goes only with the code it tests/);
+    expect(reference('plan-template.md')).toMatch(/previously-failing tests now pass, or, where that task is left out, the baseline tests still pass/);
     expect(gate).toMatch(/non-doc file the plan lists[^.]*written test-first/);
   });
 
