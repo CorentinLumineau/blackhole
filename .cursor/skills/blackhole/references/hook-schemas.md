@@ -20,7 +20,7 @@ Harnesses without Cursor hooks can validate worker output before mutating `queue
 # Full structural validation (preferred)
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/validate-worker-json.ts --role planner --file handoff.json
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/validate-worker-json.ts --role implementer --json '{"status":"complete",...}'
-# --print reformulation-comment | partial-notes also writes that text of a valid return
+# --print reformulation-comment | partial-notes | partial-status | partial-brief also writes that text of a valid return
 
 # Quick spot-check only (not a substitute for full validation)
 jq -e '.status and .plan_path' handoff.json

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { validateStateWrite } from '../state-write-guard.ts';
-import { buildPartialFlushNotes, partialFlushStatus } from './partial-ingest.ts';
+import { buildPartialBrief, buildPartialFlushNotes, partialFlushStatus } from './partial-ingest.ts';
 import { planWave, type WaveInput } from '../pareto-order.ts';
 import { waitReason } from '../campaign-status/blocked-classes.ts';
 import { validateWorker } from './validate.ts';
@@ -13,25 +13,19 @@ const fixturePath = path.join(root, 'fixtures/worker-json/implementer-partial.js
 
 describe('buildPartialFlushNotes', () => {
   test('formats the partial-flush notes string', () => {
-    expect(buildPartialFlushNotes('implement', 'blackhole/issue-492', 'pushed', 'Parser done.', 'Open PR.')).toBe(
-      'partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:done=Parser done.:remaining=Open PR.',
-    );
+    expect(buildPartialFlushNotes('implement', 'blackhole/issue-492', 'pushed')).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed');
   });
 
   test('renders branch: null as branch=none', () => {
-    expect(buildPartialFlushNotes('plan', null, 'clean', 'Read the code.', 'Finish the plan.')).toBe(
-      'partial-flush:plan:branch=none:disposition=clean:done=Read the code.:remaining=Finish the plan.',
-    );
+    expect(buildPartialFlushNotes('plan', null, 'clean')).toBe('partial-flush:plan:branch=none:disposition=clean');
   });
 
-  test('strips newlines from both texts', () => {
-    const withNewlines = 'Open PR.\nRun lint.\r\nWrite description.';
-    const notes = buildPartialFlushNotes('implement', 'blackhole/issue-492', 'pushed', 'One.\nTwo.', withNewlines);
-    expect(notes).toBe(
-      'partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:done=One. Two.:remaining=Open PR. Run lint. Write description.',
-    );
-    expect(notes).not.toContain('\n');
-    expect(notes).not.toContain('\r');
+  test('a branch that is no worker branch is not copied', () => {
+    expect(buildPartialFlushNotes('implement', 'main, awaiting-user', 'pushed')).toBe('partial-flush:implement:branch=none:disposition=pushed');
+  });
+
+  test('the brief keeps both texts as the worker wrote them', () => {
+    expect(buildPartialBrief('One.\nTwo.\n', ' Open PR. ')).toBe('## Done\n\nOne.\nTwo.\n\n## Remaining\n\nOpen PR.');
   });
 });
 
@@ -39,7 +33,7 @@ describe('partialFlushStatus: a stopped worker\'s issue is offered again', () =>
   const entry = (disposition: string) => ({
     title: 't', phase: 'implement', route: {}, pareto: { gain: 8, effort: 4, priority: 56 }, touch_paths: ['src/a.ts'], pr: null,
     status: partialFlushStatus(disposition),
-    notes: buildPartialFlushNotes('implement', 'blackhole/issue-7', disposition, 'Parser done.', 'Open PR.'),
+    notes: buildPartialFlushNotes('implement', 'blackhole/issue-7', disposition),
   });
   const plan = (disposition: string) => planWave({ campaigns: [{ repo: 'r', issues: { '7': entry(disposition) } }], parallelMax: 1 } as unknown as WaveInput);
 
@@ -67,13 +61,8 @@ describe('partial-result end-to-end: validation into queue mutation (issue #492)
       data.phase_reached,
       data.partial_result.branch,
       data.partial_result.worktree_disposition,
-      data.partial_result.work_done,
-      data.partial_result.work_remaining,
     );
-    expect(notes).toBe(
-      'partial-flush:implement:branch=blackhole/issue-492:disposition=pushed:' +
-        'done=Implemented the endpoint and its unit tests; PR not yet opened.:remaining=Open PR, run lint, write PR description.',
-    );
+    expect(notes).toBe('partial-flush:implement:branch=blackhole/issue-492:disposition=pushed');
 
     // Step 3: apply the ingest procedure's step 1/2 by hand to a minimal in-memory
     // queue.json-shaped object — phase stays at phase_reached, status becomes ready again,

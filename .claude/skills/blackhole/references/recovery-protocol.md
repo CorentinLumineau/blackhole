@@ -40,8 +40,14 @@ git -C <scratchpad>/wt-<issue> log --oneline HEAD --not --remotes=origin
 
 **Unpushed** when the `log` command prints a commit: no branch on the remote holds it. A clean `status` does not show it, and
 `@{u}` is unset on most campaign worktrees, so it is no proof. A failed fetch or `log` counts as unpushed.
-Push it to its own branch, never with force: `git -C <scratchpad>/wt-<issue> push origin HEAD:refs/heads/<branch>`.
-If that fails, keep the worktree and use §7 with its path in the note.
+Once its worker has ended (the harness shows the stopped task as ended, or the session that ran it is gone), push it with
+
+`bun run scripts/push-recovered.ts --issue <N> --worktree <abs worktree> --campaign-dir <abs .blackhole> --worker-stopped`
+
+and never by hand. It pushes only the issue's own branch and only the commits made since that branch was created, never with
+force, after the secret scan (`bash scripts/gitleaks-scan.sh <start> <head>`) of that range. Exit 1 is a refusal with its `reason`
+(`foreign-commits`, `start-unknown`, `not-fast-forward`, `secret-found`, …): push nothing, keep the worktree, and use §7
+with its path and the reason in the note. A worker not known to have ended is refused the same way.
 
 ---
 
@@ -258,6 +264,9 @@ Idempotent — safe on second resume:
      planner JSON was `status: ready`.
    - **Implementer done** (open PR): `phase: review`, `status: ready` (or `in-flight` if
      reviewer already spawned — match `phase-review.md`).
+   - **Flushed worker** (`blocked` with a note that starts with `partial-flush:`, written before a flush could be `ready`):
+     §2's push, then `ready` with the same note for `disposition=pushed` or `clean`; else put `awaiting-recovery-approval: `
+     in front of the note.
 3. Log heal in checkpoint Notes: `Recovery: artifact-drift #N <worker> → <next-phase>`.
 
 ### §9.4 Idempotency
