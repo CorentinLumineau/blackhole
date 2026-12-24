@@ -296,9 +296,17 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   /**
    * One REST list, paged until the server's X-Total-Count is read; an empty page before that total
-   * is an error, so a server page cap never truncates the list silently. `limit` counts the rows `keep` accepts.
+   * is an error, so a server page cap never truncates the list silently. `limit` counts the rows `keep` accepts;
+   * `enough` ends the read after a page.
    */
-  private listRest<T>(resource: 'issues' | 'pulls', query: string, limit: number, noun: string, keep: (row: T) => boolean = () => true): T[] {
+  private listRest<T>(
+    resource: 'issues' | 'pulls',
+    query: string,
+    limit: number,
+    noun: string,
+    keep: (row: T) => boolean = () => true,
+    enough: (rows: T[]) => boolean = () => false,
+  ): T[] {
     const out: T[] = [];
     let read = 0;
     let total: number | null = null;
@@ -313,7 +321,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
       }
       read += data.length;
       out.push(...data.filter(keep));
-      if (out.length >= limit || (total !== null && read >= total)) return out.slice(0, limit);
+      if (out.length >= limit || (total !== null && read >= total) || enough(out)) return out.slice(0, limit);
     }
     throw new Error(`${noun} list passed ${MAX_LIST_PAGES} pages`);
   }
@@ -417,6 +425,18 @@ export class GiteaForgeAdapter implements ForgeAdapter {
 
   async prList(filter: { state?: 'open' | 'closed' | 'all'; limit?: number } = {}): Promise<ForgePr[]> {
     return this.listPrsRest(filter.state ?? 'open', filter.limit ?? 100);
+  }
+
+  /** Gitea cannot filter by head, so the closed list is read until every branch has its merged pull request. */
+  async closedPrsOf(branches: readonly string[]): Promise<{ prs: ForgePr[]; truncated: boolean }> {
+    const limit = MAX_LIST_PAGES * API_PAGE;
+    const found = (rows: GiteaApiPrRow[]): boolean => {
+      const merged = new Set(rows.map(mapGiteaApiPr).flatMap((pr) => (pr.state === 'MERGED' ? [pr.headRefName] : [])));
+      return branches.every((branch) => merged.has(branch));
+    };
+    if (branches.length === 0) return { prs: [], truncated: false };
+    const prs = this.listRest<GiteaApiPrRow>('pulls', 'state=closed', limit, 'closed PR', undefined, found).map(mapGiteaApiPr);
+    return { prs, truncated: prs.length >= limit };
   }
 
   private readPr(number: number): GiteaApiPrRow {

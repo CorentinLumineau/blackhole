@@ -267,6 +267,11 @@ export interface ForgeAdapter {
   issueComment(number: number, body: string): Promise<void>;
 
   prList(filter?: { state?: 'open' | 'closed' | 'all'; limit?: number }): Promise<ForgePr[]>;
+  /**
+   * The merged and closed pull requests whose head is one of `branches`, in one read however long the history is; other
+   * heads may be among them. `truncated`: the read ended before the history did, so a branch without a row proves nothing.
+   */
+  closedPrsOf(branches: readonly string[]): Promise<{ prs: ForgePr[]; truncated: boolean }>;
   prView(number: number): Promise<ForgePr>;
   prCreate(params: PrCreateParams): Promise<ForgePr>;
   prComment(number: number, body: string): Promise<void>;
