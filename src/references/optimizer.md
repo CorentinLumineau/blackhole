@@ -16,7 +16,7 @@ security review, tests, green CI and the owner gates are the same with every pla
 | Memory and load | `host` in the resource verdict | Limit the workers also without a `scaling` block, live ones included, never below one |
 | Swap | `swap_used_pct` in the resource verdict (Linux) | From 90% used and with less than 5000 MB available, no worker is added. Not read ⇒ no effect |
 | Paths of a unit | `touch_paths`, for a running lot those of all its issues | New or continuing work that writes code never starts beside other such work of its repository, an issue another session claimed included, while the paths of either are unknown, broad or the config default. It is held `unknown-paths`. A step on an open pull request (fix round, rebase, CI fix) always starts, as without the optimizer: that code is written already, and new work waits for it |
-| Started lots | `group_id`, `group_members` | A started lot takes no issue from outside its plan, whatever the lot size is now. While one of its issues runs or has a pull request, the others wait (`grouped`); one that is merged or left to the owner does not hold them |
+| Started lots | `group_id`, `group_members` | A started lot takes no issue from outside its plan, whatever the lot size is now. While one of its issues runs, has an open pull request (one the owner holds included) or is claimed by another session, the others wait (`grouped`). One that is merged, or waits for the owner without a pull request, does not hold them |
 | Tokens, pace, forge API | the gates, unchanged | As in `orchestrator-runtime.md` |
 
 ## Reading the plan

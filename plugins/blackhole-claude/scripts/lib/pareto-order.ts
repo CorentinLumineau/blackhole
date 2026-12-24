@@ -353,6 +353,7 @@ function groupingSizing(input: WaveInput): PrSizing | undefined {
 }
 
 const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
+const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
 const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
 /** The workers of this holder that run now, over every campaign. */
 export const liveWorkers = (campaigns: WaveInput['campaigns']): number => campaigns.reduce((n, c) => n + liveIn(c), 0);
@@ -421,6 +422,16 @@ export function planWave(input: WaveInput): WavePlan {
     }
   }
   type Cand = (typeof cands)[number];
+  // While a part of a recorded lot is at work or has its pull request, the rest waits for it instead of becoming a second lot.
+  for (const c of input.strictLots ? campaigns : []) {
+    const busy = (n: number): boolean => { const i = c.issues[String(n)]; return i !== undefined && !isDone(i) && (holdsStamp(i) || !noPr(i) || c.peerClaims?.[String(n)] !== undefined); };
+    for (const x of cands.filter((y) => y.unit.repo === c.repo && y.unit.kind !== 'drain')) {
+      const other = x.issue.group_members?.find((n) => n !== x.unit.issue && busy(n));
+      if (other === undefined) continue;
+      cands.splice(cands.indexOf(x), 1);
+      held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'grouped', detail: [`${c.repo}#${other}`] });
+    }
+  }
   // Folds `rest` into `lead`'s unit: the unit lists every member, claims their union of paths and holds the rest `grouped`.
   const absorb = (c: WaveInput['campaigns'][number], lead: Cand, members: number[]) => {
     const rest = members.map((m) => c.issues[String(m)]);
@@ -493,15 +504,6 @@ export function planWave(input: WaveInput): WavePlan {
         if (input.strictLots && same[0].unit.kind === 'continue') {
           for (const lot of Map.groupBy(same, (x) => x.issue.group_id ?? x.unit.id).values()) {
             const members = lot.map((x) => x.unit.issue).sort((a, b) => a - b);
-            // Another part of this lot is at work or has its pull request: the rest waits for it instead of becoming a second lot.
-            const busy = lot[0].issue.group_members?.find((n) => { const i = c.issues[String(n)]; return i && !members.includes(n) && !isDone(i) && (holdsStamp(i) || typeof i.pr === 'number' || c.peerClaims?.[String(n)] !== undefined); });
-            if (busy !== undefined) {
-              for (const x of lot) {
-                cands.splice(cands.indexOf(x), 1);
-                held.push({ id: x.unit.id, issue: x.unit.issue, reason: 'grouped', detail: [`${c.repo}#${busy}`] });
-              }
-              continue;
-            }
             const lead = lot.find((x) => x.unit.issue === (x.issue.group_lead ?? members[0])) ?? lot.find((x) => x.unit.issue === members[0])!;
             if (members.length >= 2) absorb(c, lead, [lead.unit.issue, ...members.filter((n) => n !== lead.unit.issue)]);
           }
@@ -522,7 +524,6 @@ export function planWave(input: WaveInput): WavePlan {
     if (!verdicts.has(u.id)) verdicts.set(u.id, verdictFor?.(u.repo, u.issue));
     return verdicts.get(u.id);
   };
-  const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
   /** The pull requests a repo has open and the owner does not hold, plus one per unit at work that has none yet. */
   const pullRequestsOf = ({ issues, heldPrs = [] }: WaveInput['campaigns'][number]): number => {
     const left = Object.entries(issues).filter(([, i]) => !isDone(i));
@@ -590,7 +591,7 @@ export function planWave(input: WaveInput): WavePlan {
             if (noPr(issue)) line.pullRequests++;
             line.running++;
             units.push(unit);
-            claimed.get(unit.repo)!.push({ id: unit.id, issue, writes, known });
+            claimed.get(unit.repo)!.push(unit.members ? { id: unit.id, issue, writes, known } : { ...atWork(line.c, unit.issue, issue), writes });
           }
         }
       }
@@ -682,7 +683,9 @@ export function planWave(input: WaveInput): WavePlan {
   const stopped = held.some((h) => h.reason === 'no-slot' || h.reason === 'no-new-starts');
   const still = !pause && !live && !stopped && !units.length && !actions.length && !deferred.length;
   const left = campaigns.flatMap((c) => Object.values(c.issues).filter((i) => !isDone(i)));
-  const rest = !left.length ? 'empty' : held.some((h) => h.reason === 'awaiting-ci') ? 'wait-ci' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim') ? 'wait-foreign' : 'parked';
+  // With `strictLots` a peer's claim also holds work under other reasons, which name the claimed issue.
+  const claimedByPeer = new Set(input.strictLots ? campaigns.flatMap((c) => Object.keys(c.peerClaims ?? {}).map((n) => `${c.repo}#${n}`)) : []);
+  const rest = !left.length ? 'empty' : held.some((h) => h.reason === 'awaiting-ci') ? 'wait-ci' : left.some((i) => FOREIGN_HOLD.test(i.notes ?? '')) || held.some((h) => h.reason === 'peer-claim' || h.detail?.some((d) => claimedByPeer.has(d))) ? 'wait-foreign' : 'parked';
   return { actions, units, held, deferred, slots, scale, testSlots, lightOnly, noNewStarts, pause, idle: !pause && slots > 0 && units.length === 0, ...(still ? { rest } : {}), ...(milestoneDrops.length ? { milestoneDrops } : {}), missingGates };
 }
 

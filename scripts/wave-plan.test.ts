@@ -1142,13 +1142,17 @@ describe('wave-plan with the optimizer', () => {
   });
 
   test('plan --write keeps the explanation, and check logs only the units it was asked about', () => {
-    const dir = campaign(queue, config(on));
+    const dir = campaign(queue, config({ ...on, boundary: { ai_accounts: ['north', 'south'] } }));
+    const now = Math.floor(Date.now() / 1000);
+    fs.writeFileSync(path.join(dir, 'usage-history.jsonl'), `${JSON.stringify({ observed_at: now - 60, used_percentage: 5, resets_at: now + 7200, account: 'south' })}\n`);
     const plan = JSON.parse(runAs('plan', '--write', '--campaign-dir', dir, ...GATES).out);
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'wave-plan.json'), 'utf-8')).optimizer).toEqual(plan.optimizer);
     const skips = [{ id: plan.units[1].id, reason: 'owner-instruction' }];
     expect(runAs('check', '--campaign-dir', dir, ...GATES, '--proposal', JSON.stringify({ units: [plan.units[0]], skips })).code).toBe(0);
     const record = JSON.parse(fs.readFileSync(path.join(dir, 'pace-log.jsonl'), 'utf-8').trim());
     expect(record.optimizer.lots.map((l: { id: string }) => l.id)).toEqual(['o/a#1']);
+    // Nor is the skipped unit offered to the other account, which has room.
+    expect(record.optimizer.other_accounts[0]).toMatchObject({ account: 'south', workers: 4, lots: [] });
   });
 
   test('own pull requests that wait for CI make the lots larger, only under ci_mode async', () => {

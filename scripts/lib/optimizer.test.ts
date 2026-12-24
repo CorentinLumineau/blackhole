@@ -120,6 +120,19 @@ describe('lot size follows the CI queue', () => {
     expect(plan.held).toContainEqual({ id: 'acme/widgets#3', issue: 3, reason: 'grouped', detail: ['acme/widgets#1'] });
   });
 
+  test('the rest of a lot waits in every granularity, inside an initiative milestone and before its first step', () => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
+    const issues = { '1': { ...awaiting(40), ...group }, '2': build(9, ['src/b.ts'], group), '3': build(8, ['src/c.ts'], group) };
+    expect(planned(wave(issues)).units).toEqual([]);
+    const listed = Object.fromEntries(Object.entries(issues).map(([n, i]) => [n, { ...i, initiative: 'i1', milestone_id: 'm1' }]));
+    const initiatives = { i1: { topic: 't', status: 'active', milestones: [{ id: 'm1', status: 'in-flight', issues: [1, 2, 3] }] } } as unknown as WaveInput['campaigns'][number]['initiatives'];
+    for (const granularity of ['batch', 'initiative'] as const) {
+      expect(planned(wave(listed, { session: { ...batch(), granularity }, campaigns: [{ repo: 'acme/widgets', issues: listed, initiatives }] })).units).toEqual([]);
+    }
+    const routed = { '1': running('router', { phase: 'handle', ...group }), '2': fresh(9, { epic_parent: 100, ...group }), '3': fresh(8, { epic_parent: 100, ...group }) };
+    expect(planned(wave(routed, { session: batch() })).units).toEqual([]);
+  });
+
   test('the rest of a lot goes on when one of its issues is merged or left to the owner', () => {
     const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
     for (const lead of [{ status: 'merged' }, { status: 'ready', phase: 'implement', labels: ['needs-owner'], notes: 'owner-gate: asks' }]) {
@@ -181,6 +194,19 @@ describe('disjoint lanes', () => {
     const plan = planned(wave({ '1': fix(10), '2': fix(11), '3': build(8, ['src/b.ts']) }));
     expect(nums(plan)).toEqual([1, 2]);
     expect(reasonOf(plan, 3)).toBe('unknown-paths');
+
+    // The fix round of a lot claims every issue of the lot already in the wave that starts it.
+    const lot = (path: string): QueueIssue => ({ ...fix(10), touch_paths: [path], group_id: 'grp-1', group_lead: 1, group_members: [1, 2] });
+    const same = planned(wave({ '1': lot('src/a.ts'), '2': lot('src/b.ts'), '3': build(8, ['src/b.ts']), '4': build(7, ['src/c.ts']) }));
+    expect(nums(same)).toEqual([1, 4]);
+    expect(reasonOf(same, 3)).toBe('overlap');
+  });
+
+  test('a wave held only by a peer\'s claim plans again later instead of waiting for a person', () => {
+    const issues = { '1': { status: 'in-flight', phase: 'implement', route: {} }, '2': build(9, ['src/b.ts']) };
+    const plan = planned(wave(issues, { campaigns: [{ repo: 'acme/widgets', issues, peerClaims: { '1': 'peer' } }] }));
+    expect(reasonOf(plan, 2)).toBe('unknown-paths');
+    expect(plan.rest).toBe('wait-foreign');
   });
 
   test('a config default is no known path', () => {
@@ -317,6 +343,12 @@ describe('explainWave', () => {
     const accounts = { accounts: ['south'], history: [reading('south', 5)] };
     const share = (queued_jobs: number) => explain(wave(lanes(8), { usage: { ...ci(0).usage, workers: 1, fit: 1, ci: { queued_jobs, idle_runners: 0, queue_allowance: 1 } } }), accounts).other_accounts[0].lots.length;
     expect([share(1), share(3), share(50)]).toEqual([3, 1, 0]);
+
+    // More accounts share the same total: the queue is not subtracted again from a larger one.
+    const usage = { ...ci(0).usage, workers: 1, fit: 1, ci: { queued_jobs: 3, idle_runners: 0, queue_allowance: 1 } };
+    const names = ['south', 'east', 'west'];
+    const many = explain(wave(lanes(8), { usage, resource: { verdict: 'go', batch_size: 20, reasons: [] } }), { accounts: names, history: names.map((a) => reading(a, 5)), configuredCap: 4 });
+    expect(many.other_accounts.flatMap((a) => a.lots)).toHaveLength(1);
   });
 
   test('the heavy steps this session starts leave another account that much less room for tests', () => {

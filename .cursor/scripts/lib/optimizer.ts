@@ -1,5 +1,5 @@
 import { readBoundary } from './profile.ts';
-import type { CiCapacity } from './ci-capacity.ts';
+import { capWorkersByCi, type CiCapacity } from './ci-capacity.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { sessionRequestsAffinityGroups } from './orchestrator-session.ts';
@@ -187,6 +187,9 @@ function shareLeftovers({ input, plan, units = plan.units, session, accounts, hi
     });
     const live = liveWorkers(campaigns);
     const limits = plan.scale.terms.filter((t) => HOST_TERMS.includes(t.term)).map((t) => ({ workers: t.limit, reason: t.reading }));
+    // From the configured cap, so the queue leaves the same total however many accounts share it.
+    const ci = capWorkersByCi(Math.max(cap, live), input.usage?.ci ?? null);
+    if (ci.applied) limits.push({ workers: ci.workers, reason: ci.reason ?? 'CI queue' });
     const heavy = units.filter((u) => u.weight === 'heavy').length;
     const rest = planWave({
       ...input,
@@ -197,7 +200,7 @@ function shareLeftovers({ input, plan, units = plan.units, session, accounts, hi
       previousScale: null,
       ceiling: lowest([...(input.ceiling ? [input.ceiling] : []), ...limits]),
       pace: input.pace && { verdict: 'ok', reasons: [], wake_at: null },
-      usage: { verdict: 'GO', workers: live + room, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null, ci: input.usage?.ci ?? null },
+      usage: { verdict: 'GO', workers: live + room, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
       resource: input.resource && { ...input.resource, batch_size: Math.max(0, input.resource.batch_size - heavy) },
     }).units.map((u) => u.id);
     for (const s of shares) s.lots = rest.splice(0, s.workers);

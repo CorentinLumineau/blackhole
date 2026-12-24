@@ -70,8 +70,8 @@ describe('optimizerMetrics', () => {
   test('rework is the share of merged pull requests that needed a fix round', () => {
     const queue = { issues: {
       '1': { status: 'merged', pr: 10, rounds_to_lgtm: 2 }, '2': { status: 'merged', pr: 10, rounds_to_lgtm: 2 },
-      // 4 has no count, and the 0 of 6 is only what the merge set back.
-      '3': { status: 'merged', pr: 11, rounds_to_lgtm: 0 }, '4': { status: 'merged', pr: 12 }, '6': { status: 'merged', pr: 14, review_iteration: 0 }, '5': { status: 'in-flight', pr: 13, review_iteration: 4 },
+      // Neither 4 nor 6 has a count its merge recorded.
+      '3': { status: 'merged', pr: 11, rounds_to_lgtm: 0 }, '4': { status: 'merged', pr: 12, review_iteration: 3 }, '6': { status: 'merged', pr: 14, review_iteration: 0 }, '5': { status: 'in-flight', pr: 13, review_iteration: 4 },
     } };
     expect(optimizerMetrics(input({ queue, events: [merge(1, [1, 2], 10), merge(1, [3], 11), merge(1, [4], 12), merge(1, [6], 14)] })).rework).toEqual({ rate: 0.5, reworked: 1, pull_requests: 2 });
   });

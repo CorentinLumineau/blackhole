@@ -87,8 +87,8 @@ export function optimizerMetrics({ queue, events, history, waits, target, asyncC
   };
 }
 
-/** Fix rounds after the first review, from a review or a red CI; null when the entry does not say. The merge sets `review_iteration` back to 0, so a 0 there says nothing. */
-const roundsOf = (i: QueueIssue): number | null => i.rounds_to_lgtm ?? (i.review_iteration || null);
+/** Fix rounds after the first review, from a review or a red CI; null when the merge recorded none. `review_iteration` is no substitute: the merge sets it back to 0, so only its nonzero values would count. */
+const roundsOf = (i: QueueIssue): number | null => i.rounds_to_lgtm ?? null;
 
 const round = (n: number, digits = 1): string => String(Number(n.toFixed(digits)));
 

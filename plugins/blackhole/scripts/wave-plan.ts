@@ -410,7 +410,8 @@ async function checkMain(argv: string[]): Promise<void> {
       receipt,
       input.ghBudget ?? null,
       result.expected.scale,
-      await explain(loaded, result.expected, now, result.expected.units.filter((u) => receipt.units.some((r) => r.id === u.id))),
+      // What the proposal skipped waits for its reason on every account.
+      await explain({ ...loaded, input: { ...input, skip: [...(input.skip ?? []), ...(proposal!.skips ?? []).map((s) => s.id)] } }, result.expected, now, result.expected.units.filter((u) => receipt.units.some((r) => r.id === u.id))),
     );
     // The receipt above already approves the wave; a diagnostic log must not turn that into a refusal.
     for (const dir of dirs) {
