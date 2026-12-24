@@ -534,18 +534,16 @@ export function runRecord(
         );
       }
       const answered = held ? [] : readDecisions(flags.campaignDir, true).filter((d) => d.answer !== undefined);
-      // A merge can keep the question only under the id it moved it to: a refusal given by the old id is about that answer.
-      const movedOn = answered.filter((d) => d.renumbered_from?.includes(id) && (meant === undefined || isNotedFor(meant, questionOf(d))));
-      const own = answered.filter((d) => d.id === id).at(-1);
-      if (!own && meant === undefined && movedOn.length) {
-        // Two questions can have had the id, and this clone does not know which one it was told for.
-        const now = new Map(movedOn.map((d) => [d.id, `${d.id} ("${questionOf(d)}", answered "${d.answer}")`]));
-        throw new Error(`No pending decision ${id}: a merge moved it, and it may now be ${[...now.values()].join(' or ')}. Nothing recorded; give a refusal by the current id (\`decide\` lists the parked ones).`);
+      const prior = answered.filter((d) => d.id === id).at(-1);
+      const movedOn = answered.filter((d) => d.renumbered_from?.includes(id));
+      if (!prior && movedOn.length) {
+        // Two questions can have had the id, and the owner may mean the one another clone printed it for.
+        const current = new Set(movedOn.map((d) => `${d.id} ("${questionOf(d)}", answered "${d.answer}")`));
+        throw new Error(`No pending decision ${id}: a merge moved it, and it may now be ${[...current].join(' or ')}. Nothing recorded; give a refusal by the current id (\`decide\` lists the parked ones).`);
       }
-      const prior = own ?? movedOn.at(-1);
       if (prior) {
         const question = questionOf(prior) ?? prior.text;
-        const quoted = `No pending decision ${id}: it ${prior.id === id ? '' : `is now ${prior.id} and `}was already answered "${prior.answer}" ("${question}")`;
+        const quoted = `No pending decision ${id}: it was already answered "${prior.answer}" ("${question}")`;
         const approves = prior.concept_approval ? isDesignApproval : isAffirmativeAnswer;
         if (approves(answer) || (meant !== undefined && !isNotedFor(meant, question))) throw new Error(`${quoted}. Nothing recorded.`);
         // A refusal given by a slot that had not seen the answer still counts: an approval of this id is refused after it.
@@ -556,7 +554,7 @@ export function runRecord(
           ...(prior.body_hashes ? { body_hashes: prior.body_hashes } : {}),
           ...(prior.evidence !== undefined ? { evidence: prior.evidence } : {}),
           ...(prior.renumbered_from ? { renumbered_from: prior.renumbered_from } : {}),
-          id: prior.id,
+          id,
           answer,
         };
         const decisions = addDecision(readDecisions(flags.campaignDir, true), late);
@@ -585,13 +583,9 @@ export function runRecord(
       return { decision, record, notes, uncovered };
     });
     if ('late' in written) {
-      const { late } = written;
-      const sent = publish(flags.campaignDir, `chore(state): resolve ${late?.id}`);
-      if (json) {
-        if (late?.id !== id) process.stderr.write(`Recorded ${late?.id}: ${id} is now ${late?.id}\n`);
-        return published(JSON.stringify(late, null, 2), true, sent);
-      }
-      return published(`Recorded ${late?.id} → ${answer}${late?.id === id ? '' : ` (${id} is now ${late?.id})`}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
+      const sent = publish(flags.campaignDir, `chore(state): resolve ${id}`);
+      if (json) return published(JSON.stringify(written.late, null, 2), true, sent);
+      return published(`Recorded ${id} → ${answer}. It was already answered "${written.priorAnswer}".${written.twins?.length ? ` It also counts against ${written.twins.join(', ')}, the same question asked for another reason.` : ''}`, false, sent);
     }
     const { decision, record, notes, uncovered } = written;
     const sent = publish(flags.campaignDir, `chore(state): resolve ${decision.id}`);
