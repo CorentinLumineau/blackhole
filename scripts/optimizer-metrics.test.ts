@@ -39,7 +39,7 @@ describe('optimizerMetrics', () => {
     const queue = { issues: { '1': { status: 'ready', pr: 10, rounds_to_lgtm: 1 } } };
     const m = optimizerMetrics(input({ queue, events: [merge(1, [1], 10), merge(1, [2], 11)] }));
     expect(m.clearance.merged_issues).toBe(1);
-    expect(m.rework).toEqual({ rate: 1, reworked: 1, pull_requests: 1 });
+    expect(m.rework).toEqual({ rate: 1, reworked: 1, pull_requests: 1, without_reading: 0 });
   });
 
   test('unused budget is read at the last reading of each window that ended, per account', () => {
@@ -73,7 +73,9 @@ describe('optimizerMetrics', () => {
       // Neither 4 nor 6 has a count its merge recorded.
       '3': { status: 'merged', pr: 11, rounds_to_lgtm: 0 }, '4': { status: 'merged', pr: 12, review_iteration: 3 }, '6': { status: 'merged', pr: 14, review_iteration: 0 }, '5': { status: 'in-flight', pr: 13, review_iteration: 4 },
     } };
-    expect(optimizerMetrics(input({ queue, events: [merge(1, [1, 2], 10), merge(1, [3], 11), merge(1, [4], 12), merge(1, [6], 14)] })).rework).toEqual({ rate: 0.5, reworked: 1, pull_requests: 2 });
+    const m = optimizerMetrics(input({ queue, events: [merge(1, [1, 2], 10), merge(1, [3], 11), merge(1, [4], 12), merge(1, [6], 14)] }));
+    expect(m.rework).toEqual({ rate: 0.5, reworked: 1, pull_requests: 4, without_reading: 2 });
+    expect(formatMetrics('acme/widgets', m)).toContain('50% (1 of 2 merged pull requests needed a fix round, 2 more without a reading)');
   });
 });
 

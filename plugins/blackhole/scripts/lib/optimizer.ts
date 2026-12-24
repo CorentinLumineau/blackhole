@@ -231,13 +231,23 @@ function nextChange({ input, session, accounts, history, now }: ExplainInput): O
 export function explainWave(args: ExplainInput): OptimizerReport {
   const { input, basis, plan, units = plan.units, session } = args;
   const campaign = new Map(input.campaigns.map((c) => [c.repo, c]));
+  const issues = new Map<string, QueueIssue>(input.campaigns.flatMap((c) => Object.entries(c.issues).map(([n, i]) => [`${c.repo}#${n}`, i] as const)));
+  /** Whether a `grouped` issue is part of a unit that starts, runs or has its pull request, so it waits for nothing of its own. */
+  const isPartOf = (id: string, lead: string): boolean => {
+    const [own, other] = [issues.get(id), issues.get(lead)];
+    return plan.units.some((u) => u.id === lead) || other?.dispatch !== undefined || (typeof own?.pr === 'number' && own.pr === other?.pr);
+  };
   const waiting: Record<string, number> = {};
-  for (const { reason } of [...plan.held, ...plan.deferred]) if (reason !== 'grouped' && reason !== 'running') waiting[reason] = (waiting[reason] ?? 0) + 1;
+  const add = (reason: string, n = 1): void => { waiting[reason] = (waiting[reason] ?? 0) + n; };
+  for (const h of plan.held) if (h.reason !== 'running' && !(h.reason === 'grouped' && isPartOf(h.id, h.detail?.[0] ?? ''))) add(h.reason);
+  for (const d of plan.deferred) add(d.reason);
+  const leftOut = plan.units.length - units.length;
+  if (leftOut) add('skipped', leftOut);
   return {
     schema_version: OPTIMIZER_SCHEMA_VERSION,
     session,
     lots: units.map((u) => ({ id: u.id, members: membersOf(u), step: u.step, why: whyLot(u, campaign.get(u.repo)!) })),
-    parallelism: { running: plan.scale.live, starting: units.length, reason: plan.scale.reason },
+    parallelism: { running: plan.scale.live, starting: units.length, reason: leftOut ? `${plan.scale.reason}; the proposal left out ${leftOut}` : plan.scale.reason },
     lot_size: basis.lot,
     ci: basis.ci,
     waiting,

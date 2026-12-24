@@ -24,7 +24,7 @@ export type OptimizerMetrics = {
   idle_budget: { target_pct: number; mean_unused_pct: number | null; windows: IdleWindow[] };
   /** `waiting_now` is null under `pipeline.ci_mode: blocking`, which records no waiting pull request. */
   ci_wait: { median_minutes: number | null; pull_requests: number; without_reading: number; waiting_now: number | null };
-  rework: { rate: number | null; reworked: number; pull_requests: number };
+  rework: { rate: number | null; reworked: number; pull_requests: number; without_reading: number };
 };
 
 export type MetricsInput = {
@@ -68,10 +68,13 @@ export function optimizerMetrics({ queue, events, history, waits, target, asyncC
 
   // The issues of one pull request share its rounds, so it counts once.
   const rounds = new Map<string, number>();
+  const pullRequests = new Set<string>();
   for (const [key, i] of issues) {
+    if (!merged.has(Number(key))) continue;
     const n = roundsOf(i);
     const pr = i.pr ? `pr ${i.pr}` : key;
-    if (merged.has(Number(key)) && n !== null) rounds.set(pr, Math.max(rounds.get(pr) ?? 0, n));
+    pullRequests.add(pr);
+    if (n !== null) rounds.set(pr, Math.max(rounds.get(pr) ?? 0, n));
   }
   const reworked = [...rounds.values()].filter((n) => n > 0).length;
 
@@ -83,7 +86,7 @@ export function optimizerMetrics({ queue, events, history, waits, target, asyncC
     clearance: { merged_issues, per_day, open, days_left: open === 0 ? 0 : per_day ? open / per_day : null },
     idle_budget: { target_pct: target ?? 100, mean_unused_pct: windows.length ? windows.reduce((n, w) => n + w.unused_pct, 0) / windows.length : null, windows },
     ci_wait: { median_minutes: wait.median_ms === null ? null : wait.median_ms / 60_000, pull_requests: wait.pull_requests, without_reading: wait.without_reading, waiting_now: asyncCi ? waiting.size : null },
-    rework: { rate: rounds.size ? reworked / rounds.size : null, reworked, pull_requests: rounds.size },
+    rework: { rate: rounds.size ? reworked / rounds.size : null, reworked, pull_requests: pullRequests.size, without_reading: pullRequests.size - rounds.size },
   };
 }
 
@@ -100,6 +103,6 @@ export function formatMetrics(repo: string, m: OptimizerMetrics): string {
     `  Backlog clearance   ${c.merged_issues === null || c.per_day === null ? 'no reading' : `${c.merged_issues} issues merged (${round(c.per_day)} a day)`}, ${c.open} open${c.days_left === null ? '' : `, ${round(c.days_left)} days left at this rate`}`,
     `  Budget left unused  ${b.mean_unused_pct === null || !last ? 'no weekly window ended with a reading' : `${round(b.mean_unused_pct)} points below the ${b.target_pct}% target on average over ${b.windows.length} window(s); last one read ${round(last.read_hours_before)} h before its reset`}`,
     `  CI wait             ${w.median_minutes === null ? 'no reading' : `median ${round(w.median_minutes)} min over ${w.pull_requests - w.without_reading} pull requests`}${w.waiting_now === null ? '' : `, ${w.waiting_now} waiting now`}`,
-    `  Rework              ${r.rate === null ? 'no reading' : `${round(r.rate * 100, 0)}% (${r.reworked} of ${r.pull_requests} merged pull requests needed a fix round)`}`,
+    `  Rework              ${r.rate === null ? 'no reading' : `${round(r.rate * 100, 0)}% (${r.reworked} of ${r.pull_requests - r.without_reading} merged pull requests needed a fix round${r.without_reading ? `, ${r.without_reading} more without a reading` : ''})`}`,
   ].join('\n');
 }

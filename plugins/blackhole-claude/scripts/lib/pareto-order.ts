@@ -354,6 +354,8 @@ function groupingSizing(input: WaveInput): PrSizing | undefined {
 
 const holdsStamp = (i: QueueIssue): boolean => Boolean(i.dispatch) && !isDone(i);
 const noPr = (i: QueueIssue): boolean => typeof i.pr !== 'number';
+/** Facts that were never read count as open. */
+const hasOpenPr = (i: QueueIssue): boolean => !noPr(i) && (i.pr_facts?.state ?? 'open') === 'open';
 const liveIn = (c: WaveInput['campaigns'][number]): number => Object.entries(c.issues).filter(([key, i]) => holdsStamp(i) && !c.otherHolders?.includes(key)).length;
 /** The workers of this holder that run now, over every campaign. */
 export const liveWorkers = (campaigns: WaveInput['campaigns']): number => campaigns.reduce((n, c) => n + liveIn(c), 0);
@@ -422,9 +424,12 @@ export function planWave(input: WaveInput): WavePlan {
     }
   }
   type Cand = (typeof cands)[number];
-  // While a part of a recorded lot is at work or has its pull request, the rest waits for it instead of becoming a second lot.
+  // While a part of a recorded lot is at work, skipped or has its pull request open, the rest waits for it instead of becoming a second lot.
   for (const c of input.strictLots ? campaigns : []) {
-    const busy = (n: number): boolean => { const i = c.issues[String(n)]; return i !== undefined && !isDone(i) && (holdsStamp(i) || !noPr(i) || c.peerClaims?.[String(n)] !== undefined); };
+    const busy = (n: number): boolean => {
+      const i = c.issues[String(n)];
+      return i !== undefined && !isDone(i) && (holdsStamp(i) || hasOpenPr(i) || c.peerClaims?.[String(n)] !== undefined || skipped.has(`${c.repo}#${n}`));
+    };
     for (const x of cands.filter((y) => y.unit.repo === c.repo && y.unit.kind !== 'drain')) {
       const other = x.issue.group_members?.find((n) => n !== x.unit.issue && busy(n));
       if (other === undefined) continue;
@@ -527,13 +532,14 @@ export function planWave(input: WaveInput): WavePlan {
   /** The pull requests a repo has open and the owner does not hold, plus one per unit at work that has none yet. */
   const pullRequestsOf = ({ issues, heldPrs = [] }: WaveInput['campaigns'][number]): number => {
     const left = Object.entries(issues).filter(([, i]) => !isDone(i));
-    const open = new Set(left.filter(([, i]) => !noPr(i) && !heldPrs.includes(i.pr as number) && (i.pr_facts?.state ?? 'open') === 'open').map(([, i]) => i.pr));
+    const open = new Set(left.filter(([, i]) => hasOpenPr(i) && !heldPrs.includes(i.pr as number)).map(([, i]) => i.pr));
     return open.size + new Set(left.filter(([, i]) => noPr(i) && holdsStamp(i)).map(([key, i]) => i.group_id ?? key)).size;
   };
   const urgent = (issues: Issues, u: WaveUnit): boolean => (u.members ?? [u.issue]).some((n) => issues[String(n)]?.labels?.includes(OPEN_PR_CAP_EXEMPT_LABEL));
-  /** What a unit at work claims. With `strictLots` that is its whole lot, and a peer's claim counts as a step that writes code: its step is not known here. */
+  /** What a unit at work claims. With `strictLots` that is its whole lot and every issue of its pull request, and a peer's claim counts as a step that writes code: its step is not known here. */
   const atWork = (c: WaveInput['campaigns'][number], n: number, issue: QueueIssue) => {
-    const lot = input.strictLots ? (issue.group_members ?? []).filter((m) => m !== n && c.issues[String(m)] && !isDone(c.issues[String(m)])) : [];
+    const sameUnit = (m: number, i: QueueIssue): boolean => m !== n && !isDone(i) && (issue.group_members?.includes(m) || (!noPr(issue) && i.pr === issue.pr));
+    const lot = input.strictLots ? Object.entries(c.issues).filter(([key, i]) => sameUnit(Number(key), i)).map(([key]) => Number(key)) : [];
     return {
       id: `${c.repo}#${n}`,
       issue: lot.length ? withLot(issue, lot.map((m) => c.issues[String(m)])) : issue,

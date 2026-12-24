@@ -133,9 +133,18 @@ describe('lot size follows the CI queue', () => {
     expect(planned(wave(routed, { session: batch() })).units).toEqual([]);
   });
 
+  test('a skipped issue holds the rest of its lot, here and in what another account is offered', () => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
+    const issues = { '1': build(9, ['src/a.ts'], group), '2': build(9, ['src/b.ts'], group), '3': build(8, ['src/c.ts'], group), '4': build(7, ['src/d.ts']) };
+    const plan = planned(wave(issues, { session: batch(), skip: ['acme/widgets#1'] }));
+    expect(nums(plan)).toEqual([4]);
+    expect(plan.held).toContainEqual({ id: 'acme/widgets#2', issue: 2, reason: 'grouped', detail: ['acme/widgets#1'] });
+  });
+
   test('the rest of a lot goes on when one of its issues is merged or left to the owner', () => {
     const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
-    for (const lead of [{ status: 'merged' }, { status: 'ready', phase: 'implement', labels: ['needs-owner'], notes: 'owner-gate: asks' }]) {
+    const landed: QueueIssue = { status: 'blocked', pr: 40, notes: 'linked-pr-landed #40', pr_facts: { state: 'merged', read_at: 't' } };
+    for (const lead of [{ status: 'merged' }, landed, { status: 'ready', phase: 'implement', labels: ['needs-owner'], notes: 'owner-gate: asks' }]) {
       const issues = { '1': { ...lead, ...group }, '2': build(9, ['src/b.ts'], group), '3': build(8, ['src/c.ts'], group) };
       expect(planned(wave(issues, { session: batch() })).units.map((u) => u.members)).toEqual([[2, 3]]);
     }
@@ -200,6 +209,11 @@ describe('disjoint lanes', () => {
     const same = planned(wave({ '1': lot('src/a.ts'), '2': lot('src/b.ts'), '3': build(8, ['src/b.ts']), '4': build(7, ['src/c.ts']) }));
     expect(nums(same)).toEqual([1, 4]);
     expect(reasonOf(same, 3)).toBe('overlap');
+
+    // So does one whose issues share the pull request without a recorded lot.
+    const shared = planned(wave({ '1': { ...fix(10), touch_paths: ['src/a.ts'] }, '2': { ...fix(10), touch_paths: ['src/b.ts'] }, '3': build(8, ['src/b.ts']), '4': build(7, ['src/c.ts']) }));
+    expect(nums(shared)).toEqual([1, 4]);
+    expect(reasonOf(shared, 3)).toBe('overlap');
   });
 
   test('a wave held only by a peer\'s claim plans again later instead of waiting for a person', () => {
@@ -369,6 +383,22 @@ describe('explainWave', () => {
     const r = explain(wave({ '1': running('implement', { touch_paths: ['src/z.ts'] }), ...{ '2': build(9, ['src/a.ts']) } }));
     expect(r.parallelism).toMatchObject({ running: 1, starting: 1 });
     expect(r.waiting).toEqual({});
+  });
+
+  test('the rest of a lot counts as waiting behind a pull request it is not in, and not as a part of a unit at work', () => {
+    const group = { group_id: 'grp-1', group_lead: 1, group_members: [1, 2, 3] };
+    const lot = (lead: QueueIssue, rest: QueueIssue = {}) => ({ '1': { ...lead, ...group }, '2': build(9, ['src/b.ts'], { ...group, ...rest }), '3': build(8, ['src/c.ts'], { ...group, ...rest }) });
+    expect(explain(wave(lot(awaiting(40)))).waiting).toEqual({ 'awaiting-ci': 1, grouped: 2 });
+    expect(explain(wave(lot(running('implement', { touch_paths: ['src/a.ts'] })))).waiting).toEqual({});
+    expect(explain(wave(lot(build(9, ['src/a.ts'])), { session: batch() })).waiting).toEqual({});
+  });
+
+  test('units the proposal left out are counted and named in the reason', () => {
+    const raw = wave(lanes(3));
+    const all = planned(raw).units;
+    const r = explain(raw, { units: all.slice(0, 1) });
+    expect(r.parallelism).toMatchObject({ starting: 1, reason: expect.stringMatching(/; the proposal left out 2$/) });
+    expect(r.waiting).toEqual({ skipped: 2 });
   });
 
   test.each([

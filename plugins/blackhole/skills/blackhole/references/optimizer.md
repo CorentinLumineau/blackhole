@@ -12,11 +12,11 @@ security review, tests, green CI and the owner gates are the same with every pla
 
 | Input | Read from | Effect |
 |-------|-----------|--------|
-| CI queue | `--ci-capacity` in the usage verdict (`ci_capacity`), and own pull requests in `awaiting-ci` (`pipeline.ci_mode: async`); the deeper one counts | Under `granularity: batch`, a lot holds `batch_min_issues` while CI is idle and one issue more per waiting job or pull request, up to `batch_max_issues`: a deeper queue gives larger lots and fewer pushes. Not read ⇒ `batch_max_issues`, as without the optimizer. `single` and `initiative` keep their lots |
+| CI queue | `--ci-capacity` in the usage verdict (`ci_capacity`), and own pull requests in `awaiting-ci` (`pipeline.ci_mode: async`); the deeper one counts | Under `granularity: batch`, a lot holds `batch_min_issues` while CI is idle and one issue more per waiting job or pull request, up to `batch_max_issues`: a deeper queue gives larger lots and fewer pushes. When only one of the two is read, that one counts; neither ⇒ `batch_max_issues`, as without the optimizer. `single` and `initiative` keep their lots |
 | Memory and load | `host` in the resource verdict | Limit the workers also without a `scaling` block, live ones included, never below one |
 | Swap | `swap_used_pct` in the resource verdict (Linux) | From 90% used and with less than 5000 MB available, no worker is added. Not read ⇒ no effect |
-| Paths of a unit | `touch_paths`, for a running lot those of all its issues | New or continuing work that writes code never starts beside other such work of its repository, an issue another session claimed included, while the paths of either are unknown, broad or the config default. It is held `unknown-paths`. A step on an open pull request (fix round, rebase, CI fix) always starts, as without the optimizer: that code is written already, and new work waits for it |
-| Started lots | `group_id`, `group_members` | A started lot takes no issue from outside its plan, whatever the lot size is now. While one of its issues runs, has an open pull request (one the owner holds included) or is claimed by another session, the others wait (`grouped`). One that is merged, or waits for the owner without a pull request, does not hold them |
+| Paths of a unit | `touch_paths`, for a running lot or an open pull request those of all its issues | New or continuing work that writes code never starts beside other such work of its repository, an issue another session claimed included, while the paths of either are unknown, broad or the config default. It is held `unknown-paths`. A step on an open pull request (fix round, rebase, CI fix) always starts, as without the optimizer: that code is written already, and new work waits for it |
+| Started lots | `group_id`, `group_members` | A started lot takes no issue from outside its plan, whatever the lot size is now. While one of its issues runs, has an open pull request (one the owner holds included), is claimed by another session or is skipped by the proposal, the others wait (`grouped`). One that is merged, or waits for the owner without a pull request, does not hold them |
 | Tokens, pace, forge API | the gates, unchanged | As in `orchestrator-runtime.md` |
 
 ## Reading the plan
@@ -30,7 +30,7 @@ security review, tests, green CI and the owner gates are the same with every pla
 | `lots[]` | What starts now, in order: `id`, `members`, `step` and `why` |
 | `parallelism` | How many run and start, and the one limit that decided it |
 | `lot_size`, `ci` | The issues a lot may hold and the queue reading behind it |
-| `waiting` | Units that wait, counted per hold reason |
+| `waiting` | Units that wait, counted per hold reason; `skipped` for those the accepted proposal left out |
 | `other_accounts[]` | Per other label in `boundary.ai_accounts`: its weekly reading, the workers it has room for and the `lots` it could take, the account whose budget resets first in front |
 | `recompute` | The first moment an input changes by itself: a gate opens or a budget resets |
 
