@@ -1,6 +1,8 @@
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { readJsonFile } from './fs.ts';
+import { isPathInside } from './worktree-removal.ts';
 
 // ADR-081: pure state-protection path resolver and posture evaluator.
 // Workers legitimately write plans, designs, and staged artifacts inside `.blackhole/`, so the
@@ -123,22 +125,19 @@ const isPathCoveredByDenyWrite = (targetPath: string, denyWriteEntries: readonly
   });
 };
 
-const matchesPermissionRule = (
-  targetPath: string,
-  rules: readonly string[],
-  toolName: 'Edit' | 'Write',
-): boolean => {
-  const normalizedTarget = normalizePath(targetPath);
-  const prefix = `${toolName}(`;
-  return rules.some((raw) => {
-    const trimmed = raw.trim();
-    if (trimmed === toolName) return true;
-    if (!trimmed.startsWith(prefix) || !trimmed.endsWith(')')) return false;
-    const inner = trimmed.slice(prefix.length, -1).trim();
-    if (!inner) return false;
-    const withoutWildcard = inner.endsWith('/**') ? inner.slice(0, -3) : inner.endsWith('/*') ? inner.slice(0, -2) : inner;
-    const normalizedRulePath = normalizePath(withoutWildcard);
-    return normalizedTarget === normalizedRulePath || normalizedTarget.startsWith(`${normalizedRulePath}${path.sep}`);
+/**
+ * Whether user-level deny rules keep the file tools from writing `targetPath`, by Claude Code's published rules: a path
+ * counts for `Edit(…)` only, which covers every tool that edits files, while `Write(<path>)` is accepted and never matched.
+ * `//` starts an absolute path and `~/` one in the home directory; one slash is relative to the settings file, and any
+ * other path to the working directory. A bare name is only known to deny its own tool, so both are needed.
+ */
+const deniesFileEdits = (targetPath: string, rules: readonly string[], homeDir: string): boolean => {
+  if (rules.includes('Edit') && rules.includes('Write')) return true;
+  return rules.some((rule) => {
+    const named = /^Edit\((.+)\)$/.exec(rule)?.[1].trim();
+    if (named === undefined || !/^(?:\/\/|~\/)/.test(named)) return false;
+    const absolute = named.startsWith('~/') ? path.join(homeDir, named.slice(2)) : named.slice(1);
+    return isPathInside(targetPath, absolute.replace(/\/\*{1,2}$/, '') || path.sep);
   });
 };
 
@@ -159,6 +158,8 @@ export type EvaluateStateProtectionInput = {
   settingsError?: string | null;
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
+  /** What `~/` in a deny rule stands for; the current user's home by default. */
+  homeDir?: string;
 };
 
 /** Evaluates whether `protectedPaths` are `kernel-protected`, `detect-only`, or `unavailable` (ADR-081). */
@@ -225,16 +226,15 @@ export function evaluateStateProtection(input: EvaluateStateProtectionInput): St
     };
   }
 
-  const permDeny = asStringArray(settings.permissions?.deny);
-  const missingToolDeny = protectedPaths.filter(
-    (p) => !matchesPermissionRule(p, permDeny, 'Edit') || !matchesPermissionRule(p, permDeny, 'Write'),
-  );
+  const permDeny = asStringArray(settings.permissions?.deny).map((rule) => rule.trim());
+  const homeDir = input.homeDir ?? os.homedir();
+  const missingToolDeny = protectedPaths.filter((p) => !deniesFileEdits(p, permDeny, homeDir));
   if (missingToolDeny.length > 0) {
     return {
       posture: 'detect-only',
       protectedPaths,
       uncoveredPaths: missingToolDeny,
-      reason: `${missingToolDeny.length} path(s) missing Edit/Write rules in permissions.deny`,
+      reason: `${missingToolDeny.length} path(s) missing from permissions.deny (needs Edit(//<absolute path>))`,
     };
   }
 
@@ -242,7 +242,7 @@ export function evaluateStateProtection(input: EvaluateStateProtectionInput): St
     posture: 'kernel-protected',
     protectedPaths,
     uncoveredPaths: [],
-    reason: `sandbox denyWrite and Edit/Write rules cover ${protectedPaths.length} path(s)`,
+    reason: `sandbox denyWrite and Edit deny rules cover ${protectedPaths.length} path(s)`,
   };
 }
 

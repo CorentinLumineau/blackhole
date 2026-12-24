@@ -47,6 +47,10 @@ describe('PR body dependency lines', () => {
     expect(parseBodyRefs(body, 'group/app', 'gitlab')).toEqual([pr(7, 'group/app'), issue(8, 'group/app'), pr(3, 'group/sub/proj')]);
   });
 
+  test('reads its own repo in another letter case as same-repo', () => {
+    expect(parseBodyRefs('Blocked by ACME/App#11\nBlocked by Other/Lib#4', REPO, 'github')).toEqual([issue(11), issue(4, 'Other/Lib')]);
+  });
+
   test('GitHub ignores a three-segment repo path, as the issue-body parser does', () => {
     expect(parseBodyRefs('Depends on acme/workflows/extra#3', REPO, 'github')).toEqual([]);
   });
@@ -294,7 +298,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
    * joins issues only: on a PR, or with a PR as the blocker, it answers 422 "Source issue may only
    * be an issue". `mode` 404 is a repo without the feature, 403 a rate limit.
    */
-  function github(mode: 'ok' | '404' | '403' = 'ok') {
+  function github(mode: 'ok' | '404' | '403' = 'ok', named = 'o/r') {
     const calls: string[] = [];
     const ISSUES: Record<number, { id: number; pull_request?: unknown }> = { 9: { id: 909 }, 12: { id: 912 }, 13: { id: 913 }, 5: { id: 905, pull_request: {} }, 20: { id: 920, pull_request: {} } };
     const byId = (id: number) => Number(Object.entries(ISSUES).find(([, v]) => v.id === id)![0]);
@@ -315,7 +319,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
           if (mode === '404') return fail('gh: Not Found (HTTP 404)');
           if (mode === '403') return fail('gh: API rate limit exceeded (HTTP 403)');
           if (ISSUES[Number(dep[1])]?.pull_request) return fail('gh: Validation Failed: Source issue may only be an issue (HTTP 422)');
-          if (method === 'GET') return ok(blockers.map((n) => ({ id: ISSUES[n]!.id, number: n, repository_url: 'https://api.github.com/repos/o/r' })));
+          if (method === 'GET') return ok(blockers.map((n) => ({ id: ISSUES[n]!.id, number: n, repository_url: `https://api.github.com/repos/${named}` })));
           if (method === 'POST') {
             const n = byId(JSON.parse(input!).issue_id);
             if (ISSUES[n]?.pull_request) return fail('gh: Validation Failed: Source issue may only be an issue (HTTP 422)');
@@ -336,6 +340,14 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
     return { calls, body: () => text, syncSpy };
   }
   const gh = () => new GitHubForgeAdapter('o/r');
+
+  test('an edge that names this repo in another letter case is this repo\'s; another repo stays another', async () => {
+    github('ok', 'O/R');
+    expect((await gh().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([native(issue(12, 'o/r'))]);
+    spies.splice(0).forEach((s) => s.mockRestore());
+    github('ok', 'O/R2');
+    expect((await gh().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([native(issue(12, 'O/R2'))]);
+  });
 
   test('reads blocked_by on the ISSUE, not on its PR', async () => {
     const f = github();
@@ -581,7 +593,7 @@ describe('GitHub getDependencies / setDependencies (REST)', () => {
 });
 
 describe('Gitea getDependencies / setDependencies (gt api)', () => {
-  const blocker = (number: number) => ({ number, pull_request: null, repository: { full_name: 'owner/repo' } });
+  const blocker = (number: number, repo = 'owner/repo') => ({ number, pull_request: null, repository: { full_name: repo } });
   function gitea(mode: 'ok' | '404' | '403' = 'ok', blockers = [blocker(12)], cap = 50) {
     const calls: string[] = [];
     let text = 'Closes #9';
@@ -614,6 +626,11 @@ describe('Gitea getDependencies / setDependencies (gt api)', () => {
     expect(await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(issue(12, 'owner/repo'))] });
   });
 
+  test('reads its own repo in another letter case as this repo', async () => {
+    gitea('ok', [blocker(12, 'Owner/Repo'), blocker(13, 'Owner/Other')]);
+    expect((await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([native(issue(12, 'owner/repo')), native(issue(13, 'Owner/Other'))]);
+  });
+
   test('reads every blocker on a server that caps its pages', async () => {
     gitea('ok', [blocker(12), blocker(13), blocker(14)], 2);
     expect((await giteaAdapter().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([12, 13, 14].map((n) => native(issue(n, 'owner/repo'))));
@@ -638,9 +655,9 @@ describe('Gitea getDependencies / setDependencies (gt api)', () => {
 });
 
 describe('GitLab getDependencies / setDependencies (glab api)', () => {
-  function gitlab(mode: 'ok' | '404' | '403' = 'ok') {
+  function gitlab(mode: 'ok' | '404' | '403' = 'ok', named = 'group/app') {
     const calls: string[] = [];
-    let blocks = [{ id: 81, blocking_merge_request: { iid: 12, references: { full: 'group/app!12' } } }];
+    let blocks = [{ id: 81, blocking_merge_request: { iid: 12, references: { full: `${named}!12` } } }];
     let text = 'Closes #9';
     spies.push(
       spyOn(glabCli, 'runGlabText').mockImplementation((args: string[]) => {
@@ -668,6 +685,11 @@ describe('GitLab getDependencies / setDependencies (glab api)', () => {
   test('reads blocking merge requests of the MR', async () => {
     gitlab();
     expect(await glab().getDependencies({ issue: 9, pr: 5 })).toEqual({ native: true, blockedBy: [native(pr(12, 'group/app'))] });
+  });
+
+  test('reads its own project in another letter case as this project', async () => {
+    gitlab('ok', 'Group/App');
+    expect((await glab().getDependencies({ issue: 9, pr: 5 })).blockedBy).toEqual([native(pr(12, 'group/app'))]);
   });
 
   test('a merge request blocker is native (by global id); an issue blocker is a body line', async () => {
@@ -771,6 +793,7 @@ describe('GitHub sub-issues (REST)', () => {
           if (mode === 'foreign') {
             return ok([
               { number: 7, repository_url: 'https://api.github.com/repos/o/r' },
+              { number: 8, repository_url: 'https://api.github.com/repos/O/R' },
               { number: 9, repository_url: 'https://api.github.com/repos/other/repo' },
             ]);
           }
@@ -792,7 +815,7 @@ describe('GitHub sub-issues (REST)', () => {
 
   test('a child that lives in another repo is dropped from the list', async () => {
     sub('foreign');
-    expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [7] });
+    expect(await gh().getSubIssues(1)).toEqual({ supported: true, children: [7, 8] });
   });
 
   test('a repo without the feature (404) is unsupported, a 403 throws', async () => {

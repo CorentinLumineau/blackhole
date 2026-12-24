@@ -37,7 +37,7 @@ import {
   type PhaseResult,
   type PhaseTarget,
 } from './phase.ts';
-import { isUnavailable, readDependencies, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
+import { isUnavailable, readDependencies, repoAsNamed, writeDependencies, type BodyChannel, type NativeDependencyChannel, type NativeEdge } from './dependencies.ts';
 import type {
   ClaimLease,
   ClaimResult,
@@ -397,10 +397,14 @@ export class GitHubForgeAdapter implements ForgeAdapter {
         throw forgeSpawnFailure(result, `reading the sub-issues of issue #${parent} failed`);
       }
       const rows = parseForgeJson<Array<{ number: number; repository_url?: string }>>(result.stdout, `gh api GET ${endpoint}`) ?? [];
-      children.push(...rows.filter((row) => !row.repository_url || row.repository_url.endsWith(`/repos/${this.repo}`)).map((row) => row.number));
+      children.push(...rows.filter((row) => this.repoOf(row) === this.repo).map((row) => row.number));
       if (rows.length < BLOCKER_PAGE) return { supported: true, children };
     }
     throw new Error(`issue #${parent} lists more than ${BLOCKER_PAGE * BLOCKER_MAX_PAGES} sub-issues`);
+  }
+
+  private repoOf(row: { repository_url?: string }): string {
+    return repoAsNamed(row.repository_url?.split('/repos/')[1], this.repo);
   }
 
   private async subIssueId(child: number): Promise<number> {
@@ -443,7 +447,7 @@ export class GitHubForgeAdapter implements ForgeAdapter {
           }
           const rows = parseForgeJson<RestBlockerRow[]>(result.stdout, `gh api GET ${url}`) ?? [];
           for (const row of rows) {
-            const repo = row.repository_url?.split('/repos/')[1] ?? this.repo;
+            const repo = this.repoOf(row);
             this.issueIdCache.set(`${repo}#${row.number}`, { id: row.id, isPr: Boolean(row.pull_request) });
             edges.push({ ref: { repo, number: row.number, kind: row.pull_request ? 'pr' : 'issue' }, handle: row.id });
           }

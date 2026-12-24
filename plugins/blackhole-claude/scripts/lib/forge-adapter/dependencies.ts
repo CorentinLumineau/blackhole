@@ -30,6 +30,13 @@ export interface BodyChannel {
   write(pr: number, body: string): void | Promise<void>;
 }
 
+/**
+ * The repo a forge or a body line names, spelled as `own` when it is that repo. A forge ignores letter case in a request
+ * but answers with its canonical spelling, while refs are compared exactly. An absent name means `own`.
+ */
+export const repoAsNamed = (named: string | null | undefined, own: string): string =>
+  !named || named.toLowerCase() === own.toLowerCase() ? own : named;
+
 /** GitLab numbers issues (`#N`) and merge requests (`!N`) apart; GitHub and Gitea share one sequence. */
 const sigil = (ref: DependencyRef, forge: ForgeType): '#' | '!' => (forge === 'gitlab' && ref.kind === 'pr' ? '!' : '#');
 
@@ -66,7 +73,7 @@ export const parseBodyRefs = (body: string, repo: string, forge: ForgeType): Dep
   const refs: DependencyRef[] = [];
   for (const line of body.split('\n')) {
     const m = line.trim().match(LINE_RE[forge]);
-    if (m) refs.push({ repo: m[1] ?? repo, number: Number(m[3]), kind: m[2] === '!' ? 'pr' : 'issue' });
+    if (m) refs.push({ repo: repoAsNamed(m[1], repo), number: Number(m[3]), kind: m[2] === '!' ? 'pr' : 'issue' });
   }
   return dedupeRefs(refs, forge);
 };
