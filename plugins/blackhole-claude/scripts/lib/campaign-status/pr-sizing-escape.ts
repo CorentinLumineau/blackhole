@@ -1,9 +1,10 @@
 import type { LedgerFinding, LedgerJson, MergedPr, QueueIssue, QueueJson } from './types.ts';
 
 export type PrSizingEscapeBucket = {
-  merged_prs: number;
-  /** BLOCK-severity findings created after merge and tied to that PR or a closed issue. */
-  post_merge_regressions: number;
+  /** Merged PRs whose merge was read from the forge; null when the merged PRs were not read. */
+  merged_prs: number | null;
+  /** BLOCK-severity findings created after merge and tied to that PR or a closed issue; null when the merged PRs were not read. */
+  post_merge_regressions: number | null;
   /** `post_merge_regressions / merged_prs`; null when there is nothing to compare. */
   escape_rate: number | null;
 };
@@ -13,9 +14,7 @@ export type PrSizingEscapeRate = {
   singleton: PrSizingEscapeBucket;
 };
 
-const DONE = new Set(['merged', 'closed']);
-
-const emptyBucket = (): PrSizingEscapeBucket => ({ merged_prs: 0, post_merge_regressions: 0, escape_rate: null });
+const NOT_READ: PrSizingEscapeBucket = { merged_prs: null, post_merge_regressions: null, escape_rate: null };
 
 const isBlockFinding = (f: LedgerFinding): boolean => {
   const sev = (f.severity ?? '').toUpperCase();
@@ -31,11 +30,8 @@ function closesForPr(pr: MergedPr, issues: Record<string, QueueIssue>): number[]
 }
 
 function isGroupedPr(closes: number[], issues: Record<string, QueueIssue>, prNumber: number): boolean {
-  if (closes.length > 1) return true;
-  for (const issue of Object.values(issues)) {
-    if (issue.pr === prNumber && (issue.group_members?.length ?? 0) >= 2) return true;
-  }
-  return false;
+  const entries = Object.values(issues).filter((issue) => issue.pr === prNumber);
+  return closes.length > 1 || entries.length > 1 || entries.some((issue) => (issue.group_members?.length ?? 0) >= 2);
 }
 
 function regressionsAfterMerge(
@@ -45,7 +41,6 @@ function regressionsAfterMerge(
   findings: LedgerFinding[],
 ): number {
   const mergedMs = Date.parse(mergedAt);
-  if (Number.isNaN(mergedMs)) return 0;
   const closed = new Set(closes);
   let n = 0;
   for (const f of findings) {
@@ -60,7 +55,8 @@ function regressionsAfterMerge(
 
 /**
  * Post-merge escape rate for grouped vs singleton PRs since `campaignStartedAt`.
- * Grouped: closes more than one issue or queue `group_members` length ≥ 2. Singleton: everything else.
+ * Grouped: closes more than one issue, has more than one queue entry, or queue `group_members` length ≥ 2. Singleton: everything else.
+ * Only `mergedPrs` counts: a queue entry carries no merge time, so its later findings could not be told from its earlier ones.
  */
 export function computePrSizingEscapeRate(
   queue: QueueJson,
@@ -68,36 +64,15 @@ export function computePrSizingEscapeRate(
   mergedPrs: MergedPr[] | null,
   campaignStartedAt: string | null,
 ): PrSizingEscapeRate {
-  const out: PrSizingEscapeRate = { grouped: emptyBucket(), singleton: emptyBucket() };
-  const findings = ledger.findings ?? [];
+  if (mergedPrs === null) return { grouped: NOT_READ, singleton: NOT_READ };
   const issues = queue.issues ?? {};
   const startMs = campaignStartedAt ? Date.parse(campaignStartedAt) : Number.NaN;
+  const prs = mergedPrs.filter((p) => !Number.isNaN(Date.parse(p.mergedAt)) && !(Date.parse(p.mergedAt) < startMs));
 
-  const catalog = new Map<number, MergedPr>();
-  for (const p of mergedPrs ?? []) {
-    if (!Number.isNaN(startMs) && Date.parse(p.mergedAt) < startMs) continue;
-    catalog.set(p.number, p);
-  }
-  for (const [key, issue] of Object.entries(issues)) {
-    if (!DONE.has(issue.status ?? '') || issue.pr == null || catalog.has(issue.pr)) continue;
-    const closes = issue.group_members ?? [Number(key)];
-    catalog.set(issue.pr, {
-      number: issue.pr,
-      title: issue.title ?? '',
-      mergedAt: queue.refreshed_at ?? new Date(0).toISOString(),
-      closes,
-    });
-  }
-
-  for (const pr of catalog.values()) {
-    const closes = closesForPr(pr, issues);
-    const bucket = isGroupedPr(closes, issues, pr.number) ? out.grouped : out.singleton;
-    bucket.merged_prs += 1;
-    bucket.post_merge_regressions += regressionsAfterMerge(pr.mergedAt, closes, pr.number, findings);
-  }
-
-  for (const bucket of [out.grouped, out.singleton]) {
-    bucket.escape_rate = bucket.merged_prs === 0 ? null : bucket.post_merge_regressions / bucket.merged_prs;
-  }
-  return out;
+  const rate = (grouped: boolean): PrSizingEscapeBucket => {
+    const inBucket = prs.map((pr) => ({ pr, closes: closesForPr(pr, issues) })).filter(({ pr, closes }) => isGroupedPr(closes, issues, pr.number) === grouped);
+    const regressions = inBucket.reduce((n, { pr, closes }) => n + regressionsAfterMerge(pr.mergedAt, closes, pr.number, ledger.findings ?? []), 0);
+    return { merged_prs: inBucket.length, post_merge_regressions: regressions, escape_rate: inBucket.length === 0 ? null : regressions / inBucket.length };
+  };
+  return { grouped: rate(true), singleton: rate(false) };
 }

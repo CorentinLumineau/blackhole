@@ -60,6 +60,13 @@ describe('buildComparison', () => {
     expect(byBranch.initiative.prs).toBe(1);
   });
 
+  test('the escape footer counts the PRs of the table only, not the other done entries of the queue', () => {
+    const prs = [{ number: 900, body: 'Closes #900', mergedAt: '2026-11-20T00:00:00Z' }];
+    const others = { '901': { status: 'merged', pr: 901 }, '902': { status: 'merged', pr: 902 } };
+    const table = buildComparison({ prs, queue: { issues: others }, ledger: { findings: [] } });
+    expect(table.pr_sizing_escape.singleton.merged_prs).toBe(1);
+  });
+
   test('escape column matches computePrSizingEscapeRate', () => {
     const merged = prs.map((p) => ({ number: p.number, title: p.title ?? '', mergedAt: p.mergedAt ?? '' }));
     expect(table.pr_sizing_escape).toEqual(computePrSizingEscapeRate(queue, ledger, merged, null));
