@@ -1425,6 +1425,39 @@ describe('#2956 a dependency the queue does not list is read from the forge', ()
   });
 });
 
+describe('#3137 on GitLab a merge request shares its number with an unrelated issue', () => {
+  const merged = prRow(42, { state: 'MERGED', mergedAt: NOW });
+  const sync = (script: Parameters<typeof fakeForge>[0]) => runForgeSync(campaign(), { adapter: fakeForge({ prs: { all: [merged] }, ...script }), now: NOW });
+  const landedDeps = () => (read('queue.json') as unknown as QueueJson).issues!['10'].landed_deps;
+  const dependent = issue(10, { body: 'Depends on #42' });
+
+  test('#3137 the merged MR does not land the open issue, listed or not', async () => {
+    await sync({ forge: 'gitlab', issues: [dependent], issueViews: { 42: issue(42) } });
+    expect(landedDeps()).toBeUndefined();
+    await sync({ forge: 'gitlab', issues: [dependent, issue(42, { milestone: { title: 'other' } })] });
+    expect(landedDeps()).toBeUndefined();
+  });
+
+  test('#3137 the closed issue behind the MR number is read and lands', async () => {
+    await sync({ forge: 'gitlab', issues: [dependent], issueViews: { 42: issue(42, { state: 'CLOSED' }) } });
+    expect(landedDeps()).toEqual([42]);
+  });
+
+  test('#3137 a blocked entry is not released by the merged MR of its blocker\'s number', async () => {
+    const blocked = { title: 't', status: 'blocked', phase: 'plan', blocked_by: [42], notes: 'waits on #42', route: {} };
+    fs.writeFileSync(path.join(campaign(), 'queue.json'), JSON.stringify({ refreshed_at: NOW, campaign_started_at: NOW, issues: { '10': blocked } }));
+    const r = await sync({ forge: 'gitlab', issues: [issue(10)], issueViews: { 42: issue(42) } });
+    expect(r.rechecked).toEqual([]);
+    const same = await sync({ forge: 'github', issues: [issue(10)] });
+    expect(same.rechecked).toEqual([{ issue: 10, reason: 'blocker-landed', ref: '#42' }]);
+  });
+
+  test('#3137 where one series numbers both, the merged pull request still lands it', async () => {
+    await sync({ forge: 'github', issues: [dependent] });
+    expect(landedDeps()).toEqual([42]);
+  });
+});
+
 describe('two holders on one shared queue, with real claim refs', () => {
   const HOUR = 3_600_000;
   const script = path.join(import.meta.dir, 'wave-plan.ts');

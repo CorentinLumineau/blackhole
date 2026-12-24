@@ -944,6 +944,28 @@ describe('syncQueue — last_review', () => {
   });
 });
 
+describe('syncQueue — ci_watch', () => {
+  const red = { pr: 5825, head: 'aaa', state: 'needs-fix', awaiting_since: '2026-11-17T10:00:00Z', settled_at: '2026-11-17T10:09:00Z' };
+  const queue = (review: { status: string; head_sha: string } | undefined): QueueJson =>
+    ({ issues: { '42': { title: 't', status: 'in-flight', phase: 'review', pr: 5825, notes: null, route: {}, ci_watch: red, ...(review ? { last_review: { ...review, at: '2026-11-17T11:00:00Z' } } : {}) } } }) as unknown as QueueJson;
+  const own = (extra: Partial<ForgePr> = {}) => pr(5825, { body: 'Closes #42', headRefName: 'blackhole/issue-42', headRefOid: 'aaa', ...extra });
+
+  test('a red verdict of an older head is removed, so the approved pull request goes to the merge gate and not to another CI fix', () => {
+    const approved = queue({ status: 'approved', head_sha: 'bbb' });
+    expect(drainStep(approved.issues!['42'])).toEqual({ kind: 'worker', step: 'ci-fix', weight: 'heavy' });
+    const entry = sync({ queue: approved, issues: [issue(42)], prs: [own({ headRefOid: 'bbb' })] }).queue.issues['42'];
+    expect(entry).not.toHaveProperty('ci_watch');
+    expect(drainStep(entry)).toEqual({ kind: 'action', action: 'merge-gate', weight: 'light' });
+  });
+  test('kept on an unchanged head', () => {
+    expect(sync({ queue: queue(undefined), issues: [issue(42)], prs: [own()] }).queue.issues['42'].ci_watch).toEqual(red as never);
+  });
+  test('kept when the sync read no head', () => {
+    const { headRefOid: _omit, ...bare } = own();
+    expect(sync({ queue: queue(undefined), issues: [issue(42)], prs: [bare] }).queue.issues['42'].ci_watch).toEqual(red as never);
+  });
+});
+
 describe('syncQueue — a dated ai-review label', () => {
   const stale = { label: 'LGTM', head: 'bbb', current: false, updated_at: null };
   const run = (notes: string | null, read: VerdictRead = stale) =>

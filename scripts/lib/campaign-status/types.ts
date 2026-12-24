@@ -33,6 +33,12 @@ export type ScoreBasis = { deps: Record<string, string>; pr: number | null };
 /** The campaign's own review verdict for the PR, written at review triage (`phase-review.md`); `pr_facts.verdict` stays the `ai-review:*` label only. */
 export type LastReview = { status: 'approved' | 'changes_requested' | 'rethink'; head_sha?: string | null; at: string };
 
+/**
+ * The remote CI of the entry's `pr` under `pipeline.ci_mode: async`, on one head: written by `scripts/ci-drain.ts` alone, live only while `pr` equals the entry's.
+ * `ready` means CI is green there, not that the merge gate passed. `settled_at` is null while the head waits.
+ */
+export type CiWatch = { pr: number; head: string; state: 'awaiting-ci' | 'ready' | 'needs-fix' | 'merged'; awaiting_since: string; settled_at: string | null; stuck?: true };
+
 export type QueueIssue = {
   title?: string;
   phase?: string;
@@ -44,6 +50,7 @@ export type QueueIssue = {
   pr_facts?: PrFacts;
   /** The campaign's own review verdict, the fallback when the PR carries no `ai-review:*` label; the forge sync preserves it (`queue-dag.md` § Per-issue fields). */
   last_review?: LastReview | null;
+  ci_watch?: CiWatch;
   /** Live worker stamp, written through the state guard at spawn and cleared at triage; a stamped entry is held `running`. */
   dispatch?: { receipt_id: string; role: string; step: string; at: string };
   /** The number of acceptance criteria in the issue body (`acceptanceItems`), refreshed by the forge sync. */

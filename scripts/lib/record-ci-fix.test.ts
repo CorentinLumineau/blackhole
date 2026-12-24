@@ -1,0 +1,115 @@
+import { describe, expect, test } from 'bun:test';
+import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { drainStep } from './pareto-order.ts';
+import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
+
+const HEAD = 'a'.repeat(40);
+const now = '2026-12-24T10:00:00.000Z';
+const diagnosis = (over: Record<string, unknown> = {}) => ({
+  classification: 'genuine',
+  failing_jobs: [{ id: 1, name: 'Protocol Conformance', conclusion: 'failure', workflowName: 'CI', runId: 9 }],
+  step_logs: [{ jobId: 1, jobName: 'Protocol Conformance', stepName: 'bun test', log: 'boom' }],
+  run_ids: [9],
+  failing_checks: [{ check: 'Protocol Conformance', fingerprint: 'f', failingPaths: ['scripts/a.test.ts'] }],
+  ...over,
+});
+const queue = (entry: Record<string, unknown> = {}) => ({
+  refreshed_at: 'x',
+  issues: { '7': { status: 'in-flight', phase: 'review', pr: 12, review_iteration: 0, ...entry } },
+});
+const ledger = (findings: Record<string, unknown>[] = [], nextId = 5) => ({ refreshed_at: 'x', next_id: nextId, findings });
+const plan = (over: Record<string, unknown> = {}) =>
+  planRecordCiFix({ diagnosis: diagnosis(), ledger: ledger(), queue: queue(), issue: 7, pr: 12, head: HEAD, now, ...over } as any);
+const recorded = (over: Record<string, unknown> = {}) => {
+  const p = plan(over);
+  if (!p.ok || !p.recorded) throw new Error(`expected a recorded plan: ${JSON.stringify(p)}`);
+  return p;
+};
+
+describe('planRecordCiFix', () => {
+  test('a genuine diagnosis appends the V-CI-01 row and routes the entry back to implement', () => {
+    const p = recorded();
+    expect(p.round).toBe('started');
+    const entry = p.queue.issues['7'];
+    expect(entry).toMatchObject({ phase: 'implement', status: 'ready', notes: 'ci-red', review_iteration: 1 });
+    expect(entry.last_ci_fix).toEqual({ pr: 12, head_sha: HEAD, at: now });
+    expect(p.ledger.findings).toHaveLength(1);
+    expect(p.ledger.findings[0]).toMatchObject({ id: 'F-00005', vcode: 'V-CI-01', severity: 'BLOCK', phase: 'review', issue_ref: 7, pr_ref: 12, status: 'open', file: 'scripts/a.test.ts' });
+    expect(p.ledger.findings[0].summary).toContain('Protocol Conformance');
+    expect(p.ledger.next_id).toBe(6);
+  });
+
+  test('the routed entry leaves the review step for the implement step', () => {
+    const p = recorded({ queue: queue({ review_iteration: 1 }) });
+    expect(p.queue.issues['7'].review_iteration).toBe(2);
+    expect(drainStep(p.queue.issues['7'])).not.toBe('merge-gate');
+  });
+
+  test('the same pull request and head recorded twice counts once', () => {
+    const first = recorded();
+    expect(plan({ queue: first.queue, ledger: first.ledger })).toEqual({ ok: true, recorded: false });
+  });
+
+  test('a new head on the same pull request is a new round', () => {
+    const first = recorded();
+    const second = recorded({ queue: first.queue, ledger: first.ledger, head: 'b'.repeat(40) });
+    expect(second.queue.issues['7'].review_iteration).toBe(2);
+    expect(second.ledger.findings).toHaveLength(2);
+  });
+
+  test('at the round limit it starts no round: the row is kept and the entry waits for the owner', () => {
+    const p = recorded({ queue: queue({ review_iteration: MAX_REVIEW_ITERATIONS, phase: 'review', status: 'in-flight' }) });
+    expect(p.round).toBe('exhausted');
+    const entry = p.queue.issues['7'];
+    expect(entry.review_iteration).toBe(MAX_REVIEW_ITERATIONS);
+    expect(entry.phase).toBe('review');
+    expect(entry.status).toBe('in-flight');
+    expect(entry.notes).toBe(exhaustedNote(12, MAX_REVIEW_ITERATIONS));
+    expect(entry.notes).toMatch(/^awaiting-user:/);
+    expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  test('one round below the limit still starts a round, and the next one stops', () => {
+    const last = recorded({ queue: queue({ review_iteration: MAX_REVIEW_ITERATIONS - 1 }) });
+    expect(last.round).toBe('started');
+    expect(last.queue.issues['7'].review_iteration).toBe(MAX_REVIEW_ITERATIONS);
+    const stopped = recorded({ queue: last.queue, ledger: last.ledger, head: 'c'.repeat(40) });
+    expect(stopped.round).toBe('exhausted');
+  });
+
+  test.each([
+    ['undiagnosed', diagnosis({ classification: 'undiagnosed' })],
+    ['environment without the rerun', diagnosis({ classification: 'environment' })],
+    ['an unknown classification', diagnosis({ classification: 'maybe' })],
+    ['a missing diagnosis', null],
+  ])('%s is refused with no plan', (_n, bad) => {
+    const p = plan({ diagnosis: bad });
+    expect(p.ok).toBe(false);
+    expect('ledger' in p).toBe(false);
+    expect('queue' in p).toBe(false);
+  });
+
+  test('an environment diagnosis is accepted once the caller says the rerun was used', () => {
+    expect(recorded({ diagnosis: diagnosis({ classification: 'environment' }), environmentRerunUsed: true }).round).toBe('started');
+  });
+
+  test('an issue absent from queue.json is refused', () => {
+    expect(plan({ issue: 99 })).toEqual({ ok: false, reason: 'issue #99 is not in queue.json' });
+  });
+
+  test('a missing ledger starts one, and an absent review_iteration counts from 0', () => {
+    const q = queue();
+    delete (q.issues['7'] as any).review_iteration;
+    const p = recorded({ ledger: null, queue: q });
+    expect(p.ledger.findings[0].id).toBe('F-00001');
+    expect(p.queue.issues['7'].review_iteration).toBe(1);
+  });
+
+  test('the inputs are not mutated', () => {
+    const q = queue();
+    const l = ledger();
+    const before = JSON.stringify([q, l]);
+    recorded({ queue: q, ledger: l });
+    expect(JSON.stringify([q, l])).toBe(before);
+  });
+});

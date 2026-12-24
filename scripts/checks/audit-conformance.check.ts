@@ -21,7 +21,8 @@ export const AUDIT_CONFORMANCE_EXEMPT_PATHS: string[] = [
   'scripts/verify.audit-conformance.test.ts',
 ];
 
-const AUTO_MODE = /AUTO_MODE|--auto\b/;
+// `--auto-merge` is a flag of the GitLab CLI, not Mercure's.
+const AUTO_MODE = /AUTO_MODE|--auto\b(?!-merge\b)/;
 const NON_DEPENDENCY = /\b(no|never|without|not|non-dependency|does not|sans|jamais)\b/i;
 
 export const findAutoModeCoupling = (files: SourceFile[]): { path: string; line: number; text: string }[] => {

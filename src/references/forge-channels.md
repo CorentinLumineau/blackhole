@@ -1,6 +1,6 @@
 # Forge Channels
 
-GitHub work reaches the forge through one of three channels. `.blackhole/run-context.json`
+A Gitea or GitLab repo has its own rows: § Gitea and GitLab. GitHub work reaches the forge through one of three channels. `.blackhole/run-context.json`
 records which one this run uses (`route.forge_channel`, `run-context.md`). The decision is in
 `documentation/decisions/ADR-048-github-rest-forge-channel.md`.
 
@@ -75,3 +75,35 @@ to date) tells the operator to push the child branch. The repo's merge switches 
 
 Always pass the head sha when merging over REST or MCP. The merge is then refused if the PR moved
 since the merge gate read it, the same guard `gh pr merge --match-head-commit` gives.
+
+## Gitea and GitLab
+
+No `gh` command reaches these repos. Scripts go through the adapter (`scripts/lib/forge-adapter/gitea.ts`,
+`gitlab.ts`), except the ones that only know GitHub. For a step the playbooks write as a `gh` command, run the row
+below. `{repo}` is `owner/name`; `{project}` is the GitLab path with each `/` written `%2F`. A Gitea body goes on
+stdin: `gt api -X POST <endpoint> --input - <<<'<json>'`, and `GITEA_CLI_HOST=<host>` in front picks the instance. Every
+`glab mr` and `glab issue` call also carries `--repo <group/project>`.
+
+| Operation | Gitea (`gt api`) | GitLab (`glab`) |
+|-----------|------------------|-----------------|
+| Merge PR, pinned to the reviewed head | `POST repos/{repo}/pulls/N/merge` `{"do": "squash", "head_commit_id": "<green sha>", "delete_branch_after_merge": false}`. For another method, `do` is `merge` or `rebase` | `glab mr merge N --squash --sha <green sha> --auto-merge=false --yes`. For another method, leave `--squash` out (merge commit) or write `--rebase` |
+| View PR | `GET repos/{repo}/pulls/N` (head sha is `head.sha`) | `glab api projects/{project}/merge_requests/N` (head sha is `sha`; `merge_status: can_be_merged` means no conflict) |
+| List PRs | `GET repos/{repo}/pulls?state=open&page=N&limit=50` until a short page | `glab mr list --output json --per-page 100 --page N` until a short page |
+| PR checks | `GET repos/{repo}/commits/{sha}/status?page=N&limit=50` | `glab api projects/{project}/merge_requests/N/pipelines`, then `glab api projects/{project}/pipelines/<id>/jobs?per_page=100` and the pipeline's own `status`, which alone tells a failed child pipeline |
+| Create PR | `POST repos/{repo}/pulls` `{title, body, head, base}` | `glab api projects/{project}/merge_requests --method POST --input - --header 'Content-Type: application/json'` with `{title, description, source_branch, target_branch}` |
+| Comment | `POST repos/{repo}/issues/N/comments` `{body}`, issues and PRs alike | `glab issue note N --message …` or `glab mr note N --message …` |
+| Labels | `POST repos/{repo}/issues/N/labels` `{labels: [<id>]}`, `DELETE repos/{repo}/issues/N/labels/<id>` (ids from `GET repos/{repo}/labels`) | `glab issue update N` or `glab mr update N`, with `--label L` or `--unlabel L` |
+| Close issue | `PATCH repos/{repo}/issues/N` `{"state": "closed"}` | `glab issue close N` |
+
+- **Read the checks of that exact head first.** Run the "PR checks" row on `<green sha>` and merge only when every check has
+  passed. The pin compares commits only, and nothing in the merge rows looks at a pipeline or a status.
+- **Merge now, or not at all.** `glab mr merge` waits for a running pipeline and merges later unless `--auto-merge=false`
+  is given, and Gitea's `merge_when_checks_succeed` also schedules a later merge. Neither fits a gate that has read green CI.
+  Never send Gitea's `force_merge`.
+- **No merge row asks to delete the head branch.** From 1.25 on, Gitea falls back to the repository's own default when
+  `delete_branch_after_merge` is missing, so it is always sent. `glab` has no flag that refuses: the merge request's own
+  "delete source branch" setting still applies. It reads as `force_remove_source_branch`; the project setting only pre-fills
+  it on a new merge request.
+- **GitLab numbers merge requests apart from issues.** `#N` is an issue and `!N` a merge request; one never stands for the other.
+- The merge rows, field names included, come from Gitea's `MergePullRequestForm` source and the `glab mr merge` manual page.
+  They were not run on a real instance: read the PR back after the first merge before you write `merged`.

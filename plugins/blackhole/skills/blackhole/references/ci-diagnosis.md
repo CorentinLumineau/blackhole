@@ -77,6 +77,22 @@ transient handling upstream.
 Classification is **deterministic in-script** — the orchestrator does not LLM-reclassify CI
 output.
 
+## Stuck head
+
+A head under `pipeline.ci_mode: async` whose `ci_watch.stuck` is `true` has waited `STUCK_AFTER_MS` (two hours) with no verdict: a check that
+never finishes, or a head with no check at all (a workflow that never triggered, a path filter that skipped every job, a runner that never
+picked the job up). `blocking` mode caps its wait at 20 minutes and does not reach this section. Run `scripts/ci-diagnosis.ts --pr <n>`
+once, inline, then:
+
+| Case | Evidence | Action |
+|------|----------|--------|
+| Check never finishes | `gh pr checks <n>` lists a check `IN_PROGRESS` or `QUEUED` for the whole wait | One `gh run cancel <run-id>` then `gh run rerun <run-id>` per diagnosis (the one rerun of § Environment repair, not an extra one). A rerun does not clear `stuck`: the head stays held for the owner on the same head while its checks stay pending, until a green or red read or a push clears it |
+| Head without checks | `gh pr checks <n>` prints no check, and `gh run list --commit <head>` lists no run | Push no empty commit. Comment on the PR naming the head, record `ci-diagnosis: no-checks pr=<n>` in the entry's `notes`, and leave the head held for the owner |
+| Still stuck after the rerun | The next drain reports `stuck` again | Comment on the PR with the check names and park the entry for the owner (`awaiting-user:` note). Never loop on reruns |
+
+`drainStep` already holds the entry as `owner`, so no worker is spawned and `wave-plan.ts plan` no longer prints `rest: wait-ci` for it.
+Only a green result, a red result (diagnose it as above) or a push clears `stuck` on the next `ci-drain.ts` read. A rerun that stays pending does not: the head stays held for the owner.
+
 ## Trunk-red
 
 A genuine failure that is not the PR's own. `failing_checks[]` in the diagnosis JSON carries
@@ -103,11 +119,25 @@ On `trunk-red`:
 
 When classification is **genuine** (or environment repair is exhausted):
 
-1. **Ledger**: append `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
-   `summary`, failing job/step names, PR number). Every diagnosis is recorded — never drop.
-2. **`queue.json`**: set `phase: implement`, `status: ready`, `notes: "ci-red"`, `review_iteration += 1`
-   for the issue. Without the token an approved PR is planned as `merge-gate`, not as a CI fix; it is
-   cleared per `merge-gate.md` § Refusal note tokens.
+Run the diagnosis to a file, then record the round with one script call (ADR-003: both writes are a pure
+function of files, so no turn does them by hand):
+
+```bash
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/ci-diagnosis.ts --pr <P> > <diagnosis.json>
+bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <diagnosis.json> [--environment-rerun-used]
+```
+
+1. **Ledger**: it appends a `V-CI-01` `BLOCK` row (`phase: "review"`, classification word in
+   `summary`, failing job/step names, PR number). Every diagnosis that enters the fix loop is recorded — never drop; each new head appends its own row, and the newest open one is the row of § Implementer spawn framing.
+2. **`queue.json`**: in the same call it sets `phase: implement`, `status: ready`, `notes: "ci-red"`,
+   `review_iteration += 1` for the issue. Without the token an approved PR is planned as `merge-gate`,
+   not as a CI fix; it is cleared per `merge-gate.md` § Refusal note tokens.
+   - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
+     convergence) it starts no other round: the row is still appended and the entry gets an
+     `awaiting-user:` note, so `drainStep` holds it for the owner (`round: "exhausted"` in the output).
+   - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).
+   - **Refusals** (exit 1, nothing written): an `undiagnosed` result, and an `environment` one unless
+     `--environment-rerun-used` says the one repair rerun was spent. A refused queue write restores the ledger.
 3. **STOP** merge protocol steps 3–5 for this turn — do not attempt `gh pr merge`.
 4. **Spawn implementer** on the next scheduling pass with CI context (below), or continue the
    warm one per `orchestrator-delegation.md` § Fix-round continuation (SendMessage).
@@ -159,7 +189,7 @@ Before routing Genuine, when classification is **environment**:
 
 1. Pick the first `run_ids[]` entry from the diagnosis JSON.
 2. Run `gh run rerun <run-id>` once (same `&&`-chained convention as `phase-loop.md` step 2.1).
-3. Resume the background CI-wait poller (`merge-gate.md` § CI-wait poller).
+3. Resume the background CI-wait poller (`merge-gate.md` § CI-wait poller), or under `pipeline.ci_mode: async` leave the rerun to the next drain pass (`ci-pipeline.md`).
 4. If the rerun does not reach green within the poller cap, re-invoke diagnosis — environment
    repair is exhausted; route as Genuine per Fix-loop routing above.
 

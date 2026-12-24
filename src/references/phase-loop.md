@@ -14,6 +14,7 @@
 - [ ] `bun run scripts/roadmap.ts` before the checkpoint commit: rewrites the consumer roadmap (`roadmap.path`) only when the ranking changed, so it rides the checkpoint PR; no `roadmap.path` = no-op, no extra PR (`config-template.md`)
 - [ ] Spawn parallel batch (up to parallel_max) — one turn, end turn (capped to `incident_mode.parallel_max_override` — default 1 — incident-issue-only, when incident mode is active; see `orchestrator-runtime.md` § Incident Mode)
 - [ ] Ready set empty, nothing in flight, only items parked on owner decisions left? → end the turn on `N decisions waiting — run /blackhole decide` (`decision-parking.md` § The choke point): not complete, no wake-up armed for it, and keep-awake released (`campaign-record.ts keep-awake --workers 0`, `keep-awake.md`)
+- [ ] `wave-plan.ts plan` prints `rest: wait-ci`? → only CI is left (`pipeline.ci_mode: async`): arm one wake in 10 minutes, then drain and plan again (`ci-pipeline.md`)
 - [ ] `wave-plan.ts plan` prints `rest: wait-foreign`? → another lane holds what is left: arm one wake in 30 minutes, then sync and plan again; never end the run on it (`queue-dag.md` § Steps 4-5)
 - [ ] Open issues + open PRs both zero? → campaign complete
 ```
@@ -134,7 +135,7 @@ D5 narrowing as Step 0.5 above).
 Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-slug <owner/repo> --repo-root <abs>`: on exit `1` (a member that is not the bottom of its native stack) **STOP** this issue's merge for the turn and report the reason verbatim; exit `3` is a could-not-decide STOP, never a pass. A native member is merged only as the bottom and never retargeted.
 
 1. `gh pr view <n> --json headRefOid` equals local HEAD (opt-in `wave_scheduling.pr_sizing.batch_verify` with `batch_gate_allows`: `merge-gate.md` § 9 may settle steps 1-2 once for a merge batch, merged with `--match-head-commit <verified sha>`; otherwise per PR as below)
-2. CI-wait (on `ci_wait: pr-events`, wait for the PR's CI event instead, per
+2. CI-wait (with `pipeline.ci_mode: async`, one read and no wait: `ci-pipeline.md` § Merge protocol under `async`; on `ci_wait: pr-events`, wait for the PR's CI event instead, per
    `project-thread-mode.md` § CI wait): a detached background poll, never a foreground agent sleep. With
    `decisions.owner_gate.gate_workflow` set, `bun run scripts/pr-readiness.ts --json <n>` must reach an empty
    `blocking_reasons` (a failed check outside `merge_ready.ignored_checks` blocks); without it, `gh pr checks <n>` must reach green
@@ -212,7 +213,7 @@ Then run `bun run scripts/native-stack.ts guard --action merge --pr <n> --repo-s
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` (mid-stack refusal, or a failed async merge) is no merge: never write `merged`; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`
    means merge-async succeeded; exit `0` with `"transport":"sync"` means use `gh pr merge <flag>
-   --match-head-commit <green sha>` (if `--match-head-commit` refuses, **STOP** this PR for the turn) where
+   --match-head-commit <green sha>` (Gitea, GitLab: `forge-channels.md` § Gitea and GitLab; if `--match-head-commit` refuses, **STOP** this PR for the turn) where
    `<flag>` comes from `bun run scripts/stack-repair.ts merge-method --queue <abs queue.json> --repo-slug
    <owner/repo> --forge <config.forge> --issue <N>`: `--merge` when the PR has open stacked children and
    the repo allows merge commits, `--squash` otherwise; exit 3 (`hold: true`) when the repo's merge
@@ -320,6 +321,7 @@ For issue N, PR P:
    their own computed Priority rank in step 2's descending sort — this step only decides
    *whether a wave fires this turn*, not queue ordering.
 1. Run forge sync, then score what it ingested unscored or changed: `bun run scripts/pareto-score.ts detect`; when it lists issues, score them and run `apply` per `forge-sync.md` § Score on ingest and re-score, so the batch below ranks them by their own current priority
+   With `pipeline.ci_mode: async`, then run the drain pass (`ci-pipeline.md` § Drain pass).
 2. Build ready set per `queue-dag.md` and take the next wave from `bun run scripts/wave-plan.ts plan [--lane <pinned>]` (`planWave`: merge actions, then drain, continuing and new units in Pareto order, with the gate verdicts of `orchestrator-runtime.md` § Spawn steps as `--pace`, `--usage` and `--resource`, plus `--gh-budget` when computed). An issue it holds `unscored` is never spawned: run `detect` and `apply` for it per `forge-sync.md` § Score on ingest and re-score, then plan again. A batch built any other way (a main-chat fan-out) must pass `bun run scripts/wave-plan.ts check-batch <issue,...> [--lane <pinned>]` before the spawn (`orchestrator-runtime.md` § Spawn).
 3. For each selected issue, set `in-flight`, spawn worker at correct phase:
    - New issues start at **handle** or **plan** if handle complete

@@ -1,0 +1,3 @@
+{"op":"pr-update-branch","number":22,"expected_head_sha":"<sha:3>","head_sha":"<sha:2>"}
+{"op":"check-run","sha":"<sha:1>","name":"unit","status":"completed","conclusion":"success","via":"event"}
+{"op":"pr-merge","number":21,"merge_method":"squash","via":"event"}

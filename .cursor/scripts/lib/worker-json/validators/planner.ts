@@ -17,6 +17,7 @@ import {
   isStringArray,
   pushEnumError,
   requireField,
+  validateObjectAt,
 } from '../predicates.ts';
 import { validateReformulation } from '../../reformulation-surface.ts';
 import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
@@ -25,27 +26,20 @@ import { validateArrayOf, validatePartialResult } from '../shared-validators.ts'
 // citation handle, never the kebab slug.
 const RULING_ID_PATTERN = /^R-\d{3}$/;
 
-function validateRulingConflictEntry(entry: unknown, path: string): string[] {
-  const errors: string[] = [];
+function validateRulingConflictEntry(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, entry) => {
+    requireField(errors, entry, 'ruling_id', isNonEmptyString, 'non-empty string');
+    if (isNonEmptyString(entry.ruling_id) && !RULING_ID_PATTERN.test(entry.ruling_id)) {
+      errors.push('ruling_id: expected format R-NNN (e.g. "R-007")');
+    }
 
-  if (!isObject(entry)) {
-    errors.push(`${path}: expected object`);
-    return errors;
-  }
+    requireField(errors, entry, 'summary', isNonEmptyString, 'non-empty string');
 
-  requireField(errors, entry, 'ruling_id', isNonEmptyString, 'non-empty string');
-  if (isNonEmptyString(entry.ruling_id) && !RULING_ID_PATTERN.test(entry.ruling_id)) {
-    errors.push('ruling_id: expected format R-NNN (e.g. "R-007")');
-  }
-
-  requireField(errors, entry, 'summary', isNonEmptyString, 'non-empty string');
-
-  requireField(errors, entry, 'suggested_disposition', isString, 'string');
-  if (isString(entry.suggested_disposition)) {
-    pushEnumError(errors, 'suggested_disposition', entry.suggested_disposition, RULING_DISPOSITIONS);
-  }
-
-  return errors.map((error) => `${path}.${error}`);
+    requireField(errors, entry, 'suggested_disposition', isString, 'string');
+    if (isString(entry.suggested_disposition)) {
+      pushEnumError(errors, 'suggested_disposition', entry.suggested_disposition, RULING_DISPOSITIONS);
+    }
+  });
 }
 
 // Both fields are optional (§ Database/API Schema Changes, plan issue-422): `rulings_checked_at`
@@ -69,47 +63,40 @@ function validateRulingConflicts(data: Record<string, unknown>, errors: string[]
   }
 }
 
-export function validateBrainstormChild(child: unknown, path: string): string[] {
-  const errors: string[] = [];
+export function validateBrainstormChild(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, child) => {
+    requireField(errors, child, 'title', isNonEmptyString, 'non-empty string');
+    requireField(errors, child, 'body', isNonEmptyString, 'non-empty string');
 
-  if (!isObject(child)) {
-    errors.push(`${path}: expected object`);
-    return errors;
-  }
-
-  requireField(errors, child, 'title', isNonEmptyString, 'non-empty string');
-  requireField(errors, child, 'body', isNonEmptyString, 'non-empty string');
-
-  if (!('acceptance_criteria' in child)) {
-    errors.push('acceptance_criteria: required');
-  } else if (!isStringArray(child.acceptance_criteria) || child.acceptance_criteria.length === 0) {
-    errors.push('acceptance_criteria: expected non-empty string[]');
-  }
-
-  requireField(errors, child, 'size_estimate', isString, 'string');
-  if (isString(child.size_estimate)) {
-    pushEnumError(errors, 'size_estimate', child.size_estimate, SIZE_ESTIMATES);
-  }
-
-  if (!('suggested_route' in child)) {
-    errors.push('suggested_route: required');
-  } else if (!isObject(child.suggested_route)) {
-    errors.push('suggested_route: expected object');
-  } else {
-    requireField(errors, child.suggested_route, 'task_type', isString, 'string');
-    if (isString(child.suggested_route.task_type)) {
-      pushEnumError(errors, 'suggested_route.task_type', child.suggested_route.task_type, TASK_TYPES);
+    if (!('acceptance_criteria' in child)) {
+      errors.push('acceptance_criteria: required');
+    } else if (!isStringArray(child.acceptance_criteria) || child.acceptance_criteria.length === 0) {
+      errors.push('acceptance_criteria: expected non-empty string[]');
     }
-    requireField(errors, child.suggested_route, 'plan_mode', isString, 'string');
-    if (isString(child.suggested_route.plan_mode)) {
-      pushEnumError(errors, 'suggested_route.plan_mode', child.suggested_route.plan_mode, PLAN_MODES);
+
+    requireField(errors, child, 'size_estimate', isString, 'string');
+    if (isString(child.size_estimate)) {
+      pushEnumError(errors, 'size_estimate', child.size_estimate, SIZE_ESTIMATES);
     }
-  }
 
-  requireField(errors, child, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
-  requireField(errors, child, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+    if (!('suggested_route' in child)) {
+      errors.push('suggested_route: required');
+    } else {
+      errors.push(...validateObjectAt(child.suggested_route, 'suggested_route', (routeErrors, route) => {
+        requireField(routeErrors, route, 'task_type', isString, 'string');
+        if (isString(route.task_type)) {
+          pushEnumError(routeErrors, 'task_type', route.task_type, TASK_TYPES);
+        }
+        requireField(routeErrors, route, 'plan_mode', isString, 'string');
+        if (isString(route.plan_mode)) {
+          pushEnumError(routeErrors, 'plan_mode', route.plan_mode, PLAN_MODES);
+        }
+      }));
+    }
 
-  return errors.map((error) => `${path}.${error}`);
+    requireField(errors, child, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+    requireField(errors, child, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+  });
 }
 
 function validatePlannerReadyBrainstormFields(data: Record<string, unknown>, errors: string[]): void {

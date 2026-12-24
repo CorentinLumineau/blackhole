@@ -254,12 +254,12 @@ after the transient 2-retry cap (`merge-gate.md` § CI-wait poller Reclassificat
 Permanent).
 
 **Dispatch**: orchestrator-inline, **not** a worker spawn — run
-`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine` only, apply `ci-diagnosis.md` § Fix-loop
-routing (ledger `V-CI-01` append, `queue.json` → `phase: implement`, `notes: "ci-red"`, `review_iteration += 1`,
-STOP merge steps 3–5); `environment` and `undiagnosed` follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
+`bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/ci-diagnosis.ts --pr <n>` foreground. On `genuine`, or on `environment` once the one repair rerun is spent, apply `ci-diagnosis.md` § Fix-loop
+routing through `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <diagnosis.json> [--environment-rerun-used]` (one call: ledger `V-CI-01` append, `queue.json` → `phase: implement`, `notes: "ci-red"`, `review_iteration += 1`; at `MAX_REVIEW_ITERATIONS` it parks the entry `awaiting-user:` instead),
+STOP merge steps 3–5; an unrepaired `environment` and `undiagnosed` (never recorded) follow `ci-diagnosis.md` § Classification taxonomy. Full taxonomy, environment repair rerun, and implementer
 spawn framing: `ci-diagnosis.md`.
 
-On this loop-back, beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
+On this loop-back (`round: started` in the script output; on `round: exhausted` the entry stays parked and the label is left alone), beside the `phase: implement` write, run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --set implement --issue <N> --pr <P>` (`forge-sync.md` § Phase labels).
 
 
 ## Design Autonomy Dispatch (ADR-010 D4)

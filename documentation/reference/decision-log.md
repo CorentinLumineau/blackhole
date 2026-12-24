@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -257,3 +257,10 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 3023 | approach | fixtures/evals/score-baseline.json | Write the baseline after the fixtures were recorded again, not before. | A baseline of stale recordings would accept the lost coverage as the new normal. |
 | 3023 | reuse | scripts/eval-record.ts | Reuse readJsonFile and the reviewer fixture's label rule. | The loaded worker spec holds derived fields that must not be written back, so the file is read again. |
 | 3023 | improvement | scripts/eval-record.ts | Code already clean. | The two writers share the one function that was needed. |
+| 3162 | root-cause | scripts/ci-drain.ts | Read the head again after the checks and leave the pull request unread when it moved. | prChecks takes a pull request number, so on GitLab and Gitea its answer belongs to the head of that moment, not to the head read before it. A checks read by commit would change every adapter for one caller. |
+| 3169 | root-cause | scripts/lib/forge-sync.ts | The forge sync removes a ci_watch whose commit is no longer the head of the pull request. | Only the CI drain replaced the watch, so a drain that could not read the pull request kept the verdict of the old commit. A head stored in pr_facts would be a second copy of what the sync already reads. |
+| 3169 | reuse | scripts/lib/forge-sync.ts | Same place, head and shape as the last_review rule. | Both facts belong to one commit and end with it. |
+| 3169 | improvement | src/references/ci-pipeline.md | The unread line also names heads that moved during the read. | The drain lists them there since #3162. |
+| 3170 | root-cause | scripts/lib/worker-json/predicates.ts, scripts/lib/worker-json/validators/hunter.ts, scripts/lib/worker-json/validators/router.ts, scripts/lib/worker-json/validators/auditor.ts, scripts/lib/worker-json/validators/planner.ts, scripts/lib/reformulation-surface.ts | validateObjectAt puts the path in front of every message of a nested object, and every nested validator uses it. | requireField writes a bare field name and left the path to each caller, so five files forgot it. One more map call per validator is the line they forgot. A path parameter on requireField would change more than 100 calls, and each nested one could forget to pass it. |
+| 3170 | reuse | scripts/lib/worker-json/shared-validators.ts | The shared validators that already added the path by hand use the helper too. | They repeated the same object check and the same last line nine times. validateArrayOf stays as it is: it already gives each entry its index. |
+| 3170 | improvement | scripts/lib/worker-json/shared-validators.ts | validateCriterionRow checks its row once instead of calling validateAcResult and testing the object again. | Both share checkAcResult, so the fields of an acceptance row are listed in one place. |

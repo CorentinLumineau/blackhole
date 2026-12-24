@@ -64,6 +64,8 @@ export type SyncInput = {
   /** Issue number (queue key) → the reviewed head its approved review carries over from (`readPromotedReviews`). Absent: none carries. */
   promotedReviews?: Record<string, string>;
   landings?: Record<number, PrLanding | null>;
+  /** Pull requests have a number series of their own (GitLab), so a dependency number names an issue and never one of `prs` or `landings`. */
+  prsNumberedApart?: boolean;
   /** Dependency numbers outside the queue and both lists that the forge says are closed or merged (`readLandedDeps`). */
   landedDeps?: ReadonlySet<number>;
   /** Queue keys the forge says do not exist (`readIssues`): such an entry is closed. An entry absent from `issues` and from this set is unread and kept. */
@@ -680,6 +682,11 @@ export function syncQueue(input: SyncInput): SyncResult {
         const { last_review: _moved, ...fresh } = next;
         next = fresh;
       }
+      // So is a CI verdict. The drain replaces it, but not for a pull request it cannot read.
+      if (next.ci_watch && head && next.ci_watch.head !== head) {
+        const { ci_watch: _older, ...fresh } = next;
+        next = fresh;
+      }
       // Preserve a forge `needs-chef` label hold on an open own PR so `drainStep` / `wave-plan`
       // does not reschedule it for review; removing the label clears only the bare sync marker.
       const openRow = typeof next.pr === 'number' ? prRows.get(next.pr) : undefined;
@@ -697,8 +704,9 @@ export function syncQueue(input: SyncInput): SyncResult {
   }
 
   // One recorded before and on no list now is not read again, so the record stands.
+  const mergedPr = (n: number): boolean => !input.prsNumberedApart && (prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged');
   const landedDep = (entry: SyncedEntry, d: number): boolean =>
-    forgeState.get(String(d)) === 'CLOSED' || prRows.get(d)?.state === 'MERGED' || (!forgeState.has(String(d)) && (input.landedDeps?.has(d) === true || entry.landed_deps?.includes(d) === true));
+    forgeState.get(String(d)) === 'CLOSED' || mergedPr(d) || (!forgeState.has(String(d)) && (input.landedDeps?.has(d) === true || entry.landed_deps?.includes(d) === true));
   for (const [key, entry] of Object.entries(issues)) {
     if (DONE_STATUSES.includes(entry.status ?? '')) continue;
     const { landed_deps: _read, ...rest } = entry;
@@ -708,7 +716,7 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   // A blocked entry whose wait is over goes back to `ready`; the fail-closed rules are on `SyncInput.blockedRecheck`.
   const rc = input.blockedRecheck;
-  const landedOnForge = (entry: SyncedEntry, n: number): boolean => !unmetDependencies({ ...entry, depends_on: [n] }, issues).length || forgeState.get(String(n)) === 'CLOSED' || prRows.get(n)?.state === 'MERGED' || input.landings?.[n]?.state === 'merged';
+  const landedOnForge = (entry: SyncedEntry, n: number): boolean => !unmetDependencies({ ...entry, depends_on: [n] }, issues).length || forgeState.get(String(n)) === 'CLOSED' || mergedPr(n);
   for (const [key, entry] of Object.entries(issues)) {
     if (forgeState.get(key) !== 'OPEN' || !rechecks(entry)) continue;
     const n = Number(key);

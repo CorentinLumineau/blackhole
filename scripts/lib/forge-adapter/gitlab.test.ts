@@ -42,7 +42,7 @@ describe('GitLab lists longer than one page', () => {
 
   test.each([
     ['all', ['--all']],
-    ['open', ['--opened']],
+    ['open', []],
     ['closed', ['--closed']],
     [undefined, []],
   ] as const)('issueList asks glab for the issues in state %s with %j', async (state, flags) => {
@@ -52,6 +52,20 @@ describe('GitLab lists longer than one page', () => {
       return [];
     });
     await new GitLabForgeAdapter('group/project').issueList({ state });
+    expect(asked).toEqual([...flags]);
+  });
+
+  test.each([
+    ['all', ['--all']],
+    ['open', []],
+    [undefined, []],
+  ] as const)('prList asks glab for the merge requests in state %s with %j', async (state, flags) => {
+    let asked: string[] = [];
+    serveLists((args) => {
+      asked = args.filter((arg) => ['--all', '--opened', '--closed', '--merged'].includes(arg));
+      return [];
+    });
+    await new GitLabForgeAdapter('group/project').prList({ state });
     expect(asked).toEqual([...flags]);
   });
 
@@ -575,6 +589,27 @@ describe('GitLabForgeAdapter', () => {
       has_conflicts: true,
     });
     expect(await new GitLabForgeAdapter('group/project').prView(31)).toMatchObject({ labels: ['ai-review:LGTM'], mergeable: false });
+  });
+
+  test.each<[string, boolean | null]>([
+    ['can_be_merged', true],
+    ['cannot_be_merged', false],
+    ['unchecked', null],
+    ['checking', null],
+    ['cannot_be_merged_recheck', null],
+    ['a_status_of_a_later_gitlab', null],
+  ])('prView reads the merge request from the API, where merge_status %s is mergeable %p', async (merge_status, mergeable) => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue({ iid: 33, title: 'mr', source_branch: 'f', state: 'opened', has_conflicts: false, merge_status });
+    expect((await new GitLabForgeAdapter('group/project').prView(33)).mergeable).toBe(mergeable);
+    expect(runGlabJsonSpy.mock.calls).toEqual([[['api', 'projects/group%2Fproject/merge_requests/33']]]);
+  });
+
+  test('a listed merge request is unmergeable only with conflicts: without them GitLab may not have checked it yet', async () => {
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([
+      { iid: 1, title: 'a', source_branch: 'a', state: 'opened', has_conflicts: true },
+      { iid: 2, title: 'b', source_branch: 'b', state: 'opened', has_conflicts: false },
+    ]);
+    expect((await new GitLabForgeAdapter('group/project').prList({ state: 'open' })).map((p) => p.mergeable)).toEqual([false, undefined]);
   });
 
   test('prView reports no size facts: a GitLab merge request row carries no line counts', async () => {

@@ -14,53 +14,40 @@ import {
   isStringArray,
   pushEnumError,
   requireField,
+  validateObjectAt,
 } from '../predicates.ts';
 import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
 
-function validateHunterFinding(finding: unknown, path: string): string[] {
-  const errors: string[] = [];
-
-  if (!isObject(finding)) {
-    errors.push(`${path}: expected object`);
-    return errors;
-  }
-
-  requireField(errors, finding, 'kind', isNonEmptyString, 'non-empty string');
-  requireField(errors, finding, 'file', isString, 'string');
-  requireField(errors, finding, 'line', isNumber, 'number');
-  requireField(errors, finding, 'summary', isString, 'string');
-  requireField(errors, finding, 'evidence_snippet', isString, 'string');
-  requireField(errors, finding, 'rationale', isString, 'string');
-  requireField(errors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
-  requireField(errors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
-  requireField(errors, finding, 'severity', isString, 'string');
-  if (isString(finding.severity)) {
-    pushEnumError(errors, `${path}.severity`, finding.severity, HUNTER_SEVERITIES);
-  }
-  requireField(errors, finding, 'verification', isString, 'string');
-  if (isString(finding.verification)) {
-    pushEnumError(errors, `${path}.verification`, finding.verification, HUNTER_VERIFICATIONS);
-  }
-
-  return errors;
+function validateHunterFinding(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, finding) => {
+    requireField(errors, finding, 'kind', isNonEmptyString, 'non-empty string');
+    requireField(errors, finding, 'file', isString, 'string');
+    requireField(errors, finding, 'line', isNumber, 'number');
+    requireField(errors, finding, 'summary', isString, 'string');
+    requireField(errors, finding, 'evidence_snippet', isString, 'string');
+    requireField(errors, finding, 'rationale', isString, 'string');
+    requireField(errors, finding, 'gain', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+    requireField(errors, finding, 'effort', isGainEffortScore, GAIN_EFFORT_EXPECTED);
+    requireField(errors, finding, 'severity', isString, 'string');
+    if (isString(finding.severity)) {
+      pushEnumError(errors, 'severity', finding.severity, HUNTER_SEVERITIES);
+    }
+    requireField(errors, finding, 'verification', isString, 'string');
+    if (isString(finding.verification)) {
+      pushEnumError(errors, 'verification', finding.verification, HUNTER_VERIFICATIONS);
+    }
+  });
 }
 
 function validateHunterFindingsArray(value: unknown, path: string): string[] {
   return validateArrayOf(value, path, validateHunterFinding);
 }
 
-function validateHunterTerritory(territory: unknown, path: string): string[] {
-  const errors: string[] = [];
-
-  if (!isObject(territory)) {
-    errors.push(`${path}: expected object`);
-    return errors;
-  }
-
-  requireField(errors, territory, 'bands_scanned', isStringArray, 'string[]');
-  requireField(errors, territory, 'exhausted', isBoolean, 'boolean');
-
-  return errors;
+function validateHunterTerritory(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, territory) => {
+    requireField(errors, territory, 'bands_scanned', isStringArray, 'string[]');
+    requireField(errors, territory, 'exhausted', isBoolean, 'boolean');
+  });
 }
 
 /** A wave that could not run read nothing, so it may neither report findings nor close territory. */

@@ -1,4 +1,4 @@
-import { isNonEmptyString, isObject, requireField } from './worker-json/predicates.ts';
+import { isNonEmptyString, requireField, validateObjectAt } from './worker-json/predicates.ts';
 
 /** Planner worker JSON `reformulation` subfield names (issue #456). */
 export const REFORMULATION_FIELD_UNDERSTOOD = 'understood' as const;
@@ -50,15 +50,11 @@ export function validateReformulation(
     return;
   }
 
-  if (!isObject(data.reformulation)) {
-    errors.push('reformulation: expected object');
-    return;
-  }
-
-  const reformulation = data.reformulation;
-  requireField(errors, reformulation, REFORMULATION_FIELD_UNDERSTOOD, isNonEmptyString, 'non-empty string');
-  requireField(errors, reformulation, REFORMULATION_FIELD_ASSUMED, isNonEmptyString, 'non-empty string');
-  requireField(errors, reformulation, REFORMULATION_FIELD_IF_WRONG, isNonEmptyString, 'non-empty string');
+  errors.push(...validateObjectAt(data.reformulation, 'reformulation', (fieldErrors, reformulation) => {
+    requireField(fieldErrors, reformulation, REFORMULATION_FIELD_UNDERSTOOD, isNonEmptyString, 'non-empty string');
+    requireField(fieldErrors, reformulation, REFORMULATION_FIELD_ASSUMED, isNonEmptyString, 'non-empty string');
+    requireField(fieldErrors, reformulation, REFORMULATION_FIELD_IF_WRONG, isNonEmptyString, 'non-empty string');
+  }));
 }
 
 export function formatReformulationComment(reformulation: Reformulation): string {
