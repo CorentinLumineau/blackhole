@@ -957,6 +957,18 @@ describe('review-aggregate CLI', () => {
     expect(parsed.lgtm).toBe(false);
   });
 
+  test.each(['not-fixed', undefined])('a recheck of a closed row with the verdict %p is refused, and the entry is named', async (verdict) => {
+    const reviewerFile = path.join(tmpDir, 'reviewer.json');
+    const priorFile = path.join(tmpDir, 'prior.json');
+    fs.writeFileSync(reviewerFile, JSON.stringify({ status: 'complete', findings: [], recheck: [{ finding_id: 'F-00046', verdict, evidence: 'still there' }] }), 'utf-8');
+    fs.writeFileSync(priorFile, JSON.stringify([{ ...baseFinding({ severity: 'BLOCK' }), id: 'F-00046', status: 'resolved' }]), 'utf-8');
+
+    const result = await runReviewAggregateCli(['--reviewer-file', reviewerFile, '--issue-ref', '470', '--prior-file', priorFile]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain(`recheck[0].verdict: invalid enum value "${verdict}" (expected fixed|not_fixed)`);
+  });
+
   test('resolved recheck entry prints no fail-loud stderr line', async () => {
     const reviewerFile = path.join(tmpDir, 'reviewer.json');
     const priorFile = path.join(tmpDir, 'prior.json');

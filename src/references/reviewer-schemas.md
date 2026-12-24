@@ -56,7 +56,7 @@ fix commits resolved it:
 - `verdict` — `fixed` \| `not_fixed`. `not_fixed` is treated identically to a `BLOCK` finding
   for that same `finding_id` — the reviewer must also emit a corresponding `findings` entry
   when `verdict: not_fixed`, so the aggregate script and LGTM gate need no special-casing for
-  `recheck`.
+  `recheck`. An entry with another verdict, or without one of its fields, is refused.
 - `evidence` — a short concrete pointer (e.g. `file:line` + what changed) showing why the
   finding is judged fixed or not — not a restatement of the original finding summary.
 

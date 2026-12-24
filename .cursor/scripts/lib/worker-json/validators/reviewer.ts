@@ -6,6 +6,8 @@ import {
   validateCriterionRow,
   validateFindingsArray,
   validatePartialResult,
+  validateRecheckArray,
+  validateVerificationArray,
   validateVerificationLegsArray,
 } from '../shared-validators.ts';
 
@@ -31,6 +33,13 @@ export function validateReviewer(data: unknown): string[] {
     errors.push('findings: required');
   } else {
     errors.push(...validateFindingsArray(data.findings, 'findings'));
+  }
+
+  if ('recheck' in data) {
+    errors.push(...validateRecheckArray(data.recheck, 'recheck'));
+  }
+  if ('verification' in data) {
+    errors.push(...validateVerificationArray(data.verification, 'verification'));
   }
 
   // ADR-036 (issue #815) — sibling to recheck[]/verification[], optional.

@@ -5,8 +5,10 @@ import {
   DECISION_RECORD_KINDS,
   FINDING_ORIGINS,
   PARTIAL_PHASES,
+  RECHECK_VERDICTS,
   SEVERITIES,
   VERIFICATION_MODES,
+  VERIFICATION_VERDICTS,
   WORKTREE_DISPOSITIONS,
 } from './constants.ts';
 import {
@@ -188,6 +190,24 @@ export function validateVerificationLegEntry(value: unknown, path: string): stri
 
 export function validateVerificationLegsArray(value: unknown, path: string): string[] {
   return validateArrayOf(value, path, validateVerificationLegEntry);
+}
+
+const validateFindingVerdict =
+  (verdicts: readonly string[]) =>
+  (value: unknown, path: string): string[] =>
+    validateObjectAt(value, path, (errors, entry) => {
+      requireField(errors, entry, 'finding_id', isNonEmptyString, 'non-empty string');
+      pushEnumError(errors, 'verdict', entry.verdict, verdicts);
+      requireField(errors, entry, 'evidence', isNonEmptyString, 'non-empty string');
+    });
+
+/** Every reader skips a verdict it does not know, so a misspelled `not_fixed` would leave its finding closed. */
+export function validateRecheckArray(value: unknown, path: string): string[] {
+  return validateArrayOf(value, path, validateFindingVerdict(RECHECK_VERDICTS));
+}
+
+export function validateVerificationArray(value: unknown, path: string): string[] {
+  return validateArrayOf(value, path, validateFindingVerdict(VERIFICATION_VERDICTS));
 }
 
 export function validateCompanionRepairEntry(value: unknown, path: string): string[] {

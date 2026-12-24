@@ -45,6 +45,7 @@
 | audits/hunt-bug-wave-5.md | Improvement hunt report: bug, wave 5 | analysis | current | on release |
 | audits/hunt-bug-wave-6.md | Improvement hunt report: bug, wave 6 | analysis | current | on release |
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
+| audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
 | audits/mercure-companion-files-gap-analysis.md | Gap analysis of mercure companion-file (V-ADA) protocol coverage in blackhole | analysis | current | on protocol change |
@@ -358,6 +359,7 @@
 | plans/plan-fix-queue-three-smaller-gaps-between-the-wave-plan-and-its-neighbours.md | fix(queue): three smaller gaps between the wave plan and its neighbours | plan | archived | on issue-close #2911 |
 | plans/plan-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Make the live release cut interval-only (threshold or force) per the ADR-063 ruling by disabling the immediate and age classes in the live decideCut path | plan | archived | on issue-close #2033 |
 | plans/plan-fix-report-final-reports-list-owner-to-dos-from-cached-state-merged-prs-removed.md | Re-read forge state before listing owner to-dos in the status report so merged or label-cleared items drop out | plan | archived | on issue-close #2114 |
+| plans/plan-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | A recheck entry with an unknown or missing verdict is refused instead of skipped | plan | archived | on issue-close #3176 |
 | plans/plan-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Reviewer/judge separation gates: refuse non-git reviewer agent types and author-closed MEDIUM+ findings at merge | plan | archived | on issue-close #2115 |
 | plans/plan-fix-route-artifacts-say-why-a-staged-adr-is-refused-and-ignore-a-comment-after-i.md | fix(route-artifacts): say why a staged ADR is refused, and ignore a comment after its status | plan | archived | on issue-close #3022 |
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |

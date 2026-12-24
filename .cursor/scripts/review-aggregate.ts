@@ -3,7 +3,8 @@ import * as fs from 'fs';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags } from './lib/argv-flags.ts';
 import { decide, gitIo } from './lib/slop-citation/slop-citation-check.mjs';
-import { OUTCOME_STATUSES, SEVERITIES, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { OUTCOME_STATUSES, RECHECK_VERDICTS, SEVERITIES, VERIFICATION_VERDICTS, normalizeSeverity, normalizeStatus, severityRank } from './lib/worker-json/constants.ts';
+import { validateRecheckArray } from './lib/worker-json/shared-validators.ts';
 import { isClosedFinding, type LedgerFinding } from './lib/promote-review-artifact.ts';
 import { isGainEffortScore, isNonEmptyString } from './lib/worker-json/predicates.ts';
 import { paretoPriority } from './lib/pareto.ts';
@@ -47,7 +48,7 @@ export const MAX_REVIEW_ITERATIONS = 3;
 
 export type RecheckEntry = {
   finding_id: string;
-  verdict: 'fixed' | 'not_fixed';
+  verdict: (typeof RECHECK_VERDICTS)[number];
   evidence: string;
 };
 
@@ -59,7 +60,7 @@ export type RecheckEntry = {
 // has a fixed meaning tied to fix-verification (review-core.md § Recheck mode).
 export type VerificationEntry = {
   finding_id: string;
-  verdict: 'confirmed' | 'refuted';
+  verdict: (typeof VERIFICATION_VERDICTS)[number];
   evidence: string;
 };
 
@@ -733,6 +734,10 @@ if (import.meta.main) {
     const reviewerRaw = readJsonFile(reviewerFile, 'reviewer file');
     if (!isReviewerInput(reviewerRaw)) {
       throw new Error('reviewer file: invalid reviewer JSON shape');
+    }
+    const recheckErrors = reviewerRaw.recheck === undefined ? [] : validateRecheckArray(reviewerRaw.recheck, 'recheck');
+    if (recheckErrors.length > 0) {
+      throw new Error(`reviewer file: ${recheckErrors.join('; ')} — ask the reviewer for a corrected return`);
     }
 
     // See GIT_CAPABLE_REVIEWER_AGENTS.
