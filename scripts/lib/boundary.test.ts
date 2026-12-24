@@ -602,7 +602,7 @@ describe('the list of the main checkout holds in every layout of git', () => {
     ['names a directory that is gone', (l) => fs.rmSync(gitdir(l), { recursive: true }), 'names a git directory that is gone'],
     ['names one that lost its link to the main checkout', (l) => fs.rmSync(path.join(gitdir(l), 'commondir')), 'gone or incomplete'],
     ['names one that shares another repository', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), `${path.join(l.other, '.git')}\n`), 'names another repository'],
-    ['names one that shares a repository that is gone', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), '../../gone\n'), 'names another repository'],
+    ['names one that shares a repository that is gone', (l) => fs.writeFileSync(path.join(gitdir(l), 'commondir'), '../../gone\n'), 'gone or incomplete'],
   ])('a worktree whose .git file %s is refused, not read as a checkout of its own', (_name, damage, why) => {
     const l = layout();
     damage(l);
@@ -633,8 +633,38 @@ describe('the list of the main checkout holds in every layout of git', () => {
     fs.mkdirSync(path.join(inner, '.git'), { recursive: true });
     const dir = l.state(inner, l.config);
     expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
-    fs.writeFileSync(path.join(inner, '.git', 'HEAD'), 'junk\n');
-    expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    const files: [string, string][] = [['HEAD', 'junk\n'], ['commondir', '.\n'], ['objects/x', ''], ['HEAD', 'ref: refs/heads/main\n']];
+    for (const [name, content] of files) {
+      fs.mkdirSync(path.dirname(path.join(inner, '.git', name)), { recursive: true });
+      fs.writeFileSync(path.join(inner, '.git', name), content);
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    }
+  });
+
+  test('a detached checkout and one with a file in place of the campaign directory work', () => {
+    const l = layout();
+    git(l.main, 'checkout', '--quiet', '--detach');
+    expect(() => guardForge(l.dir, undefined, {}, off)).toThrow(offList);
+    fs.writeFileSync(path.join(l.other, '.blackhole'), '');
+    expect(() => guardCheckout(l.other, {}, {})).not.toThrow();
+  });
+
+  test('worktrees of a bare repository share a list also when it is named .git, and what lies broken beside them refuses none', () => {
+    const l = layout();
+    const [dotGit, named] = [path.join(l.base, 'c', '.git'), path.join(l.base, 'd', 'r.git')];
+    for (const bare of [dotGit, named]) {
+      const tree = (name: string): string => path.join(l.base, `${path.basename(path.dirname(bare))}-${name}`);
+      git(l.base, 'clone', '--quiet', '--bare', l.other, bare);
+      for (const name of ['one', 'two']) git(bare, 'worktree', 'add', '--quiet', '-b', name, tree(name));
+      git(bare, 'worktree', 'add', '--quiet', '-b', 'lost', path.join(tree('par'), 'lost'));
+      fs.rmSync(tree('par'), { recursive: true });
+      fs.writeFileSync(tree('par'), '');
+      if (bare === named) fs.writeFileSync(path.join(l.base, 'd', '.git'), 'junk\n');
+      const dir = l.state(tree('two'), l.config);
+      expect(() => guardForge(dir, undefined, {}, off)).not.toThrow();
+      l.state(tree('one'), { boundary: { forge_hosts: ['10.20.30.40'] } });
+      expect(() => guardForge(dir, undefined, {}, off)).toThrow(offList);
+    }
   });
 
   test.skipIf(process.platform === 'win32')('a checkout whose .git, or the config in it, is that of another one is a worktree of it', () => {

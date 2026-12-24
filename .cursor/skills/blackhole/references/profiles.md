@@ -82,7 +82,7 @@ instance of `GITEA_TOKEN`, and a token of another instance than the campaign's i
 
 Each campaign keeps its own `.blackhole/`, so queues, ledgers and logs are separate per checkout. The boundary
 covers what the plugin's scripts do; it is no sandbox, and a session that may edit `config.json` may edit the boundary. A linked worktree of a repository made
-with `git init --separate-git-dir` finds its main checkout only when `core.worktree` names it: git records no other way back. A checkout whose
+with `git init --separate-git-dir`, or whose main `.git` is a link to a directory of another name, finds its main checkout only when `core.worktree` names it: git records no other way back. A checkout whose
 `.git` file is damaged, or names a git directory that is gone or shares another repository, is refused even when it declares no boundary, since that of its
 main checkout is unknown: run `git worktree repair` in the main checkout. So is a campaign whose `config.json` or directory cannot be read, or whose `config.json` is a
 link to nothing. The checkouts are found from the files on disk, so a campaign reached only through `GIT_DIR` or `GIT_COMMON_DIR` is not seen: do not set them for a session.

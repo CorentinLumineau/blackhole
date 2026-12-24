@@ -13,8 +13,17 @@ import { accountKey } from './worker-slots.ts';
 
 type Config = Record<string, unknown>;
 
-/** Whether something is at `p`, a link whose target is missing included. Throws when that cannot be told, as in a directory this user may not search. */
-const isEntry = (p: string): boolean => fs.lstatSync(p, { throwIfNoEntry: false }) !== undefined;
+/** What is at `p`, a link itself and not its target; undefined for nothing. Throws when that cannot be told, as in a directory this user may not search. */
+const entryAt = (p: string): fs.Stats | undefined => {
+  try {
+    return fs.lstatSync(p, { throwIfNoEntry: false });
+  } catch (e) {
+    // A parent that is a file or a link to itself holds nothing.
+    if (['ENOTDIR', 'ELOOP'].includes((e as NodeJS.ErrnoException).code ?? '')) return undefined;
+    throw e;
+  }
+};
+const isEntry = (p: string): boolean => entryAt(p) !== undefined;
 
 const configFile = (campaignDir: string): string => path.join(campaignDir, 'config.json');
 const hasConfig = (campaignDir: string): boolean => isEntry(configFile(campaignDir));
@@ -28,12 +37,18 @@ export const campaignConfig = (campaignDir: string): Config => {
   return config as Config;
 };
 
-const isGitDir = (p: string): boolean => isEntry(path.join(p, 'HEAD')) && (isEntry(path.join(p, 'commondir')) || isEntry(path.join(p, 'objects')));
-
 /** The git directory that `gitdir` shares with the main worktree, itself when it has none. */
 const sharedDir = (gitdir: string): string => {
   const file = path.join(gitdir, 'commondir');
   return isEntry(file) ? path.resolve(gitdir, fs.readFileSync(file, 'utf-8').trim()) : gitdir;
+};
+
+/** Git's own test of a git directory: what fails it here must fail it there, or a directory git skips would hide the campaign around it. */
+const isGitDir = (p: string): boolean => {
+  const file = path.join(p, 'HEAD');
+  const head = entryAt(file);
+  const isHead = head?.isSymbolicLink() ? fs.readlinkSync(file).startsWith('refs/') : head?.isFile() && /^(ref:\s*refs\/|[0-9a-f]{40})/i.test(fs.readFileSync(file, 'utf-8'));
+  return Boolean(isHead) && ['objects', 'refs'].every((name) => isEntry(path.join(sharedDir(p), name)));
 };
 
 /** The shared git directory of a checkout whose `.git` is a file. Throws when the file is not what git writes. */
@@ -48,7 +63,7 @@ function sharedDirOfFile(dir: string): string {
   if (!isGitDir(gitdir)) refuse('names a git directory that is gone or incomplete');
   const common = sharedDir(gitdir);
   // Git keeps the directory of a linked worktree in `worktrees/<name>` of the shared one.
-  if (common !== gitdir && (!isGitDir(common) || real(path.join(gitdir, '..', '..')) !== real(common))) refuse('belongs to a git directory that names another repository');
+  if (common !== gitdir && real(path.join(gitdir, '..', '..')) !== real(common)) refuse('belongs to a git directory that names another repository');
   return common;
 }
 
@@ -63,19 +78,27 @@ function linkedWorktrees(common: string): string[] {
   });
 }
 
-/**
- * The checkouts that may hold the campaign of a shared git directory. It sits in the main one, except that of a submodule, which names
- * its checkout itself, and that of a bare repository: all its worktrees are equal, and so is a directory whose `.git` file names it.
- */
-function checkoutsOf(common: string): string[] {
-  if (path.basename(common) === '.git') return [path.dirname(common)];
-  const r = spawnSync('git', [`--git-dir=${common}`, 'config', 'core.worktree'], { encoding: 'utf-8' });
+/** A git setting of a shared git directory, empty when it is not set. */
+function setting(common: string, ...key: string[]): string {
+  const r = spawnSync('git', [`--git-dir=${common}`, 'config', ...key], { encoding: 'utf-8' });
   // Exit code 1 is a key that is not set.
   if (r.status !== 0 && r.status !== 1) throw new Error(`${common}: git cannot read it, so the main checkout and its boundary are unknown: ${(r.stderr || r.error?.message || `exit ${r.status}`).trim().split('\n')[0]}`);
-  if (r.stdout.trim()) return [path.resolve(common, r.stdout.trim())];
+  return r.stdout.trim();
+}
+
+/**
+ * The checkouts that may hold the campaign of a shared git directory. It sits in the main one, except that of a submodule, which names
+ * its checkout itself, and that of a bare repository: all its worktrees are equal, and so is the directory it lies in when that belongs to it.
+ */
+function checkoutsOf(common: string): string[] {
   const holder = path.dirname(common);
-  const isHolder = fs.statSync(path.join(holder, '.git'), { throwIfNoEntry: false })?.isFile() && real(sharedDirOfFile(holder)) === real(common);
-  return [...(isHolder ? [holder] : []), ...linkedWorktrees(common)];
+  const linked = linkedWorktrees(common);
+  if (path.basename(common) === '.git') return [holder, ...(linked.length && setting(common, '--type=bool', 'core.bare') === 'true' ? linked : [])];
+  const own = setting(common, 'core.worktree');
+  if (own) return [path.resolve(common, own)];
+  // Without a campaign in it a damaged `.git` file beside a bare repository is no reason to refuse the worktrees of that one.
+  const isHolder = hasConfig(path.join(holder, '.blackhole')) && entryAt(path.join(holder, '.git'))?.isFile() && real(sharedDirOfFile(holder)) === real(common);
+  return [...(isHolder ? [holder] : []), ...linked];
 }
 
 /** The checkout `dir` is in and those that may hold its campaign (`checkoutsOf`); empty outside a repository. Throws when they cannot be told, since one of them may declare a boundary. */
