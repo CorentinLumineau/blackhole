@@ -69,16 +69,23 @@ const spell = (value: Setting): string =>
 /** The config key that decides what the run does about a flag, with its value. */
 type Decider = readonly [key: string, value: Setting];
 
-/** What caps the workers: incident mode replaces `parallel_max`, and a `scaling` block may take the count up to its own cap. */
-function workerCap(config: Config): Decider {
-  const max = parallelMaxOf(config);
-  if (incidentArmed(config)) return ['incident_mode.parallel_max_override', max];
+/**
+ * The most workers a run may reach, as `wave-plan.ts` and `decideScale` combine the settings: `parallel_max`, else
+ * `scaling.cap`, which goes above it only while usage is read, and an armed incident cap when that is lower.
+ */
+function workerLimit(config: Config, isBudgetOn: boolean): Decider {
+  const start = parallelMaxOf({ parallel_max: config.parallel_max });
+  let limit: readonly [string, number] = ['parallel_max', start];
   try {
-    const cap = readScaling(config, max)?.cap ?? max;
-    return cap === max ? ['parallel_max', max] : ['scaling.cap', cap];
+    const cap = readScaling(config, start)?.cap ?? start;
+    if (cap < start || (cap > start && isBudgetOn)) {
+      limit = [(config.scaling as Config).cap === undefined ? 'scaling.floor' : 'scaling.cap', cap];
+    }
   } catch {
     return ['scaling', 'invalid'];
   }
+  const incident = incidentArmed(config) ? parallelMaxOf(config) : limit[1];
+  return incident < limit[1] ? ['incident_mode.parallel_max_override', incident] : limit;
 }
 
 /** What stops workers at a five-hour reading: nothing does with the budget off or that window left out. */
@@ -112,7 +119,7 @@ export function flagRefusals(config: Config, flags: LaunchFlags): string[] {
     mergeMode: ['merge_mode', settings.merge_mode],
     scopeMilestone: ['scope_milestone', settings.scope_milestone],
     scopeLabels: ['scope_labels', settings.scope_labels],
-    parallelMax: workerCap(config),
+    parallelMax: workerLimit(config, budget?.enabled === true),
     stopWorkersAt: fiveHourStop(budget),
     usageBudget: budget ? ['usage_budget.enabled', budget.enabled] : ['usage_budget', 'invalid'],
     kaizen: ['kaizen.enabled', settings['kaizen.enabled']],
