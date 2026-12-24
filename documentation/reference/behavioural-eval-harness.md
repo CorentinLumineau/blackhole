@@ -4,7 +4,7 @@ summary: "Commands, fixture kinds, lock refresh, provenance and exemption-budget
 status: current
 review_trigger: "on a change to fixtures/evals, scripts/lib/eval or the V-EVAL rows"
 created: 2026-12-11
-last_updated: 2026-12-23
+last_updated: 2026-12-24
 related:
   - documentation/decisions/ADR-135-tiered-behavioural-eval-harness.md
   - documentation/reference/enforcement-inventory.json

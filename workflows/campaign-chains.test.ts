@@ -1368,6 +1368,7 @@ describe('dispatch worker models', () => {
   test.each<[string, object, string]>([
     ['the security flag', { security_review_required: true }, 'opus'],
     ['the security flag, whatever its confidence', { security_review_required: true, confidence: { security: 10 } }, 'opus'],
+    ['the security flag, whatever the rest of the route', { security_review_required: true, task_type: 'docs', plan_mode: 'skip', ui: true }, 'opus'],
     ['no flag', {}, 'sonnet'],
     ['a low security confidence without the flag', { security_review_required: false, confidence: { security: ROUTER_CONFIDENCE_THRESHOLD - 1 } }, 'sonnet'],
     ['a flag that is not the boolean true', { security_review_required: 'true' }, 'sonnet'],
@@ -1382,38 +1383,8 @@ describe('dispatch worker models', () => {
     expect(models).toMatchObject({ 'implement #1': 'opus', 'review #1': 'opus', 'implement #2': 'sonnet', 'review #2': 'sonnet' });
   });
 
-  // A standard plan, a due critic and a blocker: the critic, the revision and the plan gate then run too.
-  const everyStep = (p: string, o: Record<string, any>) => {
-    const label = String(o.label);
-    if (label.startsWith('plan critic due')) return { exit: 0, due: true };
-    if (label.startsWith('plan critic')) return { findings: [{ severity: 'blocker' }] };
-    if (label.startsWith('plan gate')) return { exit: 0 };
-    if (label.startsWith('plan')) return { status: 'complete', track: 'standard' };
-    return answer({ exit: 0 })(p, o);
-  };
-  const FLAGGED_ROUTES = [{ ui: true }, { ui: true, needs_design: true }, { ui: true, needs_research: true }];
-
-  // The roles whose model the flag changes, over every spawn of both modes. The router is left out: it runs before the flag exists.
-  const rolesTheFlagRaises = async () => {
-    const raised = new Set<string>();
-    const reached = new Set<string>();
-    for (const route of FLAGGED_ROUTES) {
-      for (const mode of ['decide', 'dispatch']) {
-        const callsWith = async (security_review_required: boolean) =>
-          (await run({ mode, ...BASE, issues: [{ issue: 9, route: { ...route, security_review_required } }] }, { agent: everyStep })).calls;
-        const [unflagged, flagged] = [await callsWith(false), await callsWith(true)];
-        expect(flagged.map((c) => c.opts.label)).toEqual(unflagged.map((c) => c.opts.label));
-        flagged.forEach((c, i) => {
-          reached.add(c.opts.label);
-          if (c.opts.model !== unflagged[i].opts.model) raised.add(roleOf(c));
-        });
-      }
-    }
-    const spawns = [...SOURCE.matchAll(/label: [`']([^`'$]+)/g)].map((m) => m[1]).filter((prefix) => prefix !== 'route #');
-    expect(spawns.length).toBeGreaterThan(10);
-    expect(spawns.filter((prefix) => ![...reached].some((label) => label.startsWith(prefix)))).toEqual([]);
-    return [...raised].sort();
-  };
+  // Every spawn with its model, read from the source: a run would leave out the spawns it does not reach.
+  const SPAWNS = [...SOURCE.matchAll(/agentType: (?:role\()?'([\w-]+)'\)?, model: (.+?), label: /g)].map(([, name, model]) => ({ name, fixed: /^'\w+'$/.test(model) }));
 
   test('the raised roles and their models match the tables of model-routing.md', async () => {
     const routing = reference('model-routing.md');
@@ -1428,8 +1399,11 @@ describe('dispatch worker models', () => {
     const codeWords = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
     const familyOf = (tierCell: string) => /\w+/.exec(cellsUnder('### Claude Code', `\`${codeWords(tierCell)[0]}\``)[1])![0].toLowerCase();
     const [, spawns, bumped] = cellsUnder('### Route-derived tier bumps', '`route.security_review_required: true`');
+    const raised = codeWords(spawns.replace(/\(.*?\)/g, '')).sort();
 
-    expect(await rolesTheFlagRaises()).toEqual(codeWords(spawns).sort());
+    expect(SPAWNS).toHaveLength(SOURCE.match(/\bagent\(/g)!.length);
+    expect([...new Set(SPAWNS.filter((s) => !s.fixed).map((s) => s.name))].sort()).toEqual(raised);
+    expect(SPAWNS.filter((s) => s.fixed && raised.includes(s.name))).toEqual([]);
     const base = Object.fromEntries(ROLES.map((name) => [name, [familyOf(cellsUnder('### Base tier by role and track', `\`${name}\``)[1])]]));
     expect(await modelsFor({ security_review_required: true })).toEqual(Object.fromEntries(ROLES.map((name) => [name, [familyOf(bumped)]])));
     expect(await modelsFor({ security_review_required: false })).toEqual(base);
