@@ -14,7 +14,7 @@ import { pushRecovered } from './lib/recovered-push.ts';
 const USAGE =
   'Usage: bun run scripts/push-recovered.ts --issue <n> --worktree <abs path> --campaign-dir <abs .blackhole> --worker-stopped [--lane <lane>]\n' +
   '  --worker-stopped: the caller has seen the worker end; without it nothing is pushed\n' +
-  'Prints {outcome, branch, sha, commits}, with `later` when the worktree moved on during the push, or {outcome: "refused", reason, branch, detail?}.\n' +
+  'Prints {outcome, branch, sha, commits}, with `reason` and `later` when the worktree moved on during the push, or {outcome: "refused", reason, branch, detail?}.\n' +
   'Exit 0 pushed or nothing to push, 1 refused or moved on (keep the worktree and park the issue), 2 usage';
 
 const secretScan = (cwd: string, base: string, head: string): { code: number; output: string } => {
