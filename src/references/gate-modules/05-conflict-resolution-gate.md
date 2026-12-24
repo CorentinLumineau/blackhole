@@ -12,11 +12,14 @@ this section documents the worker-side git mechanics and return shape, not the a
 *   **Trigger**: orchestrator's merge-pipeline Step 0.5 dispatch — a 5-Field Delegation Contract
     whose Objective/Output/Scope/Tools/Stop fields are summarized in
     `merge-conflict-protocol.md` § Worker delegation.
-*   **Stacked child**: never rebase, cherry-pick or force-push it. Merge the branch the Objective
-    names into it: the parent branch per `merge-conflict-protocol.md`
+*   **Stacked child or adopted PR**: never rebase, cherry-pick or force-push it. Merge the branch the Objective
+    names into it: the target branch for an adopted PR, and for a stacked child the parent branch per `merge-conflict-protocol.md`
     § Stacked child while its parent is open, or the target branch per that file's
     § Stacked child after its parent merges. The rebase below is for every other branch.
-*   **Git mechanics**: in the issue's `wt-<issue>` worktree (or, under `route.worker_isolation`, the worker's isolation worktree (`phase-implement.md` § Blocked worktrees)), `git fetch origin <target_branch>`, then attempt
+*   **Start at the PR's head**: `git rev-parse HEAD` must print the `headRefOid` the Objective names before you
+    change anything. Otherwise the worktree does not hold the PR's commits and your push would erase them: open the
+    one `merge-conflict-protocol.md` § Worker delegation gives.
+*   **Git mechanics**: in that worktree, `git fetch origin <target_branch>`, then attempt
     rebase or cherry-pick per `merge-conflict-protocol.md` § Attempt strategy. Classify and resolve
     mechanical hunks per `merge-conflict-protocol.md` § Classification rule — never restate that
     rule here.
@@ -26,8 +29,8 @@ this section documents the worker-side git mechanics and return shape, not the a
     Check scope (`phase-implement.md` § Quality gate (pre-PR)) forbids locally is left to CI.
 *   **Quality gate**: run the project's lint and test commands before push, within the same Check
     scope — same bar as a normal implement session.
-*   **Push**: `git push --force-with-lease` (a plain `git push` for a stacked child) to the existing `blackhole/issue-N` branch (explicit
-    refspec per `phase-implement.md` § Explicit Git Targeting Gate).
+*   **Push**: to the PR's own head branch, with the push command of `merge-conflict-protocol.md` § Worker delegation
+    (`HEAD:refs/heads/<headRefName>`, with a lease on `<headRefOid>`; no lease flag for a stacked child or an adopted PR).
 *   **Ledger**: append one `V-MERGE-03` (INFO) row per mechanically-resolved hunk per
     `merge-conflict-protocol.md` § Ledger recording.
 *   **Semantic escalation**: on any semantic hunk after both attempts are exhausted (or on a

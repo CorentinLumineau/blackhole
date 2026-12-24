@@ -48,16 +48,16 @@ git for-each-ref --format='%(refname:short)|%(upstream:short)' 'refs/heads/*/iss
 ```
 
 Any branch name printed by this sweep tracks a protected branch instead of its own remote
-branch. Hold and repair only the campaign's own branches (its lane, else `blackhole/` and `claude/`) and the
-branch of an issue about to be dispatched; leave any other lane's branch as it is and name it in
-the turn's report. For a held one, dispatch MUST NOT proceed for that issue until it is repaired:
+branch. Repair only the campaign's own branches (its lane, else `blackhole/` and `claude/`) and any
+other branch this wave will push to; leave any other lane's branch as it is and name it in
+the turn's report. Dispatch MUST NOT proceed for an issue whose branch is not repaired; no other issue waits for it:
 
 1. If `origin/<branch>` already exists (the worker already pushed once under the corrupted
    tracking): `git branch --set-upstream-to=origin/<branch> <branch>` repairs the pointer
    without touching history.
 2. If `origin/<branch>` does not exist yet: the next push must use the explicit-refspec form
    (`git -C <path> push origin <branch>:<branch>`, never `-u`) per `implementer.md` §
-   Explicit Git Targeting Gate — this both creates the correct remote branch and avoids
+   Explicit Git Targeting Gate, and a brief that says so counts as the repair for this wave — this both creates the correct remote branch and avoids
    repeating the corruption. This is a two-pass self-heal, not a one-shot fix: this sweep pass
    only stops the corruption from getting worse (the wrong upstream is still set locally); the
    actual `--set-upstream-to` repair from case 1 above lands on the *next* sweep, once

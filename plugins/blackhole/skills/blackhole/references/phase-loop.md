@@ -207,7 +207,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    (pass `--patches` from `gh pr diff <n>` so `deletes-data` sees SQL, not only deleted paths; `--config` lets
    `release.version_bump` decide whether a version change is held, and without it every repo is read as `at-cut`).
    Exit 0 (`automerge: true`): CI is green on `<green sha>` (step 2.7; batch groups pin the head `settle` was given, `merge-gate.md` § 9), the PR is blackhole's own
-   (`blackhole/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
+   (`<lane>/issue-N[-slug]`), and the diff touches none of the high-risk categories — run
    `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-stacks.ts merge --repo-slug <owner/repo> --pr <N> --sha <green sha>
    --merge-method squash|merge|rebase --repo-root <abs>` first: exit `1` (mid-stack refusal, or a failed async merge) is no merge: never write `merged`; exit `3`
    leaves the PR unmerged for a pending async job; exit `0` with `"transport":"async"` and `"status":"merged"`

@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { cleanGitEnv, runGit, withTempDir } from './lib/test-fixtures.ts';
+import { issuesOf } from './lib/worktree-removal.ts';
 
 const ref = (name: string) => readFileSync(join(import.meta.dir, '..', 'src', 'references', name), 'utf8');
 
@@ -134,5 +137,53 @@ describe('per-PR merge after review-artifact promotion (#2903)', () => {
     expect(body).toMatch(/check-review-independence[^\n]*--head <green sha>/);
     expect(body).toMatch(/--match-head-commit` refuses[^\n]*\*\*STOP\*\*/);
     expect(body).toMatch(/batch[^\n]*`settle`[^\n]*§ 9/);
+  });
+});
+
+describe('conflict worker delegation', () => {
+  const [open, push] = [...section(ref('merge-conflict-protocol.md'), '## Worker delegation').matchAll(/```bash\n([\s\S]*?)```/g)].map((m) => m[1]);
+
+  test('its commands start at the PR head and push there, and refuse a head that moved', () => {
+    withTempDir('conflict-worker-', (dir) => {
+      const [origin, repo, other] = ['origin', 'repo', 'other'].map((d) => join(dir, d));
+      const out = (cwd: string, ...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8', env: cleanGitEnv() }).stdout.trim();
+      const commit = (cwd: string, message: string) =>
+        runGit(cwd, ['-c', 'user.email=t@example.com', '-c', 'user.name=T', 'commit', '--quiet', '--allow-empty', '-m', message]);
+      runGit(dir, ['init', '--quiet', '--bare', '-b', 'main', origin]);
+      runGit(dir, ['clone', '--quiet', origin, repo]);
+      runGit(repo, ['switch', '--quiet', '-C', 'main']);
+      commit(repo, 'base');
+      runGit(repo, ['push', '--quiet', 'origin', 'main:main']);
+      // The head has another name than `<lane>/issue-9`, as an adopted or reopened PR does, and no local branch.
+      runGit(dir, ['clone', '--quiet', origin, other]);
+      runGit(other, ['switch', '--quiet', '-c', 'claude/issue-9-2']);
+      commit(other, 'the work of the PR');
+      runGit(other, ['push', '--quiet', 'origin', 'claude/issue-9-2:claude/issue-9-2']);
+
+      const oid = out(other, 'rev-parse', 'HEAD');
+      const wt = join(dir, `wt-9-conflict-${oid}`);
+      const run = (command: string) => {
+        const filled = Object.entries({
+          'repo-root': repo, scratchpad: dir, issue: '9', worktree: wt, headRefName: 'claude/issue-9-2', headRefOid: oid,
+        }).reduce((c, [name, value]) => c.replaceAll(`<${name}>`, value), command);
+        expect(filled).not.toMatch(/<\w[\w-]*>/);
+        return spawnSync('bash', ['-ec', filled], { cwd: dir, encoding: 'utf8', env: cleanGitEnv() }).status;
+      };
+      expect(run(open)).toBe(0);
+      expect(issuesOf({ path: wt, branch: null })).toEqual(['9']);
+      commit(wt, 'resolved');
+      expect(run(push)).toBe(0);
+      expect(out(origin, 'log', '--format=%s', 'claude/issue-9-2').split('\n')).toEqual(['resolved', 'the work of the PR', 'base']);
+
+      commit(wt, 'pushed over a head that moved');
+      expect(run(push)).not.toBe(0);
+    });
+  });
+
+  test('the worktree is never opened from the target branch, and an adopted PR is merged into, not rebased', () => {
+    const protocol = ref('merge-conflict-protocol.md');
+    expect(section(protocol, '## Worker delegation')).not.toContain('git worktree add ... origin/<target_branch>');
+    expect(section(protocol, '## Attempt strategy')).toMatch(/adopted PR[^.]*\s+never rebased or force-pushed/);
+    expect(ref('gate-modules/05-conflict-resolution-gate.md')).toContain('`git rev-parse HEAD` must print the `headRefOid`');
   });
 });

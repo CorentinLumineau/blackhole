@@ -60,7 +60,7 @@ Code's native sandbox write-protects the checkout's `.git`, so the probe fails t
 carries a `warn: worktrees: …` line and one of two answers. Where the Agent tool can isolate workers
 (`agent_isolation`, below), the route carries `worker_isolation: "agent-worktree"` and no cap: each
 implementer gets an Agent isolation worktree (`phase-implement.md` § Blocked worktrees). Otherwise it
-carries `worker_cap: 1`: workers take turns on `blackhole/issue-N` branches in this one checkout instead
+carries `worker_cap: 1`: workers take turns on their `${lane}/issue-N` branches (`blackhole/issue-N` with no lane) in this one checkout instead
 of each getting its own `wt-<issue>`, a V-BRANCH-02 deviation the line records. `usage-budget.ts` (every verdict) and `wave-plan.ts`
 read the cap from `run-context.json` and never size a round above it; when the file cannot be read they give
 no count and exit non-zero (run `run-context.ts` again to rewrite it). The status page shows it in the

@@ -22,3 +22,13 @@ test('every label list reads past the default page of 30', () => {
 test('CONFLICTING is compared with `mergeable`, the field that has it', () => {
   expect(docs.filter((d) => /mergeStateStatus\s*(?::|[!=]=)\s*"?CONFLICTING/.test(d.text)).map((d) => d.file)).toEqual([]);
 });
+
+test('a placeholder worker branch is given with its lane form', () => {
+  const fixed = docs.flatMap(({ file, text }) => {
+    const lines = text.split('\n');
+    return lines.flatMap((line, i) =>
+      /blackhole\/issue-(?:N\b|<)/.test(line) && !/(?:\$\{lane\}|<lane>)\/issue-/.test(lines.slice(Math.max(0, i - 1), i + 2).join(' ')) ? [`${file}:${i + 1}`] : [],
+    );
+  });
+  expect(fixed).toEqual([]);
+});
