@@ -49,6 +49,11 @@ hold the number. A parked question answered or removed on either side leaves `pe
 union of both sides, and `next_id` only grows. The same question with the same options parked under two ids is one
 row: with the same `evidence` the published row, which keeps its id and date; with different `evidence` (an initiative
 paused again for another reason) the row asked later, and an answer to the earlier id does not settle it.
+One question both copies minted under one id with different `evidence` follows the same rule after the local row, or
+its recorded answer, took the next free id with `renumbered_from`: the published id keeps its reason. `resolve` stores
+the `evidence` it answered, and an answer settles only a question with that reason; an answer that stores none (an
+older one, or a question parked without a reason) settles any. An id left with another reason than this copy had is refused by
+`resolve` until `decide` has listed it.
 Items another slot added to a question that was answered without them are parked again under a new id: the
 recorded answer and its `refs` are never widened.
 Two different questions minted under one `PD-` id are both kept: the local one is renumbered, in the parked list

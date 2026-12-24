@@ -516,12 +516,14 @@ export function runRecord(
     const input = json ? parseResolveJson(json) : undefined;
     const answer = input ? input.answer : requireText(flags.answer, '--answer');
     const id = input ? input.id : requireText(flags.id, '--id');
-    const meant = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
+    const shown = readShownIds(flags.campaignDir)[id] ?? readPendingDecisions(flags.campaignDir).decisions.find((d) => d.id === id)?.question;
     // Merge the other slots' state before writing, so an id that now names another question is refused.
     if (mergesOtherSlots(flags.campaignDir)) publish(flags.campaignDir, `chore(state): sync before resolve ${id}`);
     const written = withDecisionsLock(flags.campaignDir, () => {
       const synced = readPendingDecisions(flags.campaignDir);
       const held = synced.decisions.find((d) => d.id === id);
+      // The question can be the same while the sync above changed the reason it is asked for: its note then says so.
+      const meant = shown !== undefined && shown === held?.question ? (readShownIds(flags.campaignDir)[id] ?? shown) : shown;
       const elsewhere = synced.decisions.find((d) => d.question === meant);
       // An id that is simply gone, with its question gone too, is the ordinary "not parked" refusal below.
       if (meant !== undefined && held?.question !== meant && (held || elsewhere)) {
@@ -543,6 +545,7 @@ export function runRecord(
           text: `${question} → ${answer}`,
           ...(prior.refs ? { refs: prior.refs } : {}),
           ...(prior.body_hashes ? { body_hashes: prior.body_hashes } : {}),
+          ...(prior.evidence !== undefined ? { evidence: prior.evidence } : {}),
           id,
           answer,
         };
@@ -557,6 +560,7 @@ export function runRecord(
         ...(decision.blocks.length ? { refs: decision.blocks } : {}),
         ...(approvals[0] ? { concept_approval: approvals[0] } : {}),
         ...(decision.body_hashes ? { body_hashes: decision.body_hashes } : {}),
+        ...(decision.evidence !== undefined ? { evidence: decision.evidence } : {}),
         id: decision.id,
         answer,
       };

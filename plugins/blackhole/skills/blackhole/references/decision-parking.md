@@ -141,7 +141,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
    landed outcome stands), recommended unless what landed contradicts the recommended option.
 4. For each answer, by id:
    - `PD-<n>`: `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/campaign-record.ts resolve --id PD-<n> --answer "<label or text>"`. It refuses an id that
-     a merge of another slot's state has given to another question (`state-branch.md` § Merge and retry): run `decide`
+     a merge of another slot's state has given to another question or another reason (`state-branch.md` § Merge and retry): run `decide`
      again and ask with the current ids. Quote the id that `park` and `resolve` print, never an earlier one. On an id
      already answered, `resolve` records a refusal and rejects a second approval. A refusal and an approval of one id
      on one day leave it unapproved: park the question again to get a new id.
