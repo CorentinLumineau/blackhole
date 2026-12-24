@@ -92,6 +92,7 @@ describe('a campaign with every record written, forge reachable', () => {
     ]);
     const state = loadCampaignState(path.join(FIXTURES, 'full'));
     expect(Object.fromEntries(r.config_rows.map((c) => [c.key, c.value]))).toEqual({
+      Profile: "none, every key is the owner's",
       'Merge mode': 'leave-open',
       'PR sizing': 'declared issue, effective issue',
       'Orchestrator session': 'single (default), 300min×85% guardrail, per-issue',

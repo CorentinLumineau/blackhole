@@ -50,3 +50,22 @@ describe('adapterForCampaign', () => {
     });
   });
 });
+
+describe('adapterForCampaign and the data boundary', () => {
+  const guarded = (forge_hosts: string[]) => JSON.stringify({ repo: 'acme/widgets', forge: 'gitea', boundary: { forge_hosts } });
+
+  test('refuses a forge host the campaign config leaves out, though the caller passes only repo and forge', () => {
+    withGitOrigin('https://forge.home.example/acme/widgets.git', (campaignDir) => {
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), guarded(['forge.work.example']));
+      expect(() => adapterForCampaign(campaignDir, { repo: 'acme/widgets', forge: 'gitea' })).toThrow('"forge.home.example" is not an allowed forge host');
+    });
+  });
+
+  test.each(['10.20.30.40', '192.168.1.10:3000', 'forge.internal.example'])('a self-hosted forge at %s works, declared or without a boundary', (host) => {
+    withGitOrigin(`http://${host}/acme/widgets.git`, (campaignDir) => {
+      expect(adapterForCampaign(campaignDir, { repo: 'acme/widgets', forge: 'gitea' }).forge).toBe('gitea');
+      fs.writeFileSync(path.join(campaignDir, 'config.json'), guarded([host]));
+      expect(adapterForCampaign(campaignDir, { repo: 'acme/widgets', forge: 'gitea' }).forge).toBe('gitea');
+    });
+  });
+});

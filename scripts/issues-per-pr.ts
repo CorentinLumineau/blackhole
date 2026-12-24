@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import * as path from 'path';
+import { campaignConfig, mixIssue } from './lib/boundary.ts';
 import { flagValues, parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import { fetchMergedPrs } from './lib/campaign-status/forge.ts';
 import { issuesPerPr, ratioTable, type IssuesPerPr } from './lib/campaign-status/issues-per-pr.ts';
@@ -30,6 +31,11 @@ export async function main(argv: string[], read: typeof readRatio = readRatio): 
     return 2;
   }
   const dirs = flagValues(argv, 'campaign-dir');
+  const mixed = dirs.length > 1 ? mixIssue(dirs.map((dir) => campaignConfig(path.resolve(dir)))) : null;
+  if (mixed) {
+    console.error(`issues-per-pr: ${mixed}`);
+    return 2;
+  }
   const results: RepoRatio[] = [];
   let failed = false;
   for (const dir of dirs.length ? dirs : ['.blackhole']) {

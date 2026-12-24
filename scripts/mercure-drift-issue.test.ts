@@ -89,6 +89,18 @@ describe('runMercureDriftIssue', () => {
     fs.writeFileSync(path.join(dir, 'run-context.json'), JSON.stringify({ context: { host: { value: 'claude' } }, companions: { mercure: companion } }));
   };
 
+  test('a boundary without the host of the plugin repository files nothing there', async () => {
+    await withTempDir('mercure-issue', async (dir) => {
+      writeRecord(dir, drifted);
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify({ boundary: { forge_hosts: ['forge.work.example'] } }));
+      const { adapter, calls } = fakeAdapter([]);
+      const lines: string[] = [];
+      expect(await runMercureDriftIssue({ campaignDir: dir, adapter: () => adapter, log: (l) => lines.push(l) })).toBe(0);
+      expect(calls.list).toHaveLength(0);
+      expect(lines).toEqual(['mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts']);
+    });
+  });
+
   test('files from the run-context record, exit 0, one line', async () => {
     await withTempDir('mercure-issue', async (dir) => {
       writeRecord(dir, drifted);

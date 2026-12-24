@@ -504,3 +504,35 @@ describe('probeIssue', () => {
     expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toEqual({ verdict: 'HELD', held_by: heldBy, issue: 12, lane: null });
   });
 });
+
+describe('runClaim and the data boundary', () => {
+  const boundary = { forge_accounts: ['me'], ai_accounts: ['work'] };
+  const before = process.env.BLACKHOLE_ACCOUNT;
+  beforeEach(() => { process.env.BLACKHOLE_ACCOUNT = 'work'; });
+  afterEach(() => {
+    if (before === undefined) delete process.env.BLACKHOLE_ACCOUNT;
+    else process.env.BLACKHOLE_ACCOUNT = before;
+  });
+
+  test('an allowed login and AI account claim as before', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' }, boundary });
+    const f = fakeAdapter();
+    expect(await runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'CLAIMED' });
+  });
+
+  test('another forge login writes nothing, and --user does not hide it', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' }, boundary: { ...boundary, forge_accounts: ['someone'] } });
+    const f = fakeAdapter();
+    await expect(runClaim(args('--claim', '12', '--user', 'someone'), { adapter: f.adapter, git: noGit })).rejects.toThrow('"me" is not an allowed forge login');
+    expect(f.calls).toEqual([]);
+  });
+
+  test('another AI account writes nothing, and may still release', async () => {
+    writeConfig({ catchup: { lane: 'acct-a' }, boundary });
+    process.env.BLACKHOLE_ACCOUNT = 'home';
+    const f = fakeAdapter();
+    await expect(runClaim(args('--claim', '12'), { adapter: f.adapter, git: noGit })).rejects.toThrow('"home" is not an allowed AI account');
+    expect(f.calls).toEqual([]);
+    expect(await runClaim(args('--release', '12'), { adapter: f.adapter, git: noGit })).toMatchObject({ verdict: 'RELEASED' });
+  });
+});

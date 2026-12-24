@@ -198,3 +198,28 @@ describe('parseRetiredKeysFile optional migration fields', () => {
     expect(parseRetiredKeysFile({ keys: ['a'], added: 'x' })).toHaveProperty('error');
   });
 });
+
+describe('the declared profile', () => {
+  const none: RetiredRegistry = { keys: [] };
+
+  test('a config without a profile is migrated to itself', () => {
+    expect(migrateConfig({ ...BASE, parallel_max: 7 }, none)).toEqual({ config: { ...BASE, parallel_max: 7 }, lines: [] });
+  });
+
+  test('its defaults are written once, and the target and merge mode stay as they were', () => {
+    const once = migrateConfig({ ...BASE, profile: 'pro' }, none);
+    expect(once.lines).toContain('config migrated: profile pro: set parallel_max=2');
+    expect(once.config).toMatchObject({ ...BASE, parallel_max: 2 });
+    expect(once.config).not.toHaveProperty('merge_mode');
+    expect(migrateConfig(once.config, none)).toEqual({ config: once.config, lines: [] });
+  });
+
+  test('a registered new default is added before the profile, so the profile takes it for an owner value', () => {
+    const out = migrateConfig({ ...BASE, profile: 'pro' }, { keys: [], added: { parallel_max: 3 } });
+    expect(out.config.parallel_max).toBe(3);
+  });
+
+  test('an invalid profile throws instead of starting with weaker defaults', () => {
+    expect(() => migrateConfig({ ...BASE, profile: 'work' }, none)).toThrow('profile: expected one of');
+  });
+});

@@ -9,6 +9,8 @@ import { PLAN_STATES, planFileError } from './lib/initiative-plan.ts';
 import { LIFECYCLE_SCHEMA_VERSION } from './lib/lifecycle-doc.ts';
 import { MACHINES } from './lib/lifecycle.ts';
 import { PEER_LEASE_MINUTES, PEER_ROLES, parseRecord } from './lib/peer-campaigns.ts';
+import { BOUNDARY_LISTS, DOMAINS, PROFILES, readBoundary } from './lib/profile.ts';
+import { applyProfile } from './lib/profile-defaults.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 import { decideScale, parseScaleInput, SCALE_SCHEMA_VERSION, SCALE_TERMS } from './lib/scale.ts';
 import {
@@ -24,6 +26,7 @@ const scaling: Schema = readJson('schemas/scaling.json');
 const agentWait: Schema = readJson('schemas/agent-wait.json');
 const deviations: Schema = readJson('schemas/deviations.json');
 const initiativePlan: Schema = readJson('schemas/initiative-plan.json');
+const configProfile: Schema = readJson('schemas/config-profile.json');
 
 const typeOf = (v: unknown): string => (v === null ? 'null' : Array.isArray(v) ? 'array' : Number.isInteger(v) ? 'integer' : typeof v);
 
@@ -70,7 +73,7 @@ const tableFields = (rel: string, heading: string): string[] => {
 
 describe('published state schemas', () => {
   test('each carries integer version keys and never closes an object to unknown keys', () => {
-    for (const s of [queue, ledger, session, scaling, agentWait, deviations, initiativePlan]) {
+    for (const s of [queue, ledger, session, scaling, agentWait, deviations, initiativePlan, configProfile]) {
       expect(Number.isInteger(s.schema_version)).toBe(true);
       expect(s.backward_compatible_since).toBeLessThanOrEqual(s.schema_version);
       expect(JSON.stringify(s)).not.toContain('"additionalProperties":false');
@@ -217,11 +220,38 @@ test('the lifecycle contract is the declaration the guard enforces, with the sam
   expect(lifecycle.machines.issue.states.map((s: { id: string }) => s.id)).toEqual(queue.$defs.issue.properties.status.enum);
 });
 
+describe('the profile schema and its reader agree', () => {
+  const boundary = { domain: 'pro', forge_hosts: ['forge.work.example', '10.20.30.40:3000'], forge_accounts: ['work-login'], ai_accounts: ['work'] };
+
+  test('on the names, the lists and what config-migrate records', () => {
+    const { profile, boundary: block } = configProfile.properties;
+    expect(profile.enum).toEqual([...PROFILES]);
+    expect(block.properties.domain.enum).toEqual([...DOMAINS]);
+    expect(Object.keys(block.properties)).toEqual(['domain', ...BOUNDARY_LISTS]);
+    const config: Schema = { profile: 'hybride', boundary };
+    applyProfile(config);
+    expect(config.profile_applied.length).toBeGreaterThan(0);
+    expect(errors(configProfile, config)).toEqual([]);
+  });
+
+  test.each<[string, Schema]>([
+    ['an unknown profile', { profile: 'hybrid' }],
+    ['an unknown domain', { boundary: { domain: 'work' } }],
+    ['an empty list', { boundary: { forge_hosts: [] } }],
+    ['a URL for a host', { boundary: { forge_hosts: ['https://forge.work.example'] } }],
+    ['a login with a space', { boundary: { forge_accounts: ['a b'] } }],
+    ['a label accountKey would rewrite', { boundary: { ai_accounts: ['a/b'] } }],
+  ])('both refuse %s', (_name, config) => {
+    expect(errors(configProfile, config)).not.toEqual([]);
+    expect(() => readBoundary(config)).toThrow();
+  });
+});
+
 describe('shipping', () => {
   test('copySchemasDir copies every schema under the bundle root', () => {
     withTempDir('schemas', (dest) => {
       copySchemasDir(dest);
-      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'deviations.json', 'findings-ledger.json', 'initiative-plan.json', 'lifecycle.json', 'mercure-audit-contract.json', 'queue.json', 'scaling.json']);
+      expect(fs.readdirSync(path.join(dest, 'schemas')).sort()).toEqual(['agent-wait.json', 'campaign-session.json', 'config-profile.json', 'deviations.json', 'findings-ledger.json', 'initiative-plan.json', 'lifecycle.json', 'mercure-audit-contract.json', 'queue.json', 'scaling.json']);
     });
   });
 

@@ -1,6 +1,7 @@
 import * as path from 'path';
 import { readJsonFile } from './lib/fs.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { campaignConfig, reachesHost } from './lib/boundary.ts';
 import { createForgeAdapter, type ForgeAdapter } from './lib/forge-adapter/index.ts';
 import { REVIEWED_MERCURE } from './lib/mercure-compat.ts';
 import { mercureMinor, type MercureCompanion } from './lib/mercure-drift.ts';
@@ -63,6 +64,10 @@ export const runMercureDriftIssue = async ({ campaignDir, adapter = () => create
     const record = readJsonFile(file, file) as { context?: { host?: { value?: unknown } }; companions?: { mercure?: unknown } };
     const companion = asCompanion(record.companions?.mercure);
     if (!companion) return 0;
+    if (!reachesHost(campaignConfig(campaignDir), new URL(projectIdentity.repository).host)) {
+      log('mercure drift issue not filed: the plugin repository is outside boundary.forge_hosts');
+      return 0;
+    }
     const host = typeof record.context?.host?.value === 'string' ? record.context.host.value : null;
     const result = await fileMercureDriftIssue({ adapter: adapter(), companion, host });
     if (result.action !== 'skipped') log(`mercure drift issue ${result.action === 'created' ? 'filed' : 'already exists'}: #${result.number}`);

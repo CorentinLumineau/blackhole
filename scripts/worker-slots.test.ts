@@ -48,3 +48,13 @@ describe('worker-slots CLI', () => {
     expect(run('release', '--session', 'a', '--issue', '3').status).toBe(2);
   });
 });
+
+test('a campaign with a boundary takes and frees its slot without writing its repository name to the shared pool', () => {
+  const campaignDir = path.join(dir, 'campaign');
+  fs.mkdirSync(campaignDir);
+  fs.writeFileSync(path.join(campaignDir, 'config.json'), JSON.stringify({ repo: 'acme/widgets', profile: 'pro' }));
+  const slot = ['--session', 's', '--repo', 'acme/widgets', '--issue', '4', '--campaign-dir', campaignDir];
+  expect(run('acquire', '--cap', '1', ...slot).status).toBe(0);
+  expect(fs.readFileSync(path.join(dir, 'acct@host.json'), 'utf-8')).not.toContain('widgets');
+  expect(run('release', ...slot).out.released).toHaveLength(1);
+});

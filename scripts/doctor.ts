@@ -11,7 +11,10 @@ import { readJsonFile } from './lib/fs.ts';
 import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-config-registry.ts';
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { listInvokedScripts } from './lib/script-invocations.ts';
+import { offlineIssues } from './lib/boundary.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
+import { readBoundary } from './lib/profile.ts';
+import { applyProfile, formatProfile } from './lib/profile-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
@@ -68,6 +71,11 @@ export function validateConfigJson(content: string): { ok: boolean; detail?: str
   // Optional: `D-FORGE-01` infers an omitted forge from origin and refuses an unknown one.
   if (config.forge !== undefined && typeof config.forge !== 'string') {
     return { ok: false, detail: 'invalid forge: expected a string, or omit it to infer from origin' };
+  }
+  try {
+    readBoundary(config);
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
 
   return { ok: true };
@@ -244,6 +252,29 @@ export function checkOrchestratorSession(config: Record<string, unknown>): Docto
     return { id, severity: 'WARN', ok: true, detail: formatOrchestratorSession(session, config.repo) };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Reports the declared profile; warns when `config-migrate` has not written its defaults into the config yet. */
+export function checkProfile(config: Record<string, unknown>): DoctorCheck {
+  const id = 'D-PROFILE-01';
+  try {
+    const pending = applyProfile(structuredClone(config));
+    const detail = pending.length ? `${formatProfile(config)}; not applied yet, run \`bun run scripts/config-migrate.ts --campaign-dir .blackhole\`: ${pending.join('; ')}` : formatProfile(config);
+    return { id, severity: 'WARN', ok: pending.length === 0, detail };
+  } catch (error) {
+    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Blocks a start whose forge host or AI account is outside the campaign's boundary. The forge login is checked at the claim (`claim.ts`). */
+export function checkBoundary(campaignDir: string, config: Record<string, unknown>, env: NodeJS.ProcessEnv = process.env): DoctorCheck {
+  const id = 'D-BOUNDARY-01';
+  try {
+    const issues = offlineIssues(campaignDir, config, env);
+    return { id, severity: 'BLOCK', ok: issues.length === 0, detail: issues.length ? issues.join('; ') : readBoundary(config) ? 'inside the declared boundary' : 'no boundary declared' };
+  } catch (error) {
+    return { id, severity: 'BLOCK', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -804,6 +835,8 @@ export function runDoctorChecks(
       if (resolveCheckStatus(checks[checks.length - 1]) === 'pass') {
         const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
         checks.push(checkRetiredConfigKeys(config));
+        checks.push(checkProfile(config));
+        checks.push(checkBoundary(path.dirname(configPath), config));
         checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
         checks.push(checkOrchestratorSession(config));

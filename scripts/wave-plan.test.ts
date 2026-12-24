@@ -1092,3 +1092,23 @@ describe('wave-plan and an approved design', () => {
     expect(design(governance, staged)).toMatchObject({ step: 'design' });
   });
 });
+
+describe('wave-plan and the data boundary', () => {
+  const files = (dir: string) => fs.readdirSync(dir, { recursive: true }).sort();
+  const cfg = (repo: string, over: object) => ({ repo, docs_governance: { enabled: false }, parallel_max: 4, ...over });
+
+  test('campaigns of two domains are refused before any of them is written, naming neither repository', () => {
+    const a = campaign(light, cfg('acme/widgets', { profile: 'pro' }));
+    const b = campaign(light, cfg('jo/garden', { profile: 'perso' }));
+    const r = run('plan', '--campaign-dir', a, '--campaign-dir', b, ...GATES);
+    expect(r).toMatchObject({ code: 2, out: '' });
+    expect(r.err).toContain('campaigns of different domains (perso, pro)');
+    expect(r.err).not.toMatch(/widgets|garden/);
+    for (const dir of [a, b]) expect(files(dir)).toEqual(['config.json', 'queue.json']);
+  });
+
+  test('two campaigns of one domain are planned together', () => {
+    const r = run('plan', '--campaign-dir', campaign(light, cfg('acme/widgets', { profile: 'pro' })), '--campaign-dir', campaign(light, cfg('acme/gears', { profile: 'pro' })), ...GATES);
+    expect(r.code).toBe(0);
+  });
+});

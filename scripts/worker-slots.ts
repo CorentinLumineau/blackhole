@@ -1,10 +1,13 @@
+import * as path from 'path';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
+import { campaignConfig, sharedRepoName } from './lib/boundary.ts';
 import { acquireSlot, releaseSlots, resolveStore, slotStatus, DEFAULT_SLOT_LEASE_MINUTES } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <n> [--lease-minutes <m>]
 //        bun run scripts/worker-slots.ts release --session <id> [--repo <name> --issue <n>]
 //        bun run scripts/worker-slots.ts status
-// Every form takes [--json] (the output is always JSON), [--dir <path>] [--account <id>] [--host <name>] [--now <epoch s>].
+// Every form takes [--json] (the output is always JSON), [--dir <path>] [--account <id>] [--host <name>] [--now <epoch s>] [--campaign-dir <dir>].
+// Every campaign of the machine reads the pool, so one with a boundary (`profiles.md`) is in it under a hash of its repository name.
 // The pool is one lock file per account and host, outside any repo (lib/worker-slots.ts), so every
 // campaign session on this workstation draws from the same `--cap`. `acquire` exits 0 with the slot,
 // or 1 when `cap` live slots are held (nothing is taken); 2 on bad usage or when the slot file
@@ -26,13 +29,14 @@ const main = (): void => {
   const argv = process.argv.slice(2);
   const mode = argv[0];
   const flags = parseFlags(argv.slice(1));
-  const unknown = unknownFlagKeys(flags, ['cap', 'session', 'repo', 'issue', 'lease-minutes', 'json', 'dir', 'account', 'host', 'now']);
+  const unknown = unknownFlagKeys(flags, ['cap', 'session', 'repo', 'issue', 'lease-minutes', 'json', 'dir', 'account', 'host', 'now', 'campaign-dir']);
   if (unknown.length) fail(`unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}`);
   const store = resolveStore({
     ...(typeof flags.dir === 'string' ? { dir: flags.dir } : {}),
     ...(typeof flags.account === 'string' ? { account: flags.account } : {}),
     ...(typeof flags.host === 'string' ? { host: flags.host } : {}),
   });
+  const repoName = (): string => sharedRepoName(campaignConfig(path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole')), text(flags, 'repo'));
   const nowMs = flags.now === undefined ? Date.now() : positiveInt(flags, 'now') * 1000;
 
   if (mode === 'acquire') {
@@ -40,7 +44,7 @@ const main = (): void => {
       store,
       {
         session: text(flags, 'session'),
-        repo: text(flags, 'repo'),
+        repo: repoName(),
         issue: positiveInt(flags, 'issue'),
         cap: positiveInt(flags, 'cap'),
         leaseMinutes: flags['lease-minutes'] === undefined ? DEFAULT_SLOT_LEASE_MINUTES : positiveInt(flags, 'lease-minutes'),
@@ -52,7 +56,7 @@ const main = (): void => {
   } else if (mode === 'release') {
     const session = text(flags, 'session');
     const issue = flags.issue === undefined ? undefined : positiveInt(flags, 'issue');
-    const repo = flags.repo === undefined ? undefined : text(flags, 'repo');
+    const repo = flags.repo === undefined ? undefined : repoName();
     if ((issue === undefined) !== (repo === undefined)) fail('--repo and --issue go together');
     console.log(JSON.stringify({ released: releaseSlots(store, { session, repo, issue }, nowMs) }));
   } else if (mode === 'status') {

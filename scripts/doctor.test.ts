@@ -7,6 +7,7 @@ import { cleanGitEnv, runGit, supportsSymlinks, withTempDir } from './lib/test-f
 import { ensureStateIgnored } from './lib/repo-state-kind.ts';
 import {
   EXPECTED_BC_AGENTS,
+  checkBoundary,
   checkCursorAgents,
   checkDispatchWaiver,
   checkGeminiSymlinks,
@@ -14,6 +15,7 @@ import {
   checkMergeGate,
   checkOrchestratorSession,
   checkPrSizing,
+  checkProfile,
   checkRetiredConfigKeys,
   checkVersionBump,
   checkPluginVersionDriftChecks,
@@ -487,6 +489,37 @@ describe('checkOrchestratorSession (D-SESSION-01)', () => {
     expect(check.ok).toBe(false);
     expect(check.detail).toContain('orchestrator_session.granularity');
     expect(exitCodeFromChecks([check])).toBe(0);
+  });
+});
+
+describe('checkProfile (D-PROFILE-01) and checkBoundary (D-BOUNDARY-01)', () => {
+  test('a config that declares neither passes both', () => {
+    expect(checkProfile({ parallel_max: 7 })).toEqual({ id: 'D-PROFILE-01', severity: 'WARN', ok: true, detail: "none, every key is the owner's" });
+    expect(checkBoundary(os.tmpdir(), {}, {})).toEqual({ id: 'D-BOUNDARY-01', severity: 'BLOCK', ok: true, detail: 'no boundary declared' });
+  });
+
+  test('a profile whose defaults are not in the config yet warns with the command, and leaves the config alone', () => {
+    const config = { profile: 'pro' };
+    const check = checkProfile(config);
+    expect(check.ok).toBe(false);
+    expect(check.detail).toContain('config-migrate.ts');
+    expect(check.detail).toContain('set parallel_max=2');
+    expect(config).toEqual({ profile: 'pro' });
+  });
+
+  test('a session outside the boundary blocks the start', () => {
+    const config = { boundary: { ai_accounts: ['work'] } };
+    expect(checkBoundary(os.tmpdir(), config, { BLACKHOLE_ACCOUNT: 'work' }).ok).toBe(true);
+    const outside = checkBoundary(os.tmpdir(), config, { BLACKHOLE_ACCOUNT: 'home' });
+    expect(outside.detail).toContain('"home" is not an allowed AI account');
+    expect(exitCodeFromChecks([outside])).toBe(1);
+  });
+
+  test('validateConfigJson names the key path of an invalid profile or boundary', () => {
+    const detail = (over: object) => validateConfigJson(JSON.stringify({ ...JSON.parse(validConfig), ...over })).detail;
+    expect(detail({ profile: 'hybride' })).toContain('boundary.domain: required');
+    expect(detail({ profile: 'work' })).toContain('profile: expected one of');
+    expect(detail({ profile: 'custom' })).toBeUndefined();
   });
 });
 

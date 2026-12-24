@@ -67,3 +67,15 @@ describe('issues-per-pr', () => {
     expect(run('--campaign-dir').code).toBe(2);
   });
 });
+
+test('two domains in one table are refused before any forge read', async () => {
+  const err = spyOn(console, 'error').mockImplementation(() => {});
+  let reads = 0;
+  try {
+    const code = await main(['--campaign-dir', campaign({ repo: 'acme/widgets', profile: 'pro' }), '--campaign-dir', campaign({ repo: 'jo/garden', profile: 'perso' })], (async () => { reads++; return null; }) as unknown as typeof readRatio);
+    expect(code).toBe(2);
+    expect(reads).toBe(0);
+  } finally {
+    err.mockRestore();
+  }
+});

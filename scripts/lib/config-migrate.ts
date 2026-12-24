@@ -2,12 +2,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
 import { validateConfigJson } from '../doctor.ts';
+import { deletePath, getPath, setPath } from './dotted-path.ts';
 import { writeJsonAtomic } from './fs.ts';
+import { applyProfile } from './profile-defaults.ts';
 import { isObject } from './worker-json/predicates.ts';
 import { findRetiredConfigKeys, loadRetiredRegistry, type RetiredRegistry } from './retired-config-registry.ts';
 
 /** Keys the migration never reads, writes or defaults: `merge_mode` has no default (R-002) and the rest identify the target. */
-const PROTECTED_TOP_KEYS = ['repo', 'target_branch', 'forge', 'merge_mode'] as const;
+export const PROTECTED_TOP_KEYS = ['repo', 'target_branch', 'forge', 'merge_mode'] as const;
 
 const LINE = 'config migrated:';
 
@@ -15,44 +17,6 @@ const LINE = 'config migrated:';
 export type MigrationResult = { config: Record<string, unknown>; lines: string[] };
 
 const isProtected = (dotted: string): boolean => (PROTECTED_TOP_KEYS as readonly string[]).includes(dotted.split('.')[0]);
-
-const getPath = (obj: Record<string, unknown>, dotted: string): unknown => {
-  let cur: unknown = obj;
-  for (const seg of dotted.split('.')) {
-    if (!isObject(cur) || !Object.hasOwn(cur, seg)) return undefined;
-    cur = cur[seg];
-  }
-  return cur;
-};
-
-/** Sets `dotted` to `value`, creating missing parents; false (nothing written) when a parent holds a non-object. */
-const setPath = (obj: Record<string, unknown>, dotted: string, value: unknown): boolean => {
-  const segs = dotted.split('.');
-  let cur = obj;
-  for (const seg of segs.slice(0, -1)) {
-    if (!Object.hasOwn(cur, seg)) {
-      cur[seg] = {};
-    } else if (!isObject(cur[seg])) {
-      return false;
-    }
-    cur = cur[seg] as Record<string, unknown>;
-  }
-  cur[segs[segs.length - 1]] = value;
-  return true;
-};
-
-/** Deletes `dotted`, then every parent object the delete left empty. */
-const deletePath = (obj: Record<string, unknown>, dotted: string): void => {
-  const segs = dotted.split('.');
-  const chain: Record<string, unknown>[] = [obj];
-  for (const seg of segs.slice(0, -1)) {
-    const next = chain[chain.length - 1][seg];
-    if (!isObject(next)) return;
-    chain.push(next);
-  }
-  delete chain[chain.length - 1][segs[segs.length - 1]];
-  for (let i = chain.length - 1; i > 0 && Object.keys(chain[i]).length === 0; i--) delete chain[i - 1][segs[i - 1]];
-};
 
 const assertNoProtectedKeys = (registry: RetiredRegistry): void => {
   const named = [...registry.keys, ...Object.keys(registry.successors ?? {}), ...Object.values(registry.successors ?? {}), ...Object.keys(registry.added ?? {})];
@@ -63,7 +27,7 @@ const assertNoProtectedKeys = (registry: RetiredRegistry): void => {
 /**
  * Pure migration of one parsed `config.json`: removes registry-listed retired keys, moves a retired
  * owner value to its registered successor, records any other non-default removed value in the report
- * line, and adds registered settings that are absent. One report line per change; no change, no line.
+ * line, adds registered settings that are absent, then applies the declared profile (`applyProfile`). One report line per change; no change, no line.
  * An owner-set value is never dropped without its value in a line, and an existing value is never overwritten.
  */
 export function migrateConfig(config: Record<string, unknown>, registry: RetiredRegistry): MigrationResult {
@@ -93,6 +57,7 @@ export function migrateConfig(config: Record<string, unknown>, registry: Retired
   for (const [key, value] of Object.entries(registry.added ?? {})) {
     if (getPath(out, key) === undefined && setPath(out, key, structuredClone(value))) lines.push(`${LINE} added ${key}=${JSON.stringify(value)}`);
   }
+  lines.push(...applyProfile(out).map((line) => `${LINE} ${line}`));
   return { config: out, lines };
 }
 
