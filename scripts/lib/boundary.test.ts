@@ -213,6 +213,38 @@ test('campaignDirOf finds the campaign of a queue copy and of a linked worktree'
   expect(campaignDirOf(copy)).toBe(path.join(copy, '.blackhole'));
 });
 
+test('campaignDirOf finds the campaign of a submodule and of a worktree beside a bare repository', () => {
+  const root = fs.realpathSync(makeTempDir('boundary-layouts'));
+  roots.push(root);
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', '-c', 'protocol.file.allow=always', ...args], { cwd, encoding: 'utf-8' });
+    if (r.status !== 0) throw new Error(r.stderr);
+  };
+  const state = (checkout: string): string => {
+    const dir = path.join(checkout, '.blackhole');
+    fs.mkdirSync(dir);
+    fs.writeFileSync(path.join(dir, 'config.json'), '{}');
+    return dir;
+  };
+  const [source, outer, bare] = ['source', 'outer', 'bare.git'].map((name) => path.join(root, name));
+  for (const dir of [source, outer]) {
+    fs.mkdirSync(dir);
+    git(dir, 'init', '--quiet');
+    git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'x');
+  }
+  git(outer, 'submodule', '--quiet', 'add', source, 'sub');
+  const sub = path.join(outer, 'sub');
+  const inner = state(sub);
+  git(sub, 'worktree', 'add', '--quiet', path.join(root, 'sub-linked'));
+  expect(campaignDirOf(path.join(root, 'sub-linked'))).toBe(inner);
+
+  git(root, 'clone', '--quiet', '--bare', source, bare);
+  git(bare, 'worktree', 'add', '--quiet', '-b', 'one', path.join(root, 'one'));
+  git(bare, 'worktree', 'add', '--quiet', '-b', 'two', path.join(root, 'two'));
+  const first = state(path.join(root, 'one'));
+  expect(campaignDirOf(path.join(root, 'two'))).toBe(first);
+});
+
 describe('guardForge', () => {
   const at = (forge: string, origin: string, host = 'forge.work.example') => {
     const config = { repo: 'acme/widgets', forge, boundary: { forge_hosts: [host] } };
@@ -227,6 +259,43 @@ describe('guardForge', () => {
     expect(pinnedEnv(at('github', 'https://forge.work.example/acme/widgets.git'))).toEqual({ GH_HOST: 'forge.work.example' });
     expect(pinnedEnv(at('gitlab', 'ssh://git@forge.work.example:2222/acme/widgets.git'))).toEqual({ GITLAB_HOST: 'forge.work.example' });
     expect(pinnedEnv(at('github', 'git@github.com:acme/widgets.git', 'github.com'))).toEqual({ GH_HOST: 'github.com' });
+  });
+
+  test('uses the first address with a host, and the web address of that host before its SSH one', () => {
+    const dir = at('github', 'https://forge.work.example:8443/acme/widgets.git');
+    const remote = (...args: string[]) => spawnSync('git', ['remote', ...args], { cwd: path.dirname(dir) });
+    remote('set-url', '--push', 'origin', 'ssh://git@forge.work.example:2222/acme/widgets.git');
+    expect(pinnedEnv(dir)).toEqual({ GH_HOST: 'forge.work.example:8443' });
+    remote('set-url', 'origin', path.dirname(dir));
+    expect(pinnedEnv(dir)).toEqual({ GH_HOST: 'forge.work.example' });
+    remote('set-url', '--push', 'origin', 'https://forge.work.example:8443/acme/widgets.git');
+    expect(pinnedEnv(dir)).toEqual({ GH_HOST: 'forge.work.example:8443' });
+  });
+
+  test('the SSH and the web address of one host are one instance, and the web port is kept', () => {
+    const web = at('github', 'https://forge.work.example:8443/acme/widgets.git');
+    const ssh = at('github', 'git@forge.work.example:acme/widgets.git');
+    for (const order of [[web, ssh, web], [ssh, web, ssh]]) {
+      const env: NodeJS.ProcessEnv = {};
+      for (const dir of order) guardForge(dir, undefined, env);
+      expect(env).toEqual({ GH_HOST: 'forge.work.example:8443' });
+    }
+    const env: NodeJS.ProcessEnv = {};
+    guardForge(web, undefined, env);
+    expect(() => guardForge(at('github', 'https://forge.work.example:9443/a/b.git'), undefined, env)).toThrow('run it once per campaign');
+  });
+
+  test('pins the CLI of the forge the config names, as the adapter does, and else that of the origin', () => {
+    const origin = 'https://gitlab.work.example/acme/widgets.git';
+    const pinned = (forge?: unknown) => pinnedEnv(campaign({ repo: 'acme/widgets', ...(forge === undefined ? {} : { forge }), boundary: { forge_hosts: ['gitlab.work.example'] } }, origin));
+    expect(pinned('github')).toEqual({ GH_HOST: 'gitlab.work.example' });
+    expect(pinned('sourcehut')).toEqual({ GH_HOST: 'gitlab.work.example' });
+    expect(pinned()).toEqual({ GITLAB_HOST: 'gitlab.work.example' });
+  });
+
+  test('for Gitea an origin that gt cannot read an instance from is pinned without a token too', () => {
+    expect(pinnedEnv(at('gitea', 'http://forge.work.example:3000/widgets.git'))).toEqual({ GITEA_CLI_HOST: 'http://forge.work.example:3000' });
+    expect(pinnedEnv(at('gitea', 'https://gitlab.work.example/acme/widgets.git', 'gitlab.work.example'))).toEqual({ GITEA_CLI_HOST: 'https://gitlab.work.example' });
   });
 
   test('for Gitea only a token that names no host needs it', () => {
@@ -385,9 +454,7 @@ const GIT_DATA = new Set(['gitClaimStore', 'pullState', 'publishDecideState', 'p
 
 // Files that reach a forge without a guard of their own. The callers of a `lib/` file here are checked like callers of a forge module.
 const UNGUARDED: Record<string, string> = {
-  'audit-route.ts': 'the audited repository comes from the issue',
   'cancel-stale-queued-runs.ts': 'takes a repository name',
-  'ci-diagnosis.ts': 'takes a repository name',
   'gh-budget.ts': 'reads the rate limit of the login, no repository',
   'pr-update-branch.ts': 'takes a repository name',
   'release-cadence.ts': 'the repository of the checkout, for its maintainer',

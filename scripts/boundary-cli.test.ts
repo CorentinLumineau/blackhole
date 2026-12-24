@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { systemPublisher } from './campaign-record.ts';
 import { makeTempDir } from './lib/fs.ts';
-import { writeBunCliStub } from './lib/test-fixtures.ts';
+import { GH_CMD_STUB_UNRESOLVED, writeBunCliStub } from './lib/test-fixtures.ts';
 
 // The scripts that take a checkout, a queue, a remote or a repository beside the campaign directory: none may start a forge CLI
 // or send campaign data when what they are given is on a host the boundary leaves out.
@@ -42,6 +42,9 @@ const elsewhere = checkout('elsewhere', 'https://forge.home.example/a/b.git');
 const linked = path.join(root, 'linked');
 git(listed, 'worktree', 'add', '--quiet', linked);
 
+const auditIssue = path.join(root, 'issue.json');
+fs.writeFileSync(auditIssue, JSON.stringify({ number: 1, title: '[audit] x-analyze full — b', body: 'dimension: security\nrepo: a/b\n', labels: [{ name: 'audit' }] }));
+
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(GH_|GITHUB_|GITLAB_|GL_|GITEA_|CAMPAIGN_CONFIG|BLACKHOLE_)/.test(k)));
 const run = (cwd: string, script: string, ...args: string[]) => {
   fs.rmSync(called, { force: true });
@@ -64,6 +67,9 @@ describe('a campaign whose origin is off the list', () => {
     ['merged-branch-cleanup', '--dry-run'],
     ['wave-plan', 'check-batch', '1'],
     ['wave-plan', 'plan'],
+    ['ci-diagnosis', '--pr', '1'],
+    ['ci-diagnosis', '--pr', '1', '--repo', 'acme/widgets'],
+    ['doc-lifecycle-sweep', '--repo-root', outside, '--apply'],
   ])('%s %s is refused', (script, ...args) => {
     const r = run(outside, script, ...args);
     expect(r).toMatchObject(REFUSED);
@@ -90,6 +96,9 @@ describe('a listed campaign that is given something off the list', () => {
     ['another remote', 'state-branch', 'push', '--remote', 'https://forge.home.example/a/b.git'],
     ['another remote', 'merged-branch-cleanup', '--remote', 'https://forge.home.example/a/b.git', '--dry-run'],
     ['another worktree', 'push-recovered', '--issue', '1', '--worktree', elsewhere, '--campaign-dir', state(listed), '--worker-stopped'],
+    ['another repository', 'ci-diagnosis', '--pr', '1', '--repo', 'forge.home.example/a/b'],
+    ['another repository', 'doc-lifecycle-sweep', '--repo-root', linked, '--apply', '--repo', 'forge.home.example/a/b'],
+    ['another checkout', 'audit-route', 'run', '--issue-file', auditIssue, '--config-file', state(listed, 'config.json'), '--repo-dir', elsewhere],
     ['another host in -R', 'forge-scope', 'list', 'gh', 'issue', 'list', '-R', 'forge.home.example/a/b'],
     ['another host in --hostname', 'forge-scope', 'list', 'glab', 'api', '--hostname=forge.home.example', 'projects'],
     ['another host in --host', 'forge-scope', 'list', 'gt', 'issue', 'list', '--host', 'https://forge.home.example'],
@@ -99,7 +108,19 @@ describe('a listed campaign that is given something off the list', () => {
     expect(r.code === 0 && script !== 'stack-native').toBe(false);
   }, 30_000);
 
-  test('forge-scope checks the checkout it runs in when the config is kept elsewhere', () => {
+  test('initiative-claim given the campaign by --campaign-dir checks the checkout it runs in', () => {
+    expect(run(elsewhere, 'initiative-claim', '--campaign-dir', state(listed), '--initiative', 'a', '--milestone', 'M1')).toMatchObject(REFUSED);
+  });
+
+  test('forge-scope with a config that declares a profile and no boundary keeps the boundary of the checkout', () => {
+    const scratch = path.join(root, 'profile-only.json');
+    fs.writeFileSync(scratch, JSON.stringify({ profile: 'pro', scope_labels: ['x'] }));
+    fs.rmSync(called, { force: true });
+    const r = spawnSync('bun', [path.join(import.meta.dir, 'forge-scope.ts'), 'list', 'gh', 'issue', 'list'], { cwd: outside, encoding: 'utf-8', env: { ...env, CAMPAIGN_CONFIG: scratch, PATH: `${bin}${path.delimiter}${env.PATH}` } });
+    expect({ out: r.stderr, called: fs.existsSync(called) }).toMatchObject(REFUSED);
+  });
+
+  test.skipIf(GH_CMD_STUB_UNRESOLVED)('forge-scope checks the checkout it runs in when the config is kept elsewhere', () => {
     const scratch = path.join(root, 'scratch.json');
     fs.copyFileSync(state(listed, 'config.json'), scratch);
     const scoped = (cwd: string) => {
@@ -115,10 +136,19 @@ describe('a listed campaign that is given something off the list', () => {
   });
 });
 
-describe('what stays inside the boundary still reaches the forge', () => {
+test('state-branch with a damaged config fails without a git call and says how to restore the file', () => {
+  const dir = campaign('damaged', 'https://forge.work.example/acme/widgets.git');
+  fs.writeFileSync(state(dir, 'config.json'), '{');
+  const r = run(dir, 'state-branch', 'pull', '--force');
+  expect(r.code).toBe(1);
+  expect(r.out).toContain('git show FETCH_HEAD:.blackhole/config.json');
+});
+
+describe.skipIf(GH_CMD_STUB_UNRESOLVED)('what stays inside the boundary still reaches the forge', () => {
   test.each([
     ['a linked worktree', 'stack-check', '--pr', '1', '--queue', state(listed, 'queue.json'), '--repo-slug', 'acme/widgets', '--repo-root', linked],
     ['a private address', 'stack-check', '--pr', '1', '--queue', state(intranet, 'queue.json'), '--repo-slug', 'acme/widgets', '--repo-root', intranet],
+    ['a listed checkout', 'ci-diagnosis', '--pr', '1', '--repo', 'acme/widgets'],
     ['a listed host in -R', 'forge-scope', 'list', 'gh', 'issue', 'list', '-R', '10.20.30.40:3000/acme/widgets'],
   ])('%s: %s', (_, script, ...args) => {
     const r = run(listed, script, ...args);

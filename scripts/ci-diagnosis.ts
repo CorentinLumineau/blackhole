@@ -1,5 +1,6 @@
 import { createGitHubAdapter } from './lib/forge-adapter/index.ts';
 import { parseFlags } from './lib/argv-flags.ts';
+import { guardCheckout } from './lib/boundary.ts';
 import * as fs from 'fs';
 import { errorLine } from './lib/error-line.ts';
 import { readJsonFile } from './lib/fs.ts';
@@ -277,6 +278,7 @@ function parseArgs(argv: string[]): { pr: number; repo: string } {
     process.exit(1);
   }
 
+  guardCheckout(process.cwd(), { ...(repo ? { repo } : {}), forge: 'github' });
   if (!repo) {
     try {
       repo = createGitHubAdapter('').resolveDefaultRepo();

@@ -143,16 +143,16 @@ export function loadConfig(): CampaignConfig {
 /** A `-` file argument (`-`, `--body-file=-`, `-F-`): the CLI reads stdin, which a captured spawn only gets when it is passed on. */
 const readsStdin = (arg: string): boolean => /^(?:-|-F=?-|--[\w-]+=-)$/.test(arg);
 
-/** The checkout whose origin names the instance: the campaign's, or the working directory for a config kept outside a checkout. */
-const gtCheckout = (): string => {
+/** The checkout whose origin names the instance: the campaign's. For a config kept outside a checkout `gt` picks one itself, unless the campaign lists its hosts: then the working directory names it. */
+const gtCheckout = (isBounded: boolean): string => {
   const own = path.dirname(path.dirname(path.resolve(resolveConfigPath())));
-  return readOriginUrl(own) === null ? process.cwd() : own;
+  return isBounded && readOriginUrl(own) === null ? process.cwd() : own;
 };
 
 const FORGE_CLIS = {
   gh: (args: string[]) => runGh(args, args.some(readsStdin) ? { input: fs.readFileSync(0, 'utf-8') } : {}),
   glab: (args: string[]) => runGlab(args),
-  gt: (args: string[]) => runGt(args, { repo: loadConfig().repo ?? '', checkout: gtCheckout() }),
+  gt: (args: string[], isBounded: boolean) => runGt(args, { repo: loadConfig().repo ?? '', checkout: gtCheckout(isBounded) }),
 };
 
 const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <args…> | <list-args|create-args>';
@@ -163,14 +163,16 @@ const USAGE = 'Usage: bun scripts/forge-scope.ts <list|create> <gh|gt|glab> <arg
  */
 function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
   const campaignDir = path.dirname(path.resolve(resolveConfigPath()));
+  let isBounded = false;
   try {
     const given = loadConfig() as Record<string, unknown>;
-    // A scope preview passes a config that holds only the scope, so the boundary of this checkout's campaign applies.
-    const config = given.profile || given.boundary ? given : { ...campaignConfig(campaignDirOf(process.cwd())), ...given };
+    // A scope preview passes a config that holds only the scope, with or without a profile, so the boundary of this checkout's campaign applies.
+    const config = given.boundary !== undefined ? given : { ...campaignConfig(campaignDirOf(process.cwd())), ...given };
     const issue = aiAccountIssue(readBoundary(config)) ?? argsIssue(campaignDir, config, cli, args);
     if (issue) throw new Error(issue);
     // The CLI runs here and reads its repository from this checkout, also when CAMPAIGN_CONFIG names a config elsewhere.
     guardForge(campaignDir, config, process.env, { checkout: process.cwd(), forge: forgeOfCli(cli) });
+    isBounded = Boolean(readBoundary(config)?.forge_hosts);
   } catch (error) {
     console.error(`forge-scope: ${error instanceof Error ? error.message : String(error)}`);
     return 1;
@@ -180,7 +182,7 @@ function runScoped(scopeArgs: string[], [cli, ...args]: string[]): number {
     console.error(`forge-scope: stdin is not passed to ${cli}; give the body as an argument`);
     return 1;
   }
-  const result = run([...args, ...scopeArgs]);
+  const result = run([...args, ...scopeArgs], isBounded);
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr || (result.error ? `${result.error.message}\n` : ''));
   return result.status ?? 1;

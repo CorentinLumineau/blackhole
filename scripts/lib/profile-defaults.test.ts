@@ -143,6 +143,14 @@ test('a null block reads as absent, so the default replaces it', () => {
   expect(applied({ profile: 'pro', release: null, autonomy: null }).config).toMatchObject({ release: { version_bump: 'at-cut' }, autonomy: { design_autonomy: false } });
 });
 
+test('formatProfile counts only what is in force and names what is not written yet', () => {
+  const { config } = applied({ profile: 'pro' });
+  delete (config.decisions as Config).resolve;
+  (config as Config).parallel_max = 4;
+  expect(formatProfile(config)).toBe('pro, 5 defaults applied, not applied yet: decisions.resolve, kept from the config: parallel_max');
+  expect(formatProfile({ profile: 'pro' })).toStartWith('pro, 0 defaults applied, not applied yet: ');
+});
+
 test('formatProfile names the keys the config keeps against the profile', () => {
   const { config } = applied({ profile: 'pro', parallel_max: 4, autonomy: { design_autonomy: true, plan_critic: true } });
   expect(formatProfile(config)).toBe('pro, 4 defaults applied, kept from the config: parallel_max, autonomy.design_autonomy');

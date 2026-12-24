@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys, type Flags } from './lib/argv-flags.ts';
-import { campaignConfig, sharedRepoName } from './lib/boundary.ts';
+import { campaignConfig, hashedRepoName, sharedRepoName } from './lib/boundary.ts';
 import { acquireSlot, releaseSlots, resolveStore, slotStatus, DEFAULT_SLOT_LEASE_MINUTES } from './lib/worker-slots.ts';
 
 // Usage: bun run scripts/worker-slots.ts acquire --cap <n> --session <id> --repo <name> --issue <n> [--lease-minutes <m>] [--campaign-dir <dir>]
@@ -39,7 +39,6 @@ const main = (): void => {
   });
   const campaignDir = path.resolve(typeof flags['campaign-dir'] === 'string' ? flags['campaign-dir'] : '.blackhole');
   if (flags['campaign-dir'] !== undefined && !fs.existsSync(path.join(campaignDir, 'config.json'))) fail(`no config.json in --campaign-dir ${campaignDir}`);
-  const repoName = (): string => sharedRepoName(campaignConfig(campaignDir), text(flags, 'repo'));
   const nowMs = flags.now === undefined ? Date.now() : positiveInt(flags, 'now') * 1000;
 
   if (mode === 'acquire') {
@@ -47,7 +46,7 @@ const main = (): void => {
       store,
       {
         session: text(flags, 'session'),
-        repo: repoName(),
+        repo: sharedRepoName(campaignConfig(campaignDir), text(flags, 'repo')),
         issue: positiveInt(flags, 'issue'),
         cap: positiveInt(flags, 'cap'),
         leaseMinutes: flags['lease-minutes'] === undefined ? DEFAULT_SLOT_LEASE_MINUTES : positiveInt(flags, 'lease-minutes'),
@@ -59,9 +58,11 @@ const main = (): void => {
   } else if (mode === 'release') {
     const session = text(flags, 'session');
     const issue = flags.issue === undefined ? undefined : positiveInt(flags, 'issue');
-    const repo = flags.repo === undefined ? undefined : repoName();
+    const repo = flags.repo === undefined ? undefined : text(flags, 'repo');
     if ((issue === undefined) !== (repo === undefined)) fail('--repo and --issue go together');
-    console.log(JSON.stringify({ released: releaseSlots(store, { session, repo, issue }, nowMs) }));
+    // Either name `acquire` may have used, so a slot is freed whatever the config says by now.
+    const names = repo === undefined ? [undefined] : [repo, hashedRepoName(repo)];
+    console.log(JSON.stringify({ released: names.flatMap((name) => releaseSlots(store, { session, repo: name, issue }, nowMs)) }));
   } else if (mode === 'status') {
     console.log(JSON.stringify(slotStatus(store, nowMs)));
   } else {
