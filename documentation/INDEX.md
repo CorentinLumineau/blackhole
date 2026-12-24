@@ -810,6 +810,7 @@
 | reviews/review-fix-record-route-router-adoption-trigger-rejected-by-triggers-enum.md | Review artifact for issue #2653 (LGTM) | review | current | on file change |
 | reviews/review-fix-release-atomic-push-and-resume-for-untagged-cadence-releases-1776.md | Review artifact for issue #1776 (LGTM) | review | current | on file change |
 | reviews/review-fix-release-live-cut-still-cuts-on-immediate-and-age-classes-against-the-adr-063.md | Review artifact for issue #2033 (LGTM) | review | current | on file change |
+| reviews/review-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | Review artifact for issue #3176 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Review artifact for issue #2115 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-followups-bind-owner-approval-to-its-pr-correct-pace-gate-docs.md | Review artifact for issue #1804 (LGTM) | review | current | on file change |
 | reviews/review-fix-review-no-script-writes-last-review-so-an-approved-pr-is-re-reviewed.md | Review artifact for issue #2628 (LGTM) | review | current | on file change |
