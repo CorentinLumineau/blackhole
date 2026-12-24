@@ -82,6 +82,11 @@ describe('gt-cli', () => {
     spy.mockRestore();
     spy = routeSpawn(() => spawned('', 1));
     expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed');
+
+    // A call that timed out has no exit code and no output: the spawn error is its only cause.
+    spy.mockRestore();
+    spy = routeSpawn(() => ({ ...spawned('', 0), status: null, error: new Error('spawnSync gt ETIMEDOUT') }) as unknown as Spawned);
+    expect(() => runGtText(['x', 'y'])).toThrow('gt x y failed: spawnSync gt ETIMEDOUT');
   });
 
   test('runGtApiJson parses the reply and maps an empty body to null', () => {

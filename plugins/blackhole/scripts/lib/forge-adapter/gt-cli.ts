@@ -51,7 +51,7 @@ function ensureGiteaGt(): void {
 }
 
 const failure = (args: string[], result: GtSpawnResult): Error =>
-  new Error([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || `gt ${args.join(' ')} failed`);
+  new Error([result.stderr.trim(), result.stdout.trim()].filter(Boolean).join('\n') || `gt ${args.join(' ')} failed${result.error ? `: ${result.error.message}` : ''}`);
 
 /**
  * The repository a call is for, as `owner/name` or `host/owner/name`, and the checkout whose origin
