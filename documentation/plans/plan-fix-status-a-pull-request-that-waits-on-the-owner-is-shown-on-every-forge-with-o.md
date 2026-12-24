@@ -39,6 +39,26 @@ The status page tells the owner that a pull request waits for them, whatever the
 ## UI
 No new element and no new layout. A row that GitHub campaigns already have appears on the other forges, without its two links.
 
+## UI Interpretation Gate
+
+### Owner said
+"On GitLab, and on Gitea when the host is unknown, the status page never tells the owner that a pull request waits for them." and "without a link, the number is plain text."
+
+### I interpreted
+The section "Waiting on you" shows the same row as on GitHub. The number is text, not a link:
+
+```
+GitHub   Waiting on you   #5 (link)   held for you (security)
+GitLab   Waiting on you   #5          held for you (security)
+```
+
+No new element, no new layout, no message about the missing link.
+
+### Open ambiguities
+None that changes the page. The alternative was to build GitLab links; it is rejected above.
+
+Decided by the agent with the recommended option (`decisions.resolve: recommended`; this gate is not owner-gated). The owner has not looked at it.
+
 ## Task Breakdown
 - [ ] **Spec first**: the three specs that expect an empty list expect the item with a null link; the state and the moves for GitLab equal those for GitHub; the page shows the row without a link. — **AC**: they fail before the change.
 - [ ] **Change**: `readyToMerge`, the type, the reader in `html.ts`, the document. — **AC**: typecheck passes; no `href` is written for a null link.
