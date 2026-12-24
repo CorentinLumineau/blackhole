@@ -619,7 +619,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     const claimedBy = input.claims?.held[key];
     const keptClaim = input.claims === null && isClaimNote(entry.notes) ? entry.notes : null;
     const label = state && !adopting ? foreignLaneLabel(liveLabels(key), lane) : null;
-    const prHold = adopting ? null : (open.foreign.get(n) ?? null);
+    // The PR hold keeps the campaign off an issue someone else already works on, not off its own open PR.
+    const hasOwnPr = typeof current.pr === 'number' && open.own.get(n)?.number === current.pr;
+    const prHold = adopting || hasOwnPr ? null : (open.foreign.get(n) ?? null);
     const peer = input.peerClaims?.[key];
     const keptPeerHold = isPeerHold(entry.notes) && (input.peersUnreadable || yieldsToPeer(entry.notes, input)) ? entry.notes : null;
     const peerHold = peer ? `${ANOTHER_SESSION} ${peer}` : keptPeerHold;
