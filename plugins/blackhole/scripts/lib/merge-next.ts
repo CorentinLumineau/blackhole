@@ -16,7 +16,10 @@ export type MergeNextCandidate = StackCandidate & {
 };
 
 export type MergeNextItem = {
+  /** The issue that stands for the PR: its lowest one, or the CI fix. */
   issue: number;
+  /** The other issues the same PR closes; absent when there are none. */
+  also?: number[];
   pr: number;
   /** `ci-fix` is in the CI-fix list; `child` waits on another open PR; `parent` waits on none. */
   kind: 'ci-fix' | 'parent' | 'child';
@@ -127,29 +130,33 @@ const kahn = (nodes: number[], preds: Map<number, Edge[]>, ciFix: Set<number>, s
 
 const blockerOf = (
   issues: Record<string, MergeNextCandidate>,
-  n: number,
+  members: number[],
+  open: Set<number>,
   edges: Edge[],
   ciFix: number[],
   preds: Map<number, Edge[]>,
   crossRepo: CrossRepoBlocker[],
 ): string => {
-  const me = issues[String(n)]!;
+  const [n] = members;
   const parts: string[] = [];
   // While the base fix is open, its edge names the wait; the parking note would only repeat it.
-  const parkedOnOpenFix = edges.some((e) => e.why === 'trunk fix') && me.notes?.trim() === `waiting-on-trunk-fix #${trunkFixOf(me)}`;
-  if (me.merge_hold === true) parts.push('merge_hold');
-  if (me.status === 'blocked' && !parkedOnOpenFix) parts.push(`blocked: ${me.notes ?? 'no reason recorded'}`);
+  const waitsOnFix = edges.some((e) => e.why === 'trunk fix');
+  for (const me of members.map((m) => issues[String(m)]!)) {
+    const parkedOnOpenFix = waitsOnFix && me.notes?.trim() === `waiting-on-trunk-fix #${trunkFixOf(me)}`;
+    if (me.merge_hold === true) parts.push('merge_hold');
+    if (me.status === 'blocked' && !parkedOnOpenFix) parts.push(`blocked: ${me.notes ?? 'no reason recorded'}`);
+  }
   for (const e of edges) parts.push(`waits on #${e.from} (${e.why})`);
-  for (const b of crossRepo) if (b.issue === n) parts.push(crossRepoBlockerText(b));
-  const named = new Set(edges.map((e) => e.from));
-  for (const { from, why } of declared(me)) {
-    if (named.has(from)) continue;
+  for (const b of crossRepo) if (members.includes(b.issue)) parts.push(crossRepoBlockerText(b));
+  const named = new Set<number>();
+  for (const { from, why } of members.flatMap((m) => declared(issues[String(m)]!))) {
+    if (open.has(from) || named.has(from)) continue;
     named.add(from);
     const dep = issues[String(from)];
     if (dep === undefined) parts.push(`waits on #${from} (${why}, not in queue)`);
     else if (!CLOSED.has(dep.status ?? '') && dep.pr == null) parts.push(`waits on #${from} (${why}, no PR yet)`);
   }
-  if (parts.length) return parts.join('; ');
+  if (parts.length) return [...new Set(parts)].join('; ');
   if (ciFix.includes(n)) return 'none — CI fix, merge first';
   // A CI fix stacked on `n` cannot merge before it, so it is not named as `n`'s blocker.
   const ahead = ciFix.filter((c) => !ancestors(preds, c).has(n));
@@ -167,14 +174,35 @@ export const mergeNextOrder = (
   ciFixIssues: number[],
   crossRepo: CrossRepoBlocker[] = [],
 ): MergeNextOrder => {
-  const nodes = Object.keys(issues)
+  const listed = Object.keys(issues)
     .map(Number)
     .filter((n) => isOpenPr(issues[String(n)]))
     .sort((a, b) => a - b);
-  const open = new Set(nodes);
+  const open = new Set(listed);
+  // One node per PR: a PR that closes several issues merges once, and never waits on itself.
+  const membersOf = new Map<number, number[]>();
+  const nodeOf = new Map<number, number>();
+  for (const group of Map.groupBy(listed, (n) => issues[String(n)]!.pr).values()) {
+    const lead = group.find((n) => ciFixIssues.includes(n)) ?? group[0]!;
+    membersOf.set(lead, [lead, ...group.filter((n) => n !== lead)]);
+    for (const n of group) nodeOf.set(n, lead);
+  }
+  const nodes = [...membersOf.keys()].sort((a, b) => a - b);
   const ciFix = new Set(ciFixIssues.filter((n) => open.has(n)));
   const ciFixOpen = [...ciFix].sort((a, b) => a - b);
-  const preds = new Map(nodes.map((n) => [n, upstream(issues, n, open)]));
+  const edgesOf = (node: number): Edge[] => {
+    const out: Edge[] = [];
+    for (const n of membersOf.get(node)!) {
+      for (const { from, why } of upstream(issues, n, open)) {
+        const lead = nodeOf.get(from)!;
+        // Two issues of one PR do not wait on each other; an issue that waits on itself stays a cycle.
+        if (lead === node && from !== n) continue;
+        if (!out.some((e) => e.from === lead)) out.push({ from: lead, why });
+      }
+    }
+    return out;
+  };
+  const preds = new Map(nodes.map((n) => [n, edgesOf(n)]));
   const first = kahn(nodes, preds, ciFix, new Set());
   const placed = new Set(first);
   const leftover = nodes.filter((n) => !placed.has(n));
@@ -183,15 +211,17 @@ export const mergeNextOrder = (
   const behind = kahn(leftover.filter((n) => !onCycle.has(n)), preds, ciFix, onCycle);
   const items = [...first, ...behind].map((n): MergeNextItem => {
     const edges = preds.get(n)!;
+    const members = membersOf.get(n)!;
     return {
       issue: n,
+      ...(members.length > 1 ? { also: members.slice(1) } : {}),
       pr: issues[String(n)]!.pr as number,
       kind: ciFix.has(n) ? 'ci-fix' : edges.length ? 'child' : 'parent',
-      blocker: blockerOf(issues, n, edges, ciFixOpen, preds, crossRepo),
+      blocker: blockerOf(issues, members, open, edges, ciFixOpen, preds, crossRepo),
     };
   });
   return { items, cycles };
 };
 
-/** `#2 (PR #12) — waits on #1 (stacked on)`. */
-export const formatMergeNextItem = (item: MergeNextItem): string => `#${item.issue} (PR #${item.pr}) — ${item.blocker}`;
+/** `#2 (PR #12) — waits on #1 (stacked on)`, or `#2, #3 (PR #12) — none` for a PR that closes both. */
+export const formatMergeNextItem = (item: MergeNextItem): string => `${[item.issue, ...(item.also ?? [])].map((n) => `#${n}`).join(', ')} (PR #${item.pr}) — ${item.blocker}`;

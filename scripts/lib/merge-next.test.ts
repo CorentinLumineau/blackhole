@@ -150,3 +150,37 @@ describe('mergeNextOrder merge holds (#2937)', () => {
     ]);
   });
 });
+
+describe('one pull request that closes several issues', () => {
+  const shared = (extra = {}) => ({ status: 'in-flight', pr: 50, ...extra });
+
+  test('is listed once with its issues, and never waits on itself', () => {
+    const { items, cycles } = mergeNextOrder({ '1': shared(), '2': shared({ depends_on: [1] }), '3': shared({ stacked_on: 2 }) }, []);
+    expect(cycles).toEqual([]);
+    expect(items.map(formatMergeNextItem)).toEqual(['#1, #2, #3 (PR #50) — none']);
+  });
+
+  test('keeps what any of its issues waits on, once', () => {
+    const issues = {
+      '1': shared(),
+      '2': shared({ depends_on: [4, 7], merge_hold: true }),
+      '3': shared({ depends_on: [5, 7] }),
+      '4': { status: 'in-flight', pr: 60 },
+      '5': { status: 'in-flight', pr: 60 },
+      '6': { status: 'in-flight', pr: 70, depends_on: [3] },
+    };
+    const { items } = mergeNextOrder(issues, []);
+    expect(items.map(formatMergeNextItem)).toEqual([
+      '#4, #5 (PR #60) — none',
+      '#1, #2, #3 (PR #50) — merge_hold; waits on #4 (depends on); waits on #7 (depends on, not in queue)',
+      '#6 (PR #70) — waits on #1 (depends on)',
+    ]);
+  });
+
+  test('a trunk fix stands for its pull request', () => {
+    expect(mergeNextOrder({ '1': shared(), '2': shared(), '3': { status: 'in-flight', pr: 60 } }, [2]).items.map(formatMergeNextItem)).toEqual([
+      '#2, #1 (PR #50) — none — CI fix, merge first',
+      '#3 (PR #60) — after CI fix #2',
+    ]);
+  });
+});

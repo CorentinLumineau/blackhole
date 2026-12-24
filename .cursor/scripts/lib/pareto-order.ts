@@ -120,6 +120,28 @@ export function drainStep(issue: QueueIssue): DrainStep | null {
   return { kind: 'action', action: 'merge-gate', weight: 'light' };
 }
 
+/** The steps that work on the PR itself, the earliest first. `router` is not one: it routes one issue. */
+const PR_STEPS: ReadonlyArray<DrainWorkerStep | DrainAction> = ['plan', 'fix-round', 'review', 'ci-fix', 'rebase', 'promote-artifact', 'fix-metadata', 'merge-gate'];
+const prStepOf = (issue: QueueIssue): number => {
+  const step = drainStep(issue);
+  return !step || step.kind === 'held' ? -1 : PR_STEPS.indexOf(step.kind === 'action' ? step.action : step.step);
+};
+
+/**
+ * A PR that closes several issues is worked on once. For an issue whose next step is on such a PR: the other issue that
+ * carries it, or null when this one does. A sibling with a live worker carries it, else the one with the earliest step,
+ * since a note such as `ci-red` may be on one entry only.
+ */
+export function prCarrier(issues: Issues, n: number): number | null {
+  const pr = issues[String(n)]?.pr;
+  if (typeof pr !== 'number' || prStepOf(issues[String(n)]) === -1) return null;
+  const siblings = Object.keys(issues).map(Number).filter((m) => issues[String(m)].pr === pr && !isDone(issues[String(m)]));
+  const live = siblings.find((m) => m !== n && issues[String(m)].dispatch);
+  if (live !== undefined) return live;
+  const [lead] = siblings.filter((m) => prStepOf(issues[String(m)]) !== -1).sort((a, b) => prStepOf(issues[String(a)]) - prStepOf(issues[String(b)]) || a - b);
+  return lead === n ? null : lead;
+}
+
 /** Why a `ready` entry with no PR is not dispatched; null when it is free to take. */
 export function readyHold(
   issue: QueueIssue,
@@ -191,16 +213,15 @@ export function waveOf(issues: Issues): { waves: Record<number, number>; cycles:
  */
 export function orderIssues(issues: Issues, include: (issue: QueueIssue) => boolean, userQueueOrder: number[] = []): number[] {
   const { waves } = waveOf(issues);
-  const merge = mergeNextOrder(issues, trunkFixIssues(issues)).items.map((m) => m.issue);
+  const merge = new Map(mergeNextOrder(issues, trunkFixIssues(issues)).items.flatMap((m, at) => [m.issue, ...(m.also ?? [])].map((n) => [n, at] as const)));
   const rank = (n: number) => {
     const issue = issues[String(n)];
     const step = drainStep(issue);
     const pareto = issue.pareto;
     const pin = userQueueOrder.indexOf(n);
-    const at = merge.indexOf(n);
     return {
       group: step?.kind === 'action' ? 0 : step?.kind === 'worker' ? 1 : 2,
-      merge: step?.kind === 'action' && at !== -1 ? at : Number.POSITIVE_INFINITY,
+      merge: (step?.kind === 'action' ? merge.get(n) : undefined) ?? Number.POSITIVE_INFINITY,
       wave: step ? 0 : waves[n],
       pin: pin === -1 ? Number.POSITIVE_INFINITY : pin,
       priority: pareto?.priority ?? -1,
@@ -341,7 +362,9 @@ export function planWave(input: WaveInput): WavePlan {
       }
       const issue = c.issues[String(n)];
       const step = drainStep(issue);
-      if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
+      const carrier = prCarrier(c.issues, n);
+      if (carrier !== null) hold(n, 'grouped', [ref(carrier).id]);
+      else if (step?.kind === 'action') actions.push({ ...ref(n), action: step.action });
       else if (step?.kind === 'worker') cands.push({ unit: { ...ref(n), kind: 'drain', step: step.step, weight: step.weight, chain: [step.step] }, issue, hot: c.hotFiles ?? [] });
       else if (unmetDependencies(issue, c.issues).length) hold(n, 'unmet-dependency', unmetDependencies(issue, c.issues).map((d) => ref(d).id));
       else {
@@ -606,7 +629,7 @@ export function checkBatch(
   const offenders = batch.filter((n) => !drainStep(issues[String(n)] ?? {}));
   const skipped = orderReady(issues).filter((n) => {
     const step = drainStep(issues[String(n)]);
-    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n) && peerClaims[String(n)] === undefined;
+    return step?.kind === 'worker' && (!lightOnly || step.weight === 'light') && !inBatch.has(n) && peerClaims[String(n)] === undefined && prCarrier(issues, n) === null;
   });
   return { ok: !(offenders.length && skipped.length), offenders, skipped };
 }
