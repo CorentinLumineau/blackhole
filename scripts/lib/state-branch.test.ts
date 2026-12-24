@@ -1353,6 +1353,17 @@ describe('decision files written by two slots (#2936)', () => {
         expect(rows).toMatchObject([{ question: 'resume?', evidence: second.evidence, blocks: [8] }]);
       });
 
+      test('an answer to the question asked without a reason does not settle the one asked with a reason', () => {
+        const settled = slot([], [{ ...answeredFor(undefined, [7, 8]), evidence: '' }]);
+        expect(mergeSlots(slot([later]), settled)).toMatchObject({ parked: [{ ...later, id: 'PD-2' }], owner: settled.owner.decisions });
+        const { parked: rows, owner, moves } = mergeSlots(settled, slot([later]));
+        expect(rows).toEqual([later]);
+        expect(owner).toMatchObject([{ id: 'PD-2', evidence: '' }]);
+        expect(moves).toMatchObject([{ from: 'PD-1', to: 'PD-2', reason: 'no stated reason' }]);
+        const { evidence: _none, ...reasonless } = later;
+        expect(mergeSlots(slot([reasonless]), settled)).toEqual({ parked: [], owner: settled.owner.decisions, moves: [] });
+      });
+
       test.each([
         ['the same reason', second.evidence],
         ['no recorded reason', undefined],
@@ -1648,6 +1659,24 @@ describe('ids and answers after a renumbering merge (#2936)', () => {
           resolve(b, online, 'PD-2', 'Approve');
           for (const id of ['PD-1', 'PD-2']) expect(apply(b, id, 7)).toThrow('credential does not belong to a user account');
         });
+      });
+    });
+
+    test.each([
+      ['published', true],
+      ['local', false],
+    ])('is still asked after the other copy answered it as parked without a reason, when the one with a reason is the %s one', (_name, isPublished) => {
+      slots((a, b) => {
+        const [withReason, without] = isPublished ? [a, b] : [b, a];
+        const via = (repo: string) => (repo === a ? online : offline);
+        record(withReason, offline, 'park', '--question', 'approve PR 7?', '--options', 'Approve|No', '--recommended', 'No', '--refs', '7', '--evidence', 'a reason');
+        park(without, offline, 7);
+        resolve(without, via(without), 'PD-1', 'Approve');
+        pushState(a, 'a');
+        pushState(b, 'turn end');
+        const [kept, moved] = isPublished ? ['PD-1', 'PD-2'] : ['PD-2', 'PD-1'];
+        expect(reasons(b)).toEqual([[kept, 'a reason']]);
+        expect(apply(b, moved!, 7)).toThrow(`is also parked as ${kept}`);
       });
     });
 
