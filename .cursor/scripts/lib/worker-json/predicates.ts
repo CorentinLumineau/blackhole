@@ -70,3 +70,18 @@ export function requireField(
     errors.push(`${field}: expected ${typeLabel}`);
   }
 }
+
+/**
+ * Checks a nested object. `check` writes its messages with bare field names, as `requireField` does;
+ * each one leaves here with `path` in front, so a check never writes the path itself.
+ */
+export function validateObjectAt(
+  value: unknown,
+  path: string,
+  check: (errors: string[], object: Record<string, unknown>) => void,
+): string[] {
+  if (!isObject(value)) return [`${path}: expected object`];
+  const errors: string[] = [];
+  check(errors, value);
+  return errors.map((error) => `${path}.${error}`);
+}

@@ -7,33 +7,33 @@ import {
   isString,
   pushEnumError,
   requireField,
+  validateObjectAt,
 } from '../predicates.ts';
 import { validateArrayOf, validatePartialResult } from '../shared-validators.ts';
 
-function validateRemediation(entry: unknown, path: string): string[] {
-  const errors: string[] = [];
-  if (!isObject(entry)) return [`${path}: expected object`];
-  requireField(errors, entry, 'finding_id', isNonEmptyString, 'non-empty string');
-  if (!('issue' in entry) || (entry.issue !== null && !isNumber(entry.issue))) {
-    errors.push(`${path}.issue: required (number or null)`);
-  }
-  requireField(errors, entry, 'dedup', isString, 'string');
-  if (isString(entry.dedup)) pushEnumError(errors, `${path}.dedup`, entry.dedup, AUDITOR_DEDUP_VALUES);
-  if (entry.dedup === 'new' && !isNumber(entry.issue)) errors.push(`${path}.issue: a "new" remediation needs the filed issue number`);
-  if (entry.dedup !== 'new' && entry.issue !== null && 'issue' in entry) errors.push(`${path}.issue: a deduped remediation files no issue (expected null)`);
-  return errors;
+function validateRemediation(value: unknown, path: string): string[] {
+  return validateObjectAt(value, path, (errors, entry) => {
+    requireField(errors, entry, 'finding_id', isNonEmptyString, 'non-empty string');
+    if (!('issue' in entry) || (entry.issue !== null && !isNumber(entry.issue))) {
+      errors.push('issue: required (number or null)');
+    }
+    requireField(errors, entry, 'dedup', isString, 'string');
+    if (isString(entry.dedup)) pushEnumError(errors, 'dedup', entry.dedup, AUDITOR_DEDUP_VALUES);
+    if (entry.dedup === 'new' && !isNumber(entry.issue)) errors.push('issue: a "new" remediation needs the filed issue number');
+    if (entry.dedup !== 'new' && entry.issue !== null && 'issue' in entry) errors.push('issue: a deduped remediation files no issue (expected null)');
+  });
 }
 
 function validateDraftPr(pr: unknown): string[] {
   if (pr === null) return [];
-  const errors: string[] = [];
   if (!isObject(pr)) return ['pr: expected object or null'];
-  requireField(errors, pr, 'number', isNumber, 'number');
-  requireField(errors, pr, 'url', isNonEmptyString, 'non-empty string');
-  requireField(errors, pr, 'draft', isBoolean, 'boolean');
-  // The audit route never merges and never marks ready: a non-draft PR is refused outright.
-  if (pr.draft !== true) errors.push('pr.draft: must be true (the audit PR is always a draft)');
-  return errors;
+  return validateObjectAt(pr, 'pr', (errors, draftPr) => {
+    requireField(errors, draftPr, 'number', isNumber, 'number');
+    requireField(errors, draftPr, 'url', isNonEmptyString, 'non-empty string');
+    requireField(errors, draftPr, 'draft', isBoolean, 'boolean');
+    // The audit route never merges and never marks ready: a non-draft PR is refused outright.
+    if (draftPr.draft !== true) errors.push('draft: must be true (the audit PR is always a draft)');
+  });
 }
 
 export function validateAuditor(data: unknown): string[] {
