@@ -727,7 +727,8 @@ describe('the list of the main checkout holds in every layout of git', () => {
       const inner = path.join(outer, 'inner');
       git(outer, 'init', '--quiet', inner);
       const dir = l.state(inner, l.config);
-      withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' }, () => {
+      // Without the settings of the machine, which may trust every directory.
+      withEnv({ GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' }, () => {
         const call = expect(() => guardForge(dir, undefined, {}, off));
         if (refused) call.toThrow(offList);
         else call.not.toThrow();
