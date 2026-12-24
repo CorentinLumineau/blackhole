@@ -15,6 +15,7 @@ import { acquireLock, processAlive } from './lib/file-lock.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { listCheckRunsSnapshot, listWorkflowRunsForSha, updatePrBranch, viewBranchHeadSha, viewCommitSummary } from './lib/forge-adapter/github-rest.ts';
 import { readPrLanding, type PrLanding } from './lib/forge-adapter/pr-landing.ts';
+import { FORGE_CLI_MAX_BUFFER } from './lib/forge-adapter/spawn.ts';
 import type { PrUpdateBranchResult } from './lib/forge-adapter/types.ts';
 import {
   applyMergeExit,
@@ -85,7 +86,14 @@ export type StepRun = { exitCode: 0; result: StepResult } | { exitCode: 1; error
  * reports the gate-timeout exit, so it is charged to its PR; a command that cannot be spawned throws.
  */
 export const spawnMerge = (argv: string[], timeoutMs: number = MERGE_COMMAND_TIMEOUT_MS): MergeAttempt => {
-  const run = spawnSync(argv[0], argv.slice(1), { encoding: 'utf-8', timeout: timeoutMs, killSignal: 'SIGKILL' });
+  // Output past `maxBuffer` kills the command in the middle of a merge, so the stream nobody reads is not collected.
+  const run = spawnSync(argv[0], argv.slice(1), {
+    encoding: 'utf-8',
+    stdio: ['ignore', 'ignore', 'pipe'],
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+    timeout: timeoutMs,
+    killSignal: 'SIGKILL',
+  });
   if ((run.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT') {
     return { status: GATE_TIMEOUT_EXIT_CODE, stderr: `merge command killed after ${timeoutMs} ms` };
   }

@@ -668,6 +668,11 @@ describe('spawnMerge', () => {
     expect(attempt.status).toBe(4);
     expect(attempt.stderr).toContain('oops');
   });
+  test.each(['1', '2'])('lets a command that prints more than 1 MiB on stream %s run to its end', (stream) => {
+    const attempt = spawnMerge(['bash', '-c', `head -c 1048577 /dev/zero | tr '\\0' x >&${stream}; echo last >&2; exit 4`]);
+    expect(attempt.status).toBe(4);
+    expect(attempt.stderr.endsWith('last\n')).toBe(true);
+  });
   test('throws when the command cannot be spawned', () => {
     expect(() => spawnMerge(['/nonexistent/merge-binary'])).toThrow();
   });
