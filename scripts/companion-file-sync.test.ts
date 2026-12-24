@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { supportsSymlinks } from './lib/test-fixtures.ts';
+import { supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
 import {
   createArchitectureFromTemplate,
   hasAgentSurfaceTrigger,
@@ -194,6 +194,17 @@ describe('companion-file-sync repairs', () => {
     }
   });
 
+  test.skipIf(!supportsSymlinks())('an AGENTS.md link to a file that does not exist is replaced', () => {
+    const repo = makeFixtureRepo();
+    try {
+      fs.symlinkSync('docs/absent.md', path.join(repo, 'AGENTS.md'));
+      expect(repairAgentsSymlink(repo, 'my-project').map((r) => r.file)).toEqual(['CLAUDE.md', 'AGENTS.md']);
+      expect(fs.readlinkSync(path.join(repo, 'AGENTS.md'))).toBe('CLAUDE.md');
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
   test.skipIf(!supportsSymlinks())('repairAgentsSymlink is no-op when valid symlink already exists', () => {
     const repo = makeFixtureRepo();
     try {
@@ -343,6 +354,66 @@ describe('companion-file-sync CLI — --backfill-journeys-summary flag (issue #9
     } finally {
       fs.rmSync(repo, { recursive: true, force: true });
     }
+  });
+});
+
+describe.skipIf(!supportsSymlinks())('companion-file-sync CLI — --scaffold-agents flag', () => {
+  const scaffold = (repo: string) => {
+    const r = Bun.spawnSync(['bun', 'run', path.join(root, 'scripts/lib/companion-file-sync.ts'), '--repo-root', repo, '--scaffold-agents'], { stdout: 'pipe', stderr: 'pipe' });
+    expect(r.stderr.toString() + r.exitCode).toBe('0');
+    return JSON.parse(r.stdout.toString()).repairs.map((c: { file: string }) => c.file);
+  };
+  const linkOf = (repo: string) => fs.readlinkSync(path.join(repo, 'AGENTS.md'));
+
+  test('a project with neither file gets CLAUDE.md from the template and the link, once', () => {
+    withTempDir('scaffold-agents-', (repo) => {
+      fs.mkdirSync(path.join(repo, '.blackhole'));
+      fs.writeFileSync(path.join(repo, '.blackhole', 'config.json'), JSON.stringify({ repo: 'acme/widget' }));
+      expect(scaffold(repo)).toEqual(['CLAUDE.md', 'AGENTS.md']);
+      expect(linkOf(repo)).toBe('CLAUDE.md');
+      expect(fs.readFileSync(path.join(repo, 'CLAUDE.md'), 'utf-8')).toStartWith('# Agents: widget\n');
+      expect(scaffold(repo)).toEqual([]);
+    });
+  });
+
+  test('an existing CLAUDE.md keeps its content and gets the link', () => {
+    withTempDir('scaffold-agents-', (repo) => {
+      fs.writeFileSync(path.join(repo, 'CLAUDE.md'), 'mine\n');
+      expect(scaffold(repo)).toEqual(['AGENTS.md']);
+      expect(linkOf(repo)).toBe('CLAUDE.md');
+      expect(fs.readFileSync(path.join(repo, 'CLAUDE.md'), 'utf-8')).toBe('mine\n');
+    });
+  });
+
+  test('an existing AGENTS.md, file or link, is left alone and no CLAUDE.md is written', () => {
+    withTempDir('scaffold-agents-', (repo) => {
+      const agents = path.join(repo, 'AGENTS.md');
+      fs.writeFileSync(agents, 'mine\n');
+      expect(scaffold(repo)).toEqual([]);
+      expect(fs.readFileSync(agents, 'utf-8')).toBe('mine\n');
+      fs.unlinkSync(agents);
+      fs.symlinkSync('docs/absent.md', agents);
+      expect(scaffold(repo)).toEqual([]);
+      expect(linkOf(repo)).toBe('docs/absent.md');
+      expect(fs.existsSync(path.join(repo, 'CLAUDE.md'))).toBe(false);
+    });
+  });
+
+  test.each(['AGENTS.md', '../outside.md', 'CLAUDE.md'])('a CLAUDE.md link to %s, which does not resolve, stops before any write', (target) => {
+    withTempDir('scaffold-agents-', (dir) => {
+      const repo = path.join(dir, 'repo');
+      fs.mkdirSync(repo);
+      fs.symlinkSync(target, path.join(repo, 'CLAUDE.md'));
+      expect(scaffold(repo)).toEqual([]);
+      expect(fs.readdirSync(repo)).toEqual(['CLAUDE.md']);
+      expect(fs.readdirSync(dir)).toEqual(['repo']);
+    });
+  });
+
+  test('the bootstrap step creates the pair with this command, not from the template by hand', () => {
+    const step = /\*\*Companion-file scaffold\*\*[\s\S]*?\n3\. /.exec(fs.readFileSync(path.join(root, 'src/SKILL.md'), 'utf-8'))![0];
+    expect(step).toContain('scripts/lib/companion-file-sync.ts --repo-root <path> --scaffold-agents');
+    expect(step).not.toContain('`ARCHITECTURE.md`/`AGENTS.md`');
   });
 });
 

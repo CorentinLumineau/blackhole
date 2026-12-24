@@ -69,7 +69,7 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
 2. **Companion-file scaffold** — runs whenever `docs_governance.enabled` resolves to `true`
    (config already loaded from step 1); skip entirely otherwise (per `config-template.md`
    § `docs_governance` resolution — no scaffold). For
-   `ARCHITECTURE.md`/`AGENTS.md`/`documentation/reference/product-principles.md`
+   `ARCHITECTURE.md`/`documentation/reference/product-principles.md`
    (the owner-rulings ledger — `V-RULE-01`), create the file from
    `templates/companion-files/{name}.template` **only if it does not already exist**
    (for `product-principles.md` and `DESIGN.md`, from the path that
@@ -77,7 +77,10 @@ Direct `/blackhole run` or `/goal` in a single session: act as orchestrator (leg
    the active mercure's template, else the bundled one),
    substituting `{project-name}` from `.blackhole/config.json`'s `repo` field
    (`owner/repo-name` → `repo-name`) or `basename "$(pwd)"` when `repo` is absent or has no
-   `/`. Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
+   `/`. Create `AGENTS.md` with
+   `bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --scaffold-agents`: when there is no
+   `AGENTS.md`, it writes `CLAUDE.md` from the template (an existing one is kept) and links `AGENTS.md` to it.
+   Additionally create `DESIGN.md` under the same skip-if-exists rule **only when**
    `bash scripts/detect-frontend.sh` emits `frontend=yes`. Additionally create
    `documentation/reference/journeys.md` under the same skip-if-exists rule **only when** the
    companion-file scaffold above is not skipped **and** `kaizen.enabled` is `true` **and**

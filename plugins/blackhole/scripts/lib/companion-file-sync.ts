@@ -172,6 +172,13 @@ export const createArchitectureFromTemplate = (
   };
 };
 
+/** The entry itself, so a link whose target is missing still counts as present. */
+const entryAt = (file: string): fs.Stats | undefined => fs.lstatSync(file, { throwIfNoEntry: false });
+
+/** Bootstrap: the `CLAUDE.md` + `AGENTS.md` link pair for a project with no `AGENTS.md` entry of any kind; an existing one is never touched. */
+export const scaffoldAgentsPair = (repoRoot: string): CompanionRepair[] =>
+  entryAt(path.join(repoRoot, 'AGENTS.md')) ? [] : repairAgentsSymlink(repoRoot);
+
 export const repairAgentsSymlink = (repoRoot: string, projectName?: string): CompanionRepair[] => {
   const claudePath = path.join(repoRoot, 'CLAUDE.md');
   const agentsPath = path.join(repoRoot, 'AGENTS.md');
@@ -179,9 +186,13 @@ export const repairAgentsSymlink = (repoRoot: string, projectName?: string): Com
   // A distinct regular file (or any other non-symlink entry) is not our repair target — bail
   // out before any write so a skipped repair is a true no-op, not a partial
   // CLAUDE.md-created-but-AGENTS.md-untouched state.
-  if (fs.existsSync(agentsPath) && !fs.lstatSync(agentsPath).isSymbolicLink()) {
+  const agentsEntry = entryAt(agentsPath);
+  if (agentsEntry && !agentsEntry.isSymbolicLink()) {
     return [];
   }
+
+  // Writing through a `CLAUDE.md` link whose target is missing would create that target, inside the repo or not.
+  if (entryAt(claudePath) && !fs.existsSync(claudePath)) return [];
 
   const repairs: CompanionRepair[] = [];
 
@@ -195,7 +206,7 @@ export const repairAgentsSymlink = (repoRoot: string, projectName?: string): Com
     });
   }
 
-  if (fs.existsSync(agentsPath)) {
+  if (agentsEntry) {
     const target = fs.readlinkSync(agentsPath);
     const resolved = path.isAbsolute(target)
       ? target
@@ -293,20 +304,22 @@ export const readDiffFile = (diffFilePath: string): string[] =>
 const USAGE =
   'Usage: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --diff-file <paths.txt>\n' +
   '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --backfill-journeys-summary\n' +
+  '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --scaffold-agents\n' +
   '   or: bun run --cwd <path> scripts/lib/companion-file-sync.ts --repo-root <path> --template-path <name.md>';
 
-function parseCliArgs(argv: string[]): { repoRoot: string | null; diffFile: string | null; backfillJourneysSummary: boolean; template: string | null } {
+function parseCliArgs(argv: string[]): { repoRoot: string | null; diffFile: string | null; backfillJourneysSummary: boolean; scaffoldAgents: boolean; template: string | null } {
   const flags = parseFlags(argv);
   return {
     repoRoot: typeof flags['repo-root'] === 'string' ? flags['repo-root'] : null,
     diffFile: typeof flags['diff-file'] === 'string' ? flags['diff-file'] : null,
     backfillJourneysSummary: flags['backfill-journeys-summary'] === true,
+    scaffoldAgents: flags['scaffold-agents'] === true,
     template: typeof flags['template-path'] === 'string' ? flags['template-path'] : null,
   };
 }
 
 if (import.meta.main) {
-  const { repoRoot, diffFile, backfillJourneysSummary, template } = parseCliArgs(process.argv.slice(2));
+  const { repoRoot, diffFile, backfillJourneysSummary, scaffoldAgents, template } = parseCliArgs(process.argv.slice(2));
   if (!repoRoot) {
     console.error(USAGE);
     process.exit(2);
@@ -324,6 +337,8 @@ if (import.meta.main) {
     // diff-path predicate to decide whether to fire.
     const repair = repairJourneysSummary(path.resolve(repoRoot));
     console.log(JSON.stringify({ repairs: repair ? [repair] : [] }, null, 2));
+  } else if (scaffoldAgents) {
+    console.log(JSON.stringify({ repairs: scaffoldAgentsPair(path.resolve(repoRoot)) }, null, 2));
   } else if (diffFile) {
     const diffPaths = readDiffFile(diffFile);
     const result = runCompanionFileSync(path.resolve(repoRoot), diffPaths);
