@@ -308,7 +308,7 @@ describe('repo-state-guard fast-forward (#2868)', () => {
   const queueAt = (refreshed_at: string | undefined, issues: Record<string, unknown>) =>
     `${JSON.stringify({ refreshed_at, issues }, null, 2)}\n`;
   const finding = (id: string, summary: string, status = 'open') => ({ id, issue_ref: 1, vcode: 'V-KISS-01', file: 'x.ts', line: 1, summary, status });
-  const ledgerAt = (refreshed_at: string, findings: unknown[]) => `${JSON.stringify({ refreshed_at, next_id: 9, findings }, null, 2)}\n`;
+  const ledgerAt = (refreshed_at: string | undefined, findings: unknown[]) => `${JSON.stringify({ refreshed_at, next_id: 9, findings }, null, 2)}\n`;
   const T = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
 
   /** `a` has `base` committed; upstream then commits `checkpoint`, and `a` holds `local` uncommitted. */
@@ -351,13 +351,23 @@ describe('repo-state-guard fast-forward (#2868)', () => {
   ])('a %s incoming copy never brings back an entry deleted against the base', (_name, stamp) => {
     withTempDir('state-ff-base-', (dir) => {
       const a = diverged(dir, {
-        base: { [QUEUE]: queueAt(T(1), { '1': entry('ready'), '2': entry('ready') }) },
-        checkpoint: { [QUEUE]: queueAt(stamp, { '1': entry('ready'), '2': entry('ready'), '3': entry('ready') }) },
-        local: { [QUEUE]: queueAt(T(3), { '1': entry('ready') }) },
+        base: {
+          [QUEUE]: queueAt(T(1), { '1': entry('ready'), '2': entry('ready') }),
+          [LEDGER]: ledgerAt(T(1), [finding('F-00001', 'kept'), finding('F-00002', 'deleted')]),
+        },
+        checkpoint: {
+          [QUEUE]: queueAt(stamp, { '1': entry('ready'), '2': entry('ready'), '3': entry('ready') }),
+          [LEDGER]: ledgerAt(stamp, [finding('F-00001', 'kept'), finding('F-00002', 'deleted'), finding('F-00003', 'upstream only')]),
+        },
+        local: {
+          [QUEUE]: queueAt(T(3), { '1': entry('ready') }),
+          [LEDGER]: ledgerAt(T(3), [finding('F-00001', 'kept')]),
+        },
       });
 
       expect(run(['fast-forward'], a).status).toBe(0);
       expect(Object.keys(JSON.parse(read(a, QUEUE)).issues)).toEqual(['1', '3']);
+      expect(JSON.parse(read(a, LEDGER)).findings.map((f: { id: string }) => f.id)).toEqual(['F-00001', 'F-00003']);
     });
   });
 

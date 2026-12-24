@@ -261,6 +261,13 @@ describe('handle', () => {
     expect(JSON.parse(poll2.stdout)).toMatchObject({ status: 'merged' });
     expect(JSON.parse(handle(poll2.state, ['api', '-X', 'GET', 'repos/acme/widgets/pulls/9']).stdout).merged_at).toBeTruthy();
   });
+
+  test.each([['no sha', {}], ['a sha that is not the head', { sha: 'f'.repeat(40) }]])('merge-async with %s is refused and changes nothing', (_name, pin) => {
+    const base: ForgeState = { ...seeded(1), prs: [prRow({ number: 9, title: 'PR 9' }, 'acme/widgets')] };
+    const r = handle(base, ['api', '-X', 'PUT', 'repos/acme/widgets/pulls/9/merge-async', '--input', '-'], JSON.stringify({ ...pin, merge_method: 'squash' }));
+    expect(r).toMatchObject({ status: 1, stderr: 'gh: Head branch was modified (HTTP 409)\n' });
+    expect(r.state).toEqual(base);
+  });
 });
 
 describe('row shape contract with recorded real rows', () => {
