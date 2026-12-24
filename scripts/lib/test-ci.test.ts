@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { spawn, spawnSync, type SpawnOptions } from 'node:child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -343,6 +343,21 @@ describe.skipIf(process.platform === 'win32')('spawnBounded', () => {
     if (process.platform === 'linux') expect(errs[1]).toMatch(/thread \d+ \S+ state \w/);
     const left = Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString();
     expect(left).not.toContain(`sleep 30 ${marker}`);
+  });
+
+  test('kills the descendants of a stalled pass whose group is ended but not yet reaped, which macOS answers with EPERM', async () => {
+    const marker = `test-ci-eperm-${process.pid}-${Date.now()}`;
+    const kill = process.kill.bind(process);
+    const refused = spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid < 0) throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' });
+      return kill(pid, signal);
+    });
+    try {
+      expect(await spawnBounded(['sh', '-c', `perl -e 'sleep 30' ${marker} & wait`], 300, () => {})).toBe(PASS_TIMEOUT_EXIT);
+    } finally {
+      refused.mockRestore();
+    }
+    expect(Bun.spawnSync(['ps', '-eo', 'args'], { stdout: 'pipe' }).stdout.toString()).not.toContain(marker);
   });
 
   test('returns 1 with a named error when the command cannot start', async () => {
