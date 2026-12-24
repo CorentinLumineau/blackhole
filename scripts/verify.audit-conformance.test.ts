@@ -32,6 +32,11 @@ describe('auto-mode coupling', () => {
     expect(findAutoModeCoupling([{ path: 'x.ts', content: 'if (AUTO_MODE) run()' }])).toHaveLength(1);
   });
 
+  it("passes the GitLab CLI's --auto-merge, and still flags --auto beside it", () => {
+    const lines = ['glab mr merge 7 --auto-merge=false --yes', 'run --auto, then glab mr merge 7 --auto-merge=false', 'run --auto-fix'];
+    expect(findAutoModeCoupling([{ path: 'x.md', content: lines.join('\n') }]).map((v) => v.line)).toEqual([2, 3]);
+  });
+
   it('passes a non-dependency line', () => {
     expect(findAutoModeCoupling([{ path: 'x.md', content: 'Blackhole has no --auto dependency' }])).toEqual([]);
   });
