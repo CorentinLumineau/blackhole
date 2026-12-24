@@ -60,8 +60,8 @@ against real repo state — a plausible-sounding but unread suspicion is `STALE`
    D3, issue #445), confirm the artifact exists at the documented path **and**
    landed in that issue's own merged PR (not added later in an unrelated PR, not missing
    entirely). **Gated**: only runs when `docs_governance.enabled`
-   (absent block/`false` ⇒ this heuristic is inapplicable
-   this wave, not a finding — matches `artifact-contract.md`'s own kill-switch contract).
+   resolves to `true`: an absent block is on (`config-template.md`), and only `false` makes this heuristic
+   inapplicable this wave, not a finding — matches `artifact-contract.md`'s own kill-switch contract.
 2. **Frontmatter governance** (per `PM-019`). For any `documentation/` file created or touched
    in a merged PR, confirm required lifecycle frontmatter (`type`, `status` at minimum, per
    [doc-governance.md](../doc-governance.md)) is present and well-formed. **Gated**: only runs

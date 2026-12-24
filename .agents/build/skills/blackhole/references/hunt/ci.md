@@ -108,7 +108,7 @@ into one row:
 | Duplicate jobs / needless `needs:` | The workflow/pipeline file | The redundant job's key line | The extra job is the defect |
 | Matrix waste | The workflow/pipeline file | The `matrix:` / `parallel: matrix` key line | The wasted cell lives there |
 | Unpinned actions / images | The workflow/pipeline file | The `uses:` / `image:` / `include.ref` line | Pin the cited ref |
-| Missing `permissions:` | The workflow file | `0` | Whole-file gap at workflow scope (GHA/Gitea only) |
+| Missing `permissions:` | The workflow file | `1` | Whole-file gap at workflow scope (GHA/Gitea only); not `0`, which is the missing `concurrency:` of the same file |
 | Long/default artifact retention | The workflow/pipeline file | The `upload-artifact` / `artifacts:` line | Retention is set next to the upload |
 
 ## Severity-term reconciliation note

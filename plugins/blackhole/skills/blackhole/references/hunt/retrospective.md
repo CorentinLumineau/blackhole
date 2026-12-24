@@ -106,7 +106,7 @@ instead of manufacturing a new row every wave:
 
 | Heuristic | `file` | `line` | Rationale |
 |-----------|--------|--------|-----------|
-| Recurring V-code clusters | The shared module/dir path prefix common to the clustered rows, with a trailing `/` (e.g. `scripts/checks/`) to signal it is a prefix, not a literal file | `0` | The cluster spans multiple files by definition — the prefix is the smallest identifier stable across future waves re-detecting the same cluster |
+| Recurring V-code clusters | The shared module/dir path prefix common to the clustered rows, with a trailing `/` to signal it is a prefix, not a literal file, then `#` and the cluster's V-code (e.g. `scripts/checks/#V-DRY-01`) | `0` | The cluster spans multiple files by definition — prefix and V-code are the smallest identifier stable across future waves re-detecting the same cluster, and two clusters in one directory stay apart |
 | Touch-path hotspots | The exact hotspot file path (this heuristic already narrows to one concrete file touched across 3+ merged PRs) | `0` | The finding is about the file as a whole being a de facto shared dependency, not one line in it |
 | Review-iteration outliers | The sentinel `pr:<number>` (e.g. `pr:42`) | `0` | The finding concerns a merged PR, not a file — the sentinel keeps the value distinct from any real file path so it can never collide with an unrelated per-file finding |
 | `needs_design: true` flagging | Inherits the `file`/`line` of the heuristic-1-or-2 candidate it is layered onto | inherits | This heuristic never stands alone — it re-frames an existing cluster/hotspot candidate's `rationale`, so it carries that candidate's location, not a new one |
