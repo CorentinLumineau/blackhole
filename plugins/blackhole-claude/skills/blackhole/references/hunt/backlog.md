@@ -68,7 +68,7 @@ plan path cited in the body.
 **Verification**: re-run Glob/Grep immediately before report; mark `STALE` if the referent
 reappears.
 
-**Finding location**: `file: "<first-missing-path>"`, `line: 0`.
+**Finding location**: `file: "issue:<number>"`, `line: 1`; the summary names the first missing path.
 
 ### Heuristic 3 — Low-information
 
@@ -91,7 +91,7 @@ mirrors a summary into `queue.json` `issues.<n>.notes` before Handle spawns on a
 | Heuristic | `file` | `line` | Rationale |
 |-----------|--------|--------|-----------|
 | Duplicate open issues | `issue:<lower-number>` (e.g. `issue:440`) | `<higher-number>` | Stable pair key — re-detecting the same duplicate yields the same `(file, line)` |
-| Stale referent | First missing path cited in the issue body | `0` | Path-level gap, not a single line defect |
+| Stale referent | `issue:<number>` | `1` | The gap is in the issue; its summary names the missing path. A duplicate pair's line is an issue number above `1`, a low-information issue's is `0` |
 | Low-information | `issue:<number>` | `0` | Issue-level enrichment candidate |
 
 This matches the sentinel precedent in `retrospective.md` § Finding file/line convention

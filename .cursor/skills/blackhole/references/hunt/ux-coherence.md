@@ -52,7 +52,7 @@ suspicion is `STALE`/not reported.
    (this kind's soft dependency on #417, per the design note's own resolution).
 2. **Journeys heuristic** (the dedicated `journeys` band only). Read
    `${BLACKHOLE_PLUGIN_ROOT:-.cursor}/templates/companion-files/journeys.md.template`'s instantiated target,
-   `journeys.md`, at the repo root. **First check its frontmatter `status` field**: when
+   `documentation/reference/journeys.md`. **First check its frontmatter `status` field**: when
    `status: template` (or the literal `<!-- STATUS: unfilled template` sentinel is still
    present), this heuristic is a **logged no-op for the wave** — `journeys.md` has not yet been
    filled in with owner-approved core user jobs, so auditing against placeholder content would

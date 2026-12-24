@@ -97,7 +97,8 @@ not be conflated with a dry wave — a repo that later adds a workflow should ge
 
 Re-detecting the *same* gap across waves must yield the *same* `(file, line)` pair so the
 ledger's dedup check (`findings-ledger.md` § Write protocol, step 3) collapses re-reports
-into one row:
+into one row. For the same reason, two gaps on one line (an uncached and unpinned `uses:`) are
+one finding whose `summary` names each:
 
 | Heuristic | `file` | `line` | Rationale |
 |-----------|--------|--------|-----------|
@@ -108,7 +109,7 @@ into one row:
 | Duplicate jobs / needless `needs:` | The workflow/pipeline file | The redundant job's key line | The extra job is the defect |
 | Matrix waste | The workflow/pipeline file | The `matrix:` / `parallel: matrix` key line | The wasted cell lives there |
 | Unpinned actions / images | The workflow/pipeline file | The `uses:` / `image:` / `include.ref` line | Pin the cited ref |
-| Missing `permissions:` | The workflow file | `0` | Whole-file gap at workflow scope (GHA/Gitea only) |
+| Missing `permissions:` | The workflow file | `-1` | Whole-file gap at workflow scope (GHA/Gitea only); `0` is the missing `concurrency:` of the same file, and `1` can be its `on:` line |
 | Long/default artifact retention | The workflow/pipeline file | The `upload-artifact` / `artifacts:` line | Retention is set next to the upload |
 
 ## Severity-term reconciliation note
