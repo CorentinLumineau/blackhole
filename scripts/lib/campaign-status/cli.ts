@@ -1,7 +1,7 @@
 import * as path from 'path';
 import { scriptCommand } from '../script-command.ts';
 import { MERGE_MODES } from '../merge-modes.ts';
-import type { CatchupArgs, LaunchOverrides, StatusArgs, StatusMode } from './types.ts';
+import type { CatchupArgs, LaunchFlags, StatusArgs, StatusMode } from './types.ts';
 
 // Campaign state belongs to the project the command runs in, not to wherever this script is
 // installed (a plugin cache or vendor/blackhole) — resolve it from the working directory.
@@ -38,8 +38,8 @@ const onOffFlag = (flags: Record<string, string>, name: string): boolean | undef
   return flags[name] === 'on';
 };
 
-/** The run-mode launch overrides: only the flags given are keys, so an absent flag never overrides. */
-const launchOverrides = (flags: Record<string, string>): LaunchOverrides => {
+/** The run-mode launch flags: only those given are keys, so an absent one is never compared. */
+const launchFlags = (flags: Record<string, string>): LaunchFlags => {
   const stopWorkersAt = pctFlag(flags, '--stop-workers-at');
   if (stopWorkersAt !== null && stopWorkersAt < 6) throw new Error(`--stop-workers-at must be a number in [6, 100]. ${USAGE}`);
   if (flags['--merge-mode'] !== undefined && !(MERGE_MODES as readonly string[]).includes(flags['--merge-mode'])) {
@@ -47,8 +47,9 @@ const launchOverrides = (flags: Record<string, string>): LaunchOverrides => {
   }
   const scopeLabels = flags['--scope-labels']?.split(',').map((l) => l.trim()).filter(Boolean);
   if (scopeLabels !== undefined && scopeLabels.length === 0) throw new Error(`--scope-labels requires at least one label. ${USAGE}`);
+  if (flags['--scope-milestone']?.trim() === '') throw new Error(`--scope-milestone requires a name. ${USAGE}`);
   const parallelMax = capFlag(flags, '--parallel-max');
-  const candidates: LaunchOverrides = {
+  const candidates: LaunchFlags = {
     mergeMode: flags['--merge-mode'],
     scopeMilestone: flags['--scope-milestone'],
     scopeLabels,
@@ -98,6 +99,8 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   let now: number | null = null;
   let summaryMode = 'run';
   const catchupFlags: Record<string, string> = {};
+  const unknown: string[] = [];
+  const repeated: string[] = [];
   const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane', '--parallel-max'];
   const RUN_LAUNCH_FLAGS = ['--merge-mode', '--scope-milestone', '--scope-labels', '--usage-budget', '--kaizen', '--staging'];
   const SHARED_FLAGS = ['--stop-workers-at', '--parallel-max'];
@@ -142,6 +145,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
       i++;
     } else if (CATCHUP_FLAGS.includes(argv[i]) || RUN_LAUNCH_FLAGS.includes(argv[i])) {
       if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${argv[i]} requires a value. ${USAGE}`);
+      if (catchupFlags[argv[i]] !== undefined) repeated.push(argv[i]);
       catchupFlags[argv[i]] = argv[i + 1];
       i++;
     } else if (argv[i] === '--summary') {
@@ -159,17 +163,22 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
         throw new Error(`Unknown subcommand "${argv[i]}". ${USAGE}`);
       }
       mode = 'config-summary';
+    } else {
+      unknown.push(argv[i]);
     }
   }
 
   if (summary && (html || dataDir || dbBatchDir || staleCheck || recordRefreshFile || outPath || mode === 'config-summary')) {
-    throw new Error(`--summary takes only --usage, --now and --json. ${USAGE}`);
+    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
   }
+  // A launch flag that is dropped is one the run does not follow (`launch-flags.ts`), so `--summary` takes no argument it does not know.
+  if (summary && unknown.length) throw new Error(`Unknown argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}: a flag and its value are two arguments. ${USAGE}`);
   if (!summary && unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
   if (!summary && (usage !== null || now !== null)) throw new Error(`--usage and --now require --summary. ${USAGE}`);
   if (!summary && summaryMode !== 'run') throw new Error(`--mode requires --summary. ${USAGE}`);
   const given = Object.keys(catchupFlags);
   const runLaunch = summaryMode === 'run' && unattended;
+  if (runLaunch && repeated.length) throw new Error(`${repeated.join(', ')} given more than once. ${USAGE}`);
   const stray = given.filter((f) => !(runLaunch && (RUN_LAUNCH_FLAGS.includes(f) || SHARED_FLAGS.includes(f))));
   if (summaryMode !== 'catchup' && stray.length) {
     const runOnly = stray.filter((f) => RUN_LAUNCH_FLAGS.includes(f));
@@ -180,7 +189,7 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   if (summaryMode === 'catchup' && usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
   if (summary) {
     const catchup = summaryMode === 'catchup' ? catchupArgs(catchupFlags) : null;
-    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended, launchOverrides: runLaunch ? launchOverrides(catchupFlags) : null };
+    return { mode: 'summary', campaignDir, skipGh, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended, launchFlags: runLaunch ? launchFlags(catchupFlags) : null };
   }
   if (json && html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
   if (versionsDir && !dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
@@ -193,5 +202,5 @@ export function parseStatusArgs(argv: string[]): StatusArgs {
   if (staleCheck) mode = 'stale-check';
   if (recordRefreshFile) mode = 'record-refresh';
 
-  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false, launchOverrides: null };
+  return { mode, campaignDir, skipGh, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false, launchFlags: null };
 }

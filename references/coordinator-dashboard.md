@@ -59,8 +59,8 @@ disagree. The Peers row reads `scripts/peer-campaigns.ts detect` (ADR-057) and s
 `manager of N live peers in this clone` for peers naming this session, and
 `N live peers in this clone: <worktree> (turn T, heartbeat Mm ago)` for an uncoordinated peer,
 and `unknown (N unreadable: <file names>)` when records cannot be read; either makes the row the gate's stop / join / take-over question (`launch-gate.md` §
-Questions). `--summary` accepts only `--usage`, `--now`, `--json`, `--campaign-dir` and `--no-gh`,
-and cannot be combined with `--html`, `--out`, `--data`, `--db-batch` or `config-summary`.
+Questions). `--summary` takes the flags above, the catchup form's and `launch-gate.md` § Headless run's; any other
+argument exits `2`. It cannot be combined with `--html`, `--out`, `--data`, `--db-batch` or `config-summary`.
 The Roadmap row lists up to 5 entries in
 `scripts/lib/pareto-order.ts` order: `#N <step|action>` for an open PR, `#N P<priority>` for a new issue (`unscored` when the queue holds no score), then `held: #N <reason>` for held entries, then `N re-scored this run` (scores stamped at or after the queue's
 `refreshed_at`; 0 when the queue has none) and `N more ready`.

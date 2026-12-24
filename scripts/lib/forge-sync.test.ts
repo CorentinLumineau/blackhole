@@ -289,6 +289,30 @@ describe('syncQueue — what a PR may claim', () => {
     expect(r.queue.issues['12'].pr ?? undefined).toBe(linked);
   });
 
+  describe('a second open PR from elsewhere that closes the same issue', () => {
+    const own = pr(120, { headRefName: 'claude/issue-12', body: 'Closes #12', labels: ['ai-review:lgtm'], mergeable: true });
+    const other = (n: number) => pr(n, { headRefName: 'cursor/fix-12', body: 'Closes #12' });
+    const entry = (extra: Record<string, unknown> = {}): QueueJson => ({ issues: { '12': { title: 't', phase: 'review', status: 'ready', pr: 120, notes: null, ...extra } } }) as QueueJson;
+    const settle = (queue: QueueJson, prs: ForgePr[]) => sync({ queue, issues: [issue(12)], prs, lane: 'claude' }).queue.issues['12'];
+
+    test.each([110, 130])('an entry whose own linked PR is open keeps its step (other PR #%i)', (n) => {
+      expect(settle(entry(), [own, other(n)])).toEqual(settle(entry(), [own]));
+    });
+
+    test('an entry already held that way is released', () => {
+      expect(settle(entry({ status: 'blocked', notes: 'another lane: cursor/fix-12' }), [own, other(130)])).toMatchObject({ pr: 120, status: 'ready', notes: null });
+    });
+
+    test.each([
+      ['has none', { pr: null, phase: 'implement' }, []],
+      ['has an open one that is not linked yet', { pr: null, phase: 'implement' }, [own]],
+      ['is linked to the other PR', { pr: 130 }, []],
+      ['had one that was closed', { pr: 120 }, [{ ...own, state: 'CLOSED' as const }]],
+    ])('an entry that %s is held as before', (_, extra, prs) => {
+      expect(settle(entry(extra), [...prs, other(130)])).toMatchObject({ status: 'blocked', notes: 'another lane: cursor/fix-12' });
+    });
+  });
+
   test('an antigravity/issue-N branch is owned when the campaign lane is antigravity', () => {
     const r = sync({
       issues: [issue(12)],
