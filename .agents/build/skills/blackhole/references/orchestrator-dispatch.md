@@ -144,12 +144,13 @@ delivery-boundary command failed on network/DNS/forge/registry unavailability. *
 
 1. **`queue.json` mutation**: set `status: ready`, `phase` unchanged,
    `notes: "environmental-blocker:<blocked_step or 'unspecified'>"` (`blackhole-state.md` §
-   Write protocol). Never `blocked`: the planner gives a `blocked` entry no unit, so nothing would retry it.
+   Write protocol). A drain token already in the note stays behind it (`environmental-blocker:push ci-red`):
+   it names the step to retry. Never `blocked`: the planner gives a `blocked` entry no unit, so nothing would retry it.
 2. **Re-spawn `implementer`** from the unit the next wave plans — retry the blocked delivery step
    only, no TDD re-run.
 3. **Backstop**: classify `Transient` per `orchestrator-runtime.md` § Error Classification and add 1
    to the Blocked-Iteration Counter (`checkpoint-protocol.md`, which counts these returns). After 3
-   returns in a row, set `status: blocked` and escalate to the HITL path `merge_conflict_semantic` reaches directly.
+   returns in a row, set `status: blocked`, `notes: "blocked-escalated:Transient:<blocked_step>"` and surface it to the coordinator.
 
 **`dispatch_refused` branch**: the implementer's Dispatch Gate refused (`implementer.md` § Dispatch
 Gate) — the gate is unwaivable, so **do not spawn `investigator`** and **do not re-spawn

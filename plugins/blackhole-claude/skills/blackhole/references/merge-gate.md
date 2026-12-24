@@ -23,7 +23,8 @@ Specification only — poll/retry/rerun mechanics stay in `phase-loop.md` § Mer
 
 A refusal that leaves the PR open writes one `queue-dag.md` § notes token, which `drainStep` reads to pick the next step:
 a red `ci-verdict` writes `ci-red`; a moved base writes `restack`; § 5's missing review artifact writes `artifact-unpromoted`; a `pr-lint`
-label failure writes `label-missing`. The queue write that records the finished step clears the token, or the step is planned again.
+label failure writes `label-missing`. The queue write that records the finished step clears the token, or the step is planned again;
+`ci-red` is also cleared when the head's CI turns green or the diagnosis is not `genuine`.
 A refusal with no token leaves the entry at `merge-gate`, which re-reads state.
 
 ## 1. `mergeEligible(issue) -> bool`

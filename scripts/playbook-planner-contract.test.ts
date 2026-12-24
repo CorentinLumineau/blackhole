@@ -20,14 +20,19 @@ const between = (doc: string, from: string, to: string) => {
 /** The backticked value a playbook gives to a queue field: `status: ready` or `notes: "ci-red"`. */
 const written = (text: string, field: string) => new RegExp(`\`${field}:\\s*"?([^"\`]+)"?\``).exec(text)?.[1];
 
-const plannedSteps = (issue: QueueIssue) =>
-  planWave({
+const approved = { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 'x' };
+
+const plan = (issue: QueueIssue) => {
+  const wave = planWave({
     campaigns: [{ repo: 'r', issues: { '1': issue } }],
     parallelMax: 4,
     pace: { verdict: 'ok', reasons: [], wake_at: null },
     usage: { verdict: 'GO', workers: 4, reasons: [], wake_at: null, hours_to_reset: null, weekly_fit: null },
     resource: { verdict: 'go', batch_size: 4, reasons: [] },
-  } as unknown as WaveInput).units.map((u) => u.step);
+  } as unknown as WaveInput);
+  return { steps: wave.units.map((u) => u.step), actions: wave.actions.map((a) => a.action) };
+};
+const plannedSteps = (issue: QueueIssue) => plan(issue).steps;
 
 const dispatch = ref('orchestrator-dispatch.md');
 
@@ -41,8 +46,16 @@ describe('environmental_blocker branch', () => {
     expect(plannedSteps({ ...entry, pr: 7, pr_facts: { state: 'open', verdict: 'NEEDS_CHANGES', mergeable: true, read_at: 'x' } })).toEqual(['fix-round']);
   });
 
-  test('has a count that ends the retries, defined where the counter is', () => {
-    expect(branch).toMatch(/3\s+returns/);
+  test('keeps the drain token of an approved pull request, so the same step is retried', () => {
+    const notes = /\(`(environmental-blocker:[^`]+)`\)/.exec(branch)?.[1];
+    expect(plannedSteps({ status: 'ready', phase: 'implement', pr: 7, route: {}, notes, pr_facts: approved } as QueueIssue)).toEqual(['ci-fix']);
+  });
+
+  test('has a count that ends the retries in an owner wait, defined where the counter is', () => {
+    const stop = branch.slice(branch.search(/3\s+returns/));
+    const entry = { status: written(stop, 'status'), notes: written(stop, 'notes'), phase: 'implement' } as QueueIssue;
+    expect(entry.status).toBe('blocked');
+    expect(waitReason(entry, { '1': entry }, null).owner).toBe(true);
     expect(between(ref('checkpoint-protocol.md'), '## Blocked-Iteration Counter', '\n## ')).toContain('`environmental_blocker`');
   });
 });
@@ -55,12 +68,16 @@ describe('CI fix loop', () => {
 
   test.each(Object.entries(loops))('%s writes the note that plans the CI fix of an approved pull request', (_name, loop) => {
     const notes = written(loop, 'notes');
-    const entry = { status: 'ready', phase: 'implement', pr: 7, route: {}, notes, pr_facts: { state: 'open', verdict: 'LGTM', mergeable: true, read_at: 'x' } } as QueueIssue;
+    const entry = { status: written(loop, 'status') ?? 'ready', phase: 'implement', pr: 7, route: {}, notes, pr_facts: approved } as QueueIssue;
     expect(plannedSteps(entry)).toEqual(['ci-fix']);
+    // The token alone asks for the fix, so it has to be cleared once the fix is in.
+    expect(plan({ ...entry, notes: null })).toEqual({ steps: [], actions: ['merge-gate'] });
   });
 
   test('the merge gate says when a token is cleared', () => {
-    expect(between(ref('merge-gate.md'), '## Refusal note tokens', '\n## ')).toMatch(/clears? (it|the token)/);
+    const tokens = between(ref('merge-gate.md'), '## Refusal note tokens', '\n## ');
+    expect(tokens).toMatch(/finished step clears the token/);
+    expect(tokens).toMatch(/`ci-red` is also cleared when/);
   });
 });
 
