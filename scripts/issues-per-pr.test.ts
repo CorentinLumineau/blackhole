@@ -68,6 +68,16 @@ describe('issues-per-pr', () => {
   });
 });
 
+test('an invalid profile is a usage error, not a crash', async () => {
+  const err = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    expect(await main(['--campaign-dir', campaign({ repo: 'acme/widgets' }), '--campaign-dir', campaign({ repo: 'jo/garden', profile: 'Pro' })])).toBe(2);
+    expect(err.mock.calls[0][0]).toContain('profile: expected one of');
+  } finally {
+    err.mockRestore();
+  }
+});
+
 test('two domains in one table are refused before any forge read', async () => {
   const err = spyOn(console, 'error').mockImplementation(() => {});
   let reads = 0;

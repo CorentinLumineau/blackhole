@@ -375,6 +375,21 @@ test('collectStatusReport ignores ambient host and usage-probe env vars', () => 
   }
 });
 
+test('an invalid boundary shows on the page without the host it names', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-boundary-'));
+  try {
+    const campaignDir = path.join(dir, '.blackhole');
+    fs.cpSync(path.join(FIXTURES, 'full'), campaignDir, { recursive: true });
+    const file = path.join(campaignDir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf-8')), profile: 'pro', boundary: { forge_hosts: 'forge.work.example' } }));
+    const { report } = await collectStatusReport(campaignDir, false, GENERATED_AT);
+    expect(report.config_rows.find((r) => r.key === 'Profile')?.value).toContain('run doctor.ts');
+    expect(JSON.stringify(report)).not.toContain('forge.work.example');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a forge host outside the boundary is not read, and the report says why', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-boundary-'));
   try {
@@ -384,7 +399,8 @@ test('a forge host outside the boundary is not read, and the report says why', a
     fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf-8')), boundary: { forge_hosts: ['forge.work.example'] } }));
     const { report } = await collectStatusReport(campaignDir, false, GENERATED_AT);
     expect(report.forge_checked).toBe(false);
-    expect(JSON.stringify(report)).toContain('boundary.forge_hosts');
+    expect(JSON.stringify(report)).toContain('the campaign boundary refuses this forge');
+    expect(JSON.stringify(report)).not.toContain('is not an allowed forge host');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

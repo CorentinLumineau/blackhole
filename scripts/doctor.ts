@@ -14,7 +14,7 @@ import { listInvokedScripts } from './lib/script-invocations.ts';
 import { offlineIssues } from './lib/boundary.ts';
 import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
 import { readBoundary } from './lib/profile.ts';
-import { applyProfile, formatProfile } from './lib/profile-defaults.ts';
+import { applyProfile, formatProfile, isSetByProfile } from './lib/profile-defaults.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
@@ -289,7 +289,8 @@ export function checkVersionBump(config: Record<string, unknown>, repoRoot: stri
     const holdSummary = holdPaths.length ? `; release.hold_paths ${holdPaths.length} pattern(s)` : '';
     const trailerSummary = prTrailers.length ? `; release.pr_trailers ${prTrailers.length} name(s)` : '';
     const docSummary = doc !== null ? `; release.doc ${doc}` : '';
-    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${declared ? 'declared' : 'default, undeclared'})${holdSummary}${trailerSummary}${docSummary}` };
+    const source = isSetByProfile(config, 'release.version_bump') ? 'set by the profile' : declared ? 'declared' : 'default, undeclared';
+    return { id, severity: 'WARN', ok: true, detail: `release.version_bump ${model} (${source})${holdSummary}${trailerSummary}${docSummary}` };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }

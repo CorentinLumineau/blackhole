@@ -19,6 +19,20 @@ export const campaignConfig = (campaignDir: string): Config => {
   return fs.existsSync(file) ? (readJsonFile(file, file) as Config) : {};
 };
 
+/**
+ * The campaign directory a command acts for: the one beside `queue`, else the checkout's, else that of its main worktree.
+ * A copy of the queue has no config beside it, and a linked worktree has no `.blackhole/`.
+ */
+export function campaignDirOf(checkout: string, queue?: string): string {
+  const beside = path.join(path.resolve(checkout), '.blackhole');
+  const hasConfig = (dir: string): boolean => fs.existsSync(path.join(dir, 'config.json'));
+  const near = [...(queue === undefined ? [] : [path.dirname(path.resolve(queue))]), beside].find(hasConfig);
+  if (near) return near;
+  const common = spawnSync('git', ['-C', checkout, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf-8' });
+  const main = common.status === 0 ? path.join(path.dirname(common.stdout.trim()), '.blackhole') : beside;
+  return hasConfig(main) ? main : beside;
+}
+
 /** The variables that point each forge CLI at a host. `guardForge` sets the first. */
 const FORGE_HOST_ENV: Readonly<Record<string, readonly string[]>> = {
   github: ['GH_HOST'],
@@ -28,6 +42,17 @@ const FORGE_HOST_ENV: Readonly<Record<string, readonly string[]>> = {
 
 const bareHost = (value: string): string => value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split('/')[0].toLowerCase();
 const withoutPort = (host: string): string => host.replace(/:\d+$/, '');
+
+/** On Windows git reads `C:\dir` as a path, elsewhere `C:dir` names a host. */
+const DRIVE_PATH = /^[a-z]:[\\/]/i;
+
+/** The host a remote URL reaches, whatever its path looks like; null for a local path. A URL whose host cannot be read gives a name no list holds. */
+function remoteHost(url: string): string | null {
+  if (/^file:\/\//i.test(url) || (process.platform === 'win32' && DRIVE_PATH.test(url))) return null;
+  const read = url.includes('://') ? /^[^:]*:\/\/(?:[^@/]*@)?([^/]*)/.exec(url) : /^(?:[^@/:]*@)?(\[[^\]]*\]|[^/:]*):/.exec(url);
+  if (read) return read[1];
+  return url.includes('://') ? '(unreadable)' : null;
+}
 
 type Remote = { forge: string; /** The host in `repo`: only Gitea takes `host/owner/name`, a GitLab path of that length is a nested group. */ named: string; origins: string[] };
 
@@ -46,7 +71,7 @@ function remoteOf(campaignDir: string, config: Config): Remote {
 export function forgeHosts(campaignDir: string, config: Config, env: NodeJS.ProcessEnv = process.env): string[] {
   const { forge, named, origins } = remoteOf(campaignDir, config);
   const redirected = (FORGE_HOST_ENV[forge] ?? []).flatMap((name) => env[name] || []);
-  return [...new Set([...(named ? [named] : []), ...origins.flatMap((url) => repoPathFromOrigin(url)?.host ?? []), ...redirected].map(bareHost))];
+  return [...new Set([...(named ? [named] : []), ...origins.flatMap((url) => remoteHost(url) ?? []), ...redirected].map(bareHost))];
 }
 
 /** An entry without a port allows every port of its host. */
@@ -72,7 +97,7 @@ function hostPin(campaignDir: string, config: Config, env: NodeJS.ProcessEnv): H
   const isSettled = forge === 'gitea' && (!env.GITEA_TOKEN || env.GITEA_SERVER_URL || env.GITEA_ACTIONS);
   if (!names.length || isSettled || names.some((name) => env[name])) return null;
   if (named) return { name: names[0], host: named };
-  const host = repoPathFromOrigin(origins[0])?.host;
+  const host = origins[0] && remoteHost(origins[0]);
   if (!host) return null;
   const scheme = /^https?:/i.exec(origins[0])?.[0];
   // The port of an SSH origin is not the web port. `gt` takes a scheme with the host, `gh` and `glab` need none.
@@ -155,7 +180,7 @@ const shareHost = (a: readonly string[] | null, b: readonly string[] | null): bo
 const repositories = (campaignDir: string, config: Config): string[] =>
   remoteOf(campaignDir, config).origins.flatMap((url) => {
     const at = repoPathFromOrigin(url);
-    return at ? [`${withoutPort(at.host)}/${at.path}`] : [];
+    return [at ? `${withoutPort(at.host)}/${at.path}` : url];
   });
 
 /**

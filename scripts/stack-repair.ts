@@ -30,6 +30,7 @@ import {
 } from './lib/stack-merge.ts';
 import { describeTip, resolveParentTip } from './lib/parent-tip.ts';
 import { forgeParentState, parentLandedReport, parentMergeMethod } from './lib/stack-lifecycle.ts';
+import { campaignDirOf, guardForge } from './lib/boundary.ts';
 import { readOriginUrl } from './lib/forge-detection.ts';
 import { effectiveParent, reachesNode } from './lib/stack-overlap.ts';
 import { readRepoMergeSettings } from './lib/forge-adapter/merge-settings.ts';
@@ -922,6 +923,7 @@ export const main = (argv: string[], fetchRow?: PrRowFetcher, git: GitRunner = r
   const given = parseFlags(rest);
   try {
     booleanFlag(given, 'apply');
+    guardForge(campaignDirOf(checkoutOf(given), typeof given.queue === 'string' ? given.queue : undefined));
     const flags = onCampaignInstance(given);
     if (subcommand === 'capture') return capture(flags, fetchRow, git);
     if (subcommand === 'repair') return repair(flags, fetchRow, git);

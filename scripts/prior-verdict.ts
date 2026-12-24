@@ -2,6 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
+import { campaignDirOf, guardForge } from './lib/boundary.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './lib/build/content.ts';
 import { errorLine } from './lib/error-line.ts';
 import { viewIssue } from './lib/forge-adapter/github-rest.ts';
@@ -43,6 +44,7 @@ if (import.meta.main) {
     const repoRoot = requireFlag(flags, 'repo-root');
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Error('--repo needs owner/name');
     const forge = typeof flags.forge === 'string' ? flags.forge : 'github';
+    if (forge === 'github') guardForge(campaignDirOf(repoRoot));
     const issue = readJsonFile(issueFile, 'issue file') as { number: number; body?: string };
     const result = evaluatePriorVerdicts(detectCitations(issue.body ?? '', repo, issue.number), {
       campaignRepo: repo,

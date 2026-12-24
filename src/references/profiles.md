@@ -46,7 +46,7 @@ each `run` or `catchup` start, because playbooks and scripts read that file dire
   "profile": "hybride",
   "boundary": {
     "domain": "pro",
-    "forge_hosts": ["forge.work.example"],
+    "forge_hosts": ["code.work.example"],
     "forge_accounts": ["work-login"],
     "ai_accounts": ["work"]
   }
@@ -79,8 +79,8 @@ for a Gitea token without a host, `GITEA_CLI_HOST` for the calls of its process.
 the list. Set it when the origin uses an SSH alias or an SSH-only host name, and list both names.
 
 Each campaign keeps its own `.blackhole/`, so queues, ledgers and logs are separate per checkout. The boundary
-covers what the plugin's scripts do; it is no sandbox. A script that takes a repository name and no campaign directory (`pr-update-branch.ts`, `ci-diagnosis.ts`,
-`cancel-stale-queued-runs.ts`, `release-cadence.ts`, `release-policy.ts`, `audit-route.ts`, `gh-budget.ts`) calls the host of its
+covers what the plugin's scripts do; it is no sandbox. A script that takes a repository name and no campaign directory (such as `pr-update-branch.ts`, `ci-diagnosis.ts`,
+`cancel-stale-queued-runs.ts`, `release-policy.ts`, `audit-route.ts`, `gh-budget.ts`) calls the host of its
 environment, so set `GH_HOST` for the session when that is not `github.com`. An agent that calls a forge CLI itself, or reads a file by
 its path, is held by the credentials and permissions of its session. Give each domain its own login and AI account.
 

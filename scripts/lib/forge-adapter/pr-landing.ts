@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { runGhApiRestJson } from './cli.ts';
 import { runGtApiJson, withHostOf } from './gt-cli.ts';
+import { campaignDirOf } from '../boundary.ts';
 import { errorLine } from '../error-line.ts';
 import { campaignRepo } from '../wave-receipt.ts';
 import type { ForgeType } from './types.ts';
@@ -64,14 +65,12 @@ export const prLandingFromRow = (row: PrRow | null | undefined, resolveTop?: (pr
 /**
  * The `--repo-slug` a script was given, with the instance the campaign's `config.repo` names in front when the slug names
  * none. Gitea only: the sync and the claims of a campaign go by `config.repo`, and a script beside them must reach the same one.
- * The config is the one beside `queue`, else the one of `checkout`: a copy of the queue has none, and neither has a linked worktree.
+ * `campaignDirOf` finds the config.
  */
 export const campaignSlug = (forge: ForgeType, slug: string, { queue, checkout }: { queue?: string; checkout: string }): string => {
   if (forge !== 'gitea') return slug;
-  const beside = path.join(path.resolve(checkout), '.blackhole');
-  const campaignDirs = queue === undefined ? [beside] : [path.dirname(path.resolve(queue)), beside];
-  const configured = campaignDirs.find((dir) => existsSync(path.join(dir, 'config.json')));
-  return configured === undefined ? slug : withHostOf(campaignRepo(configured), slug);
+  const dir = campaignDirOf(checkout, queue);
+  return existsSync(path.join(dir, 'config.json')) ? withHostOf(campaignRepo(dir), slug) : slug;
 };
 
 export type PrRowFetcher = (forge: ForgeType, repo: string, pr: number) => PrRow | null;

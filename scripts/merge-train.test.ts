@@ -883,3 +883,14 @@ describe('makeDeps refreshHeartbeat', () => {
     }
   });
 });
+
+test('makeDeps refuses a campaign whose forge is outside its boundary', () => {
+  const dir = makeTempDir('merge-train-boundary');
+  try {
+    const file = path.join(dir, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ repo: 'o/r', boundary: { forge_hosts: ['forge.work.example'] }, decisions: { owner_gate: { pending_label: 'p', approved_label: 'a', gate_workflow: 'gate' } } }));
+    expect(() => makeDeps(file)).toThrow('boundary.forge_hosts');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

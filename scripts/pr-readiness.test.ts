@@ -95,3 +95,10 @@ describe('pr-readiness CLI', () => {
     expect(JSON.parse(out[0]).blocking_reasons).toEqual(['gate-pending']);
   });
 });
+
+test('a campaign whose forge is outside its boundary is refused before any read', () => {
+  const file = writeConfig('bounded.json', { ...JSON.parse(fs.readFileSync(GATED, 'utf-8')), boundary: { forge_hosts: ['forge.work.example'] } });
+  const r = exec(['--json', '7', '--config', file], reader({ viewPr: () => { throw new Error('read'); } }));
+  expect(r.code).toBe(2);
+  expect(r.err[0]).toContain('boundary.forge_hosts');
+});

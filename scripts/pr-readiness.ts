@@ -1,6 +1,8 @@
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import * as fs from 'fs';
+import * as path from 'path';
+import { guardForge } from './lib/boundary.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { ignoredChecksFromConfig } from './lib/merge-gate/ci-verdict.ts';
 import { githubReadinessReader, prReadiness, type ReadinessGate, type ReadinessReader } from './lib/merge-gate/pr-readiness.ts';
@@ -33,6 +35,7 @@ export const run = (argv: string[], deps: PrReadinessDeps): number => {
   try {
     const configPath = typeof flags.config === 'string' ? flags.config : '.blackhole/config.json';
     const config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
+    guardForge(path.dirname(path.resolve(configPath)), config);
     const owner = ownerGateConfig(config);
     const primaryWorkflow = owner && !('invalid' in owner) ? (owner.gate_workflow ?? owner.gate_workflows?.[0]) : undefined;
     if (owner === null || 'invalid' in owner || !primaryWorkflow) {

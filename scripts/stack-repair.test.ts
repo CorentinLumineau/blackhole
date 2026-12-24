@@ -2182,3 +2182,19 @@ describe('a child that changes parent', () => {
     );
   });
 });
+
+test('a campaign whose forge is outside its boundary is refused before any forge call', () => {
+  const root = makeTempDir('stack-repair-boundary');
+  const errors = spyOn(console, 'error').mockImplementation(() => {});
+  const fetched: number[] = [];
+  try {
+    fs.mkdirSync(`${root}/.blackhole`);
+    fs.writeFileSync(`${root}/.blackhole/config.json`, JSON.stringify({ repo: 'o/r', boundary: { forge_hosts: ['forge.work.example'] } }));
+    expect(main(['parent-landed', '--parent-pr', '41', '--repo-slug', 'o/r', '--repo-root', root], (_f, _r, pr) => { fetched.push(pr); return null; })).toBe(2);
+    expect(errors.mock.calls[0][0]).toContain('boundary.forge_hosts');
+    expect(fetched).toEqual([]);
+  } finally {
+    errors.mockRestore();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -534,6 +534,11 @@ describe('checkProfile (D-PROFILE-01) and checkBoundary (D-BOUNDARY-01)', () => 
 });
 
 describe('checkVersionBump (D-RELEASE-01)', () => {
+  test('a value a profile wrote is not called declared', () => {
+    const config = { profile: 'pro', release: { version_bump: 'at-cut' }, profile_applied: [{ key: 'release.version_bump', value: 'at-cut' }] };
+    expect(checkVersionBump(config, os.tmpdir()).detail).toContain('at-cut (set by the profile)');
+  });
+
   test('an absent block is ok and reports the at-cut default as undeclared', () => {
     const check = checkVersionBump({}, os.tmpdir());
     expect(check).toMatchObject({ id: 'D-RELEASE-01', severity: 'WARN', ok: true });

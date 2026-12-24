@@ -6,7 +6,7 @@ review_trigger: "on a change to the profile tables, a new key a profile sets, a 
 created: 2026-12-24
 last_updated: 2026-12-24
 related:
-  - documentation/decisions/ADR-063-canonical-doctrine-registry.md
+  - documentation/decisions/ADR-063-zero-token-automatic-release-pipeline.md
   - documentation/decisions/ADR-140-computed-parallelism.md
   - documentation/decisions/ADR-145-orchestrator-session-granularity.md
 ---

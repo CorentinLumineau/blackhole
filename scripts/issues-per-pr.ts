@@ -39,7 +39,12 @@ export async function main(argv: string[], read: typeof readRatio = readRatio): 
       return [];
     }
   });
-  const mixed = mixIssue(readable);
+  let mixed: string | null;
+  try {
+    mixed = mixIssue(readable);
+  } catch (error) {
+    mixed = error instanceof Error ? error.message : String(error);
+  }
   if (mixed) {
     console.error(`issues-per-pr: ${mixed}`);
     return 2;

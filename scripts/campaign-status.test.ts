@@ -2137,6 +2137,17 @@ describe('release-contract subcommand', () => {
   const read = (dir: string) => JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf-8'));
   const cleanup = (dir: string) => fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 
+  test('an answer equal to what a profile wrote makes the value the owner\'s', () => {
+    const dir = campaignWith({ repo: 'a/b', profile: 'pro', parallel_max: 2, release: { version_bump: 'at-cut' }, profile_applied: [{ key: 'parallel_max', value: 2 }, { key: 'release.version_bump', value: 'at-cut' }] });
+    try {
+      expect(run(dir, '--answer', 'edit', '--release-json', '{"version_bump":"at-cut"}').exitCode).toBe(0);
+      expect(read(dir)).toMatchObject({ release: { version_bump: 'at-cut' }, profile_applied: [{ key: 'parallel_max', value: 2 }] });
+      expect(run(dir, '--answer', 'confirm').stderr.toString()).toContain('already declared');
+    } finally {
+      cleanup(dir);
+    }
+  });
+
   test('--answer edit writes the owner block and keeps every other key', () => {
     const dir = campaignWith({ parallel_max: 3, repo: 'a/b' });
     try {

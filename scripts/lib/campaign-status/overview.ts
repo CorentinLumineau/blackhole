@@ -90,6 +90,15 @@ const formatPluginRow = (pluginVersion: string | null, pluginUpdateDetail: strin
 };
 
 /** A row's text, or why its config block could not be read. */
+/** The reader's message quotes a host or a login, which stay off this page. */
+const profileRow = (config: Record<string, unknown>): string => {
+  try {
+    return formatProfile(config);
+  } catch {
+    return 'invalid `profile` or `boundary`, run doctor.ts';
+  }
+};
+
 const orReason = (text: () => string): string => {
   try {
     return text();
@@ -114,7 +123,7 @@ export function buildConfigRows(
   const sizing = resolveEffectiveMode(readPrSizing(c as Record<string, unknown>));
   const session = orReason(() => formatOrchestratorSession(readOrchestratorSession(c as Record<string, unknown>), c.repo));
   return [
-    { key: 'Profile', value: orReason(() => formatProfile(c as Record<string, unknown>)) },
+    { key: 'Profile', value: profileRow(c as Record<string, unknown>) },
     { key: 'Merge mode', value: c.merge_mode ?? 'unset' },
     { key: 'PR sizing', value: `declared ${sizing.declared}, effective ${sizing.effective}` },
     { key: 'Orchestrator session', value: session },

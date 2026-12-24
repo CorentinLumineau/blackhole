@@ -69,6 +69,12 @@ test('show prints the profile, this session and who set each value', async () =>
   expect(JSON.parse(r.out as string).values).toContainEqual({ key: 'parallel_max', profile_value: 2, value: 3, set_by: 'owner' });
 });
 
+test('a directory without a config is an error, never a pass', async () => {
+  const checkout = path.dirname(work());
+  for (const command of ['show', 'check']) expect(await run([command, '--campaign-dir', checkout])).toMatchObject({ code: 2, err: expect.stringContaining('no config.json in') });
+  expect((await run(['separation', '--campaign-dir', work(), '--campaign-dir', checkout])).code).toBe(2);
+});
+
 test('bad usage and an unreadable profile exit 2', async () => {
   for (const argv of [[], ['bogus'], ['check', '--nope'], ['separation', '--campaign-dir', 'x'], ['check', '--campaign-dir', 'a', '--campaign-dir', 'b']]) expect((await run(argv)).code).toBe(2);
   expect(await run(['check', '--campaign-dir', campaign({ profile: 'work' }, 'forge.work.example')])).toMatchObject({ code: 2, err: expect.stringContaining('profile: expected one of') });

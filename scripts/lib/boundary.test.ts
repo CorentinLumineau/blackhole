@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { aiAccountIssue, assertBoundary, forgeHosts, guardForge, hostIssue, loginIssue, mixIssue, offlineIssues, reachesHost, separationIssues, sharedRepoName } from './boundary.ts';
+import { aiAccountIssue, assertBoundary, campaignDirOf, forgeHosts, guardForge, hostIssue, loginIssue, mixIssue, offlineIssues, reachesHost, separationIssues, sharedRepoName } from './boundary.ts';
 import { makeTempDir } from './fs.ts';
 import { readBoundary } from './profile.ts';
 import { resolveWorktreeRoot } from '../worktree-path.ts';
@@ -55,6 +55,29 @@ describe('hostIssue', () => {
     expect(hostIssue(dir, PRO, {})).toContain('"forge.home.example"');
     const elsewhere = pro({}, 'git@forge.home.example:acme/widgets.git');
     expect(hostIssue(elsewhere, { ...PRO, repo: 'forge.work.example/acme/widgets' }, {})).toContain('"forge.home.example"');
+  });
+
+  test.each([
+    'git@forge.home.example:/srv/git/widgets.git',
+    'forge.home.example:widgets.git',
+    'ssh://git@forge.home.example/widgets.git',
+    'https://user:secret@forge.home.example/',
+    'ext::ssh forge.home.example x',
+    'ext::https://forge.home.example/acme/widgets.git',
+  ])('a push URL %s is judged by its host, whatever its path', (url) => {
+    const dir = pro();
+    spawnSync('git', ['remote', 'set-url', '--push', 'origin', url], { cwd: path.dirname(dir) });
+    const issue = hostIssue(dir, PRO, {});
+    expect(issue).toContain('is not an allowed forge host');
+    expect(issue).not.toContain('secret');
+  });
+
+  test('a local push path and an allowed host with a bare path pass', () => {
+    for (const url of ['/srv/backup/widgets.git', '../backup:x', 'file:///srv/widgets.git', 'git@forge.work.example:/srv/git/widgets.git']) {
+      const dir = pro();
+      spawnSync('git', ['remote', 'set-url', '--push', 'origin', url], { cwd: path.dirname(dir) });
+      expect(hostIssue(dir, PRO, {})).toBeNull();
+    }
   });
 
   test.each(['10.20.30.40', '[fd00::10]', 'forge_internal'])('a forge at %s can be listed', (host) => {
@@ -147,6 +170,21 @@ test('a campaign with a boundary leaves no repository name in a shared file', ()
   expect(sharedRepoName(PRO, 'acme/widgets')).toBe(sharedRepoName(PRO, 'acme/widgets'));
 });
 
+test('campaignDirOf finds the campaign of a queue copy and of a linked worktree', () => {
+  const dir = pro();
+  const checkout = path.dirname(dir);
+  const copy = makeTempDir('boundary-copy');
+  const linked = path.join(copy, 'wt');
+  roots.push(copy);
+  const git = (...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.example', ...args], { cwd: checkout });
+  git('commit', '--quiet', '--allow-empty', '-m', 'x');
+  git('worktree', 'add', '--quiet', linked);
+  expect(campaignDirOf(checkout, path.join(dir, 'queue.json'))).toBe(dir);
+  expect(campaignDirOf(checkout, path.join(copy, 'queue.json'))).toBe(dir);
+  expect(fs.realpathSync(campaignDirOf(linked))).toBe(fs.realpathSync(dir));
+  expect(campaignDirOf(copy)).toBe(path.join(copy, '.blackhole'));
+});
+
 describe('guardForge', () => {
   const at = (forge: string, origin: string, host = 'forge.work.example') => {
     const config = { repo: 'acme/widgets', forge, boundary: { forge_hosts: [host] } };
@@ -199,30 +237,49 @@ test('separation sees one repository under two address forms, a host with and wi
   expect(separation([pro(), perso({ repo: 'acme/widgets' })])).toEqual(['a perso and a pro campaign share a worktree root (scratchpad_dir), or one contains the other']);
 });
 
-/** Forge calls outside the guard: the caller knows no campaign directory (`profiles.md` § Boundary), or its own caller guards. */
+// Exports of the forge modules that call no forge. Any other import from them, a new one included, needs a guard.
+const PURE = new Set([
+  'approvalGap', 'campaignSlug', 'decideNativeStack', 'dedupeRefs', 'formatStateMarker', 'getGhConcurrencyLimit', 'giteaApiSlug', 'guardNativeMember', 'headArrivalPath',
+  'headArrivalTime', 'isNotFound', 'isPhaseLabel', 'isUnavailable', 'latestClosingPrActivity', 'mapRestCheckRun', 'mapRestIssue', 'mapRestStatus', 'mapStackMergeAfter',
+  'mergeAfterFromStackNative', 'parentFromSnapshot', 'parseFoldMarker', 'phaseLabelFor', 'qualifiedRepo', 'readAgentWait', 'readRecordedStackApi', 'refKey',
+  'repoSlugFromOrigin', 'suiteProducers', 'summarizeAgentWait', 'useNativeStack',
+]);
+const CONSTANT = /^[A-Z][A-Z_]+$/;
+
+// Files that reach a forge without a guard of their own. The callers of a `lib/` file here are checked like callers of a forge module.
 const UNGUARDED: Record<string, string> = {
   'audit-route.ts': 'the audited repository comes from the issue',
   'cancel-stale-queued-runs.ts': 'takes a repository name',
   'ci-diagnosis.ts': 'takes a repository name',
-  'doctor.ts': 'a function of its own by that name; reads the login state through lib/forge-doctor.ts',
   'gh-budget.ts': 'reads the rate limit of the login, no repository',
   'pr-update-branch.ts': 'takes a repository name',
   'release-cadence.ts': 'the repository of the checkout, for its maintainer',
+  'release-policy.ts': 'the repository of the checkout, for its maintainer',
+  'release.ts': 'the repository of the checkout, for its maintainer',
+  'doctor.ts': 'reads the login state, no repository',
   'mercure-drift-issue.ts': 'checks the host of the plugin repository with reachesHost',
-  'lib/agent-wait.ts': 'called by forge-sync, which holds the campaign adapter',
-  'lib/doc-lifecycle-apply.ts': 'called by doc-lifecycle-sweep, which guards',
-  'lib/forge-doctor.ts': 'reads the login state, no repository',
-  'lib/native-stack.ts': 'called by merge-stacks, native-stack and stack-native, which guard',
-  'lib/release-gate-io.ts': 'called by the release scripts',
+  'lib/agent-wait.ts': 'its callers guard',
+  'lib/campaign-status/owner-gate.ts': 'its callers guard',
+  'lib/doc-lifecycle-apply.ts': 'its callers guard',
+  'lib/forge-doctor.ts': 'its callers guard',
+  'lib/merge-gate/pr-readiness.ts': 'its callers guard',
+  'lib/native-stack.ts': 'its callers guard',
+  'lib/pareto-score.ts': 'its callers guard',
+  'lib/release-gate-io.ts': 'its callers guard',
 };
 
-test('every script that calls a forge guards it first, or is listed with its reason', () => {
+test('every file that can reach a forge guards it first, or is listed with its reason', () => {
   const scripts = path.resolve(import.meta.dir, '..');
-  const calls = /\bcreate(Forge|GitHub|Gitea|GitLab)Adapter\(|\brun(Gh|Glab|Gt)\w*(<[^(]*>)?\(/;
-  const found = [...new Bun.Glob('**/*.ts').scanSync(scripts)].filter((file) => {
+  const isForgeModule = (file: string) => /^lib\/forge-adapter\/(?!for-campaign)/.test(file) || (file.startsWith('lib/') && file in UNGUARDED);
+  const found = [...new Bun.Glob('**/*.ts').scanSync(scripts)].map((f) => f.replaceAll('\\', '/')).filter((file) => {
     if (/\.test\.ts$|-fake\.ts$|test-fixtures|^lib\/forge-adapter\//.test(file)) return false;
     const text = fs.readFileSync(path.join(scripts, file), 'utf-8');
-    return calls.test(text) && !/\b(guardForge|adapterForCampaign)\(/.test(text);
+    const reaches = [...text.matchAll(/\bimport\s+(type\s+)?([^;'"]*?)\s+from\s+'(\.[^']+)'/g)].some(([, type, names, from]) => {
+      if (type || !isForgeModule(path.posix.join(path.posix.dirname(file), from))) return false;
+      const listed = names.startsWith('{') ? names.slice(1, -1).split(',').map((n) => n.trim()).filter((n) => n && !n.startsWith('type ')) : [names];
+      return listed.some((n) => !PURE.has(n.split(' ')[0]) && !CONSTANT.test(n.split(' ')[0]));
+    }) || [...text.matchAll(/\bimport\('(\.[^']+)'\)/g)].some(([, from]) => isForgeModule(path.posix.join(path.posix.dirname(file), from)));
+    return reaches && !/\b(guardForge|adapterForCampaign)\(/.test(text);
   });
   expect(found.sort()).toEqual(Object.keys(UNGUARDED).sort());
 });
