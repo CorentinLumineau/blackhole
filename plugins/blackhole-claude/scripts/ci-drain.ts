@@ -3,7 +3,7 @@ import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
 import type { CiCapacity } from './lib/ci-capacity.ts';
 import { CI_CAPACITY_DEADLINE_MS, readCiCapacity, resolveCiCapacityConfig, withDeadline } from './lib/ci-capacity-reader.ts';
-import { drainVerdict, planCiDrain, readCiMode, watchedPrs, type CiRead, type StartedWave } from './lib/ci-watch.ts';
+import { drainVerdict, planCiDrain, readCiMode, watchedPrs, withoutCiWatch, type CiRead, type StartedWave } from './lib/ci-watch.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { runGhApiRestJson } from './lib/forge-adapter/cli.ts';
@@ -11,12 +11,13 @@ import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import { listCheckRunsSnapshot, listWorkflowRunsForSha } from './lib/forge-adapter/github-rest.ts';
 import type { ForgeAdapter, ForgeCheck } from './lib/forge-adapter/types.ts';
 import { readJsonFile, readJsonl } from './lib/fs.ts';
-import { ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
+import { ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, unconfiguredPendingMessage, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // The CI drain of `pipeline.ci_mode: async` (`ci-pipeline.md`): one read of each own open pull request, no wait. It
 // records `ci_watch` on the queue entries and prints what it found; `wave-plan.ts plan` turns that into merges and fixes.
-// Exit 0 done (also in `blocking` mode, where it reads and writes nothing), 1 queue write refused, 2 usage or config error.
+// In `blocking` mode it asks the forge nothing and only removes the records `async` left behind.
+// Exit 0 done, 1 queue write refused, 2 usage or config error.
 const USAGE = 'usage: bun run scripts/ci-drain.ts [--campaign-dir <dir>]';
 
 export type CiDrainDeps = {
@@ -53,6 +54,10 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
   const configPath = path.join(dir, 'config.json');
   const queuePath = path.join(dir, 'queue.json');
   const readQueue = (): QueueJson => readJsonFile(queuePath, queuePath) as QueueJson;
+  const writeQueue = (queue: QueueJson): Result | null => {
+    const installed = installStateFile({ livePath: queuePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(queue, null, 2)}\n`, entityKey: 'issues' });
+    return installed.ok ? null : { code: 1, err: `ci-drain: queue write refused: ${installed.reason}` };
+  };
 
   let config: Record<string, unknown>;
   let options: { requiredChecks: string[]; ignoredChecks: string[]; gateWorkflows: string[] };
@@ -60,7 +65,12 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
   try {
     config = fs.existsSync(configPath) ? (readJsonFile(configPath, configPath) as Record<string, unknown>) : {};
     const mode = readCiMode(config);
-    if (mode === 'blocking') return { code: 0, out: JSON.stringify({ mode }) };
+    if (mode === 'blocking') {
+      const queue: QueueJson = fs.existsSync(queuePath) ? readQueue() : {};
+      const cleared = Object.values(queue.issues ?? {}).filter((i) => i.ci_watch).length;
+      const refused = cleared ? writeQueue({ ...queue, issues: withoutCiWatch(queue.issues ?? {}), refreshed_at: deps.now() }) : null;
+      return refused ?? { code: 0, out: JSON.stringify({ mode, cleared }) };
+    }
     if (typeof config.repo !== 'string') throw new Error('config has no "repo"');
     const owner = ownerGateConfig(config);
     if (owner && 'invalid' in owner) throw new Error(owner.invalid);
@@ -78,13 +88,16 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
   const adapter = deps.adapter(dir, { repo, forge: typeof config.forge === 'string' ? config.forge : undefined });
   const reads = new Map<number, CiRead>();
   const unread: Array<{ pr: number; reason: string }> = [];
+  const unconfigured: string[] = [];
   for (const pr of watched.keys()) {
     try {
       const view = await adapter.prView(pr);
       if (view.state !== 'OPEN') throw new Error(`the pull request is ${view.state}, forge sync settles it`);
       if (!view.headRefOid) throw new Error('the forge named no head commit');
       const checks = adapter.forge === 'github' ? deps.headChecks(repo, view.headRefOid, options) : await adapter.prChecks(pr);
-      const { verdict, failing, pending } = drainVerdict(checks, options);
+      const { verdict, failing, pending, missing_config } = drainVerdict(checks, options);
+      // Such a head never turns green by itself: say why now, not when it is `stuck`.
+      if (missing_config) unconfigured.push(`ci-drain: #${pr}: ${unconfiguredPendingMessage(checks, options) ?? `${missing_config} is not configured`}`);
       reads.set(pr, { head: view.headRefOid, verdict, failing, pending });
     } catch (error) {
       unread.push({ pr, reason: messageOf(error) });
@@ -97,12 +110,12 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
   // Read again: the forge reads above took time, and another writer may have changed the queue meanwhile.
   const plan = planCiDrain({ queue: readQueue(), reads, waves, now: at });
   if (plan.written) {
-    const installed = installStateFile({ livePath: queuePath, archiveDir: path.join(dir, 'archive'), content: `${JSON.stringify(plan.queue, null, 2)}\n`, entityKey: 'issues' });
-    if (!installed.ok) return { code: 1, err: `ci-drain: queue write refused: ${installed.reason}` };
+    const refused = writeQueue(plan.queue);
+    if (refused) return refused;
   }
   const of = (state: string) => plan.rows.filter((r) => r.state === state);
   const report = { mode: 'async', at, awaiting_ci: of('awaiting-ci'), ready: of('ready'), needs_fix: of('needs-fix'), unread, ci_queue: ci.capacity };
-  const warnings = [...unread.map((u) => `ci-drain: #${u.pr} not read, it keeps its last state: ${u.reason}`), ...(ci.warning ? [`ci-drain: ${ci.warning}`] : [])];
+  const warnings = [...unread.map((u) => `ci-drain: #${u.pr} not read, it keeps its last state: ${u.reason}`), ...unconfigured, ...(ci.warning ? [`ci-drain: ${ci.warning}`] : [])];
   return { code: 0, out: JSON.stringify(report), ...(warnings.length ? { err: warnings.join('\n') } : {}) };
 }
 

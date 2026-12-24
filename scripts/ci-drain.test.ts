@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { run, type CiDrainDeps } from './ci-drain.ts';
+import { appendPaceLog, buildPaceRecord } from './lib/pace-log.ts';
 import type { ForgeAdapter, ForgeCheck, ForgePr } from './lib/forge-adapter/types.ts';
 
 const dirs: string[] = [];
@@ -106,7 +107,10 @@ describe('ci-drain', () => {
   test('the wave log proves which issues started while a head waited', async () => {
     const since = '2026-12-24T10:00:00.000Z';
     const c = campaign({ '1': own(10, { ci_watch: { pr: 10, head: 'sha10', state: 'awaiting-ci', awaiting_since: since, settled_at: null } }) });
-    fs.writeFileSync(path.join(c.dir, 'pace-log.jsonl'), [{ at: '2026-12-24T10:01:00.000Z', receipt: { units: ['o/a#2'] } }, { at: '2026-12-24T10:02:00.000Z' }].map((l) => JSON.stringify(l)).join('\n'));
+    const round = (at: string, receipt: Parameters<typeof buildPaceRecord>[5]) =>
+      appendPaceLog(path.join(c.dir, 'pace-log.jsonl'), buildPaceRecord(Date.parse(at) / 1000, 1, { verdict: 'ok', concurrency: 1, reasons: [], wake_at: null } as never, null, null, receipt));
+    round('2026-12-24T10:01:00.000Z', { receipt_id: 'w1', units: [{ id: 'o/a#2' }], held: [], slots: { light_only: false } } as never);
+    round('2026-12-24T10:02:00.000Z', null);
     const { report } = await drain(c.dir, forge({ 10: { checks: [check('unit', 'SUCCESS')] } }).deps);
     expect(report.ready[0].started_meanwhile).toEqual(['o/a#2']);
   });
@@ -123,9 +127,25 @@ describe('ci-drain', () => {
     const c = campaign({ '1': own(10) }, { repo: 'o/a' });
     const before = c.raw();
     const f = forge({ 10: {} });
-    expect((await drain(c.dir, f.deps)).report).toEqual({ mode: 'blocking' });
+    expect((await drain(c.dir, f.deps)).report).toEqual({ mode: 'blocking', cleared: 0 });
     expect(f.asked).toEqual([]);
     expect(c.raw()).toBe(before);
+  });
+
+  test('blocking mode removes the records async left behind', async () => {
+    const c = campaign({ '1': own(10, { ci_watch: { pr: 10, head: 'sha10', state: 'awaiting-ci', awaiting_since: 't', settled_at: null } }) }, { repo: 'o/a' });
+    const f = forge({ 10: {} });
+    expect((await drain(c.dir, f.deps)).report).toEqual({ mode: 'blocking', cleared: 1 });
+    expect(f.asked).toEqual([]);
+    expect(c.queue().issues['1']).toEqual(own(10) as never);
+  });
+
+  test('a head that only waits for missing config says so at once', async () => {
+    const c = campaign({ '1': own(10) }, { repo: 'o/a', pipeline: { ci_mode: 'async' } });
+    const { report, err } = await drain(c.dir, forge({ 10: { checks: [check('unit', 'SUCCESS'), check('notes', 'SKIPPED')] } }).deps);
+    expect(report.awaiting_ci).toMatchObject([{ pr: 10, pending: ['notes'] }]);
+    expect(err).toContain('#10');
+    expect(err).toContain('merge_ready.required_checks');
   });
 
   test.each([
