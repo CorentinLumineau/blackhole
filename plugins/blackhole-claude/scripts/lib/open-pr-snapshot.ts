@@ -1,6 +1,4 @@
 import { spawnSync } from 'child_process';
-import fs from 'node:fs';
-import path from 'node:path';
 import { errorLine } from './error-line.ts';
 import type { ForgeAdapter, ForgePr, ForgeStack } from './forge-adapter/types.ts';
 import { readJsonFile, writeJsonAtomic } from './fs.ts';
