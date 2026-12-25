@@ -67,8 +67,8 @@ const localOrigin = (cwd?: string): string | undefined => {
   return gitDir && fs.existsSync(gitDir) ? gitDir : undefined;
 };
 
-const originGit = (gitDir: string, args: string[]) =>
-  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+const originGit = (gitDir: string, args: string[], input?: string) =>
+  spawnSync('git', ['--git-dir', gitDir, '-c', 'user.name=e2e-forge', '-c', 'user.email=e2e-forge@example.invalid', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8', input });
 
 const branchSha = (gitDir: string, ref: string): string | undefined => {
   const res = originGit(gitDir, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${ref}^{commit}`]);
@@ -149,13 +149,28 @@ export const originHeadSha =
     return gitDir ? branchSha(gitDir, ref) : undefined;
   };
 
+/** `originHeadSha` for one `gh` call: all branches come from one read at the first lookup, however many PRs are open. A later push or merge is not seen. */
+export const originHeadsOnce = (cwd?: string): ((ref: string) => string | undefined) => {
+  let heads: Map<string, string> | undefined;
+  const read = (): Map<string, string> => {
+    const gitDir = localOrigin(cwd);
+    const listed = gitDir ? originGit(gitDir, ['for-each-ref', '--format=%(objectname) %(refname:lstrip=2)', 'refs/heads']).stdout : '';
+    return new Map(listed.split('\n').filter(Boolean).map((line) => [line.slice(line.indexOf(' ') + 1), line.slice(0, line.indexOf(' '))]));
+  };
+  return (ref) => (heads ??= read()).get(ref);
+};
+
 /** `refs/pull/<number>/head` on a local origin, which the overlap gate fetches; a commit the origin lacks leaves its ref alone. */
 export const originPullHeads =
   (cwd?: string) =>
   (heads: Array<{ number: number; sha: string }>): void => {
     const gitDir = localOrigin(cwd);
     if (!gitDir) return;
-    for (const { number, sha } of heads) originGit(gitDir, ['update-ref', `refs/pull/${number}/head`, sha]);
+    const write = (known: typeof heads) => originGit(gitDir, ['update-ref', '--stdin'], known.map(({ number, sha }) => `update refs/pull/${number}/head ${sha}\n`).join(''));
+    if (write(heads).status === 0) return;
+    // One write is all or nothing: a commit the origin lacks would hold back the refs of the other PRs.
+    const found = originGit(gitDir, ['cat-file', '--batch-check'], heads.map(({ sha }) => `${sha}\n`).join('')).stdout.split('\n');
+    write(heads.filter((_, i) => !/ (missing|ambiguous)$/.test(found[i])));
   };
 
 /** Tries at a merge whose base a concurrent merge keeps moving. */
@@ -223,7 +238,7 @@ async function main(): Promise<void> {
     tool !== 'gh' ? {} : {
           ...(argv[0] === 'pr' && PR_CONTEXT_VERBS.has(argv[1]) ? { branch: currentBranch(), diff: originDiff() } : {}),
           ...(argv.includes('--jq') || argv.includes('-q') ? { jq: hostJq() } : {}),
-          headSha: originHeadSha(),
+          headSha: originHeadsOnce(),
           pullHeads: originPullHeads(),
           merge: originMerge(),
           files: originFiles(),

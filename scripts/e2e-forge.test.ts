@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
-import { originCommits, originDiff, originFiles, originHeadSha, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
+import { originCommits, originDiff, originFiles, originHeadSha, originHeadsOnce, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
 import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import type { ForgePr } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
@@ -228,7 +228,7 @@ describe('originHeadSha and originMerge', () => {
   const gh = (work: string, state: ForgeState | undefined, ...argv: string[]): ForgeState => {
     const statePath = path.join(path.dirname(work), 'state.json');
     if (state) fs.writeFileSync(statePath, JSON.stringify(state));
-    const ctx = { headSha: originHeadSha(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
+    const ctx = { headSha: originHeadsOnce(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
     const result = runForgeCall({ statePath, logPath: path.join(path.dirname(work), 'log.jsonl'), argv, ctx });
     expect([result.status, result.stderr]).toEqual([0, '']);
     return result.state;
@@ -274,6 +274,54 @@ describe('originHeadSha and originMerge', () => {
       originPullHeads(work)([{ number: 4, sha }]);
       expect(pull(bare, 4)).toBe('');
       expect(git(work, 'for-each-ref', 'refs/pull').stdout).toBe('');
+    });
+  });
+
+  test('originPullHeads still writes the other refs when the origin lacks one of the commits', () => {
+    origin((work, bare) => {
+      const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      originPullHeads(work)([{ number: 4, sha }, { number: 5, sha: 'f'.repeat(40) }, { number: 6, sha: 'no-sha' }, { number: 7, sha }]);
+      expect([4, 5, 6, 7].map((n) => pull(bare, n))).toEqual([sha, '', '', sha]);
+    });
+  });
+
+  test('originHeadsOnce reads like originHeadSha, and keeps its first read', () => {
+    origin((work, bare) => {
+      git(work, 'push', '-q', 'origin', 'feat:team/feat');
+      const heads = originHeadsOnce(work);
+      for (const ref of ['main', 'feat', 'team/feat', 'gone', '--all', 'refs/heads/feat']) expect([ref, heads(ref)]).toEqual([ref, originHeadSha(work)(ref)]);
+      const first = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      push(work, 'b.txt', 'three\n');
+      expect(heads('feat')).toBe(first);
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originHeadsOnce(work)('feat')).toBeUndefined();
+    });
+  });
+
+  test('one gh call starts as many git processes for five open pull requests as for one', () => {
+    origin((work) => {
+      const dir = path.dirname(work);
+      const log = path.join(dir, 'git.log');
+      const real = Bun.which('git');
+      fs.mkdirSync(path.join(dir, 'bin'));
+      fs.writeFileSync(path.join(dir, 'bin', 'git'), `#!/bin/sh\necho x >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+      const count = (open: number): number => {
+        for (let i = 0; i < open; i++) git(work, 'push', '-q', 'origin', `feat:pr-${i}`);
+        const prs = Array.from({ length: open }, (_, i) => ({ number: i + 1, title: `PR ${i}`, head: { ref: `pr-${i}`, sha: 'f'.repeat(40) }, base: { ref: 'main' } }));
+        fs.rmSync(log, { force: true });
+        const PATH = process.env.PATH;
+        process.env.PATH = `${path.join(dir, 'bin')}${path.delimiter}${PATH}`;
+        try {
+          const { prs: read } = gh(work, { ...empty, prs } as ForgeState, 'pr', 'list', '--state', 'open', '--json', 'number');
+          expect(new Set(read.map((p) => p.head?.sha))).toEqual(new Set([git(work, 'rev-parse', 'feat').stdout.trim()]));
+        } finally {
+          process.env.PATH = PATH;
+        }
+        return fs.readFileSync(log, 'utf8').split('\n').length - 1;
+      };
+      const one = count(1);
+      expect(one).toBeGreaterThan(1);
+      expect(count(5)).toBe(one);
     });
   });
 
