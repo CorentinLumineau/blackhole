@@ -28,7 +28,7 @@ const CATEGORY_LABEL: Record<RiskCategory, string> = {
   'secrets-env': 'secrets or env',
   'prod-db': 'prod DB',
   migrations: 'migrations',
-  'github-workflows': '.github/workflows',
+  'github-workflows': '.github/workflows or .github/actions',
   'release-tag': 'release/tag tooling',
   'deletes-data': 'deletes data',
 };
@@ -101,7 +101,8 @@ const PATH_RULES: PathRule[] = [
   },
   {
     category: 'github-workflows',
-    test: (p) => /^\.github\/workflows\//.test(p),
+    // A workflow runs the steps of a local action with its own token and gates.
+    test: (p) => /^\.github\/(workflows|actions)\//.test(p),
   },
   {
     category: 'release-tag',

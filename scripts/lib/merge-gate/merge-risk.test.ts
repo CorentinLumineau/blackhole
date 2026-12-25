@@ -62,6 +62,8 @@ describe('classifyMergeRisk', () => {
     ['src/jwt-verify.ts', 'M', 'auth-login'],
     ['.github/workflows/release.yaml', 'M', 'github-workflows'],
     ['.github/workflows/reusable/build.yml', 'M', 'github-workflows'],
+    ['.github/actions/green-tree/action.yml', 'M', 'github-workflows'],
+    ['.github/actions/green-tree/check.sh', 'D', 'github-workflows'],
     ['users.csv', 'D', 'deletes-data'],
     ['reports/export.sql', 'D', 'deletes-data'],
   ])('#2941 the documented hold on %s (%s) is %s', (p, status, category) => {
