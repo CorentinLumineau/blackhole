@@ -122,11 +122,12 @@ describe.skipIf(IS_WINDOWS)('gitleaks-scan.sh offline guards', () => {
   });
 
   // Past the download: `sha256sum` answers with the pin and `tar` unpacks a stand-in for gitleaks. Like the real one, it searches
-  // the patches of `git log -p -U0 <log-opts>` and ignores what git prints on stderr and how it ends.
+  // the patches of `git log -p -U0 <log-opts>` in the directory it is given, honors a .gitleaksignore there, and ignores what git
+  // prints on stderr and how it ends.
   const LEAK = 'LEAKED-MARKER';
   const FAKE_GITLEAKS = `#!/bin/sh
 for arg; do case "$arg" in --log-opts=*) opts=\${arg#--log-opts=} ;; esac; done
-if git log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
+if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
 `;
   const fullScan = (dir: string, base: string, env: Record<string, string> = {}) =>
     withTempDir('gitleaks-bin', (bin) => {
@@ -168,6 +169,7 @@ if git log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
       'a file with a -diff attribute': { files: { '.gitattributes': '*.dat -diff\n', 'a.dat': `${LEAK}\n` } },
       'a file with a NUL byte': { files: { 'a.bin': `x\0y\n${LEAK}\n` } },
       'a file a textconv masks': { files: { '.gitattributes': '*.env diff=mask\n', 'a.env': `${LEAK}\n` }, env: configEnv('diff.mask.textconv', 'sed s/.*/masked/') },
+      'a file beside a malformed .gitattributes': { files: { '.gitattributes': '*.x @bad\n', 'a.txt': `${LEAK}\n` } },
       'color.ui=always': { files: { 'a.txt': `${LEAK}\n` }, env: configEnv('color.ui', 'always') },
     };
     for (const [name, { files, env }] of Object.entries(hidden)) {
@@ -188,6 +190,46 @@ if git log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
         const clean = git(dir, 'rev-parse', 'HEAD');
         git(dir, 'replace', leaked, clean);
         git(dir, 'switch', '-q', '--detach', leaked);
+        expect(fullScan(dir, base).status).toBe(1);
+      });
+    });
+
+    test('a root commit that is merged in, with log.showRoot off', () => {
+      withTempDir('gitleaks-root', (dir) => {
+        const base = initRepo(dir);
+        const topic = git(dir, 'symbolic-ref', '--short', 'HEAD');
+        git(dir, 'switch', '-q', '--orphan', 'other');
+        commitFile(dir, 'other.txt', `${LEAK}\n`);
+        git(dir, 'switch', '-q', topic);
+        git(dir, 'merge', '-q', '--no-ff', '--allow-unrelated-histories', '-m', 'merge', 'other');
+        expect(fullScan(dir, base, configEnv('log.showRoot', 'false')).status).toBe(1);
+      });
+    });
+
+    test('a file outside the current directory, with diff.relative on', () => {
+      withTempDir('gitleaks-relative', (dir) => {
+        const base = initRepo(dir);
+        commitFile(dir, 'sub/a.txt');
+        commitFile(dir, 'b.txt', `${LEAK}\n`);
+        expect(fullScan(path.join(dir, 'sub'), base, configEnv('diff.relative', 'true')).status).toBe(1);
+      });
+    });
+
+    test('a commit that a graft cuts out of the history', () => {
+      withTempDir('gitleaks-graft', (dir) => {
+        const base = initRepo(dir);
+        commitFile(dir, 'a.txt', `${LEAK}\n`);
+        const head = commitFile(dir, 'a.txt', 'clean\n');
+        fs.writeFileSync(path.join(dir, '.git', 'info', 'grafts'), `${head} ${base}\n`);
+        expect(fullScan(dir, base, configEnv('advice.graftFileDeprecated', 'false')).status).toBe(1);
+      });
+    });
+
+    test('a finding that a .gitleaksignore in the work tree allows without being committed', () => {
+      withTempDir('gitleaks-untracked-ignore', (dir) => {
+        const base = initRepo(dir);
+        commitFile(dir, 'a.txt', `${LEAK}\n`);
+        fs.writeFileSync(path.join(dir, '.gitleaksignore'), 'x\n');
         expect(fullScan(dir, base).status).toBe(1);
       });
     });
@@ -229,15 +271,13 @@ if git log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
     });
   });
 
-  test('an error git prints while it reads the patches exits 4, not as a clean range', () => {
+  test('anything git prints on stderr while it reads the patches exits 4, not as a clean range', () => {
     withTempDir('gitleaks-git-error', (dir) => {
       const base = initRepo(dir);
-      commitFile(dir, '.gitattributes', '*.x @bad\n');
       commitFile(dir, 'a.txt');
-      const r = fullScan(dir, base);
+      const r = fullScan(dir, base, { GIT_TRACE: '1' });
       expect(r.status).toBe(4);
       expect(r.stderr).toContain('git could not read every patch');
-      expect(r.stderr).toContain('@bad');
     });
   });
 

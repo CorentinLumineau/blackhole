@@ -2,9 +2,11 @@
 # Secret scan of a PR's own range with a pinned, checksum-verified gitleaks.
 # Usage: gitleaks-scan.sh <base-sha> <head-sha>
 # Exit: 0 scanned and clean, 1 finding or allowlist file in range, 2 no merge-base / bad usage, 3 checksum mismatch,
-# 4 git could not read every patch. Any other code is a tool that failed. Only 0 means the range was verified.
+# 4 git could not read every patch. Any other code is a tool that failed. Only 0 means that gitleaks read every changed line.
+# Outside the scan: commit messages, UTF-16 text, and the paths the default ruleset of gitleaks allows (lockfiles, images).
 set -eu
-export GIT_NO_REPLACE_OBJECTS=1 # a replace ref changes what git log shows, not what is pushed
+# Replace refs and grafts change what git log shows, not what is pushed. The graft path must not exist: git warns about any file there.
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null/none
 
 VERSION=8.28.0
 [ $# -eq 2 ] || { echo "usage: $0 <base-sha> <head-sha>" >&2; exit 2; }
@@ -16,9 +18,9 @@ RANGE="$BASE..$2"
 # Runs "$@" on the commits of the range, with the options that make git print what each kind of commit changes. A merge shows
 # only what differs from git's own merge of its parents, not what it brings in; git has no such view for three or more parents.
 for_each_kind() {
-  "$@" --no-merges
-  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff
-  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate
+  "$@" --no-merges --root --no-relative
+  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff --no-relative
+  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate --no-relative
 }
 
 # Allowlist files the scanner would read from the PR tree. Any commit in the range touching one fails,
@@ -59,16 +61,18 @@ mkdir "$DIR/noignore"
 
 # gitleaks scans the patches git prints, so a line git leaves out is never scanned: a colored one, a binary or `-diff` file,
 # the input of a textconv or external diff command. When git prints an error, gitleaks drops its findings and exits 0; so
-# git first reads every patch without it.
+# git first reads every patch without it. Both run in the git directory: gitleaks honors a .gitleaksignore, committed or not, in the
+# directory it scans, and git reads .gitattributes from the work tree.
+REPO=$(git rev-parse --absolute-git-dir)
 scan() {
   LOG="--no-color --text --no-textconv --no-ext-diff $* $RANGE"
-  if ! git log -p -U0 $LOG >/dev/null 2>"$DIR/git-errors" || [ -s "$DIR/git-errors" ]; then
+  if ! git -C "$REPO" log -p -U0 $LOG >/dev/null 2>"$DIR/git-errors" || [ -s "$DIR/git-errors" ]; then
     echo "git could not read every patch, so nothing was verified:" >&2
     cat "$DIR/git-errors" >&2
     exit 4
   fi
   "$DIR/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
     --config "$DIR/config.toml" --gitleaks-ignore-path "$DIR/noignore" \
-    --log-opts="$LOG" .
+    --log-opts="$LOG" "$REPO"
 }
 for_each_kind scan

@@ -14,7 +14,7 @@ supersedes_adr: null
 # Plan - Issue #3216
 
 ## Objective
-`scripts/gitleaks-scan.sh` exits 0 only when every changed line of the range was read. The exit codes for a clean range, a finding, an allowlist file and an unknown base stay as they are.
+`scripts/gitleaks-scan.sh` exits 0 only when gitleaks read every changed line of the range. The exit codes for a clean range, a finding, an allowlist file and an unknown base stay as they are.
 
 ## Touch-Paths
 - `scripts/gitleaks-scan.sh`
@@ -24,10 +24,13 @@ supersedes_adr: null
 ## Documentation Impact
 None outside the script: its header is the one place that lists the exit codes. `recovery-protocol.md` names the scan and an open list of reasons; `pushRecovered` already turns every code other than 0 and 1 into `scan-failed`.
 
+Threat screen: the change touches no login or permission, no user data and no endpoint, so it stays on this track. The security review of the pull request covers the scan itself.
+
 ## Root cause
 gitleaks scans the text of `git log -p`, not the files. What git leaves out of that text is not scanned, and gitleaks still says "no leaks found". It also drops its findings when git prints an error. The script passed a plain range and trusted exit 0.
 
-- **Chosen**: pass the options that make git print every changed line (`--no-color --text --no-textconv --no-ext-diff`), read merges in their own passes, ignore replace refs, and let git read the whole range once before gitleaks does. Any error there is exit 4.
+- **Chosen**: pass the options that make git print every changed line (`--no-color --text --no-textconv --no-ext-diff`), read merges in their own passes, show root commits and all directories, ignore replace refs and grafts, and let git read the whole range once before gitleaks does. Any error there is exit 4.
+- **Directory**: git and gitleaks run in the git directory. There a `.gitleaksignore` of the work tree is not read, committed or not, and neither is a `.gitattributes`.
 - **Merges**: `--remerge-diff` shows only what differs from git's own merge of two parents, so a merge of the base does not bring the base's history into the scan. Git has no such view for three or more parents; those are compared with each parent, which can only find more.
 - **Rejected**: scan the files of the head instead. A secret that was added and removed inside the range is still published.
 - **Rejected**: one pass with `--diff-merges=separate` for every merge. Each merge of the base would report what the base already holds.
