@@ -13,6 +13,7 @@ import {
   type RestackResult,
 } from '../stack-merge.ts';
 import { forgeOf, printedSlug, readQueue, writeQueue } from './context.ts';
+import { dispatchMergeOutcome, formatRefusedOutcome, formatUnsupportedOutcome } from './outcome.ts';
 import { planRestack, recordStackEdge, type QueueIssues, type QueueJson, type StackedChild, type StackedIssue } from './plan.ts';
 import { printCiRetrigger, retargetAndVerify } from './retarget.ts';
 import {
@@ -62,36 +63,40 @@ type RestackOutcomeContext = {
 
 export const handleRestackOutcome = (result: ReplayResult | RestackResult, ctx: RestackOutcomeContext): boolean => {
   const { child, parentBranch, repoSlug, forge, repoRoot, git, retarget } = ctx;
-  if (result.status === 'conflict') {
-    console.error(
-      `#${child.issue}: restack conflict in: ${result.conflicts.join(', ')} — nothing pushed; ` +
-        `merge origin/${parentBranch} into ${child.branch}, push, then run this command again to record the parent`,
-    );
-    // The base moves all the same, so the forge reports the PR as conflicting until that merge is pushed.
-    retarget();
-    return false;
-  }
-  if (result.status === 'unsupported') {
-    console.error(`#${child.issue}: ${result.reason}`);
-    return false;
-  }
-  if (result.status === 'refused') {
-    console.error(`#${child.issue}: restack refused (${result.code}): ${result.reason}`);
-    if (result.code === 'push-rejected') {
-      restoreBaseAfterPushRejected(child, parentBranch, ctx.previousBase, repoSlug, forge, repoRoot);
-    }
-    return false;
-  }
-  if (result.status === 'merged') {
-    fastForwardLocal(repoRoot, result.sha, git);
-    console.log(`#${child.issue}: restacked onto ${parentBranch} with ${result.sha} as a fast-forward push`);
-    printCiRetrigger(forge, child, parentBranch, 'restack', result.sha);
-    return true;
-  }
-  if (!retarget()) return false;
-  console.log(`#${child.issue}: already contains ${parentBranch}`);
-  printCiRetrigger(forge, child, parentBranch, 'restack', null);
-  return true;
+  return dispatchMergeOutcome(result, {
+    conflict: (r) => {
+      console.error(
+        `#${child.issue}: restack conflict in: ${r.conflicts.join(', ')} — nothing pushed; ` +
+          `merge origin/${parentBranch} into ${child.branch}, push, then run this command again to record the parent`,
+      );
+      // The base moves all the same, so the forge reports the PR as conflicting until that merge is pushed.
+      retarget();
+      return false;
+    },
+    unsupported: (r) => {
+      console.error(formatUnsupportedOutcome(child.issue, r.reason));
+      return false;
+    },
+    refused: (r) => {
+      console.error(formatRefusedOutcome(child.issue, 'restack', r.code, r.reason));
+      if (r.code === 'push-rejected') {
+        restoreBaseAfterPushRejected(child, parentBranch, ctx.previousBase, repoSlug, forge, repoRoot);
+      }
+      return false;
+    },
+    merged: (r) => {
+      fastForwardLocal(repoRoot, r.sha, git);
+      console.log(`#${child.issue}: restacked onto ${parentBranch} with ${r.sha} as a fast-forward push`);
+      printCiRetrigger(forge, child, parentBranch, 'restack', r.sha);
+      return true;
+    },
+    'up-to-date': () => {
+      if (!retarget()) return false;
+      console.log(`#${child.issue}: already contains ${parentBranch}`);
+      printCiRetrigger(forge, child, parentBranch, 'restack', null);
+      return true;
+    },
+  });
 };
 
 const executeRestackMerge = (params: {

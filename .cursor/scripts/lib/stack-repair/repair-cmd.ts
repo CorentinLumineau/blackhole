@@ -17,6 +17,7 @@ import {
   type ReplayResult,
 } from '../stack-merge.ts';
 import { forgeOf, gitFetch, printedSlug, readParentState, readQueue, writeQueue } from './context.ts';
+import { dispatchMergeOutcome, formatRefusedOutcome, formatUnsupportedOutcome } from './outcome.ts';
 import {
   deriveParentTips,
   findStackedChildren,
@@ -91,40 +92,45 @@ const resolveVerifiedParentTip = (child: StackedChild, target: string, ctx: Repa
   return resolved.tip;
 };
 
-const handleReplayOutcome = (
+export const handleReplayOutcome = (
   result: ReplayResult,
   child: StackedChild,
   kind: ParentLanding,
   action: LandingAction,
   expectedFiles: number,
   ctx: RepairApplyContext,
-): boolean => {
-  if (result.status === 'conflict') {
-    const note = kind === 'abandoned' ? ` (note: stack-parent-abandoned:#${child.issue}) ` : ' ';
-    console.error(`#${child.issue}: replay conflict${note}in: ${result.conflicts.join(', ')} — nothing pushed`);
-    return false;
-  }
-  if (result.status === 'unsupported') {
-    console.error(`#${child.issue}: ${result.reason}`);
-    return false;
-  }
-  if (result.status === 'refused') {
-    console.error(`#${child.issue}: replay refused (${result.code}): ${result.reason}`);
-    return false;
-  }
-  if (result.status === 'up-to-date') {
-    printCiRetrigger(ctx.forge, child, ctx.base, action, null);
-    return true;
-  }
-  if (!fastForwardLocal(ctx.repoRoot, result.sha, ctx.git)) {
-    console.error(`#${child.issue}: pushed ${result.sha} but the local fast-forward failed (dirty tree, wrong HEAD or diverged local branch) — local ${child.branch} is stale`);
-  }
-  const counts = verifyPublishedReplay(ctx.repoRoot, `origin/${ctx.base}`, result.sha, expectedFiles, ctx.git);
-  console.log(`#${child.issue}: repair — ${counts.reason}; pushed ${result.sha} as a fast-forward`);
-  console.log(`#${child.issue}: review_carry: ${result.reviewCarry}`);
-  printCiRetrigger(ctx.forge, child, ctx.base, action, result.sha);
-  return counts.ok;
-};
+): boolean =>
+  dispatchMergeOutcome(result, {
+    conflict: (r) => {
+      const note = kind === 'abandoned' ? ` (note: stack-parent-abandoned:#${child.issue}) ` : ' ';
+      console.error(`#${child.issue}: replay conflict${note}in: ${r.conflicts.join(', ')} — nothing pushed`);
+      return false;
+    },
+    unsupported: (r) => {
+      console.error(formatUnsupportedOutcome(child.issue, r.reason));
+      return false;
+    },
+    refused: (r) => {
+      console.error(formatRefusedOutcome(child.issue, 'replay', r.code, r.reason));
+      return false;
+    },
+    'up-to-date': () => {
+      printCiRetrigger(ctx.forge, child, ctx.base, action, null);
+      return true;
+    },
+    merged: (r) => {
+      if (!fastForwardLocal(ctx.repoRoot, r.sha, ctx.git)) {
+        console.error(
+          `#${child.issue}: pushed ${r.sha} but the local fast-forward failed (dirty tree, wrong HEAD or diverged local branch) — local ${child.branch} is stale`,
+        );
+      }
+      const counts = verifyPublishedReplay(ctx.repoRoot, `origin/${ctx.base}`, r.sha, expectedFiles, ctx.git);
+      console.log(`#${child.issue}: repair — ${counts.reason}; pushed ${r.sha} as a fast-forward`);
+      console.log(`#${child.issue}: review_carry: ${r.reviewCarry}`);
+      printCiRetrigger(ctx.forge, child, ctx.base, action, r.sha);
+      return counts.ok;
+    },
+  });
 
 export const applyOneRepair = (plan: RepairPlan, ctx: RepairApplyContext): boolean => {
   const { child } = plan;
