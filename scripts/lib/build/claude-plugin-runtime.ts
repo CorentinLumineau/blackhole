@@ -3,16 +3,14 @@ import * as path from 'path';
 import { walkFilesAbs } from '../fs.ts';
 import { root, srcDir, CLAUDE_DISTRIBUTION_AGENT_DIR, CLAUDE_PLUGIN_ROOT_TOKEN } from './paths.ts';
 import { copyWorkflows } from './trees.ts';
+import { INVOCATION_RE, SHELL_INVOCATION_RE } from '../script-invocations.ts';
 import {
-  INVOCATION_RE,
-  SHELL_INVOCATION_RE,
   finalizePluginRuntimeBundle,
   listRuntimeScriptEntrypoints,
-  pluginRuntimeErrors,
   rewriteScriptInvocationsWithExpr,
   runtimeScriptClosure,
-  unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
+import { pluginRuntimeErrors, unrewrittenInvocationErrorsForDir } from './plugin-runtime-checks.ts';
 import { rewriteBundledTemplatePaths, unrewrittenTemplatePathErrors } from './bundled-templates.ts';
 
 export {

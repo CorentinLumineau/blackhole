@@ -22,7 +22,7 @@ import { compileGeminiTree, copySensitiveFilePatterns, copyTemplatesDir, copyCur
 import { stripBlackholeGuardHooks } from './claude-native-settings.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle, finalizeAntigravityWorkspaceSkill } from './antigravity-plugin-runtime.ts';
-import { finalizeCursorBundle } from './plugin-runtime.ts';
+import { finalizeCursorBundle } from './cursor-plugin-runtime.ts';
 
 const version = projectIdentity.version;
 

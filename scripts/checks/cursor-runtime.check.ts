@@ -6,8 +6,8 @@ import { readJsonFile } from '../lib/fs.ts';
 import {
   CURSOR_HOOK_FRAGMENTS,
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
-  pluginRuntimeErrors,
-} from '../lib/build/plugin-runtime.ts';
+} from '../lib/build/cursor-plugin-runtime.ts';
+import { pluginRuntimeErrors } from '../lib/build/plugin-runtime-checks.ts';
 
 // V-CURSOR-02: Cursor runtime parity check — verifies `.cursor/` ships bundled runtime scripts (including both
 // SubagentStop hook scripts), `hooks/patterns/file-patterns.json`, zero unrewritten script

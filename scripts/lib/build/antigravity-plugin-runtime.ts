@@ -5,9 +5,9 @@ import { DISTRIBUTION_AGENT_DIR, ROLE_PROMPTS_DIR, root } from './paths.ts';
 import {
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
-  pluginRuntimeErrors,
   rewriteScriptInvocationsWithExpr,
 } from './plugin-runtime.ts';
+import { pluginRuntimeErrors } from './plugin-runtime-checks.ts';
 
 // Antigravity native plugin bundle (`plugins/blackhole/`) finalizer (issue #1713).
 // Reuses `plugin-runtime.ts`'s shared script-closure and rewrite helpers (V-DRY-01),
