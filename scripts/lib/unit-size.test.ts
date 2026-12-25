@@ -1,6 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { PR_SIZING_DEFAULTS } from './pr-sizing.ts';
-import { bareSize, checkUnitSize, countTasks, domainsOf, measurePlan, unitLoc, type SizedMember, type SizedUnit } from './unit-size.ts';
+import {
+  bareSize,
+  checkUnitSize,
+  countTasks,
+  domainsOf,
+  measurePlan,
+  splitTaskBreakdownBullets,
+  unitLoc,
+  type SizedMember,
+  type SizedUnit,
+} from './unit-size.ts';
 
 const sizing = PR_SIZING_DEFAULTS;
 const members = (n: number, size: string, ac_count?: number): SizedMember[] => Array.from({ length: n }, (_, i) => ({ issue: i + 1, size, ac_count }));
@@ -106,5 +116,35 @@ describe('domainsOf', () => {
   test('documentation is no domain and no paths gives none', () => {
     expect(domainsOf(['documentation/plans/p.md', '/documentation/x.md']).size).toBe(0);
     expect(domainsOf([]).size).toBe(0);
+  });
+});
+
+describe('splitTaskBreakdownBullets', () => {
+  test('splits a Task Breakdown section into per-task label/text pairs', () => {
+    const section = [
+      '## Task Breakdown',
+      '1. **First task** — do the first thing.',
+      '2. **Second task** — do the second thing.',
+    ].join('\n');
+    const tasks = splitTaskBreakdownBullets(section);
+    expect(tasks.map((t) => t.label)).toEqual(['First task', 'Second task']);
+    expect(tasks[0].text).toContain('do the first thing');
+    expect(tasks[0].text).not.toContain('Second task');
+  });
+
+  test('reads the checkbox tasks of the plan template, labelled or not', () => {
+    const tasks = splitTaskBreakdownBullets('- [ ] **First task** — do it.\n  - a detail\n- [x] Second task — done.\n');
+    expect(tasks.map((t) => t.label)).toEqual(['First task', 'Second task']);
+    expect(tasks[0].text).toContain('a detail');
+  });
+
+  test('prose after the last task is not part of it', () => {
+    const [task] = splitTaskBreakdownBullets('1. **Only task** — do it.\n\n   Still the task.\n\nNever bump `X_COUNT` from `89` to `90`.\n');
+    expect(task.text).toContain('Still the task.');
+    expect(task.text).not.toContain('Never bump');
+  });
+
+  test('a section with no tasks returns []', () => {
+    expect(splitTaskBreakdownBullets('## Task Breakdown\nno tasks here\n')).toEqual([]);
   });
 });

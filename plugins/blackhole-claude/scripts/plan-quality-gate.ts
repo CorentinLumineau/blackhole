@@ -1,22 +1,28 @@
 #!/usr/bin/env bun
 import * as fs from 'fs';
 import * as path from 'path';
+import { parseFlags } from './lib/argv-flags.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
 import {
   findFactsLiteralBumps,
   findMissingCriticalFiles,
   findSweepRetainConflicts,
-  findTouchPathSsotGaps,
   findUnscopedSweepACs,
   findVagueMitigations,
-  splitTaskBreakdownBullets,
-} from './checks/plan-quality-gate.check.ts';
-import { parseFlags } from './lib/argv-flags.ts';
-import { readJsonFile } from './lib/fs.ts';
-import { extractSection, parseMemberCriteria } from './lib/member-criteria.ts';
+} from './lib/plan-quality-gate.ts';
+import { findTouchPathSsotGaps } from './lib/plan-touch-path-ssot-pairs.ts';
 import { readPrSizing, sizingForIssue } from './lib/pr-sizing.ts';
-import { checkUnitSize, countTasks, measurePlan, type PlanMeasure, type SizeBudget } from './lib/unit-size.ts';
+import {
+  checkUnitSize,
+  countTasks,
+  measurePlan,
+  splitTaskBreakdownBullets,
+  type PlanMeasure,
+  type SizeBudget,
+} from './lib/unit-size.ts';
 
-// Issue #716 (R-11) — CLI entrypoint wrapping plan-quality-gate.check.ts's exported pure
+// Issue #716 (R-11) — CLI entrypoint wrapping scripts/lib/plan-quality-gate.ts's exported pure
 // detectors against a real plan file on disk. Invoked from `planner.md` Step 8 in place of the
 // prior manual Glob/word-list re-derivation; see that step for the invocation contract.
 
