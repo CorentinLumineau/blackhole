@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'bun:test';
+import * as fs from 'fs';
+import * as path from 'path';
+import { withTempDir } from '../test-fixtures.ts';
+import * as doctorFacade from '../../doctor.ts';
+import {
+  checkAttributionSetting,
+  checkDispatchWaiver,
+  checkForgeResolution,
+  checkGitEnv,
+  checkMergeGate,
+  checkStateKind,
+  checkStateProtection,
+  checkTargetRepo,
+  runGhAuth,
+} from './repo-checks.ts';
+
+describe('doctor/repo-checks', () => {
+  test('checkGitEnv returns null when no GIT_* override variables are set', () => {
+    expect(checkGitEnv(process.cwd(), {})).toBeNull();
+  });
+
+  test('checkMergeGate validates merge_ready shape and gate_workflow against .github/workflows', () => {
+    withTempDir('doctor-merge-gate-', (dir) => {
+      const badMergeReady = checkMergeGate(dir, { merge_ready: 'invalid' });
+      expect(badMergeReady).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(badMergeReady.detail).toContain('merge_ready must be an object');
+
+      const baseOwnerGate = { pending_label: 'needs-owner', approved_label: 'owner-approved' };
+      const missingDir = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'CI' } } });
+      expect(missingDir).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+      expect(missingDir.detail).toContain('.github/workflows/ not found');
+
+      const wfDir = path.join(dir, '.github', 'workflows');
+      fs.mkdirSync(wfDir, { recursive: true });
+      fs.writeFileSync(path.join(wfDir, 'ci.yml'), 'name: "Owner Gate"\non: [push]\n');
+
+      const matched = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'Owner Gate' } } });
+      expect(matched).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: true });
+      expect(matched.detail).toContain('gate_workflow=Owner Gate');
+
+      const unmatched = checkMergeGate(dir, { decisions: { owner_gate: { ...baseOwnerGate, gate_workflow: 'Other' } } });
+      expect(unmatched).toMatchObject({ id: 'D-MERGEGATE-01', severity: 'WARN', ok: false });
+    });
+  });
+
+  test('checkTargetRepo blocks template placeholder repo', () => {
+    withTempDir('doctor-target-repo-', (dir) => {
+      const checks = checkTargetRepo(dir, { repo: 'owner/repo-name', target_branch: 'main' });
+      expect(checks[0]).toMatchObject({ id: 'D-REPO-01', severity: 'BLOCK', ok: false });
+      expect(checks[1]).toMatchObject({ id: 'D-REPO-02', severity: 'WARN', ok: true });
+    });
+  });
+
+  test('checkForgeResolution and runGhAuth fail on unknown forge', () => {
+    withTempDir('doctor-forge-res-', (dir) => {
+      const forge = checkForgeResolution(dir, { forge: 'unknown-forge', repo: 'a/b' });
+      expect(forge).toMatchObject({ id: 'D-FORGE-01', severity: 'BLOCK', ok: false });
+
+      const auth = runGhAuth(dir, { forge: 'unknown-forge', repo: 'a/b' });
+      expect(auth).toMatchObject({ id: 'D-GH-01', severity: 'BLOCK', ok: false });
+    });
+  });
+
+  test('checkStateKind returns null outside a git work tree', () => {
+    withTempDir('doctor-state-kind-', (dir) => {
+      expect(checkStateKind(dir, { repo: 'a/b', target_branch: 'main' })).toBeNull();
+    });
+  });
+
+  test('checkStateProtection passes when no .blackhole state files exist', () => {
+    withTempDir('doctor-state-prot-', (dir) => {
+      const res = checkStateProtection(dir, { homeDir: dir, env: {}, platform: 'darwin', peerWorktrees: [] });
+      expect(res).toEqual({
+        id: 'D-SANDBOX-01',
+        severity: 'WARN',
+        ok: true,
+        detail: 'no .blackhole state files present',
+      });
+    });
+  });
+
+  test('checkAttributionSetting passes when settings blank attribution', () => {
+    withTempDir('doctor-attrib-', (dir) => {
+      fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, '.claude', 'settings.local.json'),
+        JSON.stringify({ attribution: { commit: '', pr: '', sessionUrl: false } }),
+      );
+      expect(checkAttributionSetting(dir, dir, {})).toEqual({
+        id: 'D-ATTRIB-01',
+        severity: 'WARN',
+        ok: true,
+        detail: 'attribution is blank',
+      });
+    });
+  });
+
+  test('checkDispatchWaiver passes on empty repo without waiver files', () => {
+    withTempDir('doctor-waiver-', (dir) => {
+      expect(checkDispatchWaiver(dir)).toEqual({ id: 'D-DISPATCH-01', severity: 'WARN', ok: true });
+    });
+  });
+
+  test('scripts/doctor.ts re-exports public repo-check functions', () => {
+    expect(doctorFacade.checkGitEnv).toBe(checkGitEnv);
+    expect(doctorFacade.checkTargetRepo).toBe(checkTargetRepo);
+    expect(doctorFacade.checkMergeGate).toBe(checkMergeGate);
+    expect(doctorFacade.checkStateKind).toBe(checkStateKind);
+    expect(doctorFacade.checkDispatchWaiver).toBe(checkDispatchWaiver);
+    expect(doctorFacade.checkStateProtection).toBe(checkStateProtection);
+    expect(doctorFacade.checkAttributionSetting).toBe(checkAttributionSetting);
+  });
+});
