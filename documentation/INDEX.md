@@ -443,6 +443,7 @@
 | plans/plan-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Fix forge-sync releasing a fold-delivered issue to ready when its closed PR is in the prList window | plan | archived | on issue-close #2344 |
 | plans/plan-kaizen-doc-health-verify-passes-a-documentation-index-whose-rows-are-out-of-orde.md | [Kaizen] doc-health: verify passes a documentation index whose rows are out of order | plan | archived | on issue-close #2825 |
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
+| plans/plan-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | [Kaizen] Extract OS process-table inspection and bounded execution helpers out of 414-line scripts/lib/test-ci.ts | plan | archived | on issue-close #3318 |
 | plans/plan-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | [Kaizen] Extract pure Markdown rewriting helpers out of 614-line scripts/lib/carry-staged-artifacts.ts | plan | archived | on issue-close #3317 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
@@ -897,6 +898,7 @@
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-avoid-duplicate-uncached-gh-api-issue-fetches-in-scripts-pr-lint-sh.md | Review artifact for issue #3301 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-extract-os-process-table-inspection-and-bounded-execution-helpers-out-of.md | Review artifact for issue #3318 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-extract-pure-markdown-rewriting-helpers-out-of-614-line-scripts-lib-carry.md | Review artifact for issue #3317 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-guardfor-re-reads-queue-json-and-re-spawns-git-for-each-ref-per-issue-in.md | Review artifact for issue #3251 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-liveops-createissue-in-audit-route-ts-spawns-gh-label-create-force-on-eve.md | Review artifact for issue #3263 (LGTM) | review | current | on file change |
