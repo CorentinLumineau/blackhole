@@ -1,5 +1,6 @@
 import type { LastReview, LedgerFinding, QueueIssue, Route, StatusCounts } from './types.ts';
 import { MACHINES, statesOf, terminalOf } from '../lifecycle.ts';
+import { needsDesign } from '../route-flags.ts';
 import { normalizeSeverity } from '../worker-json/constants.ts';
 
 export function countLedgerByStatus(findings: LedgerFinding[]) {
@@ -183,7 +184,9 @@ export function renderRouteChain(
     steps.push(mark('Handle', 'handle'));
     if (route.needs_research) steps.push('research');
     if (route.needs_investigation) steps.push('investigate');
-    if (route.needs_design) steps.push('design-gate');
+    if (route.needs_analysis) steps.push('analyze');
+    if (route.needs_brainstorm) steps.push('brainstorm');
+    if (route.needs_brainstorm || needsDesign(route)) steps.push('design-gate');
     steps.push(mark(`Plan(${route.plan_mode ?? 'full'})`, 'plan'));
     steps.push(mark('Implement', 'implement'));
     steps.push(mark(route.security_review_required ? 'Review(security)' : 'Review', 'review'));
