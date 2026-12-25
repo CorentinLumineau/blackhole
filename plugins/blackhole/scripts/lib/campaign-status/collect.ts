@@ -10,7 +10,7 @@ import { planArchive } from '../doc-curate.ts';
 import { loadManifest, type Manifest } from '../carry-staged-artifacts.ts';
 import { sweepStaged } from '../staged-promotion-sweep.ts';
 import { writeGovernanceActive } from '../merge-gate/review-artifact.ts';
-import { latestRoute, promisedRoutes } from '../route-artifacts.ts';
+import { latestRoutesByIssue, promisedRoutes, type RouteFlags } from '../route-artifacts.ts';
 import { resolveHost } from '../usage-source.ts';
 import { crossRepoBlockersOf, fetchForgeCounts, fetchMergedPrs, readOpenIssues, type OpenIssueRead } from './forge.ts';
 import { prRowFetcher, readPrLanding } from '../forge-adapter/pr-landing.ts';
@@ -191,11 +191,12 @@ export function readDocCarry(campaignDir: string, config: Record<string, any>, q
     const repoRoot = path.dirname(campaignDir);
     const issues: DocCarryIssue[] = [];
     const doneManifests: Array<{ issue: number; manifest: unknown }> = [];
+    const ledgerRoutes = latestRoutesByIssue(ledger as Parameters<typeof latestRoutesByIssue>[0]);
     for (const [key, q] of Object.entries(queue.issues ?? {})) {
       if (!isSameRepoKey(key)) continue;
       const n = Number(key);
       const done = DONE_STATUSES.includes(q?.status ?? '');
-      const route = latestRoute(ledger as never, queue as never, n);
+      const route = ledgerRoutes.get(n) ?? (q?.route as RouteFlags | undefined) ?? null;
       const base = { issue: n, done, phase: q?.phase, promised: route ? promisedRoutes(route) : [] };
       let manifest: Manifest | null = null;
       try {

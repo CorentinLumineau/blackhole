@@ -3,7 +3,7 @@ import type { Manifest } from './carry-staged-artifacts.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, evaluateCampaignDispatch, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes, routeNeedsPlanGate } from './route-artifacts.ts';
+import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, evaluateCampaignDispatch, latestRoute, latestRoutesByIssue, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes, routeNeedsPlanGate } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -32,6 +32,59 @@ describe('latestRoute', () => {
   });
   test('null when neither exists', () => {
     expect(latestRoute(null, null, 9)).toBeNull();
+  });
+});
+
+describe('latestRoutesByIssue', () => {
+  test('matches latestRoute across unsorted timestamps, equal-timestamp id ties, and missing/invalid created_at', () => {
+    const ledger = {
+      routing_decisions: [
+        // Issue 1: unsorted timestamps, lower id has later timestamp -> R-00002 wins
+        { id: 'R-00005', issue_ref: 1, created_at: '2026-12-10T10:00:00Z', route: { tag: 'i1-older' } },
+        { id: 'R-00002', issue_ref: 1, created_at: '2026-12-10T11:00:00Z', route: { tag: 'i1-newer' } },
+        { id: 'R-00099', issue_ref: 1, created_at: 'not-a-date', route: { tag: 'i1-invalid-date' } },
+        // Issue 2: equal timestamps tie-broken by numeric id -> R-00010 wins over R-00002
+        { id: 'R-00002', issue_ref: 2, created_at: '2026-12-10T12:00:00Z', route: { tag: 'i2-low-id' } },
+        { id: 'R-00010', issue_ref: 2, created_at: '2026-12-10T12:00:00Z', route: { tag: 'i2-high-id' } },
+        // Issue 3: exact tie on both timestamp and id -> earlier row in array wins (matches reduce)
+        { id: 'R-00007', issue_ref: 3, created_at: '2026-12-10T12:00:00Z', route: { tag: 'i3-first' } },
+        { id: 'R-00007', issue_ref: 3, created_at: '2026-12-10T12:00:00Z', route: { tag: 'i3-second' } },
+        // Issue 4: all missing/invalid created_at -> tie-broken by id
+        { id: 'R-00003', issue_ref: 4, route: { tag: 'i4-missing-date' } },
+        { id: 'R-00008', issue_ref: 4, created_at: 'invalid', route: { tag: 'i4-invalid-higher-id' } },
+        { id: 'R-00001', issue_ref: 4, created_at: '', route: { tag: 'i4-empty-date' } },
+        // Ignored rows: missing route, string issue_ref, NaN issue_ref
+        { id: 'R-00100', issue_ref: 1, created_at: '2026-12-11T00:00:00Z' },
+        { id: 'R-00101', issue_ref: '5' as unknown as number, created_at: '2026-12-11T00:00:00Z', route: { tag: 'string-ref' } },
+        { id: 'R-00102', issue_ref: Number.NaN, created_at: '2026-12-11T00:00:00Z', route: { tag: 'nan-ref' } },
+      ],
+    };
+    const queue = {
+      issues: {
+        '1': { route: { tag: 'i1-queue' } },
+        '5': { route: { tag: 'i5-queue-only' } },
+        '6': {},
+      },
+    };
+
+    const indexed = latestRoutesByIssue(ledger);
+    expect([...indexed.keys()].sort((a, b) => a - b)).toEqual([1, 2, 3, 4]);
+    for (const issue of [1, 2, 3, 4, 5, 6, 99]) {
+      const resolved = indexed.get(issue) ?? queue.issues[String(issue) as keyof typeof queue.issues]?.route ?? null;
+      expect(resolved).toEqual(latestRoute(ledger, queue, issue));
+    }
+    expect(indexed.get(1)).toEqual({ tag: 'i1-newer' });
+    expect(indexed.get(2)).toEqual({ tag: 'i2-high-id' });
+    expect(indexed.get(3)).toEqual({ tag: 'i3-first' });
+    expect(indexed.get(4)).toEqual({ tag: 'i4-invalid-higher-id' });
+    expect(indexed.has(5)).toBe(false);
+  });
+
+  test('returns an empty map for null, undefined, or empty routing_decisions', () => {
+    expect(latestRoutesByIssue(null).size).toBe(0);
+    expect(latestRoutesByIssue(undefined).size).toBe(0);
+    expect(latestRoutesByIssue({}).size).toBe(0);
+    expect(latestRoutesByIssue({ routing_decisions: [] }).size).toBe(0);
   });
 });
 

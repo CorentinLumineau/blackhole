@@ -23,10 +23,34 @@ import { bareSize } from './unit-size.ts';
 
 export type RouteFlags = Record<string, unknown>;
 
-type LedgerShape = { routing_decisions?: Array<{ id?: string; issue_ref?: number; created_at?: string; route?: RouteFlags }> };
+type RoutingDecision = { id?: string; issue_ref?: number; created_at?: string; route?: RouteFlags };
+type LedgerShape = { routing_decisions?: RoutingDecision[] };
 type QueueShape = { issues?: Record<string, { route?: RouteFlags } | undefined> };
+type ScoredRoute = { at: number; id: number; route: RouteFlags };
 
 const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g, '')) || 0;
+const decisionTimestamp = (row: RoutingDecision): number => Date.parse(row.created_at ?? '') || 0;
+const isNewerDecision = (candidate: ScoredRoute, current: ScoredRoute | undefined | null): boolean =>
+  !current || (candidate.at - current.at || candidate.id - current.id) > 0;
+
+/**
+ * Pre-indexes the latest `routing_decisions` route per numeric `issue_ref` in a single O(R) pass,
+ * using the same `created_at`-then-`id` ordering and tie-breaking as `latestRoute`.
+ * Rows without a numeric `issue_ref` or without a `route` are ignored.
+ */
+export const latestRoutesByIssue = (ledger: LedgerShape | null | undefined): Map<number, RouteFlags> => {
+  const best = new Map<number, ScoredRoute>();
+  for (const row of ledger?.routing_decisions ?? []) {
+    if (!row || typeof row.issue_ref !== 'number' || Number.isNaN(row.issue_ref) || !row.route) continue;
+    const candidate: ScoredRoute = { at: decisionTimestamp(row), id: idNumber(row.id), route: row.route };
+    if (isNewerDecision(candidate, best.get(row.issue_ref))) {
+      best.set(row.issue_ref, candidate);
+    }
+  }
+  const routes = new Map<number, RouteFlags>();
+  for (const [issue, entry] of best) routes.set(issue, entry.route);
+  return routes;
+};
 
 /**
  * The issue's latest `routing_decisions` route, else the queue entry's `route`, else null. Latest is by
@@ -34,12 +58,15 @@ const idNumber = (id: unknown): number => Number(String(id ?? '').replace(/\D/g,
  * A row without a date is older than any that has one.
  */
 export const latestRoute = (ledger: LedgerShape | null, queue: QueueShape | null, issue: number): RouteFlags | null => {
-  const rows = (ledger?.routing_decisions ?? []).filter((r) => r.issue_ref === issue && r.route);
-  if (rows.length > 0) {
-    const at = (row: (typeof rows)[number]): number => Date.parse(row.created_at ?? '') || 0;
-    return rows.reduce((a, b) => (at(b) - at(a) || idNumber(b.id) - idNumber(a.id)) > 0 ? b : a).route as RouteFlags;
+  let best: ScoredRoute | null = null;
+  for (const row of ledger?.routing_decisions ?? []) {
+    if (!row || row.issue_ref !== issue || !row.route) continue;
+    const candidate: ScoredRoute = { at: decisionTimestamp(row), id: idNumber(row.id), route: row.route };
+    if (isNewerDecision(candidate, best)) {
+      best = candidate;
+    }
   }
-  return queue?.issues?.[String(issue)]?.route ?? null;
+  return best?.route ?? queue?.issues?.[String(issue)]?.route ?? null;
 };
 
 const FLAG_TO_ROUTE: Array<[string, string]> = [
