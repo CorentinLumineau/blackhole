@@ -4,6 +4,7 @@ import {
   findAliasInvocations,
   findExpandedScopeArgs,
   findForgeTextArguments,
+  findHardcodedPluginRootInvocations,
   findUnbundledBareCalls,
   findUnguardedSubstitutions,
   flaggedAliases,
@@ -180,6 +181,46 @@ describe('findUnbundledBareCalls', () => {
     ['shell script', '`scripts/setup.sh --force`'],
   ])('does not flag %s', (_name, line) => {
     expect(flags(line)).toEqual([]);
+  });
+});
+
+// Rationale: findHardcodedPluginRootInvocations in playbook-invocation.check.ts (#3254).
+describe('findHardcodedPluginRootInvocations', () => {
+  const flags = (content: string) => findHardcodedPluginRootInvocations(content, 'fixture.md');
+  const finding = (line = 1) =>
+    `fixture.md:${line} (hardcoded $BLACKHOLE_PLUGIN_ROOT/scripts/... bypasses bundling and target rewrite: use bare scripts/...)`;
+
+  test.each([
+    ['quoted $BLACKHOLE_PLUGIN_ROOT bun run', 'run `bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due`'],
+    ['unquoted $BLACKHOLE_PLUGIN_ROOT bun run', 'bun run $BLACKHOLE_PLUGIN_ROOT/scripts/plan-critic.ts due'],
+    ['braced default expansion', 'bun run "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}"/scripts/lib/state-write-guard.ts'],
+    ['whole path quoted', 'bun run "$BLACKHOLE_PLUGIN_ROOT/scripts/design-aggregate.ts"'],
+    ['bun shorthand', 'bun "$BLACKHOLE_PLUGIN_ROOT"/scripts/unharnessed-worker.ts'],
+    ['bun run with --cwd pin and hardcoded root', 'bun run --cwd <dir> "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due'],
+    ['bash shell script invocation', 'bash "$BLACKHOLE_PLUGIN_ROOT"/scripts/detect-frontend.sh'],
+    ['bash with braced default', 'bash "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/detect-doc-schema.sh'],
+  ])('flags %s', (_name, line) => {
+    expect(flags(line)).toEqual([finding()]);
+  });
+
+  test.each([
+    ['canonical bare bun run', 'run `bun run scripts/plan-critic.ts due --campaign-dir <abs .blackhole> --issue <N>`'],
+    ['canonical --cwd with $BLACKHOLE_PLUGIN_ROOT and bare scripts/', 'bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan'],
+    ['canonical --cwd with fallback and bare scripts/', 'bun run --cwd "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}" scripts/migrate-ledger-schema.ts'],
+    ['canonical bare bash', 'bash scripts/detect-frontend.sh'],
+    ['prose mention without invocation', 'export `BLACKHOLE_PLUGIN_ROOT` so scripts resolve'],
+  ])('allows %s', (_name, line) => {
+    expect(flags(line)).toEqual([]);
+  });
+
+  test('reports every offending line number', () => {
+    const content = [
+      'ok line',
+      'bun run "$BLACKHOLE_PLUGIN_ROOT"/scripts/plan-critic.ts due',
+      'bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/stage-document.ts plan',
+      'bash "$BLACKHOLE_PLUGIN_ROOT"/scripts/detect-frontend.sh',
+    ].join('\n');
+    expect(flags(content)).toEqual([finding(2), finding(4)]);
   });
 });
 

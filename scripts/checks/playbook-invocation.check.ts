@@ -132,6 +132,25 @@ export const findUnbundledBareCalls = (content: string, label: string, bundled: 
     return [`${label}:${line} (bare \`${script}\` call ships no script: prefix it with \`bun run \`)`];
   });
 
+// A `bun` or `bash` invocation that hardcodes `$BLACKHOLE_PLUGIN_ROOT` (with or without braces,
+// defaults, or quotes) directly before `/scripts/...`. That prefix bypasses `INVOCATION_RE` /
+// `SHELL_INVOCATION_RE`, so the build never bundles the script and never rewrites the root expression
+// for each target harness (`--cwd "$BLACKHOLE_PLUGIN_ROOT" scripts/...` keeps bare `scripts/...`
+// and is unaffected).
+const HARDCODED_PLUGIN_ROOT_INVOCATION_RE =
+  /\b(?:bun(?:\s+run(?:\s+--cwd\s+(?:<[^>]*>|`[^`]*`|"[^"]*"|\S+))?)?|bash)\s+["']?\$(?:\{BLACKHOLE_PLUGIN_ROOT[^}]*\}|BLACKHOLE_PLUGIN_ROOT)["']?\/scripts\/[\w./-]+\.(?:ts|sh)\b/;
+
+/**
+ * `<label>:<line>` sites where source markdown runs a script through a hardcoded
+ * `$BLACKHOLE_PLUGIN_ROOT/scripts/...` path instead of bare `scripts/...`.
+ */
+export const findHardcodedPluginRootInvocations = (content: string, label: string): string[] =>
+  content.split('\n').flatMap((line, idx) =>
+    HARDCODED_PLUGIN_ROOT_INVOCATION_RE.test(line)
+      ? [`${label}:${idx + 1} (hardcoded $BLACKHOLE_PLUGIN_ROOT/scripts/... bypasses bundling and target rewrite: use bare scripts/...)`]
+      : [],
+  );
+
 // Same sweep scope as cwd-pin-guard.check.ts: the agent and reference prose an installed plugin
 // ships, plus every build-input module directory (ADR-034) and the root skill file. `hunt/` is
 // added because its modules ship and are fetched at runtime (ADR-034), so they run scripts too.
@@ -142,6 +161,7 @@ const SWEEP_DIRS = [
   'src/references/audit-modules',
   'src/references/gate-modules',
   'src/references/planner-tracks',
+  'src/skills/pareto',
 ];
 const SWEEP_FILES = ['src/SKILL.md'];
 
@@ -167,6 +187,7 @@ export const checkPlaybookInvocation = (
       ...findAliasInvocations(content, target, aliases),
       ...findUnguardedSubstitutions(content, target).map((site) => `${site} (unguarded $(bun scripts/…))`),
       ...findUnbundledBareCalls(content, target, bundled),
+      ...findHardcodedPluginRootInvocations(content, target),
       ...findForgeTextArguments(content, target).map((site) => `${site} (forge text as a shell argument)`),
       ...findExpandedScopeArgs(content, target).map((site) => `${site} (scope flags expanded by the shell)`),
     ];
