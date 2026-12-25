@@ -39,11 +39,11 @@ export const ORCHESTRATOR_DISPATCH_REQUIRED_MARKERS = [
 // Issue #1654: a read-only reviewer must never discard another session's uncommitted work.
 export const REVIEWER_REQUIRED_MARKERS = [
   'No-Checkout Rule',
-  'git worktree add --detach',
+  'scripts/review-worktree.ts',
   'Never `git checkout`',
 ];
 
-export const PHASE_REVIEW_REQUIRED_MARKERS = ['No-Checkout Rule', 'git worktree add --detach'];
+export const PHASE_REVIEW_REQUIRED_MARKERS = ['No-Checkout Rule', 'scripts/review-worktree.ts'];
 
 const checkWorkerGitSafety = (): CheckResult => {
   const phaseImplementMissing = findMissingGateMarkers(

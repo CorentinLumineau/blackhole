@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -280,3 +280,5 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 3180 | reuse | scripts/lib/campaign-status/report.ts | The null link follows the pr_url of waiting_on_owner in the same report. | Both lists feed the same page, which already shows an item without a link. |
 | 3193 | root-cause | scripts/e2e-forge.ts, scripts/lib/e2e/fake-forge.ts | After each gh call the test forge writes refs/pull/N/head to a local origin for every pull request that was open when the call began or is open now. | GitHub keeps that ref and the overlap gate fetches it. Without it the gate read an empty file list and saw no overlap. Answering the files endpoint alone would leave the conflict test without commits. |
 | 3193 | reuse | scripts/e2e-forge.ts | originPullHeads uses localOrigin and originGit, like the other origin helpers. | localOrigin is the one rule that keeps the fake from writing to a real remote. |
+| 3215 | root-cause | scripts/review-worktree.ts | The head of a pull request is checked out by one script that turns hooks off for the creation and in the config of that worktree. | Git resolves a relative core.hooksPath against the checkout, so a plain git worktree add runs the hook files the pull request brings before anyone reads them. Passing the setting by hand on each command fails at the first forgotten flag. |
+| 3215 | reuse | scripts/review-worktree.ts | The setting is written at worktree scope with extensions.worktreeConfig, as the implement checklist already does for push.default. | It reaches one worktree only, so the hooks of the person and of a worker stay. A shared clone would lack the remote and the credentials that the conflict worker pushes with. |
