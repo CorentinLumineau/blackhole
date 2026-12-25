@@ -68,8 +68,8 @@ const TEXT = { type: 'string', pattern: '\\S' }
 // The tracks whose plan the owner can veto through its posted reformulation (scripts/lib/reformulation-surface.ts, the SSOT: a parity test pins them).
 const REFORMULATION_TRACKS = ['quick', 'standard']
 // A plan's return also names its track: only a standard or a group plan gets the plan critic. A complete one holds what
-// validatePlanner (scripts/lib/worker-json/validators/planner.ts) asks of a ready return, except that `rulings_checked_at` goes with
-// `ruling_conflicts`. The conditions nest in `else`, because a tool schema takes no `allOf` at its top level.
+// validatePlanner (scripts/lib/worker-json/validators/planner.ts) asks of a ready return. The conditions nest in `else`, because a
+// tool schema takes no `allOf` at its top level.
 const PLAN_SCHEMA = {
   ...PLANNER_SCHEMA,
   properties: {
@@ -93,8 +93,10 @@ const PLAN_SCHEMA = {
     if: { properties: { status: { const: 'complete' } } },
     then: {
       required: ['plan_path', 'clarification_markers'],
-      if: { properties: { track: { enum: REFORMULATION_TRACKS } } },
-      then: { required: ['reformulation'] },
+      allOf: [
+        { if: { properties: { track: { enum: REFORMULATION_TRACKS } } }, then: { required: ['reformulation'] } },
+        { if: { required: ['rulings_checked_at'] }, then: { required: ['ruling_conflicts'] } },
+      ],
     },
   },
 }
@@ -440,7 +442,11 @@ const revisionPrompt = (it, audit) =>
 // The workflow asks every worker for `complete`; the planner contract calls the same return `ready`, with an array of failing checks.
 const contractReturn = (plan) => (plan.status === 'complete' ? { failing_checks: [], ...plan, status: 'ready' } : plan)
 
+const rulingFields = (plan) => Object.fromEntries(Object.entries(plan).filter(([key]) => key === 'rulings_checked_at' || key === 'ruling_conflicts'))
+
 // One audit; a blocker or major finding buys one revision and one re-audit, whose findings stand as accepted trade-offs.
+// The revision is laid over the first return: a ruling conflict goes away only when the revision says so. One that failed keeps
+// only the ruling fields of the first, because a blocked return holds no reformulation.
 const critiquePlan = async (it, plan) => {
   const { due, reason } = await planCriticDue(it)
   if (due === false) return { plan }
@@ -453,8 +459,7 @@ const critiquePlan = async (it, plan) => {
   } catch (err) {
     return { plan, failure: failed(it, `planner (revision) failed: ${messageOf(err)}`), plan_critic: { audits: [first] } }
   }
-  if (!revised || revised.status !== 'complete') return { plan: revised || plan, failure: plannerFailed(it, 'planner (revision)', revised), plan_critic: { audits: [first] } }
-  // Laid over the first return: a ruling conflict goes away only when the revision says so.
+  if (!revised || revised.status !== 'complete') return { plan: revised ? { ...rulingFields(plan), ...revised } : plan, failure: plannerFailed(it, 'planner (revision)', revised), plan_critic: { audits: [first] } }
   return { plan: { ...plan, ...revised }, plan_critic: { audits: [first, await auditPlan(it, 2)] } }
 }
 

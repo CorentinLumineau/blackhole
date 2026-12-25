@@ -162,7 +162,8 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    revision), it writes that object to a file and, before `dispatch`:
    - on a non-empty `ruling_conflicts`, whatever the `outcome`, sets the issue to `status: blocked`, `notes: awaiting-ruling-recheck`
      and does not dispatch it (`worker-schemas.md` § Rulings ledger). `decide` returns such a finished plan as a `park` whose `reason` names the
-     rulings, after the critic and the plan gate: when the owner answers `proceed`, dispatch that plan without a new `decide`.
+     rulings, after the critic and the plan gate: when the owner answers `proceed`, stamp `planner.rulings_checked_at` in the queue write
+     that records the answer and dispatch that plan without a new `decide`. A `park` with a `gate_exit` stays held until the plan passes its gate too.
    - on an `implement` or `investigate` outcome, and on a plan the owner lets proceed, whose `planner.track` is `quick` or `standard`,
      posts the reformulation with the command of `phase-plan.md` § Reformulation posting, and holds the issue when that command
      refuses the file. `decide` returns such a plan without a reformulation as an `error`.

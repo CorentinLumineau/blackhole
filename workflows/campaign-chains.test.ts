@@ -1306,6 +1306,16 @@ describe('decide plan critic', () => {
       expect(lost.outcome).toMatchObject({ outcome: 'error', planner: { reformulation: PLANNED.reformulation } });
     });
 
+    test('keeps its ruling conflicts when the plan gate parks the issue, and when its revision is blocked', async () => {
+      const plan = { ...PLANNED, track: 'standard', rulings_checked_at: 7, ruling_conflicts: [CONFLICT] };
+      const gated = await decide({ plan, gate: { exit: 1 } }, { route: { ui: true } });
+      expect(gated.outcome).toMatchObject({ outcome: 'park', gate_exit: 1, planner: { ruling_conflicts: [CONFLICT] } });
+      const blocked = { status: 'blocked', track: 'standard', failing_checks: ['ac_mapping'], clarification_markers: 0 };
+      const { outcome } = await decide({ plan, critics: [{ findings: [GAP] }], revision: blocked });
+      expect(outcome).toMatchObject({ outcome: 'error', planner: { ...blocked, rulings_checked_at: 7, ruling_conflicts: [CONFLICT] } });
+      expect(validateWorker('planner', outcome.planner)).toEqual([]);
+    });
+
     test.each(['quick', 'standard'])('without a reformulation is an error on the %s track', async (track) => {
       const { reformulation, ...plan } = { ...PLANNED, track };
       const { outcome, labels } = await decide({ plan });
@@ -1323,6 +1333,7 @@ describe('decide plan critic', () => {
       const returns: Record<string, unknown>[] = [
         PLANNED,
         { ...PLANNED, rulings_checked_at: 7, ruling_conflicts: [CONFLICT] },
+        { ...PLANNED, rulings_checked_at: 7 },
         { ...PLANNED, ruling_conflicts: [{ ...CONFLICT, ruling_id: '7' }] },
         { ...PLANNED, ruling_conflicts: [{ ...CONFLICT, suggested_disposition: 'ignore' }] },
         { ...PLANNED, reformulation: { ...reformulation, assumed: ' ' } },
@@ -1788,8 +1799,9 @@ describe('decide planner blocked failing_checks contract (issue #2366)', () => {
     // A plan also names its track, whatever its status.
     expect(matchesSchema(planSchema, { status: 'complete' })).toBe(false);
 
+    const { status, ...planned } = PLANNED;
     for (const schema of [planSchema, draftSchema, promoteSchema]) {
-      const accepts = (value: object) => matchesSchema(schema, schema === planSchema ? { ...PLANNED, track: 'standard', status: undefined, ...value } : value);
+      const accepts = (value: object) => matchesSchema(schema, schema === planSchema ? { ...planned, track: 'standard', ...value } : value);
       expect(schema.properties.status.enum).toEqual(['complete', 'blocked', 'partial']);
       expect(schema.properties.failing_checks).toEqual({ type: 'array', items: { type: 'string', minLength: 1 } });
       expect(schema.if).toBeDefined();
