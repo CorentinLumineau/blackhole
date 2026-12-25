@@ -5,6 +5,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HOOK="$ROOT/.git/hooks/pre-commit"
 
+if git -C "$ROOT" config --get core.hooksPath >/dev/null &&
+  ! [[ "$(git -C "$ROOT" rev-parse --path-format=absolute --git-path hooks)" -ef "$ROOT/.git/hooks" ]]; then
+  echo "install-hook: refused: core.hooksPath is set to another directory, so git would ignore $HOOK" >&2
+  exit 1
+fi
+
 cat > "$HOOK" << 'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
