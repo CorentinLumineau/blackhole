@@ -7,7 +7,7 @@ import { campaignSlug } from './lib/forge-adapter/pr-landing.ts';
 import type { ForgeType } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { readRecordedStackApi } from './lib/native-stack.ts';
-import { adapterSnapshotIo, buildOpenPrSnapshot, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
+import { adapterSnapshotIo, buildOpenPrSnapshot, prBaseRevs, PR_REF_PREFIX, type OpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 import { recheckStack, snapshotParentFiles } from './lib/stack-lifecycle.ts';
 import { pureAdditionFiles, verifiedPrMergeTree } from './lib/stack-overlap.ts';
 import {
@@ -90,10 +90,11 @@ const recheck = async (pr: number): Promise<number> => {
   const snapshot = await snapshotForRun().catch(
     (err: unknown): OpenPrSnapshot => ({ status: 'unknown', reason: err instanceof Error ? err.message : String(err) }),
   );
+  const baseRevsOf = prBaseRevs(snapshot);
   const decision = recheckStack(pr, snapshot, {
     isOwned: (branch) => isOwnedQueueBranch(branch, issues),
     conflicts: (me, other) =>
-      verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, buildOutput),
+      verifiedPrMergeTree(git, PR_REF_PREFIX, me, other, baseRevsOf, buildOutput),
     buildOutput,
   });
   console.log(JSON.stringify(decision));

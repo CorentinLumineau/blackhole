@@ -375,6 +375,7 @@
 | plans/plan-fix-route-artifacts-say-why-a-staged-adr-is-refused-and-ignore-a-comment-after-i.md | fix(route-artifacts): say why a staged ADR is refused, and ignore a comment after its status | plan | archived | on issue-close #3022 |
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | archived | on file change |
+| plans/plan-fix-stack-check-two-prs-that-only-append-to-the-decision-log-are-no-overlap.md | Pull requests that only append rows to the decision log do not overlap | plan | archived | on issue-close #3197 |
 | plans/plan-fix-stack-overlap-ignore-merge-tree-conflicts-on-files-untouched-by-the-candidat.md | Narrow mergeTreeVerdict conflicts to files both PRs touched so a stale-base older PR cannot force a false V-STACK-02 | plan | archived | on issue-close #2270 |
 | plans/plan-fix-stack-overlap-rename-conflicts-escape-the-touched-file-narrowing-in-mergetre.md | Make mergeTreeVerdict's touched-file narrowing rename-aware so rename conflicts stay conflicts | plan | archived | on issue-close #2281 |
 | plans/plan-fix-stacks-name-the-forge-and-the-checkout-in-every-stack-command-on-gitea.md | fix(stacks): name the forge and the checkout in every stack command on Gitea | plan | archived | on issue-close #2997 |
@@ -931,6 +932,7 @@
 | reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
+| reviews/review-two-prs-that-only-append-to-the-decision-log-are-refused-as-overlapping.md | Review artifact for issue #3197 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-network-error-hides-tls-chain-failures-bun-ca-store-vs-co.md | Review artifact for issue #2031 (LGTM) | review | current | on file change |
