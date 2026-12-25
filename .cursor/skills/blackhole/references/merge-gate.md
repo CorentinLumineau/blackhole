@@ -1,6 +1,6 @@
 # Merge Gate — Eligibility, Cycle Detection, Drift Reconciliation
 
-Owns the merge-eligibility algorithm (ADR-005): whether an LGTM'd issue's PR may merge this turn. Merge mechanics (HEAD/CI/build checks, `gh pr merge`) stay in `phase-loop.md` § Merge protocol (on `rest`/`mcp`, every `gh` command runs via `forge-channels.md`); its **step 0** consults this doc as a single delegated precondition (`mergeEligible(issue)` — `false` stops before step 1), never inlined or satisfied by citation from another heading. Merge method and low-risk automerge gate (formerly § 9) live in `merge-risk.md`.
+Owns the merge-eligibility algorithm (ADR-005): whether an LGTM'd issue's PR may merge this turn. Merge mechanics (HEAD/CI/build checks, `gh pr merge`) stay in `phase-loop.md` § Merge protocol, and the list of merge paths and what the gate cannot stop on an unprotected branch in its § Merge paths and a target branch without protection (on `rest`/`mcp`, every `gh` command runs via `forge-channels.md`); its **step 0** consults this doc as a single delegated precondition (`mergeEligible(issue)` — `false` stops before step 1), never inlined or satisfied by citation from another heading. Merge method and low-risk automerge gate (formerly § 9) live in `merge-risk.md`.
 
 **`merge_mode: leave-open` bypass note** (ADR-006, narrowed by ADR-026 D5): `mergeEligible(issue)` is never invoked and the campaign never calls `gh pr merge` — `phase-loop.md`'s Merge protocol trigger bypasses its three **admin-scheduling** conditions (`merge_hold`, `merge_after`, gated-batch sibling wait) and terminal merge call. This is a **bypass**, not a fourth `mergeEligible()` condition. Step 0.5/0.6/1 (no conflict, pipeline verdict, CI green) still run as PR-quality signals for the human merge actor — a merge-readiness dry run with no `gh pr merge` (`phase-loop.md` § Merge protocol, `leave-open` branch).
 
@@ -247,11 +247,11 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   non-ignored check run; no `needs-chef` label; § 8's pre-merge base assertion against `target_branch`
   (or the entry's `stacked_into`); a fresh owner approval on a PR carrying the pending label; and the
   target health above.
-- **Gates it does not run**, left to the caller or `merge_command`: `mergeEligible()` (the caller fills
-  and orders `prs[]`), and from `phase-loop.md` § Merge protocol the pipeline verdict, stacked-child tip
-  capture and repair, native stack guard, local HEAD match, review artifact promotion, `merge-risk.md`'s
+- **Gates it does not run**, which `merge_command` must (a caller's earlier check is stale by the time `step` merges): `mergeEligible()` and LGTM,
+  and from `phase-loop.md` § Merge protocol the stack re-check (0.4), pipeline verdict, stacked-child tip capture and repair, native stack
+  guard, local HEAD match, review artifact promotion, review independence, staged artifact gate (2.6), the lane claim check, `merge-risk.md`'s
   classification and merge method (`step` only reads an existing `needs-chef` label), and post-merge
-  landing verification. Legacy commit statuses are not read. `merge_command` receives only
+  landing verification. `step` refuses to run under `merge_mode: leave-open`. Legacy commit statuses are not read. `merge_command` receives only
   `{pr}` and `{head}`, so one that asserts the base itself is not told about `stacked_into`.
 - **Merge command exits**: 0 merged, 124 gate timeout (one rerun), `drift_exit_code` base drift
   (one rebase through `updatePrBranch`, never on an owner-gated PR), opt-in `transient_exit_code`
@@ -547,7 +547,7 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    - Red or void: every member lands in `verify_singly`; verify each per PR (steps 1-2) and call `settle`
      again with `--singles` and `--single-heads` (the head each single ran on); a green single merges only on
      that same current head, else the member stays in `verify_singly`. `merge` holds the green ones, `failing` the red ones, `pending` the rest.
-4. **Merge** the `merge` list one PR at a time per § 4, steps 0-0.8, LGTM and step 4's automerge gate still
+4. **Merge** the `merge` list one PR at a time per § 4, LGTM and every step of `phase-loop.md` § Merge protocol except 1-2 still
    per PR, pinned to the head `settle` was given: `gh pr merge <n> --match-head-commit <that sha>` (REST:
    `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to
    the per-PR path. Name each `failing` PR in the issue note and

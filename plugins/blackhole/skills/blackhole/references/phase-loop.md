@@ -33,9 +33,9 @@
   batch procedure — it internally invokes steps 0-5 below, once per issue, in
   topological `merge_after` order, persisting `queue.json` after each. Do not
   duplicate § 4's ordering/persistence logic here; this section owns only the
-  per-PR merge mechanics § 4 calls into. That loop can run as
-  `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json` (`merge-gate.md` § 4,
-  "File-backed merge train").
+  per-PR merge mechanics § 4 calls into. That loop can run as `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/merge-train.ts step --queue .blackhole/merge-train.json`
+  only when its `merge_command` is a wrapper that runs every gate `step` leaves out and merges the exact `{head}`; a bare forge
+  merge command skips them (`merge-gate.md` § 4, "File-backed merge train").
 - `"leave-open"` (ADR-006, narrowed by ADR-026 D5): do **not** call
   `mergeEligible(issue)` and never call `gh pr merge` for these issues (see
   `merge-gate.md`'s bypass note — the three **admin-scheduling** conditions and the terminal
@@ -147,7 +147,7 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    + `Await` on the task id (Cursor), or the equivalent detached-poll
    primitive on other harnesses — and use the same **Background worker
    barrier** idiom already documented in `orchestrator-runtime.md` (§ Background
-   worker barrier) to resume steps 3-5 once the CI-green signal lands,
+   worker barrier) to check step 0 again and resume steps 2.5-5 once the CI-green signal lands,
    instead of ending the turn and chat-polling. Poll interval/cap are
    specified in `merge-gate.md` § 0, including the watch-command floor and bulk-scan rule in `merge-gate.md` § CI-wait poller contract (this section owns only the mechanics
    below, not the contract numbers).
@@ -223,12 +223,12 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    on the issue (ADR-005 — see `merge-gate.md` § 3 for why: this is the sole signal
    `V-MERGE-01`/`V-MERGE-02` attribution relies on; `status: in-flight` alone does not indicate
    blackhole itself performed the merge and must not be used for attribution).
-   Exit 1: **do not merge**. Ensure label `needs-chef` exists (`gh label create needs-chef
+   Exit 1: **do not merge**, unless a recorded owner answer names this head and these categories (`merge-risk.md` § After the decision). Ensure label `needs-chef` exists (`gh label create needs-chef
    --color E4A820 --description "Awaiting Chef (orchestrator) merge decision"` — ignore
    already-exists), `gh api -X POST repos/{owner}/{repo}/issues/<n>/labels -f 'labels[]=needs-chef'`, and if no existing comment starts
    with `needs-chef:`, `gh pr comment <n>` with the script's `comment` field. Set `queue.json`
-   `notes` to `needs-chef: <categories>` and **STOP** this issue's merge for the turn — Chef
-   (orchestrator / owner) decides. Do not re-comment while the label is already present.
+   `notes` to `needs-chef: <categories>` and **STOP** this issue's merge for the turn; ask as
+   `merge-risk.md` § After the decision says. Do not re-comment while the label is already present.
    Under `merge_mode: leave-open`: skip the merge half (unchanged); still run the hold
    half on exit 1 so Chef sees why a green PR was not merged. Exit 2 (empty/malformed diff or bad flags): **do not merge** — fix the snapshot and retry.
 4.5. **Main-clone freshness refresh (issue #792, mandatory)**: immediately after step 4
@@ -285,6 +285,41 @@ Then run `bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/native-stack.ts guard --
    refusal reported under `stale_worktrees`.
 5. Post-merge: migration apply if schema PR; deploy verify per runbook
 5.5. Release the issue's lane claim: `orchestrator-dispatch.md` § Lane claim and release.
+
+## Merge paths and a target branch without protection
+
+Every pull request the campaign merges goes through the Merge protocol above. The protocol is a procedure the orchestrator
+follows, not a lock: where the forge does not protect the target branch, nothing else stops a merge that skipped a step.
+
+| Path | What runs before it lands |
+|------|---------------------------|
+| `immediate` | The whole protocol, per PR |
+| `gated-batch` (`merge-gate.md` § 4) | All siblings LGTM, then the whole protocol per PR, with a green target tip before each merge |
+| Batched verification (`merge-gate.md` § 9) | One run on the combined branch stands for steps 1-2; every other step stays per PR |
+| Merge train (`merge-gate.md` § 4) | The checks of `step`, and the wrapper in `merge_command` for the rest |
+| Bottom PR of a native stack (`scripts/merge-stacks.ts`) | The whole protocol: the script is the merge call of step 4 and checks only the stack position and `merge_mode` |
+| Stacked child into its parent's branch (`merge-gate.md` § 8) | The whole protocol for the child, and again for the parent, whose review must cover the head that holds the child's commits |
+| One PR for several issues, or a fold (`queue-dag.md` Step 3b) | The whole protocol, with `mergeEligible` and LGTM true for **every** issue the PR closes or folds in; one held issue holds the PR |
+| Adopted PR of another lane or a bot (`phase-catchup.md`) | The whole protocol; the claim check of step 4 is what keeps two lanes apart, `merge-risk.ts` does not compare them |
+| PR released from `needs-chef` | An owner's answer for that head, then the whole protocol again (`merge-risk.md` § After the decision) |
+| A merge script of the host repository (`merge-pr.sh`), called by hand or as `merge_command` | What that script runs, plus whatever step above it leaves out: the caller owns the difference |
+
+These land without the gate, by design: a PR that a person merges (`leave-open`, an audit draft), the two decision files that
+`decide_publish: "direct"` pushes (`decision-parking.md`), and the host repository's own checkpoint and release flows.
+
+**What is checked, and what is only written here.** The forge refuses a merge whose head moved, the train checks CI, base,
+labels and target health, and both scripts that can merge refuse to under `merge_mode: leave-open`. The order of the steps, LGTM, the
+holds and the merge risk verdict bind only because the orchestrator follows this file.
+
+**Not covered while the target branch is unprotected:**
+- a person, a tool or a CI job with write access that merges or pushes there, a bare `git push` from a branch that tracks it included
+- an agent that skips a step, or runs a merge command outside this protocol: the train starts any `merge_command`, also one that checks nothing
+- an outside merge without review or with red CI: `merge-gate.md` § 3 reports it only for an issue with `merge_hold` or an open `merge_after`, and never undoes it
+- a direct push, which has no pull request to look at
+- anything that lands while no campaign runs
+
+Branch protection on the forge (a required pull request, required checks, no direct push) closes these where the plan offers it.
+Without it, limit who may write to the repository; a local hook helps only on the machine that installed it.
 
 ## Ledger cleanup on merge
 
