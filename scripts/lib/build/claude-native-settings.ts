@@ -11,11 +11,15 @@ import { writeJsonAtomic } from '../fs.ts';
  * `scripts/campaign-resume-signal.ts:writeResumeRequestAtomic` (V-INT-02).
  */
 
-type HookCommand = { command?: unknown };
-type PreToolUseEntry = { matcher?: unknown; hooks?: unknown };
+export type HookCommand = { command?: unknown };
+export type PreToolUseEntry = { matcher?: unknown; hooks?: unknown };
 
-/** Substrings that fingerprint a command as a retired guard (keep aligned with hooks.check RETIRED_GUARD_SCRIPTS). */
-const RETIRED_GUARD_FINGERPRINTS = [
+/**
+ * Basenames / command substrings of retired ADR-065 guard validators (issue #1507).
+ * Single source of truth shared by `.claude/settings.json` cleanup, `claude-native-settings.check.ts`,
+ * and `hooks.check.ts`.
+ */
+export const RETIRED_GUARD_FINGERPRINTS: readonly string[] = [
   'validate-bash-command.js',
   'validate-file-changes.js',
   'shell-invocation-scan.js',
@@ -24,17 +28,26 @@ const RETIRED_GUARD_FINGERPRINTS = [
   'bash-write-target-guard.js',
 ];
 
+/** True when `command` is a string invoking any retired blackhole guard script. */
+export const isRetiredGuardCommand = (command: unknown): boolean =>
+  typeof command === 'string' && RETIRED_GUARD_FINGERPRINTS.some((f) => command.includes(f));
+
 /** True when `entry` runs a retired blackhole validator — identified by the script filename in its
  * command, not by matcher alone, so a maintainer's own Bash-matcher entry is never removed. */
-const isRetiredGuardEntry = (entry: PreToolUseEntry): boolean => {
+export const isRetiredGuardEntry = (entry: PreToolUseEntry): boolean => {
   const hooks = Array.isArray(entry.hooks) ? (entry.hooks as HookCommand[]) : [];
-  return hooks.some(
-    (h) => typeof h.command === 'string' && RETIRED_GUARD_FINGERPRINTS.some((f) => (h.command as string).includes(f)),
-  );
+  return hooks.some((h) => isRetiredGuardCommand(h?.command));
 };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const stripRetiredPreToolUse = (hooks: Record<string, unknown>): Record<string, unknown> => {
+  const { PreToolUse, ...otherEvents } = hooks;
+  const kept = Array.isArray(PreToolUse) ? (PreToolUse as PreToolUseEntry[]).filter((e) => !isRetiredGuardEntry(e)) : PreToolUse;
+  if (kept === undefined || (Array.isArray(kept) && kept.length === 0)) return otherEvents;
+  return { ...otherEvents, PreToolUse: kept };
+};
 
 /**
  * Pure removal: computes the next `.claude/settings.json` content from `existing`. Idempotent — a
@@ -50,9 +63,7 @@ export const stripBlackholeGuardHooksFrom = (existing: unknown): Record<string, 
   const { hooks, ...rest } = isPlainObject(existing) ? existing : ({} as Record<string, unknown>);
   if (!isPlainObject(hooks)) return hooks === undefined ? rest : { ...rest, hooks };
 
-  const { PreToolUse, ...otherEvents } = hooks;
-  const kept = Array.isArray(PreToolUse) ? (PreToolUse as PreToolUseEntry[]).filter((e) => !isRetiredGuardEntry(e)) : PreToolUse;
-  const nextHooks = kept === undefined || (Array.isArray(kept) && kept.length === 0) ? otherEvents : { ...otherEvents, PreToolUse: kept };
+  const nextHooks = stripRetiredPreToolUse(hooks);
   return Object.keys(nextHooks).length === 0 ? rest : { ...rest, hooks: nextHooks };
 };
 
