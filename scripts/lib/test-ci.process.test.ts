@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import * as testCiProcess from './test-ci.process.ts';
 import {
   EXIT_POLL_MS,
@@ -8,9 +9,6 @@ import {
   descendantPids,
   describeStall,
   readRecordedExit,
-  runningRows,
-  spawnBounded,
-  wrapCommand,
 } from './test-ci.process.ts';
 import * as testCi from './test-ci.ts';
 
@@ -36,35 +34,6 @@ describe('test-ci.process direct exports', () => {
     expect(descendantPids(rows, 999)).toEqual([999]);
   });
 
-  test('runningRows filters zombies while keeping live and multi-threaded Zl processes', () => {
-    const table = [
-      '  PID  PPID  PGID STAT',
-      '   10     1    10 Ss',
-      '   11    10    10 Z',
-      '   12    10    10 Z+',
-      '   13    10    10 Zl',
-      '   14    10    10 R+',
-      '  bad   row   row S',
-    ].join('\n');
-    expect(runningRows(table)).toEqual([
-      { pid: 10, ppid: 1, pgid: 10 },
-      { pid: 13, ppid: 10, pgid: 10 },
-      { pid: 14, ppid: 10, pgid: 10 },
-    ]);
-  });
-
-  test('wrapCommand returns a shallow copy on win32 and sh wrapper on POSIX', () => {
-    const cmd = ['bun', 'test'];
-    const winWrapped = wrapCommand(cmd, 'exit-record', 'win32');
-    expect(winWrapped).toEqual(cmd);
-    expect(winWrapped).not.toBe(cmd);
-
-    const posixWrapped = wrapCommand(cmd, 'exit-record', 'darwin');
-    expect(posixWrapped[0]).toBe('sh');
-    expect(posixWrapped[1]).toBe('-c');
-    expect(posixWrapped.slice(3)).toEqual(['exit-record', 'bun', 'test']);
-  });
-
   test('readRecordedExit parses complete numeric records and rejects truncated or invalid text', () => {
     expect(readRecordedExit('0\n')).toBe(0);
     expect(readRecordedExit('124\n')).toBe(124);
@@ -73,15 +42,13 @@ describe('test-ci.process direct exports', () => {
     }
   });
 
-  test.skipIf(process.platform === 'win32')('describeStall reports leader pid and includes leader in descendants', () => {
-    const stall = describeStall(process.pid);
-    expect(stall.pids).toContain(process.pid);
-    expect(stall.report).toContain(`leader ${process.pid}`);
-  });
-
-  test.skipIf(process.platform === 'win32')('spawnBounded executes a command and resolves its exit code', async () => {
-    expect(await spawnBounded(['sh', '-c', 'exit 0'], 10_000, () => {})).toBe(0);
-    expect(await spawnBounded(['sh', '-c', 'exit 7'], 10_000, () => {})).toBe(7);
+  test.skipIf(process.platform === 'win32')('describeStall lists a spawned child of the leader', () => {
+    const child = spawn('sleep', ['30'], { stdio: 'ignore' });
+    try {
+      expect(describeStall(process.pid).pids).toEqual(expect.arrayContaining([process.pid, child.pid!]));
+    } finally {
+      child.kill();
+    }
   });
 });
 

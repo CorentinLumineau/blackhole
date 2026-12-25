@@ -1,5 +1,5 @@
 // Low-level OS process-table inspection, `/proc` stall diagnostics, orphan cleanup, and bounded
-// detached process-group execution (extracted from `scripts/lib/test-ci.ts`, #3318).
+// detached process-group execution.
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -19,7 +19,7 @@ const capture = (cmd: string, args: string[]): string => {
   return `${out.stdout ?? ''}${out.stderr ?? ''}`.trimEnd() || `(${cmd} printed nothing, status ${out.status})`;
 };
 
-export interface PsRow {
+interface PsRow {
   pid: number;
   ppid: number;
   pgid: number;

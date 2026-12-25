@@ -24,7 +24,6 @@ export {
   runningRows,
   spawnBounded,
   wrapCommand,
-  type PsRow,
   type SpawnBoundedOptions,
 } from './test-ci.process.ts';
 
