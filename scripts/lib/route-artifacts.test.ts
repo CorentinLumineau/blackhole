@@ -3,7 +3,7 @@ import type { Manifest } from './carry-staged-artifacts.ts';
 import * as fs from 'fs';
 import * as path from 'path';
 import { makeTempDir } from './fs.ts';
-import { checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, evaluateCampaignDispatch, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes, routeNeedsPlanGate } from './route-artifacts.ts';
+import { campaignDispatchEvaluator, checkRouteArtifacts, collectDocCarry, dispatchGaps, dispatchVerdict, evaluateCampaignDispatch, latestRoute, looksLikeUnifiedDiff, planGateVerdict, promisedRoutes, routeNeedsPlanGate } from './route-artifacts.ts';
 
 const entry = (route: string, target: string, kind = 'new_file') => ({
   route, sub_mode: null, produced_by: 'planner', declared_at: '2026-11-18T00:00:00Z',
@@ -382,6 +382,40 @@ describe('evaluateCampaignDispatch', () => {
         ]);
       },
     );
+  });
+
+  test('one evaluator reads the campaign files once and the files of each issue every time', () => {
+    const route = { needs_design: true, needs_research: true, body_hash: 'h1' };
+    const files = {
+      'config.json': { docs_governance: { enabled: false } },
+      'findings-ledger.json': { routing_decisions: [7, 8].map((n) => ({ id: `R-${n}`, issue_ref: n, route })) },
+      'queue.json': { issues: { '9': { route: {} } } },
+      'owner-decisions.json': {
+        decisions: [7, 8].map((n) => ({ id: `D-${n}`, date: '2026-12-01', text: 'design', answer: 'approve', concept_approval: { issue: n, body_hash: 'h1' } })),
+      },
+      'plans/issue-7-research.md': 'found',
+    };
+    withCampaign(files, (dir) => {
+      const evaluate = campaignDispatchEvaluator(dir);
+      expect(evaluate(7)).toEqual(evaluateCampaignDispatch(dir, 7));
+      expect(evaluate(7).ok).toBe(true);
+      expect(evaluate(8).reasons).toEqual(['needs_research: investigator output missing']);
+
+      for (const name of ['config.json', 'findings-ledger.json', 'queue.json', 'owner-decisions.json']) fs.writeFileSync(path.join(dir, name), '{');
+      fs.writeFileSync(path.join(dir, 'plans/issue-8-research.md'), 'found');
+
+      expect(evaluate(8)).toMatchObject({ ok: true, reasons: [], route });
+      expect(evaluate(9).ok).toBe(true);
+      expect(() => evaluateCampaignDispatch(dir, 8)).toThrow('config.json');
+    });
+  });
+
+  test.each(['config.json', 'findings-ledger.json', 'queue.json', 'owner-decisions.json'])('a corrupt %s fails every verdict, not the creation of the evaluator', (name) => {
+    withCampaign({ 'config.json': {}, [name]: '{' }, (dir) => {
+      const evaluate = campaignDispatchEvaluator(dir);
+      expect(() => evaluate(7)).toThrow(name);
+      expect(() => evaluate(8)).toThrow(name);
+    });
   });
 
   test('refuses a staged plan older than the working copy', () => {

@@ -8,7 +8,7 @@ import {
   validateEntries,
   type Manifest,
 } from './carry-staged-artifacts.ts';
-import { conceptApprovalsFor, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
+import { conceptApprovalsIn, parseConceptApproval, type ConceptApproval } from './concept-approval.ts';
 import { isAdrPath, unquote } from './doc-status-vocabulary.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
@@ -216,14 +216,34 @@ export type CampaignDispatchState = DispatchVerdict & {
   manifest: Manifest | null;
 };
 
+type CampaignFiles = { docsGovernance: () => boolean; json: (name: string) => any };
+
+/** The files every issue shares, each read when first asked for and then kept. A read that fails is not kept. */
+const campaignFiles = (campaignDir: string): CampaignFiles => {
+  const kept = new Map<string, unknown>();
+  const once = <T>(name: string, read: () => T): T => {
+    if (!kept.has(name)) kept.set(name, read());
+    return kept.get(name) as T;
+  };
+  return {
+    docsGovernance: () => once('config.json', () => resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'))),
+    json: (name) => once(name, () => readCampaignJsonIfPresent(campaignDir, name)),
+  };
+};
+
+/** `evaluateCampaignDispatch` for many issues of one campaign: the verdicts share one read of the campaign-wide files. */
+export const campaignDispatchEvaluator = (campaignDir: string): ((issue: number) => CampaignDispatchState) => {
+  const files = campaignFiles(campaignDir);
+  return (issue) => evaluateDispatch(campaignDir, issue, files);
+};
+
 /** Assembles the dispatch inputs from `.blackhole` state and returns the verdict with them. */
-export const evaluateCampaignDispatch = (campaignDir: string, issue: number): CampaignDispatchState => {
-  const docsGovernance = resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'));
-  const route = latestRoute(
-    readCampaignJsonIfPresent(campaignDir, 'findings-ledger.json'),
-    readCampaignJsonIfPresent(campaignDir, 'queue.json'),
-    issue,
-  );
+export const evaluateCampaignDispatch = (campaignDir: string, issue: number): CampaignDispatchState =>
+  campaignDispatchEvaluator(campaignDir)(issue);
+
+const evaluateDispatch = (campaignDir: string, issue: number, files: CampaignFiles): CampaignDispatchState => {
+  const docsGovernance = files.docsGovernance();
+  const route = latestRoute(files.json('findings-ledger.json'), files.json('queue.json'), issue);
   const manifest = docsGovernance
     ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json'))
     : null;
@@ -232,7 +252,7 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
     investigation: hasNonEmptyNote(campaignDir, issue, 'investigation'),
     analysis: hasNonEmptyNote(campaignDir, issue, 'analysis'),
   };
-  const approvals = conceptApprovalsFor(campaignDir, issue);
+  const approvals = conceptApprovalsIn(files.json('owner-decisions.json'), issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
   const planBase = checkCampaignPlanBase(campaignDir, issue);
   const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];

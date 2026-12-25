@@ -99,8 +99,12 @@ export const parseConceptApproval = (raw: unknown): ConceptApproval | null => {
 export function conceptApprovalsFor(campaignDir: string, issue: number): ConceptApproval[] {
   if (!Number.isInteger(issue) || issue <= 0) return [];
   const file = path.join(campaignDir, 'owner-decisions.json');
-  if (!fs.existsSync(file)) return [];
-  const list = (readJsonFile(file, file) as { decisions?: unknown } | null)?.decisions;
+  return fs.existsSync(file) ? conceptApprovalsIn(readJsonFile(file, file), issue) : [];
+}
+
+/** `conceptApprovalsFor` on the parsed content of `owner-decisions.json`. */
+export function conceptApprovalsIn(ownerDecisions: unknown, issue: number): ConceptApproval[] {
+  const list = (ownerDecisions as { decisions?: unknown } | null)?.decisions;
   if (!Array.isArray(list)) return [];
 
   const rows = list.filter((row): row is Record<string, unknown> => typeof row === 'object' && row !== null && !Array.isArray(row));
