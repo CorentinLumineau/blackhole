@@ -158,6 +158,14 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
    invariant) and the workflow writes neither. For each outcome with a `plan_critic`, whatever its `outcome`, it also writes that object to
    a file and runs `plan-critic.ts record` on it (`orchestrator-dispatch.md` § Plan Critic).
+   For each outcome with a `planner` (the planner's whole return, `worker-schemas.md` § Planner; the revised one after a critic's
+   revision), it writes that object to a file and, before `dispatch`:
+   - on a non-empty `ruling_conflicts`, whatever the `outcome`, sets the issue to `status: blocked`, `notes: awaiting-ruling-recheck`
+     and does not dispatch it (`worker-schemas.md` § Rulings ledger). `decide` returns such a finished plan as a `park` whose `reason` names the
+     rulings, after the critic and the plan gate: when the owner answers `proceed`, dispatch that plan without a new `decide`.
+   - on an `implement` or `investigate` outcome, posts the reformulation with the command of `phase-plan.md` § Reformulation
+     posting. When that command refuses the file, hold the issue: a `quick` or `standard` plan without a reformulation comes back as an `error`.
+     An empty `ruling_conflicts` beside `rulings_checked_at` stamps the watermark in the queue write that advances the phase.
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
    implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
    still set after `decide` is gated like any other, since the gate refuses a missing investigation
