@@ -5,6 +5,7 @@ import { spawnSync } from 'child_process';
 import { carryManifest, loadManifest } from './lib/carry-staged-artifacts.ts';
 import { makeTempDir } from './lib/fs.ts';
 import { runStageDocument } from './stage-document.ts';
+import { createGitTargetReader } from './staged-promotion-sweep.ts';
 
 const script = path.join(import.meta.dirname, 'staged-promotion-sweep.ts');
 
@@ -186,5 +187,58 @@ describe('staged-promotion-sweep default ref', () => {
     const r = spawnSync('bun', ['run', script, '--campaign-dir', campaign, '--repo-root', repo, '--issue', '1'], { encoding: 'utf8' });
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout).map((row: { state: string }) => row.state)).toEqual(['carried']);
+  });
+});
+
+describe('createGitTargetReader (#3248)', () => {
+  test('batches targetExists into one lazy git ls-tree call and memoizes git show per target', () => {
+    const calls: string[][] = [];
+    const reader = createGitTargetReader('/repo', 'origin/main', (args) => {
+      calls.push(args);
+      if (args[0] === 'ls-tree') {
+        return { status: 0, stdout: 'documentation/a.md\0documentation/decisions/INDEX.md\0documentation/with spaces.md\0' };
+      }
+      if (args[0] === 'show' && args[1] === 'origin/main:documentation/decisions/INDEX.md') {
+        return { status: 0, stdout: '# Index\n' };
+      }
+      return { status: 128, stdout: '' };
+    });
+
+    expect(calls).toEqual([]);
+    expect(reader.targetExists('documentation/a.md')).toBe(true);
+    expect(reader.targetExists('documentation/with spaces.md')).toBe(true);
+    expect(reader.targetExists('documentation/missing.md')).toBe(false);
+    expect(calls).toEqual([['ls-tree', '-r', '-z', '--name-only', 'origin/main']]);
+
+    expect(reader.readTarget('documentation/decisions/INDEX.md')).toBe('# Index\n');
+    expect(reader.readTarget('documentation/decisions/INDEX.md')).toBe('# Index\n');
+    expect(reader.readTarget('documentation/missing.md')).toBeNull();
+    expect(reader.readTarget('documentation/missing.md')).toBeNull();
+    expect(calls).toEqual([
+      ['ls-tree', '-r', '-z', '--name-only', 'origin/main'],
+      ['show', 'origin/main:documentation/decisions/INDEX.md'],
+    ]);
+  });
+
+  test('falls back to memoized cat-file -e when ls-tree fails and caches null git show results', () => {
+    const calls: string[][] = [];
+    const reader = createGitTargetReader('/repo', 'HEAD', (args) => {
+      calls.push(args);
+      if (args[0] === 'ls-tree') return { status: 128, stdout: '' };
+      if (args[0] === 'cat-file') return { status: args[2] === 'HEAD:documentation/a.md' ? 0 : 1, stdout: '' };
+      return { status: 128, stdout: '' };
+    });
+
+    expect(reader.targetExists('documentation/a.md')).toBe(true);
+    expect(reader.targetExists('documentation/a.md')).toBe(true);
+    expect(reader.targetExists('documentation/b.md')).toBe(false);
+    expect(reader.readTarget('documentation/missing.md')).toBeNull();
+    expect(reader.readTarget('documentation/missing.md')).toBeNull();
+    expect(calls).toEqual([
+      ['ls-tree', '-r', '-z', '--name-only', 'HEAD'],
+      ['cat-file', '-e', 'HEAD:documentation/a.md'],
+      ['cat-file', '-e', 'HEAD:documentation/b.md'],
+      ['show', 'HEAD:documentation/missing.md'],
+    ]);
   });
 });
