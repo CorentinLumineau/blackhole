@@ -149,7 +149,7 @@ Schema and fixture: `pending-decisions.ts`, `fixtures/decision-parking/pending-d
      blocked items that have not landed are promoted as for any other answer.
      `--json-in <file|->` takes `{"id": "PD-<n>", "answer": "...", "date"?: "YYYY-MM-DD"}` instead and prints the
      recorded decision as JSON. It removes the decision, records it in `owner-decisions.json` with its blocked items as
-     `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn. An item whose note also names
+     `refs`, and prints the items to unblock — promote them `blocked → ready` in the same turn, one that waits for acceptance with `lifecycle.ts move` (`trusted-authors.md`). An item whose note also names
      exhausted CI fix rounds stays `blocked`: take only `awaiting-owner-on-return` out of the note, and the next round asks about the rounds.
      When `gate` is `concept-approval` or `design-approval` and the answer approves, `resolve` also records
      `concept_approval: {issue, body_hash}` for each `needs_design` (set, or design confidence below 70) or `needs_brainstorm` issue of the card (a

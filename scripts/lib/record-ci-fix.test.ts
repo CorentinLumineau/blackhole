@@ -93,6 +93,14 @@ describe('planRecordCiFix', () => {
     return { refreshed_at: 'x', issues: Object.fromEntries(['6', '7', '8'].map((n) => [n, { ...base, ...(n === '6' ? { pr: 11 } : {}), ...over[n] }])) };
   };
 
+  test('a round takes the hand-over note off an issue that waits for acceptance too, so that its acceptance does not hold the fix', () => {
+    const waiting = asHeld({ status: 'ready', phase: 'review', pr: 12, notes: 'delivered-at-LGTM (leave-open)' }, TEXT_CHANGED) as Record<string, unknown>;
+    const { '7': fixed, '8': held } = recorded({ queue: several({ '8': waiting }) }).queue.issues;
+    expect(fixed).toMatchObject({ status: 'ready', notes: 'ci-red' });
+    expect(held).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, awaiting_acceptance: true });
+    expect(withoutHold(held)).toMatchObject({ status: 'ready', notes: null });
+  });
+
   test('a round counts for every open issue of the pull request, from the highest count, and once per head', () => {
     const q = several({ '8': { review_iteration: 1 } });
     const p = recorded({ queue: q });

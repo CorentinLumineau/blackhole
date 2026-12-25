@@ -426,6 +426,16 @@ describe('state branch store (ADR-049)', () => {
     }
   });
 
+  test('a block one clone wrote on running work lies under the wait the other began, with its status', () => {
+    const base = { status: 'in-flight', phase: 'review', pr: 7, notes: null };
+    const blocked = { ...base, status: 'blocked', notes: 'awaiting-user: which one?' };
+    const waiting = asHeld(base, OUTSIDE_AUTHOR);
+    for (const [local, remote] of [[blocked, waiting], [waiting, blocked]]) {
+      expect(mergedEntry(base, local, remote)).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR, held_from: { status: 'blocked', notes: blocked.notes } });
+    }
+    expect(mergedEntry(base, { ...base, pr: 8 }, waiting)).toEqual({ ...waiting, pr: 8 });
+  });
+
   test('an acceptance on one side ends the wait and gives back the wait that lay under it', () => {
     const gated = { status: 'blocked', phase: 'plan', notes: 'awaiting-user: which one?' };
     for (const under of [{ status: 'ready', phase: 'plan', notes: null }, gated]) {

@@ -134,7 +134,7 @@ export async function listNativeStacksAsync(repo: string): Promise<ForgeStack[]>
   throw stacksOverrun(repo);
 }
 
-// Every call is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
+// Every call but `textTimes`, which has no REST row to read, is a REST call through `gh api` (ADR-048). The porcelain commands (`gh issue list`,
 // `gh pr view`, `gh pr checks`, `gh repo view`) use GraphQL, which fails where GraphQL is blocked
 // (cloud sessions) or a classic Project is attached to the repo; REST works with a plain token.
 

@@ -2123,6 +2123,14 @@ describe('acceptancesToRead', () => {
   const numbers = (issues: ForgeIssue[], entries: Record<string, Record<string, unknown>> = {}, scope = {}, cap = 25) =>
     acceptancesToRead({ issues: entries } as QueueJson, issues, scope, new Set(['helper[bot]']), cap).map((i) => i.number);
 
+  test('behind the cap every issue can be drawn, whatever was updated after it', () => {
+    const rows = Array.from({ length: 30 }, (_, i) => outside(i + 1, { updatedAt: `2026-11-12T00:00:${String(i + 1).padStart(2, '0')}Z` }));
+    const read = (draw: number) => acceptancesToRead(null, rows, {}, new Set(), 25, () => draw).map((i) => i.number);
+    const newest = Array.from({ length: 20 }, (_, i) => 30 - i);
+    expect(read(0)).toEqual([...newest, 10, 9, 8, 7, 6]);
+    expect(read(0.95)).toEqual([...newest, 1, 10, 9, 8, 7]);
+  });
+
   test('picks the open issues of authors who are not trusted, queued or in scope, newest update first, capped', () => {
     const go = { labels: [{ name: 'go' }] };
     const rows = [issue(1, go), outside(2, { ...go, updatedAt: '2026-11-12T00:00:00Z' }), outside(3, { ...go, author: { login: 'helper[bot]' } }), outside(4, { ...go, state: 'CLOSED' }), outside(5), outside(6, { updatedAt: '2026-11-13T00:00:00Z' }), issue(7, { ...go, author: undefined, authorAssociation: undefined })];

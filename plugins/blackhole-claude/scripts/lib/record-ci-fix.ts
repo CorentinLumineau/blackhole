@@ -1,5 +1,5 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
-import { underHold } from './author-trust.ts';
+import { underHold, withoutHold } from './author-trust.ts';
 import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { isPrHeld, standingNoteOf } from './pareto-order.ts';
@@ -103,7 +103,7 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   const routed = (e: QueueIssue): QueueIssue => (exhausted ? underHold(e, stop) : { ...e, phase: 'implement', status: 'ready', notes: CI_RED_NOTE });
   const written = members.map((n) => {
     const e: QueueIssue = queue.issues[String(n)];
-    return [String(n), { ...(n === issue && !asked ? routed(e) : isHandOverNote(e.notes) ? { ...e, notes: null } : e), ...shared }];
+    return [String(n), { ...(n === issue && !asked ? routed(e) : isHandOverNote(withoutHold(e).notes) ? underHold(e, (under) => ({ ...under, notes: null })) : e), ...shared }];
   });
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {

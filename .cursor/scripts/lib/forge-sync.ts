@@ -520,19 +520,23 @@ export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIss
 
 /**
  * The open issues whose acceptance the sync reads on the forge (`isAcceptedOnForge`): of an author who is not trusted, queued or
- * in scope, and with a text the owner did not accept yet. Newest update first, at most `cap`: an acceptance is itself an update,
- * so an issue behind the cap comes to the front with it. A finished entry is asked about only while it has the mark, which an
- * acceptance takes off.
+ * in scope, and with a text the owner did not accept yet. At most `cap`: the newest updates, since an acceptance is one, and a
+ * fifth drawn from the rest (`draw`, 0 to 1), or later updates of others would keep an accepted issue from ever being read. A
+ * finished entry is asked about only while it has the mark, which an acceptance takes off.
  */
-export function acceptancesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], scope: CampaignScope, trusted: ReadonlySet<string>, cap: number): ForgeIssue[] {
-  return issues
+export function acceptancesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], scope: CampaignScope, trusted: ReadonlySet<string>, cap: number, draw: () => number = Math.random): ForgeIssue[] {
+  const due = issues
     .filter((i) => {
       const entry = queue?.issues?.[String(i.number)];
       if (i.state !== 'OPEN' || isTrustedAuthor(i, trusted) || (DONE_STATUSES.includes(entry?.status ?? '') && !awaitsAcceptance(entry))) return false;
       return entry ? entry.accepted_text === undefined || isUnacceptedText(entry, i) : issueMatchesScope(i, scope);
     })
-    .sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0) || b.number - a.number)
-    .slice(0, cap);
+    .sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0) || b.number - a.number);
+  if (due.length <= cap) return due;
+  const drawn = Math.floor(cap / 5);
+  const rest = due.slice(cap - drawn);
+  const start = Math.floor(draw() * rest.length);
+  return [...due.slice(0, cap - drawn), ...Array.from({ length: drawn }, (_, i) => rest[(start + i) % rest.length])];
 }
 
 /** The same-repo issue and PR numbers an entry waits on: its `depends_on` plus every `#N` in its notes, other than itself and its own PR. */
