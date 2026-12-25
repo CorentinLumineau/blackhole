@@ -99,13 +99,28 @@ export const renderFullIndexFile = (docsDir: string, rule?: ArchiveRule): string
 /** Repo-relative path of the root index this module generates. */
 export const ROOT_DOC_INDEX_PATH = 'documentation/INDEX.md';
 
+const DEFAULT_TITLE_BLOCK = '# Documentation Index\n\n';
+
 /**
- * The whole root index file: the existing file's two-line title block (heading + blank line), or a
- * default one when there is no file yet, followed by the generated table. Writes nothing; each
- * caller owns its own file write.
+ * Whether `content` starts with a two-line title block (a Markdown heading followed by a blank
+ * line).
+ */
+export const hasRootIndexTitleBlock = (content: string): boolean => {
+  const lines = content.split('\n');
+  if (lines.length < 2) return false;
+  return /^#{1,6}[ \t]+\S/.test(lines[0]!.trim()) && lines[1]!.trim() === '';
+};
+
+/**
+ * The whole root index file: the existing file's two-line title block (heading + blank line) when
+ * it has one, or the default title block otherwise, followed by the generated table. Writes
+ * nothing; each caller owns its own file write.
  */
 export const renderRootIndexFile = (existing: string | null, docsDir: string, rule?: ArchiveRule): string => {
-  const titleBlock = existing === null ? '# Documentation Index\n\n' : `${existing.split('\n').slice(0, 2).join('\n')}\n`;
+  const titleBlock =
+    existing !== null && hasRootIndexTitleBlock(existing)
+      ? `${existing.split('\n').slice(0, 2).join('\n')}\n`
+      : DEFAULT_TITLE_BLOCK;
   return `${titleBlock}${renderFullIndexFile(docsDir, rule)}`;
 };
 
@@ -114,12 +129,13 @@ export const FOREIGN_INDEX_NOTE = 'foreign root INDEX, row ceiling not evaluated
 
 /**
  * Whether `renderRootIndexFile` may overwrite `existing` without destroying content it cannot
- * reproduce. `renderRootIndexFile` keeps only the first two lines (the title block) and rebuilds
- * one bare-path table, so the file is regenerable only when everything else is that table or
- * blank: an absent file, a title-only file, or one table whose header cells are exactly
- * blackhole's (case-sensitive) and whose data rows carry bare path cells. A foreign header, a
- * markdown-link path cell, prose or a heading below the title block, or a second table belongs
- * to the consumer's own index convention and must be left alone.
+ * reproduce. `renderRootIndexFile` keeps only the first two lines when they are a title block and
+ * rebuilds one bare-path table, so the file is regenerable only when everything else is that table
+ * or blank: an absent file, a title-only file, or one table whose header cells are exactly
+ * blackhole's (case-sensitive) and whose data rows carry bare path cells (with an optional
+ * heading/blank preamble). A foreign header, a markdown-link path cell, prose or a heading below
+ * the title block, non-heading prose before the table, or a second table belongs to the consumer's
+ * own index convention and must be left alone.
  */
 export const isRegenerableRootIndex = (existing: string | null): boolean => {
   if (existing === null) return true;
@@ -132,7 +148,9 @@ export const isRegenerableRootIndex = (existing: string | null): boolean => {
     (l, i) => i < TITLE_BLOCK_LINES || (i >= tableStart && i < blockEnd) || l.trim() === ''
   );
   if (!outsideIsBlank) return false;
-  if (separatorIdx === -1) return lines.slice(0, TITLE_BLOCK_LINES).every((l) => l.trim() === '' || l.trimStart().startsWith('#'));
+  const preambleEnd = separatorIdx === -1 ? TITLE_BLOCK_LINES : Math.min(TITLE_BLOCK_LINES, tableStart);
+  if (!lines.slice(0, preambleEnd).every((l) => l.trim() === '' || l.trimStart().startsWith('#'))) return false;
+  if (separatorIdx === -1) return true;
   if (cells(lines[tableStart] ?? '').join(',') !== cells(INDEX_TABLE_HEADER.split('\n')[0]).join(',')) return false;
   return lines.slice(separatorIdx + 1, blockEnd).every((row) => !/^\[.*\]\(.*\)$/.test(cells(row)[0] ?? ''));
 };
