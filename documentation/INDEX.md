@@ -386,6 +386,7 @@
 | plans/plan-fix-waves-drain-first-is-advisory-only-no-dispatch-time-check-stale-merged-pr-en.md | Plan for issue #1785: dispatch-time pareto-order --check-batch refusing a fan-out that skips drain work | plan | archived | on issue-close #1785 |
 | plans/plan-fix-waves-drainstep-does-not-hold-an-entry-parked-with-awaiting-owner-on-return.md | Quick-track plan: derive OWNER_GATE's park token from PARK_REASON so drainStep, readyHold and the wave plan hold an entry parked with awaiting-owner-on-return | plan | archived | on issue-close #2158 |
 | plans/plan-fix-waves-typed-drainstep-table-and-drain-before-wave-ordering.md | Plan for issue 1787: replace needsDrain with a typed drainStep table, drain-before-wave sort key, owner and foreign gate on ready entries, dependency hold at any wave, merge actions in mergeNextOrder order, actions and held reasons in the Roadmap row | plan | archived | on issue-close #1787 |
+| plans/plan-fix-worker-json-the-planner-validator-refuses-the-ready-return-the-design-track.md | The planner validator accepts the ready return that the design track requires | plan | archived | on issue-close #3187 |
 | plans/plan-fix-workers-multi-repo-campaign-worker-overwrote-blackhole-pr-1782-s-body-with-a.md | Plan for naming --repo on every PR/issue forge call so a multi-repo campaign worker cannot edit the wrong repo's PR (forge-channels.md rule, implementer.md PR step) | plan | archived | on release |
 | plans/plan-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Pass the route security, ui, docs_impact and task_type flags to the decide-mode planner prompt | plan | archived | on issue-close #2283 |
 | plans/plan-fix-workflows-campaign-chains-decide-never-plans-an-implement-outcome-so-dispatc.md | Make campaign-chains decide run the planner for implement outcomes so dispatch passes V-AUTO-03 | plan | archived | on issue-close #2005 |
@@ -844,6 +845,7 @@
 | reviews/review-fix-waves-a-dispatch-stamp-left-on-a-merged-queue-entry-holds-new-work-as-overla.md | Review artifact for issue #2049 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
+| reviews/review-fix-worker-json-the-planner-validator-refuses-the-ready-return-the-design-track.md | Review artifact for issue #3187 (LGTM) | review | current | on file change |
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-dispatch-prompts-omit-the-root-cause-decision-reco.md | Review artifact for issue #2277 (LGTM) | review | current | on file change |

@@ -72,7 +72,7 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `base_commit` — `plan_base_commit` stamped in frontmatter from `origin/<target_branch>` after fetch (must be an ancestor of `origin/<target_branch>`, never an unmerged local `HEAD`)
 - `design_pending_approval` — design track artifact produced at `plan_path`; blocked pending the
   **mandatory** human gate (ADR-004: "no confidence bypass, human always decides"). Not a
-  quality-gate failure — the design track is *always* blocked by design, regardless of how
+  quality-gate failure: while `autonomy.design_autonomy` is off, the design track is blocked however
   complete or unambiguous the design note is. The artifact at `plan_path` carries the full
   analytical substance (Options + trade-off matrix, adversarial evaluation via multiplicity,
   component decomposition, design principles validation, refactoring impact analysis, assumption
@@ -87,13 +87,13 @@ When `status: blocked`, `failing_checks` lists failed items:
 - `ui_pending_approval` — Quick/Standard track plan produced a `## UI Interpretation Gate`
   section (mockup + Owner said/I interpreted/Open ambiguities); blocked pending the owner's
   review of the interpretation, stamped `ui_gate: pending` in frontmatter (ADR-017). **Narrower
-  than `design_pending_approval`**: `design_pending_approval` blocks *unconditionally* regardless
-  of plan completeness (Design Track's whole point); `ui_pending_approval` fires only when
+  than `design_pending_approval`**: that one blocks regardless of plan completeness; `ui_pending_approval` fires only when
   `route.ui: true` **and** the issue is above trivial size (`size:xs` exempt) — the plan itself
   is otherwise complete and ready, the block is narrowly on the human interpretation-review, not
   on plan quality generally. The orchestrator, not the planner, flips `ui_gate: pending` →
-  `ui_gate: approved` after the owner signals approval via the existing clarify gate — see
-  `orchestrator-delegation.md` § Planner gate. Decide mode enforces it with `scripts/plan-gate.ts`,
+  `ui_gate: approved` after the owner signals approval via the existing clarify gate, or, with
+  `decisions.resolve: recommended`, after it records the recommended option (`decision-parking.md` § Switch: this
+  gate is not owner-gated) — see `orchestrator-delegation.md` § Planner gate. Decide mode enforces it with `scripts/plan-gate.ts`,
   which parks a plan that skipped the gate.
 
 ### Brainstorm track (optional — ADR-010 D3)
