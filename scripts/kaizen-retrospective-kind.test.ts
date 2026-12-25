@@ -10,8 +10,12 @@ describe('a band is scanned only when its rows were read', () => {
 
   test('the hotspot heuristic reads the pull requests of the band by number, never the newest ones', () => {
     expect(kind).not.toContain('gh pr list --state merged');
+    expect(kind).toContain('git log --first-parent --name-only');
     expect(kind).toContain('repos/{owner}/{repo}/pulls/<n>');
     expect(kind).toContain('repos/{owner}/{repo}/pulls/<n>/files');
+    expect(kind.indexOf('git log --first-parent --name-only')).toBeLessThan(
+      kind.indexOf('repos/{owner}/{repo}/pulls/<n>'),
+    );
   });
 
   test('the hunter contract refuses a band whose rows were not fetched', () => {

@@ -39,10 +39,18 @@ single isolated finding or a single merged PR in isolation:
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."
-2. **Touch-path hotspots.** Read the merged PRs of the band by number, at most 100 numbers per
-   band: `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` for each number of the window (a 404
-   is an issue, `null` was never merged: skip both), then
-   `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each merged one.
+2. **Touch-path hotspots.** Resolve the merged PRs of the band by number, at most 100 numbers per
+   band, from local git history first before hitting the forge API:
+   - Run one local pass — `git log --first-parent --name-only --format='=== %s'` — to collect each
+     merged PR number (`(#<n>)` squash subjects and `Merge pull request #<n>` commits) in the band
+     together with its changed file paths, and skip numbers already known from `queue.json` to be
+     issues rather than PRs.
+   - Fall back to REST only for band numbers not resolved locally (for example, in a shallow clone
+     or for rebase-merged PRs whose commit subject omits `#<n>`):
+     `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` for each unresolved number of the
+     window (a 404 is an issue, `null` was never merged: skip both), then
+     `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each
+     merged one.
    Never use a list of the newest merged PRs: it does not hold an older window, and the band would
    read as clean. A number that fails for another reason, or a band that ends above the newest number,
    leaves the band unread
