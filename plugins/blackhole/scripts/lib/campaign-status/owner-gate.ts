@@ -221,7 +221,8 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ]
           : [
-              { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
+              // The CI limit may stand beside another question: one answer settles both.
+              { label: 'Approve', consequence: `the orchestrator ${typeof i.pr === 'number' && (i.notes ?? '').includes(CI_ROUNDS_EXHAUSTED) ? `runs settle-review.ts --pr ${i.pr} --answer more-rounds, ` : ''}resumes ${subject} with this answer and promotes it blocked → ready` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
         recommended: lowRoi ? 1 : 0,

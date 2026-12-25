@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -450,12 +450,6 @@ export function readVerdictDates(
 const awaitsPromotion = (e: SyncedEntry): boolean =>
   /\bartifact-unpromoted\b/.test(e.notes ?? '') || (e.adopted?.pr === e.pr && e.adopted?.stage === 'carry');
 
-/** The entry without its review state: a verdict and a round count belong to the PR they were given for. */
-const withoutPrReview = (e: SyncedEntry): SyncedEntry => {
-  const { last_review: _review, ...rest } = e;
-  return rest.review_iteration ? { ...rest, review_iteration: 0 } : rest;
-};
-
 /** Whether the review state of an entry about to be linked to `pr` is that PR's own. A recorder may have written it before the link. */
 const hasReviewOf = (e: SyncedEntry, pr: number): boolean =>
   typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr;
@@ -614,7 +608,9 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
-      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      const rounds = Number(entry.review_iteration) || 0;
+      const counted = mergedPr && rounds > 0 ? { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds, review_iteration: 0 } : {};
+      issues[key] = { ...rest, ...counted, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }

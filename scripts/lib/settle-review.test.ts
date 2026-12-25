@@ -71,6 +71,14 @@ describe('planSettleReview', () => {
     expect(fix(after, 'b'.repeat(40)).round).toBe('started');
   });
 
+  test('more rounds also settles a limit that stands beside another question', () => {
+    const p = planRecordCiFix({ diagnosis: { classification: 'genuine' }, ledger: null, queue: queueOf({ '7': entry({ ...verdict('approved'), status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS }) }), issue: 7, pr: 12, head: HEAD, now });
+    if (!p.ok || !p.recorded) throw new Error('expected a recorded round');
+    const after = settled(p.queue.issues, 'more-rounds')['7'];
+    expect(stepOf(after)).toBe('ci-fix');
+    expect(after).toMatchObject({ status: 'ready', review_iteration: 0 });
+  });
+
   test('an answer is written on every open issue of the pull request, and a note about one issue stays', () => {
     const rethink = { ...verdict('rethink'), review_iteration: MAX_REVIEW_ITERATIONS };
     const other = entry({ pr: 11, ...rethink });

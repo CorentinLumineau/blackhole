@@ -1,5 +1,5 @@
 import { CI_ROUNDS_EXHAUSTED } from './campaign-status/blocked-classes.ts';
-import { issuesOfPr, prReviewOf } from './campaign-status/queue.ts';
+import { openIssuesOfPr, prReviewOf } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { CI_RED_NOTE } from './record-ci-fix.ts';
 
@@ -30,7 +30,7 @@ const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'chang
 
 /** Writes one answer on every open entry of pull request `pr`: one left out would give its verdict or count back at the next forge sync. */
 export function planSettleReview({ queue, pr, answer, now }: { queue: State | null; pr: number; answer: SettleAnswer; now: string }): SettlePlan {
-  const members = queue?.issues ? issuesOfPr(queue.issues, pr) : [];
+  const members = queue?.issues ? openIssuesOfPr(queue.issues, pr) : [];
   if (!queue || !members.length) return { ok: false, reason: `no open issue of PR #${pr} is in queue.json` };
   const entries: QueueIssue[] = members.map((n) => queue.issues[String(n)]);
   const settled = (settle: (entry: QueueIssue) => QueueIssue): SettlePlan => ({
@@ -40,7 +40,7 @@ export function planSettleReview({ queue, pr, answer, now }: { queue: State | nu
   });
 
   if (answer === 'more-rounds') {
-    const stopped = (entry: QueueIssue): boolean => (entry.notes ?? '').startsWith(CI_ROUNDS_EXHAUSTED);
+    const stopped = (entry: QueueIssue): boolean => (entry.notes ?? '').includes(CI_ROUNDS_EXHAUSTED);
     if (!entries.some(stopped)) return { ok: false, reason: `the CI fix rounds of PR #${pr} are not exhausted` };
     return settled((entry) => ({ ...entry, review_iteration: 0, ...(stopped(entry) ? { phase: 'implement', status: 'ready', notes: CI_RED_NOTE } : {}) }));
   }

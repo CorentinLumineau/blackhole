@@ -5,7 +5,7 @@ status: archived
 outcome: implemented
 review_trigger: "on issue-close #3188"
 created: 2026-12-24
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 issue: "#3188"
 track: standard
 supersedes_adr: null
@@ -22,7 +22,7 @@ After a fix in the pull request body, or after the owner answers a stop at the r
 - `scripts/record-ci-fix.ts`, `scripts/lib/record-ci-fix.ts`, `scripts/lib/record-ci-fix.test.ts`
 - `scripts/lib/campaign-status/blocked-classes.ts`, `scripts/lib/campaign-status/owner-gate.ts`
 - `scripts/lib/forge-sync.ts`, `scripts/lib/forge-sync.test.ts`
-- `e2e/scenarios/ci-fix-rounds/golden/queue.json`
+- `e2e/scenarios/ci-fix-rounds/**` (a new pull request that is settled in the scenario)
 - `src/references/review-core.md`, `src/references/ci-diagnosis.md`, `src/references/phase-review.md`, `src/references/phase-loop.md`, `src/references/queue-dag.md`
 - `documentation/reference/decision-log.md` (the decision records)
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
@@ -39,8 +39,8 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 - **Harder alternative**: keep a history of verdicts per head instead of the last one. It would show each round and answer, but needs a schema change in every reader, and nothing asks for that history today.
 
 ## Task Breakdown
-- [ ] **Specs first**: the planned step after each answer, for a pull request with one issue and with several; a repeated verdict counts once; an answer that does not fit is refused. — **AC**: they fail before the change.
-- [ ] **Command**: `settle-review.ts` and its planner. — **AC**: each of the five answers gives the step of the table in `review-core.md`.
-- [ ] **Question**: exhausted CI fix rounds set `status: blocked`, and their card names the command. — **AC**: `blockedReturnDecisions` returns a card for the entry.
-- [ ] **Reset**: the forge sync resets the count at a merge, where it keeps `rounds_to_lgtm`, and when the pull request closes unmerged. — **AC**: no step of `phase-loop.md` asks an agent to reset it.
-- [ ] **Text**: the five references. — **AC**: every reset that `review-core.md` names is done by a script.
+- [x] **Specs first**: the planned step after each answer, for a pull request with one issue and with several; a repeated verdict counts once; an answer that does not fit is refused. — **AC**: they fail before the change.
+- [x] **Command**: `settle-review.ts` and its planner. — **AC**: each of the five answers gives the step of the table in `review-core.md`.
+- [x] **Question**: exhausted CI fix rounds set `status: blocked`, and their card names the command. — **AC**: `blockedReturnDecisions` returns a card for the entry.
+- [x] **Reset**: the forge sync resets the count at a merge, where it keeps `rounds_to_lgtm`, and when the pull request closes unmerged. — **AC**: no step of `phase-loop.md` asks an agent to reset it.
+- [x] **Text**: the five references. — **AC**: every reset that `review-core.md` names is done by a script.

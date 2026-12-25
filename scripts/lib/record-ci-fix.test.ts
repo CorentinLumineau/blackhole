@@ -101,18 +101,36 @@ describe('planRecordCiFix', () => {
 
   test.each([
     ['an open question', { status: 'blocked', notes: 'awaiting-user: scope' }],
-    ['a delivered pull request', { notes: 'needs-owner: workflow file' }],
+    ['a file the owner has to approve', { notes: 'needs-owner: workflow file' }],
   ])('a round is refused on an issue that waits for the owner, so its note stays: %s', (_name, own) => {
     const p = plan({ queue: several({ '8': own }), issue: 8 });
     expect(p).toMatchObject({ ok: false, reason: expect.stringContaining('waits for the owner') });
   });
 
-  test('at the round limit a red head is recorded beside an owner note, and the note stays', () => {
+  test('at the round limit a red head is recorded, and the owner note says both', () => {
     const own = { status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS };
     const p = recorded({ queue: several({ '8': own }), issue: 8 });
     expect(p.round).toBe('exhausted');
-    expect(p.queue.issues['8']).toMatchObject(own);
+    expect(p.queue.issues['8']).toMatchObject({ status: 'blocked', notes: `awaiting-user: scope; ${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}` });
     expect(p.ledger.findings).toHaveLength(1);
+    // One card asks both, and its answer also starts the count again.
+    const cards = blockedReturnDecisions(p.queue.issues, [], now);
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ id: 'BR-8', question: expect.stringContaining('scope; awaiting-user: CI fix rounds exhausted') });
+    expect(cards[0]!.options[0]).toMatchObject({ label: 'Approve', consequence: expect.stringContaining('settle-review.ts --pr 12 --answer more-rounds') });
+  });
+
+  const handOvers = ['delivered-at-LGTM (leave-open) — awaiting human merge', 'needs-chef: ci'];
+  test.each(handOvers.flatMap((note) => [
+    [note, 'gets a fix round below the limit', 0, 'ci-red'] as const,
+    [note, 'asks the owner about the limit, not for the merge', MAX_REVIEW_ITERATIONS, exhaustedNote(12, MAX_REVIEW_ITERATIONS)] as const,
+  ]))('a pull request handed over with "%s" that turns red %s', (note, _name, review_iteration, notes) => {
+    const delivered = { status: 'in-flight', phase: 'review', notes: note };
+    expect(recorded({ queue: queue({ ...delivered, review_iteration }) }).queue.issues['7'].notes).toBe(notes);
+    // Recorded through #7, the note of #8 goes too: it would hold the pull request.
+    const p = recorded({ queue: several({ '7': { review_iteration }, '8': { ...delivered, review_iteration } }) });
+    expect(p.queue.issues['7'].notes).toBe(notes);
+    expect(p.queue.issues['8']).toMatchObject({ status: 'in-flight', phase: 'review', notes: null });
   });
 
   test('a limit another issue of the pull request reached starts no round', () => {
