@@ -285,8 +285,8 @@ re-derives or second-guesses the verdict itself: this dispatch branch has no cod
 inspects design-note *content*, only the JSON `status` field, so there is no way planner prose
 alone (independent of the script) could route an issue past the human gate.
 
-When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+When `status: "blocked"` — `autonomy.design_autonomy` is `false`, or `design-aggregate.ts` itself
+returned `blocked` — the design artifact routes to the `AskQuestion` gate, as
 `decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct
