@@ -39,14 +39,19 @@ single isolated finding or a single merged PR in isolation:
    the same `vcode` **and** a common file/module path prefix. A qualifying cluster is
    summarized as a candidate, e.g. "V-DRY-02 ×5 in `scripts/checks/*` → extract shared helper
    epic."
-2. **Touch-path hotspots.** Read the merged PRs of the band by number, at most 100 numbers per
-   band: `gh api "repos/{owner}/{repo}/pulls/<n>" --jq .merged_at` for each number of the window (a 404
-   is an issue, `null` was never merged: skip both), then
-   `gh api --paginate "repos/{owner}/{repo}/pulls/<n>/files" --jq '.[].filename'` for each merged one.
-   Never use a list of the newest merged PRs: it does not hold an older window, and the band would
-   read as clean. A number that fails for another reason, or a band that ends above the newest number,
-   leaves the band unread
-   (`worker-schemas.md` § Hunter, `territory.bands_scanned`). A
+2. **Touch-path hotspots.** Run `git fetch origin <target_branch>`, then, for at most 100 numbers per band:
+
+   ```bash
+   bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/hunt-hotspots.ts --campaign-dir <abs repo-root>/.blackhole --ref origin/<target_branch> --from <first> --to <last>
+   ```
+
+   It reads the merged PRs of the band by number, from the local history first and from the forge for
+   each number the history does not hold, and prints `prs_read` and `hotspots`: each file that 3 or
+   more of them touch, with their numbers. Never use a list of the newest merged PRs: it does not
+   hold an older window, and the band would read as clean. A non-zero exit, or a band that ends above
+   the newest number, leaves the band unread (`worker-schemas.md` § Hunter, `territory.bands_scanned`).
+   An old squash subject can end with its issue number alone, and an issue missing from `queue.json` is
+   then taken for a PR: open the PRs of a hotspot before you confirm it. A
    qualifying hotspot is the **same file path** touched across **3 or more merged issues'**
    PRs — a signal that the file is a de facto shared dependency no single issue's plan ever
    accounted for.
