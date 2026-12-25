@@ -13,6 +13,7 @@ import {
   underRoot,
   stackMergeOrder,
   touchPathsOverlap,
+  withDispatchPlanTouchPaths,
   withPlanTouchPaths,
 } from './stack-parent.ts';
 
@@ -654,5 +655,51 @@ describe('a bracket is a folder name in a plan and may be a character class in a
   test('a configured class matches the files of a pull request', () => {
     expect(globsMatchFiles(['db/v[0-9].sql'], ['db/v1.sql'])).toBe(true);
     expect(globsMatchFiles(['db/v[0-9].sql'], ['db/va.sql'])).toBe(false);
+  });
+});
+
+describe('withDispatchPlanTouchPaths (#3247)', () => {
+  const planFor = (p: string): string => `# Plan\n\n## Touch-Paths\n\n- \`${p}\`\n`;
+
+  test('reads plans only for the target issue and open-PR parents lacking parentFiles', () => {
+    const queue = {
+      '10': { status: 'merged', pr: 100, touch_paths: ['src/**'] },
+      '11': { status: 'closed', pr: 101, touch_paths: ['src/**'] },
+      '12': { status: 'ready', pr: null, touch_paths: ['src/**'] },
+      '13': { status: 'in-flight', pr: 103, touch_paths: ['src/**'] },
+      '14': { status: 'in-flight', pr: 104, touch_paths: ['src/**'] },
+      '15': { status: 'ready', pr: null, touch_paths: ['src/**'] },
+    };
+    const readCalls: number[] = [];
+    const readPlan = (n: number): string | null => {
+      readCalls.push(n);
+      if (n === 14) return planFor('scripts/lib/shared.ts');
+      if (n === 15) return planFor('scripts/lib/shared.ts');
+      return null;
+    };
+
+    const planned = withDispatchPlanTouchPaths(queue, 15, readPlan, { '13': ['scripts/lib/other.ts'] });
+    expect(readCalls).toEqual([15, 14]);
+    expect(planned['15']!.touch_paths).toEqual(['scripts/lib/shared.ts']);
+    expect(planned['14']!.touch_paths).toEqual(['scripts/lib/shared.ts']);
+    expect(pickStackParent(planned, 15, { parentFiles: { '13': ['scripts/lib/other.ts'] } })).toMatchObject({
+      parent: 14,
+      parentPr: 104,
+    });
+  });
+
+  test('skips all plan reads when the target issue is missing or already stacked', () => {
+    const queue = {
+      '14': { status: 'in-flight', pr: 104, touch_paths: ['src/**'] },
+      '15': { status: 'ready', pr: null, stacked_on: 14, touch_paths: ['src/**'] },
+    };
+    const readCalls: number[] = [];
+    const readPlan = (n: number): string | null => {
+      readCalls.push(n);
+      return planFor('scripts/lib/x.ts');
+    };
+    expect(withDispatchPlanTouchPaths(queue, 15, readPlan)).toBe(queue);
+    expect(withDispatchPlanTouchPaths(queue, 999, readPlan)).toBe(queue);
+    expect(readCalls).toEqual([]);
   });
 });

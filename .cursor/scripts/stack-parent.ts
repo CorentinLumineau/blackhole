@@ -15,7 +15,7 @@ import {
   pickStackParent,
   planTouchPaths,
   snapshotParentBranches,
-  withPlanTouchPaths,
+  withDispatchPlanTouchPaths,
   type StackCandidate,
 } from './lib/stack-parent.ts';
 
@@ -133,7 +133,7 @@ const dispatch = async (issue: number): Promise<number> => {
     if (parentFiles === undefined) parentFiles = snapshotParentFiles(issues, snapshot);
     if (parentBranches === undefined) parentBranches = snapshotParentBranches(issues, snapshot);
   }
-  const planned = withPlanTouchPaths(issues, readPlan);
+  const planned = withDispatchPlanTouchPaths(issues, issue, readPlan, parentFiles);
   // No snapshot and no --parent-files: every open PR's files are unknown, so declared touch_paths decide.
   console.log(
     JSON.stringify(
