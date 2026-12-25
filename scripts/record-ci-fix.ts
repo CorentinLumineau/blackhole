@@ -10,7 +10,7 @@ import { ensureHeartbeatForCampaign } from './peer-campaigns.ts';
 // Records one CI fix round for an issue whose PR head is red: in one call it appends the `V-CI-01`
 // ledger row and routes the queue entry back to `phase: implement` (`ci-diagnosis.md` § Fix-loop routing).
 // With `review_iteration` at the review-convergence limit it starts no round: the row is kept and the entry
-// gets an `awaiting-user:` note. Exit 0 recorded or already recorded (nothing written), 1 refused (stderr,
+// is blocked with an `awaiting-user:` note. Exit 0 recorded or already recorded (nothing written), 1 refused (stderr,
 // both files untouched), 2 bad usage. A consumer-repo caller pins Bun's `--cwd` to the plugin root.
 const USAGE =
   'usage: bun run --cwd <plugin root> scripts/record-ci-fix.ts --campaign-dir <abs .blackhole> --issue <N> --pr <P> --head <sha> --diagnosis-file <path> [--environment-rerun-used]';

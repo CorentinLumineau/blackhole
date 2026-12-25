@@ -36,6 +36,7 @@ export const SCRIPT_TIER_ROUTES: Readonly<Record<string, ScriptRoute>> = {
   'push-recovered': { tier: 'T1', reason: 'its secret scan downloads gitleaks; its test drives a real clone, worktree and remote' },
   release: { tier: 'T1', reason: 'pushes release tags; its validateRelease is unit-tested' },
   'release-policy': { tier: 'T1', reason: "reads this checkout's git history" },
+  'review-worktree': { tier: 'T1', reason: 'opens a worktree with hooks that must not run; its test drives a real repository' },
   'sync-shadcn-skill': { tier: 'T1', reason: 'fetches from the network' },
   'tree-shape': { tier: 'T1', reason: 'a library module with no CLI to run' },
   verify: { tier: 'T1', reason: 'the T0 check runner itself', test: 'verify.runner.test.ts' },

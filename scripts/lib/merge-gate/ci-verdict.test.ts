@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -12,6 +12,7 @@ import {
   ciVerdict,
   ignoredChecksFromConfig,
   ignoredPathsFromConfig,
+  readHeadChecksAsync,
   requiredChecksFromConfig,
   targetHealthPolicyFromConfig,
   unconfiguredPendingMessage,
@@ -676,6 +677,29 @@ describe('ciVerdict (ADR-050)', () => {
       expect(ignoredPathsFromConfig({ merge_ready: { ignored_paths: [' memory/** ', 'docs/*.md'] } })).toEqual(['memory/**', 'docs/*.md']);
       expect(() => ignoredPathsFromConfig({ merge_ready: { ignored_paths: 'memory/**' } })).toThrow('ignored_paths');
       expect(() => ignoredPathsFromConfig({ merge_ready: { ignored_paths: [''] } })).toThrow('ignored_paths');
+    });
+
+    test('readHeadChecksAsync skips workflow runs when checks pass, awaits them on failure, and fails open on error', async () => {
+      let workflowCalls = 0;
+      const green = await readHeadChecksAsync('o/r', 'sha1', {
+        listCheckRunsSnapshot: async () => ({ check_runs: [{ name: 'unit', status: 'completed', conclusion: 'success' }], check_runs_total_count: 1 }),
+        listWorkflowRunsForSha: async () => { workflowCalls++; return []; },
+      });
+      expect(green).toEqual([{ name: 'unit', status: 'COMPLETED', conclusion: 'SUCCESS' }]);
+      expect(workflowCalls).toBe(0);
+
+      const errSpy = spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        const failedWithError = await readHeadChecksAsync('o/r', 'sha2', {
+          listCheckRunsSnapshot: async () => ({ check_runs: [{ name: 'unit', status: 'completed', conclusion: 'failure' }], check_runs_total_count: 1 }),
+          listWorkflowRunsForSha: async () => { workflowCalls++; throw new Error('HTTP 500'); },
+        });
+        expect(workflowCalls).toBe(1);
+        expect(failedWithError).toEqual([{ name: 'unit', status: 'COMPLETED', conclusion: 'FAILURE' }]);
+        expect(errSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        errSpy.mockRestore();
+      }
     });
   });
 });
