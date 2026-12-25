@@ -31,7 +31,7 @@ const TO_VERDICT: Record<Exclude<SettleAnswer, 'more-rounds'>, { verdict: 'chang
 const unlinkedOf = (issues: Record<string, QueueIssue>, pr: number, heads: string[]): number[] =>
   Object.entries(issues)
     .filter(([key, e]) => isSameRepoKey(key) && typeof e.pr !== 'number' && !DONE_STATUSES.includes(e.status ?? ''))
-    .filter(([, e]) => ciLimitOf(e.notes)?.pr === pr || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr || heads.includes(e.last_review?.head_sha ?? ''))
+    .filter(([, e]) => ciLimitOf(e.notes)?.pr === pr || e.last_ci_fix?.pr === pr || heads.includes(e.last_review?.head_sha ?? ''))
     .map(([key]) => Number(key))
     .sort((a, b) => a - b);
 

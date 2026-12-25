@@ -452,7 +452,7 @@ const awaitsPromotion = (e: SyncedEntry): boolean =>
 
 /** Whether the review state of an entry about to be linked to `pr` is that PR's own. A recorder may have written it before the link. */
 const hasReviewOf = (e: SyncedEntry, pr: number): boolean =>
-  typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr;
+  typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || e.last_ci_fix?.pr === pr;
 
 /** The `promotedReviews` of a sync: approved reviews on an entry awaiting the promotion whose PR head moved only by one (`headGap`, null). */
 export function readPromotedReviews(queue: SyncInput['queue'], prs: ForgePr[], headGap: (from: string, to: string) => string | null): Record<string, string> {

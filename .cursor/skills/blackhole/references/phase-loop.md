@@ -325,8 +325,8 @@ Without it, limit who may write to the repository; a local hook helps only on th
 
 For issue N, PR P:
 
-- The forge sync that marks the entry `merged` records a non-zero `review_iteration` as `rounds_to_lgtm` and resets it to 0
-- Record the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy `rounds_to_lgtm` onto each ledger row for the issue (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-noise-report.ts` reads it)
+- The forge sync that marks the entry `merged` records a non-zero `review_iteration` as `rounds_to_lgtm` and resets it to 0, also on an entry you marked `merged` yourself
+- Record the reviewed head SHAs as `reviewed_head_shas` on the `queue.json` entry, and copy the last round count (`rounds_to_lgtm`, or `review_iteration` while no sync ran since the merge) onto each ledger row for the issue as `rounds_to_lgtm` (`bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/review-noise-report.ts` reads it)
 - `fixed-in-pr` → `resolved`, `resolved_at` set
 - `open` BLOCK on merged files → file new issue or `resolved` if obsolete
 - `deferred` → keep until deferred issue merges

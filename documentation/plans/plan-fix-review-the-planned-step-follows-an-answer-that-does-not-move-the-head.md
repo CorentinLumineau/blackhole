@@ -55,6 +55,7 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 - 2026-12-25 — widen — `src/references/hunt/retrospective.md` — it named a new plan as the only answer that restarts the count (review round 1)
 - 2026-12-25 — widen — `scripts/lib/record-group.ts` — a member that leaves the group took the question about the shared pull request with it (review round 1)
 - 2026-12-25 — widen — `scripts/lib/record-group.test.ts` — the spec of that move
+- 2026-12-25 — widen — `scripts/lib/campaign-status/types.ts` — the once-per-head stamp was not declared on the queue entry, and the command reads it
 
 ## Dependency Blast-Radius
 An entry at the round limit is now `blocked`. The readers of that status, and what each does with it:

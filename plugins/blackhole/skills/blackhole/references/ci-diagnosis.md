@@ -138,6 +138,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/record-ci-fix.ts --campaign-dir <a
      convergence) it starts no other round: the row is still appended and the entry gets
      `status: blocked` and an `awaiting-user:` note, before an owner note it already has, so `drainStep` holds it and `/blackhole decide` asks the owner
      (`round: "exhausted"` in the output). On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
+     Nothing else releases that note, and it ends with the PR: when the PR closes unmerged or the issue gets another one.
    - **PR handed over** (`delivered-at-LGTM`, `needs-chef`): a red head takes that back, so the note goes from every issue of the PR.
      While the PR still has the `needs-chef` label, the next forge sync writes that note again and holds the fix: remove the label first.
    - **Once per head**: the same PR and head recorded twice counts once (`recorded: false`).

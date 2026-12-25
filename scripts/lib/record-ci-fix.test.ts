@@ -74,7 +74,7 @@ describe('planRecordCiFix', () => {
     const [card] = blockedReturnDecisions(p.queue.issues, [], now);
     expect(card).toMatchObject({ id: 'BR-7', question: expect.stringContaining('CI fix rounds exhausted') });
     expect(card!.options.map((o) => o.label)).toEqual(['More rounds', 'Hold']);
-    expect(card!.options[0]!.consequence).toContain('settle-review.ts --pr 12 --answer more-rounds');
+    expect(card!.options[0]!.consequence).toMatch(/settle-review\.ts --answer more-rounds.* PR #12 .*starts again at 0$/);
   });
 
   // One pull request (12) that closes #7 and #8; #6 is on another one.

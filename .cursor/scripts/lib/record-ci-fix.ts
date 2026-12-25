@@ -1,6 +1,5 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
-import { CI_ROUNDS_EXHAUSTED } from './campaign-status/blocked-classes.ts';
-import { isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf } from './campaign-status/queue.ts';
+import { CI_ROUNDS_EXHAUSTED, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
 import { isPrHeld } from './pareto-order.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
@@ -94,10 +93,7 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
-  // It comes first, since a reader takes the kind of wait from the start of the note (`waitReason`): a cycle or a park would be over without an answer to the limit.
-  const limit = exhaustedNote(pr, iteration);
-  const ownNote = held ? (entry.notes ?? '') : '';
-  const stopped = ownNote.includes(limit) ? ownNote : [limit, ownNote].filter(Boolean).join('; ');
+  const stopped = withCiLimit(exhaustedNote(pr, iteration), held ? entry.notes : null);
   // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
   const routed = exhausted ? { status: 'blocked', notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
   const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);

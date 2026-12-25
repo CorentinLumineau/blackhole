@@ -1,10 +1,10 @@
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
-import { CI_ROUNDS_EXHAUSTED, MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
+import { MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
-import { isSameRepoKey } from './queue.ts';
+import { ciLimitOf, isSameRepoKey, withoutCiLimit } from './queue.ts';
 import type { QueueIssue } from './types.ts';
 
 // The decide round's forge-side decisions (`decision-parking.md` § Decide round): open PRs held by
@@ -205,27 +205,30 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
       // The note must still name the halt: the marker outlives it, and a later gate on the entry is a plain approval.
       const lowRoi = i.low_roi_asked === true && /\blow ROI\b/.test(i.notes ?? '');
+      const limit = ciLimitOf(i.notes);
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
         options: cycle.length
           ? cycleOptions(cycle)
+          : limit
+          ? [
+              {
+                label: 'More rounds',
+                consequence: `the orchestrator records \`settle-review.ts --answer more-rounds\` for PR #${limit.pr ?? i.pr} (review-core.md § Settling a verdict on the same head) and the count starts again at 0${withoutCiLimit(i.notes) ? `; the other question about ${subject} stays open and is asked next` : ''}`,
+              },
+              { label: 'Hold', consequence: `${subject} stays blocked` },
+            ]
           : lowRoi
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
               { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
             ]
-          : typeof i.pr === 'number' && (i.notes ?? '').startsWith(CI_ROUNDS_EXHAUSTED) && !(i.notes ?? '').includes(';')
-          ? [
-              { label: 'More rounds', consequence: `the orchestrator runs settle-review.ts --pr ${i.pr} --answer more-rounds: the count starts again at 0 and the next step is a CI fix` },
-              { label: 'Hold', consequence: `${subject} stays blocked` },
-            ]
           : [
-              // After the CI limit the note may name another question: one answer settles both.
-              { label: 'Approve', consequence: `the orchestrator ${typeof i.pr === 'number' && (i.notes ?? '').includes(CI_ROUNDS_EXHAUSTED) ? `runs settle-review.ts --pr ${i.pr} --answer more-rounds, ` : ''}resumes ${subject} with this answer and promotes it blocked → ready` },
+              { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
-        recommended: lowRoi ? 1 : 0,
+        recommended: lowRoi && !limit ? 1 : 0,
         blocks: uniqueSorted([n, ...cycle, ...dependents(queue, [n, ...cycle])]),
         gate: 'blocked-return',
         created_at: nowIso,

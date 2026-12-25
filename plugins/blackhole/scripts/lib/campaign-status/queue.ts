@@ -73,10 +73,32 @@ export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; r
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
 };
 
-/** The entry without its review state, for a change of its pull request: a verdict and a round count belong to the PR they were given for. */
+/**
+ * How the note starts that asks the owner about a pull request with all its fix rounds used and CI still red (`ci-diagnosis.md` § Fix-loop routing).
+ * The question is about the pull request: only `settle-review.ts` answers it, and it ends with the pull request. What else the note says is about the issue.
+ */
+export const CI_ROUNDS_EXHAUSTED = 'awaiting-user: CI fix rounds exhausted';
+const NOTE_JOIN = '; ';
+const isCiLimit = (part: string): boolean => part.startsWith(CI_ROUNDS_EXHAUSTED);
+
+/** The part of a note that asks about exhausted CI fix rounds, with the pull request it names, or null. */
+export const ciLimitOf = (notes: string | null | undefined): { note: string; pr: number | null } | null => {
+  const note = (notes ?? '').split(NOTE_JOIN).find(isCiLimit);
+  return note === undefined ? null : { note, pr: Number(/ on PR #(\d+)$/.exec(note)?.[1]) || null };
+};
+
+/** The note without that question, or null when it says nothing else. */
+export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).filter((part) => !isCiLimit(part)).join(NOTE_JOIN) || null;
+
+/** The note with that question once, before what it says already: a reader takes the kind of wait from the start (`waitReason`). */
+export const withCiLimit = (limit: string, notes: string | null | undefined): string => [limit, withoutCiLimit(notes)].filter(Boolean).join(NOTE_JOIN);
+
+/** The entry without its review state, for a change of its pull request: a verdict, a round count and a stop at the round limit belong to the PR they were given for. */
 export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
   const { last_review: _review, ...rest } = entry;
-  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}) } as T;
+  const notes = withoutCiLimit(entry.notes);
+  const released = ciLimitOf(entry.notes) ? { notes, ...(notes === null && entry.status === 'blocked' ? { status: 'ready' } : {}) } : {};
+  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}), ...released } as T;
 };
 
 /** A note the merge protocol leaves when it hands the merge of a green PR to a person. It writes it again at its next pass, so it is no open question. */
