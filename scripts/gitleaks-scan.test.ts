@@ -122,12 +122,12 @@ describe.skipIf(IS_WINDOWS)('gitleaks-scan.sh offline guards', () => {
   });
 
   // Past the download: `sha256sum` answers with the pin and `tar` unpacks a stand-in for gitleaks. Like the real one, it searches
-  // the patches of `git log -p -U0 <log-opts>` in the directory it is given, honors a .gitleaksignore there, and ignores what git
-  // prints on stderr and how it ends.
+  // the patches of `git log -p -U0 <log-opts>` in the directory it is given, honors a .gitleaksignore there, stops at a
+  // message that quotes a diff without indentation, and ignores what git prints on stderr and how it ends.
   const LEAK = 'LEAKED-MARKER';
   const FAKE_GITLEAKS = `#!/bin/sh
 for arg; do case "$arg" in --log-opts=*) opts=\${arg#--log-opts=} ;; esac; done
-if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null | grep -aq '^+.*${LEAK}'; then exit 1; fi
+if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null | sed '/^diff --git a.quoted /,\$d' | grep -aq '^+.*${LEAK}'; then exit 1; fi
 `;
   const fullScan = (dir: string, base: string, env: Record<string, string> = {}) =>
     withTempDir('gitleaks-bin', (bin) => {
@@ -164,10 +164,27 @@ if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null
     });
   });
 
+  test('a clean move of more files than the rename limit passes', () => {
+    withTempDir('gitleaks-rename-limit', (dir) => {
+      initRepo(dir);
+      commitFile(dir, 'a/1.txt', 'one\ntwo\nthree\n');
+      const base = commitFile(dir, 'a/2.txt', 'four\nfive\nsix\n');
+      git(dir, 'mv', 'a', 'b');
+      fs.appendFileSync(path.join(dir, 'b/1.txt'), 'edit\n');
+      fs.appendFileSync(path.join(dir, 'b/2.txt'), 'edit\n');
+      git(dir, 'mv', 'b/1.txt', 'b/3.txt');
+      git(dir, 'mv', 'b/2.txt', 'b/4.txt');
+      git(dir, 'commit', '-q', '-a', '-m', 'move');
+      const r = fullScan(dir, base, configEnv('diff.renameLimit', '1'));
+      expect(r.stderr).toBe('');
+      expect(r.status).toBe(0);
+    });
+  });
+
   describe('a secret is found in what git log leaves out by default', () => {
     const hidden: Record<string, { files: Record<string, string>; env?: Record<string, string> }> = {
       'a file with a -diff attribute': { files: { '.gitattributes': '*.dat -diff\n', 'a.dat': `${LEAK}\n` } },
-      'a file with a NUL byte': { files: { 'a.bin': `x\0y\n${LEAK}\n` } },
+      'a file with a NUL byte': { files: { 'a.dat': `x\0y\n${LEAK}\n` } },
       'a file a textconv masks': { files: { '.gitattributes': '*.env diff=mask\n', 'a.env': `${LEAK}\n` }, env: configEnv('diff.mask.textconv', 'sed s/.*/masked/') },
       'a file beside a malformed .gitattributes': { files: { '.gitattributes': '*.x @bad\n', 'a.txt': `${LEAK}\n` } },
       'color.ui=always': { files: { 'a.txt': `${LEAK}\n` }, env: configEnv('color.ui', 'always') },
@@ -181,6 +198,27 @@ if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null
         });
       });
     }
+
+    test('a renamed file, whose old path may be one the ruleset allows', () => {
+      withTempDir('gitleaks-rename', (dir) => {
+        initRepo(dir);
+        const base = commitFile(dir, 'package-lock.json', `${LEAK}\n`);
+        git(dir, 'mv', 'package-lock.json', 'cfg.js');
+        git(dir, 'commit', '-q', '-m', 'rename');
+        expect(fullScan(dir, base).status).toBe(1);
+      });
+    });
+
+    test('a commit below one whose message quotes a diff, with a format.pretty that does not indent it', () => {
+      withTempDir('gitleaks-pretty', (dir) => {
+        const base = initRepo(dir);
+        commitFile(dir, 'a.txt', `${LEAK}\n`);
+        fs.writeFileSync(path.join(dir, 'b.txt'), 'clean\n');
+        git(dir, 'add', '-A');
+        git(dir, 'commit', '-q', '-m', 'fix\n\ndiff --git a/quoted b/quoted');
+        expect(fullScan(dir, base, configEnv('format.pretty', '%B')).status).toBe(1);
+      });
+    });
 
     test('a commit that a replace ref covers with a clean one', () => {
       withTempDir('gitleaks-replace', (dir) => {

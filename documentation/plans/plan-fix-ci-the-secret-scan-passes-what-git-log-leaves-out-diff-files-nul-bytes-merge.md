@@ -29,7 +29,8 @@ Threat screen: the change touches no login or permission, no user data and no en
 ## Root cause
 gitleaks scans the text of `git log -p`, not the files. What git leaves out of that text is not scanned, and gitleaks still says "no leaks found". It also drops its findings when git prints an error. The script passed a plain range and trusted exit 0.
 
-- **Chosen**: pass the options that make git print every changed line (`--no-color --text --no-textconv --no-ext-diff`), read merges in their own passes, show root commits and all directories, ignore replace refs and grafts, and let git read the whole range once before gitleaks does. Any error there is exit 4.
+- **Chosen**: pass the options that make git print every changed line (`--pretty=medium --no-color --text --no-textconv --no-ext-diff --no-renames`), read merges in their own passes, show root commits and all directories, ignore replace refs and grafts, and let git read the whole range once before gitleaks does. Any error there is exit 4.
+- **Renames**: a rename is read as a new file. Git prints no content for one, so a secret could leave a path that the ruleset allows and stay unseen. Above its limit git also gives up the search for renames and says so on stderr, which would refuse a clean range. The price: a move of a published file that holds a secret is reported.
 - **Directory**: git and gitleaks run in the git directory. There a `.gitleaksignore` of the work tree is not read, committed or not, and neither is a `.gitattributes`.
 - **Merges**: `--remerge-diff` shows only what differs from git's own merge of two parents, so a merge of the base does not bring the base's history into the scan. Git has no such view for three or more parents; those are compared with each parent, which can only find more.
 - **Rejected**: scan the files of the head instead. A secret that was added and removed inside the range is still published.
