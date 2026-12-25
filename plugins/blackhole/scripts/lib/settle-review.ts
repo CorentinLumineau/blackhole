@@ -48,7 +48,7 @@ export function planSettleReview({ queue, pr, answer, now }: { queue: State | nu
   const label = entries.flatMap((entry) => entry.pr_facts?.verdict ?? [])[0];
   if (label) return { ok: false, reason: `the ai-review label of PR #${pr} says ${label} and wins over the recorded verdict: change it on the forge` };
   const { verdict, settle } = TO_VERDICT[answer];
-  const { last_review: current } = prReviewOf(entries);
+  const { last_review: current } = prReviewOf(entries, pr);
   if (current?.status !== verdict) return { ok: false, reason: `"${answer}" answers a ${verdict} verdict, and PR #${pr} has ${current ? current.status : 'none'}` };
   return settled((entry) => settle({ ...entry, last_review: current }, now));
 }

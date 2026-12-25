@@ -215,13 +215,13 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
               { label: 'Archive', consequence: `the orchestrator closes ${subject}` },
             ]
-          : typeof i.pr === 'number' && (i.notes ?? '').startsWith(CI_ROUNDS_EXHAUSTED)
+          : typeof i.pr === 'number' && (i.notes ?? '').startsWith(CI_ROUNDS_EXHAUSTED) && !(i.notes ?? '').includes(';')
           ? [
               { label: 'More rounds', consequence: `the orchestrator runs settle-review.ts --pr ${i.pr} --answer more-rounds: the count starts again at 0 and the next step is a CI fix` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ]
           : [
-              // The CI limit may stand beside another question: one answer settles both.
+              // After the CI limit the note may name another question: one answer settles both.
               { label: 'Approve', consequence: `the orchestrator ${typeof i.pr === 'number' && (i.notes ?? '').includes(CI_ROUNDS_EXHAUSTED) ? `runs settle-review.ts --pr ${i.pr} --answer more-rounds, ` : ''}resumes ${subject} with this answer and promotes it blocked → ready` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],

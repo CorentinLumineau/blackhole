@@ -1635,6 +1635,15 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, pr_facts: { state: 'OPEN' } } } })).toEqual({ ok: true });
   });
 
+  test('a forge-sync advance may bring the review state of the pull request, or reset the one of an earlier pull request', () => {
+    const last_review = { status: 'approved', head_sha: 'abc', at: '2026-12-04T00:00:00.000Z' };
+    const linked = { status: 'in-flight', phase: 'review', pr: 7 };
+    expect(verdict({ live: flying, candidate: { '42': { ...linked, last_review, review_iteration: 1 } } })).toEqual({ ok: true });
+    expect(verdict({ live: { '42': { ...flying['42'], last_review, review_iteration: 2 } }, candidate: { '42': { ...linked, review_iteration: 0 } } })).toEqual({ ok: true });
+    // Without the link it is no advance.
+    expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', last_review } } }).ok).toBe(false);
+  });
+
   test('#2956 a forge-sync advance tolerates landed_deps recorded in the same write', () => {
     expect(verdict({ live: flying, candidate: { '42': { status: 'in-flight', phase: 'review', pr: 7, landed_deps: [5] } } })).toEqual({ ok: true });
   });
