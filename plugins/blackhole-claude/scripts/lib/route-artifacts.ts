@@ -12,7 +12,7 @@ import { conceptApprovalsIn, parseConceptApproval, type ConceptApproval } from '
 import { isAdrPath, unquote } from './doc-status-vocabulary.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
-import { checkCampaignPlanBase } from './plan-base.ts';
+import { checkCampaignPlanBase, resolveTargetBranch } from './plan-base.ts';
 import { designFlagText, needsDesign } from './route-flags.ts';
 import { NOTE_KINDS, planBody, stagedPlanIsStale } from './stage-document.ts';
 import { bareSize } from './unit-size.ts';
@@ -216,22 +216,23 @@ export type CampaignDispatchState = DispatchVerdict & {
   manifest: Manifest | null;
 };
 
-type CampaignFiles = { docsGovernance: () => boolean; json: (name: string) => any };
+type CampaignFiles = { docsGovernance: () => boolean; targetBranch: () => string; json: (name: string) => any };
 
-/** The files every issue shares, each read when first asked for and then kept. A read that fails is not kept. */
+/** What every issue shares, each value read when first asked for and then kept. A read that fails is not kept. */
 const campaignFiles = (campaignDir: string): CampaignFiles => {
   const kept = new Map<string, unknown>();
-  const once = <T>(name: string, read: () => T): T => {
-    if (!kept.has(name)) kept.set(name, read());
-    return kept.get(name) as T;
+  const once = <T>(key: string, read: () => T): T => {
+    if (!kept.has(key)) kept.set(key, read());
+    return kept.get(key) as T;
   };
   return {
-    docsGovernance: () => once('config.json', () => resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'))),
+    docsGovernance: () => once('docs_governance', () => resolveDocsGovernanceActive(path.join(campaignDir, 'config.json'))),
+    targetBranch: () => once('target_branch', () => resolveTargetBranch(campaignDir)),
     json: (name) => once(name, () => readCampaignJsonIfPresent(campaignDir, name)),
   };
 };
 
-/** `evaluateCampaignDispatch` for many issues of one campaign: the verdicts share one read of the campaign-wide files. */
+/** `evaluateCampaignDispatch` for many issues of one campaign: the verdicts share the values read from the campaign-wide files. */
 export const campaignDispatchEvaluator = (campaignDir: string): ((issue: number) => CampaignDispatchState) => {
   const files = campaignFiles(campaignDir);
   return (issue) => evaluateDispatch(campaignDir, issue, files);
@@ -254,7 +255,7 @@ const evaluateDispatch = (campaignDir: string, issue: number, files: CampaignFil
   };
   const approvals = conceptApprovalsIn(files.json('owner-decisions.json'), issue);
   const verdict = dispatchVerdict({ route, manifest, docsGovernance, investigatorNotes, approvals, issue });
-  const planBase = checkCampaignPlanBase(campaignDir, issue);
+  const planBase = checkCampaignPlanBase(campaignDir, issue, { targetBranch: files.targetBranch });
   const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];
   const plan = manifest?.entries.find((e) => e.route === 'plan' && e.target_kind === 'new_file');
   const stale = plan && stagedPlanIsStale(campaignDir, issue, plan.staged_path) ? [`the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue ${issue}`] : [];

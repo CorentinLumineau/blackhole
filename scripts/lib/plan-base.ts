@@ -119,12 +119,13 @@ export const checkPlanBaseAncestry = (opts: PlanBaseAncestryOpts): PlanBaseCheck
 /**
  * Checks the campaign plan file (`plans/issue-<N>.md` or `plans/issue-<N>-design.md`) for an
  * off-target `plan_base_commit`. Skips cleanly when no plan file exists or `plan_base_commit` is
- * absent (missing plans remain governed by V-PLAN-01 / V-UI-01 / V-AUTO-03).
+ * absent (missing plans remain governed by V-PLAN-01 / V-UI-01 / V-AUTO-03). `targetBranch` replaces
+ * the read of config.json, and is called only for a plan that has a base commit.
  */
 export const checkCampaignPlanBase = (
   campaignDir: string,
   issue: number,
-  opts: { repoRoot?: string; fetch?: boolean; git?: GitRunner } = {},
+  opts: { repoRoot?: string; fetch?: boolean; git?: GitRunner; targetBranch?: () => string } = {},
 ): PlanBaseCheckResult => {
   const candidates = [
     path.join(campaignDir, 'plans', `issue-${issue}.md`),
@@ -138,7 +139,7 @@ export const checkCampaignPlanBase = (
 
   const repoRoot =
     opts.repoRoot ?? (path.basename(campaignDir) === '.blackhole' ? path.dirname(campaignDir) : campaignDir);
-  const targetBranch = resolveTargetBranch(campaignDir);
+  const targetBranch = opts.targetBranch?.() ?? resolveTargetBranch(campaignDir);
 
   return checkPlanBaseAncestry({
     repoRoot,

@@ -394,6 +394,8 @@ describe('evaluateCampaignDispatch', () => {
         decisions: [7, 8].map((n) => ({ id: `D-${n}`, date: '2026-12-01', text: 'design', answer: 'approve', concept_approval: { issue: n, body_hash: 'h1' } })),
       },
       'plans/issue-7-research.md': 'found',
+      'plans/issue-7.md': '---\nplan_base_commit: abc1234\n---\n',
+      'plans/issue-8.md': '---\nplan_base_commit: abc1234\n---\n',
     };
     withCampaign(files, (dir) => {
       const evaluate = campaignDispatchEvaluator(dir);
