@@ -656,6 +656,7 @@
 | reviews/review-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Review artifact for issue #2303 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |
+| reviews/review-docs-design-track-the-texts-disagree-on-an-absent-design-autonomy-and-one-calls.md.md | Review artifact for issue #3204 (LGTM) | review | current | on file change |
 | reviews/review-docs-dev-process-skill-inventory-and-old-new-mapping-table.md | Review artifact for issue #2300 (LGTM) | review | current | on file change |
 | reviews/review-docs-dispatch-name-record-route-in-phase-implement-checklist-skip-on-fix-round.md | Review artifact for issue #1900 (LGTM) | review | current | on file change |
 | reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md | Review artifact for issue #796 (LGTM, 1 deferred WARN) | review | current | on file change |

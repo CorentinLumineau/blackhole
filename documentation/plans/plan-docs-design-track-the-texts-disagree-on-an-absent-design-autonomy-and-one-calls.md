@@ -39,5 +39,5 @@ ADR-010 put the switch behind a master switch, so an absent block meant off. ADR
 - **Also**: the two texts that name only the `needs_design` flag as a reason to park get the words that `phase-review.md` and `phase-catchup.md` have since #3203: "set, or design confidence below 70".
 
 ## Task Breakdown
-- [ ] **Texts**: the four places that test for `true` or call an absent block off; the places that call the design block unconditional; the two old descriptions of the low-confidence rule. — **AC**: no text under `src/` tests `design_autonomy` for `true` or calls the design block unconditional; the ADR-069 sentences are unchanged.
+- [ ] **Texts**: the four places that test for `true` and the two that call an absent block off; the places that call the design block unconditional; the two old descriptions of the low-confidence rule. — **AC**: no text under `src/` tests `design_autonomy` for `true` or calls the design block unconditional; the ADR-069 sentences are unchanged.
 - [ ] **Evaluations**: write the fixture lock and the enforcement inventory again. New recordings are left to a run the owner approves; their absence is advisory. — **AC**: `eval:lock check` and `eval:inventory --check` pass.
