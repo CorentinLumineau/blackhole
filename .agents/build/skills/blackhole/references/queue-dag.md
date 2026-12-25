@@ -403,7 +403,7 @@ overlapping paths, in any `merge_mode`; a member of an open native stack is offe
    A closed intermediate PR whose body carries a `Folded-Into: #<topPr>` trailer on its own line,
    with the top PR open or merged, reads as `folded-into`: `stack-repair.ts repair` skips replay for
    its children (no commit, no push) and `parent-landed` exits 5. A prose mention is not a marker.
-   Aggregating `Closes`/`Story:`/`Changelog:` trailers, closing the intermediate PRs and writing
+   Fold only an issue with no `merge_hold`, an LGTM on its head, and every `merge_after` entry landed or folded into the same top PR; check it again when the top PR merges. Aggregating `Closes`/`Story:`/`Changelog:` trailers, closing the intermediate PRs and writing
    `folded_into: <topPr>` (a PR number) in `queue.json` are orchestrator steps no script automates;
    `stack-merge-after.ts` treats an issue whose `folded_into` equals the top PR's number as satisfying
    that PR's `merge_after`.
