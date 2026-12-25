@@ -130,7 +130,8 @@ A cut that starts after `main` moved past the SHA it was created on skips with a
 (exit 0). A Verify run that is not green, or not an ancestor of the tip, skips without tagging (exit 0). `pushRelease` pushes `main` and the tag atomically
 (`git push --atomic origin main <tag>`), retrying a rejected push twice (2 s apart) before it fails, so a
 rejected tag push cannot leave an untagged prepare commit on `main`. After the retries are spent the local
-tag is deleted and the run exits 1.
+tag is deleted and the run exits 1. A push refused because `main` moved during the cut is not retried: the
+local tag is deleted, the run exits 0, and a later run cuts from the new tip.
 A git read of the HEAD subject or of a tag that fails exits 1: it never counts as a missing tag or marker.
 An orphan release commit (HEAD is `chore(release): prepare <tag> [skip release]` and the tag exists neither
 locally nor on origin) is resumed before the `[skip release]` gate: `cutRelease` validates, tags and pushes

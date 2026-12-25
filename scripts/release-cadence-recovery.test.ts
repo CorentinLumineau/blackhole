@@ -114,6 +114,7 @@ function makeDeps(opts: {
     },
     pushRelease: (tag) => {
       pushed.push(tag);
+      return true;
     },
     configureGitIdentity: () => undefined,
     now: opts.now ?? (() => new Date('2026-12-03T18:00:00Z')),

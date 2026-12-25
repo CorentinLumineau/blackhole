@@ -110,6 +110,7 @@
 | milestones/_active/ready-backlog/README.md | ready-backlog, the perpetual initiative of this repo: open pull requests first, then the ready issues in Pareto order; its goals, not-goals, stop rule and drain exit condition | plan | current | when the goals, the stop rule or the drain rule of the initiative change |
 | plans/adr-004-adaptive-routing-campaign.md | Implementation campaign plan for ADR-004 adaptive phase routing | plan | current | on ADR acceptance |
 | plans/adr-006-kaizen-hunt-campaign.md | Implementation campaign plan for ADR-006 kaizen hunt | plan | current | on ADR acceptance |
+| plans/plan-a-release-cut-whose-push-is-refused-because-main-moved-ends-as-superseded.md | A release cut whose push is refused because main moved ends as superseded instead of failing | plan | archived | on issue-close #3284 |
 | plans/plan-a-trunk-or-ci-wait-on-one-issue-does-not-hold-a-pr-that-closes-several.md | A trunk or CI wait on one issue holds the pull request that closes several | plan | archived | on issue-close #3198 |
 | plans/plan-act-on-the-three-adr-watch-thresholds-v-watch-01-fires-on.md | Implementation plan executing ADR-037's disposition of the three ADR_WATCH_ITEMS trips (accept-with-expiry item 1, split item 2 into implementer-schemas.md, raise+correct item 3) in one coordinated PR | plan | archived | on ADR acceptance |
 | plans/plan-adr-007-drift-proof-toolchain-reseating.md | Implementation plan for ADR-007's drift-proof toolchain re-seating blueprint | plan | current | on ADR acceptance |

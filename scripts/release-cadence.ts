@@ -141,7 +141,8 @@ export type ReleaseCadenceDeps = {
   bumpVersionAndBuild: (version: string) => void;
   validateRelease: (tag: string) => void;
   tagRelease: (tag: string, rev?: string) => void;
-  pushRelease: (tag: string) => void;
+  /** False when main moved during the cut and nothing was pushed. */
+  pushRelease: (tag: string) => boolean;
   configureGitIdentity: () => void;
   now?: () => Date;
 };
@@ -486,7 +487,8 @@ export async function prepareCadenceRelease(
   return tag;
 }
 
-function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
+/** The tag once it is on origin, or null when main moved during the cut. */
+function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): string | null {
   deps.validateRelease(tag);
 
   try {
@@ -498,7 +500,7 @@ function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
   }
 
   try {
-    deps.pushRelease(tag);
+    if (deps.pushRelease(tag)) return tag;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.error(`git push failed for tag ${tag}: ${message}`);
@@ -510,11 +512,15 @@ function tagAndPush(tag: string, deps: ReleaseCadenceDeps, rev?: string): void {
     }
     process.exit(1);
   }
+  // Must not fail unnoticed: the workflow publishes any tag that is new in this checkout.
+  deps.git(`git tag -d ${tag}`);
+  deps.log(`main moved while ${tag} was being cut: nothing was pushed, and a later run cuts from the new tip.`);
+  return null;
 }
 
-async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?: string): Promise<void> {
+async function tagReleaseOnceOrFail(tag: string, deps: ReleaseCadenceDeps, rev?: string): Promise<string | null> {
   try {
-    tagAndPush(tag, deps, rev);
+    return tagAndPush(tag, deps, rev);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     deps.error(`Tagging refused for ${tag}: ${message} — tracking issue: ${TRACKING_ISSUE_TITLE}`);
@@ -636,7 +642,7 @@ async function attemptCut(args: CliArgs, deps: ReleaseCadenceDeps, headSubject: 
       if (orphan) {
         deps.log(`M8: tagging orphaned prepare commit as ${orphan}`);
         const rev = commits.find((c) => c.subject === releasePrepareSubject(orphan))?.sha;
-        await tagReleaseOnceOrFail(orphan, deps, rev);
+        if (!(await tagReleaseOnceOrFail(orphan, deps, rev))) return null;
         deps.log('');
         deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
         return orphan;
@@ -654,7 +660,7 @@ async function attemptCut(args: CliArgs, deps: ReleaseCadenceDeps, headSubject: 
   const orphan = orphanReleaseTag(headSubject);
   if (orphan && !deps.tagExists(orphan) && !deps.remoteTagExists(orphan)) {
     deps.log(`Resuming orphaned release ${orphan}: release commit at HEAD has no tag.`);
-    tagAndPush(orphan, deps);
+    if (!tagAndPush(orphan, deps)) return null;
     deps.log('');
     deps.log(`✓ Release ${orphan} cut — existing release.yml will publish the GitHub Release`);
     return orphan;
@@ -734,7 +740,7 @@ async function attemptCut(args: CliArgs, deps: ReleaseCadenceDeps, headSubject: 
     }
   }
 
-  tagAndPush(tag, deps, tagRev);
+  if (!tagAndPush(tag, deps, tagRev)) return null;
 
   deps.log('');
   deps.log(`✓ Release ${tag} cut — existing release.yml will publish the GitHub Release`);
