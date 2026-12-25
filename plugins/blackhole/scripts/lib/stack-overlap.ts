@@ -18,11 +18,11 @@ export const STACK_DEPTH_CAP = 4;
 export const REGENERATED_PATHS: ReadonlySet<string> = new Set([ROOT_DOC_INDEX_PATH]);
 
 /**
- * Hand-appended index files whose conflict is not a stack overlap while both PRs only add rows
- * (ADR-055 amendment). Unlike `REGENERATED_PATHS` no tool regenerates them, so the exemption
- * is conditional: it holds only when neither side removed or edited a line (`onlyAddsLines`).
+ * Row tables whose conflict is not a stack overlap while both PRs only add rows
+ * (ADR-055 amendments). Unlike `REGENERATED_PATHS` no tool regenerates them, so the exemption
+ * is conditional: it holds only when neither side removed or edited a row (`onlyAddsLines`).
  */
-export const APPEND_ONLY_PATHS: ReadonlySet<string> = new Set(['documentation/decisions/INDEX.md']);
+export const APPEND_ONLY_PATHS: ReadonlySet<string> = new Set(['documentation/decisions/INDEX.md', 'documentation/reference/decision-log.md']);
 
 /**
  * `files` minus the exact members of `regenerated` and, when `buildOutput` holds, every path in a
@@ -118,7 +118,7 @@ export const chainTip = (
  * base, not from the pair. It is widened with the rename sources and targets of both sides, since a
  * rename-vs-edit or rename-vs-rename conflict is reported under the source path, which a new-names
  * file list never carries; when that rename probe fails nothing is dropped. Omitted, every
- * conflicted path counts.
+ * conflicted path counts. `ownBases` as in `onlyAddsLines`; a caller that compares two PRs passes it.
  */
 export const mergeTreeVerdict = (
   git: (args: string[]) => GitResult,
@@ -128,6 +128,7 @@ export const mergeTreeVerdict = (
   appendOnly: ReadonlySet<string> = APPEND_ONLY_PATHS,
   buildOutput = false,
   touched?: ReadonlySet<string>,
+  ownBases?: readonly [readonly string[], readonly string[]],
 ): ConflictVerdict => {
   const r = git(['merge-tree', '--write-tree', '--no-messages', '--name-only', a, b]);
   if (r.code === 0) return 'clean';
@@ -139,7 +140,7 @@ export const mergeTreeVerdict = (
   const scope = touched && withRenames(git, a, b, touched);
   const relevant = scope ? conflicted.filter((f) => scope.has(f)) : conflicted;
   const rest = withoutRegenerated(relevant, regenerated, buildOutput);
-  return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f)) ? 'clean' : 'conflict';
+  return rest.every((f) => appendOnly.has(f) && onlyAddsLines(git, a, b, f, ownBases)) ? 'clean' : 'conflict';
 };
 
 /** `touched` plus both columns of every rename `a` and `b` make since their merge base; undefined when the probe fails. */
@@ -161,23 +162,58 @@ const withRenames = (git: (args: string[]) => GitResult, a: string, b: string, t
   return widened;
 };
 
-/** True when, against their merge base, both `a` and `b` add lines to `file` and delete none. Any doubt is false. */
-export const onlyAddsLines = (git: (args: string[]) => GitResult, a: string, b: string, file: string): boolean => {
-  const mb = git(['merge-base', a, b]);
-  const base = mb.stdout.trim();
-  if (mb.code !== 0 || !base) return false;
-  return [a, b].every((rev) => addsLinesSince(git, base, rev, file));
+const mergeBases = (git: (args: string[]) => GitResult, a: string, b: string): string[] => {
+  const r = git(['merge-base', '--all', a, b]);
+  return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+};
+
+/** The `commits` that no other commit of `within` contains. One git cannot place stays. */
+const notContainedIn = (git: (args: string[]) => GitResult, within: string[], commits: string[]): string[] =>
+  [...new Set(commits)].filter((c) => !within.some((w) => w !== c && git(['merge-base', '--is-ancestor', c, w]).code === 0));
+
+/**
+ * True when both `a` and `b` only add lines to `file` (`addsLinesSince`), measured against every merge base of the
+ * pair and, with `ownBases` (`prBaseRevs` of `a` and of `b`), against each side's merge bases with its own. The
+ * pair alone is not enough: a row that landed after the older side forked is missing from the pair's merge base, so
+ * a younger side that edits or removes it would look like a pure addition. A base is left out when a newer one of the
+ * pair, or of the side's target branch (the last of its own bases), contains it: what lies between the two is shared by
+ * both sides or has landed. The tip of a parent PR leaves nothing out, since what the parent did to a row is still open.
+ * Any doubt is false.
+ */
+export const onlyAddsLines = (
+  git: (args: string[]) => GitResult,
+  a: string,
+  b: string,
+  file: string,
+  ownBases?: readonly [readonly string[], readonly string[]],
+): boolean => {
+  const pair = mergeBases(git, a, b);
+  if (pair.length === 0) return false;
+  return [a, b].every((rev, i) => {
+    const own = ownBases?.[i].map((base) => mergeBases(git, base, rev));
+    if (own && (own.length === 0 || own.some((found) => found.length === 0))) return false;
+    return notContainedIn(git, [...pair, ...(own?.at(-1) ?? [])], [...pair, ...(own ?? []).flat()]).every((base) => addsLinesSince(git, base, rev, file));
+  });
 };
 
 /**
- * True when `rev` adds lines to `file` and deletes none since `base`. Absent at the base means the
- * file is created, an add/add conflict candidate and never a row addition. Any doubt is false.
+ * True when `rev` adds lines to `file` and deletes none since `base`, a new `last_updated:` date aside: the writer
+ * of the decision log sets that line to the day of the run, so the first append of a day replaces it. Absent at the
+ * base means the file is created, an add/add conflict candidate and never a row addition. Any doubt is false.
  */
 const addsLinesSince = (git: (args: string[]) => GitResult, base: string, rev: string, file: string): boolean => {
   if (git(['cat-file', '-e', `${base}:${file}`]).code !== 0) return false;
   const r = git(['diff', '--numstat', '--no-renames', base, rev, '--', file]);
   const m = /^(\d+)\t(\d+)\t/.exec(r.stdout);
-  return r.code === 0 && m !== null && Number(m[1]) > 0 && Number(m[2]) === 0;
+  if (r.code !== 0 || m === null) return false;
+  const [added, deleted] = [Number(m[1]), Number(m[2])];
+  return added > deleted && (deleted === 0 || (deleted === 1 && replacesDate(git, base, rev, file)));
+};
+
+/** True when the diff of `file` replaces one `last_updated:` date line by another in place: a hunk of exactly these two lines. */
+const replacesDate = (git: (args: string[]) => GitResult, base: string, rev: string, file: string): boolean => {
+  const r = git(['diff', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', base, rev, '--', file]);
+  return r.code === 0 && /^@@ -\d+ \+\d+ @@.*\n-last_updated: \d{4}-\d{2}-\d{2}\n\+last_updated: \d{4}-\d{2}-\d{2}$/m.test(r.stdout);
 };
 
 /**
@@ -213,13 +249,17 @@ export const verifiedPrMergeTree = (
   refPrefix: string,
   me: { number: number; headSha: string; files?: readonly string[] | null },
   other: { number: number; headSha: string; files?: readonly string[] | null },
+  baseRevsOf: (pr: number) => readonly string[],
   buildOutput = false,
 ): ConflictVerdict => {
   for (const pr of [me, other]) {
     const r = git(['rev-parse', '--verify', '--quiet', `${refPrefix}${pr.number}^{commit}`]);
     if (r.code !== 0 || r.stdout.trim() !== pr.headSha) return 'unknown';
   }
-  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other));
+  return mergeTreeVerdict(git, `${refPrefix}${me.number}`, `${refPrefix}${other.number}`, REGENERATED_PATHS, APPEND_ONLY_PATHS, buildOutput, sharedFiles(me, other), [
+    baseRevsOf(me.number),
+    baseRevsOf(other.number),
+  ]);
 };
 
 export type StackEdgeFields = { pr?: number | null; stacked_on?: number | null; stacked_on_pr?: number | null };

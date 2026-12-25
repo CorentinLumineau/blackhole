@@ -512,6 +512,72 @@ describe('one pull request that closes several issues', () => {
     }
   });
 
+  test('a trunk wait on one entry stops every step of the pull request, whichever entry has it', () => {
+    const steps: QueueIssue[] = [approved, { ...approved, notes: 'ci-red' }, facts('NEEDS_CHANGES'), {}];
+    for (const step of steps) {
+      for (const [issues, holder, other] of both(shared({ ...approved, status: 'blocked', notes: 'waiting-on-trunk-fix #9' }), shared(step))) {
+        const plan = wave({ ...issues, '3': fresh(5) }, gates);
+        expect(plan.actions).toEqual([]);
+        expect(nums(plan.units)).toEqual([3]);
+        expect(reasonOf(plan, holder)).toBe('trunk-fix');
+        expect(detailOf(plan, other)).toEqual([`r#${holder}`]);
+        expect(checkBatch({ ...issues, '3': fresh(5) }, [3])).toMatchObject({ ok: true, skipped: [] });
+      }
+    }
+  });
+
+  const waiting = { ...approved, ...watch('awaiting-ci', 50) };
+
+  test.each<[string, QueueIssue, string]>([
+    ['a CI wait', waiting, 'awaiting-ci'],
+    ['a stuck CI wait', { ...waiting, ci_watch: { ...waiting.ci_watch!, stuck: true } }, 'owner'],
+  ])('%s on one entry holds back the merge and no earlier step', (_name, waits, reason) => {
+    for (const [issues, holder, other] of both(shared(waits), shared(approved))) {
+      const plan = wave(issues, gates);
+      expect(plan.actions).toEqual([]);
+      expect(reasonOf(plan, holder)).toBe(reason);
+      expect(detailOf(plan, other)).toEqual([`r#${holder}`]);
+    }
+    for (const [issues, , open] of both(shared(waits), shared({ ...approved, notes: 'ci-red' }))) {
+      expect(wave(issues, gates).units.map((u) => [u.issue, u.step])).toEqual([[open, 'ci-fix']]);
+    }
+  });
+
+  test('a CI wait read on another pull request holds nothing', () => {
+    for (const [issues] of both(shared({ ...approved, ...watch('awaiting-ci', 49) }), shared(approved))) {
+      expect(wave(issues, gates).actions.map((a) => a.action)).toEqual(['merge-gate']);
+    }
+  });
+
+  test.each<[string, QueueIssue]>([
+    ['another lane', { notes: 'another lane: cursor' }],
+    ['another session', { notes: 'another session: s2' }],
+    ['a pull request the forge could not read', facts('LGTM', true, 'unknown')],
+  ])('a CI wait left on an entry the drain no longer reads (%s) holds nothing', (_name, extra) => {
+    for (const [issues, , free] of both(shared({ ...waiting, ...extra }), shared({ ...approved, ...watch('ready', 50) }))) {
+      expect(wave(issues, gates).actions.map((a) => [a.issue, a.action])).toEqual([[free, 'merge-gate']]);
+    }
+  });
+
+  test('an issue without a route is still routed beside a trunk wait, and its own CI wait holds back the merge', () => {
+    const unrouted = (extra: QueueIssue = {}): QueueIssue => ({ ...shared({ ...approved, ...extra }), route: undefined });
+    for (const [issues, bare] of [
+      ...both(unrouted(), shared({ ...approved, status: 'blocked', notes: 'waiting-on-trunk-fix #9' })),
+      ...both(unrouted(watch('awaiting-ci', 50)), shared(approved)),
+    ]) {
+      const plan = wave(issues, gates);
+      expect(plan.actions).toEqual([]);
+      expect(plan.units.map((u) => [u.issue, u.step])).toEqual([[bare, 'router']]);
+    }
+  });
+
+  test('a trunk wait for an issue of the same pull request does not make it wait for itself', () => {
+    for (const [first, fix] of [[1, 2], [2, 1]]) {
+      const issues = { [first]: shared({ ...approved, status: 'blocked', notes: `waiting-on-trunk-fix #${fix}` }), [fix]: shared(approved) };
+      expect(wave(issues, gates).actions.map((a) => [a.issue, a.action])).toEqual([[fix, 'merge-gate']]);
+    }
+  });
+
   test('a hold of one issue alone does not reach the others', () => {
     const { route: _none, ...bare } = shared(approved);
     for (const own of [shared({ ...approved, notes: 'another lane: cursor' }), { ...bare, router_attempts: 99 }]) {

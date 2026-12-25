@@ -59,7 +59,9 @@ A conflict hunk is **mechanical** iff it matches one of:
 3. **Pure two-sided insertion.** Both `<<<<<<<`/`>>>>>>>` sides *add* content at the same anchor
    point and neither side deletes or modifies a line the other side also touches (e.g.
    changelog/list appends). Resolution: keep both insertions, ours-then-theirs order, remove
-   conflict markers.
+   conflict markers. **Exception, an `APPEND_ONLY_PATHS` file (ADR-055)**: its table is sorted by id, so put
+   the kept rows in ascending id order, whichever side they come from. A hunk where both sides replaced
+   only the `last_updated:` date belongs here too: keep one line, with the later date.
 4. **Import-block reordering** with no changed import targets — only ordering/whitespace differs
    within an import/require block. Resolution: keep the union of imports, run the project's
    format/lint autofix command to normalize order.
@@ -112,8 +114,8 @@ The gap every id eventually lands in past the table's current maximum — the ta
 every future id shares, so the residual case is concretely: two concurrent branches whose new ids
 both exceed every id already in the table. That case is narrower than the pre-fix baseline (it
 needs both ids to be the campaign's two highest in flight, not merely two ids that differ) and it
-is already classification item 3 above — mechanical, not semantic — so it still resolves for free
-once flagged.
+is already classification item 3 above — mechanical, not semantic — so it resolves by keeping both
+rows in ascending id order.
 
 **Do not extend either technique — sorted insert or a `merge=union` `.gitattributes` driver — to
 a table where a row can be *modified* in place, only to one where rows are only ever added.**
