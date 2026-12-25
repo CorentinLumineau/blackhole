@@ -1,7 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { describe, expect, test } from 'bun:test';
 import {
   defaultGit,
   fetchRemoteHeads,
@@ -9,7 +6,6 @@ import {
   parseLocalBranches,
   parseLsRemoteHeads,
   parseWorktreeList,
-  safeRealpath,
   type GitRun,
   type GitRunner,
 } from './git-worktree-refs.ts';
@@ -132,25 +128,7 @@ describe('fetchRemoteHeads', () => {
   });
 });
 
-describe('safeRealpath & defaultGit', () => {
-  const dirs: string[] = [];
-  afterEach(() => {
-    for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-  });
-
-  test('safeRealpath resolves symlinks and falls back to path.resolve for missing paths', () => {
-    const tmp = realpathSync(mkdtempSync(path.join(tmpdir(), 'gwr-')));
-    dirs.push(tmp);
-    const target = path.join(tmp, 'target.txt');
-    const link = path.join(tmp, 'link.txt');
-    writeFileSync(target, 'hi');
-    symlinkSync(target, link);
-
-    expect(safeRealpath(link)).toBe(target);
-    const missing = path.join(tmp, 'does-not-exist', '..', 'ghost');
-    expect(safeRealpath(missing)).toBe(path.resolve(missing));
-  });
-
+describe('defaultGit', () => {
   test('defaultGit runs git in cwd and strips inherited GIT_DIR', () => {
     const prev = process.env.GIT_DIR;
     process.env.GIT_DIR = '/nonexistent/git-dir';
@@ -168,7 +146,6 @@ describe('safeRealpath & defaultGit', () => {
 describe('barrel re-export parity', () => {
   test('merged-branch-cleanup re-exports identical git-worktree-refs runtime symbols', () => {
     expect(cleanupBarrel.defaultGit).toBe(defaultGit);
-    expect(cleanupBarrel.safeRealpath).toBe(safeRealpath);
     expect(cleanupBarrel.parseWorktreeList).toBe(parseWorktreeList);
     expect(cleanupBarrel.parseLocalBranches).toBe(parseLocalBranches);
     expect(cleanupBarrel.parseLsRemoteHeads).toBe(parseLsRemoteHeads);

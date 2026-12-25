@@ -1,5 +1,3 @@
-import * as fs from 'fs';
-import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { GIT_REPO_ENV_VARS } from './git-env-guard.ts';
 import { gitFailureText, gitSpawnGuard } from './git-network.ts';
@@ -25,15 +23,6 @@ export const defaultGit: GitRunner = (cwd, args) => {
     stdout: res.stdout ?? '',
     stderr: gitFailureText(res),
   };
-};
-
-/** `fs.realpathSync` that returns the resolved input path when realpath cannot be resolved. */
-export const safeRealpath = (p: string): string => {
-  try {
-    return fs.realpathSync(p);
-  } catch {
-    return path.resolve(p);
-  }
 };
 
 const applyWorktreeField = (entry: WorktreeEntry, line: string): void => {

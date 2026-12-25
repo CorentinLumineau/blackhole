@@ -1,3 +1,5 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { isCampaignWorkerBranch } from './campaign-branch.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
 import { indexClosedPrs, indexOpenPrs, prListReader, type PrReads } from './branch-cleanup-prs.ts';
@@ -8,7 +10,6 @@ import {
   parseLocalBranches,
   parseLsRemoteHeads,
   parseWorktreeList,
-  safeRealpath,
   type GitRun,
   type GitRunner,
   type LocalBranchInfo,
@@ -17,8 +18,17 @@ import {
 } from './git-worktree-refs.ts';
 import { assessWorktreeRemoval, type PrListReader, type RemovalContext, type RemovalRefusal, type StaleWorktreeReport } from './worktree-removal.ts';
 
-export { defaultGit, parseLocalBranches, parseLsRemoteHeads, parseWorktreeList, prListReader, safeRealpath };
+export { defaultGit, parseLocalBranches, parseLsRemoteHeads, parseWorktreeList, prListReader };
 export type { GitRun, GitRunner, LocalBranchInfo, PrReads, WorktreeEntry };
+
+/** `fs.realpathSync` that returns the resolved input path when realpath cannot be resolved. */
+export const safeRealpath = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
 
 export type StepOutcome =
   | 'removed' | 'deleted' | 'already-absent' | 'not-applicable'
