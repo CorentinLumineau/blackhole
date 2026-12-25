@@ -79,8 +79,8 @@ export function selectReviewFindings(
 ): LedgerFinding[] {
   const candidates = ledger.findings.filter(
     (f) =>
-      f.issue_ref === issueNumber &&
-      (f.phase === 'review' || f.pr_ref === prNumber),
+      // A review of a PR that closes several issues is recorded on one of them.
+      (f.phase === 'review' && f.pr_ref === prNumber) || (f.issue_ref === issueNumber && (f.phase === 'review' || f.pr_ref === prNumber)),
   );
 
   const byKey = new Map<string, LedgerFinding>();

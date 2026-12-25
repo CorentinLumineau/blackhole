@@ -30,14 +30,15 @@ label failure writes `label-missing`. The queue write that records the finished 
 
 ```
 function mergeEligible(issue, queue, config):
+    members = openIssuesOfPr(queue.issues, issue.pr)    # scripts/lib/campaign-status/queue.ts; one merge lands every open issue of the PR
     # Condition 1 — explicit hold
-    if issue.merge_hold == true:
+    if any(m.merge_hold == true for m in members):
         return false
 
     # Condition 2 — unresolved merge-order predecessors
-    for dep_number in issue.merge_after:
+    for dep_number in [n for m in members for n in m.merge_after]:
         dep = queue.issues[dep_number]
-        if dep.status not in ["merged", "closed"]:
+        if dep.pr != issue.pr and dep.status not in ["merged", "closed"]:  # the same `pr` lands in the same merge
             return false
 
     # Condition 3 — gated-batch sibling wait (only when merge_mode: gated-batch)
@@ -54,17 +55,16 @@ function mergeEligible(issue, queue, config):
 
 Evaluate the three conditions **in this order** and **short-circuit** on the first `false` — cheap
 local reads first (`merge_hold`, then `merge_after` against already-synced `queue.json` state), the
-scope-wide gated-batch scan last (only needed when the field-level checks already pass). Evaluation
-order does not change the result: any single failing condition makes the issue ineligible regardless
-of which one is checked first (see Edge Cases § Hold + unresolved `merge_after` below).
+scope-wide gated-batch scan last (only needed when the field-level checks already pass). The order does
+not change the result: any failing condition makes the issue ineligible (Edge Cases § Hold + unresolved `merge_after`).
 
 `isLgtm(issue)` is `review-core.md` § LGTM definition, unchanged — gated-batch
 does not define a second notion of "reviewed".
 
 ### Condition 1 — `merge_hold`
 
-Pure boolean read. `true` unconditionally blocks the merge regardless of LGTM status, `merge_after`,
-or `merge_mode`. This is the direct "flag to not merge" mechanism the ADR exists to add.
+Pure boolean read. `true` on any issue of the PR blocks the merge regardless of LGTM status, `merge_after`, or `merge_mode`.
+`wave-plan.ts` plans no merge action for such a PR (`prCarrier`), nor for one where any issue waits on the owner.
 
 ### Condition 2 — `merge_after` resolution
 

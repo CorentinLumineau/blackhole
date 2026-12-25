@@ -12,7 +12,7 @@ import { addDecision } from './campaign-status/record.ts';
 import { receiptId } from './wave-plan.ts';
 import type { OwnerDecision } from './campaign-status/types.ts';
 import { answeredHolds } from './owner-hold.ts';
-import { git, listStateFiles, mergeDecisionFiles, mergeDecisionsOnDisk, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, STATE_BRANCH } from './state-branch.ts';
+import { git, listStateFiles, mergeDecisionFiles, mergeDecisionsOnDisk, mergeAppendOnlyLog, mergeFindingsLedgerJson, mergeQueueJson, pullState, pushState, readBlobs, STATE_BRANCH } from './state-branch.ts';
 import { runGit, withTempDir } from './test-fixtures.ts';
 
 const STATE: Record<string, string | Buffer> = {
@@ -2214,7 +2214,7 @@ describe('decision files are written under decisions.lock', () => {
     const held: boolean[] = [];
     const real = childProcess.spawnSync;
     const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: object) => {
-      if (args[0] === 'cat-file' && args[1] === 'blob') held.push(fs.existsSync(path.join(repo, '.blackhole/.tmp/decisions.lock')));
+      if (args[0] === 'cat-file' && (args[1] === 'blob' || args[1] === '--batch')) held.push(fs.existsSync(path.join(repo, '.blackhole/.tmp/decisions.lock')));
       return real(cmd, args, opts);
     }) as typeof childProcess.spawnSync);
     try {
@@ -2280,5 +2280,151 @@ describe('merging hunt_state', () => {
 
   test('a ledger without hunt_state gets none', () => {
     expect(mergeFindingsLedgerJson(ledger(), ledger(), ledger())).not.toHaveProperty('hunt_state');
+  });
+});
+
+describe('readBlobs (#3222)', () => {
+  const withRepo = (files: Record<string, string | Buffer>, fn: (repo: string) => void) =>
+    withTempDir('read-blobs-', (dir) => {
+      runGit(dir, ['init', '--quiet', '-b', 'main']);
+      runGit(dir, ['config', 'user.email', 't@example.com']);
+      runGit(dir, ['config', 'user.name', 'T']);
+      write(dir, files);
+      runGit(dir, ['add', '.']);
+      runGit(dir, ['commit', '--quiet', '-m', 'seed']);
+      fn(dir);
+    });
+
+  test('short-circuits on empty specs without spawning git', () => {
+    const spy = spyOn(childProcess, 'spawnSync');
+    try {
+      expect(readBlobs('/nonexistent', [])).toEqual([]);
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test('reads single, multiple, empty, multibyte UTF-8, embedded newlines, and binary blobs in one git spawn', () => {
+    const files: Record<string, string | Buffer> = {
+      'single.txt': 'hello',
+      'empty.txt': '',
+      'utf8.md': 'café 🚀 日本語\nline2\r\nline3\n\n',
+      'dir/with space.txt': 'spaced\nno-trailing-nl',
+      'raw.bin': Buffer.from([0, 255, 10, 13, 128, 10, 0]),
+    };
+    withRepo(files, (repo) => {
+      expect(readBlobs(repo, ['HEAD:single.txt'])).toEqual([Buffer.from('hello')]);
+
+      const specs = Object.keys(files).map((rel) => `HEAD:${rel}`);
+      const real = childProcess.spawnSync;
+      let batchCalls = 0;
+      const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: object) => {
+        if (cmd === 'git' && args[0] === 'cat-file' && args[1] === '--batch') batchCalls++;
+        return real(cmd, args, opts);
+      }) as typeof childProcess.spawnSync);
+      try {
+        const blobs = readBlobs(repo, specs);
+        expect(batchCalls).toBe(1);
+        expect(blobs).toEqual(Object.values(files).map((v) => Buffer.from(v)));
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  test('throws on missing ref, non-blob object, or spec containing a newline', () => {
+    withRepo({ 'a.txt': 'ok\n' }, (repo) => {
+      expect(() => readBlobs(repo, ['HEAD:a.txt', 'HEAD:missing.txt'])).toThrow(/HEAD:missing\.txt.*missing/);
+      expect(() => readBlobs(repo, ['HEAD'])).toThrow(/expected blob, got commit/);
+      expect(() => readBlobs(repo, ['HEAD^{tree}'])).toThrow(/expected blob, got tree/);
+      expect(() => readBlobs(repo, ['HEAD:a.txt\nHEAD:b.txt'])).toThrow(/contains newline/);
+    });
+  });
+
+  test('throws on truncated output, non-zero exit, or spawn error', () => {
+    const mockSpawn = (ret: Partial<ReturnType<typeof childProcess.spawnSync>>) =>
+      spyOn(childProcess, 'spawnSync').mockReturnValue({
+        pid: 1,
+        output: [],
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.alloc(0),
+        status: 0,
+        signal: null,
+        ...ret,
+      } as ReturnType<typeof childProcess.spawnSync>);
+
+    for (const [label, ret, pattern] of [
+      ['truncated payload', { stdout: Buffer.from('0'.repeat(40) + ' blob 10\nabc\n') }, /truncated output/],
+      ['bad trailing byte', { stdout: Buffer.from('0'.repeat(40) + ' blob 3\nabcX') }, /missing trailing newline/],
+      ['trailing bytes', { stdout: Buffer.from('0'.repeat(40) + ' blob 3\nabc\nextra') }, /unexpected trailing bytes/],
+      ['non-zero exit', { status: 128, stderr: Buffer.from('fatal: bad object\n') }, /fatal: bad object/],
+      ['spawn error', { error: Object.assign(new Error('ENOBUFS'), { code: 'ENOBUFS' }) }, /ENOBUFS/],
+    ] as const) {
+      const spy = mockSpawn(ret);
+      try {
+        expect(() => readBlobs('/repo', ['HEAD:a.txt']), label).toThrow(pattern);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  test('pullState and takeRemoteChanges batch multi-file reads into a single git cat-file --batch call', () => {
+    withRemote((clone) => {
+      const a = clone('a');
+      const b = clone('b');
+      const initial: Record<string, string | Buffer> = {
+        '.blackhole/queue.json': JSON.stringify({ refreshed_at: '2026-12-10T10:00:00Z', issues: { '1': { status: 'ready' } } }, null, 2) + '\n',
+        '.blackhole/plans/issue-1.md': '# Plan 1 — café 🚀\nline 2\r\n',
+        '.blackhole/plans/issue-2.md': '# Plan 2\n',
+        '.blackhole/staged/1/data.bin': Buffer.from([0, 1, 10, 13, 255]),
+      };
+      write(a, initial);
+      expect(pushState(a, 'seed').status).toBe('pushed');
+
+      const countCatFile = (fn: () => void) => {
+        const real = childProcess.spawnSync;
+        const calls: string[][] = [];
+        const spy = spyOn(childProcess, 'spawnSync').mockImplementation(((cmd: string, args: string[], opts: object) => {
+          if (cmd === 'git' && args[0] === 'cat-file' && (args[1] === 'blob' || args[1] === '--batch')) calls.push([...args]);
+          return real(cmd, args, opts);
+        }) as typeof childProcess.spawnSync);
+        try {
+          fn();
+        } finally {
+          spy.mockRestore();
+        }
+        return calls;
+      };
+
+      const pullCalls = countCatFile(() => {
+        expect(pullState(b).status).toBe('restored');
+      });
+      expect(pullCalls).toEqual([['cat-file', '--batch']]);
+      for (const [rel, expected] of Object.entries(initial)) {
+        expect(fs.readFileSync(path.join(b, rel)).equals(Buffer.from(expected))).toBe(true);
+      }
+
+      // Remote (a) adds/edits multiple non-merged state files; b edits queue.json and pushes (triggering takeRemoteChanges).
+      const remoteUpdates: Record<string, string | Buffer> = {
+        '.blackhole/plans/issue-1.md': '# Plan 1 updated — 日本語\n',
+        '.blackhole/plans/issue-3.md': '# Plan 3\nwith\nnewlines',
+        '.blackhole/staged/3/raw.bin': Buffer.from([255, 0, 10, 128]),
+      };
+      write(a, remoteUpdates);
+      expect(pushState(a, 'remote multi-file update').status).toBe('pushed');
+
+      write(b, {
+        '.blackhole/queue.json': JSON.stringify({ refreshed_at: '2026-12-10T10:01:00Z', issues: { '1': { status: 'merged' } } }, null, 2) + '\n',
+      });
+      const pushCalls = countCatFile(() => {
+        expect(pushState(b, 'b merges and takes remote changes').status).toBe('pushed');
+      });
+      expect(pushCalls.filter((args) => args[1] === '--batch')).toHaveLength(1);
+      for (const [rel, expected] of Object.entries(remoteUpdates)) {
+        expect(fs.readFileSync(path.join(b, rel)).equals(Buffer.from(expected))).toBe(true);
+      }
+    });
   });
 });

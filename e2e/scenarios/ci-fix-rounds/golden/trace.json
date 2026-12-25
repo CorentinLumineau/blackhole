@@ -67,7 +67,7 @@
       "--issue",
       "8",
       "--pr",
-      "12",
+      "13",
       "--head",
       "<sha:1>",
       "--diagnosis-file",
