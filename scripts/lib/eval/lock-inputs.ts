@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { expandIncludes, parseFrontmatterFields, parseMdFrontmatter } from '../build/content.ts';
-import { expandVcodeTableKey, readComposedAgentDoc } from '../check-common.ts';
+import { expandVcodeTableKey, parseVcodeTableRows, readComposedAgentDoc } from '../check-common.ts';
 import { markdownHeadings, sectionEnd } from '../markdown-headings.ts';
 import { VCODES_PATH } from './enforcement-inventory.ts';
 import { fileSha256, sha256Text } from './fixture-spec.ts';
@@ -75,14 +75,7 @@ export function readVcodeRowLines(repoRoot: string, cache?: LockBuildCache): Map
   if (cache) {
     cache.fileHashes.set(path.resolve(abs), sha256Text(raw));
   }
-  const map = new Map<string, string>();
-  for (const line of raw.toString('utf-8').split('\n')) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const code = cells[1];
-    if (code.startsWith('V-')) map.set(code, line.trim());
-  }
+  const map = new Map(parseVcodeTableRows(raw.toString('utf-8')).map((r) => [r.code, r.rawLine]));
   if (cache) cache.vcodeLines = map;
   return map;
 }

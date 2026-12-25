@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { parseVcodeTableRows } from './check-common.ts';
 import { MERCURE_SEVERITY_TIERS } from './worker-json/constants.ts';
 
 export type VcodeSnapshotEntry = {
@@ -48,14 +49,9 @@ export const parseBlackholeVcodeRecords = (
   expandKey: (key: string) => string[],
 ): Map<string, LocalVcodeRecord> => {
   const map = new Map<string, LocalVcodeRecord>();
-  for (const line of vcodesContent.split('\n')) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').map((c) => c.trim());
-    if (cells.length < 6) continue;
-    const key = cells[1];
-    if (!key.startsWith('V-')) continue;
-    for (const code of expandKey(key)) {
-      map.set(code, { rule: cells[2], severity: cells[3] });
+  for (const row of parseVcodeTableRows(vcodesContent)) {
+    for (const code of expandKey(row.code)) {
+      map.set(code, { rule: row.rule, severity: row.severity });
     }
   }
   return map;

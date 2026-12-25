@@ -217,26 +217,32 @@ export const listFiles = (dir: string, ext = '.md'): string[] => {
   return fs.readdirSync(full).filter((f) => f.endsWith(ext));
 };
 
-// Issue #570/#567/#565 batch: `blackhole-vcodes.md`'s `| Code | Rule | Severity | Primary
-// enforcement site |` table needs one shared {code, severity, site}[] extraction — consumed by
-// both vcode-severity-sync.check.ts and vcode-citation.check.ts — rather than two divergent
-// parsers (V-INT-02). Same split('|').map(trim) + length-guard row idiom as parseIndexTableRows
-// below (this table's row shape differs, the technique doesn't) and ground-truth.check.ts's
-// parseVcodeEnforcementSites (this exact table, narrower {code, site} extraction for
-// V-GROUND-02): skip non-`|`-leading lines; split on `|` and trim; the first data cell's `V-`
-// prefix discriminates a real row from header/separator rows (whose first cell is `Code`/`:---:`
-// and never starts with `V-`).
-export const parseVcodeTableRows = (
-  vcodesContent: string,
-): { code: string; severity: string; site: string }[] => {
-  const rows: { code: string; severity: string; site: string }[] = [];
-  for (const line of vcodesContent.split('\n')) {
-    if (!line.trim().startsWith('|')) continue;
-    const cells = line.split('|').map((c) => c.trim());
+export interface VcodeTableRow {
+  code: string;
+  rule: string;
+  severity: string;
+  site: string;
+  /** 1-indexed line number in `vcodesContent`. */
+  line: number;
+  /** Trimmed raw markdown table row line. */
+  rawLine: string;
+}
+
+// `blackhole-vcodes.md`'s `| Code | Rule | Severity | Primary enforcement site |` table parser:
+// single shared extraction for all checks, eval inventory/lock builders, and V-code parity (V-INT-02).
+// Skips non-`|`-leading lines, splits on `|` and trims; the first data cell's `V-` prefix
+// discriminates real rows from header/separator rows.
+export const parseVcodeTableRows = (vcodesContent: string): VcodeTableRow[] => {
+  const rows: VcodeTableRow[] = [];
+  const lines = vcodesContent.split('\n');
+  for (let i = 0; i < lines.length; i += 1) {
+    const rawLine = lines[i].trim();
+    if (!rawLine.startsWith('|')) continue;
+    const cells = lines[i].split('|').map((c) => c.trim());
     if (cells.length < 6) continue;
     const code = cells[1];
     if (!code.startsWith('V-')) continue;
-    rows.push({ code, severity: cells[3], site: cells[4] });
+    rows.push({ code, rule: cells[2], severity: cells[3], site: cells[4], line: i + 1, rawLine });
   }
   return rows;
 };
