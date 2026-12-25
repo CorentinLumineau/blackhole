@@ -129,6 +129,16 @@ describe('planRepair & planRestack', () => {
     expect(gt.refusal).toBeNull();
     expect(gt.commands[3]).toBe('gt api --host git.example -X PATCH repos/o/r/pulls/200 --input - (stdin {"base":"p"})');
   });
+
+  test('refuses dry-run planning for forges without a retarget channel such as gitlab', () => {
+    const glRepair = planRepair(sampleChild(), 'main', 'o/r', '/repo', 'gitlab');
+    expect(glRepair.commands).toEqual([]);
+    expect(glRepair.refusal).toBe('no retarget channel for forge "gitlab"');
+
+    const glRestack = planRestack(sampleChild(), 'parent', 'o/r', '/repo', 'gitlab');
+    expect(glRestack.commands).toEqual([]);
+    expect(glRestack.refusal).toBe('no retarget channel for forge "gitlab"');
+  });
 });
 
 describe('issueOfPr, issueOfBranch & recordStackEdge', () => {

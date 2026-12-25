@@ -1,14 +1,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Flags } from '../argv-flags.ts';
-import { qualifiedRepo } from '../forge-adapter/gt-cli.ts';
-import { campaignSlug, prRowFetcher, readPrLanding, type PrLanding, type PrRowFetcher } from '../forge-adapter/pr-landing.ts';
+import { prRowFetcher, readPrLanding, type PrLanding, type PrRowFetcher } from '../forge-adapter/pr-landing.ts';
 import type { ForgeType } from '../forge-adapter/types.ts';
 import { readOriginUrl } from '../forge-detection.ts';
 import { readJsonFile } from '../fs.ts';
 import { forgeParentState } from '../stack-lifecycle.ts';
 import { realGit, type ForgeParentState, type GitRunner } from '../stack-merge.ts';
 import { validateStateWrite } from '../state-write-guard.ts';
+import { stackRepairForgeOps } from './forge-ops.ts';
 import type { QueueJson } from './plan.ts';
 
 // Shared runtime context helpers for stack-repair commands: queue I/O, CLI flag/forge/checkout
@@ -41,14 +41,15 @@ export const checkoutOf = (flags: Flags): string => {
 /** `flags` with the `--repo-slug` on the instance of the campaign (`campaignSlug`). */
 export const onCampaignInstance = (flags: Flags): Flags => {
   const slug = flags['repo-slug'];
-  if (typeof slug !== 'string' || forgeOf(flags) !== 'gitea') return flags;
+  if (typeof slug !== 'string') return flags;
   const queue = typeof flags.queue === 'string' ? flags.queue : undefined;
-  return { ...flags, 'repo-slug': campaignSlug('gitea', slug, { queue, checkout: checkoutOf(flags) }) };
+  const qualified = stackRepairForgeOps(forgeOf(flags)).campaignInstanceSlug(slug, { queue, checkout: checkoutOf(flags) });
+  return qualified === slug ? flags : { ...flags, 'repo-slug': qualified };
 };
 
 /** The slug a printed command carries: on Gitea it names the instance the script itself would call. */
 export const printedSlug = (forge: ForgeType, repo: string, checkout: string): string =>
-  forge === 'gitea' ? qualifiedRepo({ repo, checkout }) : repo;
+  stackRepairForgeOps(forge).printedSlug(repo, checkout);
 
 const FORCED_LANDING: Record<string, PrLanding> = {
   open: { state: 'open', mergedAt: null, mergeCommitSha: null },
