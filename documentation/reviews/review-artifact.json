@@ -1,8 +1,0 @@
-{
-  "targetPath": "documentation/reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md",
-  "slug": "kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta",
-  "markdown": "---\ntype: review\nsummary: \"Review artifact for issue #3222 (LGTM)\"\nstatus: current\nreview_trigger: \"on file change\"\ncreated: 2026-12-25\nlast_updated: 2026-12-25\nissue: 3222\n---\n\n# Review: `antigravity/issue-3222` (11c5bce)\n\n**Verdict: LGTM** — 0 BLOCK, 0 WARN at merge-readiness.\n\nDiff: PR #3234, branch `antigravity/issue-3222`.\n\n## Quality gates — campaign review aggregate\n\n| Gate | Result |\n|---|---|\n| Findings ledger | 0 BLOCK/WARN row(s) for issue #3222 |\n\n## Findings\n\n_No BLOCK/WARN findings at merge-readiness._\n\n",
-  "indexRow": "| reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |",
-  "verdict": "LGTM",
-  "findingsCount": 0
-}
