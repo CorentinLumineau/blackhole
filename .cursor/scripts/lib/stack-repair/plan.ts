@@ -1,10 +1,10 @@
 import { parseCampaignWorkerBranch } from '../campaign-branch.ts';
-import { giteaApiSlug } from '../forge-adapter/gitea.ts';
 import { readPrHeadRef, readPrHeadSha, type PrRowFetcher } from '../forge-adapter/pr-landing.ts';
 import type { ForgeType } from '../forge-adapter/types.ts';
 import { childBranchFor } from '../stack-merge.ts';
 import { effectiveParent } from '../stack-overlap.ts';
 import { isValidBranchRef, uniqueLaneFromLabels } from '../stack-parent.ts';
+import { stackRepairForgeOps } from './forge-ops.ts';
 
 // Pure stack-repair domain model: queue/branch/child resolution, stack-edge mutations, and
 // dry-run command planning. No filesystem writes or forge mutations live here.
@@ -149,17 +149,6 @@ export const deriveParentTips = (
 
 export type RepairPlan = { child: StackedChild; commands: string[]; refusal: string | null };
 
-/** The retarget PATCH and its read-back, spelled for the forge's REST channel (`gh api` or `gt api`). */
-const retargetCommands = (forge: ForgeType, repoSlug: string, pr: number, base: string): string[] => {
-  if (forge !== 'gitea') return [`gh api -X PATCH repos/${repoSlug}/pulls/${pr} -f base=${base}`, `gh api repos/${repoSlug}/pulls/${pr} --jq .base.ref`];
-  const host = repoSlug.split('/').slice(0, -2).join('/');
-  const api = host ? `gt api --host ${host}` : 'gt api';
-  return [
-    `${api} -X PATCH repos/${giteaApiSlug(repoSlug)}/pulls/${pr} --input - (stdin ${JSON.stringify({ base })})`,
-    `${api} repos/${giteaApiSlug(repoSlug)}/pulls/${pr} (compare .base.ref)`,
-  ];
-};
-
 /**
  * The exact command sequence for one child, in execution order, for a parent that landed as new
  * commits. A parent merged with a merge commit stops after the read-back: the child already
@@ -182,11 +171,15 @@ export const planRepair = (child: StackedChild, base: string, repoSlug: string, 
   if (child.pr === null) {
     return { child, commands: [], refusal: `no PR recorded for #${child.issue} — nothing to retarget` };
   }
+  const retarget = stackRepairForgeOps(forge).retargetCommands(repoSlug, child.pr, base);
+  if (retarget === null) {
+    return { child, commands: [], refusal: `no retarget channel for forge "${forge}"` };
+  }
   return {
     child,
     commands: [
       `git -C ${repoRoot} fetch origin ${base}`,
-      ...retargetCommands(forge, repoSlug, child.pr, base),
+      ...retarget,
       `git -C ${repoRoot} merge-tree --write-tree --name-only --merge-base=${child.parentTipSha} ${child.branch} origin/${base}`,
       `git -C ${repoRoot} commit-tree <tree> -p ${child.branch} -p origin/${base} -m "Merge ${base} into ${child.branch} (replay from recorded parent tip)"`,
       `git -C ${repoRoot} push origin <merge-commit>:refs/heads/${child.branch}`,
@@ -200,13 +193,17 @@ export const planRestack = (child: StackedChild, parentBranch: string, repoSlug:
   if (child.pr === null) {
     return { child, commands: [], refusal: `no PR recorded for #${child.issue} — nothing to retarget` };
   }
+  const retarget = stackRepairForgeOps(forge).retargetCommands(repoSlug, child.pr, parentBranch);
+  if (retarget === null) {
+    return { child, commands: [], refusal: `no retarget channel for forge "${forge}"` };
+  }
   return {
     child,
     commands: [
       `git -C ${repoRoot} fetch origin ${parentBranch}`,
       `git -C ${repoRoot} merge-tree --write-tree --name-only ${child.branch} origin/${parentBranch}`,
       `git -C ${repoRoot} commit-tree <tree> -p ${child.branch} -p origin/${parentBranch} -m "Merge ${parentBranch} into ${child.branch}"`,
-      ...retargetCommands(forge, repoSlug, child.pr, parentBranch),
+      ...retarget,
       `git -C ${repoRoot} push origin <merge-commit>:refs/heads/${child.branch}`,
     ],
     refusal: null,

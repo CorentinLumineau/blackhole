@@ -1,10 +1,8 @@
 import * as path from 'path';
-import { changeGiteaPrBase } from '../forge-adapter/gitea.ts';
-import { changePrBase } from '../forge-adapter/github-rest.ts';
-import { listNativeStacks } from '../forge-adapter/github.ts';
 import type { ForgeType, PrChangeBaseResult, RepoMergeSettings } from '../forge-adapter/types.ts';
 import { guardNativeMember, readRecordedStackApi, type GuardVerdict } from '../native-stack.ts';
 import { changedFileCount, realGit, type GitRunner, type LandingAction } from '../stack-merge.ts';
+import { stackRepairForgeOps } from './forge-ops.ts';
 import type { StackedChild } from './plan.ts';
 
 // Forge PR-base retargeting, native-stack guard, replay/retarget verification, merge-settings
@@ -76,8 +74,10 @@ export type RetargetGuard = (forge: ForgeType, repoSlug: string, pr: number) => 
 export const nativeRetargetGuard =
   (campaignDir: string): RetargetGuard =>
   (forge, repoSlug, pr) => {
-    if (forge !== 'github' || readRecordedStackApi(campaignDir) !== 'available') return { allowed: true };
-    const stack = listNativeStacks(repoSlug).find((s) => s.members.some((m) => m.number === pr));
+    if (readRecordedStackApi(campaignDir) !== 'available') return { allowed: true };
+    const stacks = stackRepairForgeOps(forge).listNativeStacks(repoSlug);
+    if (stacks === null) return { allowed: true };
+    const stack = stacks.find((s) => s.members.some((m) => m.number === pr));
     // Retarget is refused at every position, so the member's position is not read.
     return guardNativeMember('retarget', { number: pr, nativeStack: stack ? { number: stack.number, position: 0, size: 0 } : null });
   };
@@ -87,9 +87,7 @@ const changeBase = (forge: ForgeType, repoSlug: string, pr: number, base: string
   try {
     const verdict = guard(forge, repoSlug, pr);
     if (!verdict.allowed) return { ok: false, base: null, detail: verdict.reason };
-    if (forge === 'github') return changePrBase(repoSlug, pr, base);
-    if (forge === 'gitea') return changeGiteaPrBase(repoSlug, pr, base, { repo: repoSlug, checkout });
-    return { ok: false, base: null, detail: `no retarget channel for forge "${forge}"` };
+    return stackRepairForgeOps(forge).changeBase(repoSlug, pr, base, checkout);
   } catch (error) {
     return { ok: false, base: null, detail: (error as Error).message };
   }
@@ -124,13 +122,7 @@ export const ciRetriggerNotice = (
   base: string,
   action: LandingAction,
   pushedSha: string | null,
-): string | null => {
-  if (forge !== 'gitea') return null;
-  return pushedSha === null
-    ? `ci-retrigger: #${child.issue} retargeted to ${base} with no push (${action}) — Gitea does not re-run CI on a base change; ` +
-        `push ${child.branch} to re-trigger it (this script calls no re-run endpoint)`
-    : `ci-retrigger: #${child.issue} retargeted to ${base} and pushed ${pushedSha} (${action}) — that push re-triggers CI; nothing else to do`;
-};
+): string | null => stackRepairForgeOps(forge).ciRetriggerNotice(child, base, action, pushedSha);
 
 export const printCiRetrigger = (forge: ForgeType, child: StackedChild, base: string, action: LandingAction, pushedSha: string | null): void => {
   const notice = ciRetriggerNotice(forge, child, base, action, pushedSha);
