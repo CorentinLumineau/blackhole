@@ -177,6 +177,7 @@ describe.skipIf(IS_WINDOWS)('detect-frontend.sh', () => {
       expect(result.stdout).toBe('frontend=no\n');
       const calls = fs.readFileSync(logFile, 'utf-8').trim().split('\n');
       expect(calls.length).toBe(4);
+      expect(calls[0].startsWith('. -maxdepth 4')).toBe(true);
       expect(calls[0]).toContain('-path ./apps');
       expect(calls[0]).toContain('-path ./packages');
       expect(calls[0]).toContain('-path ./services');
