@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
-import { runCli } from './eval-live.ts';
-import type { ClaudeRunRequest } from './eval-record.ts';
+import * as path from 'path';
+import { runCli, runLiveTrials } from './eval-live.ts';
+import { DEFAULT_PLUGIN_REL, recordFixtures, type ClaudeRunRequest, type RecordOptions } from './eval-record.ts';
+
+const REPO_ROOT = path.resolve(import.meta.dirname, '..');
 
 const ROUTER = 'router-local-analyze-raise-only';
 /** The digest of the fixture's issue, which its assertions ask for. */
@@ -80,5 +83,93 @@ describe('#2904 eval-live has no ablation arm', () => {
     } finally {
       err.mockRestore();
     }
+  });
+});
+
+describe('#3278 eval-live verifies the plugin build once before the trial loop', () => {
+  it('checks assertPluginBuilt once across all (trial, effort, target) iterations and passes skipBuildCheck: true', async () => {
+    const seen: ClaudeRunRequest[] = [];
+    const buildChecks: Array<[string, string]> = [];
+    const recordCalls: RecordOptions[] = [];
+
+    await runLiveTrials(
+      {
+        repoRoot: REPO_ROOT,
+        fixtureIds: [ROUTER],
+        k: 2,
+        efforts: ['low', 'high'],
+        runner: fakeRouter(seen),
+        skipAuthCheck: true,
+      },
+      {
+        assertPluginBuilt: (repoRoot, pluginDir) => {
+          buildChecks.push([repoRoot, pluginDir]);
+        },
+        recordFixtures: (opts) => {
+          recordCalls.push(opts);
+          return recordFixtures(opts);
+        },
+      },
+    );
+
+    expect(buildChecks).toEqual([[REPO_ROOT, path.join(REPO_ROOT, DEFAULT_PLUGIN_REL)]]);
+    expect(recordCalls).toHaveLength(4);
+    expect(recordCalls.every((opts) => opts.skipBuildCheck === true)).toBe(true);
+    expect(seen).toHaveLength(4);
+  });
+
+  it('aborts before recording any fixture when assertPluginBuilt throws', async () => {
+    const recordCalls: RecordOptions[] = [];
+
+    await expect(
+      runLiveTrials(
+        {
+          repoRoot: REPO_ROOT,
+          fixtureIds: [ROUTER],
+          k: 2,
+          efforts: ['low'],
+          runner: fakeRouter([]),
+          skipAuthCheck: true,
+        },
+        {
+          assertPluginBuilt: () => {
+            throw new Error('stale plugin build');
+          },
+          recordFixtures: (opts) => {
+            recordCalls.push(opts);
+            return recordFixtures(opts);
+          },
+        },
+      ),
+    ).rejects.toThrow('stale plugin build');
+
+    expect(recordCalls).toEqual([]);
+  });
+
+  it('does not check the plugin build when k is 0', async () => {
+    const buildChecks: Array<[string, string]> = [];
+    const recordCalls: RecordOptions[] = [];
+
+    await runLiveTrials(
+      {
+        repoRoot: REPO_ROOT,
+        fixtureIds: [ROUTER],
+        k: 0,
+        runner: fakeRouter([]),
+        skipAuthCheck: true,
+      },
+      {
+        assertPluginBuilt: (repoRoot, pluginDir) => {
+          buildChecks.push([repoRoot, pluginDir]);
+        },
+        recordFixtures: (opts) => {
+          recordCalls.push(opts);
+          return recordFixtures(opts);
+        },
+      },
+    );
+
+    expect(buildChecks).toEqual([]);
+    expect(recordCalls).toEqual([]);
   });
 });
