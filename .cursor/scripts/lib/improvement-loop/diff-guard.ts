@@ -78,37 +78,126 @@ const worsened = (d: FileDiff, pattern: RegExp, isWorse: (before: number, after:
 const lower = (before: number, after: number): boolean => after < before;
 const higher = (before: number, after: number): boolean => after > before;
 
-const configFindings = (d: FileDiff): GuardFinding[] => {
-  const as = (rule: GuardRule, details: string[]): GuardFinding[] => details.map((detail) => ({ rule, path: d.path, detail }));
+const findingsFor = (path: string, rule: GuardRule, details: string[]): GuardFinding[] =>
+  details.map((detail) => ({ rule, path, detail }));
+
+const checkTsconfigStrictness = (d: FileDiff): GuardFinding[] => {
+  if (!TSCONFIG.test(d.path)) return [];
+  const flag = (raw: string): number => (raw === 'true' ? 1 : 0);
+  return findingsFor(d.path, 'strictness-lowered', [
+    ...worsened(d, STRICT_FLAG, lower, 0, flag),
+    ...newlyOff(d, STRICT_FLAG, flag),
+  ]);
+};
+
+const checkLintSeverity = (d: FileDiff): GuardFinding[] => {
+  if (!LINT_CONFIG.test(d.path)) return [];
+  const level = (raw: string): number => LEVEL[raw];
+  const pattern = /eslint/.test(d.path) ? ESLINT_LEVEL : RULE_LEVEL;
+  return findingsFor(d.path, 'rule-severity-lowered', [
+    ...worsened(d, pattern, lower, 0, level),
+    ...newlyOff(d, pattern, level),
+  ]);
+};
+
+// A baseline lists accepted debt, so more entries or a higher count accept more of it. The
+// numbers of a coverage baseline are floors instead: they may be added and may only rise.
+const checkBaselineOrFloor = (d: FileDiff, isFloorConfig: boolean): GuardFinding[] => {
+  if (!BASELINE_FILE.test(d.path)) {
+    return isFloorConfig ? findingsFor(d.path, 'floor-lowered', worsened(d, FLOOR, lower, -1)) : [];
+  }
+  const entries = (lines: string[]): number =>
+    (isFloorConfig ? lines.filter((l) => !valuesOf([l], COUNT).size) : lines).length;
+  const grown = entries(d.added) - entries(d.removed);
+  const numeric = isFloorConfig
+    ? findingsFor(d.path, 'floor-lowered', worsened(d, COUNT, lower, null))
+    : findingsFor(d.path, 'baseline-raised', worsened(d, COUNT, higher, null));
+  return grown > 0 ? [...numeric, ...findingsFor(d.path, 'baseline-raised', [`${grown} entries added`])] : numeric;
+};
+
+// Leaving files out of a check lowers its count as well as fixing them does.
+const checkScopeNarrowing = (d: FileDiff, isConfig: boolean): GuardFinding[] => {
   const out: GuardFinding[] = [];
-  const isLintConfig = LINT_CONFIG.test(d.path);
-  const isFloorConfig = FLOOR_CONFIG.test(d.path);
-  if (TSCONFIG.test(d.path)) {
-    const flag = (raw: string): number => (raw === 'true' ? 1 : 0);
-    out.push(...as('strictness-lowered', [...worsened(d, STRICT_FLAG, lower, 0, flag), ...newlyOff(d, STRICT_FLAG, flag)]));
-  }
-  if (isLintConfig) {
-    const level = (raw: string): number => LEVEL[raw];
-    const pattern = /eslint/.test(d.path) ? ESLINT_LEVEL : RULE_LEVEL;
-    out.push(...as('rule-severity-lowered', [...worsened(d, pattern, lower, 0, level), ...newlyOff(d, pattern, level)]));
-  }
-  if (BASELINE_FILE.test(d.path)) {
-    // A baseline lists accepted debt, so more entries or a higher count accept more of it. The
-    // numbers of a coverage baseline are floors instead: they may be added and may only rise.
-    const entries = (lines: string[]): number => (isFloorConfig ? lines.filter((l) => !valuesOf([l], COUNT).size) : lines).length;
-    const grown = entries(d.added) - entries(d.removed);
-    out.push(...(isFloorConfig ? as('floor-lowered', worsened(d, COUNT, lower, null)) : as('baseline-raised', worsened(d, COUNT, higher, null))));
-    if (grown > 0) out.push(...as('baseline-raised', [`${grown} entries added`]));
-  } else if (isFloorConfig) out.push(...as('floor-lowered', worsened(d, FLOOR, lower, -1)));
-  // Leaving files out of a check lowers its count as well as fixing them does.
   const ignores = (lines: string[]): number => lines.filter((l) => l.trim() && !COMMENT_LINE.test(l)).length;
-  if (IGNORE_FILE.test(d.path) && ignores(d.added) > ignores(d.removed)) out.push(...as('scope-narrowed', ['ignore entries added']));
-  if (TSCONFIG.test(d.path) || isLintConfig || isFloorConfig) {
+  if (IGNORE_FILE.test(d.path) && ignores(d.added) > ignores(d.removed)) {
+    out.push(...findingsFor(d.path, 'scope-narrowed', ['ignore entries added']));
+  }
+  if (isConfig) {
     // An item that only gained or lost its trailing comma is not a new exclusion.
     const item = (l: string): string => l.trim().replace(/,$/, '');
     const had = new Set(d.removed.map(item));
     const keys = d.added.filter((l) => !had.has(item(l))).flatMap((l) => IGNORE_KEY.exec(l)?.[1] ?? []);
-    out.push(...as('scope-narrowed', [...new Set(keys)].map((key) => `${key} changed`)));
+    out.push(...findingsFor(d.path, 'scope-narrowed', [...new Set(keys)].map((key) => `${key} changed`)));
+  }
+  return out;
+};
+
+const configFindings = (d: FileDiff): GuardFinding[] => {
+  const isFloorConfig = FLOOR_CONFIG.test(d.path);
+  const isConfig = TSCONFIG.test(d.path) || LINT_CONFIG.test(d.path) || isFloorConfig;
+  return [
+    ...checkTsconfigStrictness(d),
+    ...checkLintSeverity(d),
+    ...checkBaselineOrFloor(d, isFloorConfig),
+    ...checkScopeNarrowing(d, isConfig),
+  ];
+};
+
+const parseFileDiffs = (diff: string): FileDiff[] =>
+  patchesFromUnifiedDiff(diff).map(({ path, patch }): FileDiff => {
+    const isConfig = [TSCONFIG, LINT_CONFIG, FLOOR_CONFIG].some((p) => p.test(path)) && !BASELINE_FILE.test(path);
+    return { path, added: changedLines(patch, '+', isConfig), removed: changedLines(patch, '-', isConfig) };
+  });
+
+const removedTestDetail = (was: string, path: string, status: string): string | null => {
+  if (!holdsTests(was)) return null;
+  if (status === 'D') return 'deleted';
+  return status === 'R' && !holdsTests(path) ? `moved to ${path}` : null;
+};
+
+const checkRemovedAndMeasuredFiles = (nameStatus: string, metricPaths: string[]): GuardFinding[] => {
+  const globs = metricPaths.map((g) => new Bun.Glob(g));
+  const isMeasured = (p: string): boolean => p.startsWith(`${LOOPS_DIR}/`) || globs.some((g) => g.match(p));
+  const out: GuardFinding[] = [];
+  for (const f of filesFromNameStatus(nameStatus)) {
+    const was = f.previousPath ?? f.path;
+    const removed = removedTestDetail(was, f.path, f.status);
+    if (removed) out.push({ rule: 'test-removed', path: was, detail: removed });
+    const measured = [was, f.path].find(isMeasured);
+    if (measured) {
+      out.push({ rule: 'measure-changed', path: measured, detail: 'change how a metric is measured or judged in its own PR' });
+    }
+  }
+  return out;
+};
+
+const checkTestDiffs = (diffs: FileDiff[]): GuardFinding[] => {
+  const tests = diffs.filter((d) => holdsTests(d.path));
+  const out: GuardFinding[] = [];
+  for (const d of tests) {
+    const skips = d.added.filter(isSkip).length - d.removed.filter(isSkip).length;
+    if (skips > 0) out.push({ rule: 'test-skipped', path: d.path, detail: `${skips} skip or only marker(s) added` });
+  }
+  // Counted over every test file, so an assertion moved to another file is not a removal.
+  const assertions = (side: 'added' | 'removed'): number =>
+    tests.reduce((n, d) => n + d[side].filter(isAssertion).length, 0);
+  const lost = assertions('removed') - assertions('added');
+  if (lost > 0) {
+    const paths = tests.filter((d) => d.removed.some(isAssertion)).map((d) => d.path).join(', ');
+    out.push({ rule: 'assertion-removed', path: paths, detail: `${lost} assertion line(s) removed` });
+  }
+  return out;
+};
+
+const checkDiffSuppressionsAndConfigs = (diffs: FileDiff[]): GuardFinding[] => {
+  const out: GuardFinding[] = [];
+  for (const d of diffs) {
+    if (d.path.startsWith(`${LEDGER_DIR}/`) || d.path.endsWith('.md')) continue;
+    const suppressions = d.added.filter((l) => SUPPRESSION.test(l)).length - d.removed.filter((l) => SUPPRESSION.test(l)).length;
+    if (suppressions > 0) {
+      out.push({ rule: 'suppression-added', path: d.path, detail: `${suppressions} lint or type suppression(s) added` });
+    }
+    out.push(...configFindings(d));
   }
   return out;
 };
@@ -123,35 +212,10 @@ export type GuardInput = {
 };
 
 export function findGamedChanges({ nameStatus, diff, metricPaths }: GuardInput): GuardFinding[] {
-  const files = filesFromNameStatus(nameStatus);
-  const diffs = patchesFromUnifiedDiff(diff).map(({ path, patch }): FileDiff => {
-    const isConfig = [TSCONFIG, LINT_CONFIG, FLOOR_CONFIG].some((p) => p.test(path)) && !BASELINE_FILE.test(path);
-    return { path, added: changedLines(patch, '+', isConfig), removed: changedLines(patch, '-', isConfig) };
-  });
-  const out: GuardFinding[] = [];
-
-  for (const f of files) {
-    const was = f.previousPath ?? f.path;
-    if (holdsTests(was) && (f.status === 'D' || (f.status === 'R' && !holdsTests(f.path)))) out.push({ rule: 'test-removed', path: was, detail: f.status === 'D' ? 'deleted' : `moved to ${f.path}` });
-    const measured = [was, f.path].find((p) => p.startsWith(`${LOOPS_DIR}/`) || metricPaths.some((g) => new Bun.Glob(g).match(p)));
-    if (measured) out.push({ rule: 'measure-changed', path: measured, detail: 'change how a metric is measured or judged in its own PR' });
-  }
-
-  const tests = diffs.filter((d) => holdsTests(d.path));
-  for (const d of tests) {
-    const skips = d.added.filter(isSkip).length - d.removed.filter(isSkip).length;
-    if (skips > 0) out.push({ rule: 'test-skipped', path: d.path, detail: `${skips} skip or only marker(s) added` });
-  }
-  // Counted over every test file, so an assertion moved to another file is not a removal.
-  const assertions = (side: 'added' | 'removed'): number => tests.reduce((n, d) => n + d[side].filter(isAssertion).length, 0);
-  const lost = assertions('removed') - assertions('added');
-  if (lost > 0) out.push({ rule: 'assertion-removed', path: tests.filter((d) => d.removed.some(isAssertion)).map((d) => d.path).join(', '), detail: `${lost} assertion line(s) removed` });
-
-  for (const d of diffs) {
-    if (d.path.startsWith(`${LEDGER_DIR}/`) || d.path.endsWith('.md')) continue;
-    const suppressions = d.added.filter((l) => SUPPRESSION.test(l)).length - d.removed.filter((l) => SUPPRESSION.test(l)).length;
-    if (suppressions > 0) out.push({ rule: 'suppression-added', path: d.path, detail: `${suppressions} lint or type suppression(s) added` });
-    out.push(...configFindings(d));
-  }
-  return out;
+  const diffs = parseFileDiffs(diff);
+  return [
+    ...checkRemovedAndMeasuredFiles(nameStatus, metricPaths),
+    ...checkTestDiffs(diffs),
+    ...checkDiffSuppressionsAndConfigs(diffs),
+  ];
 }

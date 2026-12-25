@@ -52,6 +52,18 @@ describe('findGamedChanges flags', () => {
     ['measure-changed', { path: '.blackhole/loops/debt.json', add: ['  "min_delta": 1,'] }],
     ['measure-changed', { path: 'scripts/metrics/debt.ts', add: ['// tweak'] }],
   ])('%s: %j', (rule, change) => expect(rulesOf([change], ['scripts/metrics/**'])).toEqual([rule]));
+
+  test('reports both floor-lowered and baseline-raised on dual-semantics coverage-baseline.json', () => {
+    expect(
+      rulesOf([
+        {
+          path: 'coverage-baseline.json',
+          del: ['  "lines": 80,'],
+          add: ['  "lines": 70,', '  "exempt:extra",'],
+        },
+      ]),
+    ).toEqual(['floor-lowered', 'baseline-raised']);
+  });
 });
 
 describe('findGamedChanges allows', () => {
