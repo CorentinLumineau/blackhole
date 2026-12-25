@@ -163,9 +163,10 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - on a non-empty `ruling_conflicts`, whatever the `outcome`, sets the issue to `status: blocked`, `notes: awaiting-ruling-recheck`
      and does not dispatch it (`worker-schemas.md` § Rulings ledger). `decide` returns such a finished plan as a `park` whose `reason` names the
      rulings, after the critic and the plan gate: when the owner answers `proceed`, dispatch that plan without a new `decide`.
-   - on an `implement` or `investigate` outcome whose `track` is `quick` or `standard`, posts the reformulation with the command of
-     `phase-plan.md` § Reformulation posting, and holds the issue when that command refuses the file. Such a plan without a
-     reformulation comes back as an `error`. The same goes for a parked plan the owner lets proceed. An empty `ruling_conflicts` beside `rulings_checked_at` stamps the watermark in the queue write that advances the phase.
+   - on an `implement` or `investigate` outcome, and on a plan the owner lets proceed, whose `planner.track` is `quick` or `standard`,
+     posts the reformulation with the command of `phase-plan.md` § Reformulation posting, and holds the issue when that command
+     refuses the file. `decide` returns such a plan without a reformulation as an `error`.
+   - on an empty `ruling_conflicts` beside `rulings_checked_at`, stamps the watermark in the queue write that advances the phase.
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
    implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
    still set after `decide` is gated like any other, since the gate refuses a missing investigation
