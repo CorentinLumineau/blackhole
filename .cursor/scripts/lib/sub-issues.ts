@@ -128,6 +128,26 @@ export type SubIssueSync = {
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
+ * Applies `ops` in order against `adapter`, then reads back each touched parent and throws if any
+ * operation did not take effect on the forge.
+ */
+export async function applyAndVerifySubIssueOps(
+  adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'>,
+  ops: readonly SubIssueOp[],
+): Promise<void> {
+  for (const op of ops) {
+    await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
+  }
+  for (const parent of new Set(ops.map((o) => o.parent))) {
+    const back = (await adapter.getSubIssues(parent)).children;
+    const mismatch = ops.find((op) => op.parent === parent && back.includes(op.child) !== (op.op === 'add'));
+    if (mismatch) {
+      throw new Error(`#${mismatch.child} did not read back as ${mismatch.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
+    }
+  }
+}
+
+/**
  * Reads the parents (a read failure, a 403 included, aborts the run), plans, and with `next` set
  * writes the forge and records `epic_parent` and `forge_parent` into `next` only for a child whose
  * link reads back as planned. Every other child whose parents were read, or could not be, gets the new read time only.
@@ -181,13 +201,7 @@ export async function syncSubIssues(
       continue;
     }
     try {
-      for (const op of row.ops) await (op.op === 'add' ? adapter.addSubIssue(op.parent, op.child) : adapter.removeSubIssue(op.parent, op.child));
-      for (const parent of new Set(row.ops.map((o) => o.parent))) {
-        const back = (await adapter.getSubIssues(parent)).children;
-        for (const op of row.ops.filter((o) => o.parent === parent)) {
-          if (back.includes(op.child) !== (op.op === 'add')) throw new Error(`#${op.child} did not read back as ${op.op === 'add' ? 'a sub-issue' : 'removed'} of #${parent}`);
-        }
-      }
+      await applyAndVerifySubIssueOps(adapter, row.ops);
       row.applied = true;
       next[String(row.child)] = { ...next[String(row.child)], epic_parent: row.epicParent, forge_parent: { synced: row.synced, read_at: now } };
     } catch (error) {
