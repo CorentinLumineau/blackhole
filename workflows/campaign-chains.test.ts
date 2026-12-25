@@ -1036,6 +1036,7 @@ describe('an investigated design issue', () => {
     const raised = { needs_design: true, needs_research: true, needs_investigation: true };
     const { calls } = await decide({ route: { needs_design: true, needs_research: true } }, raised);
     expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', 'investigate #6 investigate', 'route #6', ...DESIGN_STEPS]);
+    expect(calls[3].prompt).toContain(`<PREVIOUS-ROUTE>\n${JSON.stringify(raised)}\n`);
   });
 
   test.each<[string, object, object, string, string[]]>([
