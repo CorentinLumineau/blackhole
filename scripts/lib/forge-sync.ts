@@ -521,13 +521,14 @@ export function blockedEntriesToRead(queue: SyncInput['queue'], issues: ForgeIss
 /**
  * The open issues whose acceptance the sync reads on the forge (`isAcceptedOnForge`): of an author who is not trusted, queued or
  * in scope, and with a text the owner did not accept yet. Newest update first, at most `cap`: an acceptance is itself an update,
- * so an issue behind the cap comes to the front with it.
+ * so an issue behind the cap comes to the front with it. A finished entry is asked about only while it has the mark, which an
+ * acceptance takes off.
  */
 export function acceptancesToRead(queue: SyncInput['queue'], issues: ForgeIssue[], scope: CampaignScope, trusted: ReadonlySet<string>, cap: number): ForgeIssue[] {
   return issues
     .filter((i) => {
       const entry = queue?.issues?.[String(i.number)];
-      if (i.state !== 'OPEN' || isTrustedAuthor(i, trusted) || DONE_STATUSES.includes(entry?.status ?? '')) return false;
+      if (i.state !== 'OPEN' || isTrustedAuthor(i, trusted) || (DONE_STATUSES.includes(entry?.status ?? '') && !awaitsAcceptance(entry))) return false;
       return entry ? entry.accepted_text === undefined || isUnacceptedText(entry, i) : issueMatchesScope(i, scope);
     })
     .sort((a, b) => (Date.parse(b.updatedAt ?? '') || 0) - (Date.parse(a.updatedAt ?? '') || 0) || b.number - a.number)

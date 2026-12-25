@@ -30,7 +30,7 @@ Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` 
 The sync reads at most 25 acceptances per run, newest update first; the rest wait for the next one. The wait lies over the entry: another
 wait it had is kept in `held_from` and goes on after the acceptance. When an author's access or an acceptance cannot be read, the entry waits
 and keeps its data until a sync reads it. An issue closed while it waits finishes its entry, which keeps `awaiting_acceptance`: reopened, it
-still cannot be claimed.
+still cannot be claimed until the owner accepts it.
 
 The sync alone writes `awaiting_acceptance`, `accepted_text` and `held_from`. The state write guard refuses such an entry as `ready`,
 `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim reads the

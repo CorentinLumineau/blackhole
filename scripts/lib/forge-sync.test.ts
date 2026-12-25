@@ -2053,6 +2053,17 @@ describe('acceptancesToRead', () => {
     expect(numbers([outside(1, { body: 'More' })], { '1': accepted })).toEqual([1]);
     expect(numbers([outside(1)], { '1': { status: 'merged' } })).toEqual([]);
   });
+
+  test('an acceptance takes the mark off a finished entry whose issue is open, and leaves it finished', () => {
+    const edited = outside(1, { body: 'More' });
+    const merged = { issues: { '1': { title: 'Issue 1', status: 'merged', phase: 'done', pr: 7, accepted_text: textDigest(outside(1)) } } } as unknown as QueueJson;
+    const marked = sync({ queue: merged, issues: [edited] }).queue;
+    expect(marked.issues['1']).toMatchObject({ status: 'merged', awaiting_acceptance: true });
+    expect(acceptancesToRead(marked, [edited], {}, new Set(), 25).map((i) => i.number)).toEqual([1]);
+    const accepted = sync({ queue: marked, issues: [edited], ...ACCEPTED }).queue.issues['1'];
+    expect(accepted).toMatchObject({ status: 'merged', accepted_text: textDigest(edited) });
+    expect(accepted.awaiting_acceptance).toBeUndefined();
+  });
 });
 
 describe('syncQueue — needs-chef PR label hold', () => {

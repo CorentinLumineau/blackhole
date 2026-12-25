@@ -36,8 +36,8 @@ and/or current repo Glob/Grep state — never a hunch from stale cache.
 1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/forge-scope.ts list gh issue list --state open --json number,labels --limit 1000`
    (without `--limit` the forge CLI returns the 30 newest). A list of exactly `1000` rows is truncated:
    raise the limit and read it again before you compare anything. Then read title and body of the issues that
-   have a queue entry without `awaiting_acceptance`, and of no other (`trusted-authors.md`).
-2. `queue.json` for `touch_paths`, `phase`, `status` and `awaiting_acceptance` (read only — not for post-merge signals)
+   have a queue entry with neither `awaiting_acceptance` nor `accepted_text`, and of no other (`trusted-authors.md`).
+2. `queue.json` for `touch_paths`, `phase`, `status`, `awaiting_acceptance` and `accepted_text` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 
 ### Heuristic 1 — Duplicate open issues

@@ -113,7 +113,7 @@ export function prHolds(
   const isApproved = (i: QueueIssue): boolean => reviewVerdict(i) === 'LGTM' || (typeof i.pr === 'number' && approvedPrs.has(i.pr));
   const scope = readScope(config);
   const inScope = (i: QueueIssue): boolean => issueMatchesScope({ milestone: i.milestone ? { title: i.milestone } : null, labels: (i.labels ?? []).map((name) => ({ name })) }, scope);
-  // An issue nobody accepted is not part of the batch, or anybody could stop its merge by filing one.
+  // The batch is the work the owner wants: an issue nobody accepted is no part of it.
   const isOutsideBatch = (i: QueueIssue): boolean => awaitsAcceptance(i) && typeof i.pr !== 'number';
   const isBatchWaiting = config.merge_mode === 'gated-batch' && Object.values(issues).some((i) => !DONE_STATUSES.includes(i.status ?? '') && inScope(i) && !isOutsideBatch(i) && !isApproved(i));
   if (isBatchWaiting) {
