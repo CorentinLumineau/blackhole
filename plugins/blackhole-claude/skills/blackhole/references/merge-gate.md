@@ -64,7 +64,7 @@ does not define a second notion of "reviewed".
 ### Condition 1 — `merge_hold`
 
 Pure boolean read. `true` on any issue of the PR blocks the merge regardless of LGTM status, `merge_after`, or `merge_mode`.
-`wave-plan.ts` plans no merge action for such a PR (`prCarrier`), nor for one where any issue waits on the owner.
+`wave-plan.ts` plans no merge action for such a PR (`prCarrier`), nor for one where any issue waits on the owner, a trunk fix or CI (`queue-dag.md` § Steps 4-5).
 
 ### Condition 2 — `merge_after` resolution
 

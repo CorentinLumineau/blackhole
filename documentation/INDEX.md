@@ -110,6 +110,7 @@
 | milestones/_active/ready-backlog/README.md | ready-backlog, the perpetual initiative of this repo: open pull requests first, then the ready issues in Pareto order; its goals, not-goals, stop rule and drain exit condition | plan | current | when the goals, the stop rule or the drain rule of the initiative change |
 | plans/adr-004-adaptive-routing-campaign.md | Implementation campaign plan for ADR-004 adaptive phase routing | plan | current | on ADR acceptance |
 | plans/adr-006-kaizen-hunt-campaign.md | Implementation campaign plan for ADR-006 kaizen hunt | plan | current | on ADR acceptance |
+| plans/plan-a-trunk-or-ci-wait-on-one-issue-does-not-hold-a-pr-that-closes-several.md | A trunk or CI wait on one issue holds the pull request that closes several | plan | archived | on issue-close #3198 |
 | plans/plan-act-on-the-three-adr-watch-thresholds-v-watch-01-fires-on.md | Implementation plan executing ADR-037's disposition of the three ADR_WATCH_ITEMS trips (accept-with-expiry item 1, split item 2 into implementer-schemas.md, raise+correct item 3) in one coordinated PR | plan | archived | on ADR acceptance |
 | plans/plan-adr-007-drift-proof-toolchain-reseating.md | Implementation plan for ADR-007's drift-proof toolchain re-seating blueprint | plan | current | on ADR acceptance |
 | plans/plan-adr-037-carries-only-status-in-frontmatter.md | Backfill missing doc-governance.md lifecycle frontmatter keys (type, summary, review_trigger, created, last_updated) across 37 non-compliant ADR files via a one-time migration script that copies summary/review_trigger from documentation/decisions/INDEX.md and derives created/last_updated from git history | plan | current | on file change |
@@ -601,6 +602,7 @@
 | reference/stitch-contribution-rules.md | Rules a Google Labs Stitch Loop PR (stitch/* branch) must follow to be mergeable in blackhole | reference | current | on rule update |
 | reviews/release-v0.13.1-to-head-audit.md | Release audit covering all changes from v0.13.1 to HEAD | review | current | on release |
 | reviews/review-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | Review artifact for issue #3183 (LGTM) | review | current | on file change |
+| reviews/review-a-trunk-or-ci-wait-on-one-issue-does-not-hold-a-pr-that-closes-several.md | Review artifact for issue #3198 (LGTM) | review | current | on file change |
 | reviews/review-adr-082-state-label-repair.md | Readiness report for ADR-082 PR A (planStateLabels planner, capped executor, run wiring): approved after two fix rounds; first pass found 3 HIGH and 12 MEDIUM | review | current | on file change |
 | reviews/review-agent-claim-apply-claim-labels-job-fails-with-http-403-on-campaign-prs.md | Review artifact for issue #1728 (LGTM) | review | current | on file change |
 | reviews/review-atomic-push-and-resume-for-untagged-cadence-releases.md | Review artifact for issue #1826 (CHANGES REQUESTED) | review | current | on file change |

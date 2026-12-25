@@ -124,7 +124,7 @@ To change only the status or phase of an entry, run `scripts/lifecycle.ts move` 
    `vendor/blackhole`, else `node_modules/blackhole`. From a consumer repo:
 
    ```bash
-   bun run "${BLACKHOLE_PLUGIN_ROOT:-vendor/blackhole}"/scripts/lib/state-write-guard.ts \
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/lib/state-write-guard.ts \
      --tmp <consumer-repo-abs-path>.tmp --live <consumer-repo-abs-path> --entity-key <key>
    ```
 
