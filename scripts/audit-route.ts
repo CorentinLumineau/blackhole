@@ -65,7 +65,9 @@ export const liveOps = (
   ledgerFile: string | undefined,
   sh: Sh = defaultSh,
   gh: Gh = defaultGh,
-): AuditOps => ({
+): AuditOps => {
+  const ensuredLabels = new Set<string>();
+  return {
   writeFile: (_repo, relPath, content) => {
     const abs = path.join(repoDir, relPath);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -100,11 +102,17 @@ export const liveOps = (
     return { number: numberOfUrl(url), url };
   },
   createIssue: async (repo, d: IssueDraft) => {
-    for (const l of d.labels) gh(['label', 'create', l, '--repo', repo, '--force']);
+    for (const l of d.labels) {
+      const key = `${repo}\0${l}`;
+      if (ensuredLabels.has(key)) continue;
+      gh(['label', 'create', l, '--repo', repo, '--force']);
+      ensuredLabels.add(key);
+    }
     const url = gh(['issue', 'create', '--repo', repo, '--title', d.title, '--body', d.body, ...d.labels.flatMap((l) => ['--label', l])]);
     return numberOfUrl(url);
   },
-});
+  };
+};
 
 /** The draft PR and remediation issues use `gh`, so the campaign forge must be GitHub. */
 export const requireGithubForge = (configForge: string | undefined, originUrl: string | null): void => {
