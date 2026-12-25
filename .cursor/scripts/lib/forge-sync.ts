@@ -815,7 +815,7 @@ export function syncQueue(input: SyncInput): SyncResult {
 
   for (const [key, note] of waiting) {
     const entry = issues[key];
-    if (entry && !DONE_STATUSES.includes(entry.status ?? '')) issues[key] = asHeld(entry, note);
+    if (entry) issues[key] = asHeld(entry, note);
   }
 
   // Owner pins only: ingest never writes `user_queue_order` (`queue-dag.md` § Per-issue fields).

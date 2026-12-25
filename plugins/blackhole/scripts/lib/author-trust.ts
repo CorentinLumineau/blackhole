@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import type { ForgeAdapter, ForgeAuthor, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
@@ -40,10 +41,12 @@ export const INGEST_NOTE = 'auto-sync ingest';
 
 /**
  * The entry as it waits: blocked, with no worker, and `note` on it. The hold lies over the entry: another wait or note it had
- * goes to `held_from`, and `withoutHold` gives it back, so an acceptance ends this wait and no other.
+ * goes to `held_from`, and `withoutHold` gives it back, so an acceptance ends this wait and no other. A finished entry stays
+ * finished and keeps only the mark: its issue can be reopened.
  */
 export function asHeld<T extends QueueIssue>(entry: T, note: string): T {
   const { dispatch: _stamp, awaiting_acceptance: _waits, held_from: before, ...rest } = entry;
+  if (DONE_STATUSES.includes(entry.status ?? '')) return { ...rest, awaiting_acceptance: true } as T;
   const own = isAcceptanceNote(entry.notes);
   const other = entry.status === 'blocked' || (entry.notes && entry.notes !== INGEST_NOTE);
   const from = own ? before : other ? { status: entry.status === 'blocked' ? ('blocked' as const) : ('ready' as const), notes: entry.notes ?? null } : undefined;
@@ -128,6 +131,10 @@ export const textDigest = ({ title, body }: Pick<ForgeIssue, 'title' | 'body'>):
 /** Whether the owner accepted another text than the issue has now, so nothing may read it before the next sync judged it. */
 export const isUnacceptedText = (entry: Pick<QueueIssue, 'accepted_text'> | undefined, issue: Pick<ForgeIssue, 'title' | 'body'>): boolean =>
   entry?.accepted_text !== undefined && entry.accepted_text !== textDigest(issue);
+
+/** Whether the text of an open issue may not be read yet: by its entry, or by its author where no sync has judged it. */
+export const isTextHeld = (entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): boolean =>
+  entry ? awaitsAcceptance(entry) || isUnacceptedText(entry, issue) : !isTrustedAuthor(issue, trusted);
 
 /** Strictly later, so an edit in the same second as the acceptance counts as one after it. */
 const isAfter = (at: string | null, edited: string | null): boolean => at !== null && !Number.isNaN(Date.parse(at)) && (edited === null || Date.parse(at) > Date.parse(edited));

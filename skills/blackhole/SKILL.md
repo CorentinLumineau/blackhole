@@ -131,8 +131,8 @@ require `gh issue create` + `deferred_to_issue`.
 
 0. Auto-sync every turn
 1. Ready set → [queue-dag.md](references/queue-dag.md) — skip `blocked` (user gates)
-2. Per session unit (`orchestrator-session.md`: one issue, or one `batch` / `initiative` lot): handle → plan → **user gate if needed** → implement → review → loop
-3. Spawn workers via the designated agent files (`planner`, `implementer`, `reviewer`), `run_in_background: true`, fresh-context per sub-task; a `batch` / `initiative` session is one long orchestrator thread on `wt-<lead>`
+2. Per issue, or per recorded group (`queue-dag.md` § `group_id`): handle → plan → **user gate if needed** → implement → review → loop
+3. Spawn workers via the designated agent files (`planner`, `implementer`, `reviewer`), `run_in_background: true`, one turn per batch
 4. End turn; triage completions → ledger → next phase
 5. Before handing the turn back, refresh the status page
    ([status-page.md](references/status-page.md) § When to refresh), whether or not workers are
@@ -154,7 +154,6 @@ waits too, until a sync has judged its author.
 - [queue-dag.md](references/queue-dag.md)
 - [forge-sync.md](references/forge-sync.md)
 - [config-template.md](references/config-template.md)
-- [orchestrator-session.md](references/orchestrator-session.md)
 - [ci-pipeline.md](references/ci-pipeline.md)
 - [worker-schemas.md](references/worker-schemas.md)
 - [reviewer-schemas.md](references/reviewer-schemas.md)

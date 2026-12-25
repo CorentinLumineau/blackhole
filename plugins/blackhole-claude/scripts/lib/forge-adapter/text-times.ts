@@ -23,7 +23,7 @@ const TEXT_TIMES_QUERY = `query($owner: String!, $name: String!, $number: Int!) 
       timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
         nodes {
           __typename
-          ... on LabeledEvent { createdAt actor { login } label { name } }
+          ... on LabeledEvent { createdAt actor { __typename login } label { name } }
           ... on RenamedTitleEvent { createdAt }
         }
       }
@@ -32,7 +32,7 @@ const TEXT_TIMES_QUERY = `query($owner: String!, $name: String!, $number: Int!) 
 }`;
 
 type Actor = { login: string } | null;
-type TimelineNode = { __typename: string; createdAt: string; actor?: Actor; label?: { name: string } };
+type TimelineNode = { __typename: string; createdAt: string; actor?: { __typename: string; login: string } | null; label?: { name: string } };
 type TextTimesAnswer = { data?: { repository?: { issue?: { lastEditedAt: string | null; author: Actor; timelineItems: { nodes: TimelineNode[] } } | null } | null } };
 
 /** The GraphQL request behind GitHub's `textTimes`; its REST rows carry no edit time. */
@@ -43,12 +43,12 @@ export const textTimesRequest = (repo: string, number: number): { query: string;
 
 const latest = (times: Array<string | null>): string | null => times.reduce((a, b) => (a === null || (b !== null && Date.parse(b) > Date.parse(a)) ? b : a), null);
 
-/** A label the author put on, as an issue form does while filing, is not the owner's; nor is one of an unknown account. */
+/** A label the author put on, as an issue form does while filing, is not the owner's; nor is one of a bot or an unknown account. */
 export function readTextTimes(answer: TextTimesAnswer, label: string): TextTimes {
   const issue = answer.data?.repository?.issue;
   if (!issue) throw new Error('the forge gave no edit times for the issue');
   const { nodes } = issue.timelineItems;
-  const byOthers = nodes.filter((n) => n.__typename === 'LabeledEvent' && n.label?.name === label && n.actor && n.actor.login !== issue.author?.login);
+  const byOthers = nodes.filter((n) => n.__typename === 'LabeledEvent' && n.label?.name === label && n.actor?.__typename === 'User' && n.actor.login !== issue.author?.login);
   const renames = nodes.filter((n) => n.__typename === 'RenamedTitleEvent');
   return { edited: latest([issue.lastEditedAt, ...renames.map((n) => n.createdAt)]), labelled: latest(byOthers.map((n) => n.createdAt)) };
 }

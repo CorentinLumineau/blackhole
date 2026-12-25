@@ -530,11 +530,10 @@ with no hunter spawned and `hunt_state` untouched, and report the error it print
      from heuristic 3 in `hunt/backlog.md` (`file: "issue:<number>"`, `line: 0`) that survived
      dedup, the orchestrator (not the hunter) appends a forge comment and mirrors a queue note so
      Handle/confidence gates have material on the next turn — still on the same kaizen turn, before
-     § Next batch step 2 builds the ready set (skip an entry with `awaiting_acceptance`):
+     § Next batch step 2 builds the ready set (skip an entry with `awaiting_acceptance` and an issue with no entry):
      1. Post `gh issue comment <number> --body "<!-- blackhole:enrichment -->\n<structured draft from finding rationale>"` — the HTML comment delimiter makes re-runs idempotent (skip if an existing comment already contains `<!-- blackhole:enrichment -->`).
      2. Append a one-line summary to `queue.json` `issues.<number>.notes` via the normal write
-        protocol (`blackhole-state.md` § Write protocol) when the issue is already in the queue;
-        issues not yet ingested rely on the forge comment alone until the next forge sync.
+        protocol (`blackhole-state.md` § Write protocol).
      Duplicate and stale-referent backlog findings follow the ordinary `[Kaizen]` filing path above;
      only low-info findings use this enrichment pass instead of (or in addition to) filing.
 4. **Cap.** File at most `10` issues this wave. Excess `CONFIRMED`,

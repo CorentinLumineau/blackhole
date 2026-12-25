@@ -434,11 +434,14 @@
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
+| plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
 | plans/plan-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | The forge adapter index exports only what is imported from it, and runGtText is gone | plan | archived | on issue-close #3173 |
 | plans/plan-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | The status page is stale when a parked question, the config or the checkpoint is newer than it | plan | archived | on issue-close #3172 |
+| plans/plan-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | The read of closed issues stops after 50 pages | plan | archived | on issue-close #3226 |
+| plans/plan-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | The read of all comments of an issue throws after 50 pages | plan | archived | on issue-close #3227 |
 | plans/plan-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Worker-JSON validators name the object a missing or wrong field belongs to | plan | archived | on issue-close #3170 |
 | plans/plan-keep-awake-identify-reads-out-of-range-pid-as-gone.md | keep-awake identify maps a ps out-of-range pid rejection to gone, fixing the macOS-only test failure | plan | current | on issue-close #1674 |
 | plans/plan-label-of-a-stopped-session-keeps-an-issue-out-of-the-wave-for-24-hours-after-its.md | Label of a stopped session keeps an issue out of the wave for 24 hours after its claim ref is free | plan | archived | on issue-close #2992 |
@@ -504,6 +507,7 @@
 | plans/plan-release-notes-gate-skill-path.md | Plan for fixing the Release Notes Gate skill path and release skill manifest drift | plan | current | on file change |
 | plans/plan-release-side-tie-break-for-a-mutual-peer-hold-in-syncqueue-plus-three-doc-and-er.md | Release-side tie-break for a mutual peer hold in syncQueue (higher session id keeps the hold while the peer is live), plus heartbeat fs-error message and two doc corrections (#1335) | plan | current | on file change |
 | plans/plan-release-user-friendly-release-notes-like-the-monorepo-changelog.md | Plan for #1678: release notes grouped by feature with plain-language explanations, internal work omitted, one Sonnet run per release from the merged PRs, deterministic trailer-sentence fallback; amends ADR-063 M6 | plan | current | on issue-close #1678 |
+| plans/plan-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Remove the per-repo session granularity layer; milestones are the only grouping | plan | archived | on issue-close #3208 |
 | plans/plan-resync-mercure-v-code-snapshot-and-watermark-to-9-18-0.md | Resync the mercure V-code snapshot and reviewed-version watermark to 9.18.0 (issue 1702) | plan | archived | on issue-close #1702 |
 | plans/plan-retrospective-v0.21.0-remediation.md | Work breakdown and dependency graph for the v0.21.0 retrospective's 22 remediation items (one issue each) | plan | current | on ADR acceptance |
 | plans/plan-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Plan: refuse a reviewer finding with no vcode in review-aggregate and worker-JSON validation (issue #1800) | plan | archived | on issue-close #1800 |
@@ -870,10 +874,13 @@
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-unbounded-closed-issue-pagination-loop-in-confirmclosedissues-with-no-max.md | Review artifact for issue #3226 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-unbounded-pagination-in-githubadapter-issuecomments-limit-infinity-backed.md | Review artifact for issue #3227 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-worker-json-validators-name-the-object-a-missing-field-belongs-to.md | Review artifact for issue #3170 (LGTM) | review | current | on file change |
 | reviews/review-marketplace-json-path-fix.md | Review of the marketplace.json path fix | review | current | on release |
 | reviews/review-merge-gate-civerdict-reads-a-superseded-cancelled-run-as-failing-although-a-late.md | Review artifact for issue #1381 (LGTM) | review | current | on file change |
@@ -898,6 +905,7 @@
 | reviews/review-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Review artifact for issue #2305 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
 | reviews/review-release-cadence-cut-is-failing-on-main.md | Review artifact for issue #2102 (LGTM) | review | current | on file change |
+| reviews/review-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Review artifact for issue #3208 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
 | reviews/review-route-artifacts-diff-file-unified-diff-input-yields-a-false-v-auto-03-not-in-the.md | Review artifact for issue #2625 (LGTM) | review | current | on file change |

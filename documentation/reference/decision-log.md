@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -288,3 +288,5 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 3183 | improvement | scripts/lib/pareto-order.ts | prCarrier no longer reads a queue key of another repository. | The old filter turned such a key into NaN and then read a field of a missing entry. |
 | 3193 | root-cause | scripts/e2e-forge.ts, scripts/lib/e2e/fake-forge.ts | After each gh call the test forge writes refs/pull/N/head to a local origin for every pull request that was open when the call began or is open now. | GitHub keeps that ref and the overlap gate fetches it. Without it the gate read an empty file list and saw no overlap. Answering the files endpoint alone would leave the conflict test without commits. |
 | 3193 | reuse | scripts/e2e-forge.ts | originPullHeads uses localOrigin and originGit, like the other origin helpers. | localOrigin is the one rule that keeps the fake from writing to a real remote. |
+| 3208 | refactor | scripts/lib/pareto-order.ts, scripts/wave-plan.ts, scripts/doctor.ts | The per-repo session granularity is removed with its config block, CLI, handoff file and ADR; an initiative milestone or pr_sizing.mode milestone is the only grouping. | It was a second switch for what pr_sizing already decides, its CLI was barely wired, and it named two repos in shipped code. Fixing its open bugs would have kept two mechanisms that must agree. |
+| 3208 | reuse | scripts/worktree-path.ts, scripts/lib/pareto-order.ts | In a round on an open pull request, the worktree of a group is found with the group_lead that the queue entry records, without a command of its own. | record-group.ts already writes the lead on every member. The number of the wave unit is not enough there: a fix round names the member that carries it. Before a pull request exists it is the lead, and a recorded group that is planned one by one must not share a worktree. |

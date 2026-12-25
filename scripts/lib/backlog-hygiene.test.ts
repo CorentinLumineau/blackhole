@@ -393,6 +393,22 @@ describe('gateCloseProposal and closeCandidates', () => {
     expect(candidates[0]!.mergedPrs).toEqual([50]);
   });
 
+  test('lists each merged PR that links or mentions the issue once, in the given order', () => {
+    const merged = (number: number, over: Partial<ForgePr>) => makePr(number, { state: 'MERGED', mergedAt: '2026-11-30T00:00:00Z', ...over });
+    const candidates = closeCandidates({
+      issues: [makeIssue(12), makeIssue(1), makeIssue(7)],
+      prs: [
+        merged(54, { body: 'Closes #12, see #12 and #1' }),
+        merged(50, { title: 'fix: the case of #12' }),
+        merged(53, { headRefName: 'claude/issue-12' }),
+        merged(51, { body: 'Part of #123\nRefs #112 #012', headRefName: 'release/v1.12.0' }),
+        makePr(52, { body: 'Closes #12' }),
+      ],
+      queue: null,
+    });
+    expect(candidates.map(({ number, mergedPrs }) => [number, mergedPrs])).toEqual([[1, [54]], [7, []], [12, [54, 50, 53]]]);
+  });
+
   test('text holding the end marker stays inside the fence, titles included', () => {
     const end = '</UNTRUSTED-FORGE-DATA>';
     const [candidate] = closeCandidates({

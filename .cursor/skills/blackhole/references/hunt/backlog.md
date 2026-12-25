@@ -73,7 +73,7 @@ reappears.
 
 ### Heuristic 3 — Low-information
 
-**Trigger**: open issue in `phase: handle` (or not yet in `queue.json`) where body length
+**Trigger**: open issue whose text may be read (source 1) in `phase: handle` where body length
 < **400** characters **and** no markdown checklist (`- [ ]`) **and** the router would flag low
 `confidence.plan_mode` if routed today.
 

@@ -88,7 +88,8 @@ Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` 
   Never set the label, post the comment or promote the entry yourself.
   - A comment by an owner, member or collaborator with a line that is only `Owner decision PD-0` (every forge). Gitea and GitLab state no
     edit time, so there the comment must be the last activity on the issue.
-  - The label `ready`, on GitHub alone, set by somebody other than the author of the issue. The other forges do not say who set a label.
+  - The label `ready`, on GitHub alone, set by a person who is not the author of the issue; one a bot or a workflow sets accepts nothing.
+    The other forges do not say who set a label.
 - **The acceptance covers the text as it was** (`accepted_text`). After a later edit of title or body the issue waits again, and the owner
   accepts it again in the same way (a label that is still on is taken off and set again). Meanwhile the entry keeps what the accepted text
   said.
@@ -98,7 +99,8 @@ Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` 
 
 The sync reads at most 25 acceptances per run, newest update first; the rest wait for the next one. The wait lies over the entry: another
 wait it had is kept in `held_from` and goes on after the acceptance. When an author's access or an acceptance cannot be read, the entry waits
-and keeps its data until a sync reads it.
+and keeps its data until a sync reads it. An issue closed while it waits finishes its entry, which keeps `awaiting_acceptance`: reopened, it
+still cannot be claimed.
 
 The sync alone writes `awaiting_acceptance`, `accepted_text` and `held_from`. The state write guard refuses such an entry as `ready`,
 `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim reads the
@@ -556,7 +558,8 @@ after `forge-sync.ts` and before the Pareto re-score (`pareto-score.ts`). Comman
    `close --proposals-file`. The gate requires live open state, two independent failed refutations,
    and typed evidence (merged PR + `file:line` per acceptance item, or open `duplicate_of`), and
    always rejects `in-flight`, peer-claimed, `tracking`/`epic` or open `- [ ] #N` children, and
-   `Dependency Dashboard`. Admitted candidates are closed by the campaign itself: comment + `<!-- blackhole:backlog-close -->`
+   `Dependency Dashboard`. An issue that waits for the owner, or has no queue entry and an author who is not trusted
+   (§ Trusted authors), is no candidate, no `duplicate_of` and gets no label in step 3. Admitted candidates are closed by the campaign itself: comment + `<!-- blackhole:backlog-close -->`
    then `ForgeAdapter.issueClose`.
 3. **Category labels**: add one `kind/*` (conventional title prefix) and one `app:*` (`issue_labels.apps`:
    path globs on title+body tokens, whole-word case-insensitive match on title, first match wins;

@@ -12,7 +12,6 @@ import { findRetiredConfigKeys, loadRetiredConfigKeys } from './lib/retired-conf
 import { AGENT_NAMES } from './lib/build/facts.ts';
 import { listInvokedScripts } from './lib/script-invocations.ts';
 import { readCiMode } from './lib/ci-watch.ts';
-import { formatOrchestratorSession, readOrchestratorSession } from './lib/orchestrator-session.ts';
 import { readPrSizing, resolveEffectiveMode } from './lib/pr-sizing.ts';
 import { readReleaseContract } from './lib/version-bump-model.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
@@ -232,17 +231,6 @@ export function checkPrSizing(config: Record<string, unknown>): DoctorCheck {
       ok: declared === effective,
       detail: `pr_sizing declared=${declared} effective=${effective}${why}${overrideNote}`,
     };
-  } catch (error) {
-    return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
-  }
-}
-
-/** Reports the orchestrator session granularity; warns when the block is malformed. */
-export function checkOrchestratorSession(config: Record<string, unknown>): DoctorCheck {
-  const id = 'D-SESSION-01';
-  try {
-    const session = readOrchestratorSession(config);
-    return { id, severity: 'WARN', ok: true, detail: formatOrchestratorSession(session, config.repo) };
   } catch (error) {
     return { id, severity: 'WARN', ok: false, detail: error instanceof Error ? error.message : String(error) };
   }
@@ -817,7 +805,6 @@ export function runDoctorChecks(
         checks.push(checkRetiredConfigKeys(config));
         checks.push(...checkTargetRepo(repoRoot, config));
         checks.push(checkPrSizing(config));
-        checks.push(checkOrchestratorSession(config));
         checks.push(checkPipeline(config));
         checks.push(checkVersionBump(config, repoRoot));
         checks.push(checkMergeGate(repoRoot, config));
