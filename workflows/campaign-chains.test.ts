@@ -1038,20 +1038,31 @@ describe('an investigated design issue', () => {
     expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', 'investigate #6 investigate', 'route #6', ...DESIGN_STEPS]);
   });
 
-  test.each<[string, object, string, string | null]>([
-    ['parks', { needs_split: true }, 'park', null],
-    ['drops the design flag', {}, 'investigate', 'plan #6'],
-  ])('a re-route that %s decides the outcome', async (_name, rerouted, outcome, next) => {
-    const { result, calls } = await decide({ route: { needs_design: true, needs_research: true } }, rerouted);
-    expect(result.outcomes[0]).toMatchObject({ outcome, route: rerouted });
-    expect(labels(calls).slice(2)).toEqual(next ? [next] : []);
+  test.each<[string, object, object, string, string[]]>([
+    ['parks', { needs_design: true }, { needs_split: true, needs_design: true, needs_investigation: true }, 'park', []],
+    ['drops the design flag', { needs_design: true }, { needs_research: true }, 'investigate', ['plan #6']],
+    ['raises the design flag', {}, { needs_research: true, needs_design: true }, 'design-concept', DESIGN_STEPS],
+    ['raises the brainstorm flag', {}, { needs_research: true, needs_brainstorm: true }, 'design-concept', DESIGN_STEPS],
+  ])('a re-route that %s decides the outcome', async (_name, flags, rerouted, outcome, next) => {
+    const { result, calls } = await decide({ route: { needs_research: true, ...flags } }, rerouted);
+    expect(result.outcomes[0].outcome).toBe(outcome);
+    expect(result.outcomes[0].route).toEqual(rerouted);
+    expect(labels(calls)).toEqual(['investigate #6 research', 'route #6', ...next]);
   });
 
-  test('the re-route is told what landed and which flags were set', async () => {
-    const { calls } = await decide({ route: { needs_design: true, needs_research: true, ui: true } }, { needs_design: true });
+  test.each(['needs_clarification', 'needs_split'])('%s parks the issue before any investigation or design', async (flag) => {
+    const { result, calls } = await decide({ route: { [flag]: true, needs_research: true, needs_design: true } }, {});
+    expect(result.outcomes[0].outcome).toBe('park');
+    expect(calls).toEqual([]);
+  });
+
+  test('the re-route gets what landed and the whole route before it, which nothing has recorded yet', async () => {
+    const route = { needs_design: true, needs_research: true, ui: true, task_type: 'feature' };
+    const { calls } = await decide({ route }, route);
     const prompt = calls.find((c) => c.opts.label === 'route #6')!.prompt;
-    expect(prompt).toContain('needs_research, needs_design');
-    expect(prompt).toContain('Re-route checkpoints');
+    expect(prompt).toContain('issue-6-{research,investigation,analysis}.md');
+    expect(prompt).toContain('Apply § Re-route checkpoints: keep every field of the route before it that those checkpoints do not re-validate');
+    expect(JSON.parse(/<PREVIOUS-ROUTE>\n(.*)\n<\/PREVIOUS-ROUTE>/.exec(prompt)![1])).toEqual(route);
   });
 
   test('decide takes the flags in the order of ROUTE_CHAINS', async () => {
