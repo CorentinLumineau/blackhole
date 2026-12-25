@@ -229,7 +229,7 @@ describe('classifyMergeRisk', () => {
     expect(verdict.comment.startsWith(NEEDS_CHEF_COMMENT_PREFIX)).toBe(true);
     expect(verdict.comment).toContain('.github/workflows');
     expect(verdict.comment).toContain('migrations');
-    expect(verdict.comment).toContain('Chef (orchestrator)');
+    expect(verdict.comment).toContain('Chef (the owner)');
   });
 });
 

@@ -12,18 +12,23 @@ export const RELEASE_COMMENT = 'released by blackhole stop: no work in flight; c
 
 const DEPENDENCY_BOT_BRANCH = /^(?:renovate|dependabot)\//;
 
+const BRANCH_NUMBER = /(?:^|[^0-9.])([1-9]\d*)(?![0-9.])/g;
+
+const numbersIn = (text: string, pattern: RegExp): number[] => [...text.matchAll(pattern)].map((m) => Number(m[1]));
+
 /**
- * True when the branch name carries `issue` as a whole number token (`blackhole/issue-12`, not `issue-123`).
+ * The whole number tokens of a branch name (`blackhole/issue-123` names 123, not 12).
  * A part of a dotted version (`release/v1.12.0`) and any number in a dependency bot's branch are versions.
  */
-export const branchNamesIssue = (branch: string, issue: number): boolean =>
-  !DEPENDENCY_BOT_BRANCH.test(branch) && new RegExp(`(?:^|[^0-9.])${issue}(?![0-9.])`).test(branch);
+const issuesNamedBy = (branch: string): number[] => (DEPENDENCY_BOT_BRANCH.test(branch) ? [] : numbersIn(branch, BRANCH_NUMBER));
 
-/** True when an open PR works on `issue`: a closing keyword or a `Part of`/`Refs` line in its body, or the number in its head branch. */
-export const prLinksIssue = (pr: ForgePr, issue: number): boolean =>
-  closedIssues(pr.body ?? '').includes(issue) ||
-  [...(pr.body ?? '').matchAll(SOFT_LINK)].some((m) => Number(m[1]) === issue) ||
-  branchNamesIssue(pr.headRefName ?? '', issue);
+export const branchNamesIssue = (branch: string, issue: number): boolean => issuesNamedBy(branch).includes(issue);
+
+/** The issues a PR works on: a closing keyword or a `Part of`/`Refs` line in its body, or the number in its head branch. */
+export const linkedIssues = (pr: ForgePr): Set<number> =>
+  new Set([...closedIssues(pr.body ?? ''), ...numbersIn(pr.body ?? '', SOFT_LINK), ...issuesNamedBy(pr.headRefName ?? '')]);
+
+export const prLinksIssue = (pr: ForgePr, issue: number): boolean => linkedIssues(pr).has(issue);
 
 /** Queue statuses of an entry this campaign worked; a `ready` or `blocked` entry may be claimed by another owner. */
 export const DISPATCHED_STATUSES: readonly string[] = ['in-flight', 'merged', 'closed'];

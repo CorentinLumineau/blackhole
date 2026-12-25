@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { aggregateReview } from '../review-aggregate.ts';
-import { drainStep } from './pareto-order.ts';
+import { drainStep, planWave } from './pareto-order.ts';
 import { findAuthorClosedWithoutRecheck } from './merge-gate/review-independence.ts';
 import { planRecordReview } from './record-review.ts';
 
@@ -43,6 +43,57 @@ describe('planRecordReview queue', () => {
     const q = queue();
     delete (q.issues['7'] as any).review_iteration;
     expect(recorded({ aggregate: aggregate({ status: 'changes_requested' }), queue: q }).queue.issues['7'].review_iteration).toBe(1);
+  });
+
+  // One pull request (12) that closes #7, #8 and #9; #6 is on another one.
+  const several = (over: Record<string, Record<string, unknown>> = {}) => {
+    const base = queue().issues['7'];
+    return { refreshed_at: 'x', issues: Object.fromEntries(['6', '7', '8', '9'].map((n) => [n, { ...base, ...(n === '6' ? { pr: 11 } : {}), ...over[n] }])) };
+  };
+
+  test('a verdict is written on every open issue of the pull request and on no other', () => {
+    const q = several({ '9': { status: 'merged' } });
+    const p = recorded({ queue: q, issue: 8 });
+    for (const n of ['7', '8']) {
+      expect(p.queue.issues[n].last_review).toEqual({ status: 'approved', head_sha: HEAD, at: now });
+      expect(drainStep(p.queue.issues[n])).toEqual({ kind: 'action', action: 'merge-gate', weight: 'light' });
+    }
+    expect(p.queue.issues['6']).toEqual(q.issues['6']);
+    expect(p.queue.issues['9']).toEqual(q.issues['9']);
+  });
+
+  test('an approved pull request of several issues is planned as one merge, with no second review', () => {
+    const { actions, units } = planWave({ campaigns: [{ repo: 'r', issues: recorded({ queue: several() }).queue.issues }], parallelMax: 4 });
+    expect(actions.map((a) => [a.issue, a.action])).toEqual([[7, 'merge-gate']]);
+    expect(units.map((u) => [u.issue, u.step])).toEqual([[6, 'review']]);
+  });
+
+  test('an issue linked to another pull request is refused: its verdict and rounds are of that one', () => {
+    expect(plan({ queue: several({ '6': { review_iteration: 3 } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringContaining('linked to PR #11, not #12') });
+  });
+
+  test('the round count is one per pull request: the highest of its issues, plus one', () => {
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested' }), queue: several({ '8': { review_iteration: 2 } }) });
+    expect(['7', '8', '9'].map((n) => p.queue.issues[n].review_iteration)).toEqual([3, 3, 3]);
+    expect(p.queue.issues['6'].review_iteration).toBe(0);
+  });
+
+  test('the verdict of one head recorded again through another issue of the pull request counts once', () => {
+    const cr = aggregate({ status: 'changes_requested', findings: [finding()] });
+    const first = recorded({ aggregate: cr, queue: several() });
+    expect(plan({ aggregate: cr, queue: first.queue, ledger: first.ledger, issue: 9 })).toEqual({ ok: true, recorded: false });
+    // A queue from before the verdict was shared has it on one issue only.
+    const old = several({ '7': { last_review: { status: 'changes_requested', head_sha: HEAD, at: now }, review_iteration: 1 } });
+    expect(plan({ aggregate: cr, queue: old, issue: 9 })).toEqual({ ok: true, recorded: false });
+  });
+
+  test('a verdict leaves the notes and the status of the other issues alone', () => {
+    const own = { status: 'blocked', phase: 'implement', notes: 'awaiting-user: scope' };
+    expect(recorded({ queue: several({ '8': own }) }).queue.issues['8']).toMatchObject(own);
+  });
+
+  test('an issue whose entry does not carry the pull request yet is recorded', () => {
+    expect(recorded({ queue: several({ '7': { pr: null } }) }).queue.issues['7'].last_review.status).toBe('approved');
   });
 
   test('rethink writes last_review and leaves review_iteration', () => {
