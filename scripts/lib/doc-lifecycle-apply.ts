@@ -17,10 +17,11 @@ export type ClosedIssuePager = (page: number, perPage: number) => ClosedIssueRow
 export const CLOSED_ISSUES_PAGE_SIZE = 100;
 export const CLOSED_ISSUES_MAX_PAGES = 50;
 
+/** Last changed first: an issue the campaign just closed is on the first pages, however old it is. */
 export const makeGhClosedIssuePager =
   (repo: string): ClosedIssuePager =>
   (page, perPage) =>
-    runGhApiRestJson<ClosedIssueRow[]>('GET', `repos/${repo}/issues?state=closed&per_page=${perPage}&page=${page}`);
+    runGhApiRestJson<ClosedIssueRow[]>('GET', `repos/${repo}/issues?state=closed&sort=updated&per_page=${perPage}&page=${page}`);
 
 /**
  * Close reason (`state_reason`) of each wanted issue the forge lists as closed. Pages until every
@@ -68,7 +69,7 @@ const writeAtomic = (file: string, content: string): void => {
 };
 
 const describeReason = (reason: string | null | undefined, listed: boolean): string =>
-  listed ? `forge close reason: ${reason ?? 'none'}` : `not in the ${CLOSED_ISSUES_MAX_PAGES} newest pages of the forge closed-issue list`;
+  listed ? `forge close reason: ${reason ?? 'none'}` : `not found in the forge closed-issue list (at most ${CLOSED_ISSUES_MAX_PAGES} pages read)`;
 
 /**
  * Archives, in place, the stale `current` docs whose single issue the forge confirms closed, sets
