@@ -3,6 +3,7 @@ import { spawnSync } from 'child_process';
 import * as path from 'path';
 import {
   assertPreMergeBase,
+  landedOnBranch,
   verifyPostMergeLanding,
 } from './lib/merge-gate/merge-base.ts';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
@@ -56,8 +57,96 @@ function parseArgs(argv: string[]): Record<string, string> {
   return args;
 }
 
-const git = (repoRoot: string, args: string[]) =>
-  spawnSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', ...gitSpawnGuard(args) });
+export type GitResult = { status: number | null; stdout?: string | null; error?: Error | null };
+export type GitRunner = (repoRoot: string, args: string[]) => GitResult;
+
+/** Recent commits checked near tip before considering any deep-history fallback. */
+export const RECENT_COMMIT_WINDOW = 200;
+
+const git: GitRunner = (repoRoot, args) =>
+  spawnSync('git', ['-C', repoRoot, ...args], {
+    encoding: 'utf-8',
+    maxBuffer: 16 * 1024 * 1024,
+    ...gitSpawnGuard(args),
+  });
+
+function extractGitLabLanding(rawLog: string, prNumber: number): string {
+  const pattern = new RegExp(`^See merge request \\S*!${prNumber}\\r?$`, 'm');
+  const parts = rawLog.split('\0');
+  for (let i = 0; i + 1 < parts.length; i += 2) {
+    const sha = parts[i] ?? '';
+    const body = parts[i + 1] ?? '';
+    if (sha && pattern.test(body)) {
+      return `${sha} See merge request !${prNumber}\n`;
+    }
+  }
+  return '';
+}
+
+/**
+ * Reads enough of `ref`'s log to prove whether `prNumber` landed there, keeping the hot path
+ * bounded to `recentWindow` commits and skipping the GitLab body scan whenever the subject scan
+ * already proves landing. Only when history extends past `recentWindow` AND `allowDeepFallback`
+ * is set (the final retry attempt) does it fall back to full-history `--grep` scans.
+ */
+export function readPostMergeLog(opts: {
+  repoRoot: string;
+  ref: string;
+  prNumber: number;
+  allowDeepFallback?: boolean;
+  recentWindow?: number;
+  runGit?: GitRunner;
+}): string {
+  const {
+    repoRoot,
+    ref,
+    prNumber,
+    allowDeepFallback = true,
+    recentWindow = RECENT_COMMIT_WINDOW,
+    runGit = git,
+  } = opts;
+
+  // Bounded recent-commit subject scan: resolves GitHub/Gitea landings near tip in O(1) commits
+  // and avoids `--max-count=1` substring/mention shadowing (e.g. a newer `#10` or `PR #1` commit
+  // cannot hide an older `(#1)` landing within the window).
+  const recentSubjects = runGit(repoRoot, ['log', ref, '-n', String(recentWindow), '--format=%H %s']);
+  requireOk(recentSubjects, `git log ${ref} in ${repoRoot}`);
+  const recentStdout = recentSubjects.stdout ?? '';
+  if (landedOnBranch(recentStdout, prNumber)) {
+    return recentStdout;
+  }
+
+  // Bounded recent-commit GitLab body scan: skipped when the subject scan already matched.
+  const recentBodies = runGit(repoRoot, ['log', ref, '-z', '-n', String(recentWindow), '--format=%H%x00%B']);
+  requireOk(recentBodies, `git log ${ref} in ${repoRoot}`);
+  const recentGitlab = extractGitLabLanding(recentBodies.stdout ?? '', prNumber);
+  if (recentGitlab) {
+    return recentGitlab;
+  }
+
+  const recentCount = recentStdout.trim() === '' ? 0 : recentStdout.trimEnd().split('\n').length;
+  if (!allowDeepFallback || recentCount < recentWindow) {
+    return '';
+  }
+
+  const deepLog = runGit(repoRoot, ['log', ref, '-F', `--grep=#${prNumber}`, '--format=%H %s']);
+  requireOk(deepLog, `git log ${ref} in ${repoRoot}`);
+  const deepStdout = deepLog.stdout ?? '';
+  if (landedOnBranch(deepStdout, prNumber)) {
+    return deepStdout;
+  }
+
+  const deepGitlab = runGit(repoRoot, [
+    'log',
+    ref,
+    '--max-count=1',
+    '-E',
+    `--grep=^See merge request [^ ]*!${prNumber}$`,
+    `--format=%H See merge request !${prNumber}`,
+  ]);
+  requireOk(deepGitlab, `git log ${ref} in ${repoRoot}`);
+  return deepGitlab.stdout ?? '';
+}
 
 // Prefers the remote-tracking ref so a verification run reflects what the forge actually holds,
 // and falls back to the local branch for repos with no configured remote. A branch that resolves
@@ -126,7 +215,7 @@ function runPostMerge(args: Record<string, string>): void {
     targetBranch: branch,
     maxAttempts,
     intervalMs,
-    readLog: () => {
+    readLog: (attempt) => {
       // Re-fetched every attempt: replication delay is the only reason a retry could change the
       // answer, so a run that never re-reads the remote would make the retry budget meaningless.
       // A fetch that fails ends the run here rather than spending the rest of the budget
@@ -134,11 +223,12 @@ function runPostMerge(args: Record<string, string>): void {
       requireOk(git(repoRoot, ['fetch', 'origin', branch]), `git fetch origin ${branch} in ${repoRoot}`);
       const ref = resolveBranchRef(repoRoot, branch);
       if (ref === null) unavailable(`branch ${branch} does not resolve in ${repoRoot}`);
-      const log = git(repoRoot, ['log', ref, '-F', `--grep=#${prNumber}`, '--format=%H %s']);
-      requireOk(log, `git log ${ref} in ${repoRoot}`);
-      const gitlab = git(repoRoot, ['log', ref, '-E', `--grep=^See merge request [^ ]*!${prNumber}$`, `--format=%H See merge request !${prNumber}`]);
-      requireOk(gitlab, `git log ${ref} in ${repoRoot}`);
-      return `${log.stdout ?? ''}\n${gitlab.stdout ?? ''}`;
+      return readPostMergeLog({
+        repoRoot,
+        ref,
+        prNumber,
+        allowDeepFallback: attempt >= maxAttempts,
+      });
     },
     wait: (ms) => Bun.sleepSync(ms),
   });

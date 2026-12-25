@@ -2,6 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { withTempDir } from './lib/test-fixtures.ts';
+import { landedOnBranch } from './lib/merge-gate/merge-base.ts';
+import { RECENT_COMMIT_WINDOW, readPostMergeLog, type GitRunner } from './merge-base-guard.ts';
 
 const root = path.resolve(import.meta.dirname);
 const scriptPath = path.join(root, 'merge-base-guard.ts');
@@ -387,5 +389,184 @@ describe('merge-base-guard CLI: which commit proves a landing', () => {
       expect(landing(repo, '12').status).toBe(0);
       expect(landing(repo, '1').status).toBe(1);
     });
+  });
+
+  test('PR #1 is not shadowed by a newer commit landing #10 or mentioning PR #1', () => {
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['commit', '--allow-empty', '-m', 'feat(core): initial landing (#1)']);
+      git(repo, ['commit', '--allow-empty', '-m', 'fix(pr): follow-up on PR #1 (#2)']);
+      git(repo, ['commit', '--allow-empty', '-m', 'feat(core): tenth PR (#10)']);
+      git(repo, ['push', 'origin', 'main']);
+      expect(landing(repo, '1').status).toBe(0);
+      expect(landing(repo, '10').status).toBe(0);
+      expect(landing(repo, '3').status).toBe(1);
+    });
+  });
+
+  test('GitLab MR !1 is not shadowed by a newer commit landing !10', () => {
+    withOriginBackedRepo(({ repo }) => {
+      git(repo, ['commit', '--allow-empty', '-m', "Merge branch 'a' into 'main'", '-m', 'See merge request group/project!1']);
+      git(repo, ['commit', '--allow-empty', '-m', "Merge branch 'b' into 'main'", '-m', 'See merge request group/project!10']);
+      git(repo, ['push', 'origin', 'main']);
+      expect(landing(repo, '1').status).toBe(0);
+      expect(landing(repo, '10').status).toBe(0);
+      expect(landing(repo, '2').status).toBe(1);
+    });
+  });
+});
+
+describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () => {
+  test('short-circuits before spawning the GitLab git log when the first bounded scan finds (#N)', () => {
+    const calls: string[][] = [];
+    const runGit: GitRunner = (_repoRoot, args) => {
+      calls.push(args);
+      return {
+        status: 0,
+        stdout: 'a1b2c3d feat(merge): land near tip (#42)\n0000001 chore: older (#41)\n',
+      };
+    };
+
+    const output = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 42,
+      runGit,
+    });
+
+    expect(landedOnBranch(output, 42)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toEqual(['log', 'origin/main', '-n', String(RECENT_COMMIT_WINDOW), '--format=%H %s']);
+  });
+
+  test('bounded recent scan resolves #1 even when a newer commit mentions #10, without calling GitLab log', () => {
+    const calls: string[][] = [];
+    const runGit: GitRunner = (_repoRoot, args) => {
+      calls.push(args);
+      return {
+        status: 0,
+        stdout: [
+          'aaaaaaa feat: newer PR (#10)',
+          'bbbbbbb fix: reference PR #1 (#2)',
+          'ccccccc feat: first PR (#1)',
+        ].join('\n') + '\n',
+      };
+    };
+
+    const output = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 1,
+      runGit,
+    });
+
+    expect(landedOnBranch(output, 1)).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toContain('-n');
+  });
+
+  test('falls back to bounded GitLab body scan when subjects do not match, and distinguishes !1 from !10', () => {
+    const calls: string[][] = [];
+    const runGit: GitRunner = (_repoRoot, args) => {
+      calls.push(args);
+      if (calls.length === 1) {
+        return {
+          status: 0,
+          stdout: "aaaaaaa Merge branch 'b' into 'main'\nbbbbbbb Merge branch 'a' into 'main'\n",
+        };
+      }
+      return {
+        status: 0,
+        stdout: [
+          'aaaaaaa',
+          "Merge branch 'b' into 'main'\n\nSee merge request group/project!10\n",
+          'bbbbbbb',
+          "Merge branch 'a' into 'main'\n\nSee merge request group/project!1\n",
+          '',
+        ].join('\0'),
+      };
+    };
+
+    const output = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 1,
+      runGit,
+    });
+
+    expect(landedOnBranch(output, 1)).toBe(true);
+    expect(output).toContain('bbbbbbb See merge request !1');
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(['log', 'origin/main', '-z', '-n', String(RECENT_COMMIT_WINDOW), '--format=%H%x00%B']);
+  });
+
+  test('skips deep-history fallback on intermediate retries and on histories shorter than the recent window', () => {
+    const intermediateCalls: string[][] = [];
+    const fullWindowSubjects = 'aaaaaaa chore: c2\nbbbbbbb chore: c1\n';
+    const intermediateOut = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 99,
+      recentWindow: 2,
+      allowDeepFallback: false,
+      runGit: (_repoRoot, args) => {
+        intermediateCalls.push(args);
+        return { status: 0, stdout: intermediateCalls.length === 1 ? fullWindowSubjects : '' };
+      },
+    });
+    expect(intermediateOut).toBe('');
+    expect(intermediateCalls).toHaveLength(2);
+
+    const shortHistoryCalls: string[][] = [];
+    const shortHistoryOut = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 99,
+      recentWindow: 5,
+      allowDeepFallback: true,
+      runGit: (_repoRoot, args) => {
+        shortHistoryCalls.push(args);
+        return { status: 0, stdout: shortHistoryCalls.length === 1 ? fullWindowSubjects : '' };
+      },
+    });
+    expect(shortHistoryOut).toBe('');
+    expect(shortHistoryCalls).toHaveLength(2);
+  });
+
+  test('final attempt falls back past the recent window, short-circuits on deep GitHub match, and bounds deep GitLab with --max-count=1', () => {
+    const githubDeepCalls: string[][] = [];
+    const githubDeepOut = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 7,
+      recentWindow: 2,
+      allowDeepFallback: true,
+      runGit: (_repoRoot, args) => {
+        githubDeepCalls.push(args);
+        if (githubDeepCalls.length === 1) return { status: 0, stdout: 'aaaaaaa chore: c2\nbbbbbbb chore: c1\n' };
+        if (githubDeepCalls.length === 2) return { status: 0, stdout: '' };
+        return { status: 0, stdout: 'ccccccc feat: deep landing (#7)\n' };
+      },
+    });
+    expect(landedOnBranch(githubDeepOut, 7)).toBe(true);
+    expect(githubDeepCalls).toHaveLength(3);
+
+    const gitlabDeepCalls: string[][] = [];
+    const gitlabDeepOut = readPostMergeLog({
+      repoRoot: '/tmp/repo',
+      ref: 'origin/main',
+      prNumber: 7,
+      recentWindow: 2,
+      allowDeepFallback: true,
+      runGit: (_repoRoot, args) => {
+        gitlabDeepCalls.push(args);
+        if (gitlabDeepCalls.length === 1) return { status: 0, stdout: 'aaaaaaa chore: c2\nbbbbbbb chore: c1\n' };
+        if (gitlabDeepCalls.length === 2) return { status: 0, stdout: '' };
+        if (gitlabDeepCalls.length === 3) return { status: 0, stdout: '' };
+        return { status: 0, stdout: 'ddddddd See merge request !7\n' };
+      },
+    });
+    expect(landedOnBranch(gitlabDeepOut, 7)).toBe(true);
+    expect(gitlabDeepCalls).toHaveLength(4);
+    expect(gitlabDeepCalls[3]).toContain('--max-count=1');
   });
 });
