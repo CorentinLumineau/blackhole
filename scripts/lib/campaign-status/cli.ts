@@ -73,6 +73,245 @@ const catchupArgs = (flags: Record<string, string>): CatchupArgs => ({
   parallelMax: capFlag(flags, '--parallel-max'),
 });
 
+type PathField = 'campaignDir' | 'outPath' | 'dataDir' | 'dbBatchDir' | 'recordRefreshFile' | 'versionsDir';
+type BoolField = 'staleCheck' | 'summary' | 'unattended' | 'includeSecurityText' | 'skipGh' | 'json' | 'html';
+
+type ParsedTokens = {
+  campaignDir: string;
+  outPath: string | null;
+  dataDir: string | null;
+  dbBatchDir: string | null;
+  recordRefreshFile: string | null;
+  versionsDir: string | null;
+  staleCheck: boolean;
+  summary: boolean;
+  unattended: boolean;
+  includeSecurityText: boolean;
+  skipGh: boolean;
+  json: boolean;
+  html: boolean;
+  mode: StatusMode;
+  usage: string | null;
+  now: number | null;
+  summaryMode: 'run' | 'catchup';
+  summaryFlags: Record<string, string>;
+  repeated: string[];
+  unknown: string[];
+};
+
+const PATH_FLAGS = new Map<string, { field: PathField; kind: 'directory' | 'file' }>([
+  ['--campaign-dir', { field: 'campaignDir', kind: 'directory' }],
+  ['--out', { field: 'outPath', kind: 'file' }],
+  ['--data', { field: 'dataDir', kind: 'directory' }],
+  ['--db-batch', { field: 'dbBatchDir', kind: 'directory' }],
+  ['--record-refresh', { field: 'recordRefreshFile', kind: 'file' }],
+  ['--versions', { field: 'versionsDir', kind: 'directory' }],
+]);
+
+const BOOL_FLAGS = new Map<string, BoolField>([
+  ['--stale-check', 'staleCheck'],
+  ['--summary', 'summary'],
+  ['--unattended', 'unattended'],
+  ['--include-security-text', 'includeSecurityText'],
+  ['--no-gh', 'skipGh'],
+  ['--json', 'json'],
+  ['--html', 'html'],
+]);
+
+const VALUE_PARSERS = new Map<string, (tokens: ParsedTokens, value: string | undefined) => void>([
+  ['--usage', (t, value) => {
+    if (value === undefined) throw new Error(`--usage requires a JSON value. ${USAGE}`);
+    t.usage = value;
+  }],
+  ['--now', (t, value) => {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0) throw new Error(`--now requires epoch seconds. ${USAGE}`);
+    t.now = n;
+  }],
+  ['--mode', (t, value) => {
+    if (value !== 'run' && value !== 'catchup') throw new Error(`--mode must be run or catchup. ${USAGE}`);
+    t.summaryMode = value;
+  }],
+]);
+
+const CATCHUP_FLAGS = new Set([
+  '--usage-file', '--floor', '--weekly-target', '--five-hour-target',
+  '--no-spawn-at', '--stop-workers-at', '--lane', '--parallel-max',
+]);
+const RUN_LAUNCH_FLAGS = new Set([
+  '--merge-mode', '--scope-milestone', '--scope-labels',
+  '--usage-budget', '--kaizen', '--staging',
+]);
+const SUMMARY_VALUE_FLAGS = new Set([...CATCHUP_FLAGS, ...RUN_LAUNCH_FLAGS]);
+const SHARED_FLAGS = new Set(['--stop-workers-at', '--parallel-max']);
+
+const OUTPUT_MODES: ReadonlyArray<readonly [StatusMode, (t: ParsedTokens) => boolean]> = [
+  ['json', (t) => t.json],
+  ['html', (t) => t.html],
+  ['data', (t) => t.dataDir !== null],
+  ['db-batch', (t) => t.dbBatchDir !== null],
+  ['stale-check', (t) => t.staleCheck],
+  ['record-refresh', (t) => t.recordRefreshFile !== null],
+];
+
+const LOCAL_SECURITY_MODES = new Set<StatusMode>(['json', 'dashboard']);
+
+const requirePathArg = (argv: string[], index: number, flag: string, kind: 'directory' | 'file'): string => {
+  const value = argv[index + 1];
+  if (!value || value.startsWith('--')) throw new Error(`${flag} requires a ${kind}. ${USAGE}`);
+  return resolveFromRoot(value);
+};
+
+const recordSummaryFlag = (tokens: ParsedTokens, flag: string, value: string | undefined): void => {
+  if (value === undefined || value.startsWith('--')) throw new Error(`${flag} requires a value. ${USAGE}`);
+  if (tokens.summaryFlags[flag] !== undefined) tokens.repeated.push(flag);
+  tokens.summaryFlags[flag] = value;
+};
+
+const tokenizeStatusArgs = (argv: string[]): ParsedTokens => {
+  const tokens: ParsedTokens = {
+    campaignDir: defaultCampaignDir(),
+    outPath: null,
+    dataDir: null,
+    dbBatchDir: null,
+    recordRefreshFile: null,
+    versionsDir: null,
+    staleCheck: false,
+    summary: false,
+    unattended: false,
+    includeSecurityText: false,
+    skipGh: false,
+    json: false,
+    html: false,
+    mode: 'dashboard',
+    usage: null,
+    now: null,
+    summaryMode: 'run',
+    summaryFlags: {},
+    repeated: [],
+    unknown: [],
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const pathSpec = PATH_FLAGS.get(arg);
+    const boolField = BOOL_FLAGS.get(arg);
+    const valueParser = VALUE_PARSERS.get(arg);
+    if (pathSpec) {
+      tokens[pathSpec.field] = requirePathArg(argv, i, arg, pathSpec.kind);
+      i++;
+    } else if (boolField) {
+      tokens[boolField] = true;
+    } else if (valueParser) {
+      valueParser(tokens, argv[i + 1]);
+      i++;
+    } else if (SUMMARY_VALUE_FLAGS.has(arg)) {
+      recordSummaryFlag(tokens, arg, argv[i + 1]);
+      i++;
+    } else if (i === 0 && !arg.startsWith('--')) {
+      if (arg !== 'config-summary') throw new Error(`Unknown subcommand "${arg}". ${USAGE}`);
+      tokens.mode = 'config-summary';
+    } else {
+      tokens.unknown.push(arg);
+    }
+  }
+  return tokens;
+};
+
+const hasSummaryConflict = (t: ParsedTokens): boolean =>
+  [t.html, t.dataDir, t.dbBatchDir, t.staleCheck, t.recordRefreshFile, t.outPath, t.mode === 'config-summary'].some(Boolean);
+
+const validateSummaryModeFlags = (t: ParsedTokens): boolean => {
+  const given = Object.keys(t.summaryFlags);
+  const runLaunch = t.summaryMode === 'run' && t.unattended;
+  if (runLaunch && t.repeated.length) throw new Error(`${t.repeated.join(', ')} given more than once. ${USAGE}`);
+  if (t.summaryMode === 'catchup') {
+    const strayRun = given.filter((f) => RUN_LAUNCH_FLAGS.has(f));
+    if (strayRun.length) throw new Error(`${strayRun.join(', ')} are run-mode flags: they do not apply to --mode catchup. ${USAGE}`);
+    if (t.usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
+    return false;
+  }
+  const stray = given.filter((f) => !(runLaunch && (RUN_LAUNCH_FLAGS.has(f) || SHARED_FLAGS.has(f))));
+  if (stray.length) {
+    const runOnly = stray.filter((f) => RUN_LAUNCH_FLAGS.has(f));
+    const detail = runOnly.length
+      ? `${runOnly.join(', ')} require --summary --unattended (run mode).`
+      : `${stray.join(', ')} require --summary --mode catchup, or --unattended in run mode.`;
+    throw new Error(`${detail} ${USAGE}`);
+  }
+  return runLaunch;
+};
+
+const assertSummaryAbsent = (t: ParsedTokens): void => {
+  if (t.unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
+  if (t.usage !== null || t.now !== null) throw new Error(`--usage and --now require --summary. ${USAGE}`);
+  if (t.summaryMode !== 'run') throw new Error(`--mode requires --summary. ${USAGE}`);
+  validateSummaryModeFlags(t);
+};
+
+const validateSummaryArgs = (t: ParsedTokens): StatusArgs | null => {
+  if (t.summary && hasSummaryConflict(t)) {
+    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
+  }
+  const unknown = t.summary && t.includeSecurityText ? [...t.unknown, '--include-security-text'] : t.unknown;
+  if (unknown.length) {
+    throw new Error(`Unknown argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}: a flag and its value are two arguments. ${USAGE}`);
+  }
+  if (!t.summary) {
+    assertSummaryAbsent(t);
+    return null;
+  }
+  const runLaunch = validateSummaryModeFlags(t);
+  return {
+    mode: 'summary',
+    campaignDir: t.campaignDir,
+    skipGh: t.skipGh,
+    includeSecurityText: false,
+    outPath: null,
+    dataDir: null,
+    dbBatchDir: null,
+    recordRefreshFile: null,
+    versionsDir: null,
+    usage: t.usage,
+    now: t.now,
+    summaryJson: t.json,
+    catchup: t.summaryMode === 'catchup' ? catchupArgs(t.summaryFlags) : null,
+    unattended: t.unattended,
+    launchFlags: runLaunch ? launchFlags(t.summaryFlags) : null,
+  };
+};
+
+const validateOutputModeArgs = (t: ParsedTokens): StatusArgs => {
+  if (t.json && t.html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
+  if (t.versionsDir && !t.dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
+  const activeModes = OUTPUT_MODES.filter(([, active]) => active(t)).map(([name]) => name);
+  if (activeModes.length > 1) {
+    throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check or --record-refresh. ${USAGE}`);
+  }
+  if (t.outPath && !t.html) throw new Error(`--out requires --html. ${USAGE}`);
+  const mode: StatusMode = activeModes[0] ?? t.mode;
+
+  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
+  const showsSecurityText = t.includeSecurityText && LOCAL_SECURITY_MODES.has(mode);
+  return {
+    mode,
+    campaignDir: t.campaignDir,
+    skipGh: t.skipGh,
+    includeSecurityText: showsSecurityText,
+    outPath: t.outPath,
+    dataDir: t.dataDir,
+    dbBatchDir: t.dbBatchDir,
+    recordRefreshFile: t.recordRefreshFile,
+    versionsDir: t.versionsDir,
+    usage: null,
+    now: null,
+    summaryJson: false,
+    catchup: null,
+    unattended: false,
+    launchFlags: null,
+  };
+};
+
 /**
  * Parses CLI args into a mode + options. Subcommand dispatch on argv[2] follows the convention
  * forge-scope.ts already uses (`list-args` / `create-args`) to expose a pure helper to
@@ -83,132 +322,6 @@ const catchupArgs = (flags: Record<string, string>): CatchupArgs => ({
  * does not follow (`launch-flags.ts`).
  */
 export function parseStatusArgs(argv: string[]): StatusArgs {
-  let campaignDir = defaultCampaignDir();
-  let skipGh = false;
-  let mode: StatusMode = 'dashboard';
-  let json = false;
-  let html = false;
-  let outPath: string | null = null;
-  let dataDir: string | null = null;
-  let dbBatchDir: string | null = null;
-  let versionsDir: string | null = null;
-  let staleCheck = false;
-  let recordRefreshFile: string | null = null;
-  let summary = false;
-  let includeSecurityText = false;
-  let unattended = false;
-  let usage: string | null = null;
-  let now: number | null = null;
-  let summaryMode = 'run';
-  const catchupFlags: Record<string, string> = {};
-  const unknown: string[] = [];
-  const repeated: string[] = [];
-  const CATCHUP_FLAGS = ['--usage-file', '--floor', '--weekly-target', '--five-hour-target', '--no-spawn-at', '--stop-workers-at', '--lane', '--parallel-max'];
-  const RUN_LAUNCH_FLAGS = ['--merge-mode', '--scope-milestone', '--scope-labels', '--usage-budget', '--kaizen', '--staging'];
-  const SHARED_FLAGS = ['--stop-workers-at', '--parallel-max'];
-
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--campaign-dir') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--campaign-dir requires a directory. ${USAGE}`);
-      campaignDir = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--out') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--out requires a file. ${USAGE}`);
-      outPath = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--data') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--data requires a directory. ${USAGE}`);
-      dataDir = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--db-batch') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--db-batch requires a directory. ${USAGE}`);
-      dbBatchDir = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--record-refresh') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--record-refresh requires a file. ${USAGE}`);
-      recordRefreshFile = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--stale-check') {
-      staleCheck = true;
-    } else if (argv[i] === '--versions') {
-      if (!argv[i + 1] || argv[i + 1].startsWith('--')) throw new Error(`--versions requires a directory. ${USAGE}`);
-      versionsDir = resolveFromRoot(argv[i + 1]);
-      i++;
-    } else if (argv[i] === '--usage') {
-      if (argv[i + 1] === undefined) throw new Error(`--usage requires a JSON value. ${USAGE}`);
-      usage = argv[i + 1];
-      i++;
-    } else if (argv[i] === '--now') {
-      const value = Number(argv[i + 1]);
-      if (!Number.isInteger(value) || value < 0) throw new Error(`--now requires epoch seconds. ${USAGE}`);
-      now = value;
-      i++;
-    } else if (argv[i] === '--mode') {
-      if (argv[i + 1] !== 'run' && argv[i + 1] !== 'catchup') throw new Error(`--mode must be run or catchup. ${USAGE}`);
-      summaryMode = argv[i + 1];
-      i++;
-    } else if (CATCHUP_FLAGS.includes(argv[i]) || RUN_LAUNCH_FLAGS.includes(argv[i])) {
-      if (argv[i + 1] === undefined || argv[i + 1].startsWith('--')) throw new Error(`${argv[i]} requires a value. ${USAGE}`);
-      if (catchupFlags[argv[i]] !== undefined) repeated.push(argv[i]);
-      catchupFlags[argv[i]] = argv[i + 1];
-      i++;
-    } else if (argv[i] === '--summary') {
-      summary = true;
-    } else if (argv[i] === '--unattended') {
-      unattended = true;
-    } else if (argv[i] === '--include-security-text') {
-      includeSecurityText = true;
-    } else if (argv[i] === '--no-gh') {
-      skipGh = true;
-    } else if (argv[i] === '--json') {
-      json = true;
-    } else if (argv[i] === '--html') {
-      html = true;
-    } else if (i === 0 && !argv[i].startsWith('--')) {
-      if (argv[i] !== 'config-summary') {
-        throw new Error(`Unknown subcommand "${argv[i]}". ${USAGE}`);
-      }
-      mode = 'config-summary';
-    } else {
-      unknown.push(argv[i]);
-    }
-  }
-
-  if (summary && (html || dataDir || dbBatchDir || staleCheck || recordRefreshFile || outPath || mode === 'config-summary')) {
-    throw new Error(`--summary cannot be combined with --html, --out, --data, --db-batch, --stale-check, --record-refresh or config-summary. ${USAGE}`);
-  }
-  if (summary && includeSecurityText) unknown.push('--include-security-text');
-  if (unknown.length) throw new Error(`Unknown argument ${unknown.map((a) => JSON.stringify(a)).join(', ')}: a flag and its value are two arguments. ${USAGE}`);
-  if (!summary && unattended) throw new Error(`--unattended requires --summary. ${USAGE}`);
-  if (!summary && (usage !== null || now !== null)) throw new Error(`--usage and --now require --summary. ${USAGE}`);
-  if (!summary && summaryMode !== 'run') throw new Error(`--mode requires --summary. ${USAGE}`);
-  const given = Object.keys(catchupFlags);
-  const runLaunch = summaryMode === 'run' && unattended;
-  if (runLaunch && repeated.length) throw new Error(`${repeated.join(', ')} given more than once. ${USAGE}`);
-  const stray = given.filter((f) => !(runLaunch && (RUN_LAUNCH_FLAGS.includes(f) || SHARED_FLAGS.includes(f))));
-  if (summaryMode !== 'catchup' && stray.length) {
-    const runOnly = stray.filter((f) => RUN_LAUNCH_FLAGS.includes(f));
-    throw new Error(runOnly.length ? `${runOnly.join(', ')} require --summary --unattended (run mode). ${USAGE}` : `${stray.join(', ')} require --summary --mode catchup, or --unattended in run mode. ${USAGE}`);
-  }
-  const strayRun = summaryMode === 'catchup' ? given.filter((f) => RUN_LAUNCH_FLAGS.includes(f)) : [];
-  if (strayRun.length) throw new Error(`${strayRun.join(', ')} are run-mode flags: they do not apply to --mode catchup. ${USAGE}`);
-  if (summaryMode === 'catchup' && usage !== null) throw new Error(`--usage (inline) is not accepted with --mode catchup: pass --usage-file <path>. ${USAGE}`);
-  if (summary) {
-    const catchup = summaryMode === 'catchup' ? catchupArgs(catchupFlags) : null;
-    return { mode: 'summary', campaignDir, skipGh, includeSecurityText: false, outPath: null, dataDir: null, dbBatchDir: null, recordRefreshFile: null, versionsDir: null, usage, now, summaryJson: json, catchup, unattended, launchFlags: runLaunch ? launchFlags(catchupFlags) : null };
-  }
-  if (json && html) throw new Error(`Pass either --json or --html, not both. ${USAGE}`);
-  if (versionsDir && !dbBatchDir) throw new Error(`--versions requires --db-batch. ${USAGE}`);
-  if ([json, html, dataDir !== null, dbBatchDir !== null, staleCheck, recordRefreshFile !== null].filter(Boolean).length > 1) throw new Error(`Pass only one of --json, --html, --data, --db-batch, --stale-check or --record-refresh. ${USAGE}`);
-  if (outPath && !html) throw new Error(`--out requires --html. ${USAGE}`);
-  if (json) mode = 'json';
-  if (html) mode = 'html';
-  if (dataDir) mode = 'data';
-  if (dbBatchDir) mode = 'db-batch';
-  if (staleCheck) mode = 'stale-check';
-  if (recordRefreshFile) mode = 'record-refresh';
-
-  // The flag unlocks the local outputs only; the page, `--data` and `--db-batch` are published surfaces and always withhold.
-  const showsSecurityText = includeSecurityText && (mode === 'json' || mode === 'dashboard');
-  return { mode, campaignDir, skipGh, includeSecurityText: showsSecurityText, outPath, dataDir, dbBatchDir, recordRefreshFile, versionsDir, usage: null, now: null, summaryJson: false, catchup: null, unattended: false, launchFlags: null };
+  const tokens = tokenizeStatusArgs(argv);
+  return validateSummaryArgs(tokens) ?? validateOutputModeArgs(tokens);
 }
