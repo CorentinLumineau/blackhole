@@ -54,10 +54,10 @@
         "severity": "INFO",
         "file": "src/retry.test.ts",
         "issue_ref": 40,
-        "status": "resolved",
+        "status": "open",
         "summary": "delay assertion uses a magic number",
         "reconciled_at": "<ts>",
-        "reconciliation_rule": "closed-pr-title-match"
+        "reconciliation_rule": "manual-triage"
       }
     ],
     "refreshed_at": "<ts>"
