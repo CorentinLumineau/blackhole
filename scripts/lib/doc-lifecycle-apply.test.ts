@@ -70,6 +70,14 @@ describe('confirmClosedIssues', () => {
     expect(pager.pages).toEqual([1]);
   });
 
+  test('stops at the page cap when a wanted issue is never listed', () => {
+    const rows: ClosedIssueRow[] = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ number: n, state_reason: 'completed' }));
+    const pager = pagerOf(rows);
+    const found = confirmClosedIssues(pager, [2, 7, 99], 2, 3);
+    expect(pager.pages).toEqual([1, 2, 3]);
+    expect([...found.keys()]).toEqual([2]);
+  });
+
   test('drops pull requests and maps a missing reason to null', () => {
     const pager = pagerOf([{ number: 7, pull_request: {} }, { number: 8 }]);
     const found = confirmClosedIssues(pager, [7, 8], 10);
