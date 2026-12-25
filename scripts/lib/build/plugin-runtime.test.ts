@@ -3,19 +3,20 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { runGit, withTempDir } from '../test-fixtures.ts';
+import { isRewritableFile } from './bundled-templates.ts';
 import {
   CURSOR_HOOK_SCRIPT_ENTRYPOINTS,
   CURSOR_PLUGIN_ROOT_NOTE,
   CURSOR_PLUGIN_ROOT_SHELL_EXPR,
+} from './cursor-plugin-runtime.ts';
+import {
   DEFAULT_PLUGIN_ROOT_SHELL_EXPR,
   finalizePluginRuntimeBundle,
-  isRewritableFile,
-  pluginRuntimeErrors,
   rewriteDirScriptInvocations,
   rewriteScriptInvocationsWithExpr,
-  skillsRootInvocationErrors,
-  unrewrittenInvocationErrorsForDir,
 } from './plugin-runtime.ts';
+import { pluginRuntimeErrors, unrewrittenInvocationErrorsForDir } from './plugin-runtime-checks.ts';
+import { skillsRootInvocationErrors } from './skills-plugin-runtime.ts';
 
 describe('isRewritableFile', () => {
   test('matches .md, .mdc, and .yaml files and ignores others', () => {

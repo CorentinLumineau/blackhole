@@ -7,7 +7,8 @@ import { compileGeminiTree, writeGeminiManifest } from './trees.ts';
 import { buildGeminiPluginManifest } from './manifests.ts';
 import { finalizeClaudePluginBundle } from './claude-plugin-runtime.ts';
 import { finalizeAntigravityPluginBundle } from './antigravity-plugin-runtime.ts';
-import { finalizeCursorBundle, finalizeSkillsRootTrees } from './plugin-runtime.ts';
+import { finalizeCursorBundle } from './cursor-plugin-runtime.ts';
+import { finalizeSkillsRootTrees } from './skills-plugin-runtime.ts';
 import {
   CLAUDE_DISTRIBUTION_CITED_VCODES, CLAUDE_PLUGIN_ROOT_TOKEN,
   DISTRIBUTION_CITED_AGENT_DIR, DISTRIBUTION_CITED_VCODES, root, srcDir,
