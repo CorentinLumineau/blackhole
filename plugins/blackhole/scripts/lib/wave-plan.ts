@@ -1,10 +1,23 @@
 import { createHash } from 'crypto';
-import { checkBatch, planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
-import { sizingForIssue, type PrSizing } from './pr-sizing.ts';
-import { checkUnitSize, type PlanMeasure, type SizedUnit } from './unit-size.ts';
+import { planWave, type WaveInput, type WavePlan } from './pareto-order.ts';
+import {
+  buildProposalCheckContext,
+  checkR1Availability,
+  checkR2DrainFirst,
+  checkR3ParetoOrder,
+  checkR4Slots,
+  checkR5Chains,
+  checkR6UnitSizing,
+  passedOver,
+  SKIP_REASONS,
+  type Proposal,
+  type ProposalCheckContext,
+  type SizeContext,
+  type Violation,
+} from './wave-plan-rules.ts';
 import { receiptId } from './wave-receipt.ts';
 
-export { receiptId };
+export { receiptId, SKIP_REASONS, type Proposal, type ProposalCheckContext, type SizeContext, type Violation };
 
 // The spawn gate (`wave-plan.ts check`, V-WAVE-01): a proposed batch is judged against the wave
 // `planWave` computes from the same inputs, and an accepted one yields the receipt.
@@ -15,31 +28,8 @@ export { receiptId };
 //   R5 each unit's chain is the one `ROUTE_CHAINS` gives its route
 //   R6 an oversized unit (judged by its lead issue's initiative budget, else the global one) is refused at the implement step, allowed at router or plan (`checkUnitSize`), and in effective milestone mode a split of what `proposeGroups` merges is refused; runs only when the caller passes `size`
 
-/** The closed set of reasons a unit may be left out of the Pareto order (R3). */
-export const SKIP_REASONS = ['clarify-pending', 'owner-instruction', 'peer-claim'] as const;
-
-/** The batch an orchestrator proposes: units with their chain, merge-gate actions, and `skips` (the proposal's held rows). */
-export type Proposal = {
-  /** `members` is set by the receipt on a group unit (id = lead); a proposal need not carry it. */
-  units: Array<{ id: string; step?: string; chain?: string[]; members?: number[] }>;
-  actions?: Array<{ id: string; action: string }>;
-  skips?: Array<{ id: string; reason: string }>;
-};
-/** One broken rule of `checkProposal`, naming the unit ids it concerns. */
-export type Violation = { rule: 'R1' | 'R2' | 'R3' | 'R4' | 'R5' | 'R6'; ids: string[]; message: string };
 /** The verdict of `checkProposal`: `expected` is the plan the same inputs give. */
 export type Check = { ok: boolean; violations: Violation[]; expected: WavePlan };
-
-const list = (ids: string[]): string => ids.join(', ');
-
-/** What R6 judges against: the budgets, and the measured plan figures of each unit id (absent while the unit has no plan). */
-export type SizeContext = { sizing: PrSizing; plans?: Record<string, PlanMeasure> };
-
-// Fill order: the planned units, then the ones that found no slot. What ranks above a proposed unit and is not proposed itself.
-const passedOver = (plan: WavePlan, ids: string[]): string[] => {
-  const order = [...plan.units.map((u) => u.id), ...plan.held.filter((h) => h.reason === 'no-slot').map((h) => h.id)];
-  return order.slice(0, Math.max(-1, ...order.map((id, i) => (ids.includes(id) ? i : -1))) + 1).filter((id) => !ids.includes(id));
-};
 
 /**
  * The plan a proposal is judged against. One that is the printed plan less its declared skips is judged against that plan:
@@ -59,72 +49,15 @@ export function checkProposal(input: WaveInput, proposal: Proposal, size?: SizeC
   const skips = proposal.skips ?? [];
   const ids = proposal.units.map((u) => u.id);
   const expected = planFor({ ...input, sizing: input.sizing ?? size?.sizing }, ids, skips.map((s) => s.id));
-  const violations: Violation[] = [];
-  const add = (rule: Violation['rule'], ids: string[], message: string) => violations.push({ rule, ids, message });
-  const byId = new Map(expected.units.map((u) => [u.id, u]));
-  const heldBy = new Map(expected.held.map((h) => [h.id, h.reason]));
-  const leadOf = new Map(expected.held.filter((h) => h.reason === 'grouped').map((h) => [h.id, h.detail?.[0] ?? '']));
-  const deferred = new Map(expected.deferred.map((d) => [d.id, d.reason]));
-
-  const dupes = ids.filter((id, i) => ids.indexOf(id) !== i);
-  if (dupes.length) add('R1', dupes, `unit proposed twice: ${list(dupes)}`);
-  for (const id of new Set(ids)) {
-    const reason = heldBy.get(id);
-    if (byId.has(id) || deferred.has(id) || reason === 'no-slot') continue;
-    const lead = leadOf.get(id);
-    if (size && lead && ids.includes(lead)) continue; // reported once by R6
-    add('R1', [id], `${id} cannot run now: ${reason ? `held (${reason}${lead ? `: ${lead}` : ''})` : 'not a unit of the plan'}`);
-  }
-  for (const a of proposal.actions ?? []) {
-    if (!expected.actions.some((x) => x.id === a.id && x.action === a.action)) add('R1', [a.id], `${a.id} has no ${a.action} action in the plan`);
-  }
-
-  // R2: the drain-first rule is `checkBatch`'s, applied to each repo's own queue.
-  for (const c of input.campaigns) {
-    const mine = ids.filter((id) => id.startsWith(`${c.repo}#`));
-    const batch = mine.map((id) => Number(id.slice(c.repo.length + 1)));
-    const declared = new Set(skips.map((s) => s.id));
-    const { offenders, skipped } = checkBatch(c.issues, batch, expected.lightOnly);
-    // A drain item `planWave` defers for test slots (R4) or holds for a peer cannot run in this wave, so leaving it out is not a drain-first breach.
-    const left = skipped.map((n) => `${c.repo}#${n}`).filter((id) => !declared.has(id) && !deferred.has(id) && heldBy.get(id) !== 'peer-claim');
-    if (offenders.length && left.length) add('R2', left, `drain first: ${list(left)} need a worker and are left out while ${list(offenders.map((n) => `${c.repo}#${n}`))} start`);
-  }
-
-  for (const s of skips) {
-    if (!(SKIP_REASONS as readonly string[]).includes(s.reason)) add('R3', [s.id], `skip reason "${s.reason}" for ${s.id} is not one of ${SKIP_REASONS.join(', ')}`);
-  }
-  const passed = passedOver(expected, ids).filter((id) => !skips.some((s) => s.id === id));
-  if (passed.length) add('R3', passed, `Pareto order: ${list(passed)} rank above a proposed unit and are neither proposed nor skipped with a reason`);
-
-  if (ids.length > expected.slots) add('R4', ids, `${ids.length} units for ${expected.slots} slot(s)`);
-  const heavy = ids.filter((id) => deferred.has(id));
-  if (heavy.length) add('R4', heavy, `heavy step deferred: ${heavy.map((id) => `${id} (${deferred.get(id)})`).join(', ')}`);
-
-  for (const u of proposal.units) {
-    const want = byId.get(u.id);
-    if (!want) continue;
-    if (!u.chain || u.chain.join() !== want.chain.join()) add('R5', [u.id], `${u.id} chain is ${u.chain ? u.chain.join(', ') : 'missing'}; its route gives ${want.chain.join(', ')}`);
-    else if (u.step !== undefined && u.step !== want.step) add('R5', [u.id], `${u.id} step is ${u.step}; the next step is ${want.step}`);
-  }
-
-  if (size) {
-    for (const id of ids) {
-      const lead = leadOf.get(id);
-      if (lead && ids.includes(lead)) add('R6', [lead, id], `${lead} and ${id} should be one unit: propose ${lead} with its members`);
-    }
-    const sized = proposal.units.map((u) => {
-      const sep = u.id.lastIndexOf('#');
-      const repo = u.id.slice(0, sep);
-      const issues = input.campaigns.find((c) => c.repo === repo)?.issues ?? {};
-      const numbers = byId.get(u.id)?.members ?? [Number(u.id.slice(sep + 1))];
-      const members = numbers.map((n) => ({ issue: n, size: issues[String(n)]?.size, ac_count: issues[String(n)]?.ac_count }));
-      const unit: SizedUnit = { key: u.id, step: u.step ?? byId.get(u.id)?.step ?? '', members, plan: size.plans?.[u.id] };
-      return { unit, sizing: sizingForIssue(size.sizing, issues[String(Number(u.id.slice(sep + 1)))]) };
-    });
-    for (const { unit, sizing } of sized) {
-      for (const r of checkUnitSize(unit, sizing)) add('R6', [r.unit], r.detail);
-    }
-  }
+  const ctx = buildProposalCheckContext(input, proposal, expected, size);
+  const violations: Violation[] = [
+    ...checkR1Availability(ctx),
+    ...checkR2DrainFirst(ctx),
+    ...checkR3ParetoOrder(ctx),
+    ...checkR4Slots(ctx),
+    ...checkR5Chains(ctx),
+    ...checkR6UnitSizing(ctx),
+  ];
   return { ok: violations.length === 0, violations, expected };
 }
 
