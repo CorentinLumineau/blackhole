@@ -153,8 +153,35 @@ describe('review-worktree', () => {
     expect(ran()).toEqual([]);
   });
 
+  test('a config that wins over the one of the worktree is refused before a file of the branch is written', () => {
+    const included = at('own.conf');
+    git(repo, 'config', '-f', included, 'core.hooksPath', '.husky');
+    git(repo, 'config', 'extensions.worktreeConfig', 'true');
+    git(repo, 'config', '--worktree', 'core.sparseCheckout', 'false');
+    git(repo, 'config', '--worktree', 'include.path', included);
+    expect(checkout('review')).toEqual({ code: 1, err: expect.stringContaining('core.hooksPath stays on') });
+    expect(fs.existsSync(at('review'))).toBe(false);
+    expect(ran()).toEqual([]);
+  });
+
+  test('a repository that recurses into its submodules gets the same checkout as a plain one', () => {
+    git(tmp, 'init', '-q', '-b', 'main', at('sub'));
+    git(at('sub'), 'commit', '-q', '--allow-empty', '-m', 'sub');
+    git(repo, 'checkout', '-q', 'pr');
+    git(repo, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', at('sub'), 'sub');
+    git(repo, 'commit', '-q', '-m', 'submodule');
+    git(repo, 'checkout', '-q', 'main');
+    git(repo, 'config', 'submodule.recurse', 'true');
+    git(repo, 'worktree', 'add', '-q', '--detach', at('plain'), 'pr');
+    ran();
+    expect(checkout('review')).toEqual({ code: 0, out: at('review') });
+    expect(git(at('review'), 'status', '--porcelain')).toBe('');
+    expect(fs.readdirSync(at('review')).sort()).toEqual(fs.readdirSync(at('plain')).sort());
+    expect(ran()).toEqual([]);
+  });
+
   test('a checkout whose files could not be written does not stay', () => {
-    const r = checkout('review', [], (cwd, args) => (args[0] === 'reset' ? { ok: false, code: 1, stdout: '', stderr: 'disk full' } : defaultGit(cwd, args)));
+    const r = checkout('review', [], (cwd, args) => (args.includes('reset') ? { ok: false, code: 1, stdout: '', stderr: 'disk full' } : defaultGit(cwd, args)));
     expect(r).toEqual({ code: 1, err: expect.stringContaining('disk full') });
     expect(fs.existsSync(at('review'))).toBe(false);
   });

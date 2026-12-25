@@ -57,8 +57,11 @@ export function run(argv: string[], git: GitRunner = defaultGit): Result {
   for (const [key, value] of settingsOff(dir, git)) {
     const set = git(dir, ['config', '--worktree', key, value]);
     if (!set.ok) return removed(`could not turn the hooks off: ${set.stderr.trim()}`);
+    // Git copies the worktree config of `repo`, and a file that one includes wins over what was just written.
+    if (git(dir, ['config', key]).stdout.trim() !== value) return removed(`${key} stays on, since another config wins over the one of the worktree (\`git config --show-origin ${key}\`)`);
   }
-  const written = git(dir, ['reset', '--hard', '--quiet']);
+  // Like a plain `git worktree add`, it leaves submodules alone: with `submodule.recurse` git would fail on one that is not there yet.
+  const written = git(dir, [...quiet, 'reset', '--hard', '--no-recurse-submodules', '--quiet']);
   return written.ok ? { code: 0, out: dir } : removed(`could not write the files of ${commit}: ${written.stderr.trim()}`);
 }
 
