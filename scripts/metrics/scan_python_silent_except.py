@@ -328,27 +328,38 @@ def _is_excluded_path(rel_path: str, include_tests: bool) -> bool:
     return False
 
 
+def _discover_git_python_files(root: str, include_tests: bool) -> list[str] | None:
+    """List tracked .py files via git ls-files, or return None if git discovery cannot run."""
+    if not os.path.exists(os.path.join(root, ".git")):
+        return None
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", root, "ls-files", "*.py"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+    files: list[str] = []
+    for line in out.splitlines():
+        rel = line.strip().replace("\\", "/")
+        if not rel or _is_excluded_path(rel, include_tests):
+            continue
+        if not os.path.isfile(os.path.join(root, rel)):
+            continue
+        files.append(rel)
+    files.sort()
+    return files
+
+
 def discover_python_files(root: str, include_tests: bool = False) -> list[str]:
     """Discover .py files deterministically (git ls-files when available, else sorted walk)."""
-    files: list[str] = []
-    git_dir = os.path.join(root, ".git")
-    if os.path.exists(git_dir):
-        try:
-            out = subprocess.check_output(
-                ["git", "-C", root, "ls-files", "*.py"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            )
-            for line in out.splitlines():
-                rel = line.strip().replace("\\", "/")
-                if rel and not _is_excluded_path(rel, include_tests):
-                    if os.path.isfile(os.path.join(root, rel)):
-                        files.append(rel)
-            files.sort()
-            return files
-        except (OSError, subprocess.SubprocessError):
-            pass
+    git_files = _discover_git_python_files(root, include_tests)
+    if git_files is not None:
+        return git_files
 
+    files: list[str] = []
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(
             d for d in dirnames

@@ -2,12 +2,16 @@ import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  checkConfigRegistration,
   findUnregisteredConfigKeys,
   flattenConfigKeys,
+  isConfigTracked,
   parseConfigTemplateKeys,
   runChecks,
 } from './checks/config-registration.check.ts';
 import { read } from './checks/check-utils.ts';
+import { runGit, withTempDir } from './lib/test-fixtures.ts';
+import { exitCodeFromVerifyResults, formatVerifyResultLine } from './verify.ts';
 
 const TEMPLATE_SNIPPET = `
 | Field | Required | Description |
@@ -113,5 +117,61 @@ describe('runChecks live tree', () => {
     expect(configKeys).toHaveLength(4);
     expect(findUnregisteredConfigKeys(configKeys, templateKeys)).toEqual([]);
     expect(templateKeys.has('catchup')).toBe(true);
+  });
+});
+
+describe('checkConfigRegistration tracked vs untracked local config (#3306)', () => {
+  test('unregistered key in an untracked/gitignored local config emits advisory warning naming the key and exits 0', () => {
+    withTempDir('config-reg-untracked-', (repoDir) => {
+      runGit(repoDir, ['init', '-q']);
+      fs.writeFileSync(path.join(repoDir, '.gitignore'), '.blackhole/*\n', 'utf-8');
+      fs.mkdirSync(path.join(repoDir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoDir, '.blackhole', 'config.json'),
+        JSON.stringify({ repo: 'o/r', reason: 'local prose note' }),
+        'utf-8',
+      );
+
+      expect(isConfigTracked(repoDir)).toBe(false);
+      const result = checkConfigRegistration(repoDir);
+      expect(result.id).toBe('V-CONFIG-02');
+      expect(result.ok).toBe(true);
+      expect(result.detail).toContain('reason');
+      expect(formatVerifyResultLine(result)).toStartWith('  ⚠ V-CONFIG-02');
+      expect(exitCodeFromVerifyResults([result])).toBe(0);
+    });
+  });
+
+  test('unregistered key in a git-tracked config still fails verify', () => {
+    withTempDir('config-reg-tracked-', (repoDir) => {
+      runGit(repoDir, ['init', '-q']);
+      fs.mkdirSync(path.join(repoDir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(
+        path.join(repoDir, '.blackhole', 'config.json'),
+        JSON.stringify({ repo: 'o/r', stray_tracked_key: true }),
+        'utf-8',
+      );
+      runGit(repoDir, ['add', '.blackhole/config.json']);
+
+      expect(isConfigTracked(repoDir)).toBe(true);
+      const result = checkConfigRegistration(repoDir);
+      expect(result.id).toBe('V-CONFIG-02');
+      expect(result.ok).toBe(false);
+      expect(result.detail).toContain('stray_tracked_key');
+      expect(formatVerifyResultLine(result)).toStartWith('  ✗ V-CONFIG-02');
+      expect(exitCodeFromVerifyResults([result])).toBe(1);
+    });
+  });
+
+  test('a git failure is an error, never an advisory pass', () => {
+    withTempDir('config-reg-git-failure-', (repoDir) => {
+      runGit(repoDir, ['init', '-q']);
+      fs.mkdirSync(path.join(repoDir, '.blackhole'), { recursive: true });
+      fs.writeFileSync(path.join(repoDir, '.blackhole', 'config.json'), JSON.stringify({ stray_tracked_key: true }), 'utf-8');
+      runGit(repoDir, ['add', '.blackhole/config.json']);
+      fs.writeFileSync(path.join(repoDir, '.git', 'index'), 'not an index', 'utf-8');
+
+      expect(() => checkConfigRegistration(repoDir)).toThrow('git ls-files failed');
+    });
   });
 });
