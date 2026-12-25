@@ -24,6 +24,9 @@ Constraints: the text names no repository and works for GitHub, Gitea and GitLab
 - `scripts/merge-train.test.ts`
 - `scripts/merge-stacks.ts`
 - `scripts/merge-stacks.test.ts`
+- `scripts/lib/merge-gate/merge-risk.ts` and its test (the comment names the owner)
+- `scripts/lib/merge-gate/batch-verify.ts` (comment only)
+- `e2e/scenarios/capacity-and-merge-risk/golden/trace.json`
 - `src/references/phase-loop.md`
 - `src/references/merge-gate.md`
 - `src/references/merge-risk.md`
@@ -57,14 +60,14 @@ None.
 ## Threat Model
 | Threat | Description | Severity | Status |
 |---|---|---|---|
-| Spoofing | A comment on the pull request claims that a held change was approved | High | Mitigated: the permission is the owner's answer in `owner-decisions.json`; the comment on the pull request is only for readers |
+| Spoofing | A comment on the pull request, or a decision row an agent wrote, claims that a held change was approved | High | Mitigated: the permission is the owner's bare `Merge` to that question's `PD-` id, which only `resolve` writes; a refusal of the id voids it |
 | Tampering | Commits are pushed after the decision on a held pull request | High | Mitigated: the decision covers one head SHA, and the merge call pins it |
 | Repudiation | A held pull request lands with no trace of who decided | Medium | Mitigated: the answer, the head and the categories are recorded in `owner-decisions.json` and repeated on the pull request |
 | Information Disclosure | None: no new output beyond the merge mode | Low | Accepted Risk: a config value the operator set |
 | Denial of Service | A campaign in `leave-open` that used the train or the stack script stops merging | Medium | Mitigated: that mode promises that the campaign never merges; the refusal names the config key |
 | Elevation of Privilege | A path merges without review, hold check or merge risk because its text leaves them out | High | Mitigated: this change |
-| Elevation of Privilege | The train starts a `merge_command` that checks nothing | High | Accepted Risk: the script cannot know what a command checks; the text forbids it and the new section lists it as not covered |
-| Elevation of Privilege | A person, or an agent that skips a step, merges or pushes on an unprotected branch | High | Accepted Risk: a procedure cannot stop it; the new section says so and names branch protection as the control, and a pre-push hook is the other child of the parent issue |
+| Elevation of Privilege | The train starts a `merge_command` that checks nothing | Medium | Accepted Risk: only the operator who already may merge writes that key, so nobody gains a right; the script cannot know what a command checks, the text forbids it and the new section lists it as not covered |
+| Elevation of Privilege | A person, or an agent that skips a step, merges or pushes on an unprotected branch | Medium | Accepted Risk: the forge already gives them that right and this change neither adds to it nor can take it away; the new section says so and names branch protection as the control |
 
 ## Dependency Blast-Radius
 | Consumer | Class | Note | Verification |

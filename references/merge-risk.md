@@ -62,15 +62,21 @@ the PR, comment once (skip if a `needs-chef:` comment already exists), set `queu
 
 ## After the decision
 
-A yes lifts this one hold, for the head SHA and the categories it names. Nothing else is waived, and a new head is classified again.
+A yes lifts this one hold, for one head SHA and one verdict of the script. Nothing else is waived, and a new head is classified again.
 
 1. **Ask**: a merge is an owner gate in every mode (`decision-parking.md` § Switch), so the question goes through `askOrPark()` as owner-gated.
-   It names the PR, the head SHA and the categories, and its `refs` are the PR's queue issues. The recorded answer in `owner-decisions.json` is the
-   only permission: anyone who can write on the PR can fake a comment, a label or a commit.
-2. **On a yes**: remove the label **and** clear the `needs-chef` note, since either one alone keeps the hold. Take the PR out of the merge train's
+   It names the PR and the head SHA, repeats the script's `comment` (categories, or why the PR is not the campaign's own), offers `Merge` and
+   `Hold`, and has the PR's queue issues as `refs`. In `ask` as in `park` mode it is recorded by `park` then `resolve`. The issue keeps its `status`
+   and its `needs-chef` note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
+2. **What counts as the yes**: the rows of that question's `PD-` id in `owner-decisions.json`, which only `resolve` writes, and only when each of
+   them answers with a bare `Merge`. A `Hold`, a condition or a later refusal of that id leaves the hold in place: park the question again for a new
+   id. A row without an `id` is the agent's own `decision`, never a permission; nor is a comment, a label or a commit, which anyone who can
+   write on the PR can fake.
+3. **On a yes**: remove the label **and** clear the `needs-chef` note, since either one alone keeps the hold. Take the PR out of the merge train's
    `prs[]`: that label is the only part of this hold the train reads. Comment who decided, the head and the categories, for people who read the PR.
-3. **Merge**: run `phase-loop.md` § Merge protocol from step 0. The script exits `1` again; step 4 goes on to its merge call only when the
-   recorded answer names this head and every category the script prints, and it pins that head. Otherwise it is a new hold.
+4. **Merge**: run `phase-loop.md` § Merge protocol from step 0. The script exits `1` again; step 4 reads the rows again and goes on to its merge
+   call only when the yes still counts and its question names this head and all that the script prints now, `own_pr: false` included. It pins
+   that head. Otherwise it is a new hold.
 
 Under `leave-open` a person merges on the forge, which is also the other valid end in every mode. A no closes the PR or sends it back to `phase: implement`.
 

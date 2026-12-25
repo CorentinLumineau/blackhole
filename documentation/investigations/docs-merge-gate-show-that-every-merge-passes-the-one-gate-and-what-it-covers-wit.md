@@ -53,6 +53,6 @@ The gate was written for one issue, one pull request and one merge call. Shared 
 
 - The shared pull request is fixed by #3183 (its pull request is open): the plan offers no merge while one member is held, and `mergeEligible` reads every open issue of the pull request.
 - The rest is this issue: the train and the two lists, the way out of a `needs-chef` hold, the fold, a refusal in code for `leave-open` in the two scripts that can merge, and one section that lists the paths and what is not covered without branch protection.
-- Left to the owner: whether the orchestrator may take a `needs-chef` decision alone. The text allows it today and this issue does not change that.
+- The text let the orchestrator take a `needs-chef` decision alone ("Chef (the orchestrator / owner)"), while `decision-parking.md` makes every merge an owner gate. This issue follows the second: only the owner's recorded answer lifts the hold.
 
 Not run: a real fold, and the Gitea and GitLab transports.

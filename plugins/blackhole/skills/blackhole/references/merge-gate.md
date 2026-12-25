@@ -247,9 +247,9 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   non-ignored check run; no `needs-chef` label; § 8's pre-merge base assertion against `target_branch`
   (or the entry's `stacked_into`); a fresh owner approval on a PR carrying the pending label; and the
   target health above.
-- **Gates it does not run**, which `merge_command` must (a caller's earlier check is stale by the time `step` merges): `mergeEligible()` and LGTM,
+- **Gates it does not run**, which `merge_command` must (a caller's earlier check is stale by the time `step` merges; only the promotion commit comes before the PR enters `prs[]`, since it moves the head): `mergeEligible()` and LGTM,
   and from `phase-loop.md` § Merge protocol the stack re-check (0.4), pipeline verdict, stacked-child tip capture and repair, native stack
-  guard, local HEAD match, review artifact promotion, review independence, staged artifact gate (2.6), the lane claim check, `merge-risk.md`'s
+  guard, local HEAD match, review artifact check, review independence, staged artifact gate (2.6), project build, lane claim check, `merge-risk.md`'s
   classification and merge method (`step` only reads an existing `needs-chef` label), and post-merge
   landing verification. `step` refuses to run under `merge_mode: leave-open`. Legacy commit statuses are not read. `merge_command` receives only
   `{pr}` and `{head}`, so one that asserts the base itself is not told about `stacked_into`.
@@ -552,8 +552,8 @@ batch and what a verdict entitles; the orchestrator does the git and CI work and
    `sha`). A head that moved since (a promotion commit included) is refused by the forge and the member goes back to
    the per-PR path. Name each `failing` PR in the issue note and
    `blocked` reason.
-   - **Gate-dropout guard**: when a batch-settled member is refused at steps 0-0.8 (conflict, pipeline,
-     review artifact, base assertion, automerge hold, and the like) after the batch went green, call
+   - **Gate-dropout guard**: when a batch-settled member is refused at any step before its own merge (conflict, pipeline,
+     base assertion, review or staged artifact, build, lane claim, automerge hold, and the like) after the batch went green, call
      `merge-batch.ts dropout --batch-merge-order <json> --dropped-pr <n> --already-merged <json>`. The
      remainder — every PR not yet merged, including those after the refused member in merge order —
      must be re-verified or re-planned; `dropout` never leaves them in `merge` on the stale batch verdict.
@@ -587,7 +587,7 @@ and names the failing PR directly.
 | Only one PR is merge-ready, or fewer than two are batchable | `merge-batch.ts plan` returns `per-pr`; no integration ref is built |
 | A member's head moved after the batch ran (a push, a rebase) | `settle` voids the green batch for all members (`verify_singly`); each verifies on its own current head |
 | `target_branch` advanced after verify once (`target_branch_tip` ≠ receipt `integration_base_sha`) | `settle` voids the batch (`verify_singly`) — the integration base is stale |
-| A batch-settled member refused at per-PR gates (steps 0-0.8) mid-merge | `dropout` sends every not-yet-merged member to `reverify`; none merge as an unverified subset of the green batch |
+| A batch-settled member refused at any per-PR step mid-merge | `dropout` sends every not-yet-merged member to `reverify`; none merge as an unverified subset of the green batch |
 | `merged_into` absent on an older `merged` row | Read as unknown, not as a base-ref landing: an unverified landing stays visibly unverified rather than being backfilled by assumption |
 
 ## Consulted by
