@@ -96,8 +96,7 @@ const mentionsFinding = (text: string | undefined, f: LedgerFinding): boolean =>
 // heuristic can't confirm it did, so it defers to a human rather than guessing "resolved".
 // Exception: a tracked target with queue status `merged` is a `deferred_to_issue` the finding was
 // deferred into, so a landed PR means the deferral shipped whatever the title says. A plain
-// `closed` target (e.g. wontfix) still needs the title match. `reconcileOpenFindings` passes
-// `merged: false`: its `issue_ref` is where the finding was found, not a fix target.
+// `closed` target (e.g. wontfix) still needs the title match.
 export const classifyDeferredFinding = (f: LedgerFinding, closure: ClosureInfo): ClassificationOutcome => {
   if (closure.kind === 'unreachable') return { outcome: 'unreachable' };
   if (!closure.closed) return { outcome: 'still-open' };
@@ -181,36 +180,30 @@ export type OpenReconcileSummary = {
 };
 
 /**
- * The outcome of a second look at a parked row; null when it stays parked. A row that still names
- * its deferral target is judged as that deferral, never against `issue_ref`: a merged `issue_ref`
- * says where the finding was found, not that it was fixed. A target the queue does not hold proves
- * nothing and leaves the row parked. So does a last recheck of `not_fixed`: a reviewer saw the defect in
- * the code, which outranks what a rule reads from an issue.
+ * The outcome of a second look at a parked row; null when it stays parked. Only a deferral target can
+ * settle a row: `issue_ref` says where the finding was found, and the title of that issue often names
+ * the file it was found in, so neither its state nor its title says the finding was fixed. A target the
+ * queue does not hold proves nothing and leaves the row parked. So does a last recheck of `not_fixed`: a
+ * reviewer saw the defect in the code, which outranks what a rule reads from an issue.
  */
 const settleParked = (f: LedgerFinding, queueIssues: QueueIssues, now: string): LedgerFinding | null => {
-  if (isRecheckNotFixed(f)) return null;
-  const deferral = isIssueNumber(f.deferred_to_issue);
-  const target = deferral ? f.deferred_to_issue : f.issue_ref;
-  const entry = isIssueNumber(target) ? queueIssues[String(target)] : undefined;
+  if (isRecheckNotFixed(f) || !isIssueNumber(f.deferred_to_issue)) return null;
+  const entry = queueIssues[String(f.deferred_to_issue)];
   if (!entry) return null;
-  const closed = isClosedQueueStatus(entry.status);
-  if (!closed) {
-    if (!deferral) return null;
+  if (!isClosedQueueStatus(entry.status)) {
     const { reconciled_at: _at, reconciliation_rule: _rule, ...rest } = f;
     return { ...rest, status: 'deferred' } as LedgerFinding;
   }
-  const c = classifyDeferredFinding(f, { kind: 'tracked', closed, merged: deferral && entry.status === 'merged', title: entry.title });
+  const c = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: entry.status === 'merged', title: entry.title });
   return c.outcome === 'resolved' ? { ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: c.rule } : null;
 };
 
 /**
- * Reconciles stale `open` findings whose `issue_ref` is `merged` or `closed` in `queue.json` and
- * which do not yet carry `reconciled_at`. A closed issue whose title mentions the finding's `vcode`
- * or `file` basename resolves (`status: 'resolved'`, `reconciliation_rule: 'closed-pr-title-match'`);
- * any unmatched row — including an unmatched `BLOCK` row, which is never auto-closed — stays
- * `status: 'open'` with `reconciled_at` and `reconciliation_rule: 'manual-triage'`, and so does one whose
- * last recheck is `not_fixed`, whatever the title says and whatever rule it still carries. Such a row is parked also when
- * the queue holds no issue for it: nothing else would show it again. A row parked that way earlier goes through `settleParked`; it is counted only when its outcome changes.
+ * Parks stale `open` findings: a row whose `issue_ref` is `merged` or `closed` in `queue.json` and which
+ * does not yet carry `reconciled_at` stays `status: 'open'` with `reconciled_at` and
+ * `reconciliation_rule: 'manual-triage'`. So does one whose last recheck is `not_fixed`, whatever rule it
+ * still carries, and also when the queue holds no issue for it: nothing else would show it again. A parked
+ * row goes through `settleParked`, the only way out of `open` here; it is counted only when its outcome changes.
  */
 export const reconcileOpenFindings = (
   findings: LedgerFinding[],
@@ -240,14 +233,8 @@ export const reconcileOpenFindings = (
     }
 
     summary.examined++;
-    const classification = classifyDeferredFinding(f, { kind: 'tracked', closed: true, merged: false, title: entry?.title });
-    if (classification.outcome === 'resolved' && !isRefuted) {
-      summary.resolved++;
-      out.push({ ...f, status: 'resolved', reconciled_at: now, reconciliation_rule: classification.rule });
-    } else {
-      summary.manualTriage++;
-      out.push({ ...f, status: 'open', reconciled_at: now, reconciliation_rule: 'manual-triage' });
-    }
+    summary.manualTriage++;
+    out.push({ ...f, reconciled_at: now, reconciliation_rule: 'manual-triage' });
   }
 
   return { findings: out, summary };

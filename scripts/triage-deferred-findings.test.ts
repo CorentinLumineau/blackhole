@@ -354,7 +354,7 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
         findings: [
           finding({ id: 'F-00001', deferred_to_issue: 545, issue_ref: 100, severity: 'WARN' }), // deferred matched -> resolved
           finding({ id: 'F-00002', deferred_to_issue: 9999, issue_ref: 100, severity: 'WARN' }), // deferred untracked -> skipped offline
-          finding({ id: 'F-00003', status: 'open', issue_ref: 545, deferred_to_issue: null, severity: 'WARN' }), // open matched -> resolved
+          finding({ id: 'F-00003', status: 'open', issue_ref: 545, deferred_to_issue: null, severity: 'WARN' }), // open, its issue's title matches -> manual-triage
           finding({ id: 'F-00004', status: 'open', issue_ref: 546, deferred_to_issue: null, severity: 'WARN', vcode: 'V-DRY-01', file: 'lib/a.ts' }), // open unmatched -> manual-triage
           finding({ id: 'F-00005', status: 'open', issue_ref: 546, deferred_to_issue: null, severity: 'BLOCK', vcode: 'V-SEC-01', file: 'lib/auth.ts' }), // open unmatched BLOCK -> stays open
         ],
@@ -377,8 +377,8 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     expect(stderr).toBe('');
     expect(stdout).toContain('Resolved (deferred): 1');
     expect(stdout).toContain('Untracked (deferred, skipped offline): 1');
-    expect(stdout).toContain('Resolved (open): 1');
-    expect(stdout).toContain('Flagged manual-triage (open): 2');
+    expect(stdout).toContain('Resolved (open): 0');
+    expect(stdout).toContain('Flagged manual-triage (open): 3');
 
     const updated = JSON.parse(fs.readFileSync(ledgerPath, 'utf-8'));
     expect(findLedgerSchemaDrift(updated.findings)).toEqual([]);
@@ -386,7 +386,7 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
     expect(byId['F-00001']).toMatchObject({ status: 'resolved', reconciliation_rule: 'closed-pr-title-match' });
     expect(byId['F-00002'].status).toBe('deferred');
     expect(byId['F-00002'].reconciled_at).toBeUndefined();
-    expect(byId['F-00003']).toMatchObject({ status: 'resolved', reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00003']).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
     expect(byId['F-00004']).toMatchObject({ status: 'open', reconciliation_rule: 'manual-triage' });
     expect(byId['F-00005']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciliation_rule: 'manual-triage' });
     expect(byId['F-00005'].reconciled_at).toBeDefined();
@@ -416,14 +416,14 @@ describe('triage-deferred-findings CLI (subprocess, temp-dir fixtures)', () => {
 describe('reconcileOpenFindings (pure)', () => {
   const NOW = '2026-12-12T12:00:00.000Z';
 
-  test('resolves matched open rows and stamps unmatched (including BLOCK) as open + manual-triage without auto-closing', () => {
+  test('parks every open row of a closed issue, also when the title of that issue names its file or V-code', () => {
     const findings: LedgerFinding[] = [
-      finding({ id: 'F-00010', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null }), // title matches vcode -> resolved
-      finding({ id: 'F-00011', status: 'open', severity: 'INFO', vcode: 'V-OTHER-01', file: 'scripts/plan-gate.ts', issue_ref: 546, deferred_to_issue: null }), // title matches file basename -> resolved
-      finding({ id: 'F-00012', status: 'open', severity: 'WARN', vcode: 'V-DRY-01', file: 'lib/a.ts', issue_ref: 547, deferred_to_issue: null }), // unmatched -> open + manual-triage
-      finding({ id: 'F-00013', status: 'open', severity: 'BLOCK', vcode: 'V-SEC-01', file: 'lib/auth.ts', issue_ref: 547, deferred_to_issue: null }), // unmatched BLOCK -> never auto-closed
+      finding({ id: 'F-00010', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null }), // title names the vcode
+      finding({ id: 'F-00011', status: 'open', severity: 'INFO', vcode: 'V-OTHER-01', file: 'scripts/plan-gate.ts', issue_ref: 546, deferred_to_issue: null }), // title names the file
+      finding({ id: 'F-00012', status: 'open', severity: 'WARN', vcode: 'V-DRY-01', file: 'lib/a.ts', issue_ref: 547, deferred_to_issue: null }), // title names neither
+      finding({ id: 'F-00013', status: 'open', severity: 'BLOCK', vcode: 'V-SEC-01', file: 'lib/auth.ts', issue_ref: 547, deferred_to_issue: null }), // BLOCK
       finding({ id: 'F-00014', status: 'open', severity: 'BLOCK', issue_ref: 548, deferred_to_issue: null }), // issue still open -> untouched
-      finding({ id: 'F-00015', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null, reconciled_at: '2026-11-01T00:00:00.000Z', reconciliation_rule: 'manual-triage' }), // parked before the rule could match -> resolved now
+      finding({ id: 'F-00015', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null, reconciled_at: '2026-11-01T00:00:00.000Z', reconciliation_rule: 'manual-triage' }), // parked earlier, title names the vcode -> stays parked
       finding({ id: 'F-00016', status: 'open', severity: 'WARN', issue_ref: null, deferred_to_issue: null }), // null issue_ref -> untouched
       finding({ id: 'F-00017', status: 'open', severity: 'WARN', issue_ref: 'owner/other#545' as unknown as number, deferred_to_issue: null }), // external/non-numeric ref -> untouched
       finding({ id: 'F-00018', status: 'open', severity: 'WARN', issue_ref: 9999, deferred_to_issue: null }), // untracked in queue -> untouched
@@ -436,15 +436,15 @@ describe('reconcileOpenFindings (pure)', () => {
     };
 
     const { findings: out, summary } = reconcileOpenFindings(findings, queueIssues, NOW);
-    expect(summary).toEqual({ examined: 5, resolved: 3, manualTriage: 2, restored: 0 });
+    expect(summary).toEqual({ examined: 4, resolved: 0, manualTriage: 4, restored: 0 });
 
     const byId = Object.fromEntries(out.map((f) => [f.id, f]));
-    expect(byId['F-00010']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
-    expect(byId['F-00011']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00010']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
+    expect(byId['F-00011']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00012']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00013']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00014'].reconciled_at).toBeUndefined();
-    expect(byId['F-00015']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00015']).toBe(findings[5]!);
     expect(byId['F-00016'].reconciled_at).toBeUndefined();
     expect(byId['F-00017'].reconciled_at).toBeUndefined();
     expect(byId['F-00018'].reconciled_at).toBeUndefined();
@@ -462,7 +462,7 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
       finding({ id: 'F-00020', status: 'deferred', severity: 'WARN', deferred_to_issue: 545, issue_ref: 100 }), // deferred matched -> resolved
       finding({ id: 'F-00021', status: 'deferred', severity: 'BLOCK', deferred_to_issue: 546, issue_ref: 545 }), // deferred unmatched -> reopened open (must NOT be auto-resolved against issue_ref 545 in pass 2)
       finding({ id: 'F-00022', status: 'deferred', severity: 'WARN', deferred_to_issue: 9999, issue_ref: 100 }), // deferred untracked -> skipped offline
-      finding({ id: 'F-00023', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null }), // open matched -> resolved
+      finding({ id: 'F-00023', status: 'open', severity: 'WARN', issue_ref: 545, deferred_to_issue: null }), // open, its issue's title matches -> stays open + manual-triage
       finding({ id: 'F-00024', status: 'open', severity: 'BLOCK', issue_ref: 546, deferred_to_issue: null, vcode: 'V-SEC-01', file: 'auth.ts' }), // open unmatched BLOCK -> stays open + manual-triage
     ];
     const queueIssues: QueueIssues = {
@@ -477,8 +477,8 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
       deferredReopened: 1,
       deferredUntracked: 1,
       openExamined: 2,
-      openResolved: 1,
-      openManualTriage: 1,
+      openResolved: 0,
+      openManualTriage: 2,
       openRestored: 0,
       changed: 4,
     });
@@ -489,7 +489,7 @@ describe('reconcileLedgerFromQueue (pure offline reconciliation)', () => {
     expect(byId['F-00021']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00022'].status).toBe('deferred');
     expect(byId['F-00022'].reconciled_at).toBeUndefined();
-    expect(byId['F-00023']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00023']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00024']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
 
     const second = reconcileLedgerFromQueue(first.findings, queueIssues, '2026-12-12T12:05:00.000Z');
