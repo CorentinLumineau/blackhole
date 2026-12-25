@@ -49,7 +49,7 @@ import { refreshHeartbeatForCampaign } from './peer-campaigns.ts';
 // state write or an invalid queue file; exit 2 is usage.
 
 const USAGE = 'Usage: bun run scripts/merge-train.ts step --queue <file> [--json] [--config <path>]\n' +
-  '  step: classify every queued PR, merge at most one ready PR while the target branch checks are green, persist the queue file\n' +
+  '  step: classify the queued PRs in order up to the one it will merge, merge at most one ready PR while the target branch checks are green, persist the queue file\n' +
   '  --queue: queue file (version, repo, merge_command, prs[]), see merge-gate.md "File-backed merge train"\n' +
   '  --json: print one result object {action, pr, classes[], refreshed_at, target?}\n' +
   '  --config: campaign config (default .blackhole/config.json); decisions.owner_gate must carry gate_workflow';
@@ -123,12 +123,36 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
   };
 
   const nowIso = deps.now().toISOString();
-  queue = { ...queue, prs: queue.prs.map((p) => reconcile(p, queue.repo, deps, nowIso)) };
-
   const SHA = /^[0-9a-f]{40}$/;
   const classes: StepResult['classes'] = [];
   const readyReads = new Map<number, PrReadiness>();
-  for (const entry of queue.prs) {
+  // The target branch's verdict, read at most once per step and only once a PR is ready.
+  let hold: TargetBlock | null | undefined;
+  const targetHold = (): TargetBlock | null => {
+    if (hold === undefined) {
+      let health: CiVerdict | Error;
+      try {
+        health = deps.targetHealth(queue.repo, queue.target_branch);
+      } catch (error) {
+        health = error instanceof Error ? error : new Error(String(error));
+      }
+      hold = targetHealthBlock(queue.target_branch, health, deps.targetHealthPolicy ?? 'strict');
+    }
+    return hold;
+  };
+  // A ready PR that is not the retry of an expired block is the one nextReady picks: nothing later in the
+  // queue can come before it. When the target lets it merge, the PRs after it are not read this step (no
+  // landing, no readiness): a step merges at most one PR and each read costs several forge calls (#3238).
+  // A held target merges nothing, so the whole queue is read as before.
+  let chosen: number | null = null;
+  for (const queued of queue.prs) {
+    if (chosen !== null) {
+      if (queued.status === 'blocked') classes.push({ pr: queued.pr, class: 'blocked', reason: queued.last_reason ?? 'blocked' });
+      else if (queued.status !== 'merged' && queued.status !== 'dropped') classes.push({ pr: queued.pr, class: 'waiting', reason: `not read: #${chosen} merges first` });
+      continue;
+    }
+    const entry = reconcile(queued, queue.repo, deps, nowIso);
+    setEntry(entry);
     if (entry.status === 'merged' || entry.status === 'dropped') continue;
     let activeEntry = entry;
     let readiness: PrReadiness | null = null;
@@ -168,7 +192,10 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
     const verdict = classifyPr(readiness, activeEntry, { gated: readiness.labels.includes(deps.pendingLabel), now: deps.now(), stuckAfterMinutes: queue.stuck_after_minutes, targetBranch: queue.target_branch });
     setEntry(withClassification(activeEntry, verdict));
     classes.push({ pr: activeEntry.pr, class: verdict.class, reason: verdict.reason });
-    if (verdict.class === 'ready') readyReads.set(activeEntry.pr, readiness);
+    if (verdict.class === 'ready') {
+      readyReads.set(activeEntry.pr, readiness);
+      if (activeEntry.expiring_block_since === null && targetHold() === null) chosen = activeEntry.pr;
+    }
   }
 
   const next = nextReady([...readyReads.keys()], queue.prs);
@@ -177,13 +204,7 @@ const step = (queuePath: string, deps: StepDeps): StepResult => {
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at };
   }
 
-  let health: CiVerdict | Error;
-  try {
-    health = deps.targetHealth(queue.repo, queue.target_branch);
-  } catch (error) {
-    health = error instanceof Error ? error : new Error(String(error));
-  }
-  const held = targetHealthBlock(queue.target_branch, health, deps.targetHealthPolicy ?? 'strict');
+  const held = targetHold();
   if (held !== null) {
     persist();
     return { action: 'none', pr: null, classes, refreshed_at: queue.refreshed_at, target: { branch: queue.target_branch, ...held } };

@@ -99,6 +99,49 @@ describe('merge-train step', () => {
     fs.rmdirSync(dir);
   });
 
+  test('stops reading at the ready PR it merges: later PRs get no landing or readiness read that step (#3238)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }, { pr: 3, status: 'blocked', last_reason: 'gate-failure' }, { pr: 4 }]);
+    const h = harness();
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('merged');
+    expect(run.result.pr).toBe(1);
+    expect(h.events.filter((e) => e.startsWith('readiness:'))).toEqual(['readiness:1']);
+    expect(h.events.filter((e) => e.startsWith('landing:'))).toEqual(['landing:1', 'landing:1']);
+    expect(run.result.classes).toEqual([
+      { pr: 1, class: 'ready', reason: 'gate passed' },
+      { pr: 2, class: 'waiting', reason: 'not read: #1 merges first' },
+      { pr: 3, class: 'blocked', reason: 'gate-failure' },
+      { pr: 4, class: 'waiting', reason: 'not read: #1 merges first' },
+    ]);
+    expect(entryOf(2).status).toBe('queued');
+    expect(entryOf(3).status).toBe('blocked');
+    // The next step reads from the front again and reaches #2.
+    const next = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(next.result.pr).toBe(2);
+  });
+
+  test('a held target reads the whole queue: nothing merges, so later PRs still reconcile (#3238)', () => {
+    writeQueue([{ pr: 1 }, { pr: 2 }]);
+    const h = harness();
+    h.state.target = { verdict: 'red', failing: ['verify main'], pending: [], ignored: [] };
+    h.state.landing[2] = MERGED;
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(run.result.action).toBe('none');
+    expect(run.result.target).toBeDefined();
+    expect(h.targetReads).toHaveLength(1);
+    expect(h.events.filter((e) => e.startsWith('landing:'))).toEqual(['landing:1', 'landing:2']);
+    expect(run.result.classes).toEqual([{ pr: 1, class: 'ready', reason: 'gate passed' }]);
+    expect(entryOf(2).status).toBe('merged');
+  });
+
+  test('a ready retry of an expired block does not stop the reads: a fresh ready PR later in the queue goes first', () => {
+    writeQueue([{ pr: 1, status: 'blocked', last_reason: 'merge command exit 4', expiring_block_since: '2026-12-03T09:00:00.000Z' }, { pr: 2 }]);
+    const h = harness();
+    const run = runStep(queuePath, h.deps) as Extract<StepRun, { exitCode: 0 }>;
+    expect(h.events.filter((e) => e.startsWith('readiness:'))).toEqual(['readiness:1', 'readiness:2']);
+    expect(run.result.pr).toBe(2);
+  });
+
   test('a stuck PR is reported and skipped; the later ready PR merges in the same call', () => {
     writeQueue([{ pr: 1, gate_absent_since: '2026-12-03T10:00:00.000Z' }, { pr: 2 }]);
     const h = harness();

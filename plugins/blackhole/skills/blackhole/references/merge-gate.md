@@ -226,6 +226,12 @@ for the lock, the classification (ready, waiting, stuck, blocked) and the state 
   stacked-merge opt-in for that one PR; remove it once the child is retargeted to `target_branch`, or
   the assertion refuses it). § 8 keeps that opt-in out of campaign state; the queue file holds it
   because it names one PR and one base, and any other base is refused. The caller orders `prs[]`; `mergeNextOrder` can feed it.
+- **Reads stop at the PR it merges**: a step reads landing and readiness in queue order and stops at
+  the first `ready` PR that is not the retry of an expired block, the one `nextReady` picks, once the
+  target branch lets it merge (target health is then read once, at that point). Later PRs get no forge
+  read that step and are reported `waiting` (`not read: #N merges first`), or `blocked` with their stored
+  reason; the next step reads from the front again. A held target merges nothing, so it reads the whole
+  queue as before (#3238).
 - **PR readiness & stuck timer**: `pr-readiness.ts` checks every configured gate workflow
   (`gate_workflow` plus optional `gate_workflows`) and emits `checks-pending` by default whenever any
   other non-ignored check run is not `COMPLETED` (configure `merge_ready.ignored_checks` to exclude
