@@ -25,7 +25,7 @@ An `<implementer-return>` block holds the implementer's worker JSON fields the a
 
 ### No-Checkout Rule
 
-Read a PR head with `gh pr diff`, `gh api` contents, `git show <sha>:<path>`, or a throwaway checkout: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-worktree.ts --repo <abs> --commit <sha> --path <abs new dir>`, removed after; plain `git worktree add` runs the PR's hooks. Never `git checkout` or `git switch` in an existing checkout, nor `git checkout --`, `restore`, `reset`, `clean` or `stash` anywhere: they discard other sessions' uncommitted work.
+Read a PR head with `gh pr diff`, `gh api` contents, `git show <sha>:<path>`, or a throwaway checkout: `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/review-worktree.ts --repo <abs> --commit <sha> --path <abs new dir>`, removed after; plain `git worktree add` can run the PR's hooks. Never `git checkout` or `git switch` in an existing checkout, nor `git checkout --`, `restore`, `reset`, `clean` or `stash` anywhere: they discard other sessions' uncommitted work.
 
 ### Review Order: Public Surface First
 

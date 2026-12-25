@@ -79,6 +79,22 @@ describe('review-worktree', () => {
     expect(ran()).toContain('pre-commit');
   });
 
+  test.each(['a=b', 'a.b', 'AbC', 'a b', 'a"b'])('a configured hook named %p runs neither at the creation nor later, also when only linked worktrees include it', (name) => {
+    git(repo, 'config', '--unset', 'core.hooksPath');
+    const included = at('linked.conf');
+    git(repo, 'config', '-f', included, `hook.${name}.command`, './.husky/post-checkout');
+    for (const event of ['post-checkout', 'pre-commit']) git(repo, 'config', '-f', included, '--add', `hook.${name}.event`, event);
+    for (const [i, key] of ['include.path', `includeIf.gitdir:${repo}/.git/worktrees/.path`].entries()) {
+      git(repo, 'config', key, included);
+      expect(checkout(`review${i}`).code).toBe(0);
+      expect(fs.existsSync(path.join(at(`review${i}`), '.husky', 'pre-commit'))).toBe(true);
+      expect(git(at(`review${i}`), 'status', '--porcelain')).toBe('');
+      work(at(`review${i}`));
+      expect(ran()).toEqual([]);
+      git(repo, 'config', '--unset', key);
+    }
+  });
+
   test("the person's checkouts and a worker's worktree keep their hooks", () => {
     git(repo, 'worktree', 'add', '-q', '-b', 'before', at('before'), 'pr');
     expect(checkout('review').code).toBe(0);
@@ -135,6 +151,12 @@ describe('review-worktree', () => {
     expect(r).toEqual({ code: 1, err: expect.stringContaining('denied') });
     expect(fs.existsSync(at('review'))).toBe(false);
     expect(ran()).toEqual([]);
+  });
+
+  test('a checkout whose files could not be written does not stay', () => {
+    const r = checkout('review', [], (cwd, args) => (args[0] === 'reset' ? { ok: false, code: 1, stdout: '', stderr: 'disk full' } : defaultGit(cwd, args)));
+    expect(r).toEqual({ code: 1, err: expect.stringContaining('disk full') });
+    expect(fs.existsSync(at('review'))).toBe(false);
   });
 
   test('an unknown commit is refused with the message of git', () => {

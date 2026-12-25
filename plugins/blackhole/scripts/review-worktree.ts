@@ -6,7 +6,8 @@ import { defaultGit, type GitRunner } from './lib/merged-branch-cleanup.ts';
 // Checks out a commit somebody else wrote, the head of a pull request, in a throwaway detached worktree where no hook runs.
 // Git resolves a relative `core.hooksPath` (`.husky`, `.githooks`) against the checkout it runs in, so a plain `git worktree add`
 // runs the hook files of that commit before anyone has read them. A hook command or a file monitor that the config names by such
-// a path does the same. All are off for the creation and in the config of this worktree alone: every other checkout keeps them.
+// a path does the same. So the worktree is created empty, all of them are turned off in the config of this worktree alone, and only then are
+// the files written: every other checkout keeps its hooks.
 // Prints the path; the caller removes it with `git worktree remove`.
 // Exit 0 created, 1 refused or failed (stderr, no worktree left behind), 2 bad usage. A consumer-repo caller pins Bun's `--cwd` to the plugin root.
 const USAGE = 'usage: bun run --cwd <plugin root> scripts/review-worktree.ts --repo <abs repo-root> --commit <sha or ref> --path <abs new directory>';
@@ -44,17 +45,21 @@ export function run(argv: string[], git: GitRunner = defaultGit): Result {
   if (setting) return { code: 1, err: `${repo} sets ${setting} in its shared config, so a worktree with its own hook settings would not work; move it to the config of its own worktree (git-worktree(1), CONFIGURATION FILE), or read the commit with \`git show\` or the forge. Do not check it out by hand` };
   const enabled = git(repo, ['config', '--local', 'extensions.worktreeConfig', 'true']);
   if (!enabled.ok) return { code: 1, err: `could not turn on the config of single worktrees: ${enabled.stderr.trim()}` };
-  const off = settingsOff(repo, git);
-  const quiet = off.flatMap(([key, value]) => ['-c', `${key}=${value}`]);
-  const added = git(repo, [...quiet, 'worktree', 'add', '--detach', '--quiet', dir, commit]);
+  // Keeps the person's own hooks quiet. It protects from nothing: `-c` cannot name a hook whose name holds an equals sign.
+  const quiet = settingsOff(repo, git).flatMap(([key, value]) => ['-c', `${key}=${value}`]);
+  const added = git(repo, [...quiet, 'worktree', 'add', '--detach', '--no-checkout', '--quiet', dir, commit]);
   if (!added.ok) return { code: 1, err: `could not check out ${commit}: ${added.stderr.trim()}` };
-  for (const [key, value] of off) {
-    const set = git(dir, ['config', '--worktree', key, value]);
-    if (set.ok) continue;
+  const removed = (reason: string): Result => {
     git(repo, [...quiet, 'worktree', 'remove', '--force', dir]);
-    return { code: 1, err: `could not turn the hooks off in ${dir}, so it was removed: ${set.stderr.trim()}` };
+    return { code: 1, err: `${reason}, so ${dir} was removed` };
+  };
+  // Read in the new worktree: the config can include a file for linked worktrees only.
+  for (const [key, value] of settingsOff(dir, git)) {
+    const set = git(dir, ['config', '--worktree', key, value]);
+    if (!set.ok) return removed(`could not turn the hooks off: ${set.stderr.trim()}`);
   }
-  return { code: 0, out: dir };
+  const written = git(dir, ['reset', '--hard', '--quiet']);
+  return written.ok ? { code: 0, out: dir } : removed(`could not write the files of ${commit}: ${written.stderr.trim()}`);
 }
 
 if (import.meta.main) {
