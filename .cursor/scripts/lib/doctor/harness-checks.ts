@@ -218,12 +218,31 @@ export function parseVerifyWarnings(stdout: string): DoctorCheck[] {
   return warnings;
 }
 
-export function runVerify(repoRoot: string): DoctorCheck[] {
-  if (process.env.DOCTOR_SKIP_VERIFY === '1') {
+export interface VerifySpawnResult {
+  status: number | null;
+  stdout?: string | null;
+  stderr?: string | null;
+}
+
+export type RunVerifySpawn = (
+  command: string,
+  args: readonly string[],
+  options: { cwd: string; stdio: 'pipe'; encoding: 'utf-8' },
+) => VerifySpawnResult;
+
+export interface RunVerifyDeps {
+  env?: NodeJS.ProcessEnv;
+  spawn?: RunVerifySpawn;
+}
+
+export function runVerify(repoRoot: string, deps: RunVerifyDeps = {}): DoctorCheck[] {
+  const env = deps.env ?? process.env;
+  if (env.DOCTOR_SKIP_VERIFY === '1') {
     return [{ id: 'D-VERIFY-01', severity: 'BLOCK', ok: true }];
   }
 
-  const result = spawnSync('bun', ['run', 'verify'], {
+  const spawn: RunVerifySpawn = deps.spawn ?? spawnSync;
+  const result = spawn('bun', ['run', 'verify'], {
     cwd: repoRoot,
     stdio: 'pipe',
     encoding: 'utf-8',
