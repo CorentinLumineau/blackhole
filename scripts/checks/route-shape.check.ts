@@ -23,9 +23,10 @@ const REFERENCES_DIR = path.join(root, 'src', 'references');
 const EXHAUSTIVE_MARKER = '<!-- shape: exhaustive -->';
 
 // Every `route`/`route.confidence` leaf key `validateRoute` requires: the top-level
-// `requireField(errors, route, '<field>', ...)` calls, plus the `confidence.<field>` keys named
-// in the `for (const field of [...])` loop. Scoped to the `validateRoute` function body only
-// (stops at the next `export function`) so `validateRouter`'s own fields never leak in.
+// `requireField(errors, route, '<field>', ...)` and `requireEnumField(errors, route, '<field>', ...)`
+// calls, plus the `confidence.<field>` keys named in the `for (const field of [...])` loop.
+// Scoped to the `validateRoute` function body only (stops at the next `export function`) so
+// `validateRouter`'s own fields never leak in.
 export const parseRequireFieldKeys = (routerSrc: string): Set<string> => {
   const keys = new Set<string>();
   const fnStart = routerSrc.indexOf('function validateRoute(');
@@ -33,7 +34,7 @@ export const parseRequireFieldKeys = (routerSrc: string): Set<string> => {
   const nextFn = routerSrc.indexOf('export function', fnStart + 1);
   const body = nextFn === -1 ? routerSrc.slice(fnStart) : routerSrc.slice(fnStart, nextFn);
 
-  for (const m of body.matchAll(/requireField\(errors,\s*route,\s*'([^']+)'/g)) {
+  for (const m of body.matchAll(/require(?:Enum)?Field\(errors,\s*route,\s*'([^']+)'/g)) {
     keys.add(m[1]);
   }
 
