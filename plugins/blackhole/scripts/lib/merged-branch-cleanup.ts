@@ -157,14 +157,70 @@ export const parseLocalBranches = (output: string): LocalBranchInfo[] =>
     })
     .filter((row): row is LocalBranchInfo => row !== null && row.branch !== '');
 
-const pickLatestMergedPr = (closedPrs: ForgePr[], branch: string): ForgePr | null => {
-  const merged = closedPrs.filter((p) => p.headRefName === branch && p.state === 'MERGED');
-  if (merged.length === 0) return null;
-  return merged.sort((a, b) => {
-    const ta = a.mergedAt ? Date.parse(a.mergedAt) : 0;
-    const tb = b.mergedAt ? Date.parse(b.mergedAt) : 0;
-    return tb !== ta ? tb - ta : b.number - a.number;
-  })[0];
+const isNewerMergedPr = (candidate: ForgePr, current: ForgePr): boolean => {
+  const tc = candidate.mergedAt ? Date.parse(candidate.mergedAt) : 0;
+  const tcur = current.mergedAt ? Date.parse(current.mergedAt) : 0;
+  if (tc !== tcur) return tc > tcur;
+  return candidate.number > current.number;
+};
+
+const indexOpenPrs = (openPrs: readonly ForgePr[]): { byHead: Map<string, ForgePr>; bases: Set<string> } => {
+  const byHead = new Map<string, ForgePr>();
+  const bases = new Set<string>();
+  for (const pr of openPrs) {
+    if (!byHead.has(pr.headRefName)) byHead.set(pr.headRefName, pr);
+    if (pr.baseRefName) bases.add(pr.baseRefName);
+  }
+  return { byHead, bases };
+};
+
+const indexClosedPrs = (
+  closedPrs: readonly ForgePr[],
+): { latestMergedByHead: Map<string, ForgePr>; firstClosedByHead: Map<string, ForgePr> } => {
+  const latestMergedByHead = new Map<string, ForgePr>();
+  const firstClosedByHead = new Map<string, ForgePr>();
+  for (const pr of closedPrs) {
+    if (!firstClosedByHead.has(pr.headRefName)) firstClosedByHead.set(pr.headRefName, pr);
+    if (pr.state === 'MERGED') {
+      const prev = latestMergedByHead.get(pr.headRefName);
+      if (!prev || isNewerMergedPr(pr, prev)) latestMergedByHead.set(pr.headRefName, pr);
+    }
+  }
+  return { latestMergedByHead, firstClosedByHead };
+};
+
+/** Refs per `git ls-remote` call, so the command line stays far below the Windows limit. */
+const LS_REMOTE_MAX_REFS = 100;
+
+type RemoteHead = { ok: true; sha: string | null } | { ok: false; reason: string };
+
+/** Parses `git ls-remote --heads` stdout into a `branch -> sha` map. */
+export const parseLsRemoteHeads = (stdout: string): Map<string, string> => {
+  const heads = new Map<string, string>();
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = /^(\S+)\s+refs\/heads\/(.+)$/.exec(line);
+    if (match) heads.set(match[2], match[1]);
+  }
+  return heads;
+};
+
+/** The remote tip of each branch, `LS_REMOTE_MAX_REFS` per git call; a failed call fails every branch it asked for. */
+const fetchRemoteHeads = (branches: readonly string[], remote: string, repoRoot: string, git: GitRunner): Map<string, RemoteHead> => {
+  const results = new Map<string, RemoteHead>();
+  for (let i = 0; i < branches.length; i += LS_REMOTE_MAX_REFS) {
+    const chunk = branches.slice(i, i + LS_REMOTE_MAX_REFS);
+    const lsRes = git(repoRoot, ['ls-remote', '--heads', remote, ...chunk.map((b) => `refs/heads/${b}`)]);
+    const heads = parseLsRemoteHeads(lsRes.stdout);
+    for (const branch of chunk) {
+      results.set(
+        branch,
+        lsRes.ok ? { ok: true, sha: heads.get(branch) ?? null } : { ok: false, reason: lsRes.stderr.trim() || 'ls-remote-failed' },
+      );
+    }
+  }
+  return results;
 };
 
 const cleanupWorktree = (
@@ -210,26 +266,28 @@ const cleanupLocalBranch = (
 const cleanupRemoteBranch = (
   branch: string,
   mergedPr: ForgePr,
-  openPrs: ForgePr[],
+  openBases: ReadonlySet<string>,
   openListTruncated: boolean,
   remote: string,
   repoRoot: string,
   dryRun: boolean,
   git: GitRunner,
+  remoteHead: RemoteHead | undefined,
 ): StepResult => {
   if (openListTruncated) return { outcome: 'skipped', reason: 'open-list-truncated' };
-  if (openPrs.some((p) => p.baseRefName === branch)) return { outcome: 'skipped', reason: 'stacked-child-base' };
-  const lsRes = git(repoRoot, ['ls-remote', '--heads', remote, `refs/heads/${branch}`]);
-  if (!lsRes.ok) return { outcome: 'failed', reason: lsRes.stderr.trim() || 'ls-remote-failed' };
-  if (lsRes.stdout.trim() === '') return { outcome: 'already-absent' };
-  const remoteTip = lsRes.stdout.trim().split(/\s+/)[0] ?? '';
+  if (openBases.has(branch)) return { outcome: 'skipped', reason: 'stacked-child-base' };
+  if (!remoteHead?.ok) return { outcome: 'failed', reason: remoteHead?.reason ?? 'ls-remote-failed' };
+  const remoteTip = remoteHead.sha;
+  if (!remoteTip) return { outcome: 'already-absent' };
   const prHead = mergedPr.headRefOid;
   if (!prHead || !HEX_40.test(prHead)) return { outcome: 'refused', reason: 'missing-pr-head-sha' };
   if (remoteTip.toLowerCase() !== prHead.toLowerCase()) return { outcome: 'refused', reason: 'remote-tip-mismatch' };
   if (dryRun) return { outcome: 'would-delete' };
 
-  const pushRes = git(repoRoot, ['push', remote, '--delete', `refs/heads/${branch}`]);
+  // The tip was read before the sweep began. The lease makes the remote refuse the delete when the branch moved since.
+  const pushRes = git(repoRoot, ['push', remote, '--delete', `refs/heads/${branch}`, `--force-with-lease=refs/heads/${branch}:${remoteTip}`]);
   if (pushRes.ok) return { outcome: 'deleted' };
+  if (pushRes.stderr.includes('stale info')) return { outcome: 'refused', reason: 'remote-tip-mismatch' };
   return { outcome: 'failed', reason: pushRes.stderr.trim() || 'remote-delete-failed' };
 };
 
@@ -311,13 +369,23 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
     peersUnreadable: opts.peersUnreadable ?? false,
   };
 
+  const { byHead: openPrByHead, bases: openBases } = indexOpenPrs(openPrs);
+  const { latestMergedByHead, firstClosedByHead } = indexClosedPrs(closedPrs);
+
+  const remoteCandidates = lists.openTruncated
+    ? []
+    : candidates
+        .map((c) => c.branch)
+        .filter((branch) => !openPrByHead.has(branch) && latestMergedByHead.has(branch) && !openBases.has(branch));
+  const remoteHeads = fetchRemoteHeads(remoteCandidates, remote, opts.repoRoot, git);
+
   const results: BranchCleanupEntry[] = [];
   const errors: string[] = [];
 
   for (const { branch, sha } of candidates) {
     const wt = worktreeByBranch.get(branch) ?? null;
     const wtPath = wt?.path ?? null;
-    const openPr = openPrs.find((p) => p.headRefName === branch);
+    const openPr = openPrByHead.get(branch);
     if (openPr) {
       results.push({
         branch,
@@ -330,9 +398,9 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
       continue;
     }
 
-    const mergedPr = pickLatestMergedPr(closedPrs, branch);
+    const mergedPr = latestMergedByHead.get(branch) ?? null;
     if (!mergedPr) {
-      const closedUnmerged = closedPrs.find((p) => p.headRefName === branch);
+      const closedUnmerged = firstClosedByHead.get(branch);
       const reason = lists.closedTruncated ? 'closed-list-truncated' : closedUnmerged ? 'closed-unmerged' : 'no-merged-pr';
       results.push({
         branch,
@@ -347,7 +415,17 @@ export async function sweepMergedBranches(opts: SweepMergedBranchesOptions): Pro
 
     const worktree = cleanupWorktree(wt, mergedPr, opts.repoRoot, dryRun, git, removalCtx);
     const local = cleanupLocalBranch(branch, sha, mergedPr, worktree, opts.repoRoot, dryRun, git);
-    const remoteStep = cleanupRemoteBranch(branch, mergedPr, openPrs, lists.openTruncated, remote, opts.repoRoot, dryRun, git);
+    const remoteStep = cleanupRemoteBranch(
+      branch,
+      mergedPr,
+      openBases,
+      lists.openTruncated,
+      remote,
+      opts.repoRoot,
+      dryRun,
+      git,
+      remoteHeads.get(branch),
+    );
 
     if (worktree.outcome === 'failed') errors.push(`${branch} worktree remove: ${worktree.reason}`);
     if (local.outcome === 'failed') errors.push(`${branch} local delete: ${local.reason}`);
