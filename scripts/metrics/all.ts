@@ -4,20 +4,9 @@
  */
 
 import * as path from "node:path";
-import { execFileSync } from "node:child_process";
 import { parseFlags } from "../lib/argv-flags.ts";
+import { getCommitSha } from "./repo-files.ts";
 import { measureSilentCatch, REPO_NAME } from "./silent-catch.ts";
-
-function getCommitSha(root: string): string {
-  try {
-    return execFileSync("git", ["-C", root, "rev-parse", "HEAD"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-  } catch {
-    return "unknown";
-  }
-}
 
 export function runAllMetrics(root: string = process.cwd()) {
   const resolved = path.resolve(root);
