@@ -260,7 +260,7 @@ export type OwnerDecision = {
   body_hashes?: Record<string, string>;
   /** On a hold: what keeps it apart from another hold of the same words (`stampRuling`). */
   nonce?: string;
-  /** On a release: the holds it saw in force (`holdInForce`). */
+  /** On a release: the holds that stood when it was recorded (`stands`). */
   releases?: string[];
 };
 

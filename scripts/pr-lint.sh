@@ -10,6 +10,24 @@ err() { echo "::error::$*"; fail=1; }
 warn() { echo "::warning::$*"; }
 REVIEW_PENDING_LABEL=review:pending
 
+run_tmp=$(mktemp -d)
+trap 'rm -rf "$run_tmp"' EXIT
+issue_cache_dir="$run_tmp/issues"
+mkdir -p "$issue_cache_dir"
+
+fetch_issue_json() {
+  local n="$1"
+  local cache_file="$issue_cache_dir/$n.json"
+  if [ ! -f "$cache_file" ]; then
+    local tmp_file="$cache_file.tmp"
+    if ! gh api "repos/$REPO/issues/$n" >"$tmp_file"; then
+      rm -f "$tmp_file"
+      return 1
+    fi
+    mv "$tmp_file" "$cache_file"
+  fi
+}
+
 pr=$(gh api "repos/$REPO/pulls/$PR_NUMBER")
 body=$(jq -r '.body // ""' <<<"$pr")
 base=$(jq -r '.base.ref' <<<"$pr")
@@ -33,7 +51,8 @@ if [ "$closing" -gt 0 ]; then
   if [ -n "${READY_LABEL:-}" ]; then
     not_ready=""
     for n in $closing_issues; do
-      labels=$(gh api "repos/$REPO/issues/$n" -q '[.labels[].name] | join("\n")')
+      fetch_issue_json "$n"
+      labels=$(jq -r '[.labels[]?.name] | join("\n")' "$issue_cache_dir/$n.json")
       grep -qxF "$READY_LABEL" <<<"$labels" && continue
       [ -n "${READY_CLAIM_PREFIX:-}" ] && awk -v p="$READY_CLAIM_PREFIX" 'index($0, p) == 1 { found = 1 } END { exit !found }' <<<"$labels" && continue
       not_ready="$not_ready #$n"
@@ -54,8 +73,7 @@ fi
 # V-GIT-01: a group PR closes exactly the issues its commits name (one commit per issue). Only a
 # body closing two or more issues is a group PR; every other PR skips the commit read.
 if [ "$closing" -gt 1 ]; then
-  commits_file=$(mktemp)
-  trap 'rm -f "$commits_file"' EXIT
+  commits_file="$run_tmp/commits"
   gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/commits?per_page=100" -q '.[].commit.message' >"$commits_file"
   if ! mismatch=$(bun run scripts/lib/group-closes.ts --closes "$closing_issues" --commits-file "$commits_file" 2>&1); then
     err "V-GIT-01: $mismatch"
@@ -68,13 +86,13 @@ if [ "$closing" -eq 0 ] && sed -E 's/(closes|fixes|resolves|part of|related to|f
 fi
 
 # Golden: a PR that changes a scenario golden names each changed scenario id and why (ADR-053 D1).
-golden_tmp=$(mktemp -d)
+golden_tmp="$run_tmp/golden"
+mkdir -p "$golden_tmp"
 printf '%s\n' "$files" >"$golden_tmp/files"
 printf '%s\n' "$body" >"$golden_tmp/body"
 if ! golden_missing=$(bun run scripts/lib/e2e/golden.ts --files-file "$golden_tmp/files" --body-file "$golden_tmp/body" 2>&1); then
   while IFS= read -r l; do [ -z "$l" ] || err "Golden: $l"; done <<<"$golden_missing"
 fi
-rm -rf "$golden_tmp"
 
 # Review trace: a PR adds the review document of an issue it links, or its body says why not. Release and dependency PRs
 # are exempt by branch name, not by a bot author: coding agents open PRs as bots too. The document is promoted only once the review is done and CI is green
@@ -85,13 +103,14 @@ rm -rf "$golden_tmp"
 review_fail_from=${REVIEW_TRACE_FAIL_FROM:-}
 [[ $review_fail_from =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || review_fail_from=2026-12-30
 if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)release[-/]v?[0-9]'; then
-  review_tmp=$(mktemp -d)
+  review_tmp="$run_tmp/review"
+  mkdir -p "$review_tmp"
   # A deleted document is no trace.
   awk '!/^removed\t/ { sub(/^[^\t]*\t/, ""); print }' <<<"$file_rows" >"$review_tmp/files"
   printf '%s\n' "$body" >"$review_tmp/body"
   : >"$review_tmp/issues"
   for n in ${closing_issues:-${ref:-}}; do
-    if title=$(gh api "repos/$REPO/issues/$n" -q .title 2>/dev/null); then
+    if fetch_issue_json "$n" 2>/dev/null && title=$(jq -er '.title | select(type == "string" and length > 0)' "$issue_cache_dir/$n.json" 2>/dev/null); then
       printf '%s\t%s\n' "$n" "$title" >>"$review_tmp/issues"
     else
       warn "Review trace: could not read the title of #$n, so its review document was not looked for."
@@ -106,18 +125,16 @@ if ! jq -r '.head.ref // ""' <<<"$pr" | grep -qE '^(renovate|dependabot)/|(^|/)r
       err "Review trace: $untraced"
     fi
   fi
-  rm -rf "$review_tmp"
 fi
 
 # Hook-verdict: a PR that changes the sensitive-filename patterns or the hook corpus replays the corpus at the
 # base and at head; a changed verdict needs a 'Hook-verdict: <record-id> <old>-><new> - <reason>' body line (ADR-053 D4).
 if grep -qE '^(templates/hooks/pretooluse/patterns/file-patterns\.json|e2e/hook-corpus/)' <<<"$files"; then
-  hook_body=$(mktemp)
+  hook_body="$run_tmp/hook_body"
   printf '%s\n' "$body" >"$hook_body"
   if ! hook_out=$(bun run scripts/e2e-hook-replay.ts --base-ref "origin/$base" --pr-body-file "$hook_body" 2>&1); then
     while IFS= read -r l; do [ -z "$l" ] || err "Hook-verdict: $l"; done <<<"$hook_out"
   fi
-  rm -f "$hook_body"
 fi
 
 # V-STACK-01: base must be the default branch, or the head of a still-open PR (a live stack).
@@ -149,10 +166,9 @@ if base_out=$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$REPO/c
   if [ -z "$base_out" ]; then
     err "V-E2E-01: could not read the base baseline: empty response"
   else
-    base_baseline=$(mktemp)
+    base_baseline="$run_tmp/base_baseline"
     printf '%s' "$base_out" >"$base_baseline"
     if ! grown=$(bun run scripts/e2e-inventory.ts --baseline-growth "$base_baseline" 2>&1); then err "V-E2E-01: $grown"; fi
-    rm -f "$base_baseline"
   fi
 elif ! grep -q 'HTTP 404' <<<"$base_out"; then
   err "V-E2E-01: could not read the base baseline: $base_out"
