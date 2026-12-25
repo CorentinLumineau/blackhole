@@ -116,7 +116,7 @@ describe('runForgeEvent', () => {
     });
   });
 
-  test('check-run, review, merge-pr, rebase and edit-pr send what the step says, with their defaults', async () => {
+  test('every event sends what the step says, with its defaults', async () => {
     const scenario: ForgeEventScenario = { repo: 'acme/widgets' };
     await withForgeSandbox(scenario, (env) => {
       type Pr = { number: number; title: string; body: string; base: { ref: string }; head: { sha: string } };
@@ -127,7 +127,7 @@ describe('runForgeEvent', () => {
         return res.args;
       };
       run({ forge_event: 'open-pr', issue: 11, branch: 'b11', body: 'Closes #11' });
-      run({ forge_event: 'open-pr', issue: 12, branch: 'b12', base: 'b11', body: 'Closes #12' });
+      run({ forge_event: 'open-pr', issue: 12, branch: 'b12', base: 'b11', title: 'Stacked', body: 'Closes #12' });
       const shas = { 13: pr(13).head.sha, 14: pr(14).head.sha };
       expect(shas[13]).not.toBe(shas[14]);
 
@@ -142,7 +142,9 @@ describe('runForgeEvent', () => {
       expect(run({ forge_event: 'merge-pr', pr: 14, merge_method: 'rebase' })).toEqual([14, 'rebase']);
 
       const writes = readForgeLog(env.logPath);
-      expect(writes.slice(2)).toMatchObject([
+      expect(writes).toMatchObject([
+        { op: 'pr-create', number: 13, head: 'b11', base: 'main', title: 'Resolve #11', body: 'Closes #11' },
+        { op: 'pr-create', number: 14, head: 'b12', base: 'b11', title: 'Stacked', body: 'Closes #12' },
         { op: 'check-run', sha: shas[13], name: 'ci', status: 'completed', conclusion: 'success' },
         { op: 'check-run', sha: shas[14], name: 'slow', status: 'in_progress', conclusion: null },
         { op: 'pr-review', number: 13, state: 'APPROVED', body: 'LGTM' },
