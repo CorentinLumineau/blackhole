@@ -74,7 +74,7 @@ describe('merge-stacks CLI', () => {
 
   const run = (
     stackApi: string | null,
-    opts: { pr?: number; sha?: string; forge?: ForgeState; extra?: string[] } = {},
+    opts: { pr?: number; sha?: string; forge?: ForgeState; extra?: string[]; config?: string } = {},
   ) => {
     return withTempDir('merge-stacks-', (dir) => {
       const root = path.join(dir, 'repo');
@@ -82,10 +82,11 @@ describe('merge-stacks CLI', () => {
       if (stackApi !== null) {
         fs.writeFileSync(path.join(root, '.blackhole', 'run-context.json'), JSON.stringify({ stack_api: { status: stackApi } }));
       }
+      if (opts.config !== undefined) fs.writeFileSync(path.join(root, '.blackhole', 'config.json'), opts.config);
       const env: Record<string, string | undefined> = { ...process.env };
+      const logPath = path.join(dir, 'forge.jsonl');
       if (opts.forge) {
         const statePath = path.join(dir, 'forge.json');
-        const logPath = path.join(dir, 'forge.jsonl');
         fs.writeFileSync(statePath, JSON.stringify(opts.forge));
         env.PATH = `${shimDir}${path.delimiter}${process.env.PATH ?? ''}`;
         env.E2E_FORGE_STATE = statePath;
@@ -105,7 +106,8 @@ describe('merge-stacks CLI', () => {
         root,
         ...(opts.extra ?? []),
       ];
-      return spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env });
+      const { status, stdout, stderr } = spawnSync('bun', ['run', script, ...args], { encoding: 'utf-8', env });
+      return { status, stdout, stderr, forgeCalled: fs.existsSync(logPath) };
     });
   };
 
@@ -147,6 +149,26 @@ describe('merge-stacks CLI', () => {
     });
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout)).toMatchObject({ transport: 'async', status: 'merged', uuid: 'u-bottom' });
+  });
+
+  test('merge_mode leave-open exits 1 before any forge call, while immediate merges the same PR', () => {
+    const forge = stackedForge({ mergeAsync: { '9': { uuid: 'u-bottom', pollsUntilMerged: 1 } } });
+    const refused = run('available', { forge, config: '{"merge_mode":"leave-open"}' });
+    expect(refused).toMatchObject({ status: 1, stdout: '', forgeCalled: false });
+    expect(refused.stderr).toContain('merge_mode is "leave-open"');
+
+    const fold = run('unknown', { config: '{"merge_mode":"leave-open"}', extra: ['--fold'] });
+    expect(fold.status).toBe(0);
+
+    const merged = run('available', { forge, config: '{"merge_mode":"immediate"}' });
+    expect(merged).toMatchObject({ status: 0, forgeCalled: true });
+    expect(JSON.parse(merged.stdout)).toMatchObject({ transport: 'async', status: 'merged' });
+  });
+
+  test('an unreadable campaign config exits 3 before any forge call', () => {
+    const r = run('available', { forge: stackedForge(), config: '{' });
+    expect(r).toMatchObject({ status: 3, stdout: '', forgeCalled: false });
+    expect(r.stderr).toContain('config.json');
   });
 
   test('stackApi available: mid-stack PR is refused and exits 1', () => {

@@ -182,6 +182,11 @@ describe('prLinksIssue', () => {
   test('a branch number must be a whole token', () => {
     expect(branchNamesIssue('claude/v2-12-foo', 12)).toBe(true);
     expect(branchNamesIssue('claude/v2-112-foo', 12)).toBe(false);
+    expect(branchNamesIssue('claude/issue-012', 12)).toBe(false);
+  });
+
+  test('every number of a branch that names several issues is read', () => {
+    expect([12, 13, 14].map((n) => branchNamesIssue('claude/issue-12-13-14', n))).toEqual([true, true, true]);
   });
 
   test.each(['release/v1.12.0', 'release/12.4.0', 'release/v1.4.12', 'chore/zod-3.12.4', 'renovate/typescript-12.x', 'renovate/major-12-react', 'dependabot/npm_and_yarn/zod-12'])('a version in %p names no issue', (branch) => {

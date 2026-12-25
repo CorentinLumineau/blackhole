@@ -4,7 +4,7 @@ summary: "Running decision log of Hard Choice / Bugfix / Refactoring decision re
 status: current
 review_trigger: "on file change"
 created: 2026-07-20
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 related:
   - documentation/decisions/ADR-012-shared-artifact-substrate.md
 ---
@@ -290,3 +290,5 @@ records why the number is what it is, so the question is not re-litigated on eve
 | 3193 | reuse | scripts/e2e-forge.ts | originPullHeads uses localOrigin and originGit, like the other origin helpers. | localOrigin is the one rule that keeps the fake from writing to a real remote. |
 | 3198 | root-cause | scripts/lib/pareto-order.ts | prCarrier lets a trunk wait on one issue stop every step of its pull request, and a CI wait stop the merge. | Both waits are facts about the pull request, but the rule that picks the carrying issue knew only the owner holds. It took the step of an issue without the note and could start a fix round that V-CI-02 forbids. |
 | 3198 | reuse | scripts/lib/pareto-order.ts | The two new checks ask drainStep whether the entry is held. | An entry that still has a step of its own then holds nothing, so two issues cannot wait for each other. |
+| 3208 | refactor | scripts/lib/pareto-order.ts, scripts/wave-plan.ts, scripts/doctor.ts | The per-repo session granularity is removed with its config block, CLI, handoff file and ADR; an initiative milestone or pr_sizing.mode milestone is the only grouping. | It was a second switch for what pr_sizing already decides, its CLI was barely wired, and it named two repos in shipped code. Fixing its open bugs would have kept two mechanisms that must agree. |
+| 3208 | reuse | scripts/worktree-path.ts, scripts/lib/pareto-order.ts | In a round on an open pull request, the worktree of a group is found with the group_lead that the queue entry records, without a command of its own. | record-group.ts already writes the lead on every member. The number of the wave unit is not enough there: a fix round names the member that carries it. Before a pull request exists it is the lead, and a recorded group that is planned one by one must not share a worktree. |

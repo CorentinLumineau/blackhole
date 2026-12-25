@@ -5,8 +5,7 @@ import { mergeNextOrder, trunkFixIssues } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
 import type { GhBudgetInput } from './pace-log.ts';
 import { ROUTER_ATTEMPT_LIMIT } from './record-route.ts';
-import { sessionRequestsAffinityGroups, type OrchestratorSession } from './orchestrator-session.ts';
-import { PR_SIZING_HARD_CEILINGS, resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
+import { resolveEffectiveMode, type PrSizing } from './pr-sizing.ts';
 import type { ResourceGateVerdict } from './resource-gate.ts';
 import { decideScale, type ScaleDecision, type ScaleInput } from './scale.ts';
 import { globsMatchFiles, touchPathsOverlap } from './stack-parent.ts';
@@ -306,8 +305,6 @@ export type WaveInput = {
   ghBudget?: GhBudgetInput | null;
   /** The `pr_sizing` budgets; in effective `milestone` mode related candidates form one unit (`proposeGroups`). */
   sizing?: PrSizing;
-  /** When `granularity` is `batch`, related candidates form one unit even if effective pr_sizing mode is `issue`. */
-  session?: OrchestratorSession;
 };
 type Ref = { id: string; repo: string; issue: number };
 export type WaveUnit = Ref & { kind: 'drain' | 'continue' | 'new'; step: DrainWorkerStep | ChainStep; weight: 'light' | 'heavy'; chain: Array<DrainWorkerStep | ChainStep>;
@@ -354,18 +351,6 @@ const stopReason = ({ pace, usage, ghBudget }: WaveInput): string | null => {
   if (usage && USAGE_PAUSE.includes(usage.verdict)) return `usage ${usage.verdict}${usage.reasons[0] ? `: ${usage.reasons[0]}` : ''}`;
   return ghBudget?.verdict === 'stop' ? 'no forge API calls left' : null;
 };
-
-/** Affinity grouping budgets: effective `milestone` mode, or a `batch` orchestrator session. A batch lot uses `batch_max_issues` (hard ceiling 10). */
-function groupingSizing(input: WaveInput): PrSizing | undefined {
-  if (!input.sizing) return undefined;
-  const milestone = resolveEffectiveMode(input.sizing).effective === 'milestone';
-  const batch = input.session !== undefined && sessionRequestsAffinityGroups(input.session);
-  if (!milestone && !batch) return undefined;
-  if (batch && input.session !== undefined) {
-    return { ...input.sizing, max_issues: Math.min(PR_SIZING_HARD_CEILINGS.max_issues, input.session.batch_max_issues) };
-  }
-  return input.sizing;
-}
 
 /**
  * One wave: the gates, then the fill. `slots` is `decideScale`'s capacity less the live dispatch stamps of every
@@ -485,14 +470,13 @@ export function planWave(input: WaveInput): WavePlan {
       else team(c, fresh);
     }
   }
-  const grouping = groupingSizing(input);
-  if (grouping) {
+  if (input.sizing && resolveEffectiveMode(input.sizing).effective === 'milestone') {
     for (const c of campaigns) {
       const mine = cands.filter((x) => x.unit.repo === c.repo && x.unit.kind !== 'drain' && !x.unit.members && !apart.has(x.unit.id));
       const keys = new Set(mine.map((x) => `${x.unit.kind}:${x.unit.step}`));
       for (const key of keys) {
         const same = mine.filter((x) => `${x.unit.kind}:${x.unit.step}` === key);
-        for (const g of proposeGroups(c.issues, { ...grouping, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
+        for (const g of proposeGroups(c.issues, { ...input.sizing, solo_paths: zonesOf(c).solo_paths }, same.map((x) => x.unit.issue), { defaultTouchPaths: c.defaultTouchPaths })) {
           if (g.members.length >= 2) absorb(c, same.find((x) => x.unit.issue === g.lead)!, g.members);
         }
       }

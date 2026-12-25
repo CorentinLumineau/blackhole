@@ -14,7 +14,6 @@ import { readScaling, type ScaleInput } from './lib/scale.ts';
 import { checkBatch, planWave, releaseOwnSessionHolds, type WaveInput } from './lib/pareto-order.ts';
 import { readMaxOpenAgentPrs } from './lib/open-pr-cap.ts';
 import { readCiMode, withoutCiWatch } from './lib/ci-watch.ts';
-import { readOrchestratorSession, type OrchestratorSession } from './lib/orchestrator-session.ts';
 import { readPrSizing, type PrSizing } from './lib/pr-sizing.ts';
 import { labelClaims, peerClaims } from './lib/peer-campaigns.ts';
 import { claimHolder, gitClaimStore, isClaimAbandoned } from './lib/claim-ref.ts';
@@ -123,15 +122,6 @@ const PLAN_FLAGS = ['campaign-dir', 'lane', 'write', 'pace', 'usage', 'resource'
 function sizingOf(config: Config): PrSizing {
   try {
     return readPrSizing(config as Record<string, unknown>);
-  } catch (error) {
-    return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
-  }
-}
-
-/** The `orchestrator_session` block; a malformed block is a usage error. */
-function sessionOf(config: Config): OrchestratorSession {
-  try {
-    return readOrchestratorSession(config as Record<string, unknown>);
   } catch (error) {
     return fail(2, `wave-plan: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -297,7 +287,6 @@ async function loadInput(argv: string[], flags: ReturnType<typeof parseFlags>, n
     resource: gateFlag<NonNullable<WaveInput['resource']>>(flags, 'resource', isResourceVerdict),
     ghBudget: gateFlag<NonNullable<WaveInput['ghBudget']>>(flags, 'gh-budget', isGhBudgetVerdict),
     sizing: sizingOf(configs[0]),
-    session: sessionOf(configs[0]),
     verdictFor: (repo, issue) => evaluateCampaignDispatch(dirOf.get(repo)!, issue),
   };
   return { input, dirs, dirOf, configs };
