@@ -348,6 +348,7 @@
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
 | plans/plan-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | A design run for low confidence waits for the recorded owner approval | plan | archived | on issue-close #3203 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
+| plans/plan-fix-doctor-an-unregistered-key-in-the-untracked-local-config-blocks-every-campai.md | fix(doctor): an unregistered key in the untracked local config blocks every campaign start (V-CONFIG-02) | plan | archived | on issue-close #3306 |
 | plans/plan-fix-drain-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | The review verdict, the merge hold and the round count belong to the pull request, not to one of its issues | plan | archived | on issue-close #3183 |
 | plans/plan-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | The test forge keeps refs/pull/N/head on a local origin, as GitHub does | plan | archived | on issue-close #3193 |
 | plans/plan-fix-eval-body-file-is-checked-and-read-as-two-different-paths-when-a-link-comes.md | fix(eval): --body-file is checked and read as two different paths when a link comes before .. | plan | archived | on issue-close #2975 |
@@ -812,6 +813,7 @@
 | reviews/review-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | Review artifact for issue #3203 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Review artifact for issue #2145 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
+| reviews/review-fix-doctor-an-unregistered-key-in-the-untracked-local-config-blocks-every-campai.md | Review artifact for issue #3306 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-report-a-split-waiver-subject-at-the-sentence-start-line.md | Review artifact for issue #1909 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-warn-in-d-prsizing-01-when-declared-and-effective-modes-diverge.md | Review artifact for issue #2133 (LGTM) | review | current | on file change |
