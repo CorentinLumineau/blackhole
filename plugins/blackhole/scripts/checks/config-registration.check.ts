@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { read, root, type CheckResult } from './check-utils.ts';
 import { readJsonFile } from '../lib/fs.ts';
-import { gitSpawnGuard } from '../lib/git-network.ts';
+import { gitFailureText, gitSpawnGuard } from '../lib/git-network.ts';
 
 // ADR-007 T5/R2' — config-registration.check.ts: matches verify.config-registration.test.ts.
 //
@@ -70,47 +70,27 @@ export const findUnregisteredConfigKeys = (configKeys: string[], templateKeys: S
 
 const CONFIG_REL_PATH = '.blackhole/config.json';
 
-/** True when `relPath` is tracked in git's index at `repoRoot`. Untracked/ignored files and non-git dirs return false. */
-export const isConfigTracked = (repoRoot: string, relPath = CONFIG_REL_PATH): boolean => {
-  const args = ['ls-files', '--error-unmatch', '--', relPath];
-  const res = spawnSync('git', args, {
-    cwd: repoRoot,
-    stdio: 'pipe',
-    encoding: 'utf-8',
-    ...gitSpawnGuard(args),
-  });
+/** Whether git tracks the campaign config. Throws when git cannot tell, so a git failure never downgrades the check to a warning. */
+export const isConfigTracked = (repoRoot: string): boolean => {
+  const args = ['ls-files', '--error-unmatch', '--', CONFIG_REL_PATH];
+  const res = spawnSync('git', args, { cwd: repoRoot, encoding: 'utf-8', ...gitSpawnGuard(args) });
+  if (res.status !== 0 && res.status !== 1) {
+    throw new Error(`git ls-files failed in ${repoRoot}: ${gitFailureText(res)}`);
+  }
   return res.status === 0;
 };
 
-export interface ConfigRegistrationOptions {
-  repoRoot?: string;
-  templateContent?: string;
-  retiredKeys?: readonly string[];
-  tracked?: boolean;
-}
-
-export const checkConfigRegistration = (options: ConfigRegistrationOptions = {}): CheckResult => {
-  const repoRoot = options.repoRoot ?? root;
-  const templateKeys = parseConfigTemplateKeys(
-    options.templateContent ?? read('src/references/config-template.md'),
-  );
-  const cfgPath = path.join(repoRoot, '.blackhole', 'config.json');
-  if (!fs.existsSync(cfgPath)) {
+export const checkConfigRegistration = (repoRoot: string = root): CheckResult => {
+  const templateKeys = parseConfigTemplateKeys(read('src/references/config-template.md'));
+  const configPath = path.join(repoRoot, CONFIG_REL_PATH);
+  if (!fs.existsSync(configPath)) {
     return { id: 'V-CONFIG-02', ok: true };
   }
-  const config = readJsonFile(cfgPath, cfgPath) as Record<string, unknown>;
-  const retired =
-    options.retiredKeys ??
-    (
-      readJsonFile(
-        path.join(root, 'src/references/retired-config-keys.json'),
-        'retired-config-keys.json',
-      ) as { keys: string[] }
-    ).keys;
+  const config = readJsonFile(configPath, configPath) as Record<string, unknown>;
+  const retired = (readJsonFile(path.join(root, 'src/references/retired-config-keys.json'), 'retired-config-keys.json') as { keys: string[] }).keys;
   const unregistered = findUnregisteredConfigKeys(flattenConfigKeys(config), templateKeys, retired);
   if (unregistered.length) {
-    const tracked = options.tracked ?? isConfigTracked(repoRoot);
-    if (!tracked) {
+    if (!isConfigTracked(repoRoot)) {
       return {
         id: 'V-CONFIG-02',
         ok: true,

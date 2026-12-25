@@ -538,15 +538,8 @@ function resolveConfigPath(repoRoot: string): string {
 export function parseVerifyWarnings(stdout: string): DoctorCheck[] {
   const warnings: DoctorCheck[] = [];
   for (const line of stdout.split(/\r?\n/)) {
-    const match = line.match(/^\s*⚠\s+(V-CONFIG-02)(?:\s+—\s+(.+))?$/);
-    if (!match) continue;
-    const [, id, detail] = match;
-    warnings.push({
-      id,
-      severity: 'WARN',
-      ok: false,
-      ...(detail?.trim() ? { detail: detail.trim() } : {}),
-    });
+    const match = line.match(/^\s*⚠\s+(V-CONFIG-02)\s+—\s+(.+)$/);
+    if (match) warnings.push({ id: match[1], severity: 'WARN', ok: false, detail: match[2].trim() });
   }
   return warnings;
 }
