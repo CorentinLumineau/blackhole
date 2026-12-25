@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'path';
 import { OAuthUsageError, readOAuthCredentials } from '../claude-oauth-usage.ts';
 import { walkFilesAbs } from '../fs.ts';
-import { type DiscoveredFixture } from './fixture-lock.ts';
+import { type DiscoveredFixture, discoverEvalFixtures } from './fixture-discovery.ts';
 import { fileSha256 } from './fixture-spec.ts';
 import { EvalInfraError } from './types.ts';
 
@@ -61,28 +61,8 @@ export function assertPluginBuilt(repoRoot: string, pluginDir: string): void {
   }
 }
 
-function listFixturesInDir(
-  parentDir: string,
-  kind: 'worker' | 'reviewer',
-  markerFile: string,
-): DiscoveredFixture[] {
-  if (!fs.existsSync(parentDir)) return [];
-  const found: DiscoveredFixture[] = [];
-  for (const name of fs.readdirSync(parentDir).sort()) {
-    const dir = path.join(parentDir, name);
-    if (fs.statSync(dir).isDirectory() && fs.existsSync(path.join(dir, markerFile))) {
-      found.push({ id: name, kind, dir });
-    }
-  }
-  return found;
-}
-
 export function listAllRecordableFixtures(evalsRoot: string): DiscoveredFixture[] {
-  return [
-    ...listFixturesInDir(path.join(evalsRoot, 'workers'), 'worker', 'fixture.json'),
-    ...listFixturesInDir(path.join(evalsRoot, 'incidents'), 'reviewer', 'meta.json'),
-    ...listFixturesInDir(path.join(evalsRoot, 'clean'), 'reviewer', 'meta.json'),
-  ];
+  return discoverEvalFixtures(evalsRoot, 'recordable');
 }
 
 function readOptionalFile(filePath: string): string {
