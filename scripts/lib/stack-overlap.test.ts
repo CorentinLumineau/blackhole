@@ -772,6 +772,16 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(mergeTreeVerdict(runner(repo), 'c1', 'c2', undefined, undefined, false, undefined, [['p1', 'main'], ['p1', 'main']])).toBe(verdict);
   });
 
+  // The parent only takes row 5 back out, so its log equals the merge base of the pair and git merges parent and p1 cleanly.
+  test('a landed row that a parent PR removes is seen through the PR stacked on it', () => {
+    const repo = landedRowFixture(logText('2026-01-01'));
+    git(repo, 'checkout', '-q', '-b', 'c1', 'p2');
+    fs.writeFileSync(path.join(repo, LOG), logText('2026-01-01', '| 7 |'));
+    git(repo, 'commit', '-q', '-am', 'c1 appends');
+    expect(runner(repo)(['merge-tree', '--write-tree', '--no-messages', 'p1', 'c1']).code).toBe(1);
+    expect(mergeTreeVerdict(runner(repo), 'p1', 'c1', undefined, undefined, false, undefined, [['main'], ['p2', 'main']])).toBe('conflict');
+  });
+
   // p3 is stacked on p1 and has merged main itself, so row 5 is in neither its parent nor its fork from p2.
   test('a stacked PR that merged main and removes a landed row still overlaps', () => {
     const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |'));

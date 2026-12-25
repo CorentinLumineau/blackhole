@@ -260,6 +260,7 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   merge base of the pair and against its merge bases with its own bases: its base branch and, for a stacked
   PR, the bases of the open PRs below it, normally down to the target branch (`prBaseRevs`). The merge base
   of the pair alone hid an edit or a removal of a row that landed after the older PR forked. A merge base that
-  another one contains is left out, so a row that `main` or the parent corrected is no edit of the child. At merge time
+  a newer one of the pair or of the target branch contains is left out, so a row that `main` corrected between two
+  forks, or that the common parent of two stacked PRs corrected, is no edit of the younger PR. At merge time
   the rows resolve as a two-sided insertion, in ascending id order because both tables are sorted by id, and
   the later date wins (`merge-conflict-protocol.md` class 3).
