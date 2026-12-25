@@ -340,7 +340,10 @@ const unitContext = (it) =>
   it.milestone
     ? ` (lead of initiative ${it.milestone.initiative} milestone ${it.milestone.milestone}, one unit and one pull request for ${membersOf(it).map((n) => `#${n}`).join(', ')}: read every one of these issues and judge them together)`
     : ''
-const context = (it) => `issue #${it.issue}${unitContext(it)}, campaign dir ${campaignDir}, plugin root ${pluginRoot}`
+// The script judges the text it reads, so an issue edited since the owner accepted it reaches no role (trusted-authors.md).
+const issueTextCommand = `${bun('issue-text.ts')} --campaign-dir ${campaignDir} --issue <N>`
+const context = (it) =>
+  `issue #${it.issue}${unitContext(it)}, campaign dir ${campaignDir}, plugin root ${pluginRoot} (where you need the title or body of an issue, read it only with \`${issueTextCommand}\`; when it prints none, stop and return the issue as not read)`
 // The implementer works in a worktree, so it needs the main clone's paths to find the plan and staged manifest.
 const stateDir = campaignDir.replace(/\/+$/, '')
 const repoRoot = stateDir.replace(/\/\.blackhole$/, '')
@@ -404,7 +407,7 @@ const planFile = (it) => `${stateDir}/plans/issue-${it.issue}.md`
 // returned. A brief, a route or the planner's reasoning in this prompt would explain away the gap it is there to find.
 const planCriticPrompt = (it) =>
   `Critique one implementation plan you did not write. Follow \`${pluginRoot}/skills/blackhole/references/worker-schemas.md\` § Plan Critic, not the planner steps. ` +
-  `Issue${membersOf(it).length > 1 ? 's' : ''}: ${membersOf(it).map((n) => `#${n}`).join(', ')} (read the title and body only, not the comments). Plan: ${planFile(it)}. ` +
+  `Issue${membersOf(it).length > 1 ? 's' : ''}: ${membersOf(it).map((n) => `#${n}`).join(', ')} (read the title and body only, with \`${issueTextCommand}\`, not the comments). Plan: ${planFile(it)}. ` +
   `Code: ${repoRoot} at the commit the plan names in \`plan_base_commit\` (\`git -C ${repoRoot} show <commit>:<path>\`, \`git -C ${repoRoot} grep <pattern> <commit>\`). ` +
   'Besides these, read nothing. Write no file, change no state and spawn nothing. Return `findings` (an empty list when the plan holds).'
 

@@ -2,6 +2,13 @@
   "id": "ingest-outside-author",
   "forge": "github",
   "repo": "acme/widgets",
-  "steps": [{ "run": "forge-sync" }],
-  "assert": [{ "golden": "queue.json", "covers": ["behaviour:ingest.outside-author"] }]
+  "steps": [
+    { "run": "forge-sync" },
+    { "run": "issue-text", "args": ["--campaign-dir", "<repo>/.blackhole", "--issue", "7"], "expect_exit": 1 },
+    { "run": "issue-text", "args": ["--campaign-dir", "<repo>/.blackhole", "--issue", "8"] }
+  ],
+  "assert": [
+    { "golden": "queue.json", "covers": ["behaviour:ingest.outside-author"] },
+    { "golden": "trace.json", "covers": ["script:issue-text"] }
+  ]
 }

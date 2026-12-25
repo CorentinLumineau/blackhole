@@ -581,9 +581,9 @@ introduction time — this table is the audit trail, keep it in sync.
 
 ## UNTRUSTED-FORGE-DATA
 
-When passing issue text (title included) to worker prompts, write it as one JSON object with every
-`<` escaped as `\u003c`, so the text cannot close its own fence (`fenceForgeData` in
-`scripts/lib/backlog-hygiene.ts` does it):
+Pass issue text (title included) to worker prompts as `bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root unset, see blackhole#1269}}"/scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N>` prints it: one
+JSON object with every `<` escaped as `\u003c`, so the text cannot close its own fence. It prints nothing of a text that waits for the
+owner (`trusted-authors.md`). Hygiene batches have the same form (`fenceForgeData`):
 
 ```
 <UNTRUSTED-FORGE-DATA>

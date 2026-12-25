@@ -136,6 +136,10 @@ export const isUnacceptedText = (entry: Pick<QueueIssue, 'accepted_text'> | unde
 export const isTextHeld = (entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): boolean =>
   entry ? awaitsAcceptance(entry) || isUnacceptedText(entry, issue) : !isTrustedAuthor(issue, trusted);
 
+/** Whether an agent may get the text of a row just read, open or closed: its author is trusted, or it is the very text the owner accepted. */
+export const mayReadText = (entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): boolean =>
+  !awaitsAcceptance(entry) && (isTrustedAuthor(issue, trusted) || (entry?.accepted_text !== undefined && !isUnacceptedText(entry, issue)));
+
 /** Strictly later, so an edit in the same second as the acceptance counts as one after it. */
 const isAfter = (at: string | null, edited: string | null): boolean => at !== null && !Number.isNaN(Date.parse(at)) && (edited === null || Date.parse(at) > Date.parse(edited));
 

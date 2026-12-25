@@ -245,6 +245,19 @@ describe('decide mode', () => {
     expect(await prompts('dispatch', {})).toEqual(['implement #5', 'review #5']);
   });
 
+  test('every role that reads the issue is given the one command that judges its text', async () => {
+    const command = 'bun run --cwd /p scripts/issue-text.ts --campaign-dir /r/.blackhole --issue <N>';
+    const calls = [
+      ...(await run({ mode: 'decide', ...BASE, issues: [{ issue: 5 }, { issue: 6, route: {} }, { issue: 7, route: { needs_research: true } }] }, { agent: () => PLANNED })).calls,
+      ...(await run({ mode: 'dispatch', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: answer({ exit: 0 }) })).calls,
+    ];
+    for (const name of ['router', 'planner', 'investigator', 'implementer', 'reviewer']) {
+      const prompts = byRole(calls, name).map((c) => String(c.prompt));
+      expect(prompts.length).toBeGreaterThan(0);
+      for (const prompt of prompts) expect(prompt).toContain(command);
+    }
+  });
+
   test('an issue outside any milestone gets no milestone wording', async () => {
     const { calls } = await run({ mode: 'decide', ...BASE, issues: [{ issue: 5, route: {} }] }, { agent: answer(null) });
     expect(String(calls[0].prompt)).not.toContain('milestone');

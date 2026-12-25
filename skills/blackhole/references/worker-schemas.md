@@ -251,7 +251,7 @@ below).
 ## Plan Critic (fresh-context sub-invocation)
 
 A `planner` spawned to critique a plan it did not write (`orchestrator-dispatch.md` § Plan Critic). Critique-only, like the Design Track
-Critic: it writes no file, changes no state and spawns nothing. It reads the title and body of the issue (each issue of a group plan), the
+Critic: it writes no file, changes no state and spawns nothing. It reads the title and body of the issue (each issue of a group plan) with `scripts/issue-text.ts`, the
 plan file, and the repo at the plan's `plan_base_commit`; the planner's return and reasoning are not in its prompt. One pass, three lenses:
 
 | `lens` | What to report |

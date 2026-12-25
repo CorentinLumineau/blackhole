@@ -8,7 +8,7 @@ writes nothing (§ Router agent (ADR-004) below).
 ```
 - [ ] Auto forge sync (native); an entry with `awaiting_acceptance` stops here, and so does an issue with no entry
       whose author was not read (`trusted-authors.md`)
-- [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
+- [ ] Read the issue with `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N>` alone and pass its output on; no text: stop (`trusted-authors.md`)
 - [ ] Dedup: open issues (not one that waits for acceptance), PRs by `#<N>` and by primary target file/config keyword
       (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked
       `chore/*` and `kaizen/*` PRs such as #1840 and #1984; a fork PR counts only when its author is trusted), queue.json, findings-ledger.json;
