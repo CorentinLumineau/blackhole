@@ -25,7 +25,6 @@ import {
   withDecisionsLock,
   writePendingDecisions,
   type PendingDecision,
-  type PendingDecisionsFile,
 } from '../campaign-status/pending-decisions.ts';
 import { type PublishResult } from '../campaign-status/decide-round.ts';
 import { SCOPE_KINDS, type OwnerDecision, type ScopeEntry, type ScopeKind } from '../campaign-status/types.ts';
@@ -34,6 +33,8 @@ import { mergesOtherSlots, published, type Publisher } from './publish.ts';
 import { conceptApprovalsForResolve, designTargets, parkWaitingDesigns } from './design-gates.ts';
 
 export { conceptApprovalsForResolve, designTargets, parkWaitingDesigns };
+
+type PendingDecisionsFile = ReturnType<typeof readPendingDecisions>;
 
 type LateResolveResult = { late: OwnerDecision; priorAnswer: string | undefined; twins: string[] };
 type NormalResolveResult = { decision: PendingDecision; record: OwnerDecision; notes: string[]; uncovered: number[] };
@@ -119,7 +120,7 @@ function formatParkResult(campaignDir: string, decision: PendingDecision, json: 
 
 export function handlePark(flags: Flags, now: Date, readInput: (src: string) => string, publish: Publisher): string {
   const json = jsonInObject(flags, readInput);
-  let fields = json ? parseParkJson(json) : parkFieldsFromFlags(flags);
+  let fields: Omit<PendingDecision, 'id' | 'created_at'> = json ? parseParkJson(json) : parkFieldsFromFlags(flags);
   const hashes = Object.fromEntries(designTargets(flags.campaignDir, fields).filter((t) => t.bodyHash).map((t) => [String(t.issue), t.bodyHash]));
   if (Object.keys(hashes).length) fields = { ...fields, body_hashes: hashes };
   const decision = withDecisionsLock(flags.campaignDir, () => {
@@ -182,7 +183,14 @@ function resolveAlreadyAnswered(campaignDir: string, id: string, answer: string,
   const decisions = addDecision(readDecisions(campaignDir, true), late);
   writeDecisionsFile(campaignDir, decisions);
   const isTwin = (d: OwnerDecision): boolean => isTwinAsk({ ...late, question }, { ...d, question: questionOf(d) }) && shareItem(d.refs, late.refs);
-  const twins = [...new Set(decisions.filter((d) => isTwin(d) && approves(d.answer ?? '') && d.date <= late.date).map((d) => d.id))];
+  const twins = [
+    ...new Set(
+      decisions
+        .filter((d) => isTwin(d) && approves(d.answer ?? '') && d.date <= late.date)
+        .map((d) => d.id)
+        .filter((x): x is string => x !== undefined),
+    ),
+  ];
   return { late, priorAnswer: prior.answer, twins };
 }
 

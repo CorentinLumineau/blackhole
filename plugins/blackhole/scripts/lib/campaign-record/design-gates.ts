@@ -9,11 +9,12 @@ import {
   withDecisionsLock,
   writePendingDecisions,
   type PendingDecision,
-  type PendingDecisionsFile,
 } from '../campaign-status/pending-decisions.ts';
 import { type QueueIssue } from '../campaign-status/types.ts';
 import { readOptionalJson } from './flags.ts';
 import { type Publisher } from './publish.ts';
+
+type PendingDecisionsFile = ReturnType<typeof readPendingDecisions>;
 
 const DESIGN_GATES = ['concept-approval', 'design-approval'];
 
