@@ -3,7 +3,16 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { RECORD_ALLOWED_TOOLS, RECORD_DISALLOWED_TOOLS, buildClaudeArgs, defaultClaudeRunner, runCli, sandboxRunEnv, type ClaudeRunner } from './eval-record.ts';
+import {
+  RECORD_ALLOWED_TOOLS,
+  RECORD_DISALLOWED_TOOLS,
+  buildClaudeArgs,
+  defaultClaudeRunner,
+  recordFixtures,
+  runCli,
+  sandboxRunEnv,
+  type ClaudeRunner,
+} from './eval-record.ts';
 import { VCODES_PATH, writeInventory } from './lib/eval/enforcement-inventory.ts';
 import {
   DEFAULT_EVALS_REL,
@@ -264,6 +273,67 @@ describe('eval-record CLI', () => {
       writeFile(dir, 'plugins/blackhole-claude/agents/implementer.md', '# Older implementer\n');
       expect(await record()).toBe(0);
       expect(calls).toBe(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips assertPluginBuilt only when skipBuildCheck is true (#3278)', async () => {
+    const dir = makeRecordableRepo();
+    try {
+      const evalsRoot = path.join(dir, DEFAULT_EVALS_REL);
+      const buildLog = path.join(dir, 'build-calls.log');
+      writeFile(
+        dir,
+        'scripts/build.ts',
+        [
+          "import * as fs from 'node:fs';",
+          "import * as path from 'node:path';",
+          `fs.appendFileSync(${JSON.stringify(buildLog)}, 'build\\n');`,
+          "process.chdir(path.join(import.meta.dirname, '..'));",
+          "fs.mkdirSync('plugins/blackhole-claude/agents', { recursive: true });",
+          "fs.copyFileSync('src/agents/implementer.md', 'plugins/blackhole-claude/agents/implementer.md');",
+        ].join('\n'),
+      );
+      const built = path.join(dir, 'plugins/blackhole-claude/agents/implementer.md');
+      writeFile(dir, 'plugins/blackhole-claude/agents/implementer.md', '# Older implementer\n');
+
+      const buildCount = (): number =>
+        fs.existsSync(buildLog) ? fs.readFileSync(buildLog, 'utf-8').trim().split('\n').filter(Boolean).length : 0;
+
+      let runnerCalls = 0;
+      const runner: ClaudeRunner = () => {
+        runnerCalls += 1;
+        const rawJsonl = JSON.stringify({ type: 'result', subtype: 'success', num_turns: 1, is_error: false, result: '{}' });
+        return { status: 0, stdout: rawJsonl, stderr: '', claudeVersion: '2.0.0-test' };
+      };
+
+      // Default (skipBuildCheck omitted) runs assertPluginBuilt and rejects a stale plugin.
+      await expect(
+        recordFixtures({ repoRoot: dir, evalsRoot, force: true, runner, skipAuthCheck: true }),
+      ).rejects.toThrow(/out of sync with src\//);
+      expect(buildCount()).toBe(1);
+      expect(runnerCalls).toBe(0);
+
+      // skipBuildCheck: true bypasses assertPluginBuilt without invoking scripts/build.ts.
+      const skippedRes = await recordFixtures({
+        repoRoot: dir,
+        evalsRoot,
+        force: true,
+        runner,
+        skipAuthCheck: true,
+        skipBuildCheck: true,
+      });
+      expect(skippedRes.recorded).toEqual(['demo-worker']);
+      expect(buildCount()).toBe(1);
+      expect(runnerCalls).toBe(1);
+
+      // With built plugin synced and skipBuildCheck omitted, assertPluginBuilt runs again.
+      fs.copyFileSync(path.join(dir, 'src/agents/implementer.md'), built);
+      const defaultRes = await recordFixtures({ repoRoot: dir, evalsRoot, force: true, runner, skipAuthCheck: true });
+      expect(defaultRes.recorded).toEqual(['demo-worker']);
+      expect(buildCount()).toBe(2);
+      expect(runnerCalls).toBe(2);
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
