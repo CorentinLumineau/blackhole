@@ -32,7 +32,18 @@ The reference of the layer and its ADR are deleted, and every pointer to them. `
 
 ## Codebase Conventions
 - The planner reads grouping budgets from `pr_sizing` through `resolveEffectiveMode`.
-- A group is `group_id`, `group_lead` and `group_members` on the queue entries. A wave unit is keyed by its lead, so the worktree of a unit is the worktree of its lead without a second lookup.
+- A group is `group_id`, `group_lead` and `group_members` on the queue entries. The worktree of a group is the worktree of its `group_lead`; a fix round may be keyed by another member.
+
+## Dependency Blast-Radius
+The removed module has five importers outside specs. All are rewired or deleted here.
+
+| Consumer | What happens |
+|---|---|
+| `scripts/lib/pareto-order.ts` | groups in effective `milestone` mode only |
+| `scripts/wave-plan.ts` | passes no session |
+| `scripts/doctor.ts` | the check of the block goes |
+| `scripts/lib/campaign-status/overview.ts` | the status row goes |
+| the command of the layer | deleted with it |
 
 ## Task Breakdown
 - [x] **Delete the layer**: the module, the CLI, their specs, the reference and the ADR. — **AC**: a search of the tree for the config key, the CLI and the pilot list finds nothing.

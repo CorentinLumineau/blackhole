@@ -772,6 +772,17 @@ describe('planWave grouping', () => {
     expect(plan.held.find((h) => h.id === 'r#3')?.reason).toBe('overlap');
   });
 
+  test('disjoint groups fill parallel slots up to compute', () => {
+    const lots = {
+      '1': related({ epic_parent: 10, touch_paths: ['scripts/a.ts'] }),
+      '2': related({ epic_parent: 10, touch_paths: ['scripts/b.ts'] }),
+      '3': related({ epic_parent: 20, touch_paths: ['src/a.ts'] }),
+      '4': related({ epic_parent: 20, touch_paths: ['src/b.ts'] }),
+    };
+    const plan = planWave({ campaigns: [{ repo: 'r', issues: lots }], parallelMax: 2, sizing: milestone });
+    expect(plan.units.map((u) => u.members ?? [u.issue])).toEqual([[1, 2], [3, 4]]);
+  });
+
   test('a proposed group reads the protected zones of its own campaign', () => {
     const small = () => ({ '1': related({ touch_paths: ['a/x.ts'] }), '2': related({ touch_paths: ['db/u.ts'] }) });
     const plan = (sizing: PrSizing, soloPaths?: string[]) => planWave({ campaigns: [{ repo: 'r', issues: small(), soloPaths }], parallelMax: 4, sizing }).units.map((u) => u.members ?? [u.issue]);
