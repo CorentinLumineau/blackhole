@@ -21,6 +21,8 @@ Forge sync resolves a finding by an issue title only when the row names a `defer
 - `scripts/triage-deferred-findings.test.ts`
 - `scripts/forge-sync.test.ts`
 - `src/references/findings-ledger.md`
+- `e2e/scenarios/merge-inputs/golden/outputs.json`
+- `e2e/scenarios/merge-inputs/golden/trace.json`
 - plus all generated dist trees per `scripts/lib/build/targets.ts`
 
 ## Documentation Impact

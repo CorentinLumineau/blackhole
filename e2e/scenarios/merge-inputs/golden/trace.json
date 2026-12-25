@@ -81,7 +81,7 @@
       "--dry-run"
     ],
     "exit": 0,
-    "stdout": "Examined: 4\nResolved: 2\nReopened (flagged manual-triage): 1\nUntracked/unreachable: 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nDeferral restored (open): 0\nDry run — no write performed.\n"
+    "stdout": "Examined: 4\nResolved: 2\nReopened (flagged manual-triage): 1\nUntracked/unreachable: 1\nExamined (open): 1\nResolved (open): 0\nFlagged manual-triage (open): 1\nDeferral restored (open): 0\nDry run — no write performed.\n"
   },
   {
     "step": 7,
@@ -95,7 +95,7 @@
       "--offline"
     ],
     "exit": 0,
-    "stdout": "Examined (deferred): 2\nResolved (deferred): 1\nReopened (flagged manual-triage): 1\nUntracked (deferred, skipped offline): 1\nExamined (open): 1\nResolved (open): 1\nFlagged manual-triage (open): 0\nDeferral restored (open): 0\nLedger updated.\n"
+    "stdout": "Examined (deferred): 2\nResolved (deferred): 1\nReopened (flagged manual-triage): 1\nUntracked (deferred, skipped offline): 1\nExamined (open): 1\nResolved (open): 0\nFlagged manual-triage (open): 1\nDeferral restored (open): 0\nLedger updated.\n"
   },
   {
     "step": 8,
