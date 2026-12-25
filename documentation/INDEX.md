@@ -1,5 +1,5 @@
-| path | summary | type | status | review_trigger |
-|------|---------|------|--------|----------------|
+# Documentation Index
+
 | path | summary | type | status | review_trigger |
 |------|---------|------|--------|----------------|
 | architecture.md | Architecture entry point pointing to the durable ARCHITECTURE.md narrative | reference | current | on build target change |
