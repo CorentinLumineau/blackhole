@@ -68,6 +68,11 @@ describe('planRecordReview queue', () => {
     expect(units.map((u) => [u.issue, u.step])).toEqual([[6, 'review']]);
   });
 
+  test('the rounds of an issue still linked to an earlier pull request are not counted', () => {
+    const p = recorded({ aggregate: aggregate({ status: 'changes_requested' }), queue: several({ '6': { review_iteration: 3 } }), issue: 6 });
+    expect(['6', '7', '8', '9'].map((n) => p.queue.issues[n].review_iteration)).toEqual([1, 1, 1, 1]);
+  });
+
   test('the round count is one per pull request: the highest of its issues, plus one', () => {
     const p = recorded({ aggregate: aggregate({ status: 'changes_requested' }), queue: several({ '8': { review_iteration: 2 } }) });
     expect(['7', '8', '9'].map((n) => p.queue.issues[n].review_iteration)).toEqual([3, 3, 3]);

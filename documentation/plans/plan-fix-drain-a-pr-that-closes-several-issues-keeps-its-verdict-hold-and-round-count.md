@@ -49,3 +49,6 @@ Three facts about a pull request are stored on a queue entry, which stands for a
 - 2026-12-25 — widen — `scripts/lib/record-adoption.test.ts` — the spec of that change.
 - 2026-12-25 — widen — `scripts/lib/promote-review-artifact.ts` — one review is recorded on one issue, so the review document reads the rows of the pull request.
 - 2026-12-25 — widen — `scripts/promote-review-artifact.test.ts` — the spec of that change.
+- 2026-12-25 — widen — `scripts/lib/state-write-guard.ts` — the forge sync now writes the review state together with the link of a pull request, and the guard refuses a field it does not list.
+- 2026-12-25 — widen — `scripts/lib/state-write-guard.test.ts` — the spec of that change.
+- 2026-12-25 — widen — `scripts/forge-sync.test.ts` — the spec of the guarded write.

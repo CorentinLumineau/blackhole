@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { drainStep } from './pareto-order.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
 
@@ -99,12 +100,31 @@ describe('planRecordCiFix', () => {
     expect(p).toMatchObject({ ok: false, reason: expect.stringContaining('waits for the owner') });
   });
 
-  test('at the round limit a red head is recorded, and the owner note says both', () => {
-    const own = { status: 'blocked', notes: 'awaiting-user: scope', review_iteration: MAX_REVIEW_ITERATIONS };
+  test.each(['awaiting-user: scope', 'merge-order cycle with #6', 'awaiting-owner-on-return'])('at the round limit a red head is recorded, and the owner is asked about both: %s', (notes) => {
+    const own = { status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS };
     const p = recorded({ queue: several({ '8': own }), issue: 8 });
     expect(p.round).toBe('exhausted');
-    expect(p.queue.issues['8']).toMatchObject({ status: 'blocked', notes: `awaiting-user: scope; ${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}` });
+    expect(p.queue.issues['8']).toMatchObject({ status: 'blocked', notes: `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}; ${notes}` });
     expect(p.ledger.findings).toHaveLength(1);
+    const cards = blockedReturnDecisions(p.queue.issues, [], now);
+    expect(cards.map((c) => [c.id, c.options.map((o) => o.label)])).toEqual([['BR-8', ['Approve', 'Hold']]]);
+    expect(cards[0]!.question).toContain('CI fix rounds exhausted');
+    expect(cards[0]!.question).toContain(notes);
+  });
+
+  test('the limit stands once in the note, however many red heads follow', () => {
+    for (const notes of [null, 'awaiting-user: scope']) {
+      const first = recorded({ queue: queue({ status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS }) });
+      const second = recorded({ queue: first.queue, ledger: first.ledger, head: 'b'.repeat(40) });
+      expect(second.queue.issues['7'].notes).toBe(first.queue.issues['7'].notes);
+      expect(second.ledger.findings).toHaveLength(2);
+    }
+  });
+
+  test('the rounds of an issue still linked to an earlier pull request are not counted', () => {
+    const p = recorded({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 });
+    expect(p.round).toBe('started');
+    for (const n of ['6', '7', '8']) expect(p.queue.issues[n].review_iteration).toBe(1);
   });
 
   const handOvers = ['delivered-at-LGTM (leave-open) — awaiting human merge', 'needs-chef: ci'];
