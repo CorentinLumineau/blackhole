@@ -21,37 +21,80 @@ const isBlockFinding = (f: LedgerFinding): boolean => {
   return sev === 'BLOCK' || sev === 'HIGH' || sev === 'CRITICAL';
 };
 
-function closesForPr(pr: MergedPr, issues: Record<string, QueueIssue>): number[] {
-  if (pr.closes && pr.closes.length > 0) return pr.closes;
-  return Object.entries(issues)
-    .filter(([, e]) => e.pr === pr.number)
-    .map(([key]) => Number(key))
-    .filter((n) => Number.isInteger(n) && n > 0);
+type IndexedIssue = { issueNum: number | null; entry: QueueIssue };
+type IndexedFinding = { idx: number; createdMs: number };
+type FindingsIndex = { byPr: Map<number, IndexedFinding[]>; byIssue: Map<number, IndexedFinding[]> };
+
+function indexIssuesByPr(issues: Record<string, QueueIssue>): Map<number, IndexedIssue[]> {
+  const byPr = new Map<number, IndexedIssue[]>();
+  for (const [key, entry] of Object.entries(issues)) {
+    const pr = entry.pr;
+    if (typeof pr !== 'number') continue;
+    const n = Number(key);
+    const issueNum = Number.isInteger(n) && n > 0 ? n : null;
+    const list = byPr.get(pr);
+    if (list) list.push({ issueNum, entry });
+    else byPr.set(pr, [{ issueNum, entry }]);
+  }
+  return byPr;
 }
 
-function isGroupedPr(closes: number[], issues: Record<string, QueueIssue>, prNumber: number): boolean {
-  const entries = Object.values(issues).filter((issue) => issue.pr === prNumber);
-  return closes.length > 1 || entries.length > 1 || entries.some((issue) => (issue.group_members?.length ?? 0) >= 2);
+function indexBlockFindings(findings: LedgerFinding[]): FindingsIndex {
+  const byPr = new Map<number, IndexedFinding[]>();
+  const byIssue = new Map<number, IndexedFinding[]>();
+  for (let idx = 0; idx < findings.length; idx++) {
+    const f = findings[idx];
+    if (!f.created_at || !isBlockFinding(f)) continue;
+    const hasPr = f.pr_ref != null;
+    const hasIssue = f.issue_ref != null;
+    if (!hasPr && !hasIssue) continue;
+    const item: IndexedFinding = { idx, createdMs: Date.parse(f.created_at) };
+    if (hasPr) {
+      const list = byPr.get(f.pr_ref as number);
+      if (list) list.push(item);
+      else byPr.set(f.pr_ref as number, [item]);
+    }
+    if (hasIssue) {
+      const list = byIssue.get(f.issue_ref as number);
+      if (list) list.push(item);
+      else byIssue.set(f.issue_ref as number, [item]);
+    }
+  }
+  return { byPr, byIssue };
 }
 
 function regressionsAfterMerge(
-  mergedAt: string,
+  mergedMs: number,
   closes: number[],
   prNumber: number,
-  findings: LedgerFinding[],
+  index: FindingsIndex,
 ): number {
-  const mergedMs = Date.parse(mergedAt);
-  const closed = new Set(closes);
-  let n = 0;
-  for (const f of findings) {
-    if (!f.created_at || !isBlockFinding(f)) continue;
-    if (Date.parse(f.created_at) < mergedMs) continue;
-    const tiesIssue = f.issue_ref != null && closed.has(f.issue_ref);
-    const tiesPr = f.pr_ref === prNumber;
-    if (tiesIssue || tiesPr) n++;
+  const prList = index.byPr.get(prNumber);
+  if (!prList && closes.length === 0) return 0;
+
+  const seen = new Set<number>();
+  if (prList) {
+    for (const item of prList) {
+      if (item.createdMs < mergedMs) continue;
+      seen.add(item.idx);
+    }
   }
-  return n;
+  for (const issueNum of closes) {
+    const issueList = index.byIssue.get(issueNum);
+    if (!issueList) continue;
+    for (const item of issueList) {
+      if (item.createdMs < mergedMs) continue;
+      seen.add(item.idx);
+    }
+  }
+  return seen.size;
 }
+
+const toBucket = (merged_prs: number, post_merge_regressions: number): PrSizingEscapeBucket => ({
+  merged_prs,
+  post_merge_regressions,
+  escape_rate: merged_prs === 0 ? null : post_merge_regressions / merged_prs,
+});
 
 /**
  * Post-merge escape rate for grouped vs singleton PRs since `campaignStartedAt`.
@@ -65,14 +108,39 @@ export function computePrSizingEscapeRate(
   campaignStartedAt: string | null,
 ): PrSizingEscapeRate {
   if (mergedPrs === null) return { grouped: NOT_READ, singleton: NOT_READ };
-  const issues = queue.issues ?? {};
+  const issuesByPr = indexIssuesByPr(queue.issues ?? {});
+  const findingsIndex = indexBlockFindings(ledger.findings ?? []);
   const startMs = campaignStartedAt ? Date.parse(campaignStartedAt) : Number.NaN;
-  const prs = mergedPrs.filter((p) => !Number.isNaN(Date.parse(p.mergedAt)) && !(Date.parse(p.mergedAt) < startMs));
 
-  const rate = (grouped: boolean): PrSizingEscapeBucket => {
-    const inBucket = prs.map((pr) => ({ pr, closes: closesForPr(pr, issues) })).filter(({ pr, closes }) => isGroupedPr(closes, issues, pr.number) === grouped);
-    const regressions = inBucket.reduce((n, { pr, closes }) => n + regressionsAfterMerge(pr.mergedAt, closes, pr.number, ledger.findings ?? []), 0);
-    return { merged_prs: inBucket.length, post_merge_regressions: regressions, escape_rate: inBucket.length === 0 ? null : regressions / inBucket.length };
+  let groupedPrs = 0;
+  let groupedRegressions = 0;
+  let singletonPrs = 0;
+  let singletonRegressions = 0;
+
+  for (const pr of mergedPrs) {
+    const mergedMs = Date.parse(pr.mergedAt);
+    if (Number.isNaN(mergedMs) || mergedMs < startMs) continue;
+    const entries = issuesByPr.get(pr.number) ?? [];
+    const closes =
+      pr.closes && pr.closes.length > 0
+        ? pr.closes
+        : entries.map((x) => x.issueNum).filter((n): n is number => n !== null);
+    const isGrouped =
+      closes.length > 1 ||
+      entries.length > 1 ||
+      entries.some(({ entry }) => (entry.group_members?.length ?? 0) >= 2);
+    const regressions = regressionsAfterMerge(mergedMs, closes, pr.number, findingsIndex);
+    if (isGrouped) {
+      groupedPrs++;
+      groupedRegressions += regressions;
+    } else {
+      singletonPrs++;
+      singletonRegressions += regressions;
+    }
+  }
+
+  return {
+    grouped: toBucket(groupedPrs, groupedRegressions),
+    singleton: toBucket(singletonPrs, singletonRegressions),
   };
-  return { grouped: rate(true), singleton: rate(false) };
 }

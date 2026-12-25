@@ -66,22 +66,29 @@ A yes lifts this one hold, for one head SHA and one verdict of the script. Nothi
 
 1. **Ask**: a merge is an owner gate in every mode (`decision-parking.md` § Switch), so the question goes through `askOrPark()` as owner-gated.
    In `ask` as in `park` mode it is recorded by `park` then `resolve`, here with `park --json-in <file>`, because the text holds paths and a branch
-   name that a shell would expand. `question` is one line: the PR, the full head SHA, and the script's `comment` with its lines joined (the
-   categories, or why the PR is not the campaign's own). `options` are `Approve` (merges this head with these risks) and `Hold` (nothing
-   changes), `recommended` is `Hold`, `refs` are the PR's queue issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef`
-   note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
-2. **What counts as the yes**: the rows of that question's `PD-` id in `owner-decisions.json`, which only `resolve` writes, and only when each of
-   them is a bare approval. A `Hold`, a condition or a later refusal of that id leaves the hold in place, and `resolve` refuses a later yes to it.
-   Ask again, under a new id, only for a new head, a new verdict or when the owner asks for it. A row without an `id` is the agent's own
-   `decision`, never a permission; nor is a comment, a label or a commit, which anyone who can write on the PR can fake.
+   name that a shell would expand. `question` is, word for word, the one the command below prints without `--id` and `--campaign-dir` (exit `1`,
+   nothing is approved yet): the PR, the head SHA and everything it is held for. `evidence` is the script's `comment` on one line, which names a foreign head branch.
+   `options` are `Approve` (merges this head with these risks) and `Hold` (nothing changes), `recommended` is `Hold`, `refs` are the PR's queue
+   issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef` note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
+2. **What counts as the yes**: exit `0` of this command, which only reads: the answers to that question in `owner-decisions.json`, which only
+   `resolve` writes, and the JSON that `merge-risk.ts` printed for that head.
+
+   ```
+   bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/merge-approval.ts --pr <n> --head <full head sha> --verdict <abs json> --id PD-<n> --campaign-dir <abs .blackhole>
+   ```
+
+   The id is the one `resolve` printed; on a later turn, it is the `id` of the latest row in `owner-decisions.json` that asked this question.
+   Exit `1` leaves the hold in place and prints the `reason`; a later `Hold` on the PR or its issue counts too, whatever its id and also after another ruling released it. `resolve` refuses a yes to an id that was answered `Hold`: ask again, under a new
+   id, only for a new head, a new verdict or when the owner releases the hold or asks for it. Exit `2` is a usage error or an unreadable file: fix it, never merge on
+   it. A comment, a label or a commit is no permission, since anyone who can write on the PR can fake it.
 3. **On a yes**: remove the label **and** clear the `needs-chef` note, since either one alone keeps the hold. Take the PR out of the merge train's
    `prs[]`: that label is the only part of this hold the train reads. Comment who decided, the head and the categories, for people who read the PR.
-4. **Merge**: run `phase-loop.md` § Merge protocol from step 0. The script exits `1` again; step 4 reads the rows again and goes on to its merge
-   call only when the yes still counts and its question names this head and all that the script prints now, `own_pr: false` included. It pins
-   that head. Otherwise it is a new hold.
+4. **Merge**: run `phase-loop.md` § Merge protocol from step 0. `merge-risk.ts` exits `1` again; step 4 runs the command above on the
+   verdict it prints now and goes on to its merge call, pinned to that head, only on exit `0`. On exit `1` it is a new hold.
 
 Under `leave-open` a person merges on the forge, which is also the other valid end in every mode. Closing the PR or sending it back to
-`phase: implement` takes an answer that says so; `Hold` does neither.
+`phase: implement` takes an answer that says so; `Hold` does neither. Before `phase: implement`, remove the label and clear the note as in step 3:
+while one of them stays, the PR counts as held and no worker is planned for it.
 
 ## Edge cases
 
