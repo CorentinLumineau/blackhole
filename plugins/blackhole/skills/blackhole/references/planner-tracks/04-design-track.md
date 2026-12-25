@@ -5,9 +5,9 @@ content (Step 2). Codebase analysis depth (Step 3) matches the **Standard** trac
 alternatives, trade-off matrix, component decomposition, refactoring-impact consumer discovery,
 and assumption audit below must be grounded in the actual code, not assertion; there is no
 "light" shortcut for the design track. Produces a **single** consolidated artifact at
-`plans/issue-N-design.md`. Returns `status: blocked` unconditionally — "no confidence bypass",
-human always decides — **except** the one gated path §4.8 defines (ADR-010 D4): when
-`autonomy.design_autonomy` is `true` AND `scripts/design-aggregate.ts`
+`plans/issue-N-design.md`. Returns `status: blocked` — "no confidence bypass", human always
+decides — **except** on the one gated path §4.8 defines (ADR-010 D4): when
+`autonomy.design_autonomy` is not `false` (absent means on, `config-template.md`) AND `scripts/design-aggregate.ts`
 independently computes `status: "ready"` from the primary matrix plus both blind critics' JSON.
 The planner never self-certifies this path — it is only ever reachable through the script's own
 verdict; see §4.8. Either way, dispatch needs one recorded owner approval (ADR-069).
@@ -102,7 +102,7 @@ the human-approval resume directive (below).
     `### What the owner needs to decide (R-003 executive summary)` block satisfying
     `clarify-gates.md` § Gate Content Contract's four elements (`.blackhole/plans/issue-496-design.md`
     § 8 is a worked example), regardless of the `status` outcome below. When
-    `.blackhole/config.json` `autonomy.design_autonomy` is `true`, invoke
+    `.blackhole/config.json` `autonomy.design_autonomy` is not `false`, invoke
     `scripts/design-aggregate.ts` with the primary's weighted matrix (subsection 2/3), both
     critics' raw JSON (subsection 3), the Refactoring Impact Analysis rows (subsection 6), and
     `primary.adr_citations` plus each critic's `adr_citations` (subsection 2/3) as the input's
@@ -148,9 +148,8 @@ the human-approval resume directive (below).
       primary pollution mitigation, giving a future pruner a citation to check. Score ≤1/3 → do
       not append; the constraint stays local to the ADR's Decision text. The `status:
       "ready"`/`"blocked"` worker-JSON contract shape is unchanged — no new required field.
-    - `status: "blocked"` (from `design-aggregate.ts`), **or** the config gate is off or the
-      `autonomy` block is absent → return `status: "blocked"` exactly as today: unconditional,
-      no confidence bypass, the same code path the block has always used. The full analytical
+    - `status: "blocked"` (from `design-aggregate.ts`), **or** `autonomy.design_autonomy` is
+      `false` → return `status: "blocked"`: no confidence bypass. The full analytical
       substance above (Options + trade-off matrix, adversarial evaluation, component
       decomposition, design principles validation, refactoring impact analysis, assumption
       audit) does not itself create a `ready` exception for an "obviously correct" design —

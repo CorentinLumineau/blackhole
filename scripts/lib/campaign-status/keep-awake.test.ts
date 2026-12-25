@@ -386,6 +386,12 @@ describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
   const stderrFile = () => path.join(campaignDir(), 'stderr');
   const childrenOf = (pid: number): number[] =>
     spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf-8' }).stdout.trim().split('\n').filter(Boolean).map(Number);
+  /** Asks again in short steps, up to 3 s, because a busy host needs an unknown time. The caller asserts the state afterwards, so one that never comes still fails. */
+  const waitFor = (reached: () => boolean): void => {
+    const deadline = Date.now() + 3000;
+    while (!reached() && Date.now() < deadline) systemHoldDeps.wait(50);
+  };
+  const isGone = (pid: number): boolean => systemHoldDeps.identify(pid).state === 'gone';
 
   test('identify reads a live process start time and command line, a zombie or missing pid is gone', () => {
     const pid = systemHoldDeps.spawnDetached(['sleep', '30'], stderrFile());
@@ -396,7 +402,7 @@ describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
     expect(identity).toMatch(/^\w{3} \w{3} +\d+ \d\d:\d\d:\d\d \d{4} sleep 30$/);
     expect(systemHoldDeps.identify(pid)).toEqual(p); // stable for the same process
     systemHoldDeps.kill(pid);
-    systemHoldDeps.wait(200);
+    waitFor(() => isGone(pid));
     expect(systemHoldDeps.identify(pid)).toEqual({ state: 'gone' });
     expect(systemHoldDeps.identify(2 ** 22 + 7)).toEqual({ state: 'gone' });
   });
@@ -441,17 +447,22 @@ describe.skipIf(IS_WINDOWS)('systemHoldDeps on real processes', () => {
   test('kill stops the whole process group, not only its leader', () => {
     const pid = systemHoldDeps.spawnDetached(['sh', '-c', 'sleep 30 & sleep 30'], stderrFile());
     pids.push(pid);
-    systemHoldDeps.wait(200);
+    waitFor(() => childrenOf(pid).length === 2);
     const children = childrenOf(pid);
     expect(children.length).toBe(2);
     systemHoldDeps.kill(pid);
-    systemHoldDeps.wait(300);
+    waitFor(() => [pid, ...children].every(isGone));
     for (const p of [pid, ...children]) expect(systemHoldDeps.identify(p)).toEqual({ state: 'gone' });
-  });
+  }, 10_000); // two waits of up to 3 s, over the 5 s default
 
   test('startInhibitor reports a tool that exits at once, with its stderr', () => {
-    const file = stderrFile();
-    expect(startInhibitor(['sh', '-c', 'echo "Failed to connect to bus" >&2; exit 1'], systemHoldDeps, file)).toEqual({
+    let pid = 0;
+    const deps = {
+      ...systemHoldDeps,
+      spawnDetached: (command: string[], file: string) => (pid = systemHoldDeps.spawnDetached(command, file)),
+      wait: () => waitFor(() => isGone(pid)),
+    };
+    expect(startInhibitor(['sh', '-c', 'echo "Failed to connect to bus" >&2; exit 1'], deps, stderrFile())).toEqual({
       ok: false,
       reason: 'exited: Failed to connect to bus',
     });

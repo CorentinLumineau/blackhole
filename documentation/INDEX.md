@@ -1,5 +1,3 @@
-# Documentation Index
-
 | path | summary | type | status | review_trigger |
 |------|---------|------|--------|----------------|
 | architecture.md | Architecture entry point pointing to the durable ARCHITECTURE.md narrative | reference | current | on build target change |
@@ -47,6 +45,7 @@
 | audits/hunt-coverage-wave-3.md | Improvement hunt report: coverage, wave 3 | analysis | current | on release |
 | audits/hunt-coverage-wave-5.md | Improvement hunt report: coverage, wave 5 | analysis | current | on release |
 | audits/hunt-coverage-wave-6.md | Improvement hunt report: coverage, wave 6 | analysis | current | on release |
+| audits/hunt-perf-wave-1.md | Improvement hunt report: perf, wave 1 | analysis | current | on release |
 | audits/hunt-quickwins-wave-4.md | Improvement hunt report: quickwins, wave 4 | analysis | current | on release |
 | audits/hunt-quickwins-wave-6.md | Improvement hunt report: quickwins, wave 6 | analysis | current | on release |
 | audits/hunt-refactor-wave-3.md | Improvement hunt report: refactor, wave 3 | analysis | current | on release |
@@ -195,6 +194,7 @@
 | plans/plan-docs-architecture-fix-stale-committed-trees-table-and-five-agents-in-the-archite.md | Plan — fix stale committed-target-trees table and "five agents" claim in the architecture maps (issue #706, R-03) | plan | archived | on release |
 | plans/plan-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Plan for a canonical work-state-machine reference listing every state, transition owner and label, tied to code constants by a doc test | plan | archived | on issue-close #2303 |
 | plans/plan-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Implementation plan for issue #1803: root-index generator, carry step and roadmap sync use the resolved doc-contract archive rule | plan | archived | on issue-close #1803 |
+| plans/plan-docs-design-track-the-texts-disagree-on-an-absent-design-autonomy-and-one-calls.md | The design switch has one rule: only false turns it off, and an absent key means on | plan | archived | on issue-close #3204 |
 | plans/plan-docs-dispatch-phase-implement-checklist-names-the-record-route-step-and-fix-roun.md | Plan for naming the record-route step and fix-round respawn skip in the dispatch playbooks | plan | archived | on issue-close #1900 |
 | plans/plan-docs-implement-make-the-pre-pr-duplicate-guard-detect-merged-duplicates-and-spli.md | Make the pre-PR duplicate guard detect merged duplicates and split parents (#2151) | plan | archived | on issue-close #2151 |
 | plans/plan-docs-lifecycle-blackhole-doc-health-checks-never-see-the-consumer-tree.md | Plan for issue #1395: let the advisory doc-health signal run against a consumer documentation/ tree via --repo-root and flag ADR files missing a decisions/INDEX.md row | plan | archived | on file change |
@@ -338,6 +338,7 @@
 | plans/plan-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Plan: decision journal breaks same-day ties on numeric owner index, not id text (issue 2074) | plan | archived | on issue-close #2074 |
 | plans/plan-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Withhold route-record reason and roadmap Why rationale for security-named issues | plan | archived | on issue-close #2077 |
 | plans/plan-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Plan to withhold the Pareto rationale of a queue issue naming a V-SEC code from the decision journal unless --include-security-text is passed | plan | archived | on issue-close #2073 |
+| plans/plan-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | A design run for low confidence waits for the recorded owner approval | plan | archived | on issue-close #3203 |
 | plans/plan-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Condense src/references/merge-gate.md to <= 600 LOC within V-CONTENTGATE-01 without dropping rules or citations | plan | archived | on issue-close #2145 |
 | plans/plan-fix-drain-a-pr-that-closes-several-issues-keeps-its-verdict-hold-and-round-count.md | The review verdict, the merge hold and the round count belong to the pull request, not to one of its issues | plan | archived | on issue-close #3183 |
 | plans/plan-fix-e2e-the-test-forge-keeps-no-refs-pull-n-head-so-two-conflicting-pull-request.md | The test forge keeps refs/pull/N/head on a local origin, as GitHub does | plan | archived | on issue-close #3193 |
@@ -388,6 +389,7 @@
 | plans/plan-fix-waves-drain-first-is-advisory-only-no-dispatch-time-check-stale-merged-pr-en.md | Plan for issue #1785: dispatch-time pareto-order --check-batch refusing a fan-out that skips drain work | plan | archived | on issue-close #1785 |
 | plans/plan-fix-waves-drainstep-does-not-hold-an-entry-parked-with-awaiting-owner-on-return.md | Quick-track plan: derive OWNER_GATE's park token from PARK_REASON so drainStep, readyHold and the wave plan hold an entry parked with awaiting-owner-on-return | plan | archived | on issue-close #2158 |
 | plans/plan-fix-waves-typed-drainstep-table-and-drain-before-wave-ordering.md | Plan for issue 1787: replace needsDrain with a typed drainStep table, drain-before-wave sort key, owner and foreign gate on ready entries, dependency hold at any wave, merge actions in mergeNextOrder order, actions and held reasons in the Roadmap row | plan | archived | on issue-close #1787 |
+| plans/plan-fix-worker-json-the-planner-validator-refuses-the-ready-return-the-design-track.md | The planner validator accepts the ready return that the design track requires | plan | archived | on issue-close #3187 |
 | plans/plan-fix-workers-multi-repo-campaign-worker-overwrote-blackhole-pr-1782-s-body-with-a.md | Plan for naming --repo on every PR/issue forge call so a multi-repo campaign worker cannot edit the wrong repo's PR (forge-channels.md rule, implementer.md PR step) | plan | archived | on release |
 | plans/plan-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Pass the route security, ui, docs_impact and task_type flags to the decide-mode planner prompt | plan | archived | on issue-close #2283 |
 | plans/plan-fix-workflows-campaign-chains-decide-never-plans-an-implement-outcome-so-dispatc.md | Make campaign-chains decide run the planner for implement outcomes so dispatch passes V-AUTO-03 | plan | archived | on issue-close #2005 |
@@ -546,6 +548,7 @@
 | plans/plan-test-eval-re-record-clean-utility-refactor-against-the-current-reviewer-prompt.md | test(eval): re-record clean-utility-refactor against the current reviewer prompt | plan | archived | on issue-close #2891 |
 | plans/plan-test-eval-the-router-fixture-does-not-notice-a-wrong-body-hash.md | test(eval): the router fixture does not notice a wrong body_hash | plan | archived | on issue-close #2846 |
 | plans/plan-test-forge-adapter-gitea-gitlab-adapters-are-thin-tested-and-gitlab-prchecks-div.md | Implementation plan for issue #868 — extend value-pinning test coverage across the gitea/gitlab/github forge adapters and their CLI wrapper layers, and fix GitLabForgeAdapter.prChecks's V-SOLID-03 substitutability bug (a single synthetic 'pipeline' row instead of one ForgeCheck per real CI job) | plan | current | on ADR-027 amendment or a new prChecks() caller |
+| plans/plan-test-keep-awake-the-killed-process-check-waits-a-fixed-200-ms-and-fails-on-a-bus.md | The keep-awake specs wait for the process state instead of a fixed time | plan | archived | on issue-close #3202 |
 | plans/plan-test-merge-gate-the-producer-check-of-the-403-fallback-and-the-red-stop-of-the-w.md | Specs for the producer check of the 403 fallback and the red stop of the target walk-back | plan | archived | on issue-close #3191 |
 | plans/plan-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Make the weekly-only --catchup pace-gate test falsifiable | plan | archived | on issue-close #2008 |
 | plans/plan-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Pin expectLinearTime's 1 ms floor from both sides with an injected-clock test (issue 1376) | plan | archived | on file change |
@@ -655,6 +658,7 @@
 | reviews/review-docs-canonical-work-state-machine-reference-tied-to-claim-labels-ts.md | Review artifact for issue #2303 (LGTM) | review | current | on file change |
 | reviews/review-docs-contract-root-index-generator-carry-step-and-roadmap-sync-should-use-the-re.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-docs-decision-log-record-steady-state-baseline-for-decision-log-silent-prs.md | Review artifact for issue #767 (LGTM) | review | current | on file change |
+| reviews/review-docs-design-track-the-texts-disagree-on-an-absent-design-autonomy-and-one-calls.md | Review artifact for issue #3204 (LGTM) | review | current | on file change |
 | reviews/review-docs-dev-process-skill-inventory-and-old-new-mapping-table.md | Review artifact for issue #2300 (LGTM) | review | current | on file change |
 | reviews/review-docs-dispatch-name-record-route-in-phase-implement-checklist-skip-on-fix-round.md | Review artifact for issue #1900 (LGTM) | review | current | on file change |
 | reviews/review-docs-findings-ledger-id-shape-entity-key-asymmetry-consumer-path-resolution.md | Review artifact for issue #796 (LGTM, 1 deferred WARN) | review | current | on file change |
@@ -781,6 +785,7 @@
 | reviews/review-fix-decisions-journal-breaks-same-day-ties-as-text-so-owner-decisions-list-oldes.md | Review artifact for issue #2074 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-route-rationale-and-roadmap-why-cell-show-security-text-2073-withh.md | Review artifact for issue #2077 (LGTM) | review | current | on file change |
 | reviews/review-fix-decisions-the-journal-shows-the-pareto-rationale-of-an-issue-filed-from-a-v.md | Review artifact for issue #2073 (LGTM) | review | current | on file change |
+| reviews/review-fix-dispatch-a-design-run-for-low-confidence-reaches-the-implement-step-with-no.md | Review artifact for issue #3203 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-condense-src-references-merge-gate-md-within-the-606-loc-v-contentgate.md | Review artifact for issue #2145 (LGTM) | review | current | on file change |
 | reviews/review-fix-docs-contract-use-the-resolved-archive-rule-in-index-generator-carry-step-an.md | Review artifact for issue #1803 (LGTM) | review | current | on file change |
 | reviews/review-fix-doctor-detect-inherited-git-dir-git-work-tree-git-index-file.md | Review artifact for issue #1777 (LGTM) | review | current | on file change |
@@ -847,6 +852,7 @@
 | reviews/review-fix-waves-a-dispatch-stamp-left-on-a-merged-queue-entry-holds-new-work-as-overla.md | Review artifact for issue #2049 (LGTM) | review | current | on file change |
 | reviews/review-fix-waves-pareto-order-check-batch-refuses-a-fan-out-that-skips-drain-work.md | Review artifact for issue #1785 (LGTM) | review | current | on file change |
 | reviews/review-fix-worker-json-prefix-validatefinding-required-field-errors-with-findings-i-pat.md | Review artifact for issue #1848 (LGTM) | review | current | on file change |
+| reviews/review-fix-worker-json-the-planner-validator-refuses-the-ready-return-the-design-track.md | Review artifact for issue #3187 (LGTM) | review | current | on file change |
 | reviews/review-fix-workers-name-repo-on-every-pr-issue-forge-call-1795.md | Review artifact for issue #1795 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-decide-does-not-pass-security-ui-route-flags-to-th.md | Review artifact for issue #2283 (LGTM) | review | current | on file change |
 | reviews/review-fix-workflows-campaign-chains-dispatch-prompts-omit-the-root-cause-decision-reco.md | Review artifact for issue #2277 (LGTM) | review | current | on file change |
@@ -857,6 +863,7 @@
 | reviews/review-initiatives-take-milestones-from-a-plan-file-in-the-repo-and-write-their-results.md | Review artifact for issue #2724 (LGTM) | review | current | on file change |
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-status-page-is-called-current-after-a-question-was-parked-or-the-scop.md | Review artifact for issue #3172 (LGTM) | review | current | on file change |
@@ -903,6 +910,7 @@
 | reviews/review-test-eval-add-live-eval-fixtures-for-the-six-agent-roles-that-have-none-and-meas.md | Review artifact for issue #2820 (LGTM) | review | current | on file change |
 | reviews/review-test-harden-expectlineartime-factor-2-row-headroom-pin-the-default-cover-the-ret.md | Review artifact for issue #1369 (LGTM) | review | current | on file change |
 | reviews/review-test-hooks-hook-event-triage-test-ts-asserts-a-clean-repo-root-3-tests-fail-on-a.md | Review artifact for issue #981 (LGTM) | review | current | on file change |
+| reviews/review-test-keep-awake-the-killed-process-check-waits-a-fixed-200-ms-and-fails-on-a-bus.md | Review artifact for issue #3202 (LGTM) | review | current | on file change |
 | reviews/review-test-merge-gate-the-producer-check-of-the-403-fallback-and-the-red-stop-of-the-w.md | Review artifact for issue #3191 (LGTM) | review | current | on file change |
 | reviews/review-test-pace-gate-make-the-weekly-only-catchup-test-falsifiable-2004-part-1.md | Review artifact for issue #2008 (LGTM) | review | current | on file change |
 | reviews/review-test-pin-expectlineartime-s-1-ms-floor-from-both-sides.md | Review artifact for issue #1376 (LGTM) | review | current | on file change |

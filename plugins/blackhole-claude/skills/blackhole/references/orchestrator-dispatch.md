@@ -277,16 +277,16 @@ recorded owner approval (ADR-069): park it (`decision-parking.md` § Design and 
 **After the approval** — once the design is `ready` (promoted here, or by the resume below) and its approval is recorded:
 spawn `planner` with no `track` directive and the design note `plans/issue-N-design.md` as input, then apply the
 Planner gate (`orchestrator-delegation.md`). Never spawn the design track again. `wave-plan.ts` derives this state and drops
-the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on a `needs_design`
-issue whose receipt chain starts at `plan`.
+the design step from the unit's chain: in a `campaign-chains` `decide` run, pass `design_approved: true` on an issue
+with an approved design whose receipt chain starts at `plan`.
 
 The orchestrator applies only the worker JSON's `status` field as returned — it never
 re-derives or second-guesses the verdict itself: this dispatch branch has no code path that
 inspects design-note *content*, only the JSON `status` field, so there is no way planner prose
 alone (independent of the script) could route an issue past the human gate.
 
-When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+When `status: "blocked"` — `autonomy.design_autonomy` is `false`, or `design-aggregate.ts` itself
+returned `blocked` — the design artifact routes to the `AskQuestion` gate, as
 `decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct

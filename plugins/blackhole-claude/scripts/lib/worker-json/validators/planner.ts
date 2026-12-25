@@ -121,9 +121,6 @@ function validatePlannerReadyFields(data: Record<string, unknown>, errors: strin
   if (isString(data.track)) {
     pushEnumError(errors, 'track', data.track, TRACKS);
   }
-  if (data.track === 'design') {
-    errors.push('track: design track must never report status ready (ADR-004: design is always blocked)');
-  }
   if (data.track === 'brainstorm') {
     validatePlannerReadyBrainstormFields(data, errors);
   }

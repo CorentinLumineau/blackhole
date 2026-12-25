@@ -136,12 +136,14 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    - When the claim prints a `brief`, pass it unchanged as `brief` on every entry of that milestone, in both modes.
      A wave that claims nothing still passes it for each issue whose entry has an `initiative` (`phase-plan.md`
      § Initiative milestone claim has the read-only command).
-   - Pass `design_approved: true` for a `needs_design` issue whose receipt chain starts at `plan`
+   - Pass `design_approved: true` for an issue with an approved design whose receipt chain starts at `plan`
      (`orchestrator-dispatch.md` § Design Autonomy Dispatch): `decide` plans it from the design note.
    - The lead's outcome is the unit's: step 2 records its route on every member, and a park, an error or a
      design concept holds every member.
-1. `decide` routes each issue, investigates it when the route asks, and plans every issue that is not parked
-   or a design concept, so an `implement` outcome carries a staged plan. A standard or group plan is
+1. `decide` routes each issue, investigates it when the route asks, and re-routes it on that evidence. The new route
+   then decides: an issue with a design flag gets its design, never an ordinary plan first, and every other issue that is
+   not parked gets a plan, so an `implement` or `investigate` outcome carries a staged plan that passed
+   `plan-gate.ts` when the route asks for it (`investigate` says that evidence was gathered in this run). A standard or group plan is
    critiqued by a fresh planner before it is returned, and revised at most once. A design issue runs a draft
    planner, two blind critics in parallel, a haiku `design-aggregate.ts` step and a promote planner only
    on a `ready` verdict; its `design-concept` outcome carries `design_verdict`. `design_verdict.status` is `ready` only when the
@@ -156,6 +158,16 @@ take the `Agent` fallback above. Never retry a refused `scriptPath`. The orchest
    because `queue.json` and `findings-ledger.json` have one writer (`blackhole-state.md` § Single-writer
    invariant) and the workflow writes neither. For each outcome with a `plan_critic`, whatever its `outcome`, it also writes that object to
    a file and runs `plan-critic.ts record` on it (`orchestrator-dispatch.md` § Plan Critic).
+   For each outcome with a `planner` (the planner's whole return, `worker-schemas.md` § Planner; the revised one after a critic's
+   revision), it writes that object to a file and, before `dispatch`:
+   - on a non-empty `ruling_conflicts`, whatever the `outcome`, sets the issue to `status: blocked`, `notes: awaiting-ruling-recheck`
+     and does not dispatch it (`worker-schemas.md` § Rulings ledger). `decide` returns such a finished plan as a `park` whose `reason` names the
+     rulings, after the critic and the plan gate: when the owner answers `proceed`, stamp `planner.rulings_checked_at` in the queue write
+     that records the answer and dispatch that plan without a new `decide`. Any other outcome stays held for its own failure after a `proceed`.
+   - on an `implement` or `investigate` outcome, and on a plan the owner lets proceed, whose `planner.track` is `quick` or `standard`,
+     posts the reformulation with the command of `phase-plan.md` § Reformulation posting, and holds the issue when that command
+     refuses the file. `decide` returns such a plan without a reformulation as an `error`.
+   - on an empty `ruling_conflicts` beside `rulings_checked_at`, stamps the watermark in the queue write that advances the phase.
 3. `dispatch` checks the host memory floor, then per issue runs the dispatch gate, the claim, the
    implementer and the reviewer. Only a park flag skips the gate: a route whose investigate flag is
    still set after `decide` is gated like any other, since the gate refuses a missing investigation
@@ -180,7 +192,8 @@ treats it as a blocked issue. When the audit-modules or reviewer agent throws, t
 Campaign roles spawn under the plugin namespace
 (`blackhole:router`, `blackhole:investigator`, ...); the optional `agentPrefix` arg (default `blackhole:`)
 overrides it. `decide` spawns one investigator per set `needs_research`, `needs_investigation` or
-`needs_analysis` flag and names its sub-mode in the prompt. An `implement` outcome also carries an optional `review`
+`needs_analysis` flag, one raised by the re-route included, and names its sub-mode in the prompt. An investigator that finds
+its note from an earlier run still valid keeps it. An `implement` outcome also carries an optional `review`
 field, the reviewer's whole return (`reviewer-schemas.md` § Reviewer) passed through unchanged, so it
 can be written to a file as is for `scripts/review-aggregate.ts --reviewer-file`, and an `implementer`
 field, the implementer's whole return (`implementer-schemas.md` § Implementer), so `decision_records`

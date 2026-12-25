@@ -28,6 +28,8 @@ describe('ROUTE_CHAINS', () => {
   test.each([
     ['needs_brainstorm', { needs_brainstorm: true }, ['brainstorm', 'design', 'plan', 'implement', 'review']],
     ['needs_design', { needs_design: true }, ['design', 'plan', 'implement', 'review']],
+    ['a design confidence below the threshold', { needs_design: false, confidence: { design: 55 } }, ['design', 'plan', 'implement', 'review']],
+    ['a design confidence at the threshold', { needs_design: false, confidence: { design: 70 } }, ['plan', 'implement', 'review']],
     ['needs_investigation', { needs_investigation: true }, ['investigate', 'plan', 'implement', 'review']],
     ['needs_research', { needs_research: true }, ['research', 'plan', 'implement', 'review']],
     ['task_type docs', { task_type: 'docs' }, ['plan', 'implement-docs', 'review']],

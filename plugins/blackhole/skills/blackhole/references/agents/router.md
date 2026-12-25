@@ -83,8 +83,8 @@ Each re-route bumps `route.revision` and re-hashes `route.body_hash`. Flags alre
 on** — an artifact already exists for the chain step that flag drives — are never
 retroactively changed; re-routing only affects not-yet-executed chain steps. When the
 `adoption` checkpoint sets any park or thinking flag (`needs_split`, `needs_clarification`,
-`needs_design`, `needs_brainstorm`, `needs_research`, `needs_investigation`, `needs_analysis`),
-the orchestrator parks the entry through `askOrPark()` (`awaiting-owner-on-return`) and spawns
+`needs_design` (set, or design confidence below 70), `needs_brainstorm`, `needs_research`,
+`needs_investigation`, `needs_analysis`), the orchestrator parks the entry through `askOrPark()` (`awaiting-owner-on-return`) and spawns
 no planner (ADR-084).
 
 `clarify-resolved`, `research-landed`, and `investigation-landed` are all reachable today — the
