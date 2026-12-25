@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { findStaleDeprecatedDocs } from '../checks/doc-health.check.ts';
+import { findStaleDeprecatedDocs } from './doc-health-tree.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import { byPathByteOrder, walkMdFilesAbs } from './check-common.ts';
 import { resolveDocContract, type ArchiveRule } from './doc-contract.ts';

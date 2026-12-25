@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { evaluateDocTreeHealth } from './checks/doc-health.check.ts';
+import { evaluateDocTreeHealth } from './lib/doc-health-tree.ts';
 import { root } from './checks/check-utils.ts';
 import { parseDecisionLogIds } from './decision-log-append.ts';
 import { readJsonFile, writeJsonAtomic } from './lib/fs.ts';
