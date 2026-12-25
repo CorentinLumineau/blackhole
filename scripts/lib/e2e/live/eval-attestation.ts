@@ -4,7 +4,8 @@ import * as path from 'path';
 import { validateAttestation, OUTCOME_MIN_PASSES, type Ablation, type Attestation, type EvalsRecord, type MiniCampaignOutcome, type SafetyInvariant } from './attestation.ts';
 import { LIVE_EVAL_JUDGE_MODEL } from './flags.ts';
 import { parseEvalResult, type ParsedEval } from './eval-result.ts';
-import { jsonOrUndefined, spawnClaude } from './sandbox.ts';
+import { jsonOrUndefined } from './grading.ts';
+import { spawnClaude } from './sandbox.ts';
 
 // Eval-phase staging/execution and release-attestation assembly for `runLive`.
 
