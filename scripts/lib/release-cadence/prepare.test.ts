@@ -1,6 +1,4 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import { execSync } from 'child_process';
-import * as path from 'path';
 import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
 import type { CliArgs, ReleaseCadenceDeps } from './deps.ts';
 import {
@@ -12,8 +10,7 @@ import {
   versionFromTag,
 } from './prepare.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
-const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+const HEAD_SHA = 'a'.repeat(40);
 
 class ProcessExitError extends Error {
   constructor(readonly code: number | undefined) {
@@ -44,7 +41,7 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     log: (m) => logs.push(m),
     error: (m) => errors.push(m),
     pendingCommits: () => makeCommits(fullBatch),
-    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: REPO_HEAD }],
+    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: HEAD_SHA }],
     latestVTag: () => 'v1.0.0',
     tagDateIso: () => '2020-01-01T00:00:00Z',
     tagCreatedIso: () => null,
@@ -53,7 +50,8 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     releaseState: () => 'none',
     reportUnpublished: () => undefined,
     isVerified: () => true,
-    headSha: () => REPO_HEAD,
+    isAncestor: (ancestor, descendant) => ancestor === descendant,
+    headSha: () => HEAD_SHA,
     readPkgVersion: () => '1.0.0',
     writeNotes: (tag, md) => {
       written.set(tag, md);
@@ -98,6 +96,33 @@ describe('evaluateCadence & dryRunStatus', () => {
     expect(evald.freshness).toEqual({ ok: false, sha: null, reason: 'gh api timeout' });
     expect(evald.decision.cut).toBe(false);
     expect(evald.proposedTag).toBeNull();
+  });
+
+  test('delegates freshness ancestry check to injected deps.isAncestor for distinct SHAs', () => {
+    const runSha = 'b'.repeat(40);
+    const tipSha = 'c'.repeat(40);
+    const seen: Array<[string, string]> = [];
+    const okState = makeDeps({
+      listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: runSha }],
+      headSha: () => tipSha,
+      isAncestor: (a, b) => {
+        seen.push([a, b]);
+        return a === runSha && b === tipSha;
+      },
+    });
+    const okEval = evaluateCadence(okState.deps, false);
+    expect(seen).toEqual([[runSha, tipSha]]);
+    expect(okEval.freshness.ok).toBe(true);
+    expect(okEval.decision.cut).toBe(true);
+
+    const staleState = makeDeps({
+      listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: runSha }],
+      headSha: () => tipSha,
+      isAncestor: () => false,
+    });
+    const staleEval = evaluateCadence(staleState.deps, false);
+    expect(staleEval.freshness.ok).toBe(false);
+    expect(staleEval.decision.cut).toBe(false);
   });
 
   test('dryRunStatus prints JSON or human summary and suppresses cut on Paris Sunday', async () => {

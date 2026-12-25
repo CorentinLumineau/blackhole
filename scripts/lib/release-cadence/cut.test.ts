@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { execSync } from 'child_process';
-import * as path from 'path';
 import { CADENCE_THRESHOLD, parseFirstParentLog, type PendingCommit } from '../release-policy.ts';
 import type { CliArgs, ReleaseCadenceDeps } from './deps.ts';
 import { cutRelease, handOverUnpublished } from './cut.ts';
 
-const REPO = path.resolve(import.meta.dirname, '..', '..', '..');
-const REPO_HEAD = execSync('git rev-parse HEAD', { cwd: REPO, encoding: 'utf-8' }).trim();
+const HEAD_SHA = 'a'.repeat(40);
 const CUT_ARGS: CliArgs = { prepare: false, cut: true, force: false, json: false };
 
 function makeCommits(subjects: string[]): PendingCommit[] {
@@ -34,14 +31,14 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     git: (cmd) => {
       gitCalls.push(cmd);
       if (cmd === 'git log -1 --format=%s') return 'feat: cadence (#1)';
-      if (cmd === 'git rev-parse HEAD') return REPO_HEAD;
+      if (cmd === 'git rev-parse HEAD') return HEAD_SHA;
       return '';
     },
     exec: () => '',
     log: (m) => logs.push(m),
     error: (m) => errors.push(m),
     pendingCommits: () => makeCommits(fullBatch),
-    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: REPO_HEAD }],
+    listVerifyRuns: () => [{ status: 'completed', conclusion: 'success', headSha: HEAD_SHA }],
     latestVTag: () => 'v1.0.0',
     tagDateIso: () => '2020-01-01T00:00:00Z',
     tagCreatedIso: () => '2026-12-03T11:00:00Z',
@@ -50,7 +47,8 @@ function makeDeps(overrides: Partial<ReleaseCadenceDeps> = {}) {
     releaseState: () => 'none',
     reportUnpublished: (tag) => handedOver.push(tag),
     isVerified: () => true,
-    headSha: () => REPO_HEAD,
+    isAncestor: (ancestor, descendant) => ancestor === descendant,
+    headSha: () => HEAD_SHA,
     readPkgVersion: () => '1.0.0',
     writeNotes: (tag, md) => {
       notes.set(tag, md);

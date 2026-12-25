@@ -1,8 +1,10 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { execSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { MANIFEST_PATHS } from '../../release.ts';
-import { withTempDir } from '../test-fixtures.ts';
+import * as forgeCli from '../forge-adapter/cli.ts';
+import { cleanGitEnv, withTempDir, withTempGitRepo } from '../test-fixtures.ts';
 import {
   createDefaultReleaseCadenceDeps,
   parseCadenceArgs,
@@ -110,6 +112,38 @@ describe('createDefaultReleaseCadenceDeps', () => {
       } finally {
         if (prevOutput === undefined) delete process.env.GITHUB_OUTPUT;
         else process.env.GITHUB_OUTPUT = prevOutput;
+      }
+    });
+  });
+
+  test('evaluates isAncestor and isVerified against the passed repoRoot instead of DEFAULT_ROOT', () => {
+    withTempGitRepo('cadence-deps-root-', (dir) => {
+      const runGit = (cmd: string) => execSync(cmd, { cwd: dir, encoding: 'utf-8', env: cleanGitEnv() }).trim();
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n');
+      runGit('git add a.txt && git commit -m "first"');
+      const first = runGit('git rev-parse HEAD');
+      fs.writeFileSync(path.join(dir, 'a.txt'), 'two\n');
+      runGit('git add a.txt && git commit -m "second"');
+      const second = runGit('git rev-parse HEAD');
+
+      const prevRepo = process.env.GITHUB_REPOSITORY;
+      process.env.GITHUB_REPOSITORY = 'acme/widgets';
+      const ghSpy = spyOn(forgeCli, 'runGhApi').mockReturnValue({
+        status: 0,
+        stdout: JSON.stringify({ workflow_runs: [{ status: 'completed', conclusion: 'success', head_sha: second }] }),
+        stderr: '',
+        error: undefined,
+      } as ReturnType<typeof forgeCli.runGhApi>);
+      try {
+        const deps = createDefaultReleaseCadenceDeps(dir, () => '', runGit);
+        expect(deps.isAncestor(first, second)).toBe(true);
+        expect(deps.isAncestor(second, first)).toBe(false);
+        expect(deps.isVerified(first)).toBe(true);
+        expect(deps.isVerified('0'.repeat(40))).toBe(false);
+      } finally {
+        ghSpy.mockRestore();
+        if (prevRepo === undefined) delete process.env.GITHUB_REPOSITORY;
+        else process.env.GITHUB_REPOSITORY = prevRepo;
       }
     });
   });
