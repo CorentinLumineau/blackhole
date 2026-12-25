@@ -4,9 +4,10 @@
 # scripts/checks/control-char.check.ts Design Decision D1.
 *.png binary
 
-# Shell and Python scripts stay LF across Windows checkouts.
+# Shell and Python scripts, and git hooks, stay LF across Windows checkouts.
 *.sh text eol=lf
 *.py text eol=lf
+.githooks/* text eol=lf
 
 # Generated build mirrors (SSOT: GENERATED_BUILD_PATHS in scripts/lib/build/paths.ts).
 # Stay tracked so every harness installs directly from git; linguist-generated=true
