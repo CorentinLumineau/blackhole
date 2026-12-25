@@ -57,7 +57,7 @@ runs:
         HEAD_TREE: ${{ steps.tree.outputs.tree }}
         CHECK_NAME: ${{ inputs.check_name }}
         WORKFLOW_REF: ${{ github.workflow_ref }}
-      run: bash scripts/green-tree-pr-check.sh
+      run: bash "$GITHUB_ACTION_PATH/green-tree-pr-check.sh"
 
     # Only trusted events write the marker, so a fork PR can never plant a green tree. The caller
     # gates `record` on success() and on no earlier hit.
