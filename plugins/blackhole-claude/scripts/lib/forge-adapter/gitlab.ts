@@ -1,6 +1,7 @@
 import { runGlab, runGlabJson, runGlabText } from './glab-cli.ts';
 import { forgeSpawnFailure } from './spawn.ts';
 import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { textTimesOfUpdate, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -515,6 +516,10 @@ export class GitLabForgeAdapter implements ForgeAdapter {
     }));
   }
 
+  async textTimes(issue: number): Promise<TextTimes> {
+    return textTimesOfUpdate(await this.issueView(issue));
+  }
+
   /** One access lookup per distinct author (`accessReader`). A system note or an author-less note answers `null`. */
   async issueComments(issue: number): Promise<IssueComment[]> {
     return this.mapGlabNotes(this.listNotesRaw(issue));
@@ -589,7 +594,7 @@ export class GitLabForgeAdapter implements ForgeAdapter {
         const mapped = mapIssue(glabApiJson<GlabIssueRow>(endpoint(issue)));
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
-      prActivity: async (issue) => readClosingPrActivity(await this.prList({ state: 'open', limit: 100 }), issue, this.associationReader()),
+      prActivity: async (issue, trusted) => readClosingPrActivity(await this.prList({ state: 'open', limit: 100 }), issue, this.associationReader(), trusted),
       ensureLabel: async () => {},
       labelAdd: (issue, label) => this.labelAdd({ type: 'issue', number: issue }, [label]),
       labelRemove: (issue, label) => this.labelRemove({ type: 'issue', number: issue }, [label]),

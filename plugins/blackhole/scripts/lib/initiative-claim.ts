@@ -26,6 +26,8 @@ export type ClaimDeps = {
   remoteBranches: () => Promise<string[]>;
   /** The claim refs of the campaign; absent when there are none to take. */
   refs?: { me: ClaimHolder; acquire: (issues: number[]) => AcquireOutcome; release: (issues: number[]) => void };
+  /** Whether the issue waits for the owner by what the forge says now (`waitsOnForge`); without it the queue entry alone decides. */
+  waits?: (issue: number, entry: QueueIssue) => Promise<boolean>;
 };
 export type ClaimOutcome = {
   claimed: number[];
@@ -35,7 +37,7 @@ export type ClaimOutcome = {
   unaccepted?: number[];
   warning?: string;
 };
-export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null };
+export type ClaimArgs = { issues: Issues; initiatives: Record<string, Initiative>; initiative: string; milestone: string; user: string; hostLane?: string | null; trusted?: ReadonlySet<string> };
 
 /**
  * Re-checks and claims the milestone's issues; throws when the milestone is not eligible to plan now. The claim refs of every
@@ -53,7 +55,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
 
   const { permanent, held } = droppedSets(m.dropped);
   const claimLane = resolveInitiativeLane(args.hostLane);
-  const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)] } };
+  const lease: ClaimLease = { leaseHours: DEFAULT_CLAIM_LEASE_HOURS, guard: { ownLanes: [...ownLanes(args.hostLane)], ...(args.trusted?.size ? { trusted: args.trusted } : {}) } };
   const out: ClaimOutcome = { claimed: [], dropped: [], unsynced: [] };
   const open: number[] = [];
   for (const n of m.issues) {
@@ -62,7 +64,7 @@ export async function claimMilestone(deps: ClaimDeps, args: ClaimArgs): Promise<
     if (!entry) out.unsynced.push(n);
     else if (DONE_STATUSES.includes(entry.status ?? '')) out.dropped.push({ issue: n, reason: 'closed' });
     else if (movedAway(entry, initiative, milestone)) out.dropped.push({ issue: n, reason: 'moved' });
-    else if (awaitsAcceptance(entry)) (out.unaccepted ??= []).push(n);
+    else if (awaitsAcceptance(entry) || (await deps.waits?.(n, entry))) (out.unaccepted ??= []).push(n);
     else open.push(n);
   }
   if (!open.length) return out;

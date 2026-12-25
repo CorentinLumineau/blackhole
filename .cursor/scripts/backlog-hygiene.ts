@@ -19,6 +19,7 @@ import {
   type PlannedLabelUpdate,
   type StaleClaimCandidate,
 } from './lib/backlog-hygiene.ts';
+import { awaitsAcceptance } from './lib/author-trust.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { readClaimLabels } from './lib/claim-release.ts';
 import { STATE_LABEL_WRITE_CAP } from './lib/config-defaults.ts';
@@ -156,6 +157,9 @@ type RunOptions = {
   proposalsFile?: string;
 };
 
+/** The issues that wait for the owner to accept them: no label follows from their titles. */
+const waitingIssues = (queue: QueueJson | null): Set<number> => new Set(Object.entries(queue?.issues ?? {}).filter(([, entry]) => awaitsAcceptance(entry)).map(([n]) => Number(n)));
+
 /** Inspects stale claims, close candidates, and category labels without writing to the forge. */
 export async function runDetect(campaignDir: string, opts: RunOptions = {}): Promise<DetectOutput> {
   const ctx = loadContext(campaignDir, opts);
@@ -185,7 +189,7 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
     scope,
   });
 
-  const labels = planCategoryLabels(issues, appMap, scope);
+  const labels = planCategoryLabels(issues, appMap, scope, waitingIssues(ctx.queue));
   return { claims: stale.release, candidates, labels };
 }
 
@@ -284,7 +288,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     for (const c of closeReport.closed) closedNumbers.add(c.number);
   }
 
-  const labelPlan = planCategoryLabels(issues, appMap, scope, closedNumbers);
+  const labelPlan = planCategoryLabels(issues, appMap, scope, new Set([...closedNumbers, ...waitingIssues(ctx.queue)]));
   let relabelled = 0;
   let unresolved = 0;
   let labelFailed = 0;

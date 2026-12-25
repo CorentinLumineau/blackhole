@@ -1,5 +1,6 @@
 import { probeGt, runGtApiJson, type GtApiMethod, type GtTarget } from './gt-cli.ts';
 import { claimIssue, readClosingPrActivity, releaseIssue, type ClaimOps } from './claim.ts';
+import { textTimesOfUpdate, type TextTimes } from './text-times.ts';
 import {
   clearPhase as clearTargetPhase,
   setPhase as setTargetPhase,
@@ -587,6 +588,10 @@ export class GiteaForgeAdapter implements ForgeAdapter {
     };
   }
 
+  async textTimes(issue: number): Promise<TextTimes> {
+    return textTimesOfUpdate(await this.issueView(issue));
+  }
+
   /** Every comment of an issue, oldest first, with each author's association from `permissionReader`. */
   async issueComments(issue: number): Promise<IssueComment[]> {
     const associationOf = this.permissionReader();
@@ -660,7 +665,7 @@ export class GiteaForgeAdapter implements ForgeAdapter {
         const mapped = mapIssue(row);
         return { state: mapped.state, labels: mapped.labels.map((l) => l.name), assignees: mapped.assignees ?? [], updatedAt: mapped.updatedAt };
       },
-      prActivity: async (issue) => readClosingPrActivity(this.listPrsRest('open', 100), issue, this.associationReader()),
+      prActivity: async (issue, trusted) => readClosingPrActivity(this.listPrsRest('open', 100), issue, this.associationReader(), trusted),
       ensureLabel: async (label) => this.ensureLabel(label, undefined, index),
       labelAdd: async (issue, label) => this.addLabels({ type: 'issue', number: issue }, [label], index),
       labelRemove: async (issue, label) => this.removeLabels({ type: 'issue', number: issue }, [label]),

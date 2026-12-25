@@ -1255,6 +1255,16 @@ describe('forge-sync repairs what its worker or its issues left behind', () => {
     expect((await runForgeSync(campaign(), { adapter: forge(), now: NOW, signs })).orphans).toBeUndefined();
   });
 
+  test.each<[string, object, object]>([
+    ['a verdict', { last_review: { status: 'approved', head_sha: 'aaa', at: NOW } }, { last_review: { status: 'approved', head_sha: 'aaa', at: NOW } }],
+    ['a round count', { review_iteration: 1 }, { review_iteration: 1 }],
+  ])('work in flight that joins a pull request with %s is written, and takes it over', async (_name, reviewed, taken) => {
+    seed({ '1': { title: 'Issue 1', status: 'in-flight', phase: 'implement', pr: null, review_iteration: 2 }, '2': { title: 'Issue 2', status: 'in-flight', phase: 'review', pr: 10, ...reviewed } });
+    const pr = prRow(10, { headRefName: 'blackhole/issue-2', headRefOid: 'aaa', body: 'Closes #1\nCloses #2' });
+    await runForgeSync(campaign(), { adapter: fakeForge({ issues: [issue(1), issue(2)], prs: { all: [pr], open: [pr] }, views: { 10: pr }, checks: { 10: [] } }), now: NOW, signs });
+    expect(entry(1)).toMatchObject({ status: 'in-flight', phase: 'review', pr: 10, ...taken });
+  });
+
   describe('with claim refs', () => {
     const at = (hoursAgo: number) => Date.parse(NOW) - hoursAgo * 3_600_000;
     const other = { lane: 'antigravity', holder: 'bbbbbbbbbbbb' };

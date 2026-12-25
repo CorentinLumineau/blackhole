@@ -252,6 +252,8 @@ export interface ClaimGuard {
   ownLanes?: readonly string[];
   /** Lanes whose claim ref on this issue ended: their `in-progress:*` label is a leftover, whatever its age. */
   lapsedLanes?: readonly string[];
+  /** `trusted_authors` of the campaign (`readTrustedAuthors`): an open fork PR of a listed author holds the issue like a member's. */
+  trusted?: ReadonlySet<string>;
 }
 
 export interface ForgeAdapterConfig {
@@ -346,6 +348,11 @@ export interface ForgeAdapter {
    * per author, answers `NONE` for an account with no access, and throws when the access could not be read.
    */
   associationReader?(): (author: ForgeAuthor) => Promise<string>;
+  /**
+   * When the title or body of an issue was last edited (null: never), and when somebody other than its author last put `label`
+   * on it (null: nobody, or the forge does not say). A forge without edit times answers its last update, which is never earlier.
+   */
+  textTimes?(issue: number, label: string): Promise<{ edited: string | null; labelled: string | null }>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }

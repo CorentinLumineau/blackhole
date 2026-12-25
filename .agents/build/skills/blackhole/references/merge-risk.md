@@ -16,8 +16,8 @@ replay is mandatory. `bun run scripts/stack-repair.ts merge-method --queue <abs 
 and exits 3 instead of choosing squash; `phase-loop.md` step 4 runs it.
 
 Blackhole may merge **its own** PRs only when CI is already green (step 1 / C3) **and** the
-diff is low-risk. Any other PR that has reached this point stays open for Chef (the orchestrator /
-owner) with label `needs-chef` and a short comment saying why. This is a PR-quality signal, not a
+diff is low-risk. Any other PR that has reached this point stays open for Chef (the owner,
+§ After the decision) with label `needs-chef` and a short comment saying why. This is a PR-quality signal, not a
 fourth `mergeEligible()` condition (same shape as `merge-gate.md` § 6 / Step 0.6).
 
 **Own PR:** head ref is `<lane>/issue-N` or `<lane>/issue-N-<slug>` (`V-BRANCH-03`; `blackhole/` when no lane is set). An omitted head ref is treated as own
@@ -59,6 +59,29 @@ is the verdict JSON including a ready-to-post `comment` that starts with `needs-
 Hold mechanics (`phase-loop.md` step 4, not here): create label `needs-chef` if missing, add it to
 the PR, comment once (skip if a `needs-chef:` comment already exists), set `queue.json` `notes` to
 `needs-chef: <categories>`, do not call `gh pr merge`.
+
+## After the decision
+
+A yes lifts this one hold, for one head SHA and one verdict of the script. Nothing else is waived, and a new head is classified again.
+
+1. **Ask**: a merge is an owner gate in every mode (`decision-parking.md` § Switch), so the question goes through `askOrPark()` as owner-gated.
+   In `ask` as in `park` mode it is recorded by `park` then `resolve`, here with `park --json-in <file>`, because the text holds paths and a branch
+   name that a shell would expand. `question` is one line: the PR, the full head SHA, and the script's `comment` with its lines joined (the
+   categories, or why the PR is not the campaign's own). `options` are `Approve` (merges this head with these risks) and `Hold` (nothing
+   changes), `recommended` is `Hold`, `refs` are the PR's queue issues, and there is no `gate`. The issue keeps its `status` and its `needs-chef`
+   note while it waits: this hold replaces the `blocked` and `awaiting-owner-on-return` of the park contract.
+2. **What counts as the yes**: the rows of that question's `PD-` id in `owner-decisions.json`, which only `resolve` writes, and only when each of
+   them is a bare approval. A `Hold`, a condition or a later refusal of that id leaves the hold in place, and `resolve` refuses a later yes to it.
+   Ask again, under a new id, only for a new head, a new verdict or when the owner asks for it. A row without an `id` is the agent's own
+   `decision`, never a permission; nor is a comment, a label or a commit, which anyone who can write on the PR can fake.
+3. **On a yes**: remove the label **and** clear the `needs-chef` note, since either one alone keeps the hold. Take the PR out of the merge train's
+   `prs[]`: that label is the only part of this hold the train reads. Comment who decided, the head and the categories, for people who read the PR.
+4. **Merge**: run `phase-loop.md` § Merge protocol from step 0. The script exits `1` again; step 4 reads the rows again and goes on to its merge
+   call only when the yes still counts and its question names this head and all that the script prints now, `own_pr: false` included. It pins
+   that head. Otherwise it is a new hold.
+
+Under `leave-open` a person merges on the forge, which is also the other valid end in every mode. Closing the PR or sending it back to
+`phase: implement` takes an answer that says so; `Hold` does neither.
 
 ## Edge cases
 

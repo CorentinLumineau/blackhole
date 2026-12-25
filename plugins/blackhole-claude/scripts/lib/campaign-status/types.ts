@@ -62,8 +62,6 @@ export type QueueIssue = {
   held_from?: { status: 'ready' | 'blocked'; notes: string | null };
   /** `textDigest` of the text the owner accepted; absent for a trusted author. */
   accepted_text?: string;
-  /** `textDigest` of the text the last sync saw while the issue waits (`acceptanceOf`). */
-  waiting_text?: string;
   /** The park label the campaign wants on this entry while it is blocked (`needs-owner`, `awaiting-decision`, `blocked/<reason>`). */
   park_kind?: string;
   /** Forge labels mirrored by the forge sync; `in-progress:*` / `agent:*` name the lane that owns the issue. */

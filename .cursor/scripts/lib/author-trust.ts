@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { QueueIssue } from './campaign-status/types.ts';
-import type { ForgeAuthor, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeAuthor, ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 
 // Who may put work in the queue (`forge-sync.md` § Trusted authors). The adapters report who wrote an issue, this module
 // alone judges it, and the forge sync alone writes the outcome: `awaiting_acceptance` on the queue entry. Every step that
@@ -25,7 +25,7 @@ export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body.
 /** The hold notes. They start with `awaiting-owner:`, so every reader of an owner gate knows them. */
 export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
 export const OUTSIDE_AUTHOR_NO_LABEL = 'awaiting-owner: filed by an outside account, comment `Owner decision PD-0` on it to accept it';
-export const TEXT_CHANGED = `awaiting-owner: its text changed after the owner accepted it, take the label \`${ACCEPT_LABEL}\` off for one sync and add it again`;
+export const TEXT_CHANGED = 'awaiting-owner: its text changed after the owner accepted it, comment `Owner decision PD-0` on it to accept it again';
 const HOLD_NOTES = [OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NO_LABEL, TEXT_CHANGED];
 
 /** Also with a remark a turn added behind it, or the acceptance would leave the entry blocked. */
@@ -119,33 +119,69 @@ export const withoutText = (issue: ForgeIssue): ForgeIssue => ({
   body: '',
 });
 
-/** Identifies the text the owner accepted. A scored `Pareto:` line, all numbers, is left out: the campaign writes it into the body itself, and the only thing it writes there (`applyScores`). */
+/** Identifies the text the owner accepted. The campaign writes nothing into that text (`applyScores`), so another digest is an edit by somebody else. */
 export const textDigest = ({ title, body }: Pick<ForgeIssue, 'title' | 'body'>): string =>
   createHash('sha256')
-    .update(`${title}\n${(body ?? '').replace(/^[ \t]*Pareto:[ \t]*gain=\d+[ \t]+effort=\d+[ \t]+priority=\d+[ \t]*$/gim, '')}`.replace(/\s+/g, ' ').trim())
+    .update(`${title}\n${body ?? ''}`.replace(/\s+/g, ' ').trim())
     .digest('hex');
+
+/** Whether the owner accepted another text than the issue has now, so nothing may read it before the next sync judged it. */
+export const isUnacceptedText = (entry: Pick<QueueIssue, 'accepted_text'> | undefined, issue: Pick<ForgeIssue, 'title' | 'body'>): boolean =>
+  entry?.accepted_text !== undefined && entry.accepted_text !== textDigest(issue);
+
+/** Strictly later, so an edit in the same second as the acceptance counts as one after it. */
+const isAfter = (at: string | null, edited: string | null): boolean => at !== null && !Number.isNaN(Date.parse(at)) && (edited === null || Date.parse(at) > Date.parse(edited));
+
+/**
+ * Whether the owner accepted the text the row holds: with the label, or with a comment (`isAcceptComment`), after the text
+ * was last edited. The times are read after the row, so an edit in between accepts nothing. A read that fails throws.
+ */
+export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueComments' | 'textTimes'>, issue: ForgeIssue): Promise<boolean> {
+  if (!adapter.textTimes) return false;
+  const labelled = issue.labels.some((l) => l.name === ACCEPT_LABEL);
+  const comments = (await adapter.issueComments?.(issue.number)) ?? [];
+  const said = comments.filter((c) => isOwnerAssociation(c.authorAssociation) && isAcceptComment(c.body)).map((c) => c.createdAt);
+  if (!labelled && said.length === 0) return false;
+  const times = await adapter.textTimes(issue.number, ACCEPT_LABEL);
+  return [...said, labelled ? times.labelled : null].some((at) => isAfter(at, times.edited));
+}
 
 export type AcceptanceRules = {
   trusted: ReadonlySet<string>;
-  /** Whether a label proves the owner's choice. Not on GitLab, where an author may set labels when filing the issue. */
-  labelAccepts: boolean;
+  /** Numbers of the issues whose text the owner accepted as it is (`isAcceptedOnForge`). */
+  accepted?: ReadonlySet<number>;
+  /** The forge does not say who set a label and when, so the note asks for a comment. */
+  commentOnly?: boolean;
 };
 
-export type Acceptance = { held: false; accepted_text?: string } | { held: true; note: string; waiting_text: string };
+export type Acceptance = { held: false; accepted_text?: string } | { held: true; note: string };
 
 /**
  * Whether the issue waits for the owner. An acceptance covers one text (`accepted_text`) and outlives the label, which the
- * campaign itself takes off. The label counts when it is new since the last sync and the text is still the one that sync saw
- * (`waiting_text`), so an edit beside or after it accepts nothing. An entry with no text on record takes the label as it is.
- * A closed issue is not judged: its row may state no association, and it starts no work.
+ * campaign itself takes off. A closed issue is not judged: its row may state no association, and it starts no work.
  */
-export function acceptanceOf(issue: ForgeIssue, entry: QueueIssue | undefined, { trusted, labelAccepts }: AcceptanceRules): Acceptance {
+export function acceptanceOf(issue: ForgeIssue, entry: QueueIssue | undefined, { trusted, accepted, commentOnly }: AcceptanceRules): Acceptance {
   if (isTrustedAuthor(issue, trusted)) return { held: false };
-  const { accepted_text: accepted, waiting_text: waiting } = entry ?? {};
-  if (issue.state !== 'OPEN' && accepted === undefined && !awaitsAcceptance(entry)) return { held: false };
+  const before = entry?.accepted_text;
+  if (issue.state !== 'OPEN' && before === undefined && !awaitsAcceptance(entry)) return { held: false };
   const text = textDigest(issue);
-  const labelled = labelAccepts && issue.labels.some((l) => l.name === ACCEPT_LABEL);
-  const chosen = labelled && (waiting === undefined ? accepted === undefined : waiting === text && !entry?.labels?.includes(ACCEPT_LABEL));
-  if (accepted === text || chosen) return { held: false, accepted_text: text };
-  return { held: true, note: labelled ? TEXT_CHANGED : labelAccepts ? OUTSIDE_AUTHOR : OUTSIDE_AUTHOR_NO_LABEL, waiting_text: text };
+  if (before === text || accepted?.has(issue.number)) return { held: false, accepted_text: text };
+  return { held: true, note: before !== undefined ? TEXT_CHANGED : commentOnly ? OUTSIDE_AUTHOR_NO_LABEL : OUTSIDE_AUTHOR };
+}
+
+/**
+ * Whether an issue about to be worked waits for the owner by what the forge says now: one no sync has judged, or one whose
+ * accepted text was edited since. A number the forge does not know waits for nothing.
+ */
+export async function waitsOnForge(adapter: ForgeAdapter, issue: number, entry: QueueIssue | undefined, trusted: ReadonlySet<string>, onUnread: (what: string, error: unknown) => void): Promise<boolean> {
+  if (awaitsAcceptance(entry)) return true;
+  if (entry && entry.accepted_text === undefined) return false;
+  const row = await adapter.issueView(issue);
+  if (!row) return false;
+  const [read] = await withAssociations([row], adapter.associationReader?.(), trusted, (login, error) => onUnread(`the access of ${login}`, error));
+  if (!acceptanceOf(read, entry, { trusted }).held) return false;
+  return !(await isAcceptedOnForge(adapter, read).catch((error: unknown) => {
+    onUnread(`the acceptance of #${issue}`, error);
+    return false;
+  }));
 }

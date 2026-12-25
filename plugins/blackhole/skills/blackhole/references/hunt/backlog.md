@@ -33,11 +33,11 @@ and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 **Data sources** (read-only):
 
-1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list gh issue list --state open --json number,title,body,labels --limit 1000`
+1. `bun "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/forge-scope.ts list gh issue list --state open --json number,labels --limit 1000`
    (without `--limit` the forge CLI returns the 30 newest). A list of exactly `1000` rows is truncated:
-   raise the limit and read it again before you compare anything.
-2. `queue.json` for `touch_paths`, `phase`, `status` (read only — not for post-merge signals). Leave out of source 1 every
-   issue whose entry has `awaiting_acceptance` (`forge-sync.md` § Trusted authors)
+   raise the limit and read it again before you compare anything. Then read title and body of the issues that
+   have a queue entry without `awaiting_acceptance`, and of no other (`forge-sync.md` § Trusted authors).
+2. `queue.json` for `touch_paths`, `phase`, `status` and `awaiting_acceptance` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 
 ### Heuristic 1 — Duplicate open issues

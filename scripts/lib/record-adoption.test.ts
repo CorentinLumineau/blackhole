@@ -85,6 +85,20 @@ describe('planAdopt', () => {
   });
 });
 
+describe('planAdopt, review state', () => {
+  const reviewed: QueueIssue = { status: 'ready', review_iteration: 3, last_review: { status: 'changes_requested', head_sha: 'aaa', at: NOW } };
+
+  test('the verdict and the round count of another PR are left behind', () => {
+    const out = issueOf(adopt({ issues: { '9': { ...reviewed, pr: 40 } } }, 9, 90, 'a/b'), 9);
+    expect(out).toMatchObject({ pr: 90, review_iteration: 0 });
+    expect(out.last_review).toBeUndefined();
+  });
+
+  test('those of the adopted PR itself are kept', () => {
+    expect(issueOf(adopt({ issues: { '9': { ...reviewed, pr: 90 } } }, 9, 90, 'a/b'), 9)).toMatchObject(reviewed);
+  });
+});
+
 describe('planAdvance', () => {
   const adv = (queue: Queue, to: 'carry' | 'done', m: Manifest | null, diff: string[] = []) => planAdvance({ queue, issue: 9, to, manifest: m, diffLines: diff, now: NOW });
   const stageOf = (r: ReturnType<typeof planAdvance>): string => {

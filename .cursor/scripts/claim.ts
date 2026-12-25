@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
-import { acceptanceOf, awaitsAcceptance, isOutsidePr, readTrustedAuthors, withAssociations } from './lib/author-trust.ts';
+import { awaitsAcceptance, isOutsidePr, readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
 import { ACCEPTANCE_WAIT } from './lib/campaign-status/blocked-classes.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
@@ -32,8 +32,8 @@ import { liveMarker } from './lib/record-adoption.ts';
 // or `UNAVAILABLE` (no repository with an `origin`): on `LOST` stop, the issue is another holder's. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
 // the branch leg reads the remote refs fetched at turn start. An issue the owner has not accepted (`lib/author-trust.ts`) is
-// `HELD` by `awaiting-acceptance` before anything is written; one with no queue entry is judged by its author on the forge.
-// `CAP-REACHED` refuses new work when
+// `HELD` by `awaiting-acceptance` before anything is written; one with no queue entry, or with a text edited since
+// the owner accepted it, is judged by what the forge says now. `CAP-REACHED` refuses new work when
 // open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; a draft an owner
 // decision holds does not count, and fixing an existing open PR and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
 // probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
@@ -105,14 +105,6 @@ function queuedIssues(campaignDir: string): Record<string, QueueIssue> {
   return fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
 }
 
-/** Whether an issue no sync has judged waits for the owner. A number the forge does not know is left to the claim itself. */
-async function waitsOnForge(adapter: ForgeAdapter, issue: number, trusted: ReadonlySet<string>): Promise<boolean> {
-  const row = await adapter.issueView(issue);
-  if (!row) return false;
-  const [read] = await withAssociations([row], adapter.associationReader?.(), trusted, (login, error) => console.error(`claim: the access of ${login} was not read, so #${issue} waits for the owner: ${errorLine(error)}`));
-  return acceptanceOf(read, undefined, { trusted, labelAccepts: adapter.forge !== 'gitlab' }).held;
-}
-
 /** The pull requests the owner holds. Decisions that cannot be read in full hold none: a release among them could be the row that is lost. */
 function readHolds(campaignDir: string, issues: Record<string, QueueIssue>): (pr: number) => boolean {
   try {
@@ -172,9 +164,13 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
   const trusted = readTrustedAuthors(config);
-  for (const n of issues) if (!queued[String(n)] && (await waitsOnForge(adapter, n, trusted))) return waits(n);
+  const unread = (n: number) => (what: string, error: unknown) => console.error(`claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
+  for (const n of issues) if (await waitsOnForge(adapter, n, queued[String(n)], trusted, unread(n))) return waits(n);
 
-  const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, opts.git ?? runGit)] as const));
+  const views = new Map(issues.map((n) => {
+    const view = guardFor(campaignDir, n, opts.git ?? runGit);
+    return [n, { ...view, guard: { ...view.guard, ...(trusted.size ? { trusted } : {}) } }] as const;
+  }));
   const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
   const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
   const listTruncated = openPrs.length >= COUNT_LIMIT;

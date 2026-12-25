@@ -2,9 +2,11 @@
 import { spawnSync } from 'child_process';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, claimHolder, gitClaimStore, releaseClaims, type ClaimStore } from './lib/claim-ref.ts';
 import { claimAdapter, loadClaimConfig, resolveCampaignDir, runClaimCli, UsageError } from './lib/claim-cli.ts';
+import { errorLine } from './lib/error-line.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { gitFailureText, gitSpawnGuard } from './lib/git-network.ts';
@@ -87,9 +89,11 @@ export async function runInitiativeClaim(argv: string[], deps: Deps = {}): Promi
   }
   const user = typeof flags.user === 'string' ? flags.user : await adapter.viewerLogin();
   const args = { issues: queue.issues ?? {}, initiatives: queue.initiatives ?? {}, initiative, milestone };
+  const trusted = readTrustedAuthors(config);
+  const unread = (n: number) => (what: string, error: unknown) => console.error(`initiative-claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
   const outcome = await claimMilestone(
-    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
-    { ...args, user, hostLane },
+    { claim: (i, l, u, lease) => adapter.claim(i, l, u, lease), waits: (n, entry) => waitsOnForge(adapter, n, entry, trusted, unread(n)), remoteBranches: deps.remoteBranches ?? lsRemoteHeads, ...(store ? { refs: { me, acquire: (issues) => acquireClaims(store, issues, me, Date.now()), release: (issues) => void releaseClaims(store, issues, me, Date.now()) } } : {}) },
+    { ...args, user, hostLane, trusted },
   );
   const at = new Date().toISOString();
   const refused = install(applyClaim(args, outcome, at), at);

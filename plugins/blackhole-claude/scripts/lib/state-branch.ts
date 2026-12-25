@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
-import { asHeld, isAcceptanceNote, OUTSIDE_AUTHOR } from './author-trust.ts';
+import { asHeld, awaitsAcceptance, isAcceptanceNote, OUTSIDE_AUTHOR, withoutHold } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
@@ -102,18 +102,21 @@ const mergeRecord3Way = (
 
 const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 
-/** What the forge sync decided about the author and text of an issue (`acceptanceOf`). */
-const ACCEPTANCE_FIELDS = ['awaiting_acceptance', 'held_from', 'accepted_text', 'waiting_text'] as const;
+/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
 
-/** Queue entry fields that mean something only together: the write guard accepts the first two only as one record (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS, ACCEPTANCE_FIELDS];
-
-/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. An entry that waits for acceptance on the merged side waits, also when the other side dispatched it. */
+/**
+ * `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. What lies under a wait for
+ * acceptance (`withoutHold`) is merged first. The wait is then taken from the side that changed it; with no base to tell
+ * (`{}`), the entry waits, and the next sync judges it again.
+ */
 const mergeQueueEntry = (
-  base: Record<string, unknown>,
-  local: Record<string, unknown>,
-  remote: Record<string, unknown>,
+  baseEntry: Record<string, unknown>,
+  localEntry: Record<string, unknown>,
+  remoteEntry: Record<string, unknown>,
 ): Record<string, unknown> => {
+  const [base, local, remote] = [baseEntry, localEntry, remoteEntry].map((e) => withoutHold(e as QueueIssue) as Record<string, unknown>);
+  const [waitedBefore, localWaits, remoteWaits] = [baseEntry, localEntry, remoteEntry].map((e) => awaitsAcceptance(e as QueueIssue));
   const out = mergeRecord3Way(base, local, remote);
   for (const fields of COUPLED_ENTRY_FIELDS) {
     const tupleOf = (side: Record<string, unknown>) => {
@@ -123,8 +126,9 @@ const mergeQueueEntry = (
     for (const f of fields) delete out[f];
     Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
-  if (out.awaiting_acceptance !== true || DONE_STATUSES.includes(String(out.status))) return out;
-  const note = [local.notes, remote.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
+  const waits = localWaits === remoteWaits ? localWaits : !waitedBefore;
+  if (!waits || DONE_STATUSES.includes(String(out.status))) return out;
+  const note = [localEntry.notes, remoteEntry.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
   return asHeld(out as QueueIssue, (note as string | undefined) ?? OUTSIDE_AUTHOR) as Record<string, unknown>;
 };
 
@@ -290,7 +294,7 @@ export const mergeQueueJson = (
         mergedIssues[key] = l;
       }
     } else if (isPlainObject(l) && isPlainObject(r)) {
-      mergedIssues[key] = { ...r, ...l };
+      mergedIssues[key] = mergeQueueEntry({}, l, r);
     } else {
       mergedIssues[key] = l;
     }
@@ -899,9 +903,10 @@ const refuseSymlinkedState = (repoRoot: string, tip: string): void => {
 const takeRemoteChanges = (repoRoot: string, baseTip: string | null, remoteTip: string): void => {
   const baseHashes = new Map(baseTip ? treeEntries(repoRoot, baseTip).map(({ rel, hash }) => [rel, hash]) : []);
   // Read before the lock: see pullState.
-  const changed = treeEntries(repoRoot, remoteTip)
-    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel))
-    .map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${remoteTip}:${rel}`) }));
+  const changedEntries = treeEntries(repoRoot, remoteTip)
+    .filter(({ rel, hash }) => isStatePath(rel) && hash !== baseHashes.get(rel));
+  const contents = readBlobs(repoRoot, changedEntries.map(({ rel }) => `${remoteTip}:${rel}`));
+  const changed = changedEntries.map(({ rel }, i) => ({ rel, content: contents[i]! }));
   // The local hashes are read under the lock, so a decision written meanwhile counts as a local change.
   withDecisionsLock(path.join(repoRoot, STATE_DIR), () => {
     const files = listStateFiles(repoRoot);
@@ -1155,9 +1160,10 @@ export const pullState = (repoRoot: string, options: { force?: boolean; remote?:
   const tip = fetchStateTip(repoRoot, options.remote ?? 'origin');
   if (!tip) return { status: 'absent' };
 
-  // One git process per file: a large state would hold the lock past the time other writers wait for it.
-  // The tip is immutable, so its files are read before the lock.
-  const remote = treeEntries(repoRoot, tip).map(({ rel }) => ({ rel, content: blobContent(repoRoot, `${tip}:${rel}`) }));
+  // The tip is immutable, so its files are read in one batch before taking the lock.
+  const entries = treeEntries(repoRoot, tip);
+  const contents = readBlobs(repoRoot, entries.map(({ rel }) => `${tip}:${rel}`));
+  const remote = entries.map(({ rel }, i) => ({ rel, content: contents[i]! }));
   const logRel = `${STATE_DIR}/${DECISIONS_LOG}`;
   // Local lines of the append-only log survive every pull, so a longer log is never a conflict.
   const kept = (rel: string, content: Buffer): Buffer => {
@@ -1198,4 +1204,64 @@ const blobContent = (repoRoot: string, spec: string): Buffer => {
   if (result.error) throw new Error(`git cat-file ${spec}: ${result.error.message}`);
   if (result.status !== 0) throw new Error(`git cat-file ${spec}: ${result.stderr.toString().trim()}`);
   return result.stdout;
+};
+
+/**
+ * Reads git blobs in a single `git cat-file --batch` invocation, returning raw `Buffer` contents
+ * in the same order as `specs`.
+ */
+export const readBlobs = (repoRoot: string, specs: readonly string[]): Buffer[] => {
+  if (specs.length === 0) return [];
+  for (const spec of specs) {
+    if (spec.includes('\n') || spec.includes('\r')) {
+      throw new Error(`git cat-file --batch: spec contains newline: ${JSON.stringify(spec)}`);
+    }
+  }
+  const result = spawnSync('git', ['cat-file', '--batch'], {
+    cwd: repoRoot,
+    input: Buffer.from(`${specs.join('\n')}\n`, 'utf-8'),
+    maxBuffer: FORGE_CLI_MAX_BUFFER,
+  });
+  // Output past the buffer is cut off with status 0 and `error` set: never return partial blobs.
+  if (result.error) throw new Error(`git cat-file --batch: ${result.error.message}`);
+  if (result.status !== 0) throw new Error(`git cat-file --batch: ${result.stderr.toString().trim()}`);
+
+  const stdout = Buffer.isBuffer(result.stdout) ? result.stdout : Buffer.from(result.stdout ?? '');
+  const blobs: Buffer[] = [];
+  let offset = 0;
+
+  for (const spec of specs) {
+    const headerEnd = stdout.indexOf(0x0a, offset);
+    if (headerEnd === -1) {
+      throw new Error(`git cat-file --batch: ${spec}: unexpected end of output reading header`);
+    }
+    const header = stdout.subarray(offset, headerEnd).toString('utf-8');
+    offset = headerEnd + 1;
+
+    if (header === `${spec} missing`) {
+      throw new Error(`git cat-file --batch: ${spec}: missing`);
+    }
+    const match = /^([0-9a-f]+) (\S+) (\d+)$/.exec(header);
+    if (!match) {
+      throw new Error(`git cat-file --batch: ${spec}: unexpected header ${JSON.stringify(header)}`);
+    }
+    const [, , type, sizeStr] = match;
+    if (type !== 'blob') {
+      throw new Error(`git cat-file --batch: ${spec}: expected blob, got ${type}`);
+    }
+    const size = Number(sizeStr);
+    if (!Number.isSafeInteger(size) || size < 0 || offset + size + 1 > stdout.length) {
+      throw new Error(`git cat-file --batch: ${spec}: truncated output (expected ${size} bytes)`);
+    }
+    if (stdout[offset + size] !== 0x0a) {
+      throw new Error(`git cat-file --batch: ${spec}: missing trailing newline after blob payload`);
+    }
+    blobs.push(Buffer.from(stdout.subarray(offset, offset + size)));
+    offset += size + 1;
+  }
+
+  if (offset !== stdout.length) {
+    throw new Error(`git cat-file --batch: unexpected trailing bytes (${stdout.length - offset} unread)`);
+  }
+  return blobs;
 };

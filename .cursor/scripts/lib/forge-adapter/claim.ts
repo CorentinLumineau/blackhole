@@ -11,8 +11,8 @@ export type ClaimSnapshot = { state: 'OPEN' | 'CLOSED'; labels: string[]; assign
 
 export interface ClaimOps {
   read(issue: number): Promise<ClaimSnapshot>;
-  /** Latest update time among open PRs closing the issue; null when none. Read only when a foreign claim exists. */
-  prActivity(issue: number): Promise<string | null>;
+  /** Latest update time among open PRs closing the issue; null when none. `trusted` is `ClaimGuard.trusted`. Read only when a foreign claim exists. */
+  prActivity(issue: number, trusted?: ReadonlySet<string>): Promise<string | null>;
   /** Creates the label when the forge needs it to exist before use. */
   ensureLabel(label: string): Promise<void>;
   labelAdd(issue: number, label: string): Promise<void>;
@@ -33,10 +33,10 @@ export const latestClosingPrActivity = (prs: ForgePr[], issue: number, trusted?:
 };
 
 /** `latestClosingPrActivity` where the PR rows do not state the author's association: it is read for the fork PRs that close the issue. */
-export const readClosingPrActivity = async (prs: ForgePr[], issue: number, lookup: (author: ForgeAuthor) => Promise<string>): Promise<string | null> => {
+export const readClosingPrActivity = async (prs: ForgePr[], issue: number, lookup: (author: ForgeAuthor) => Promise<string>, trusted: ReadonlySet<string> = new Set()): Promise<string | null> => {
   const closing = prs.filter((p) => closesIssue(p, issue));
-  const forks = await withAssociations(closing.filter((p) => p.headRepoIsFork), lookup, new Set(), () => {});
-  return latestClosingPrActivity([...closing.filter((p) => !p.headRepoIsFork), ...forks], issue);
+  const forks = await withAssociations(closing.filter((p) => p.headRepoIsFork), lookup, trusted, () => {});
+  return latestClosingPrActivity([...closing.filter((p) => !p.headRepoIsFork), ...forks], issue, trusted);
 };
 
 // With no lane (probe mode), the caller's `extraOwn` is the whole own set; the legacy pair applies only when neither is given.
@@ -83,14 +83,14 @@ export async function claimIssue(ops: ClaimOps, issue: number, lane: string, use
   // Only `in-progress:*` leases; `agent:*` is another tool's statement and always holds.
   let stale: string[] = [];
   if (foreign.length > 0) {
-    const activityAt = foreign.some((l) => l.startsWith(LANE_LABEL_PREFIX)) ? await ops.prActivity(issue) : null;
+    const activityAt = foreign.some((l) => l.startsWith(LANE_LABEL_PREFIX)) ? await ops.prActivity(issue, guard?.trusted) : null;
     stale = foreign.filter((l) => l.startsWith(LANE_LABEL_PREFIX) && (guard?.lapsedLanes?.includes(laneOfLabel(l) as string) || isClaimStale({ updatedAt: snap.updatedAt, activityAt, now, leaseHours })));
     const live = foreign.filter((l) => !stale.includes(l));
     if (live.length > 0) return { verdict: 'HELD', held_by: laneOfLabel(live[0]) as string };
   }
   // An open linked PR means the issue is already taken, even with no claim label, unless it is the entry's own.
   if (guard?.hasOwnPr !== true) {
-    const activityAt = await ops.prActivity(issue);
+    const activityAt = await ops.prActivity(issue, guard?.trusted);
     if (activityAt !== null) return { verdict: 'HELD', held_by: 'open-pr' };
   }
   // An entry that links its own PR (or adopted one) works that PR's branch, whatever the local worktree shows.

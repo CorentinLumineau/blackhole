@@ -1,4 +1,4 @@
-import type { LedgerFinding, QueueIssue, Route, StatusCounts } from './types.ts';
+import type { LastReview, LedgerFinding, QueueIssue, Route, StatusCounts } from './types.ts';
 import { MACHINES, statesOf, terminalOf } from '../lifecycle.ts';
 import { normalizeSeverity } from '../worker-json/constants.ts';
 
@@ -48,6 +48,39 @@ const SECTIONED_ACTIVE_STATUSES = ['in-flight', 'blocked', 'ready'];
 // `blackhole#1162` has no number, so `Number(key)` is NaN; every key-to-number conversion goes
 // through this guard and lists the skipped keys via `crossRepoKeys` instead of dropping them.
 export const isSameRepoKey = (key: string): boolean => /^\d+$/.test(key);
+
+/**
+ * The unfinished issues pull request `pr` closes, lowest first. Its review verdict, its round count and a hold on its merge
+ * belong to the pull request, so who writes or reads one of them goes through all of these.
+ */
+export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): number[] =>
+  Object.keys(issues)
+    .filter((key) => isSameRepoKey(key) && issues[key].pr === pr && !isDone(issues[key]))
+    .map(Number)
+    .sort((a, b) => a - b);
+
+/**
+ * Why nothing about pull request `pr` is recorded through this entry, or null when it may be. An entry linked to another one holds the verdict and
+ * the rounds of that one: they would count for `pr`, and be overwritten.
+ */
+export const otherPrReason = (issue: number, entry: QueueIssue, pr: number): string | null =>
+  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first, or name an issue of PR #${pr}` : null;
+
+/** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
+export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
+  const time = (review: LastReview): number => Date.parse(review.at) || 0;
+  const [newest] = entries.flatMap((e) => e.last_review ?? []).sort((a, b) => time(b) - time(a));
+  return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
+};
+
+/** The entry without its review state, for a change of its pull request: a verdict and a round count belong to the PR they were given for. */
+export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
+  const { last_review: _review, ...rest } = entry;
+  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}) } as T;
+};
+
+/** A note the merge protocol leaves when it hands the merge of a green PR to a person. It writes it again at its next pass, so it is no open question. */
+export const isHandOverNote = (notes: string | null | undefined): boolean => /^(?:delivered-at-LGTM|needs-chef)\b/.test(notes ?? '');
 
 export const crossRepoKeys = (issues: Record<string, QueueIssue>): string[] =>
   Object.keys(issues).filter((key) => !isSameRepoKey(key));

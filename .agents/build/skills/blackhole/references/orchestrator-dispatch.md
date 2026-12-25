@@ -138,7 +138,7 @@ Human-in-the-Loop (HITL) & Blocker Gating) — **do not** spawn `investigator`:
 2. **Surface to coordinator**: hand the full `conflict_hunks[]` payload for presentation per
    ruling **R-003** (`coordinator.md` § Chat Feedback Intake Protocol step 2).
 3. **Resume rule**: coordinator clears `status`/`notes` after owner resolution; orchestrator
-   resumes merge pipeline from Step 0.5 on the next turn — unchanged single-writer invariant.
+   runs the Merge protocol from step 0 on the next turn — unchanged single-writer invariant.
 
 **`environmental_blocker` branch** (issue #763): work already complete and verified — only a
 delivery-boundary command failed on network/DNS/forge/registry unavailability. **Do not spawn
@@ -285,8 +285,8 @@ re-derives or second-guesses the verdict itself: this dispatch branch has no cod
 inspects design-note *content*, only the JSON `status` field, so there is no way planner prose
 alone (independent of the script) could route an issue past the human gate.
 
-When `status: "blocked"` — the config gate off/absent, or `design-aggregate.ts` itself
-returned `blocked` — the design artifact routes to the unconditional `AskQuestion` gate, as
+When `status: "blocked"` — `autonomy.design_autonomy` is `false`, or `design-aggregate.ts` itself
+returned `blocked` — the design artifact routes to the `AskQuestion` gate, as
 `decision-parking.md` § Design and concept approvals (`askOrPark()` never takes the recommended option here).
 
 Resume-after-human-approval dispatch (`resume_context: design_approved`) is a distinct
