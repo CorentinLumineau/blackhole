@@ -19,7 +19,7 @@ export const meta = {
 // `decide` outcomes carry `route` (the flags) and, when the router ran, `router` (its whole return, the
 // file scripts/record-route.ts --route-file takes).
 // They carry `planner`, the plan's whole return as worker-schemas.md § Planner words it, when a planner answered: the file
-// scripts/validate-worker-json.ts --role planner takes. A design's planners report through `design_verdict` instead.
+// scripts/validate-worker-json.ts --role planner takes. A design's planners report only through `design_verdict`, without their ruling conflicts.
 // `decide` outcomes of a standard or group plan also carry `plan_critic: {audits}`, the file scripts/plan-critic.ts record takes.
 // `issues` is one wave as computeWaves cut it: this script never re-sorts it and never slices it, and it
 // writes no campaign state. The only forge write is the claim label.
@@ -68,8 +68,9 @@ const TEXT = { type: 'string', pattern: '\\S' }
 // The tracks whose plan the owner can veto through its posted reformulation (scripts/lib/reformulation-surface.ts, the SSOT: a parity test pins them).
 const REFORMULATION_TRACKS = ['quick', 'standard']
 // A plan's return also names its track: only a standard or a group plan gets the plan critic. A complete one holds what
-// validatePlanner (scripts/lib/worker-json/validators/planner.ts) asks of a ready return. The conditions nest in `else`, because a
-// tool schema takes no `allOf` at its top level.
+// validatePlanner (scripts/lib/worker-json/validators/planner.ts) asks of a ready return. The conditions nest in `then` and `else`,
+// because a tool schema takes no `allOf` at its top level.
+const RULINGS_PAIRED = { if: { required: ['rulings_checked_at'] }, then: { required: ['ruling_conflicts'] } }
 const PLAN_SCHEMA = {
   ...PLANNER_SCHEMA,
   properties: {
@@ -89,13 +90,14 @@ const PLAN_SCHEMA = {
     },
   },
   required: ['status', 'track'],
+  then: { ...PLANNER_SCHEMA.then, ...RULINGS_PAIRED },
   else: {
     if: { properties: { status: { const: 'complete' } } },
     then: {
       required: ['plan_path', 'clarification_markers'],
       allOf: [
         { if: { properties: { track: { enum: REFORMULATION_TRACKS } } }, then: { required: ['reformulation'] } },
-        { if: { required: ['rulings_checked_at'] }, then: { required: ['ruling_conflicts'] } },
+        RULINGS_PAIRED,
       ],
     },
   },
@@ -445,8 +447,8 @@ const contractReturn = (plan) => (plan.status === 'complete' ? { failing_checks:
 const rulingFields = (plan) => Object.fromEntries(Object.entries(plan).filter(([key]) => key === 'rulings_checked_at' || key === 'ruling_conflicts'))
 
 // One audit; a blocker or major finding buys one revision and one re-audit, whose findings stand as accepted trade-offs.
-// The revision is laid over the first return: a ruling conflict goes away only when the revision says so. One that failed keeps
-// only the ruling fields of the first, because a blocked return holds no reformulation.
+// The revision is laid over the first return: a ruling conflict goes away only when the revision says so. One that comes back
+// unfinished keeps only the ruling fields of the first, because a blocked return holds no reformulation.
 const critiquePlan = async (it, plan) => {
   const { due, reason } = await planCriticDue(it)
   if (due === false) return { plan }

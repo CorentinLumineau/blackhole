@@ -1341,6 +1341,10 @@ describe('decide plan critic', () => {
         ...TRACKS.filter((track) => track !== 'brainstorm').map((track) => ({ ...bare, track })),
       ].map((value) => JSON.parse(JSON.stringify(value)));
       expect(returns.map((value) => matchesSchema(schema, value))).toEqual(returns.map(contract));
+      const blocked = { status: 'blocked', track: 'quick', failing_checks: ['ac_mapping'], clarification_markers: 0, rulings_checked_at: 7 };
+      for (const [value, valid] of [[blocked, false], [{ ...blocked, ruling_conflicts: [CONFLICT] }, true]] as const) {
+        expect([matchesSchema(schema, value), validateWorker('planner', value).length === 0]).toEqual([valid, valid]);
+      }
     });
   });
 
