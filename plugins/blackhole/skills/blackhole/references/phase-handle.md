@@ -68,7 +68,7 @@ dispatch and `phase-plan.md` § Route-derived planner spawn for the full precede
 
 ## Prior-verdict check
 
-Before spawning `router`, run the check on the issue (`issue.json` is `{number, title, body}`):
+Before spawning `router`, run the check on the issue (`issue.json` is the output of `scripts/issue-text.ts … --json`):
 
 ```bash
 bun run "${BLACKHOLE_PLUGIN_ROOT:-.}"/scripts/prior-verdict.ts --issue-file <issue.json> --repo <owner/name> --repo-root <abs checkout> [--forge <github|gitea|gitlab>]

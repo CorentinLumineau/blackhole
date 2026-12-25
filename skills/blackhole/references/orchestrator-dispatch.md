@@ -341,7 +341,7 @@ one `unharnessed-worker.ts` child.
    `docs_governance.enabled` resolves `true`, run
    `bun run --cwd "$BLACKHOLE_PLUGIN_ROOT" "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/stage-document.ts plan --issue <N> --campaign-dir <abs .blackhole>` right after.
 
-A critic that failed or returned no list is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
+A critic that failed, returned no list or returned `not_read` is `{"critic_status": "not_run", "findings": [], "reason": "<why>"}`: recorded, never blocking, and
 never read as a clean audit.
 
 ## Design-Approval Resume Dispatch (ADR-012 E2.3)

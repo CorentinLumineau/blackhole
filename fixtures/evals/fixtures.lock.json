@@ -39,9 +39,9 @@
         "modelId": "claude-haiku-5-5",
         "recordedOn": "2026-12-23"
       },
-      "inputHash": "sha256:f279914ab1baa5d3333718295d6a16f4a977e96c06b1f97cb5ac934303bbfdfe",
+      "inputHash": "sha256:79268d3a6c296fb98f6e2f12d5f337ecd0343db81d92845b0533cc7de2cbd0b9",
       "inputs": {
-        "composed:src/agents/hunter.md": "sha256:aa049bf821eff389eed6c176c46394e2b12b50146195447ec0d14f489fe148ca",
+        "composed:src/agents/hunter.md": "sha256:968392a73ba2552f73a04d95421f0fa7272576ce232983a97f9032f1d829ebd6",
         "fixtures/evals/workers/hunter-verify-candidates/app/dates.ts": "sha256:5cfd7d0587dd9ea81cc8793423209d1174ce67d91b50a1dc57fa3829c32abf66",
         "fixtures/evals/workers/hunter-verify-candidates/app/discount.ts": "sha256:8ecbeff2a2894c0525251689569f9784da1b3d223c86e7d5e54cf33de323b9bc",
         "fixtures/evals/workers/hunter-verify-candidates/app/ledger.ts": "sha256:5d154f7124e3e0eb883ed359dcf2dd5740c1be7a887a2d9ec1118b00bc85d41c",

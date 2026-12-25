@@ -11,7 +11,8 @@ import { readJsonFile } from './lib/fs.ts';
 
 // The one way an agent reads the title and body of an issue it works on (`trusted-authors.md`): it judges the text it
 // just read, so the text it prints is the text that was judged. Exit 0 the text, 1 no text (stderr says why), 2 bad usage.
-const USAGE = 'usage: bun run --cwd <plugin root> scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N>';
+// `--json` leaves the fence off, for a script that takes the issue as JSON; an agent reads the fenced form.
+const USAGE = 'usage: bun run --cwd <plugin root> scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N> [--json]';
 
 export type IssueTextResult = { exit: 0; text: string } | { exit: 1 | 2; error: string };
 
@@ -20,8 +21,9 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 /** `adapter` replaces the configured forge, for a test. */
 export async function readIssueText(argv: string[], adapter?: ForgeAdapter): Promise<IssueTextResult> {
   const flags = parseFlags(argv);
-  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'issue']);
+  const unknown = unknownFlagKeys(flags, ['campaign-dir', 'issue', 'json']);
   if (unknown.length > 0) return { exit: 2, error: `unknown flag(s): ${unknown.map((k) => `--${k}`).join(', ')}\n${USAGE}` };
+  if (flags.json !== undefined && flags.json !== true) return { exit: 2, error: `--json takes no value\n${USAGE}` };
   const issue = typeof flags.issue === 'string' && /^[1-9]\d*$/.test(flags.issue) ? Number(flags.issue) : 0;
   if (!issue) return { exit: 2, error: `--issue needs a positive issue number\n${USAGE}` };
   const campaignDir = flags['campaign-dir'];
@@ -39,10 +41,11 @@ export async function readIssueText(argv: string[], adapter?: ForgeAdapter): Pro
     if (!row) return { exit: 1, error: `issue #${issue} not found` };
     const unread: string[] = [];
     const [read] = await withAssociations([row], forge.associationReader?.(), trusted, (_login, error) => unread.push(errorText(error)));
-    if (!mayReadText(entry, read, trusted)) {
+    if (!(await mayReadText(forge, entry, read, trusted))) {
       return { exit: 1, error: `issue #${issue} waits for the owner to accept its text (trusted-authors.md)${unread.length ? `; the access of its author was not read: ${unread[0]}` : ''}` };
     }
-    return { exit: 0, text: fenceForgeData({ issue, state: read.state, title: read.title, body: read.body ?? '', labels: read.labels.map((l) => l.name) }) };
+    const data = { number: issue, state: read.state, title: read.title, body: read.body ?? '', labels: read.labels.map(({ name }) => ({ name })) };
+    return { exit: 0, text: flags.json ? JSON.stringify(data) : fenceForgeData(data) };
   } catch (error) {
     return { exit: 1, error: `issue #${issue} not read: ${errorText(error)}` };
   }

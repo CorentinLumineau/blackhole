@@ -136,10 +136,6 @@ export const isUnacceptedText = (entry: Pick<QueueIssue, 'accepted_text'> | unde
 export const isTextHeld = (entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): boolean =>
   entry ? awaitsAcceptance(entry) || isUnacceptedText(entry, issue) : !isTrustedAuthor(issue, trusted);
 
-/** Whether an agent may get the text of a row just read, open or closed: its author is trusted, or it is the very text the owner accepted. */
-export const mayReadText = (entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): boolean =>
-  !awaitsAcceptance(entry) && (isTrustedAuthor(issue, trusted) || (entry?.accepted_text !== undefined && !isUnacceptedText(entry, issue)));
-
 /** Strictly later, so an edit in the same second as the acceptance counts as one after it. */
 const isAfter = (at: string | null, edited: string | null): boolean => at !== null && !Number.isNaN(Date.parse(at)) && (edited === null || Date.parse(at) > Date.parse(edited));
 
@@ -156,6 +152,17 @@ export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueCommen
   if (!labelled && said.length === 0) return false;
   const times = await adapter.textTimes(issue.number, ACCEPT_LABEL);
   return [...said, labelled ? times.labelled : null].some((at) => isAfter(at, times.edited));
+}
+
+/**
+ * Whether an agent may get the text of a row just read, open or closed: its author is trusted, or it is the very text the
+ * owner accepted, by the queue or, where no sync has read that yet, by the forge. The claim agrees (`waitsOnForge`), or it
+ * would start a worker that gets no text. An entry that waits goes on waiting until a sync ends it. A failed read throws.
+ */
+export async function mayReadText(adapter: Pick<ForgeAdapter, 'issueComments' | 'textTimes'>, entry: QueueIssue | undefined, issue: ForgeIssue, trusted: ReadonlySet<string>): Promise<boolean> {
+  if (awaitsAcceptance(entry)) return false;
+  if (isTrustedAuthor(issue, trusted) || entry?.accepted_text === textDigest(issue)) return true;
+  return isAcceptedOnForge(adapter, issue);
 }
 
 export type AcceptanceRules = {

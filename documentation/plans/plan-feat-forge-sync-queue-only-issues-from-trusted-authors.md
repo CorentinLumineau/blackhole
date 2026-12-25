@@ -23,7 +23,7 @@ An issue becomes ready work only when its author is trusted. Any other issue sta
 - `scripts/lib/state-write-guard.ts`, `scripts/lib/state-branch.ts`, `schemas/queue.json` (keep the hold, also when two copies of the queue are merged)
 - `scripts/claim.ts`, `scripts/lib/initiative-claim.ts`, `scripts/initiative-claim.ts`, `scripts/lib/route-artifacts.ts`, `scripts/lib/record-route.ts`, `scripts/lib/record-adoption.ts`, `scripts/lib/pareto-order.ts`, `scripts/lib/pareto-score.ts`, `scripts/pareto-score.ts`, `scripts/lib/pr-dependencies.ts`, `scripts/lib/pr-drain.ts`, `scripts/lib/backlog-hygiene.ts`, `scripts/backlog-hygiene.ts` (read the hold)
 - `scripts/lib/campaign-status/` (shows the hold)
-- `scripts/issue-text.ts` (new: how agents read an issue), `workflows/campaign-chains.js` (names it in every prompt)
+- `scripts/issue-text.ts` (new: how agents read an issue), `workflows/campaign-chains.js` (names it in every prompt), `scripts/lib/plan-critic.ts` (a critic that got no text has not run)
 - `src/SKILL.md`, `src/references/`, `src/agents/` (the pages that name these steps)
 - `e2e/scenarios/ingest-outside-author/`, `e2e/behaviours.md`
 

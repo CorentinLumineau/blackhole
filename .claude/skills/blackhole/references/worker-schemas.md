@@ -280,7 +280,8 @@ plan file, and the repo at the plan's `plan_base_commit`; the planner's return a
 | `severity` | `blocker` (built as written, the plan does the wrong thing) \| `major` (the implementer has to guess, or duplicates code) \| `nit`; stored in the ledger as `BLOCK`, `WARN` and `INFO` | yes |
 | `plan_section`, `evidence`, `note` | non-empty string; `evidence` quotes the plan or cites `path:line` | yes |
 
-An empty `findings` list means the plan holds. The record step (`orchestrator-dispatch.md` § Plan Critic) refuses any other shape; the
+When `scripts/issue-text.ts` prints no text of an issue, return `{"findings": [], "not_read": "<what it said>"}`: the audit did not run.
+Without `not_read`, an empty `findings` list means the plan holds. The record step (`orchestrator-dispatch.md` § Plan Critic) refuses any other shape; the
 SubagentStop hook accepts a critic return in place of the planner contract. A ledger row names the lens's V-code (`comprehension`
 `V-DOCFACT-01`, `implementation-readiness` `V-API-01`, `reuse` `V-INT-02`) but keeps the severity the critic gave, not the one of the V-code
 table: that table rates a defect in delivered code, the critic a gap in a plan.

@@ -251,16 +251,15 @@ plus the pre-corruption value of `#868`'s stored `body_hash`.
 
 **Canonical implementation**: `computeBodyHash(title, body)` in `scripts/lib/body-hash.ts`.
 `scripts/compute-body-hash.ts` is its CLI wrapper, for router agents (Bash-only tool access) and for
-`recovery-protocol.md` §8's recompute step. Pipe the issue into it as the forge returns it. Never type
-the title or the body again: an added newline is another hash. On GitHub:
+`recovery-protocol.md` §8's recompute step. Pipe the issue into it as `issue-text.ts` prints it, on every forge. Never type
+the title or the body again: an added newline is another hash.
 
 ```bash
-gh issue view <N> --json title,body | bun run scripts/compute-body-hash.ts
+bun run scripts/issue-text.ts --campaign-dir <abs .blackhole> --issue <N> --json | bun run scripts/compute-body-hash.ts
 ```
 
-The script reads one JSON object with the strings `title` and `body` and ignores every other key. Gitea's
-issue answer has both. GitLab calls the body `description`, so rename it on the way:
-`glab issue view <N> --output json | jq '{title, body: (.description // "")}' | bun run scripts/compute-body-hash.ts`.
+The hash script reads one JSON object with the strings `title` and `body` and ignores every other key. An issue whose text
+waits for the owner (`trusted-authors.md`) gives it nothing to read, so it exits 2 and there is no hash.
 
 **Worked example**:
 

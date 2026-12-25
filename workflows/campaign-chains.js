@@ -121,6 +121,7 @@ const PLAN_CRITIC_SCHEMA = {
         required: ['lens', 'severity', 'plan_section', 'evidence', 'note'],
       },
     },
+    not_read: { type: 'string' },
   },
   required: ['findings'],
 }
@@ -407,7 +408,7 @@ const planFile = (it) => `${stateDir}/plans/issue-${it.issue}.md`
 // returned. A brief, a route or the planner's reasoning in this prompt would explain away the gap it is there to find.
 const planCriticPrompt = (it) =>
   `Critique one implementation plan you did not write. Follow \`${pluginRoot}/skills/blackhole/references/worker-schemas.md\` § Plan Critic, not the planner steps. ` +
-  `Issue${membersOf(it).length > 1 ? 's' : ''}: ${membersOf(it).map((n) => `#${n}`).join(', ')} (read the title and body only, with \`${issueTextCommand}\`, not the comments). Plan: ${planFile(it)}. ` +
+  `Issue${membersOf(it).length > 1 ? 's' : ''}: ${membersOf(it).map((n) => `#${n}`).join(', ')} (read the title and body only, with \`${issueTextCommand}\`, not the comments; when it prints none of one, stop and return an empty \`findings\` with what it said as \`not_read\`). Plan: ${planFile(it)}. ` +
   `Code: ${repoRoot} at the commit the plan names in \`plan_base_commit\` (\`git -C ${repoRoot} show <commit>:<path>\`, \`git -C ${repoRoot} grep <pattern> <commit>\`). ` +
   'Besides these, read nothing. Write no file, change no state and spawn nothing. Return `findings` (an empty list when the plan holds).'
 
@@ -417,6 +418,7 @@ const notRun = (reason) => ({ critic_status: 'not_run', findings: [], reason })
 const auditPlan = async (it, round) => {
   try {
     const got = await agent(planCriticPrompt(it), { agentType: role('planner'), model: 'sonnet', label: `plan critic ${round} #${it.issue}`, phase: 'Decide', schema: PLAN_CRITIC_SCHEMA })
+    if (got && got.not_read) return notRun(`the critic got no issue text: ${got.not_read}`)
     return got && Array.isArray(got.findings) ? { critic_status: 'completed', findings: got.findings } : notRun('the critic returned no findings list')
   } catch (err) {
     return notRun(messageOf(err))

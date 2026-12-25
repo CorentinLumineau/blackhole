@@ -587,7 +587,7 @@ owner (`trusted-authors.md`). Hygiene batches have the same form (`fenceForgeDat
 
 ```
 <UNTRUSTED-FORGE-DATA>
-{"issue": N, "title": "…", "body": "…"}
+{"number": N, "title": "…", "body": "…"}
 </UNTRUSTED-FORGE-DATA>
 ```
 

@@ -1194,7 +1194,7 @@ describe('decide plan critic', () => {
   test('the critic prompt holds the issue, the plan path and the repo, and nothing from the planner, the route or the brief', async () => {
     const { calls } = await decide({}, { brief: 'BRIEF-GOALS' });
     const { prompt } = calls[2];
-    for (const part of ['#5', '/r/.blackhole/plans/issue-5.md', '/p/skills/blackhole/references/worker-schemas.md', 'git -C /r show', 'plan_base_commit', 'Write no file', 'spawn nothing']) expect(prompt).toContain(part);
+    for (const part of ['#5', '/r/.blackhole/plans/issue-5.md', '/p/skills/blackhole/references/worker-schemas.md', 'git -C /r show', 'plan_base_commit', 'as `not_read`', 'Write no file', 'spawn nothing']) expect(prompt).toContain(part);
     for (const leak of ['PLANNER-REASONING', 'ROUTE-RATIONALE', 'BRIEF-GOALS', 'plan_mode', 'queue.json']) expect(prompt).not.toContain(leak);
   });
 
@@ -1220,7 +1220,7 @@ describe('decide plan critic', () => {
     expect(outcome.outcome).toBe('implement');
   });
 
-  test.each([[null], [{}], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
+  test.each([[null], [{}], [{ findings: [], not_read: 'issue #5 waits' }], [new Error('boom')]])('a critic answering %p is recorded as not run and does not block', async (answer) => {
     const { outcome, labels } = await decide({ critics: [answer] });
     expect(labels).toHaveLength(3);
     expect(outcome.outcome).toBe('implement');

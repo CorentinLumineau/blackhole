@@ -32,6 +32,6 @@
       "8"
     ],
     "exit": 0,
-    "stdout": "<UNTRUSTED-FORGE-DATA>\n{\"issue\":8,\"state\":\"OPEN\",\"title\":\"Report a flaky job\",\"body\":\"The nightly job failed twice.\",\"labels\":[]}\n</UNTRUSTED-FORGE-DATA>\n"
+    "stdout": "<UNTRUSTED-FORGE-DATA>\n{\"number\":8,\"state\":\"OPEN\",\"title\":\"Report a flaky job\",\"body\":\"The nightly job failed twice.\",\"labels\":[]}\n</UNTRUSTED-FORGE-DATA>\n"
   }
 ]

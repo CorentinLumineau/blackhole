@@ -35,8 +35,9 @@ and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 1. `bun scripts/forge-scope.ts list gh issue list --state open --json number,labels --limit 1000`
    (without `--limit` the forge CLI returns the 30 newest). A list of exactly `1000` rows is truncated:
-   raise the limit and read it again before you compare anything. Then read title and body of the issues that
-   have a queue entry with neither `awaiting_acceptance` nor `accepted_text`, and of no other (`trusted-authors.md`).
+   raise the limit and read it again before you compare anything. Then read title and body, with
+   `scripts/issue-text.ts` (`trusted-authors.md`), of the issues that have a queue entry with neither
+   `awaiting_acceptance` nor `accepted_text`, and of no other. Leave out one it prints no text of.
 2. `queue.json` for `touch_paths`, `phase`, `status`, `awaiting_acceptance` and `accepted_text` (read only — not for post-merge signals)
 3. Repo Glob/Grep for stale-referent verification
 
@@ -49,7 +50,7 @@ Flag pair `(A, B)` when **both**:
 2. `touch_paths` intersection non-empty **or** both bodies cite a common backtick-quoted path
    prefix (longest shared path segment ≥ 3 path components).
 
-**Verification (`V-HUNT-01`)**: re-fetch both issue bodies via `gh issue view`; recompute scores;
+**Verification (`V-HUNT-01`)**: read both issues again with the same command; recompute scores;
 only `CONFIRMED` when both predicates hold on the fresh read.
 
 **Filing**: propose consolidation via `[Kaizen]` issue (link both issues, recommend keep/close

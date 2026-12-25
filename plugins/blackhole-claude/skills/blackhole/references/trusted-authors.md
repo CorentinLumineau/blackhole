@@ -41,7 +41,11 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:?blackhole plugin root un
 It reads the issue once, judges the text it just read, and prints that text fenced (`forge-sync.md` § UNTRUSTED-FORGE-DATA). When the text is
 neither a trusted author's nor the one the owner accepted, also because it was edited after the claim, it exits 1 and prints none of it. Then
 give the issue to no agent, stop a worker that is on it, and leave the rest to the next sync. A worker that gets no text returns the issue as
-not read.
+not read. An acceptance newer than the last sync counts here as it does for the claim, unless the entry still waits: then the sync comes first.
+
+A script that takes the issue as JSON gets it from the same command with `--json`, which leaves the fence off: pipe it into
+`compute-body-hash.ts` (`queue-dag.md` § `body_hash` algorithm), or write it to the `<issue.json>` of `audit-route.ts` and `prior-verdict.ts`.
+On exit 1 there is no such file: go no further with the issue. An agent never gets the form without the fence.
 
 The sync alone writes `awaiting_acceptance`, `accepted_text` and `held_from`. The state write guard refuses such an entry as `ready`,
 `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim reads the
