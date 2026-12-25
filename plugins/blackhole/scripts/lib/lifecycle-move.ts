@@ -31,8 +31,9 @@ export function moveEntry(queue: QueueJson, move: Move, at: string): Moved {
       if (move.to !== 'in-flight') delete changed.dispatch;
       return changed;
     };
-    // The start of work is not put under a wait for acceptance: the write guard has to see it, to refuse it.
-    const after = move.to === 'in-flight' ? change(entry) : underHold(entry, change);
+    // The start of work is not put under a wait for acceptance: the write guard has to see it with the mark, to refuse it.
+    const started = awaitsAcceptance(entry) ? { ...entry, awaiting_acceptance: true as const } : entry;
+    const after = move.to === 'in-flight' ? change(started) : underHold(entry, change);
     next.issues![String(move.issue)] = after;
     return { queue: { ...next, refreshed_at: at }, moved: `#${move.issue}`, from, ...(after.status === 'blocked' && awaitsAcceptance(after) ? { waits: true as const } : {}) };
   }

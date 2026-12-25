@@ -39,9 +39,12 @@ describe('moveEntry', () => {
     expect(closed.queue.issues!['7']).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
   });
 
-  test('the start of work on an entry that waits for acceptance is left for the write guard to refuse', () => {
-    const held = { issues: { '7': asHeld({ status: 'ready', phase: 'implement', notes: null }, OUTSIDE_AUTHOR) } } as QueueJson;
-    expect(moveEntry(held, { kind: 'issue', issue: 7, to: 'in-flight' }, AT).queue.issues!['7']).toMatchObject({ status: 'in-flight', awaiting_acceptance: true });
+  test.each([
+    ['the mark', asHeld({ status: 'ready', phase: 'implement', notes: null }, OUTSIDE_AUTHOR)],
+    ['the note of an earlier version alone', { status: 'blocked', notes: OUTSIDE_AUTHOR }],
+  ])('the start of work on an entry that waits for acceptance, by %s, is left for the write guard to refuse', (_name, entry) => {
+    const held = { issues: { '7': entry } } as QueueJson;
+    expect(moveEntry(held, { kind: 'issue', issue: 7, to: 'in-flight', notes: 'n' }, AT).queue.issues!['7']).toMatchObject({ status: 'in-flight', awaiting_acceptance: true });
   });
 
   test('a milestone and an initiative move, a pause keeps its reason and a resume drops it', () => {

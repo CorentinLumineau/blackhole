@@ -13,8 +13,8 @@ Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` 
   worker was on is named there with `stop its worker`: stop that worker.
 - **On GitHub the owner accepts it on the issue**, in one of two ways, and later than the last edit of its title or body. The next sync
   queues it. Never set the label, post the comment or promote the entry yourself.
-  - A comment by an owner, member or collaborator with a line that is only `Owner decision PD-0`, not indented and with no code
-    block or HTML before it.
+  - A comment by an owner, member or collaborator whose first line is only `Owner decision PD-0`, as plain text and not
+    indented. Anything else they want to say goes below it.
   - The label `ready`, set by a person who is not the author of the issue; one a bot or a workflow sets accepts nothing, nor does one that was
     taken off since.
   - Where GraphQL is blocked (`forge-channels.md`) the sync cannot read when the text was last edited, says `the acceptance of #N not read`, and

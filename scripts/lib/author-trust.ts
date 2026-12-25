@@ -17,15 +17,10 @@ export const ACCEPT_LABEL = 'ready';
 /** The id of the owner decision that does the same, as a comment. */
 export const ACCEPT_DECISION = 'PD-0';
 
-/** What can make a later line of a comment part of a code block or an HTML comment. Where one ends is for Markdown to say, so none may stand before the phrase. */
-const MAY_ENCLOSE = /```|~~~|</;
-const ACCEPT_LINE = new RegExp(`^ {0,3}Owner decision ${ACCEPT_DECISION}[ \\t]*\\.?[ \\t]*\\r?$`, 'im');
+const ACCEPT_LINE = new RegExp(`^(?:[ \\t]*\\r?\\n)*Owner decision ${ACCEPT_DECISION}[ \\t]*\\.?[ \\t]*(?:\\r?\\n|$)`, 'i');
 
-/** Whether a comment accepts the issue: the phrase alone on a line, so a quote of it or a sentence about it does not. */
-export const isAcceptComment = (body: string): boolean => {
-  const at = body.search(ACCEPT_LINE);
-  return at >= 0 && !MAY_ENCLOSE.test(body.slice(0, at));
-};
+/** Whether a comment accepts the issue: the phrase alone on its first line. On a later one, what stands before it can make it code, a quote or a hidden part, and only a Markdown parser knows. */
+export const isAcceptComment = (body: string): boolean => ACCEPT_LINE.test(body);
 
 /** The hold notes. They start with `awaiting-owner:`, so every reader of an owner gate knows them. */
 export const OUTSIDE_AUTHOR = `awaiting-owner: filed by an outside account, label it \`${ACCEPT_LABEL}\` to accept it`;
@@ -203,7 +198,8 @@ export function acceptanceOf(issue: ForgeIssue, entry: QueueIssue | undefined, {
 
 /**
  * Whether an issue about to be worked waits for the owner by what the forge says now: one no sync has judged, or one whose
- * accepted text was edited since. A number the forge does not know waits for nothing.
+ * accepted text was edited since. Any other entry is left to the sync that starts each turn; should an earlier version have
+ * queued it, its worker gets no text (`mayReadText`). A number the forge does not know waits for nothing.
  */
 export async function waitsOnForge(adapter: ForgeAdapter, issue: number, entry: QueueIssue | undefined, trusted: ReadonlySet<string>, onUnread: (what: string, error: unknown) => void): Promise<boolean> {
   if (awaitsAcceptance(entry)) return true;
