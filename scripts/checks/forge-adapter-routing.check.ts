@@ -135,11 +135,6 @@ const tokensHaveBareForgeCliSpawn = (tokens: TsToken[], wrappers: Set<string>, c
   return false;
 };
 
-export const contentHasBareForgeCliSpawn = (content: string, cli: string): boolean => {
-  const tokens = tokenizeTsSource(content);
-  return tokensHaveBareForgeCliSpawn(tokens, findDynamicWrappers(tokens), cli);
-};
-
 export const findBareForgeCliSpawns = (files: string[]): string[] => {
   const violations: string[] = [];
   for (const file of files) {
@@ -179,5 +174,3 @@ const checkBareForgeCliSpawns = (): CheckResult => {
 export function runChecks(): CheckResult[] {
   return [checkBareForgeCliSpawns()];
 }
-
-export const findBareGhSpawns = findBareForgeCliSpawns;

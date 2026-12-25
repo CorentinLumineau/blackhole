@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import {
   formatAgyNotFoundReason,
+  mergeNormalizedWindows,
   parseAgyUsage,
   parseAgyUsageGroups,
   resolveAgyBin,
   resolveAgyUsageGroup,
   runAgyUsage,
+  type WindowMap,
 } from './agy-usage.ts';
 
 const NOW = 1_800_000_000;
@@ -481,5 +483,74 @@ describe('resolveAgyUsageGroup', () => {
     [{}, null],
   ])('%o resolves to %s', (env, group) => {
     expect(resolveAgyUsageGroup(env)).toBe(group);
+  });
+});
+
+describe('mergeNormalizedWindows', () => {
+  test('merges five_hour and seven_day windows and ignores per-model windows', () => {
+    const windows: WindowMap = {};
+    mergeNormalizedWindows(
+      {
+        plan: 'max',
+        windows: [
+          { name: 'five_hour', used_pct: 25, resets_at: NOW + 3600 },
+          { name: 'seven_day', used_pct: 60, resets_at: NOW + 86400 * 3 },
+          { name: 'seven_day_opus', used_pct: 90, resets_at: NOW + 86400 * 3 },
+        ],
+      },
+      windows,
+    );
+    expect(windows).toEqual({
+      five_hour: { name: 'five_hour', used_pct: 25, resets_at: NOW + 3600 },
+      seven_day: { name: 'seven_day', used_pct: 60, resets_at: NOW + 86400 * 3 },
+    });
+  });
+
+  test('merges desktop rate_limits payloads into WindowMap', () => {
+    const windows: WindowMap = {};
+    mergeNormalizedWindows(
+      {
+        rate_limits: {
+          five_hour: { utilization: 0.35, resets_at: NOW + 1800 },
+          seven_day: { used_percentage: 15, resetsAt: NOW + 86400 * 2 },
+        },
+      },
+      windows,
+    );
+    expect(windows).toEqual({
+      five_hour: { name: 'five_hour', used_pct: 35, resets_at: NOW + 1800 },
+      seven_day: { name: 'seven_day', used_pct: 15, resets_at: NOW + 86400 * 2 },
+    });
+  });
+
+  test('ignores UsageFileError for non-normalized payloads without mutating windows', () => {
+    const existing = { name: 'five_hour', used_pct: 12, resets_at: NOW + 600 };
+    const windows: WindowMap = { five_hour: existing };
+    mergeNormalizedWindows({ unrelated: true }, windows);
+    mergeNormalizedWindows({ windows: [{ name: 'five_hour', used_pct: 999, resets_at: NOW + 60 }] }, windows);
+    expect(windows).toEqual({ five_hour: existing });
+  });
+
+  test('rethrows non-UsageFileError exceptions from payload inspection', () => {
+    const hostile = Object.defineProperty({}, 'plan', {
+      enumerable: true,
+      get() {
+        throw new TypeError('unexpected getter failure');
+      },
+    });
+    expect(() => mergeNormalizedWindows(hostile, {})).toThrow(new TypeError('unexpected getter failure'));
+  });
+
+  test('parseAgyUsage skips normalized-window merge when scoped to a group', () => {
+    const payload = JSON.stringify({
+      plan: 'pro',
+      windows: [{ name: 'five_hour', used_pct: 40, resets_at: NOW + 3600 }],
+    });
+    expect(parseAgyUsage(payload, '', NOW).windows).toEqual([
+      { name: 'five_hour', used_pct: 40, resets_at: NOW + 3600 },
+    ]);
+    const scoped = parseAgyUsage(payload, '', NOW, { group: 'gemini' });
+    expect(scoped.windows).toEqual([]);
+    expect(scoped.reason).toContain('group "gemini"');
   });
 });

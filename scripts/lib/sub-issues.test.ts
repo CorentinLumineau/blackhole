@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { DEFAULT_GH_CONCURRENCY } from './forge-adapter/cli.ts';
 import type { ForgeAdapter } from './forge-adapter/types.ts';
 import {
+  applyAndVerifySubIssueOps,
   parentsToRead,
   planSubIssues,
   syncSubIssues,
@@ -85,6 +86,74 @@ describe('parentsToRead', () => {
   });
 });
 
+describe('applyAndVerifySubIssueOps', () => {
+  test('applies mutations in order and reads back each touched parent once', async () => {
+    const children: Record<number, number[]> = { 1: [5], 2: [] };
+    const log: string[] = [];
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async (parent) => {
+        log.push(`read ${parent}`);
+        return { supported: true, children: children[parent] ?? [] };
+      },
+      addSubIssue: async (parent, child) => {
+        log.push(`add ${parent} ${child}`);
+        children[parent] = [...(children[parent] ?? []), child];
+      },
+      removeSubIssue: async (parent, child) => {
+        log.push(`remove ${parent} ${child}`);
+        children[parent] = (children[parent] ?? []).filter((x) => x !== child);
+      },
+    };
+
+    await applyAndVerifySubIssueOps(adapter, [
+      { op: 'remove', parent: 1, child: 5 },
+      { op: 'add', parent: 2, child: 5 },
+      { op: 'add', parent: 2, child: 6 },
+    ]);
+
+    expect(log).toEqual(['remove 1 5', 'add 2 5', 'add 2 6', 'read 1', 'read 2']);
+  });
+
+  test('does nothing when ops is empty', async () => {
+    const log: string[] = [];
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async (parent) => {
+        log.push(`read ${parent}`);
+        return { supported: true, children: [] };
+      },
+      addSubIssue: async (parent, child) => void log.push(`add ${parent} ${child}`),
+      removeSubIssue: async (parent, child) => void log.push(`remove ${parent} ${child}`),
+    };
+
+    await applyAndVerifySubIssueOps(adapter, []);
+    expect(log).toEqual([]);
+  });
+
+  test('throws when an added child does not read back under its parent', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({ supported: true, children: [] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'add', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#5 did not read back as a sub-issue of #1');
+  });
+
+  test('throws when a removed child still reads back under its parent', async () => {
+    const adapter: Pick<ForgeAdapter, 'getSubIssues' | 'addSubIssue' | 'removeSubIssue'> = {
+      getSubIssues: async () => ({ supported: true, children: [5] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    };
+
+    await expect(
+      applyAndVerifySubIssueOps(adapter, [{ op: 'remove', parent: 1, child: 5 }]),
+    ).rejects.toThrow('#5 did not read back as removed of #1');
+  });
+});
+
 describe('syncSubIssues', () => {
   function adapter(supported = true) {
     const children: Record<number, number[]> = { 1: [] };
@@ -112,6 +181,20 @@ describe('syncSubIssues', () => {
     expect(f.log).toEqual(['add 1 5']);
     expect(r.errors).toEqual([]);
     expect(next['5']).toMatchObject({ epic_parent: 1, forge_parent: { synced: 1, read_at: 't' } });
+  });
+
+  test('read-back failure marks row unapplied, records the error, and leaves next unsynced', async () => {
+    const a = {
+      forge: 'github',
+      getSubIssues: async () => ({ supported: true, children: [] }),
+      addSubIssue: async () => {},
+      removeSubIssue: async () => {},
+    } as unknown as ForgeAdapter;
+    const next: Record<string, SubIssueEntry> = { '5': q(1) };
+    const r = await syncSubIssues(a, { '5': q(1) }, next, 't');
+    expect(r.rows[0]).toMatchObject({ child: 5, action: 'push', applied: false });
+    expect(r.errors).toEqual(['#5: writing sub-issues failed: #5 did not read back as a sub-issue of #1']);
+    expect(next['5']).toEqual(q(1));
   });
 
   test('children in sync take their turn: two syncs read all of 25 parents, a dry run records no read', async () => {
