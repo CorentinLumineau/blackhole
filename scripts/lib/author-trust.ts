@@ -61,6 +61,13 @@ export function withoutHold<T extends QueueIssue>(entry: T): T {
   return { ...rest, status: entry.status === 'blocked' ? (before?.status ?? 'ready') : entry.status, notes: before?.notes ?? null } as T;
 }
 
+/** The hold note of an entry that waits. */
+export const holdNoteOf = (entry: QueueIssue): string => (isAcceptanceNote(entry.notes) ? (entry.notes as string) : OUTSIDE_AUTHOR);
+
+/** `change` applied to what lies under the hold. A writer of a note or a status goes through this, or its note would end up joined to the hold note. */
+export const underHold = <T extends QueueIssue>(entry: T, change: (entry: T) => T): T =>
+  awaitsAcceptance(entry) ? asHeld(change(withoutHold(entry)), holdNoteOf(entry)) : change(entry);
+
 /** `trusted_authors` of the campaign config, lowercased: exact forge logins (`renovate[bot]`). Absent is an empty list. */
 export function readTrustedAuthors(config: { trusted_authors?: unknown }): ReadonlySet<string> {
   const list = config.trusted_authors ?? [];

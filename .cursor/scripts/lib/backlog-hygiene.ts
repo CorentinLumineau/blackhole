@@ -245,9 +245,9 @@ function protectedIssueReason(issue: ForgeIssue, { queue, peerClaims, trusted }:
   return null;
 }
 
-/** Forge text for a prompt. `<` is escaped, so the text cannot close the fence it stands in. */
+/** Forge text for a prompt. `<` is escaped, so the text cannot close the fence it stands in, and so are the two line separators JSON leaves raw, so it stays one line. */
 export const fenceForgeData = (data: unknown): string =>
-  `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/</g, '\\u003c')}\n</UNTRUSTED-FORGE-DATA>`;
+  `<UNTRUSTED-FORGE-DATA>\n${JSON.stringify(data).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}\n</UNTRUSTED-FORGE-DATA>`;
 
 const ISSUE_MENTION = /#([1-9]\d*)/g;
 

@@ -267,7 +267,8 @@ gh pr list --repo <owner/name> --state merged --search "<keyword> merged:>=<YYYY
 
 Abort without opening a PR and release the claim when `<N>` is closed, is a split parent
 (queue.json holds entries whose `epic_parent` is `<N>`, or a comment on `<N>` lists child issues:
-`gh issue view <N> --json comments`, counting only a comment whose `authorAssociation` is `OWNER`, `MEMBER` or `COLLABORATOR` or whose author is in `trusted_authors`), carries another lane's `in-progress:*` label, or an open or
+`gh api repos/<owner/name>/issues/<N>/comments --paginate --jq '.[] | select((.author_association | IN("OWNER","MEMBER","COLLABORATOR")) or (.user.login | IN("<each login of trusted_authors>"))) | .body'`,
+which prints only the comments of trusted authors), carries another lane's `in-progress:*` label, or an open or
 just-merged PR already fixes `<N>` or makes the same change to the target files or symbols (the
 keyword search catches non-linked `chore/*` and `kaizen/*` PRs). A claimed issue (own lane's
 `in-progress:*` label, `orchestrator-dispatch.md` claim labels) legitimately lacks `ready` and

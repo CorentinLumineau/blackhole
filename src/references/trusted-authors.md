@@ -47,7 +47,8 @@ A script that takes the issue as JSON gets it from the same command with `--json
 `compute-body-hash.ts` (`queue-dag.md` § `body_hash` algorithm), or write it to the `<issue.json>` of `audit-route.ts` and `prior-verdict.ts`.
 On exit 1 there is no such file: go no further with the issue. An agent never gets the form without the fence.
 
-The sync alone writes `awaiting_acceptance`, `accepted_text` and `held_from`. The state write guard refuses such an entry as `ready`,
+The sync alone starts and ends the wait (`awaiting_acceptance`, `accepted_text`); a script that records a CI limit, a split or its answer meanwhile
+writes it to `held_from`. The state write guard refuses such an entry as `ready`,
 `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim reads the
 forge for an issue that has no entry yet, and for an accepted one, and judges the text of that moment; an edit after the claim is seen by the
 next read of the text and by the next sync, which names the worker to stop. For the sync and the claim, an open pull request from a fork counts only when its author is trusted:

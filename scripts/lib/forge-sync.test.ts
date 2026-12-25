@@ -347,6 +347,40 @@ describe('syncQueue — reconcile', () => {
     expect(r.closed).toEqual([2, 3]);
   });
 
+  test('a merge resets the round count and keeps its last value as rounds_to_lgtm', () => {
+    const merge = (entry: Record<string, unknown>) =>
+      sync({
+        queue: { issues: { '3': { title: 'three', phase: 'review', status: 'in-flight', pr: 30, ...entry } } },
+        issues: [issue(3, { state: 'CLOSED' })],
+        prs: [pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+      }).queue.issues['3'];
+    expect(merge({ review_iteration: 2 })).toMatchObject({ status: 'merged', review_iteration: 0, rounds_to_lgtm: 2 });
+    expect(merge({ review_iteration: 2, rounds_to_lgtm: 3 })).toMatchObject({ review_iteration: 0, rounds_to_lgtm: 3 });
+    expect('rounds_to_lgtm' in merge({})!).toBe(false);
+  });
+
+  test('an entry the campaign already marked merged has its round count settled too', () => {
+    const settled = (entry: Record<string, unknown>) =>
+      sync({
+        queue: { issues: { '3': { title: 'three', phase: 'done', status: 'merged', pr: 30, ...entry } } },
+        issues: [issue(3, { state: 'CLOSED' })],
+        prs: [pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+      }).queue.issues['3']!;
+    expect(settled({ review_iteration: 2 })).toMatchObject({ status: 'merged', review_iteration: 0, rounds_to_lgtm: 2 });
+    expect(settled({ review_iteration: 2, rounds_to_lgtm: 3 })).toMatchObject({ review_iteration: 0, rounds_to_lgtm: 3 });
+    expect('rounds_to_lgtm' in settled({ review_iteration: 0 })).toBe(false);
+  });
+
+  test('the rounds of the linked pull request are not those of another one that finishes the issue', () => {
+    const done = sync({
+      queue: { issues: { '3': { title: 'three', phase: 'review', status: 'in-flight', pr: 12, review_iteration: 3 } } },
+      issues: [issue(3, { state: 'CLOSED' })],
+      prs: [pr(12), pr(30, { state: 'MERGED', mergedAt: '2026-11-16T00:00:00Z', body: 'Fixes #3' })],
+    }).queue.issues['3']!;
+    expect(done).toMatchObject({ status: 'merged', pr: 30, review_iteration: 0 });
+    expect('rounds_to_lgtm' in done).toBe(false);
+  });
+
   test('moving an entry to merged or closed drops its dispatch stamp', () => {
     const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: '2026-11-16T00:00:00Z' };
     const stamped = { issues: {
@@ -889,6 +923,49 @@ describe('syncQueue — linked PR reconcile', () => {
     expect('pr_facts' in r.queue.issues['42']).toBe(false);
     expect(r.released).toEqual([{ issue: 42, pr: 5825 }]);
     expect(r.landed).toEqual([]);
+  });
+
+  test('the rounds of a pull request closed unmerged do not count for the next one', () => {
+    const r = sync({ queue: queue({ review_iteration: 3 }), issues: [issue(42)], prs: [closedUnmerged] });
+    expect(r.queue.issues['42']!.review_iteration ?? 0).toBe(0);
+  });
+
+  const ciLimit = 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #5825';
+
+  test('exhausted CI fix rounds end with their pull request, and another question on the issue stays', () => {
+    const closed = (notes: string) => sync({ queue: queue({ status: 'blocked', notes, review_iteration: 3 }), issues: [issue(42)], prs: [closedUnmerged] });
+    const alone = closed(ciLimit);
+    expect(alone.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825', review_iteration: 0 });
+    expect(alone.released).toEqual([{ issue: 42, pr: 5825 }]);
+    const beside = closed(`${ciLimit}; awaiting-user: scope`);
+    expect(beside.queue.issues['42']).toMatchObject({ pr: null, status: 'blocked', notes: 'awaiting-user: scope', review_iteration: 0 });
+  });
+
+  test('exhausted CI fix rounds do not hold the next pull request of the issue', () => {
+    const next = sync({ queue: queue({ status: 'blocked', notes: ciLimit, review_iteration: 3 }), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/other' }), pr(5830, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(next.queue.issues['42']).toMatchObject({ pr: 5830, status: 'ready', notes: null, review_iteration: 0 });
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['without a verdict', {}],
+    ['beside a verdict', { last_review: { status: 'approved', head_sha: 'zzz', at: 't' } }],
+  ])('exhausted CI fix rounds noted before the link end with the pull request they name, %s', (_name, own) => {
+    const entry = { pr: null, status: 'blocked', phase: 'review', notes: ciLimit, review_iteration: 3, last_ci_fix: { pr: 5825, head_sha: 'zzz', at: 't' }, ...own };
+    expect(prsOutsideWindow(queue(entry), [issue(42)], [])).toEqual([5825]);
+    const closed = sync({ queue: queue(entry), issues: [issue(42)], prs: [closedUnmerged] });
+    expect(closed.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825', review_iteration: 0 });
+    expect(closed.queue.issues['42']).not.toHaveProperty('last_ci_fix');
+    const next = sync({ queue: queue(entry), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/other' }), pr(5830, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(next.queue.issues['42']).toMatchObject({ pr: 5830, status: 'ready', notes: null, review_iteration: 0 });
+    const linked = sync({ queue: queue(entry), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(linked.queue.issues['42']).toMatchObject({ pr: 5825, status: 'blocked', notes: ciLimit, review_iteration: 3 });
+  });
+
+  test('rounds that name another pull request are not those of the one that finishes the issue', () => {
+    const entry = { pr: null, status: 'blocked', notes: ciLimit, review_iteration: 3, last_ci_fix: { pr: 5825, head_sha: 'zzz', at: 't' } };
+    const done = sync({ queue: queue(entry), issues: [issue(42, { state: 'CLOSED' })], prs: [pr(5830, { state: 'MERGED', body: 'Closes #42', mergedAt: NOW })] });
+    expect(done.queue.issues['42']).toMatchObject({ status: 'merged', pr: 5830, review_iteration: 0 });
+    expect(done.queue.issues['42']).not.toHaveProperty('rounds_to_lgtm');
   });
 
   const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
@@ -1782,6 +1859,13 @@ describe('syncQueue — blocked-entry recheck', () => {
     const r = sync({ queue: parked(), issues: [issue(78)], blockedRecheck: recheck() });
     expect(r.queue.issues['78']).toMatchObject({ status: 'ready', notes: 'recheck-released owner-decision PD-5', recheck_decision: 'PD-5' });
     expect(r.rechecked).toEqual([{ issue: 78, reason: 'owner-decision', ref: 'PD-5' }]);
+  });
+
+  test.each(['', '; merge-order cycle with #9'])('exhausted CI fix rounds are released by neither an older decision nor a blocker that landed%s', (beside) => {
+    const notes = `awaiting-user: CI fix rounds exhausted at 3/3 on PR #90${beside}`;
+    const r = sync({ queue: queueOf({ '78': { notes, pr: 90, review_iteration: 3 } }), issues: [issue(78), issue(9, { state: 'CLOSED' })], blockedRecheck: recheck() });
+    expect(r.queue.issues['78']).toMatchObject({ status: 'blocked', notes, review_iteration: 3 });
+    expect(r.rechecked).toEqual([]);
   });
 
   test('issue 2869: a released entry keeps its low-ROI marker', () => {

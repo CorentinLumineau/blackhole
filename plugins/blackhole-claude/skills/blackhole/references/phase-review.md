@@ -22,11 +22,12 @@ Binding: [review-core.md](review-core.md), [reviewer-schemas.md](reviewer-schema
   - [ ] Issue #485: if `unresolved_recheck` (worker-schemas.md § Review aggregate) is non-empty, do not silently proceed as a normal changes_requested iteration — surface it to the coordinator via the existing blocked-iteration/escalation path (review-core.md § Review convergence)
 - [ ] V-ADA-01/V-ADA-05 findings: `record-review.ts` dedups by (vcode, file) ignoring issue_ref — it skips the append if an open/deferred row already exists for that (vcode, file) under any issue_ref (see findings-ledger.md).
 - [ ] BLOCK → `record-review.ts` increments review_iteration; back to phase implement (see review-core.md § Review convergence); the fix round continues the warm implementer when `orchestrator-delegation.md` § Fix-round continuation (SendMessage) holds
+- [ ] The fix changed only the PR body → `scripts/settle-review.ts --answer body-fixed` (review-core.md § Settling a verdict on the same head), then review again
 - [ ] Round limit reached → `rethink` verdict, escalate to coordinator (`AskQuestion`, review-iteration
   escalation gate class per `clarify-gates.md` § Gate Content Contract (R-003)): What — the
   PR/issue and its open BLOCK findings; Why — the round limit in review-core.md § Review convergence;
   Evidence — the finding ids still open, from the ledger; Options — re-plan / accept and defer /
-  manual fix, each with its consequence.
+  manual fix, each with its consequence. Record the answer with `scripts/settle-review.ts` (`replan` / `accept` / `manual-fix`).
 - [ ] WARN → fix in PR OR defer (file issue + ledger deferred_to_issue)
 - [ ] Docs-only PR (determined by `reviewer.md` § Docs-Only Execution Mode Compliance's plan-first detection — file-extension match is a no-plan fallback only, not restated here) → orchestrator direct review, still run review-aggregate.ts with `--direct-review`
 - [ ] LGTM (aggregate lgtm: true) → proceed to phase loop (merge); review durable artifact promotion runs at merge step 2.5 (`phase-loop.md`, `implementer.md` § Promote Review Artifact) — not during this phase

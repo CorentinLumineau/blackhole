@@ -61,6 +61,13 @@ export function withoutHold<T extends QueueIssue>(entry: T): T {
   return { ...rest, status: entry.status === 'blocked' ? (before?.status ?? 'ready') : entry.status, notes: before?.notes ?? null } as T;
 }
 
+/** The hold note of an entry that waits. */
+export const holdNoteOf = (entry: QueueIssue): string => (isAcceptanceNote(entry.notes) ? (entry.notes as string) : OUTSIDE_AUTHOR);
+
+/** `change` applied to what lies under the hold. A writer of a note or a status goes through this, or its note would end up joined to the hold note. */
+export const underHold = <T extends QueueIssue>(entry: T, change: (entry: T) => T): T =>
+  awaitsAcceptance(entry) ? asHeld(change(withoutHold(entry)), holdNoteOf(entry)) : change(entry);
+
 /** `trusted_authors` of the campaign config, lowercased: exact forge logins (`renovate[bot]`). Absent is an empty list. */
 export function readTrustedAuthors(config: { trusted_authors?: unknown }): ReadonlySet<string> {
   const list = config.trusted_authors ?? [];
@@ -141,8 +148,9 @@ const isAfter = (at: string | null, edited: string | null): boolean => at !== nu
 
 /**
  * Whether the owner accepted the text the row holds: with the label, or with a comment (`isAcceptComment`), after the text
- * was last edited. The times are read after the row, so an edit in between accepts nothing. A read that fails throws. On a
- * forge without `ForgeAdapter.textTimes` nothing accepts.
+ * was last edited. The times are read after the row, and the text may have changed and been accepted in between, so they
+ * count only when the text read with them is the one of the row. A read that fails throws. On a forge without
+ * `ForgeAdapter.textTimes` nothing accepts.
  */
 export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueComments' | 'textTimes'>, issue: ForgeIssue): Promise<boolean> {
   if (!adapter.textTimes) return false;
@@ -151,6 +159,7 @@ export async function isAcceptedOnForge(adapter: Pick<ForgeAdapter, 'issueCommen
   const said = comments.filter((c) => isOwnerAssociation(c.authorAssociation) && isAcceptComment(c.body)).map((c) => c.createdAt);
   if (!labelled && said.length === 0) return false;
   const times = await adapter.textTimes(issue.number, ACCEPT_LABEL);
+  if (textDigest(times) !== textDigest(issue)) return false;
   return [...said, labelled ? times.labelled : null].some((at) => isAfter(at, times.edited));
 }
 

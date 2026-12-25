@@ -5,6 +5,8 @@ export type TextTimes = Awaited<ReturnType<NonNullable<ForgeAdapter['textTimes']
 const TEXT_TIMES_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     issue(number: $number) {
+      title
+      body
       lastEditedAt
       author { login }
       timelineItems(last: 100, itemTypes: [LABELED_EVENT, RENAMED_TITLE_EVENT]) {
@@ -20,7 +22,7 @@ const TEXT_TIMES_QUERY = `query($owner: String!, $name: String!, $number: Int!) 
 
 type Actor = { login: string } | null;
 type TimelineNode = { __typename: string; createdAt: string; actor?: { __typename: string; login: string } | null; label?: { name: string } };
-type TextTimesAnswer = { data?: { repository?: { issue?: { lastEditedAt: string | null; author: Actor; timelineItems: { nodes: TimelineNode[] } } | null } | null } };
+type TextTimesAnswer = { data?: { repository?: { issue?: { title: string; body: string; lastEditedAt: string | null; author: Actor; timelineItems: { nodes: TimelineNode[] } } | null } | null } };
 
 /** The GraphQL request behind GitHub's `textTimes`; its REST rows carry no edit time. */
 export const textTimesRequest = (repo: string, number: number): { query: string; variables: { owner: string; name: string; number: number } } => {
@@ -37,5 +39,5 @@ export function readTextTimes(answer: TextTimesAnswer, label: string): TextTimes
   const { nodes } = issue.timelineItems;
   const byOthers = nodes.filter((n) => n.__typename === 'LabeledEvent' && n.label?.name === label && n.actor?.__typename === 'User' && n.actor.login !== issue.author?.login);
   const renames = nodes.filter((n) => n.__typename === 'RenamedTitleEvent');
-  return { edited: latest([issue.lastEditedAt, ...renames.map((n) => n.createdAt)]), labelled: latest(byOthers.map((n) => n.createdAt)) };
+  return { title: issue.title, body: issue.body, edited: latest([issue.lastEditedAt, ...renames.map((n) => n.createdAt)]), labelled: latest(byOthers.map((n) => n.createdAt)) };
 }

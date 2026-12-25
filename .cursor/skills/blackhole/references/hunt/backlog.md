@@ -28,7 +28,7 @@ window, then run the heuristics below against that slice only.
 
 A `backlog` wave walks **open scoped issues** as primary territory. Every candidate is
 read-verified before it is reported (`hunter.md` § Verification pass): `CONFIRMED` means the
-duplicate pair, missing referent, or low-info body was re-checked against fresh `gh issue` output
+duplicate pair, missing referent, or low-info body was re-checked against a fresh `scripts/issue-text.ts` read
 and/or current repo Glob/Grep state — never a hunch from stale cache.
 
 **Data sources** (read-only):

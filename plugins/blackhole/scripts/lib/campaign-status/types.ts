@@ -83,6 +83,8 @@ export type QueueIssue = {
   size?: string | null;
   review_iteration?: number;
   rounds_to_lgtm?: number;
+  /** The last red head a CI fix round was recorded for, once per head (`ci-diagnosis.md` § Fix-loop routing). */
+  last_ci_fix?: { pr: number; head_sha: string; at: string };
   reviewed_head_shas?: string[];
   stacked_on?: number | null;
   parent_tip_sha?: string | null;

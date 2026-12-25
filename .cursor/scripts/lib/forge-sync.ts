@@ -1,4 +1,4 @@
-import { acceptanceOf, asHeld, awaitsAcceptance, INGEST_NOTE, isAcceptanceNote, isOutsidePr, isTrustedAuthor, isUnacceptedText, OUTSIDE_AUTHOR, readTrustedAuthors, withoutHold, withoutText, type Acceptance } from './author-trust.ts';
+import { acceptanceOf, asHeld, awaitsAcceptance, holdNoteOf, INGEST_NOTE, isOutsidePr, isTrustedAuthor, isUnacceptedText, readTrustedAuthors, withoutHold, withoutText, type Acceptance } from './author-trust.ts';
 import { extractPathTokens } from './backlog-hygiene.ts';
 import { CAMPAIGN_BRANCH_TAIL, parseCampaignWorkerBranch } from './campaign-branch.ts';
 import { parseDependsFromBody, parseEpicParentFromBody } from '../forge-deps.ts';
@@ -14,7 +14,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, roundsPrOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -463,9 +463,8 @@ export function readVerdictDates(
 const awaitsPromotion = (e: SyncedEntry): boolean =>
   /\bartifact-unpromoted\b/.test(e.notes ?? '') || (e.adopted?.pr === e.pr && e.adopted?.stage === 'carry');
 
-/** Whether the review state of an entry about to be linked to `pr` is that PR's own. A recorder may have written it before the link. */
-const hasReviewOf = (e: SyncedEntry, pr: number): boolean =>
-  typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || (e.last_ci_fix as { pr?: number } | undefined)?.pr === pr;
+/** The PR an entry waits on: its own, or the one its note about exhausted CI fix rounds names when the entry is not linked yet. */
+const waitedPrOf = (e: SyncedEntry): number | null => (typeof e.pr === 'number' ? e.pr : (ciLimitOf(withoutHold(e).notes)?.pr ?? null));
 
 /** The `promotedReviews` of a sync: approved reviews on an entry awaiting the promotion whose PR head moved only by one (`headGap`, null). */
 export function readPromotedReviews(queue: SyncInput['queue'], prs: ForgePr[], headGap: (from: string, to: string) => string | null): Record<string, string> {
@@ -486,14 +485,15 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
   const out = new Set<number>();
   for (const [key, e] of Object.entries(queue?.issues ?? {})) {
     if (!open.has(key) || DONE_STATUSES.includes(e.status ?? '')) continue;
-    if (typeof e.pr === 'number' && !inWindow.has(e.pr)) out.add(e.pr);
+    const waited = waitedPrOf(e as SyncedEntry);
+    if (waited !== null && !inWindow.has(waited)) out.add(waited);
   }
   return [...out].sort((a, b) => a - b);
 }
 
 /** A `blocked` entry the recheck may look at: no lane or peer hold, nobody at work on it, and none of the notes that carry their own decision. */
 /** A `blocked` entry in phase `done` is a split parent: it only tracks its children, so there is nothing to release. */
-const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
+const rechecks = (e: SyncedEntry): boolean => e.status === 'blocked' && e.phase !== 'done' && ciLimitOf(e.notes) === null && !isLaneNote(e.notes) && !isPeerHold(e.notes) && !NEVER_RELEASE.test((e.notes ?? '').trim()) && !BEING_RESOLVED.test((e.notes ?? '').trim());
 
 /** Blocked entries waiting on an owner answer, whose comments the sync reads (`BLOCKED_RECHECK_COMMENT_CAP`). */
 const ownerGated = (e: SyncedEntry, queue: Record<string, SyncedEntry>): boolean => !awaitsAcceptance(e) && rechecks(e) && waitReason(e, queue).owner;
@@ -549,6 +549,13 @@ const CLOSE_LAG_MS = 60 * 60_000;
 const isReopened = (entry: SyncedEntry, issue: number, closing: ForgePr | undefined, now: number): boolean =>
   entry.status === 'closed' || (closing !== undefined && closedIssues(closing.body ?? '').includes(issue) && now - Date.parse(closing.mergedAt ?? '') > CLOSE_LAG_MS);
 
+/** The round count of an entry finished by the merge of `pr`, put away: kept as `rounds_to_lgtm` when it is that pull request's own. */
+const countedRounds = (entry: SyncedEntry, pr: number | null | undefined): Partial<SyncedEntry> => {
+  const rounds = Number(entry.review_iteration) || 0;
+  if (rounds === 0) return {};
+  return { review_iteration: 0, ...((roundsPrOf(entry) ?? pr) !== pr ? {} : { rounds_to_lgtm: entry.rounds_to_lgtm ?? rounds }) };
+};
+
 export function syncQueue(input: SyncInput): SyncResult {
   const sizePrefix = input.config.size_label_prefix ?? 'size:';
   const byLabel = readTouchPathsByLabel(input.config);
@@ -575,7 +582,7 @@ export function syncQueue(input: SyncInput): SyncResult {
   for (const [key, entry] of Object.entries(issues)) {
     if (!awaitsAcceptance(entry)) continue;
     waited.add(key);
-    waiting.set(key, isAcceptanceNote(entry.notes) ? (entry.notes as string) : OUTSIDE_AUTHOR);
+    waiting.set(key, holdNoteOf(entry));
     issues[key] = withoutHold(entry);
   }
 
@@ -655,6 +662,8 @@ export function syncQueue(input: SyncInput): SyncResult {
     const state = forgeState.get(key);
     if (DONE_STATUSES.includes(entry.status ?? '')) {
       if (state === 'OPEN' && isReopened(entry, n, merged.get(n)?.[0], nowMs)) reopened.push(n);
+      // Whoever merged the pull request may have set the status before this sync.
+      if (entry.status === 'merged') issues[key] = { ...entry, ...countedRounds(entry, entry.pr) };
       continue;
     }
     const unlisted = state === undefined && input.closeIfUnlisted?.has(key) === true;
@@ -662,35 +671,36 @@ export function syncQueue(input: SyncInput): SyncResult {
     const mergedPr = state === 'CLOSED' || unlisted ? closingPr(merged.get(n) ?? [], issueRows.get(key), entry.pr) : undefined;
     if (mergedPr || state === 'CLOSED' || unlisted) {
       const { dispatch: _stamp, ...rest } = entry;
-      issues[key] = { ...rest, status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
+      issues[key] = { ...rest, ...(mergedPr ? countedRounds(entry, mergedPr.number) : {}), status: mergedPr ? 'merged' : 'closed', phase: 'done', pr: mergedPr?.number ?? entry.pr ?? null };
       closed.push(n);
       continue;
     }
     let current = entry;
-    if (state === 'OPEN' && typeof entry.pr === 'number') {
-      const facts = prFactsOf(entry.pr, prRows, input);
-      const tag = `#${entry.pr}`;
+    const waited = waitedPrOf(entry);
+    if (state === 'OPEN' && waited !== null) {
+      const facts = prFactsOf(waited, prRows, input);
+      const tag = `#${waited}`;
       // A PR that closes this issue by keyword and has just merged is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
-      const row = prRows.get(entry.pr);
+      const row = prRows.get(waited);
       const closeLags = closedIssues(row?.body ?? '').includes(n) && nowMs - Date.parse(row?.mergedAt ?? '') <= CLOSE_LAG_MS;
       if (facts.state === 'merged' && !closeLags) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
-        if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
+        if (entry.notes !== note) landed.push({ issue: n, pr: waited });
         const { dispatch: _stamp, ...rest } = entry;
-        issues[key] = { ...rest, status: 'blocked', notes: note, pr_facts: facts };
+        issues[key] = { ...rest, pr: waited, status: 'blocked', notes: note, pr_facts: facts };
         continue;
       }
       if (facts.state === 'closed-unmerged') {
         const { pr_facts: _dropped, dispatch: _stamp, ...rest } = withoutPrReview(entry);
-        const gated = entry.status === 'blocked' && waitReason(entry, issues, ownerGateHoldLabelOf(input.config)).owner;
+        const gated = entry.status === 'blocked' && waitReason({ ...entry, notes: rest.notes }, issues, ownerGateHoldLabelOf(input.config)).owner;
         // A closed PR answers no owner question: an entry waiting on one stays parked until its decision releases it.
         if (gated || input.blockedRecheck?.pendingBlocks.has(key)) {
-          current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? entry.notes : PARK_REASON };
+          current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? rest.notes : PARK_REASON };
         } else {
           current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
-          released.push({ issue: n, pr: entry.pr });
+          released.push({ issue: n, pr: waited });
         }
-        closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
+        closures.push({ issue: n, pr: waited, at: prRows.get(waited)?.closedAt ?? input.landings?.[waited]?.closedAt ?? input.now });
       }
     }
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
@@ -721,7 +731,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (ownPr && !isLaneNote(next.notes) && !peer && !claimedBy) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
-      next = { ...(hasReviewOf(next, ownPr.number) ? next : withoutPrReview(next)), pr: ownPr.number, phase };
+      next = { ...takenBy(next, ownPr.number), pr: ownPr.number, phase };
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;

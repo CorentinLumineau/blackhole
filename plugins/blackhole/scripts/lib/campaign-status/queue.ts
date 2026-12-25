@@ -64,7 +64,7 @@ export const openIssuesOfPr = (issues: Record<string, QueueIssue>, pr: number): 
  * the rounds of that one: they would count for `pr`, and be overwritten.
  */
 export const otherPrReason = (issue: number, entry: QueueIssue, pr: number): string | null =>
-  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first, or name an issue of PR #${pr}` : null;
+  typeof entry.pr === 'number' && entry.pr !== pr ? `issue #${issue} is linked to PR #${entry.pr}, not #${pr}: run the forge sync first; when the old link stays, record PR #${pr} with \`record-adoption.ts adopt\`` : null;
 
 /** The review state of one pull request, read off its entries: the newest verdict and the highest round count. An unreadable date is the oldest. */
 export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; review_iteration: number } => {
@@ -73,10 +73,44 @@ export const prReviewOf = (entries: QueueIssue[]): { last_review?: LastReview; r
   return { ...(newest ? { last_review: newest } : {}), review_iteration: Math.max(0, ...entries.map((e) => Number(e.review_iteration) || 0)) };
 };
 
-/** The entry without its review state, for a change of its pull request: a verdict and a round count belong to the PR they were given for. */
+/**
+ * How the note starts that asks the owner about a pull request with all its fix rounds used and CI still red (`ci-diagnosis.md` § Fix-loop routing).
+ * The question is about the pull request: only `settle-review.ts` answers it, and it ends with the pull request. What else the note says is about the issue.
+ */
+export const CI_ROUNDS_EXHAUSTED = 'awaiting-user: CI fix rounds exhausted';
+const NOTE_JOIN = '; ';
+const isCiLimit = (part: string): boolean => part.startsWith(CI_ROUNDS_EXHAUSTED);
+
+/** The part of a note that asks about exhausted CI fix rounds, with the pull request it names, or null. */
+export const ciLimitOf = (notes: string | null | undefined): { note: string; pr: number | null } | null => {
+  const note = (notes ?? '').split(NOTE_JOIN).find(isCiLimit);
+  return note === undefined ? null : { note, pr: Number(/ on PR #(\d+)/.exec(note)?.[1]) || null };
+};
+
+/** The note without that question and without a `ci-diagnosis:` line, which only informs, or null when it says nothing else. */
+export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).filter((part) => !isCiLimit(part) && !part.startsWith('ci-diagnosis:')).join(NOTE_JOIN) || null;
+
+/** The note with that question once, before what it says already: a reader takes the kind of wait from the start (`waitReason`). */
+export const withCiLimit = (limit: string, notes: string | null | undefined): string => [limit, withoutCiLimit(notes)].filter(Boolean).join(NOTE_JOIN);
+
+/** The entry without its review state, for a change of its pull request: a verdict, the rounds and a stop at the round limit belong to the PR they were given for. */
 export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
-  const { last_review: _review, ...rest } = entry;
-  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}) } as T;
+  const { last_review: _review, last_ci_fix: _round, ...rest } = entry;
+  const notes = withoutCiLimit(entry.notes);
+  const released = ciLimitOf(entry.notes) ? { notes, ...(notes === null && entry.status === 'blocked' ? { status: 'ready' } : {}) } : {};
+  return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}), ...released } as T;
+};
+
+/** The pull request the rounds of an entry belong to: its own, or the one that the limit or a CI round names before the forge sync has linked the entry. */
+export const roundsPrOf = (entry: QueueIssue): number | undefined => (typeof entry.pr === 'number' ? entry.pr : ciLimitOf(entry.notes)?.pr ?? entry.last_ci_fix?.pr);
+
+/**
+ * The entry as pull request `pr` takes it: with its review state when that is about `pr`, else without. A verdict
+ * recorded before the link names no pull request and, without a round that does, counts for the first one linked.
+ */
+export const takenBy = <T extends QueueIssue>(entry: T, pr: number): T => {
+  const named = roundsPrOf(entry);
+  return named === pr || (named === undefined && entry.last_review !== undefined) ? entry : withoutPrReview(entry);
 };
 
 /** A note the merge protocol leaves when it hands the merge of a green PR to a person. It writes it again at its next pass, so it is no open question. */

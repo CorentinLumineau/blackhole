@@ -351,9 +351,10 @@ export interface ForgeAdapter {
   /**
    * When the title or body of an issue was last edited (null: never), and when somebody other than its author last put `label`
    * on it (null: nobody). Only for a forge that states both. An update time is no substitute, because it does not
-   * say what was updated. Gitea and GitLab state no edit time, so their adapters leave this out.
+   * say what was updated. Gitea and GitLab state no edit time, so their adapters leave this out. `title` and `body` are the
+   * text those times belong to, from the same read.
    */
-  textTimes?(issue: number, label: string): Promise<{ edited: string | null; labelled: string | null }>;
+  textTimes?(issue: number, label: string): Promise<{ title: string; body: string; edited: string | null; labelled: string | null }>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }
