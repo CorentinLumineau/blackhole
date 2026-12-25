@@ -4,7 +4,7 @@ import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
 import { MERGE_ORDER_CYCLE, MERGE_ORDER_CYCLE_WAIT, waitReason } from './blocked-classes.ts';
 import { ownerGateBlock } from './owner-gate-block.ts';
 import { PARK_REASON, type PendingDecision } from './pending-decisions.ts';
-import { isSameRepoKey } from './queue.ts';
+import { ciLimitOf, isSameRepoKey, withoutCiLimit } from './queue.ts';
 import type { QueueIssue } from './types.ts';
 
 // The decide round's forge-side decisions (`decision-parking.md` § Decide round): open PRs held by
@@ -205,11 +205,22 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
       // The note must still name the halt: the marker outlives it, and a later gate on the entry is a plain approval.
       const lowRoi = i.low_roi_asked === true && /\blow ROI\b/.test(i.notes ?? '');
+      const limit = ciLimitOf(i.notes);
+      const rest = limit && withoutCiLimit(i.notes);
+      const after = !rest ? '' : waitReason({ ...i, notes: rest }, all, ownerGateLabel).owner ? `; the other question about ${subject} stays open and is asked next` : `; ${subject} then still waits: ${oneLine(rest)}`;
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
         options: cycle.length
           ? cycleOptions(cycle)
+          : limit
+          ? [
+              {
+                label: 'More rounds',
+                consequence: `the orchestrator records \`settle-review.ts --answer more-rounds\` for PR #${limit.pr ?? i.pr} (review-core.md § Settling a verdict on the same head) and the count starts again at 0${after}`,
+              },
+              { label: 'Hold', consequence: `${subject} stays blocked` },
+            ]
           : lowRoi
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
@@ -219,7 +230,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
-        recommended: lowRoi ? 1 : 0,
+        recommended: lowRoi && !limit ? 1 : 0,
         blocks: uniqueSorted([n, ...cycle, ...dependents(queue, [n, ...cycle])]),
         gate: 'blocked-return',
         created_at: nowIso,

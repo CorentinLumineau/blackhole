@@ -1,6 +1,6 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
-import { isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf } from './campaign-status/queue.ts';
-import { isPrHeld } from './pareto-order.ts';
+import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
+import { isPrHeld, standingNoteOf } from './pareto-order.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
 // files give the candidate contents of both, or a refusal reason (`ci-diagnosis.md` § Fix-loop routing).
@@ -31,7 +31,7 @@ const SUMMARY_MAX = 1200;
 
 export const CI_RED_NOTE = 'ci-red';
 export const exhaustedNote = (pr: number, rounds: number): string =>
-  `awaiting-user: CI fix rounds exhausted at ${rounds}/${MAX_REVIEW_ITERATIONS} on PR #${pr}`;
+  `${CI_ROUNDS_EXHAUSTED} at ${rounds}/${MAX_REVIEW_ITERATIONS} on PR #${pr}`;
 
 const describeFailure = (diagnosis: State): { file: string; summary: string } => {
   const jobs: State[] = Array.isArray(diagnosis.failing_jobs) ? diagnosis.failing_jobs : [];
@@ -93,12 +93,13 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
-  // It comes first, since a reader takes the kind of wait from the start of the note (`waitReason`): a cycle or a park would be over without an answer to the limit.
-  const limit = exhaustedNote(pr, iteration);
-  const ownNote = held ? (entry.notes ?? '') : '';
-  const stopped = ownNote.includes(limit) ? ownNote : [limit, ownNote].filter(Boolean).join('; ');
-  const routed = exhausted ? { notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
-  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
+  const stopped = withCiLimit(exhaustedNote(pr, iteration), standingNoteOf(entry));
+  // One issue holds the question about the pull request, or the owner gets it once per issue. Only a `blocked` one is asked about, and one that is
+  // not linked does not hold the pull request (`prCarrier`), so it does not count.
+  const asked = exhausted && members.some((n) => queue.issues[String(n)].status === 'blocked' && ciLimitOf(queue.issues[String(n)].notes)?.pr === pr);
+  // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
+  const routed = exhausted ? { status: 'blocked', notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
+  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue && !asked ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {
     ok: true,

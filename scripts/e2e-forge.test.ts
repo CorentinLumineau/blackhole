@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { CLI_TMP_DIRS } from './lib/eval/gate-permission.ts';
-import { originCommits, originDiff, originFiles, originHeadSha, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
+import { originCommits, originDiff, originFiles, originHeadSha, originHeadsOnce, originMerge, originPullHeads, runForgeCall } from './e2e-forge.ts';
 import type { ForgeState } from './lib/e2e/fake-forge.ts';
 import type { ForgePr } from './lib/forge-adapter/types.ts';
 import { makeTempDir } from './lib/fs.ts';
@@ -228,7 +228,7 @@ describe('originHeadSha and originMerge', () => {
   const gh = (work: string, state: ForgeState | undefined, ...argv: string[]): ForgeState => {
     const statePath = path.join(path.dirname(work), 'state.json');
     if (state) fs.writeFileSync(statePath, JSON.stringify(state));
-    const ctx = { headSha: originHeadSha(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
+    const ctx = { headSha: originHeadsOnce(work), merge: originMerge(work), pullHeads: originPullHeads(work) };
     const result = runForgeCall({ statePath, logPath: path.join(path.dirname(work), 'log.jsonl'), argv, ctx });
     expect([result.status, result.stderr]).toEqual([0, '']);
     return result.state;
@@ -274,6 +274,55 @@ describe('originHeadSha and originMerge', () => {
       originPullHeads(work)([{ number: 4, sha }]);
       expect(pull(bare, 4)).toBe('');
       expect(git(work, 'for-each-ref', 'refs/pull').stdout).toBe('');
+    });
+  });
+
+  test('originPullHeads still writes the other refs when one of them cannot be written', () => {
+    origin((work, bare) => {
+      const sha = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      originPullHeads(work)([{ number: 4, sha }, { number: 5, sha: 'f'.repeat(40) }, { number: 6, sha: 'no-sha' }, { number: 7, sha }]);
+      expect([4, 5, 6, 7].map((n) => pull(bare, n))).toEqual([sha, '', '', sha]);
+      fs.mkdirSync(path.join(bare, 'refs', 'pull', '8'), { recursive: true });
+      fs.writeFileSync(path.join(bare, 'refs', 'pull', '8', 'head.lock'), '');
+      originPullHeads(work)([{ number: 8, sha }, { number: 9, sha }]);
+      expect([8, 9].map((n) => pull(bare, n)), 'a leftover lock holds back its own ref only').toEqual(['', sha]);
+    });
+  });
+
+  test('originHeadsOnce reads like originHeadSha, and keeps its first read', () => {
+    origin((work, bare) => {
+      git(work, 'push', '-q', 'origin', 'feat:team/feat');
+      const heads = originHeadsOnce(work);
+      for (const ref of ['main', 'feat', 'team/feat', 'gone', '--all', 'refs/heads/feat']) expect([ref, heads(ref)]).toEqual([ref, originHeadSha(work)(ref)]);
+      const first = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      push(work, 'b.txt', 'three\n');
+      expect(heads('feat')).toBe(first);
+      git(work, 'remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git');
+      expect(originHeadsOnce(work)('feat')).toBeUndefined();
+    });
+  });
+
+  test('the gh program reads the heads and writes the refs with as many git processes for five open pull requests as for one', () => {
+    origin((work, bare) => {
+      const dir = path.dirname(work);
+      const [log, state, bin] = ['git.log', 'state.json', 'bin'].map((name) => path.join(dir, name));
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho x >> '${log}'\nexec '${Bun.which('git')}' "$@"\n`, { mode: 0o755 });
+      const feat = bareGit(bare, 'rev-parse', 'refs/heads/feat');
+      const count = (open: number): number => {
+        for (let i = 1; i <= open; i++) git(work, 'push', '-q', 'origin', `feat:pr-${i}`);
+        const prs = Array.from({ length: open }, (_, i) => ({ number: i + 1, title: `PR ${i + 1}`, head: { ref: `pr-${i + 1}`, sha: 'f'.repeat(40) }, base: { ref: 'main' } }));
+        fs.writeFileSync(state, JSON.stringify({ ...empty, prs }));
+        fs.rmSync(log, { force: true });
+        const env = { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, E2E_FORGE_STATE: state, E2E_FORGE_LOG: path.join(dir, 'log.jsonl') };
+        const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'e2e-forge.ts'), 'gh', 'pr', 'list', '--state', 'open', '--json', 'number'], { cwd: work, env, encoding: 'utf8' });
+        expect([run.status, run.stderr]).toEqual([0, '']);
+        expect(prs.map((p) => pull(bare, p.number))).toEqual(prs.map(() => feat));
+        return fs.readFileSync(log, 'utf8').trim().split('\n').length;
+      };
+      const one = count(1);
+      expect(one).toBeGreaterThan(1);
+      expect(count(5)).toBe(one);
     });
   });
 

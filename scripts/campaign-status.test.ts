@@ -114,10 +114,80 @@ describe('renderRouteChain', () => {
       'implement',
     );
     expect(out).not.toContain('research');
+    expect(out).not.toContain('analyze');
+    expect(out).not.toContain('brainstorm');
     expect(out).not.toContain('design-gate');
     expect(out).toContain('Plan(quick)');
     expect(out).toContain('Review'); // present…
     expect(out).not.toContain('Review(security)'); // …but not the security variant
+  });
+
+  test('shows design-gate when design confidence is below 70, and omits it at 70 without needs_design (#3290)', () => {
+    const lowConfFalse = renderRouteChain(
+      { needs_design: false, plan_mode: 'quick', confidence: { design: 69 } },
+      'handle',
+    );
+    expect(lowConfFalse).toContain('▸Handle◂ → design-gate → Plan(quick) → Implement → Review');
+
+    const lowConfUnset = renderRouteChain(
+      { plan_mode: 'quick', confidence: { design: 50 } },
+      'handle',
+    );
+    expect(lowConfUnset).toContain('design-gate');
+
+    const atThreshold = renderRouteChain(
+      { needs_design: false, plan_mode: 'quick', confidence: { design: 70 } },
+      'handle',
+    );
+    expect(atThreshold).not.toContain('design-gate');
+    expect(atThreshold).toContain('▸Handle◂ → Plan(quick) → Implement → Review');
+  });
+
+  test('shows brainstorm followed by design-gate, and analyze in execution order (#3290)', () => {
+    const brainstormOnly = renderRouteChain(
+      { needs_brainstorm: true, needs_design: false, confidence: { design: 90 }, plan_mode: 'full' },
+      'handle',
+    );
+    expect(brainstormOnly).toContain('▸Handle◂ → brainstorm → design-gate → Plan(full) → Implement → Review');
+
+    const brainstormAndDesign = renderRouteChain(
+      { needs_brainstorm: true, needs_design: true, plan_mode: 'full' },
+      'handle',
+    );
+    expect(brainstormAndDesign.match(/design-gate/g)?.length).toBe(1);
+
+    const analysisOnly = renderRouteChain(
+      { needs_analysis: true, needs_design: false, plan_mode: 'quick' },
+      'handle',
+    );
+    expect(analysisOnly).toContain('▸Handle◂ → analyze → Plan(quick) → Implement → Review');
+
+    const allSteps = renderRouteChain(
+      {
+        ...fullRoute,
+        needs_analysis: true,
+        needs_brainstorm: true,
+      },
+      'plan',
+    );
+    expect(allSteps).toContain(
+      'Handle → research → investigate → analyze → brainstorm → design-gate → ▸Plan(full)◂ → Implement → Review(security)',
+    );
+  });
+
+  test('needs_split still voids analyze, brainstorm, and low-confidence design-gate (#3290)', () => {
+    const out = renderRouteChain(
+      {
+        needs_split: true,
+        needs_analysis: true,
+        needs_brainstorm: true,
+        confidence: { split: 90, design: 40 },
+      },
+      'handle',
+    );
+    expect(out).not.toContain('analyze');
+    expect(out).not.toContain('brainstorm');
+    expect(out).not.toContain('design-gate');
   });
 });
 

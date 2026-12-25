@@ -60,6 +60,16 @@ describe('planAdopt', () => {
     }
   });
 
+  test('exhausted CI fix rounds of another pull request do not come along, linked to it or not', () => {
+    const notes = 'awaiting-user: CI fix rounds exhausted at 3/3 on PR #80';
+    for (const pr of [80, null]) {
+      const out = issueOf(adopt({ issues: { '9': { status: 'blocked', pr, notes, review_iteration: 3 } } }, 9, 90, 'a/b'), 9);
+      expect(out).toMatchObject({ pr: 90, status: 'ready', notes: null, review_iteration: 0 });
+    }
+    const own = issueOf(adopt({ issues: { '9': { status: 'blocked', pr: null, notes: notes.replace('80', '90'), review_iteration: 3 } } }, 9, 90, 'a/b'), 9);
+    expect(own).toMatchObject({ pr: 90, status: 'blocked', review_iteration: 3 });
+  });
+
   test('is a no-op when the same marker exists, whatever its stage', () => {
     const q = adoptedQueue('carry');
     expect(adopt(q, 9, 90, 'bot/x')).toEqual({ ok: true, recorded: false });

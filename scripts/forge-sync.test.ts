@@ -981,12 +981,12 @@ describe('forge-sync ledger reconciliation', () => {
       deferredReopened: 0,
       deferredUntracked: 0,
       openExamined: 3,
-      openResolved: 1,
-      openManualTriage: 2,
+      openResolved: 0,
+      openManualTriage: 3,
       openRestored: 0,
       changed: 4,
     });
-    expect(summaryLine(r, {})).toContain('ledger: 2 resolved, 2 manual-triage');
+    expect(summaryLine(r, {})).toContain('ledger: 1 resolved, 3 manual-triage');
 
     // Pre-mutation snapshot archived through installStateFile, no stray .tmp
     const snapshots = ledgerArchives();
@@ -999,7 +999,7 @@ describe('forge-sync ledger reconciliation', () => {
     expect(findLedgerSchemaDrift(updated.findings)).toEqual([]);
 
     const byId = Object.fromEntries(updated.findings.map((f) => [String(f.id), f]));
-    expect(byId['F-00001']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
+    expect(byId['F-00001']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00002']).toMatchObject({ status: 'open', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00003']).toMatchObject({ status: 'open', severity: 'BLOCK', reconciled_at: NOW, reconciliation_rule: 'manual-triage' });
     expect(byId['F-00004']).toMatchObject({ status: 'resolved', reconciled_at: NOW, reconciliation_rule: 'closed-pr-title-match' });
@@ -1051,7 +1051,7 @@ describe('forge-sync ledger reconciliation', () => {
     const forge = fakeForge({ issues: [issue(1, { title: 'Fix V-DRY-01 duplication', state: 'CLOSED' })], prs: { all: [] } });
     const r = await runForgeSync(campaign(), { adapter: forge, now: NOW, dryRun: true });
 
-    expect(r.ledgerReconciled?.openResolved).toBe(1);
+    expect(r.ledgerReconciled?.openManualTriage).toBe(1);
     expect(r.ledgerReconciled?.changed).toBe(1);
     expect(fs.readFileSync(ledgerPath(), 'utf8')).toBe(raw);
     expect(ledgerArchives()).toEqual([]);

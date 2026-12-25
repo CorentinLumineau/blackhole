@@ -69,7 +69,7 @@ describe('planRecordReview queue', () => {
   });
 
   test('an issue linked to another pull request is refused: its verdict and rounds are of that one', () => {
-    expect(plan({ queue: several({ '6': { review_iteration: 3 } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringContaining('linked to PR #11, not #12') });
+    expect(plan({ queue: several({ '6': { review_iteration: 3 } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringMatching(/linked to PR #11, not #12: .*PR #12 with `record-adoption\.ts adopt`/) });
   });
 
   test('the round count is one per pull request: the highest of its issues, plus one', () => {

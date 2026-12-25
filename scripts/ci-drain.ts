@@ -1,17 +1,18 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { mapWithConcurrency } from './lib/bounded-concurrency.ts';
 import type { CiCapacity } from './lib/ci-capacity.ts';
-import { CI_CAPACITY_DEADLINE_MS, readCiCapacity, resolveCiCapacityConfig, withDeadline } from './lib/ci-capacity-reader.ts';
+import { CI_CAPACITY_DEADLINE_MS, readCiCapacityAsync, resolveCiCapacityConfig, withDeadlineAsync } from './lib/ci-capacity-reader.ts';
 import { drainVerdict, planCiDrain, readCiMode, watchedPrs, withoutCiWatch, type CiRead, type StartedWave } from './lib/ci-watch.ts';
 import { ownerGateConfig } from './lib/campaign-status/owner-gate.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
-import { runGhApiRestJson } from './lib/forge-adapter/cli.ts';
+import { DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit, runGhApiRestJsonAsync } from './lib/forge-adapter/cli.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
-import { listCheckRunsSnapshot, listWorkflowRunsForSha } from './lib/forge-adapter/github-rest.ts';
+import { listCheckRunsSnapshotAsync, listWorkflowRunsForShaAsync } from './lib/forge-adapter/github-rest.ts';
 import type { ForgeAdapter, ForgeCheck } from './lib/forge-adapter/types.ts';
 import { readJsonFile, readJsonl } from './lib/fs.ts';
-import { ignoredChecksFromConfig, readHeadChecks, requiredChecksFromConfig, unconfiguredPendingMessage, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
+import { ignoredChecksFromConfig, readHeadChecksAsync, requiredChecksFromConfig, unconfiguredPendingMessage, type HeadChecksOptions } from './lib/merge-gate/ci-verdict.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // The CI drain of `pipeline.ci_mode: async` (`ci-pipeline.md`): one read of each own open pull request, no wait. It
@@ -23,18 +24,25 @@ const USAGE = 'usage: bun run scripts/ci-drain.ts [--campaign-dir <dir>]';
 export type CiDrainDeps = {
   adapter: (campaignDir: string, config: { repo: string; forge?: string }) => ForgeAdapter;
   /** The checks of one exact commit, on a forge that can be asked for them (GitHub). */
-  headChecks: (repo: string, sha: string, options: HeadChecksOptions) => ForgeCheck[];
-  capacity: (repo: string, config: Record<string, unknown>) => { capacity: CiCapacity | null; warning: string | null };
+  headChecks: (repo: string, sha: string, options: HeadChecksOptions) => ForgeCheck[] | Promise<ForgeCheck[]>;
+  capacity: (repo: string, config: Record<string, unknown>) => { capacity: CiCapacity | null; warning: string | null } | Promise<{ capacity: CiCapacity | null; warning: string | null }>;
   now: () => string;
+  /** Bounded concurrency for per-PR forge reads (defaults to `Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit())`). */
+  concurrency?: number;
 };
 
 const liveDeps: CiDrainDeps = {
   adapter: adapterForCampaign,
-  headChecks: (repo, sha, options) => readHeadChecks(repo, sha, { listCheckRunsSnapshot, listWorkflowRunsForSha }, options),
-  capacity: (repo, config) => {
+  headChecks: (repo, sha, options) =>
+    readHeadChecksAsync(repo, sha, { listCheckRunsSnapshot: listCheckRunsSnapshotAsync, listWorkflowRunsForSha: listWorkflowRunsForShaAsync }, options),
+  capacity: async (repo, config) => {
     const lanes = resolveCiCapacityConfig(config);
     if (!lanes.enabled) return { capacity: null, warning: null };
-    return readCiCapacity(repo, lanes, withDeadline((endpoint, left) => runGhApiRestJson('GET', endpoint, undefined, { timeoutMs: left }), CI_CAPACITY_DEADLINE_MS));
+    return readCiCapacityAsync(
+      repo,
+      lanes,
+      withDeadlineAsync((endpoint, left) => runGhApiRestJsonAsync('GET', endpoint, undefined, { timeoutMs: left }), CI_CAPACITY_DEADLINE_MS),
+    );
   },
   now: () => new Date().toISOString(),
 };
@@ -86,27 +94,46 @@ export async function run(argv: string[], deps: CiDrainDeps = liveDeps): Promise
 
   const repo = config.repo as string;
   const adapter = deps.adapter(dir, { repo, forge: typeof config.forge === 'string' ? config.forge : undefined });
-  const reads = new Map<number, CiRead>();
-  const unread: Array<{ pr: number; reason: string }> = [];
-  const unconfigured: string[] = [];
-  for (const pr of watched.keys()) {
+  type PrOutcome =
+    | { ok: true; pr: number; read: CiRead; unconfiguredWarning?: string }
+    | { ok: false; pr: number; reason: string };
+  const readPr = async (pr: number): Promise<PrOutcome> => {
     try {
       const view = await adapter.prView(pr);
       if (view.state !== 'OPEN') throw new Error(`the pull request is ${view.state}, forge sync settles it`);
       if (!view.headRefOid) throw new Error('the forge named no head commit');
-      const checks = adapter.forge === 'github' ? deps.headChecks(repo, view.headRefOid, options) : await adapter.prChecks(pr);
+      const checks = adapter.forge === 'github' ? await deps.headChecks(repo, view.headRefOid, options) : await adapter.prChecks(pr);
       // `prChecks` answers for whatever head is current, so its answer counts for this head only when the head did not move meanwhile.
       const after = adapter.forge === 'github' ? view.headRefOid : (await adapter.prView(pr)).headRefOid;
       if (after !== view.headRefOid) throw new Error(`its head moved from ${view.headRefOid} to ${after ?? 'none'} while its checks were read`);
       const { verdict, failing, pending, missing_config } = drainVerdict(checks, options);
       // Such a head never turns green by itself: say why now, not when it is `stuck`.
-      if (missing_config) unconfigured.push(`ci-drain: #${pr}: ${unconfiguredPendingMessage(checks, options) ?? `${missing_config} is not configured`}`);
-      reads.set(pr, { head: view.headRefOid, verdict, failing, pending });
+      const unconfiguredWarning = missing_config
+        ? `ci-drain: #${pr}: ${unconfiguredPendingMessage(checks, options) ?? `${missing_config} is not configured`}`
+        : undefined;
+      return { ok: true, pr, read: { head: view.headRefOid, verdict, failing, pending }, unconfiguredWarning };
     } catch (error) {
-      unread.push({ pr, reason: messageOf(error) });
+      return { ok: false, pr, reason: messageOf(error) };
+    }
+  };
+  const concurrency = deps.concurrency ?? Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
+  const [outcomes, ci] = await Promise.all([
+    mapWithConcurrency([...watched.keys()], concurrency, readPr),
+    adapter.forge === 'github'
+      ? (async () => deps.capacity(repo, config))()
+      : Promise.resolve({ capacity: null, warning: null }),
+  ]);
+  const reads = new Map<number, CiRead>();
+  const unread: Array<{ pr: number; reason: string }> = [];
+  const unconfigured: string[] = [];
+  for (const outcome of outcomes) {
+    if (outcome.ok) {
+      if (outcome.unconfiguredWarning) unconfigured.push(outcome.unconfiguredWarning);
+      reads.set(outcome.pr, outcome.read);
+    } else {
+      unread.push({ pr: outcome.pr, reason: outcome.reason });
     }
   }
-  const ci = adapter.forge === 'github' ? deps.capacity(repo, config) : { capacity: null, warning: null };
 
   const at = deps.now();
   const waves: StartedWave[] = readJsonl(path.join(dir, 'pace-log.jsonl'), isWaveLine).map((l) => ({ at: l.at, units: l.receipt.units }));

@@ -162,7 +162,18 @@ export function tagRelease(repoRoot: string, tag: string, deps?: ReleaseDeps, re
   console.log(`✓ Created annotated tag ${tag} on ${git(`git rev-parse --short ${rev ?? 'HEAD'}`)}`);
 }
 
-export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): void {
+/** Whether origin's main has commits that HEAD lacks. A failed read counts as no, so the refusal stays an error. */
+function mainHasMoved(git: (cmd: string) => string): boolean {
+  try {
+    git('git fetch --quiet origin main');
+    return git('git rev-list --count HEAD..FETCH_HEAD') !== '0';
+  } catch {
+    return false;
+  }
+}
+
+/** False when origin's main moved past the release commit: nothing was pushed, and a later run cuts from the new tip (ADR-063 M2). */
+export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): boolean {
   const git = createGit(repoRoot, deps);
   if (!tagExists(git, tag)) {
     console.error(`Tag ${tag} does not exist locally. Tag it with tagRelease first`);
@@ -176,11 +187,14 @@ export function pushRelease(repoRoot: string, tag: string, deps?: ReleaseDeps): 
       git(`git push --atomic origin main ${tag}`);
       break;
     } catch (error) {
+      // With the tag on origin the push did arrive and only its answer was lost, which is not a superseded cut.
+      if (mainHasMoved(git) && !remoteTagExists(git, tag)) return false;
       if (attempt >= RELEASE_PUSH_RETRIES) throw error;
       sleep(RELEASE_PUSH_RETRY_DELAY_MS);
     }
   }
   console.log(`✓ Pushed main and ${tag} — CI will publish the GitHub release`);
+  return true;
 }
 
 const GATE_USAGE = 'Usage: bun run scripts/release.ts gate [--rev <rev>] [--previous-tag <tag>] [--repo-root <dir>] [--summary <file>]';

@@ -215,18 +215,40 @@ export type HeadChecksReader = {
   listWorkflowRunsForSha: (repo: string, sha: string) => RestWorkflowRunRow[];
 };
 
+export type AsyncHeadChecksReader = {
+  listCheckRunsSnapshot: (repo: string, sha: string) => Promise<{ check_runs: RestCheckRun[]; check_runs_total_count: number }> | { check_runs: RestCheckRun[]; check_runs_total_count: number };
+  listWorkflowRunsForSha: (repo: string, sha: string) => Promise<RestWorkflowRunRow[]> | RestWorkflowRunRow[];
+};
+
+const needsWorkflowRuns = (snapshot: unknown, options: HeadChecksOptions): boolean => {
+  const gates = (name: string) => !isIgnoredCheck(name, options.ignoredChecks) || !!options.requiredChecks?.includes(name);
+  return checksFromSnapshot(snapshot).some((c) => c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? '') && gates(c.name));
+};
+
 /**
  * `headChecks` read from the forge. The runs are read only when a completed check that gates did not
  * pass, the one case they can change; an unreadable runs read proves no producer, so failures stay.
  */
 export const readHeadChecks = (repo: string, sha: string, reader: HeadChecksReader, options: HeadChecksOptions = {}): ForgeCheck[] => {
   const snapshot = reader.listCheckRunsSnapshot(repo, sha);
-  const gates = (name: string) => !isIgnoredCheck(name, options.ignoredChecks) || !!options.requiredChecks?.includes(name);
-  const failed = checksFromSnapshot(snapshot).some((c) => c.status === 'COMPLETED' && !PASSING.has(c.conclusion ?? '') && gates(c.name));
   let runs: { workflow_runs: RestWorkflowRunRow[] } | undefined;
-  if (failed) {
+  if (needsWorkflowRuns(snapshot, options)) {
     try {
       runs = { workflow_runs: reader.listWorkflowRunsForSha(repo, sha) };
+    } catch (error) {
+      console.error(`readHeadChecks: workflow-runs read failed (${(error as Error).message}); every check run is judged on its own`);
+    }
+  }
+  return headChecks(snapshot, runs, options);
+};
+
+/** Async counterpart to `readHeadChecks`. */
+export const readHeadChecksAsync = async (repo: string, sha: string, reader: AsyncHeadChecksReader, options: HeadChecksOptions = {}): Promise<ForgeCheck[]> => {
+  const snapshot = await reader.listCheckRunsSnapshot(repo, sha);
+  let runs: { workflow_runs: RestWorkflowRunRow[] } | undefined;
+  if (needsWorkflowRuns(snapshot, options)) {
+    try {
+      runs = { workflow_runs: await reader.listWorkflowRunsForSha(repo, sha) };
     } catch (error) {
       console.error(`readHeadChecks: workflow-runs read failed (${(error as Error).message}); every check run is judged on its own`);
     }

@@ -67,7 +67,7 @@ ADR-006's proactive counterpart to § Continuous Discovery above.
 const REVIEWER_FIXTURE_FIXED = `
 ### No-Checkout Rule
 
-Read a PR head with \`gh pr diff\` or a throwaway \`git worktree add --detach\`. Never \`git checkout\` or \`git switch\` in an existing checkout.
+Read a PR head with \`gh pr diff\` or a throwaway checkout from \`scripts/review-worktree.ts\`. Never \`git checkout\` or \`git switch\` in an existing checkout.
 `;
 
 const REVIEWER_FIXTURE_STALE = `
@@ -77,7 +77,7 @@ Review the diff for quality, security and plan compliance.
 `;
 
 const PHASE_REVIEW_FIXTURE_FIXED = `
-- No-Checkout Rule: read the PR head via a throwaway \`git worktree add --detach\`.
+- No-Checkout Rule: read the PR head via a throwaway checkout from \`scripts/review-worktree.ts\`.
 `;
 
 const PHASE_REVIEW_FIXTURE_STALE = `

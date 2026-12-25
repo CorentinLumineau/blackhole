@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { computePrSizingEscapeRate } from './pr-sizing-escape.ts';
 
 describe('computePrSizingEscapeRate', () => {
@@ -59,5 +59,66 @@ describe('computePrSizingEscapeRate', () => {
     const rate = computePrSizingEscapeRate({ issues: {} }, { findings: [] }, [], started);
     expect(rate.grouped.escape_rate).toBeNull();
     expect(rate.singleton.escape_rate).toBeNull();
+  });
+
+  test('dedupes a finding matching both pr_ref and issue_ref, and supports queue-derived closes and HIGH/CRITICAL severities (#3295)', () => {
+    const queue = {
+      issues: {
+        '10': { status: 'merged', pr: 100 },
+        '11': { status: 'merged', pr: 101, group_members: [11, 12] },
+        'blackhole#99': { status: 'merged', pr: 100 },
+      },
+    };
+    const mergedPrs = [
+      { number: 100, title: 'derived closes + cross-repo sibling', mergedAt: '2026-02-05T00:00:00.000Z' },
+      { number: 101, title: 'group_members >= 2', mergedAt: '2026-02-05T00:00:00.000Z', closes: [11, 11] },
+    ];
+    const ledger = {
+      findings: [
+        // Matches both pr_ref: 100 and derived issue_ref: 10 -> counted once
+        { severity: 'block', pr_ref: 100, issue_ref: 10, created_at: '2026-02-05T00:00:00.000Z' },
+        // Matches duplicate closes [11, 11] with HIGH severity -> counted once
+        { severity: 'high', issue_ref: 11, created_at: '2026-02-06T00:00:00.000Z' },
+        // Second distinct CRITICAL finding on PR 101 -> counted
+        { severity: 'CRITICAL', pr_ref: 101, created_at: '2026-02-07T00:00:00.000Z' },
+        // Created before merge -> excluded
+        { severity: 'BLOCK', pr_ref: 101, created_at: '2026-02-04T23:59:59.000Z' },
+      ],
+    };
+    const rate = computePrSizingEscapeRate(queue, ledger, mergedPrs, started);
+    // Both PR 100 (2 queue entries) and PR 101 (group_members length 2) are grouped
+    expect(rate.grouped).toEqual({ merged_prs: 2, post_merge_regressions: 3, escape_rate: 1.5 });
+    expect(rate.singleton).toEqual({ merged_prs: 0, post_merge_regressions: 0, escape_rate: null });
+  });
+
+  test('indexes queue and findings once in O(Q + F + P) instead of scanning per PR (#3295)', () => {
+    const issues: Record<string, { status: string; pr: number }> = {};
+    const mergedPrs = [];
+    const findings = [];
+    for (let i = 1; i <= 20; i++) {
+      issues[String(i)] = { status: 'merged', pr: 1000 + i };
+      mergedPrs.push({
+        number: 1000 + i,
+        title: `pr-${i}`,
+        mergedAt: '2026-02-05T00:00:00.000Z',
+        closes: [i],
+      });
+      findings.push({ severity: 'BLOCK', issue_ref: i, created_at: '2026-02-10T00:00:00.000Z' });
+      findings.push({ severity: 'WARN', issue_ref: i, created_at: '2026-02-10T00:00:00.000Z' });
+    }
+
+    const parseSpy = spyOn(Date, 'parse');
+    const entriesSpy = spyOn(Object, 'entries');
+    try {
+      const rate = computePrSizingEscapeRate({ issues }, { findings }, mergedPrs, started);
+      expect(rate.singleton).toEqual({ merged_prs: 20, post_merge_regressions: 20, escape_rate: 1 });
+      expect(rate.grouped).toEqual({ merged_prs: 0, post_merge_regressions: 0, escape_rate: null });
+      // 1 (campaignStartedAt) + 20 (mergedAt) + 20 (qualifying BLOCK findings) = 41, not 1 + 4*20 + 20*20 = 481
+      expect(parseSpy).toHaveBeenCalledTimes(41);
+      expect(entriesSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      parseSpy.mockRestore();
+      entriesSpy.mockRestore();
+    }
   });
 });

@@ -300,7 +300,7 @@ describe('script tier routes', () => {
     expect(Object.keys(SCRIPT_TIER_ROUTES).sort()).toEqual([
       'build', 'doctor', 'e2e', 'e2e-forge', 'e2e-inventory', 'eval-live', 'eval-record',
       'improvement-loop', 'improvement-loop-verify', 'install-verify', 'issues-per-pr', 'project-identity',
-      'push-recovered', 'release', 'release-policy', 'sync-shadcn-skill', 'tree-shape', 'verify',
+      'push-recovered', 'release', 'release-policy', 'review-worktree', 'sync-shadcn-skill', 'tree-shape', 'verify',
     ]);
     for (const [id, route] of Object.entries(SCRIPT_TIER_ROUTES)) {
       expect(route.tier === 'T2' ? id : '').toBe('');

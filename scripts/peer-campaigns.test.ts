@@ -884,6 +884,25 @@ describe('peer-campaigns detect --issue (forge leg)', () => {
       const tooMany = Array.from({ length: MAX_FORGE_ISSUES + 1 }, (_, i) => i + 1).join(',');
       expect((await detectMany(tooMany)).r.code).toBe(2);
     });
+
+    test('runs git for-each-ref only once across all --issues in a single detect call (#3251)', async () => {
+      const f = perIssue();
+      let forEachRefCalls = 0;
+      const countingGit = (_cwd: string, a: string[]) => {
+        if (a[0] === 'for-each-ref') {
+          forEachRefCalls++;
+          return 'origin/claude/issue-8\t2026-12-25T00:00:00Z\n';
+        }
+        return null;
+      };
+      const r = await runAsync(['detect', '--campaign-dir', dir, '--issues', '9,8,11'], deps, {
+        adapter: f.adapter,
+        git: countingGit,
+      });
+      expect(r.code).toBe(0);
+      expect(f.calls).toEqual([9, 8, 11]);
+      expect(forEachRefCalls).toBe(1);
+    });
   });
 
   test('--issue needs a positive whole number', async () => {
