@@ -3,7 +3,7 @@ import * as path from 'path';
 import { parseCampaignWorkerBranch } from './campaign-branch.ts';
 import type { ForgePr } from './forge-adapter/types.ts';
 import { ownLanes } from './lane.ts';
-import type { GitRunner, WorktreeEntry } from './merged-branch-cleanup.ts';
+import type { GitRunner, WorktreeEntry } from './git-worktree-refs.ts';
 
 /** Activity window after which an untouched worktree counts as idle. Deliberately well under one hour. */
 export const WORKTREE_ACTIVITY_GRACE_MS = 30 * 60_000;
