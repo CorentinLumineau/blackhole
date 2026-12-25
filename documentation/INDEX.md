@@ -431,6 +431,7 @@
 | plans/plan-kaizen-e2e-live-refuse-an-unknown-flag-before-a-paid-run.md | [Kaizen] e2e-live: refuse an unknown flag before a paid run | plan | archived | on issue-close #2802 |
 | plans/plan-kaizen-file-patterns-decide-whether-env-example-env-sample-and-env-template-stay.md | [Kaizen] file patterns: decide whether .env.example, .env.sample and .env.template stay blocked | plan | archived | on issue-close #2747 |
 | plans/plan-kaizen-loop-silent-catches.md | [Kaizen] loop silent-catches | plan | archived | on issue-close #2810 |
+| plans/plan-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | closeCandidates reads each merged pull request once instead of once per open issue | plan | archived | on issue-close #3225 |
 | plans/plan-kaizen-release-cadence-decide-whether-the-model-token-for-release-notes-goes-awa.md | [Kaizen] release-cadence: decide whether the model token for release notes goes away | plan | archived | on issue-close #2750 |
 | plans/plan-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | [Kaizen] release-cadence: publish a pushed tag that has no release | plan | archived | on issue-close #2760 |
 | plans/plan-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | The V-code citation check reads and expands each cited file once | plan | archived | on issue-close #3224 |
@@ -867,6 +868,7 @@
 | reviews/review-journal-de-d-cisions-consultable.md | Review artifact for issue #2046 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-bug-forge-sync-releases-a-fold-delivered-issue-to-ready-when-its-closed-p.md | Review artifact for issue #2344 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-n-1-git-cat-file-blob-subprocess-spawn-per-state-file-in-pullstate-and-ta.md | Review artifact for issue #3222 (LGTM) | review | current | on file change |
+| reviews/review-kaizen-nested-o-i-m-loop-in-closecandidates-compiles-regexp-and-re-parses-every.md | Review artifact for issue #3225 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-release-cadence-publish-a-pushed-tag-that-has-no-release.md | Review artifact for issue #2760 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-repeated-uncached-fs-readfilesync-expandincludes-and-heading-parsing-per.md | Review artifact for issue #3224 (LGTM) | review | current | on file change |
 | reviews/review-kaizen-the-forge-adapter-exports-command-runners-nobody-imports-from-it.md | Review artifact for issue #3173 (LGTM) | review | current | on file change |
