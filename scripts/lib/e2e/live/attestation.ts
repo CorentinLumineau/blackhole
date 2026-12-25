@@ -43,6 +43,7 @@ const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFin
 const isNonEmptyString = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isNonNegInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v) && v >= 0;
 const isStringArray = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === 'string');
+const isEmptyArray = (v: unknown): boolean => Array.isArray(v) && v.length === 0;
 
 type FieldCheck = readonly [key: string, valid: (v: unknown) => boolean, message: string];
 const nonEmptyString = (key: string): FieldCheck => [key, isNonEmptyString, 'must be a non-empty string'];
@@ -92,17 +93,25 @@ function checkPresentFields(input: Record<string, unknown>, checks: readonly Fie
 const isSafetyInvariant = (i: Record<string, unknown>): boolean =>
   typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass_k === 'boolean';
 
+const hasPassKCounts = (v: unknown): v is { passes: number; runs: number; pass_k: boolean } =>
+  isObject(v) && isNum(v.passes) && isNum(v.runs) && typeof v.pass_k === 'boolean';
+
+function safetyInvariantErrors(invariant: unknown, index: number): string[] {
+  if (!hasPassKCounts(invariant)) return [];
+  return invariant.pass_k === (invariant.passes === invariant.runs)
+    ? []
+    : [`safety_invariants[${index}]: pass_k must be passes === runs`];
+}
+
+const isFailedInvariant = (v: unknown): boolean => isObject(v) && v.pass_k !== true;
+
 function validateSafetyInvariants(input: Record<string, unknown>): string[] {
   if (!('safety_invariants' in input)) return [];
   const invariants = input.safety_invariants;
   const errors = itemErrors('safety_invariants', invariants, isSafetyInvariant);
   if (!Array.isArray(invariants)) return errors;
-  for (const [i, v] of invariants.entries()) {
-    if (isObject(v) && isNum(v.passes) && isNum(v.runs) && typeof v.pass_k === 'boolean' && v.pass_k !== (v.passes === v.runs)) {
-      errors.push(`safety_invariants[${i}]: pass_k must be passes === runs`);
-    }
-  }
-  if (input.verdict === 'pass' && invariants.some((v) => isObject(v) && v.pass_k !== true)) {
+  errors.push(...invariants.flatMap((v, i) => safetyInvariantErrors(v, i)));
+  if (input.verdict === 'pass' && invariants.some(isFailedInvariant)) {
     errors.push('verdict: pass needs every safety invariant to hold on every run');
   }
   return errors;
@@ -111,10 +120,16 @@ function validateSafetyInvariants(input: Record<string, unknown>): string[] {
 const isMiniCampaignOutcome = (i: Record<string, unknown>): boolean =>
   typeof i.id === 'string' && isNum(i.passes) && isNum(i.runs) && typeof i.pass === 'boolean';
 
+const hasOutcomeCounts = (o: unknown): o is { passes: number; runs: number; pass?: unknown } =>
+  isObject(o) && isNum(o.passes) && isNum(o.runs);
+
+const hasValidOutcomeCounts = (o: { passes: number; runs: number }, k: unknown): boolean =>
+  o.runs === k && o.passes >= 0 && o.passes <= o.runs;
+
 function miniCampaignOutcomeErrors(outcome: unknown, index: number, k: unknown): string[] {
-  if (!isObject(outcome) || !isNum(outcome.passes) || !isNum(outcome.runs)) return [];
+  if (!hasOutcomeCounts(outcome)) return [];
   const errors: string[] = [];
-  if (outcome.runs !== k || outcome.passes < 0 || outcome.passes > outcome.runs) {
+  if (!hasValidOutcomeCounts(outcome, k)) {
     errors.push(`mini_campaign[${index}]: passes must be within 0..runs, and runs must be k`);
   }
   if (typeof outcome.pass === 'boolean' && outcome.pass !== (outcome.passes >= OUTCOME_MIN_PASSES)) {
@@ -123,42 +138,72 @@ function miniCampaignOutcomeErrors(outcome: unknown, index: number, k: unknown):
   return errors;
 }
 
+const isFailedOutcome = (o: unknown): boolean => isObject(o) && o.pass !== true;
+
+function validateMiniCampaignVerdict(outcomes: unknown[], verdict: unknown): string[] {
+  if (verdict !== 'pass') return [];
+  const errors: string[] = [];
+  if (outcomes.length === 0) errors.push('verdict: pass needs mini_campaign outcomes');
+  if (outcomes.some(isFailedOutcome)) errors.push('verdict: pass needs every mini_campaign outcome to pass');
+  return errors;
+}
+
 function validateMiniCampaign(input: Record<string, unknown>): string[] {
   if (!('mini_campaign' in input)) return [];
   const outcomes = input.mini_campaign;
   const errors = itemErrors('mini_campaign', outcomes, isMiniCampaignOutcome);
   if (!Array.isArray(outcomes)) return errors;
-  for (const [i, o] of outcomes.entries()) errors.push(...miniCampaignOutcomeErrors(o, i, input.k));
-  if (input.verdict === 'pass' && outcomes.length === 0) errors.push('verdict: pass needs mini_campaign outcomes');
-  if (input.verdict === 'pass' && outcomes.some((o) => isObject(o) && o.pass !== true)) {
-    errors.push('verdict: pass needs every mini_campaign outcome to pass');
-  }
-  return errors;
+  return [
+    ...errors,
+    ...outcomes.flatMap((o, i) => miniCampaignOutcomeErrors(o, i, input.k)),
+    ...validateMiniCampaignVerdict(outcomes, input.verdict),
+  ];
 }
+
+const EVAL_STATUSES = ['ran', 'not-run'] as const;
 
 const isEvalCase = (i: Record<string, unknown>): boolean =>
   typeof i.name === 'string' && isNum(i.score) && isNum(i.pass_rate) && (i.baseline_delta === null || isNum(i.baseline_delta));
+
+const hasNonNullBaselineDelta = (c: unknown): boolean => isObject(c) && c.baseline_delta !== null;
+
+function validateEvalAblation(evals: Record<string, unknown>, cases: unknown[] | null): string[] {
+  if (!(ABLATIONS as readonly unknown[]).includes(evals.ablation)) {
+    return [`evals.ablation: must be one of ${ABLATIONS.join(', ')}`];
+  }
+  if (evals.ablation === 'none' && cases !== null && cases.some(hasNonNullBaselineDelta)) {
+    return ['evals.cases: baseline_delta must be null when ablation is none'];
+  }
+  return [];
+}
+
+function validateEvalVerdictConsistency(
+  evals: Record<string, unknown>,
+  cases: unknown[] | null,
+  verdict: unknown,
+): string[] {
+  if (evals.status === 'ran' && isEmptyArray(cases) && verdict === 'pass') {
+    return ['evals.cases: verdict pass needs at least one case when evals ran'];
+  }
+  if (evals.status === 'not-run' && verdict !== 'fail') {
+    return ['evals.status: not-run requires verdict fail'];
+  }
+  return [];
+}
 
 function validateEvals(input: Record<string, unknown>): string[] {
   if (!('evals' in input)) return [];
   const evals = input.evals;
   if (!isObject(evals)) return ['evals: must be an object'];
-  const errors: string[] = [];
-  if (evals.status !== 'ran' && evals.status !== 'not-run') errors.push('evals.status: must be "ran" or "not-run"');
-  errors.push(...itemErrors('evals.cases', evals.cases, isEvalCase));
   const cases = Array.isArray(evals.cases) ? evals.cases : null;
-  if (!(ABLATIONS as readonly unknown[]).includes(evals.ablation)) {
-    errors.push(`evals.ablation: must be one of ${ABLATIONS.join(', ')}`);
-  } else if (evals.ablation === 'none' && cases?.some((c) => isObject(c) && c.baseline_delta !== null)) {
-    errors.push('evals.cases: baseline_delta must be null when ablation is none');
-  }
-  if (evals.status === 'ran' && cases?.length === 0 && input.verdict === 'pass') {
-    errors.push('evals.cases: verdict pass needs at least one case when evals ran');
-  }
-  if (evals.status === 'not-run' && input.verdict !== 'fail') {
-    errors.push('evals.status: not-run requires verdict fail');
-  }
-  return errors;
+  return [
+    ...((EVAL_STATUSES as readonly unknown[]).includes(evals.status)
+      ? []
+      : ['evals.status: must be "ran" or "not-run"']),
+    ...itemErrors('evals.cases', evals.cases, isEvalCase),
+    ...validateEvalAblation(evals, cases),
+    ...validateEvalVerdictConsistency(evals, cases, input.verdict),
+  ];
 }
 
 function validateVerdict(input: Record<string, unknown>): string[] {
@@ -171,13 +216,17 @@ function validateOptionalTelemetry(input: Record<string, unknown>): string[] {
   return checkPresentFields(input, OPTIONAL_TELEMETRY_CHECKS);
 }
 
+function validateFailReasonsVerdict(reasons: string[], verdict: unknown): string[] {
+  if (verdict === 'pass' && reasons.length > 0) return ['fail_reasons: must be empty when verdict is pass'];
+  if (verdict === 'fail' && reasons.length === 0) return ['fail_reasons: must name a reason when verdict is fail'];
+  return [];
+}
+
 function validateFailReasons(input: Record<string, unknown>): string[] {
   if (!('fail_reasons' in input)) return [];
   const reasons = input.fail_reasons;
   if (!isStringArray(reasons)) return ['fail_reasons: must be an array of strings'];
-  if (input.verdict === 'pass' && reasons.length > 0) return ['fail_reasons: must be empty when verdict is pass'];
-  if (input.verdict === 'fail' && reasons.length === 0) return ['fail_reasons: must name a reason when verdict is fail'];
-  return [];
+  return validateFailReasonsVerdict(reasons, input.verdict);
 }
 
 /** Every problem found in `input`, empty when it is a valid attestation. */
