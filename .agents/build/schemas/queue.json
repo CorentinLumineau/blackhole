@@ -134,6 +134,14 @@
         },
         "recheck_at": { "type": "string" },
         "recheck_decision": { "type": "string" },
+        "awaiting_acceptance": { "const": true },
+        "held_from": {
+          "type": "object",
+          "required": ["status", "notes"],
+          "properties": { "status": { "enum": ["ready", "blocked"] }, "notes": { "type": ["string", "null"] } }
+        },
+        "accepted_text": { "type": "string" },
+        "waiting_text": { "type": "string" },
         "dispatch": {
           "type": ["object", "null"],
           "description": "An object while a worker runs on this issue.",

@@ -3,6 +3,9 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { isDeepStrictEqual } from 'util';
+import { asHeld, isAcceptanceNote, OUTSIDE_AUTHOR } from './author-trust.ts';
+import { DONE_STATUSES } from './campaign-status/queue.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { FORGE_CLI_MAX_BUFFER } from './forge-adapter/spawn.ts';
 import { readJsonFile } from './fs.ts';
 import { terminalOf } from './lifecycle.ts';
@@ -99,10 +102,13 @@ const mergeRecord3Way = (
 
 const TAG_FIELDS = ['initiative', 'milestone_id'] as const;
 
-/** Queue entry fields the write guard accepts only as one record (`groupError`, `initiativeError`). */
-const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS];
+/** What the forge sync decided about the author and text of an issue (`acceptanceOf`). */
+const ACCEPTANCE_FIELDS = ['awaiting_acceptance', 'held_from', 'accepted_text', 'waiting_text'] as const;
 
-/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. */
+/** Queue entry fields that mean something only together: the write guard accepts the first two only as one record (`groupError`, `initiativeError`). */
+const COUPLED_ENTRY_FIELDS: ReadonlyArray<readonly string[]> = [TAG_FIELDS, GROUP_FIELDS, ACCEPTANCE_FIELDS];
+
+/** `mergeRecord3Way` for a queue entry, with each of `COUPLED_ENTRY_FIELDS` merged as one field. An entry that waits for acceptance on the merged side waits, also when the other side dispatched it. */
 const mergeQueueEntry = (
   base: Record<string, unknown>,
   local: Record<string, unknown>,
@@ -117,7 +123,9 @@ const mergeQueueEntry = (
     for (const f of fields) delete out[f];
     Object.assign(out, mergeRecord3Way(tupleOf(base), tupleOf(local), tupleOf(remote)).tuple);
   }
-  return out;
+  if (out.awaiting_acceptance !== true || DONE_STATUSES.includes(String(out.status))) return out;
+  const note = [local.notes, remote.notes].find((n) => isAcceptanceNote(n as string | null | undefined));
+  return asHeld(out as QueueIssue, (note as string | undefined) ?? OUTSIDE_AUTHOR) as Record<string, unknown>;
 };
 
 const compareIssueKeys = (a: string, b: string): number => {

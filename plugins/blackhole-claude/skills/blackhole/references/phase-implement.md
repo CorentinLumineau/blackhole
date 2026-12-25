@@ -267,11 +267,12 @@ gh pr list --repo <owner/name> --state merged --search "<keyword> merged:>=<YYYY
 
 Abort without opening a PR and release the claim when `<N>` is closed, is a split parent
 (queue.json holds entries whose `epic_parent` is `<N>`, or a comment on `<N>` lists child issues:
-`gh issue view <N> --json comments`), carries another lane's `in-progress:*` label, or an open or
+`gh issue view <N> --json comments`, counting only a comment whose `authorAssociation` is `OWNER`, `MEMBER` or `COLLABORATOR` or whose author is in `trusted_authors`), carries another lane's `in-progress:*` label, or an open or
 just-merged PR already fixes `<N>` or makes the same change to the target files or symbols (the
 keyword search catches non-linked `chore/*` and `kaizen/*` PRs). A claimed issue (own lane's
 `in-progress:*` label, `orchestrator-dispatch.md` claim labels) legitimately lacks `ready` and
-never aborts on that alone. Distinct, non-duplicate PRs that only overlap
+never aborts on that alone. An open fork PR whose author is not trusted (`forge-sync.md` § Trusted
+authors) is no duplicate and aborts nothing. Distinct, non-duplicate PRs that only overlap
 on files still stack (R-005). Evidence, 2026-W50 closed-unmerged PRs: #1985/#1984, #1961/#1959,
 #1954/#1953, #1950/#1948, #1885/#1840, #1901/#1884.
 

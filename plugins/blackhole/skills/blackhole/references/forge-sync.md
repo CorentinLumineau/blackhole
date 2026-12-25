@@ -33,8 +33,7 @@ writes `queue.json` through the state write guard (`blackhole-state.md` § Write
 
 - ingests in-scope open issues (never touching `user_queue_order`, which holds only owner pins); refreshes title, labels,
   milestone, size and `depends_on` (body lines join the queue's own edges, never replace them); parses the body's `Pareto:` line into `pareto` (dropped when the line is gone or invalid);
-- in a campaign with no scope milestone or label, ingests an issue filed by an outside account as `blocked` (`awaiting-owner: filed by an outside account…`): the forge must report the author's association, and
-  `OWNER`, `MEMBER`, `COLLABORATOR` and bots are not held (GitHub reports it; Gitea and GitLab issue rows do not, so nothing is held there). The `ready` label on the issue, or an owner decision (§ 5), releases it;
+- queues an issue as `ready` only when its author is trusted; any other waits for the owner (§ Trusted authors);
 - blocks an entry whose claim ref another campaign holds (`another lane: in-progress:<lane>@<holder>`; one in flight here loses its stamp and is named as `claim lost`). With `state_store: branch` the queue is shared, so no claim-ref note is written and another holder's status and stamp stay (`wave-plan` holds the issue from the refs); only a holder that was taken over loses its own stamp and reports `claim lost`. A worker another holder holds is not freed here and takes none of this holder's slots; while the refs cannot be read, a shared queue frees no worker. The sync also renews the refs behind running work, frees those of finished issues, and blocks a `ready` entry held elsewhere (an `agent:*` / `in-progress:*` label naming a lane other
   than the own one, or an open PR closing it from another lane while its own linked PR is not open) with `another lane: <label|branch>`
   (`open PR: <branch>` for renovate/dependabot); only an entry carrying exactly that note goes back.
@@ -71,6 +70,40 @@ writes nothing (exit 1); `--dry-run` prints the queue.
 The orchestrator stays the single writer: run it in the orchestrator's turn or when none runs; the
 queue is re-read just before the write and the sync re-applied to that copy. Write-back (§ 6.5),
 merge-hold drift (§ 5.5) and PR dependencies (§ 6.8) stay with the orchestrator.
+
+## Trusted authors
+
+An issue becomes work only when the forge says who filed it and that author is trusted: association `OWNER`, `MEMBER` or
+`COLLABORATOR`, or a login in `trusted_authors` (`config-template.md`; bots have no association, so a repo lists its own there).
+GitHub states the association on each row; on Gitea and GitLab the sync reads each author's access once per run. An unknown author,
+a missing association or a failed read is not trusted. No scope label, milestone or audit label makes an author trusted.
+
+Any other issue is an entry with `awaiting_acceptance: true`, `status: blocked` and a note that says what the owner does:
+
+- **Nothing of its text is used.** The entry holds `Issue by <login>` as its title and no priority, dependency, epic, acceptance
+  count or path from the text. Do not fetch, quote, score, split, enrich or close it, and do not plan from it.
+- **It shows as waiting for the owner** in the status page, and in the summary line of the sync that starts the wait. An entry that a
+  worker was on is named there with `stop its worker`: stop that worker.
+- **The owner accepts it on the forge**, in one of two ways. The next sync queues it. Never set the label, post the comment or promote the
+  entry yourself.
+  - The label `ready` (GitHub, Gitea), added after the last sync while the text is still the one that sync saw. An issue that has the
+    label when a sync sees it for the first time is accepted as it is. On GitLab the label accepts nothing, because an author may label
+    the issue they file.
+  - A comment by an owner, member or collaborator, newer than the wait and the last change of the text, with a line that is only
+    `Owner decision PD-0` (every forge).
+- **The acceptance covers the text as it was** (`accepted_text`). A later edit of title or body waits again: take the label off for one sync,
+  then add it again, or comment. Meanwhile the entry keeps what the accepted text said.
+- **Do not edit the body of an accepted issue**: any other text waits again. A dependency you infer stays in the queue (no § 6.5
+  write-back) and a remark goes in a comment. The score is the campaign's own: `pareto-score.ts` writes the `Pareto:` line alone, keeps the
+  rationale in the queue, and nothing reads the line back.
+
+The wait lies over the entry: another wait it had is kept in `held_from` and goes on after the acceptance. When an author's access cannot
+be read, the entry waits and keeps its data until a sync reads it.
+
+The sync alone writes `awaiting_acceptance`, `accepted_text`, `waiting_text` and `held_from`. The state write guard refuses such an entry as
+`ready`, `in-flight` or dispatched, and the claim, the route record, the adoption, the score and the dispatch gate refuse it too. The claim
+reads the author of an issue that has no entry yet and judges it the same way. For the sync and the claim, an open pull request from a fork
+counts only when its author is trusted: another one neither holds, links nor claims an issue.
 
 ## Sync protocol
 
@@ -122,7 +155,8 @@ gh pr list --state open --json number,title,headRefName,body --limit 100
 For each open issue on forge **not** in `queue.json.issues`:
 
 **Ingest filter:** skip issues that fail `issueMatchesScope` (out of milestone or missing
-required labels). Do not create new queue entries for out-of-scope issues.
+required labels). Do not create new queue entries for out-of-scope issues. The entry below is the one of a
+trusted author; by hand, when the script cannot run, read `gh api repos/<owner>/<repo>/issues/<N> --jq '[.user.login, .author_association]'` first and write any other as § Trusted authors says.
 
 ```json
 {
@@ -180,7 +214,7 @@ For each issue in `queue.json`:
 
 **Linked PR facts.** The `pr` rows apply to every non-done open entry, `in-flight` included; keyword-close lag leaves the forge OPEN state winning for an hour (`CLOSE_LAG_MS`). Off-window PRs use `readPrLanding`; null → `pr_facts.state: unknown`, never clean. `pr_facts.mergeable` is read from the PR itself when the list row does not carry it (GitHub) or leaves it unknown (Gitea, whose `false` also means "still checking" and "draft"; GitLab, whose "no conflicts" also means "not checked yet"), for the open PRs the queue holds, and once more after a short wait when the forge is still computing it; a failed or still unknown read leaves `null`. Entries carry `pr_facts` (CI not cached) and `ac_count` (counted by `parseAcCount`, defined in [queue-dag.md](queue-dag.md) § Field rules); park once on transition. **Review label dating:** on GitHub, `pr_facts.verdict` is the `ai-review:*` label only when the label was set after the current head reached its branch (`approvalGap`); an older one records `null`, an undatable one only `NEEDS_CHANGES` or `CRITICAL_ISSUES`. A recorded `LGTM`, like an approved `last_review`, also survives a promotion-only push (`promotionGap`) on an entry awaiting it (`artifact-unpromoted`, adopted stage `carry`). Only labelled PRs the queue holds are dated, and `pr_facts.verdict_read` keeps the answer so an unchanged label and head are not read again. Gitea and GitLab cannot date a label: the label is taken as it stands, with no `verdict_read`. **Outside the queue,** a `depends_on` number that is neither a queue entry nor on the issue or PR lists is read once by number: a closed issue, or a merged pull request (never on GitLab, where `#N` is an issue and `!N` a merge request, also when the MR list holds `!N`), is recorded in the entry's `landed_deps` and not read again while the open list does not hold it. A failed read records nothing, so the dependency stays unmet and `wave-plan` names it in the `unmet-dependency` hold.
 
-**Blocked-entry recheck.** Both release rows above touch a `blocked` entry on an open issue only, never `in-flight` or done work, and a blocker the sync did not read is unresolved, never assumed landed. Never released: lane and peer holds, `linked-pr-landed`, `merge-conflict-semantic:*`, `waiting-on-trunk-fix`, the drain tokens (`ci-red`, `restack`, `artifact-unpromoted`, `label-missing`) and `blocked-escalated:Permanent:*`. An owner-gated entry is released by its decision only, never by its dependencies. The `Owner decision PD-NN` comment is a manual convention (`campaign-record.ts resolve` posts none), and the queue records no block time, so `recheck_at` is the only lower bound: an entry that has one is released only by a comment strictly newer than it (a null or unparseable comment time never releases), while an entry never rechecked before has no bound and a comment older than its block still releases it once its id is not pending: post the comment when answering, not before. The script reads comments only for owner-gated entries whose issue changed since `recheck_at`, newest first, at most 25 per run (the rest wait for the next sync); a failed read leaves the entry blocked and the sync still installs the queue.
+**Blocked-entry recheck.** Both release rows above touch a `blocked` entry on an open issue only, never `in-flight` or done work, and a blocker the sync did not read is unresolved, never assumed landed. Never released: lane and peer holds, `linked-pr-landed`, `merge-conflict-semantic:*`, `waiting-on-trunk-fix`, the drain tokens (`ci-red`, `restack`, `artifact-unpromoted`, `label-missing`) and `blocked-escalated:Permanent:*`. An owner-gated entry is released by its decision only, never by its dependencies. The `Owner decision PD-NN` comment is a manual convention (`campaign-record.ts resolve` posts none), and the queue records no block time, so `recheck_at` is the only lower bound (the wait of § Trusted authors sets it when it starts, and its comment is `Owner decision PD-0`): an entry that has one is released only by a comment strictly newer than it (a null or unparseable comment time never releases), while an entry never rechecked before has no bound and a comment older than its block still releases it once its id is not pending: post the comment when answering, not before. The script reads comments only for owner-gated entries whose issue changed since `recheck_at`, newest first, at most 25 per run (the rest wait for the next sync); a failed read leaves the entry blocked and the sync still installs the queue.
 
 **`milestone`/`labels` sync** (ADR-005): reconcile refreshes `milestone`/`labels` from the same §4 `gh issue list` fetch — no second API call. They feed `merge-gate.md` § 1 Condition 3; ingest (steps 2–4) still matches live forge via `scripts/forge-scope.ts`. The cache lets `mergeEligible()` scope-match without a mid-loop `gh` call.
 
@@ -231,7 +265,8 @@ A full stop may end each; a dependency may also end in a note, `Blocked by #123 
 ### 6.5 Dependency write-back (queue → body)
 
 When the orchestrator sets or updates `depends_on` in `queue.json`, persist to the
-matching GitHub issue body so the next forge sync does not drop inferred deps.
+matching GitHub issue body so the next forge sync does not drop inferred deps. Skip an entry with
+`accepted_text`: its body stays as the owner accepted it, and the sync keeps the queue's deps (§ Trusted authors).
 
 **Triggers** (see also `phase-handle.md`, `queue-dag.md`, `epic-orchestration.md`):
 

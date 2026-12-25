@@ -1,6 +1,7 @@
 import type { CampaignScope } from '../forge-scope.ts';
 import { issueMatchesScope } from '../forge-scope.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
+import { awaitsAcceptance } from './author-trust.ts';
 import { DONE_STATUSES } from './campaign-status/queue.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import { prLinksIssue } from './claim-release.ts';
@@ -222,6 +223,7 @@ const DASHBOARD_TITLE_RE = /\bdependency dashboard\b/i;
 function protectedIssueReason(issue: ForgeIssue, queue: QueueJson | null, peerClaims?: Record<string, string>): string | null {
   const key = String(issue.number);
   if (queue?.issues?.[key]?.status === 'in-flight') return `issue #${issue.number} is in-flight`;
+  if (awaitsAcceptance(queue?.issues?.[key])) return `issue #${issue.number} waits for the owner to accept it`;
   if (peerClaims?.[key]) return `issue #${issue.number} is claimed by peer`;
   if (DASHBOARD_TITLE_RE.test(issue.title)) return `issue #${issue.number} is a Dependency Dashboard`;
   if (issue.labels.some((l) => TRACKING_LABELS.has(l.name.toLowerCase()))) {
@@ -301,7 +303,7 @@ function validateDoneEvidence(evidence: CloseEvidence, issue: ForgeIssue, { cite
 function validateDuplicateEvidence(
   evidence: CloseEvidence,
   proposalNumber: number,
-  duplicateTarget: ForgeIssue | null | undefined,
+  { duplicateTarget, queue }: Pick<GateContext, 'duplicateTarget' | 'queue'>,
 ): string | null {
   if (!Number.isInteger(evidence.duplicate_of) || (evidence.duplicate_of ?? 0) <= 0) {
     return 'duplicate verdict requires evidence.duplicate_of';
@@ -314,6 +316,9 @@ function validateDuplicateEvidence(
   }
   if (duplicateTarget.state !== 'OPEN') {
     return `duplicate target #${evidence.duplicate_of} is closed`;
+  }
+  if (awaitsAcceptance(queue?.issues?.[String(evidence.duplicate_of)])) {
+    return `duplicate target #${evidence.duplicate_of} waits for the owner to accept it`;
   }
   return null;
 }
@@ -355,7 +360,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
   }
 
   if (proposal.verdict === 'duplicate') {
-    const err = validateDuplicateEvidence(evidence, proposal.number, ctx.duplicateTarget);
+    const err = validateDuplicateEvidence(evidence, proposal.number, ctx);
     return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'duplicate' };
   }
 
@@ -365,7 +370,7 @@ export function gateCloseProposal(proposal: CloseProposal, ctx: GateContext): Ga
       return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'not_planned' };
     }
     if (evidence.duplicate_of !== undefined) {
-      const err = validateDuplicateEvidence(evidence, proposal.number, ctx.duplicateTarget);
+      const err = validateDuplicateEvidence(evidence, proposal.number, ctx);
       return err ? { admitted: false, reason: err } : { admitted: true, reason_kind: 'not_planned' };
     }
     return { admitted: false, reason: 'missing typed evidence (merged PR with file_line or duplicate_of)' };

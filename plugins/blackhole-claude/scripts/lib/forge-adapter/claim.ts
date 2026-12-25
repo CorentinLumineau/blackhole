@@ -1,7 +1,8 @@
 import { isClaimStale, laneLabel, laneOfLabel, ownLanes, LANE_LABEL_PREFIX, DEFAULT_CLAIM_LEASE_HOURS } from '../lane.ts';
 import { parseCampaignWorkerBranch } from '../campaign-branch.ts';
 import { closedIssues } from '../campaign-status/merged.ts';
-import type { ClaimGuard, ClaimLease, ClaimResult, ForgePr, ReleaseResult } from './types.ts';
+import { isOutsidePr, withAssociations } from '../author-trust.ts';
+import type { ClaimGuard, ClaimLease, ClaimResult, ForgeAuthor, ForgePr, ReleaseResult } from './types.ts';
 
 // The one claim and release flow behind every backend's `claim`/`release` (ADR-054 C4), the way
 // `dependencies.ts` holds the dependency flow: a backend supplies its channel, this module decides.
@@ -20,13 +21,22 @@ export interface ClaimOps {
   unassign(issue: number, user: string, current: string[]): Promise<void>;
 }
 
-/** Latest `updatedAt` among the open PRs whose body closes `issue`. */
-export const latestClosingPrActivity = (prs: ForgePr[], issue: number): string | null => {
+const closesIssue = (p: ForgePr, issue: number): boolean => p.state === 'OPEN' && closedIssues(p.body ?? '').includes(issue);
+
+/** Latest `updatedAt` among the open PRs whose body closes `issue`; an outside one (`isOutsidePr`) holds nothing. */
+export const latestClosingPrActivity = (prs: ForgePr[], issue: number, trusted?: ReadonlySet<string>): string | null => {
   const times = prs
-    .filter((p) => p.state === 'OPEN' && p.updatedAt && closedIssues(p.body ?? '').includes(issue))
+    .filter((p) => p.updatedAt && closesIssue(p, issue) && !isOutsidePr(p, trusted))
     .map((p) => p.updatedAt as string)
     .filter((t) => !Number.isNaN(Date.parse(t)));
   return times.length ? times.reduce((a, b) => (Date.parse(a) >= Date.parse(b) ? a : b)) : null;
+};
+
+/** `latestClosingPrActivity` where the PR rows do not state the author's association: it is read for the fork PRs that close the issue. */
+export const readClosingPrActivity = async (prs: ForgePr[], issue: number, lookup: (author: ForgeAuthor) => Promise<string>): Promise<string | null> => {
+  const closing = prs.filter((p) => closesIssue(p, issue));
+  const forks = await withAssociations(closing.filter((p) => p.headRepoIsFork), lookup, new Set(), () => {});
+  return latestClosingPrActivity([...closing.filter((p) => !p.headRepoIsFork), ...forks], issue);
 };
 
 // With no lane (probe mode), the caller's `extraOwn` is the whole own set; the legacy pair applies only when neither is given.

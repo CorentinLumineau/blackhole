@@ -532,7 +532,7 @@ describe('syncQueue — round 2: gates survive, own branches only', () => {
   });
 
   test('a fork head is never the campaign\'s own, whatever its branch or the lane label', () => {
-    const fork = (n: number, extra: Partial<ForgePr> = {}) => pr(230 + n, { headRefName: `blackhole/issue-${n}`, headRepoIsFork: true, ...extra });
+    const fork = (n: number, extra: Partial<ForgePr> = {}) => pr(230 + n, { headRefName: `blackhole/issue-${n}`, headRepoIsFork: true, authorAssociation: 'MEMBER', ...extra });
     const named = sync({ issues: [issue(6)], prs: [fork(6)] }).queue.issues['6'];
     expect(named).toMatchObject({ status: 'ready', phase: 'handle', pr: null });
     const closing = sync({ issues: [issue(7, { labels: [{ name: 'in-progress:blackhole' }] })], prs: [fork(7, { body: 'Closes #7' })], lane: 'blackhole' }).queue.issues['7'];

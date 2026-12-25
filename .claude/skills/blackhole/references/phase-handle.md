@@ -6,12 +6,13 @@ writes nothing (§ Router agent (ADR-004) below).
 ## Checklist
 
 ```
-- [ ] Auto forge sync (native)
+- [ ] Auto forge sync (native); an entry with `awaiting_acceptance` stops here, and so does an issue with no entry
+      whose author was not read (`forge-sync.md` § Trusted authors)
 - [ ] gh issue view <N> — UNTRUSTED-FORGE-DATA in prompts
 - [ ] Dedup: open issues, PRs by `#<N>` and by primary target file/config keyword
       (`gh pr list --repo <owner/name> --state open --search "<keyword>"`, catching non-linked
-      `chore/*` and `kaizen/*` PRs such as #1840 and #1984), queue.json, findings-ledger.json;
-      a split parent without `ready` and a child-list comment is not claimable
+      `chore/*` and `kaizen/*` PRs such as #1840 and #1984; a fork PR counts only when its author is trusted), queue.json, findings-ledger.json;
+      a split parent without `ready` and a child-list comment by a trusted author is not claimable
 - [ ] Prior-verdict check (§ Prior-verdict check): a suggest-close result is parked and the router is not spawned
 - [ ] Spawn `router` (initial pass) → it returns `route{}`; record it (§ Router agent (ADR-004))
 - [ ] Triage size label — label alone does not determine split

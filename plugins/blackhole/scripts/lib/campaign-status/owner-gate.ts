@@ -1,3 +1,4 @@
+import { awaitsAcceptance } from '../author-trust.ts';
 import { listPrs } from '../forge-adapter/github-rest.ts';
 import type { ForgePr } from '../forge-adapter/types.ts';
 import { approvalGap, type ApprovalGap } from '../merge-gate/pr-readiness.ts';
@@ -205,11 +206,17 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
       const note = oneLine((i.notes ?? '').replace(/^\s*(awaiting-[\w-]+|blocked-escalated):?\s*/, '')) || oneLine(i.notes ?? '');
       // The note must still name the halt: the marker outlives it, and a later gate on the entry is a plain approval.
       const lowRoi = i.low_roi_asked === true && /\blow ROI\b/.test(i.notes ?? '');
+      const unaccepted = awaitsAcceptance(i);
       return {
         id: `BR-${n}`,
         question: `${subject}${title ? ` (${title})` : ''} waits on you: ${note}`,
         options: cycle.length
           ? cycleOptions(cycle)
+          : unaccepted
+          ? [
+              { label: 'Leave it waiting', consequence: `${subject} stays blocked; nobody reads its text` },
+              { label: 'Accept it on the forge', consequence: `the owner does what the note says on ${subject}, and the next forge sync queues it; the orchestrator changes nothing itself` },
+            ]
           : lowRoi
           ? [
               { label: 'Keep', consequence: `the orchestrator promotes ${subject} blocked → ready and it is planned anyway` },
@@ -219,7 +226,7 @@ export function blockedReturnDecisions(issues: Record<string, QueueIssue> | null
               { label: 'Approve', consequence: `the orchestrator resumes ${subject} with this answer and promotes it blocked → ready` },
               { label: 'Hold', consequence: `${subject} stays blocked` },
             ],
-        recommended: lowRoi ? 1 : 0,
+        recommended: lowRoi && !unaccepted ? 1 : 0,
         blocks: uniqueSorted([n, ...cycle, ...dependents(queue, [n, ...cycle])]),
         gate: 'blocked-return',
         created_at: nowIso,
