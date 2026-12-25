@@ -87,8 +87,11 @@ export const ciLimitOf = (notes: string | null | undefined): { note: string; pr:
   return note === undefined ? null : { note, pr: Number(/ on PR #(\d+)/.exec(note)?.[1]) || null };
 };
 
+/** What a part of a note says behind the limit, for one that was added without the separator. */
+const behindLimit = (part: string): string => part.slice(CI_ROUNDS_EXHAUSTED.length).replace(/^(?: at \d+\/\d+)?(?: on PR #\d+)?\s*/, '');
+
 /** The note without that question and without a `ci-diagnosis:` line, which only informs, or null when it says nothing else. */
-export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).filter((part) => !isCiLimit(part) && !part.startsWith('ci-diagnosis:')).join(NOTE_JOIN) || null;
+export const withoutCiLimit = (notes: string | null | undefined): string | null => (notes ?? '').split(NOTE_JOIN).map((part) => (isCiLimit(part) ? behindLimit(part) : part)).filter((part) => part && !part.startsWith('ci-diagnosis:')).join(NOTE_JOIN) || null;
 
 /** The note with that question once, before what it says already: a reader takes the kind of wait from the start (`waitReason`). */
 export const withCiLimit = (limit: string, notes: string | null | undefined): string => [limit, withoutCiLimit(notes)].filter(Boolean).join(NOTE_JOIN);

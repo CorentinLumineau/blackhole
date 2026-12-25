@@ -1,6 +1,6 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
 import { underHold } from './author-trust.ts';
-import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, isSameRepoKey, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
+import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { isPrHeld, standingNoteOf } from './pareto-order.ts';
 
@@ -96,8 +96,9 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
   const stop = (e: QueueIssue): QueueIssue => ({ ...e, status: 'blocked', notes: withCiLimit(exhaustedNote(pr, iteration), standingNoteOf(e)) });
-  // One issue holds the question about the pull request, or the owner gets it once per issue. It may not be linked yet. Only a `blocked` one is asked about.
-  const asked = exhausted && Object.entries(queue.issues as Record<string, QueueIssue>).some(([key, e]) => isSameRepoKey(key) && e.status === 'blocked' && ciLimitOf(e.notes)?.pr === pr);
+  // One issue holds the question about the pull request, or the owner gets it once per issue. Only a `blocked` one is asked about, and one that is
+  // not linked does not hold the pull request (`prCarrier`), so it does not count.
+  const asked = exhausted && members.some((n) => queue.issues[String(n)].status === 'blocked' && ciLimitOf(queue.issues[String(n)].notes)?.pr === pr);
   // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
   const routed = (e: QueueIssue): QueueIssue => (exhausted ? underHold(e, stop) : { ...e, phase: 'implement', status: 'ready', notes: CI_RED_NOTE });
   const written = members.map((n) => {

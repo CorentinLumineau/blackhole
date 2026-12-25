@@ -137,7 +137,7 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.cursor}"/scripts/record-ci-fix.ts --campaign-
    - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
      convergence) it starts no other round: the row is still appended and the entry gets
      `status: blocked` and an `awaiting-user:` note, before an owner note or a trunk wait it already has, so `drainStep` holds it and `/blackhole decide` asks the owner
-     (`round: "exhausted"` in the output). One issue of the PR holds that note: a red head recorded later through another one adds its row only. On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
+     (`round: "exhausted"` in the output). One linked issue of the PR holds that note: a red head recorded later through another one adds its row only. On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
      Nothing else releases that note, and it ends with the PR: when the PR closes unmerged or the issue gets another one.
    - **PR handed over** (`delivered-at-LGTM`, `needs-chef`): a red head takes that back, so the note goes from every issue of the PR.
      While the PR still has the `needs-chef` label, the next forge sync writes that note again and holds the fix: remove the label first.
