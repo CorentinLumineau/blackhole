@@ -93,12 +93,21 @@ export const withoutCiLimit = (notes: string | null | undefined): string | null 
 /** The note with that question once, before what it says already: a reader takes the kind of wait from the start (`waitReason`). */
 export const withCiLimit = (limit: string, notes: string | null | undefined): string => [limit, withoutCiLimit(notes)].filter(Boolean).join(NOTE_JOIN);
 
-/** The entry without its review state, for a change of its pull request: a verdict, a round count and a stop at the round limit belong to the PR they were given for. */
+/** The entry without its review state, for a change of its pull request: a verdict, the rounds and a stop at the round limit belong to the PR they were given for. */
 export const withoutPrReview = <T extends QueueIssue>(entry: T): T => {
-  const { last_review: _review, ...rest } = entry;
+  const { last_review: _review, last_ci_fix: _round, ...rest } = entry;
   const notes = withoutCiLimit(entry.notes);
   const released = ciLimitOf(entry.notes) ? { notes, ...(notes === null && entry.status === 'blocked' ? { status: 'ready' } : {}) } : {};
   return { ...rest, ...(entry.review_iteration ? { review_iteration: 0 } : {}), ...released } as T;
+};
+
+/**
+ * The entry as pull request `pr` takes it: with its review state when that is about `pr`, else without. A recorder may write before the forge sync
+ * links the entry. The limit and a CI round then name their pull request; a verdict alone names none and counts for the first one linked.
+ */
+export const takenBy = <T extends QueueIssue>(entry: T, pr: number): T => {
+  const named = typeof entry.pr === 'number' ? entry.pr : ciLimitOf(entry.notes)?.pr ?? entry.last_ci_fix?.pr;
+  return named === pr || (named === undefined && entry.last_review !== undefined) ? entry : withoutPrReview(entry);
 };
 
 /** A note the merge protocol leaves when it hands the merge of a green PR to a person. It writes it again at its next pass, so it is no open question. */

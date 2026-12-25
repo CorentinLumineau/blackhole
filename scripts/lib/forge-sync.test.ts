@@ -785,6 +785,21 @@ describe('syncQueue — linked PR reconcile', () => {
     expect(next.queue.issues['42']).toMatchObject({ pr: 5830, status: 'ready', notes: null, review_iteration: 0 });
   });
 
+  test.each<[string, Record<string, unknown>]>([
+    ['without a verdict', {}],
+    ['beside a verdict', { last_review: { status: 'approved', head_sha: 'zzz', at: 't' } }],
+  ])('exhausted CI fix rounds noted before the link end with the pull request they name, %s', (_name, own) => {
+    const entry = { pr: null, status: 'blocked', phase: 'review', notes: ciLimit, review_iteration: 3, last_ci_fix: { pr: 5825, head_sha: 'zzz', at: 't' }, ...own };
+    expect(prsOutsideWindow(queue(entry), [issue(42)], [])).toEqual([5825]);
+    const closed = sync({ queue: queue(entry), issues: [issue(42)], prs: [closedUnmerged] });
+    expect(closed.queue.issues['42']).toMatchObject({ pr: null, status: 'ready', notes: 'pr-closed-unmerged #5825', review_iteration: 0 });
+    expect(closed.queue.issues['42']).not.toHaveProperty('last_ci_fix');
+    const next = sync({ queue: queue(entry), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/other' }), pr(5830, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(next.queue.issues['42']).toMatchObject({ pr: 5830, status: 'ready', notes: null, review_iteration: 0 });
+    const linked = sync({ queue: queue(entry), issues: [issue(42)], prs: [pr(5825, { headRefName: 'blackhole/issue-42', body: 'Closes #42' })] });
+    expect(linked.queue.issues['42']).toMatchObject({ pr: 5825, status: 'blocked', notes: ciLimit, review_iteration: 3 });
+  });
+
   const parkedSync = (entry: Record<string, unknown>, pendingBlocks: string[] = []) =>
     sync({
       queue: queue({ last_review: { status: 'approved' }, pr_facts: { state: 'open', verdict: null, mergeable: null, read_at: 'old' }, ...entry }),

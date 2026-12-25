@@ -136,8 +136,8 @@ bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-ci-f
      stamp go on every open issue of the PR; the token and the routing go on the named one only, which then carries the PR.
    - **Round limit**: with `review_iteration` already at `MAX_REVIEW_ITERATIONS` (`review-core.md` § Review
      convergence) it starts no other round: the row is still appended and the entry gets
-     `status: blocked` and an `awaiting-user:` note, before an owner note it already has, so `drainStep` holds it and `/blackhole decide` asks the owner
-     (`round: "exhausted"` in the output). On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
+     `status: blocked` and an `awaiting-user:` note, before an owner note or a trunk wait it already has, so `drainStep` holds it and `/blackhole decide` asks the owner
+     (`round: "exhausted"` in the output). One issue of the PR holds that note: a red head recorded later through another one adds its row only. On "More rounds" run `settle-review.ts --answer more-rounds` (`review-core.md` § Settling a verdict on the same head).
      Nothing else releases that note, and it ends with the PR: when the PR closes unmerged or the issue gets another one.
    - **PR handed over** (`delivered-at-LGTM`, `needs-chef`): a red head takes that back, so the note goes from every issue of the PR.
      While the PR still has the `needs-chef` label, the next forge sync writes that note again and holds the fix: remove the label first.
@@ -169,7 +169,7 @@ branch, the plan and the pull request carry its number.
 1. Push the revert to the group's branch, and take the member's `Closes #N` and its proof out of the pull request body.
    This comes first: the next forge sync links an issue again to a pull request that still closes it.
 2. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/record-group.ts --campaign-dir <abs .blackhole> --split <N> [--lane <pinned>]`: the member goes back to `ready` in phase
-   `plan` (a `blocked` one stays blocked, with its note), is never grouped again, and its claim, lane label and configured `claim_labels` are released. The others keep their group and their claims.
+   `plan` (a `blocked` one stays blocked, with its note; only the note about exhausted CI fix rounds is about the PR, so it moves to the lead, or to another open issue when the lead is finished, and the PR waits for the owner's answer there), is never grouped again, and its claim, lane label and configured `claim_labels` are released. The others keep their group and their claims.
 3. `bun run "${BLACKHOLE_PLUGIN_ROOT:-.agents/skills/blackhole}"/scripts/phase-label.ts --clear --issue <N>`, and a comment on the issue that says which step or criterion failed.
 4. Take the member's block out of the group's plan, then review the new head: an approval of the old one does not cover it.
 

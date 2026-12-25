@@ -1,6 +1,6 @@
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
-import { CI_ROUNDS_EXHAUSTED, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
-import { isPrHeld } from './pareto-order.ts';
+import { CI_ROUNDS_EXHAUSTED, ciLimitOf, isHandOverNote, openIssuesOfPr, otherPrReason, prReviewOf, withCiLimit } from './campaign-status/queue.ts';
+import { isPrHeld, standingNoteOf } from './pareto-order.ts';
 
 // Pure planning for scripts/record-ci-fix.ts: the `ci-diagnosis.ts` output plus the two parsed state
 // files give the candidate contents of both, or a refusal reason (`ci-diagnosis.md` § Fix-loop routing).
@@ -93,10 +93,12 @@ export const planRecordCiFix = ({ diagnosis, ledger, queue, issue, pr, head, env
   // (`prCarrier`): on the others they would overwrite a note or a block that is about that issue.
   const shared = { review_iteration: reviewIteration, last_ci_fix: { pr, head_sha: head, at: now } };
   // The limit is written beside an owner note, never instead of it: the once-per-head stamp keeps this head from being recorded again after the answer.
-  const stopped = withCiLimit(exhaustedNote(pr, iteration), held ? entry.notes : null);
+  const stopped = withCiLimit(exhaustedNote(pr, iteration), standingNoteOf(entry));
+  // One issue holds the question about the pull request, or the owner gets it once per issue.
+  const asked = exhausted && members.some((n) => ciLimitOf(queue.issues[String(n)].notes)?.pr === pr);
   // `blocked` is what puts the question on the owner's list (`blockedReturnDecisions`); the note alone only holds the entry.
   const routed = exhausted ? { status: 'blocked', notes: stopped } : { phase: 'implement', status: 'ready', notes: CI_RED_NOTE };
-  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
+  const written = members.map((n) => [String(n), { ...queue.issues[String(n)], ...(n === issue && !asked ? routed : isHandOverNote(queue.issues[String(n)].notes) ? { notes: null } : {}), ...shared }]);
   const nextQueue = { ...queue, refreshed_at: now, issues: { ...queue.issues, ...Object.fromEntries(written) } };
   return {
     ok: true,

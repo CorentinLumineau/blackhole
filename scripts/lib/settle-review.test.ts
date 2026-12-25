@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { withoutPrReview } from './campaign-status/queue.ts';
 import type { QueueIssue } from './campaign-status/types.ts';
 import { drainStep } from './pareto-order.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
@@ -84,6 +85,13 @@ describe('planSettleReview', () => {
     expect(stepOf(after['7']!)).toBe('held owner');
     const answered = { ...after, '7': { ...after['7'], status: 'ready', notes: null } };
     expect(ciFix(queueOf(answered)).round).toBe('started');
+  });
+
+  test('a pull request that was closed and opened again can be answered, also when it dropped one of its issues', () => {
+    const rounds = { review_iteration: MAX_REVIEW_ITERATIONS, last_ci_fix: { pr: 12, head_sha: HEAD, at: now } };
+    const dropped = withoutPrReview(entry({ ...rounds, ...verdict('approved') }));
+    expect(dropped.last_ci_fix).toBeUndefined();
+    expect(plan({ '7': entry(verdict('rethink')), '8': { ...dropped, pr: null } }, 'accept').ok).toBe(true);
   });
 
   test('a limit of another pull request is not the one the answer is about', () => {

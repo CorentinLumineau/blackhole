@@ -120,6 +120,31 @@ describe('planRecordCiFix', () => {
     expect(cards[0]!.options[0]!.consequence).toMatch(/settle-review\.ts.* more-rounds.* PR #12.*other question/);
   });
 
+  test.each<[string, Record<string, unknown>]>([
+    ['a drain token on a rethink', { notes: 'ci-red', last_review: { status: 'rethink', head_sha: HEAD, at: now } }],
+    ['a drain token', { notes: 'restack' }],
+  ])('at the round limit only what somebody still has to answer stays beside the question: not %s', (_name, own) => {
+    const p = recorded({ queue: queue({ ...own, review_iteration: MAX_REVIEW_ITERATIONS }) });
+    expect(p.queue.issues['7'].notes).toBe(exhaustedNote(12, MAX_REVIEW_ITERATIONS));
+    expect(blockedReturnDecisions(p.queue.issues, [], now)[0]!.options[0]!.consequence).not.toContain('other question');
+  });
+
+  test('a file the owner has to approve and a trunk wait stay beside the limit', () => {
+    for (const notes of ['needs-owner: workflow file', 'waiting-on-trunk-fix #6']) {
+      const p = recorded({ queue: queue({ notes, review_iteration: MAX_REVIEW_ITERATIONS }) });
+      expect(p.queue.issues['7'].notes).toBe(`${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}; ${notes}`);
+    }
+  });
+
+  test('a red head recorded through another issue at the limit is no second question about one pull request', () => {
+    const first = recorded({ queue: several({ '7': { review_iteration: MAX_REVIEW_ITERATIONS } }) });
+    const second = recorded({ queue: first.queue, ledger: first.ledger, issue: 8, head: 'b'.repeat(40) });
+    expect(second.round).toBe('exhausted');
+    expect(second.ledger.findings).toHaveLength(2);
+    expect(second.queue.issues['8'].notes ?? null).toBe(first.queue.issues['8'].notes ?? null);
+    expect(blockedReturnDecisions(second.queue.issues, [], now).map((c) => c.id)).toEqual(['BR-7']);
+  });
+
   test('the limit stands once in the note, however many red heads follow', () => {
     for (const notes of [null, 'awaiting-user: scope']) {
       const first = recorded({ queue: queue({ status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS }) });

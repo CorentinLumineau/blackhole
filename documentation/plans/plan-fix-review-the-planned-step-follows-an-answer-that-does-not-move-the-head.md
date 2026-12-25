@@ -55,6 +55,9 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 - 2026-12-25 — widen — `src/references/hunt/retrospective.md` — it named a new plan as the only answer that restarts the count (review round 1)
 - 2026-12-25 — widen — `scripts/lib/record-group.ts` — a member that leaves the group took the question about the shared pull request with it (review round 1)
 - 2026-12-25 — widen — `scripts/lib/record-group.test.ts` — the spec of that move
+- 2026-12-25 — widen — `scripts/lib/record-adoption.ts` — an adoption of an unlinked entry kept the question about another pull request (review round 2)
+- 2026-12-25 — widen — `scripts/lib/record-adoption.test.ts` — the spec of that case
+- 2026-12-25 — widen — `scripts/record-adoption.ts` — its header names the exception
 - 2026-12-25 — widen — `scripts/lib/campaign-status/types.ts` — the once-per-head stamp was not declared on the queue entry, and the command reads it
 
 ## Dependency Blast-Radius
@@ -66,6 +69,6 @@ An entry at the round limit is now `blocked`. The readers of that status, and wh
 | `drainStep`, `isPrHeld` (`pareto-order.ts`) | no change: the note held the pull request before |
 | the blocked-entry recheck of the forge sync | skips the entry: neither an older decision nor a landed blocker answers the limit |
 | the closed-unmerged row of the forge sync | drops the question with the pull request, and keeps another question on the issue |
-| a link to another pull request (`withoutPrReview`) | drops the question with the old count |
-| `planSplitMember` (`record-group.ts`) | moves the question to the lead, which keeps the pull request |
+| a link to another pull request (`takenBy`, for the sync and for `record-adoption.ts adopt`) | drops the question with the old count, also on an entry that had no link yet |
+| `planSplitMember` (`record-group.ts`) | moves the question to the lead, or to another open member when the lead is finished |
 | the Blocked-Iteration escalation (`orchestrator.md`) | leaves the entry alone |

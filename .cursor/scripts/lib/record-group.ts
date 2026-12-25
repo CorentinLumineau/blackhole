@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { ciLimitOf, DONE_STATUSES, withCiLimit, withoutPrReview } from './campaign-status/queue.ts';
+import { standingNoteOf } from './pareto-order.ts';
 import { unitKeys } from './wave-receipt.ts';
 import type { Receipt } from './wave-plan.ts';
 
@@ -126,7 +127,7 @@ export type SplitMemberPlan =
 /**
  * Takes `member` out of its group: it goes back to `ready` and phase `plan` with no pull request, marked `group_demoted`, and the
  * others keep their group, or are a singleton when one is left. A blocked member stays blocked, with its note: leaving the group answers nothing.
- * Only a stop at the round limit is about the pull request, so the lead takes it over. The lead cannot leave: the branch, the plan and the pull request
+ * Only a stop at the round limit is about the pull request, so the lead takes it over, or another open member when the lead is finished. The lead cannot leave: the branch, the plan and the pull request
  * carry its number. An issue that carries no group writes nothing.
  */
 export const planSplitMember = ({ queue, member, now }: { queue: State; member: number; now: string }): SplitMemberPlan => {
@@ -148,9 +149,10 @@ export const planSplitMember = ({ queue, member, now }: { queue: State; member: 
   const next: State = { ...queue, issues: { ...issues }, refreshed_at: now };
   for (const n of members) next.issues[String(n)] = members.length > 1 ? { ...issues[String(n)], group_members: members } : withoutGroup(issues[String(n)]);
   const limit = ciLimitOf(entry.notes);
-  if (limit) {
-    const head = next.issues[String(lead)];
-    next.issues[String(lead)] = { ...head, status: 'blocked', notes: withCiLimit(limit.note, head.status === 'blocked' ? head.notes : null) };
+  const heir = [lead, ...members].find((n) => !DONE_STATUSES.includes(issues[String(n)].status));
+  if (limit && heir !== undefined) {
+    const holder = next.issues[String(heir)];
+    next.issues[String(heir)] = { ...holder, status: 'blocked', notes: withCiLimit(limit.note, standingNoteOf(holder)) };
   }
   const own: State = withoutPrReview(withoutGroup(entry));
   for (const key of SHARED_WORK_FIELDS) delete own[key];

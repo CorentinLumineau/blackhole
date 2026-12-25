@@ -1,5 +1,5 @@
 import { BEING_RESOLVED, DEFAULT_OWNER_GATE_LABEL, waitReason } from './campaign-status/blocked-classes.ts';
-import { DONE_STATUSES, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
+import { DONE_STATUSES, isHandOverNote, openIssuesOfPr, unmetDependencies } from './campaign-status/queue.ts';
 import type { Initiative, QueueIssue } from './campaign-status/types.ts';
 import { mergeNextOrder, trunkFixIssues, trunkFixOf } from './merge-next.ts';
 import type { PaceGateVerdict } from './pace-gate.ts';
@@ -75,6 +75,15 @@ const held = (reason: HeldReason): DrainStep => ({ kind: 'held', reason, weight:
  */
 const isOwnerHeld = (issue: QueueIssue, notes: string): boolean =>
   OWNER_GATE.test(notes) || (issue.status === 'blocked' && waitReason(issue, {}, null).owner);
+
+/**
+ * The note when somebody still has to answer it, or a trunk fix has to land, whatever happens to the CI rounds of the pull request; else null. A drain
+ * token only names the next step, and a hand-over is written again by the merge protocol.
+ */
+export const standingNoteOf = (issue: QueueIssue): string | null => {
+  const notes = issue.notes ?? '';
+  return !isHandOverNote(notes) && (isOwnerHeld(issue, notes) || TRUNK_GATE.test(notes) || DELIVERED.test(notes)) ? notes : null;
+};
 
 /** An `ai-review:*` label verdict wins (ADR-026); the campaign's own `last_review` is the fallback for a repo with no such labels. */
 export const reviewVerdict = (issue: QueueIssue) => issue.pr_facts?.verdict ?? (issue.last_review ? CAMPAIGN_VERDICT[issue.last_review.status] : null);

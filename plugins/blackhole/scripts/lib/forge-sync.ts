@@ -13,7 +13,7 @@ import type { ClaimView } from './claim-sync.ts';
 import { DEFAULT_CLAIM_LEASE_HOURS, isClaimStale, LANE_LABEL_PREFIX, laneLabel, laneOfLabel } from './lane.ts';
 import { parseParetoLine } from './pareto.ts';
 import { liveMarker } from './record-adoption.ts';
-import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
+import { ciLimitOf, DONE_STATUSES, isActiveHoldNote, NEEDS_CHEF_LABEL, openIssuesOfPr, prReviewOf, takenBy, unmetDependencies, withoutPrReview } from './campaign-status/queue.ts';
 import { hasNeedsChefLabel } from './merge-gate/merge-risk.ts';
 import { ANOTHER_SESSION, isPeerHold } from './peer-campaigns.ts';
 import { PARK_REASON } from './campaign-status/pending-decisions.ts';
@@ -450,9 +450,8 @@ export function readVerdictDates(
 const awaitsPromotion = (e: SyncedEntry): boolean =>
   /\bartifact-unpromoted\b/.test(e.notes ?? '') || (e.adopted?.pr === e.pr && e.adopted?.stage === 'carry');
 
-/** Whether the review state of an entry about to be linked to `pr` is that PR's own. A recorder may have written it before the link. */
-const hasReviewOf = (e: SyncedEntry, pr: number): boolean =>
-  typeof e.pr === 'number' ? e.pr === pr : e.last_review !== undefined || e.last_ci_fix?.pr === pr;
+/** The PR an entry waits on: its own, or the one its note about exhausted CI fix rounds names when the entry is not linked yet. */
+const waitedPrOf = (e: SyncedEntry): number | null => (typeof e.pr === 'number' ? e.pr : (ciLimitOf(e.notes)?.pr ?? null));
 
 /** The `promotedReviews` of a sync: approved reviews on an entry awaiting the promotion whose PR head moved only by one (`headGap`, null). */
 export function readPromotedReviews(queue: SyncInput['queue'], prs: ForgePr[], headGap: (from: string, to: string) => string | null): Record<string, string> {
@@ -473,7 +472,8 @@ export function prsOutsideWindow(queue: SyncInput['queue'], issues: ForgeIssue[]
   const out = new Set<number>();
   for (const [key, e] of Object.entries(queue?.issues ?? {})) {
     if (!open.has(key) || DONE_STATUSES.includes(e.status ?? '')) continue;
-    if (typeof e.pr === 'number' && !inWindow.has(e.pr)) out.add(e.pr);
+    const waited = waitedPrOf(e as SyncedEntry);
+    if (waited !== null && !inWindow.has(waited)) out.add(waited);
   }
   return [...out].sort((a, b) => a - b);
 }
@@ -622,17 +622,18 @@ export function syncQueue(input: SyncInput): SyncResult {
       continue;
     }
     let current = entry;
-    if (state === 'OPEN' && typeof entry.pr === 'number') {
-      const facts = prFactsOf(entry.pr, prRows, input);
-      const tag = `#${entry.pr}`;
+    const waited = waitedPrOf(entry);
+    if (state === 'OPEN' && waited !== null) {
+      const facts = prFactsOf(waited, prRows, input);
+      const tag = `#${waited}`;
       // A PR that closes this issue by keyword and has just merged is the forge's own close lagging: the forge OPEN state wins and the entry stays as it is.
-      const row = prRows.get(entry.pr);
+      const row = prRows.get(waited);
       const closeLags = closedIssues(row?.body ?? '').includes(n) && nowMs - Date.parse(row?.mergedAt ?? '') <= CLOSE_LAG_MS;
       if (facts.state === 'merged' && !closeLags) {
         const note = `${LINKED_PR_LANDED} ${tag}`;
-        if (entry.notes !== note) landed.push({ issue: n, pr: entry.pr });
+        if (entry.notes !== note) landed.push({ issue: n, pr: waited });
         const { dispatch: _stamp, ...rest } = entry;
-        issues[key] = { ...rest, status: 'blocked', notes: note, pr_facts: facts };
+        issues[key] = { ...rest, pr: waited, status: 'blocked', notes: note, pr_facts: facts };
         continue;
       }
       if (facts.state === 'closed-unmerged') {
@@ -643,9 +644,9 @@ export function syncQueue(input: SyncInput): SyncResult {
           current = { ...rest, pr: null, status: 'blocked', phase: 'handle', notes: gated ? rest.notes : PARK_REASON };
         } else {
           current = { ...rest, pr: null, status: 'ready', phase: 'handle', notes: `${PR_CLOSED_UNMERGED} ${tag}` };
-          released.push({ issue: n, pr: entry.pr });
+          released.push({ issue: n, pr: waited });
         }
-        closures.push({ issue: n, pr: entry.pr, at: prRows.get(entry.pr)?.closedAt ?? input.landings?.[entry.pr]?.closedAt ?? input.now });
+        closures.push({ issue: n, pr: waited, at: prRows.get(waited)?.closedAt ?? input.landings?.[waited]?.closedAt ?? input.now });
       }
     }
     // An adopted foreign PR is the campaign's to carry: its lane label and foreign PR are no hold, and its PR link stays as recorded. Every stage counts, `done` included, so `drainStep` never strands a finished adoption on the foreign hold.
@@ -676,7 +677,7 @@ export function syncQueue(input: SyncInput): SyncResult {
     if (ownPr && !isLaneNote(next.notes) && !peer && !claimedBy) {
       const phase = advancesToReview(next, ownPr.number) ? 'review' : next.phase;
       if (next.pr !== ownPr.number) linked.push(n);
-      next = { ...(hasReviewOf(next, ownPr.number) ? next : withoutPrReview(next)), pr: ownPr.number, phase };
+      next = { ...takenBy(next, ownPr.number), pr: ownPr.number, phase };
     }
     if (state === 'OPEN') {
       const { pr_facts: _stale, ...bare } = next;
