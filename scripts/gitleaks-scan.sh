@@ -18,9 +18,9 @@ RANGE="$BASE..$2"
 # Runs "$@" on the commits of the range, with the options that make git print what each kind of commit changes. A merge shows
 # only what differs from git's own merge of its parents, not what it brings in; git has no such view for three or more parents.
 for_each_kind() {
-  "$@" --no-merges --root --no-relative
-  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff --no-relative
-  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate --no-relative
+  "$@" --no-merges --root --no-relative --no-renames
+  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff --no-relative --no-renames
+  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate --no-relative --no-renames
 }
 
 # Allowlist files the scanner would read from the PR tree. Any commit in the range touching one fails,
@@ -65,7 +65,7 @@ mkdir "$DIR/noignore"
 # directory it scans, and git reads .gitattributes from the work tree.
 REPO=$(git rev-parse --absolute-git-dir)
 scan() {
-  LOG="--pretty=medium --no-color --text --no-textconv --no-ext-diff --no-renames $* $RANGE"
+  LOG="--pretty=medium --no-color --text --no-textconv --no-ext-diff $* $RANGE"
   if ! git -C "$REPO" log -p -U0 $LOG >/dev/null 2>"$DIR/git-errors" || [ -s "$DIR/git-errors" ]; then
     echo "git could not read every patch, so nothing was verified:" >&2
     cat "$DIR/git-errors" >&2
