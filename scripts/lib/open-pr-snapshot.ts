@@ -125,7 +125,8 @@ const ownHeadBranches = (prs: SnapshotPr[]): Map<string, SnapshotPr> => new Map(
 
 /**
  * The revisions each PR in `snapshot` is proposed onto, by number: its own base and, for a stacked PR, the bases of the
- * PRs below it down to the target branch, which a child may have merged ahead of its parent. None for a PR it does not hold.
+ * open PRs below it, normally down to the target branch, which a child may have merged ahead of its parent. The walk ends at
+ * a base branch with no open PR of its own. None for a PR it does not hold.
  */
 export const prBaseRevs = (snapshot: OpenPrSnapshot): ((pr: number) => string[]) => {
   const prs = snapshot.status === 'ok' ? snapshot.prs : [];

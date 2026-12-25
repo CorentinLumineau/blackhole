@@ -743,6 +743,35 @@ describe('mergeTreeVerdict (real git)', () => {
     expect(verdictOnMain(repo)).toBe('clean');
   });
 
+  test('a row that main corrects between two forks is no edit of the younger PR', () => {
+    const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01'));
+    const corrected = (...rows: string[]) => logText('2026-01-01', ...rows).replace('| 1 |', '| 1 corrected |');
+    git(repo, 'checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, LOG), corrected());
+    git(repo, 'commit', '-q', '-am', 'main corrects row 1');
+    git(repo, 'checkout', '-q', '-B', 'p2', 'main');
+    fs.writeFileSync(path.join(repo, LOG), corrected('| 3 |'));
+    git(repo, 'commit', '-q', '-am', 'p2 appends');
+    expect(runner(repo)(['merge-tree', '--write-tree', '--no-messages', 'p1', 'p2']).code).toBe(1);
+    expect(verdictOnMain(repo)).toBe('clean');
+  });
+
+  test.each([
+    ['is no edit of two PRs stacked on it that only append', ['| 7 |'], 'clean'],
+    ['does not hide a stacked PR that removes a row of that parent', [], 'conflict'],
+  ] as const)('a row that a parent PR corrects %s', (_what, kept, verdict) => {
+    const repo = logFixture(logText('2026-01-01', '| 2 |').replace('| 1 |', '| 1 corrected |'), logText('2026-01-01'));
+    git(repo, 'checkout', '-q', 'p1');
+    const text = fs.readFileSync(path.join(repo, LOG), 'utf8');
+    for (const [b, body] of [['c1', `${text}| 6 |\n`], ['c2', kept.length ? `${text}| 7 |\n` : `${text.replace('| 2 |\n', '')}| 7 |\n`]] as const) {
+      git(repo, 'checkout', '-q', '-b', b, 'p1');
+      fs.writeFileSync(path.join(repo, LOG), body);
+      git(repo, 'commit', '-q', '-am', b);
+    }
+    expect(runner(repo)(['merge-tree', '--write-tree', '--no-messages', 'c1', 'c2']).code).toBe(1);
+    expect(mergeTreeVerdict(runner(repo), 'c1', 'c2', undefined, undefined, false, undefined, [['p1', 'main'], ['p1', 'main']])).toBe(verdict);
+  });
+
   // p3 is stacked on p1 and has merged main itself, so row 5 is in neither its parent nor its fork from p2.
   test('a stacked PR that merged main and removes a landed row still overlaps', () => {
     const repo = logFixture(logText('2026-01-01', '| 2 |'), logText('2026-01-01', '| 3 |'));

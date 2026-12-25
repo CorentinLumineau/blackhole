@@ -167,11 +167,18 @@ const mergeBases = (git: (args: string[]) => GitResult, a: string, b: string): s
   return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
 };
 
+/** The `commits` no other of them contains; none when git cannot tell. */
+const independent = (git: (args: string[]) => GitResult, commits: string[]): string[] => {
+  const r = git(['merge-base', '--independent', ...new Set(commits)]);
+  return r.code === 0 ? r.stdout.split('\n').filter(Boolean) : [];
+};
+
 /**
  * True when both `a` and `b` only add lines to `file` (`addsLinesSince`), measured against every merge base of the
  * pair and, with `ownBases` (`prBaseRevs` of `a` and of `b`), against each side's merge bases with its own. The
  * pair alone is not enough: a row that landed after the older side forked is missing from the pair's merge base, so
- * a younger side that edits or removes it would look like a pure addition. Any doubt is false.
+ * a younger side that edits or removes it would look like a pure addition. A base another one contains is left out:
+ * what lies between the two came in with the newer base and is no change of that side. Any doubt is false.
  */
 export const onlyAddsLines = (
   git: (args: string[]) => GitResult,
@@ -185,7 +192,8 @@ export const onlyAddsLines = (
   return [a, b].every((rev, i) => {
     const own = ownBases?.[i].map((base) => mergeBases(git, base, rev));
     if (own && (own.length === 0 || own.some((found) => found.length === 0))) return false;
-    return [...pair, ...(own ?? []).flat()].every((base) => addsLinesSince(git, base, rev, file));
+    const bases = independent(git, [...pair, ...(own ?? []).flat()]);
+    return bases.length > 0 && bases.every((base) => addsLinesSince(git, base, rev, file));
   });
 };
 

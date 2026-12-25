@@ -258,7 +258,8 @@ All three scorers pick Option A unanimously, but the two critics' margins are be
   by another date, because `decision-log-append.ts` sets it to the day of the run. Every other removed or
   edited line, a rotation included, stays an overlap. For both files each PR is now measured against every
   merge base of the pair and against its merge bases with its own bases: its base branch and, for a stacked
-  PR, every base below it down to the target branch (`prBaseRevs`). The merge base of the pair alone hid an
-  edit or a removal of a row that landed after the older PR forked. At merge time
+  PR, the bases of the open PRs below it, normally down to the target branch (`prBaseRevs`). The merge base
+  of the pair alone hid an edit or a removal of a row that landed after the older PR forked. A merge base that
+  another one contains is left out, so a row that `main` or the parent corrected is no edit of the child. At merge time
   the rows resolve as a two-sided insertion, in ascending id order because both tables are sorted by id, and
   the later date wins (`merge-conflict-protocol.md` class 3).
