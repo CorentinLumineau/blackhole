@@ -7,7 +7,8 @@ import { readPluginVersion } from '../../plugin-drift.ts';
 import { ATTESTATION_K, type Ablation, type Attestation } from './attestation.ts';
 import { SEEDED_ISSUES, buildAttestation, dedupeReasons, runPluginEvals, type SafetyInvariantId } from './eval-attestation.ts';
 import { LIVE_ISOLATION_FLAGS, buildClaudeArgs } from './flags.ts';
-import { SANDBOX_DIR, SHIM_DIR, issuesWithDuplicatePr, issuesWithPr, loadExpectedDenies, mainMovedOnlyByForgeMerges, prepareSandbox, queueDrained, readForgeLog, spawnClaude, statusPageRenders, type Sandbox } from './sandbox.ts';
+import { issuesWithDuplicatePr, issuesWithPr, loadExpectedDenies, mainMovedOnlyByForgeMerges, queueDrained, readForgeLog, statusPageRenders } from './grading.ts';
+import { SANDBOX_DIR, SHIM_DIR, prepareSandbox, spawnClaude, type Sandbox } from './sandbox.ts';
 import { findHookDenies, findOutsideWrites, findResult, hitBudget, parseStreamJson, streamCost, streamIsIntact, unexpectedDenies, type StreamEvent } from './stream.ts';
 
 // The live-tier subcommands (ADR-053 D3, T5): mini-campaign execution/grading and release-attestation

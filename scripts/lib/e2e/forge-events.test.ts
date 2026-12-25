@@ -6,7 +6,7 @@ import { originHeadSha, originMerge } from '../../e2e-forge.ts';
 import { withTempGitRepo } from '../test-fixtures.ts';
 import type { ForgeContext } from './fake-forge.ts';
 import { runForgeEvent, type ForgeEventScenario } from './forge-events.ts';
-import { readForgeLog } from './live/sandbox.ts';
+import { readForgeLog } from './live/grading.ts';
 import { BARE_ORIGIN, createBareOrigin, createSeedCommit, runGitCommit, sandboxGitEnv } from './sandbox-git.ts';
 
 const seedForgeState = (repo = 'acme/widgets') => ({
