@@ -377,6 +377,7 @@
 | plans/plan-fix-review-a-pull-request-checked-out-for-review-runs-none-of-its-own-hooks.md | A pull request checked out for review runs none of its own hooks | plan | archived | on issue-close #3215 |
 | plans/plan-fix-review-a-recheck-verdict-that-is-misspelled-or-missing-is-refused-not-skippe.md | A recheck entry with an unknown or missing verdict is refused instead of skipped | plan | archived | on issue-close #3176 |
 | plans/plan-fix-review-catchup-merged-a-pr-whose-review-had-no-git-access-and-whose-medium-f.md | Reviewer/judge separation gates: refuse non-git reviewer agent types and author-closed MEDIUM+ findings at merge | plan | archived | on issue-close #2115 |
+| plans/plan-fix-review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | The planned step of a pull request follows a body fix or an owner answer that does not move its head | plan | archived | on issue-close #3188 |
 | plans/plan-fix-route-artifacts-say-why-a-staged-adr-is-refused-and-ignore-a-comment-after-i.md | fix(route-artifacts): say why a staged ADR is refused, and ignore a comment after its status | plan | archived | on issue-close #3022 |
 | plans/plan-fix-router-router-md-states-no-cap-on-rationale-but-record-route-refuses-one-ove.md | Single-source the router rationale 500-char cap: constant, router.md citation, campaign-chains ROUTE_SCHEMA maxLength (issue #2078) | plan | archived | on issue-close #2078 |
 | plans/plan-fix-scaffold-phase-0-journeys-md-companion-scaffold-creates-an-unindexed-doc-v-d.md | Implementation plan for closing the Phase-0 journeys.md companion-scaffold INDEX gap and correcting its documented target path (issue #728) | plan | archived | on file change |
@@ -942,6 +943,7 @@
 | reviews/review-test-run-context-stub-gh-on-path-no-real-github-calls.md | Review artifact for issue #1911 (LGTM) | review | current | on file change |
 | reviews/review-test-state-write-guard-s-zero-collapse-refusal-is-untested-the-one-branch-that-p.md | Review artifact for issue #983 (LGTM) | review | current | on file change |
 | reviews/review-test-windows-run-gh-gt-cli-stub-tests-on-windows-latest.md | Review artifact for issue #1774 (LGTM) | review | current | on file change |
+| reviews/review-the-planned-step-follows-an-answer-that-does-not-move-the-head.md | Review artifact for issue #3188 (LGTM) | review | current | on file change |
 | reviews/review-two-prs-that-only-append-to-the-decision-log-are-refused-as-overlapping.md | Review artifact for issue #3197 (LGTM) | review | current | on file change |
 | reviews/review-usage-normalize-pin-mixed-shape-precedence-and-the-expired-desktop-window-in-fil.md | Review artifact for issue #1374 (LGTM) | review | current | on file change |
 | reviews/review-usage-probe-from-oauth-ignores-the-macos-keychain-so-catchup-always-skips-on-mac.md | Review artifact for issue #2088 (LGTM) | review | current | on file change |

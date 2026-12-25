@@ -29,7 +29,7 @@
     "8": {
       "title": "Red CI on the copy",
       "phase": "review",
-      "status": "in-flight",
+      "status": "blocked",
       "depends_on": [],
       "blocks": [],
       "worktree": null,
@@ -50,6 +50,26 @@
         "head_sha": "<sha:1>",
         "at": "<ts>"
       }
+    },
+    "9": {
+      "title": "Copy review at the round limit",
+      "phase": "review",
+      "status": "in-flight",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": 14,
+      "migration_slot": false,
+      "touch_paths": [
+        "src/copy/**"
+      ],
+      "size": null,
+      "labels": [
+        "bug"
+      ],
+      "milestone": null,
+      "notes": "",
+      "review_iteration": 0
     }
   }
 }
