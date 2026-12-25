@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
+import { checkDocIndexContent } from './generate-doc-index.ts';
 import { MERCURE_CONTRACT_RELATIVE_PATH, defaultMercureContractPaths } from './lib/doc-contract.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
@@ -25,5 +26,43 @@ describe('generate-doc-index --check — own-tree contract resolution', () => {
       expect(run.stdout.toString()).toContain('generate-doc-index --check: OK');
       expect(run.exitCode).toBe(0);
     });
+  });
+});
+
+describe('checkDocIndexContent — title block check (#3240)', () => {
+  const ROW = '| audits/foo.md | An audit doc | audit | current | on release |';
+  const BLACKHOLE_HEADER =
+    '| path | summary | type | status | review_trigger |\n|------|---------|------|--------|----------------|';
+
+  test('passes on a blackhole-generated index with a title block', () => {
+    expect(checkDocIndexContent(`# Documentation Index\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+  });
+
+  test('fails on a blackhole-generated index without a title line', () => {
+    expect(checkDocIndexContent(`${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({
+      ok: false,
+      reason: 'missing-title',
+    });
+  });
+
+  test('fails on a blackhole-generated index whose heading has no blank line', () => {
+    expect(checkDocIndexContent(`# Documentation Index\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({
+      ok: false,
+      reason: 'missing-title',
+    });
+  });
+
+  test('leaves a foreign index without a title line alone', () => {
+    const foreignHeader = '| Path | Summary | Type | Status | Review trigger |\n|------|---------|------|--------|----------------|';
+    expect(checkDocIndexContent(`${foreignHeader}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`Hand-written intro.\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`# Docs\n## Subtitle\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`\n# Custom Index\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+    expect(checkDocIndexContent(`#tag intro\n\n${BLACKHOLE_HEADER}\n${ROW}\n`, ROW)).toEqual({ ok: true });
+  });
+
+  test('fails with row-mismatch on a double-header corrupted index', () => {
+    const corrupted = `${BLACKHOLE_HEADER}\n${BLACKHOLE_HEADER}\n${ROW}\n`;
+    expect(checkDocIndexContent(corrupted, ROW)).toMatchObject({ ok: false, reason: 'row-mismatch' });
   });
 });

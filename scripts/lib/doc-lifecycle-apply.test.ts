@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as path from 'path';
-import { applyLifecycle, confirmClosedIssues, type ClosedIssuePager, type ClosedIssueRow } from './doc-lifecycle-apply.ts';
+import { applyLifecycle, CLOSED_ISSUES_MAX_PAGES, confirmClosedIssues, type ClosedIssuePager, type ClosedIssueRow } from './doc-lifecycle-apply.ts';
 import { renderRootIndexFile } from './doc-index-generate.ts';
 import { makeTempDir } from './fs.ts';
 
@@ -70,6 +70,14 @@ describe('confirmClosedIssues', () => {
     expect(pager.pages).toEqual([1]);
   });
 
+  test('stops at the page cap when a wanted issue is never listed', () => {
+    const rows: ClosedIssueRow[] = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ number: n, state_reason: 'completed' }));
+    const pager = pagerOf(rows);
+    const found = confirmClosedIssues(pager, [2, 7, 99], 2, 3);
+    expect(pager.pages).toEqual([1, 2, 3]);
+    expect([...found.keys()]).toEqual([2]);
+  });
+
   test('drops pull requests and maps a missing reason to null', () => {
     const pager = pagerOf([{ number: 7, pull_request: {} }, { number: 8 }]);
     const found = confirmClosedIssues(pager, [7, 8], 10);
@@ -113,6 +121,21 @@ describe('applyLifecycle', () => {
     expect(read(repo, 'documentation/plans/b.md')).toContain('status: archived\noutcome: not-planned\n');
     expect(read(repo, 'documentation/plans/c.md')).toBe(before['documentation/plans/c.md']);
     expect(read(repo, 'documentation/plans/d.md')).toBe(before['documentation/plans/d.md']);
+  });
+
+  test('a closed-issue list that never ends stops at the cap, and the report says how far it was read', () => {
+    const repo = makeRepo({ '1': 'merged' });
+    write(repo, 'documentation/plans/a.md', plan(1));
+    const pages: number[] = [];
+    const result = applyLifecycle(repo, {
+      perPage: 1,
+      pager: (page) => {
+        pages.push(page);
+        return page > 200 ? [] : [{ number: 1000 + page, state_reason: 'completed' }];
+      },
+    });
+    expect(pages).toHaveLength(CLOSED_ISSUES_MAX_PAGES);
+    expect(result.unconfirmed).toEqual([{ path: 'plans/a.md', issue: 1, reason: 'not found in the forge closed-issue list (at most 50 pages read)' }]);
   });
 
   test('a doc whose issue key and H1 name different issues is untouched', () => {

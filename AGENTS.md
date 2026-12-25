@@ -54,6 +54,16 @@ Claude Code companion: [`.claude/rules/opportunistic-fix.md`](.claude/rules/oppo
 Yields to Blackhole never-drop / V-HUNT — do not duplicate those policies, and do not treat
 this duty as a license to run the full suite locally.
 
+## Plugin agnosticism & product principles
+
+Binding owner rulings live in [`documentation/reference/product-principles.md`](documentation/reference/product-principles.md)
+and are enforced by `reviewer` (`V-RULE-01`, BLOCK). Before planning or opening a PR, verify that
+shipped plugin code, schemas, defaults, and `src/` references stay 100% generic across every
+developer, team, and repository (`R-008`): never hardcode owner logins, repository slugs, per-repo
+default overrides (such as `SESSION_PILOT_REPOS`, `#3151`/`#3207`), or setup-specific profile or
+domain names (`perso` / `pro` / `hybride`, `#3155`, `#3163`). Every repository receives the same
+default; repo-specific choices belong only in the consumer's `.blackhole/config.json`.
+
 ## Agent roster
 
 | Agent | Role | Trigger |

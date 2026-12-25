@@ -264,6 +264,39 @@ describe('crossRepoBlockers', () => {
       'waits on acme/infra#4 (cross-repo, merged state unreadable, treated as unmet)',
     );
   });
+
+  test('memoizes each unique cross-repo PR read across multiple issues for resolved, null, and throwing outcomes (#3249)', () => {
+    const reads: string[] = [];
+    const read = (repo: string, n: number): PrLanding | null => {
+      reads.push(`${repo}#${n}`);
+      if (n === 1) return landing('merged');
+      if (n === 2) return landing('open');
+      if (n === 3) return { ...landing('folded-into'), foldedIntoPr: 99 };
+      if (n === 4) return null;
+      throw new Error('forge down');
+    };
+    const sharedIssues = [
+      { number: 101, body: 'Depends on acme/lib#1\nDepends on acme/lib#2\nDepends on acme/lib#3\nDepends on acme/lib#4\nDepends on acme/lib#5' },
+      { number: 102, body: 'Depends on acme/lib#1\nDepends on acme/lib#2\nDepends on acme/lib#4\nDepends on acme/lib#5' },
+      { number: 103, body: '' },
+    ];
+    const forgeDeclared = new Map([[103, [{ repo: 'acme/lib', number: 2 }, { repo: 'acme/lib', number: 3 }]]]);
+
+    const blockers = crossRepoBlockers(sharedIssues, read, forgeDeclared);
+
+    expect(reads).toEqual(['acme/lib#1', 'acme/lib#2', 'acme/lib#3', 'acme/lib#4', 'acme/lib#5']);
+    expect(blockers).toEqual([
+      { issue: 101, dep: { repo: 'acme/lib', number: 2 }, state: 'open' },
+      { issue: 101, dep: { repo: 'acme/lib', number: 3 }, state: 'folded-into', foldedInto: 99 },
+      { issue: 101, dep: { repo: 'acme/lib', number: 4 }, state: 'unreadable' },
+      { issue: 101, dep: { repo: 'acme/lib', number: 5 }, state: 'unreadable' },
+      { issue: 102, dep: { repo: 'acme/lib', number: 2 }, state: 'open' },
+      { issue: 102, dep: { repo: 'acme/lib', number: 4 }, state: 'unreadable' },
+      { issue: 102, dep: { repo: 'acme/lib', number: 5 }, state: 'unreadable' },
+      { issue: 103, dep: { repo: 'acme/lib', number: 2 }, state: 'open' },
+      { issue: 103, dep: { repo: 'acme/lib', number: 3 }, state: 'folded-into', foldedInto: 99 },
+    ]);
+  });
 });
 
 describe('forge-deps CLI', () => {

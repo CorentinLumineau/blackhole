@@ -237,6 +237,39 @@ export const withPlanTouchPaths = (
     }),
   );
 
+/**
+ * Scoped plan loader for `pickStackParent`: reads plan Touch-Paths only for `issue` itself
+ * (when present and not already stacked) and open-PR candidate parents that lack non-empty
+ * `parentFiles`. Skips merged, closed, non-PR, and file-backed open-PR entries completely.
+ */
+export const withDispatchPlanTouchPaths = (
+  issues: Record<string, StackCandidate>,
+  issue: number,
+  readPlan: (issue: number) => string | null,
+  parentFiles?: Record<string, string[]>,
+): Record<string, StackCandidate> => {
+  const targetKey = String(issue);
+  const me = issues[targetKey];
+  if (!me || me.stacked_on != null || me.stacked_on_pr != null) return issues;
+  let out: Record<string, StackCandidate> | null = null;
+  const applyPlan = (key: string, n: number, entry: StackCandidate): void => {
+    const plan = readPlan(n);
+    if (plan === null) return;
+    const paths = planTouchPaths(plan);
+    if (!paths.length) return;
+    out ??= { ...issues };
+    out[key] = { ...entry, touch_paths: paths };
+  };
+  applyPlan(targetKey, issue, me);
+  for (const [key, entry] of Object.entries(issues)) {
+    if (key === targetKey || !isOpenPr(entry) || parentFiles?.[key]?.length) continue;
+    const n = Number(key);
+    if (!Number.isInteger(n)) continue;
+    applyPlan(key, n, entry);
+  }
+  return out ?? issues;
+};
+
 /** Narrowed paths only: each default member, regenerated file and broad/root-only glob is dropped individually. */
 const knownPaths = (paths: string[] | undefined, defaults: string[] | undefined, buildOutput = false): string[] =>
   withoutRegenerated(paths ?? [], REGENERATED_PATHS, buildOutput).filter((g) => !defaults?.includes(g) && !isBroad(g));
