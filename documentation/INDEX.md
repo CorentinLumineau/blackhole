@@ -884,6 +884,7 @@
 | reviews/review-refs-fold-intake-ship-a-change-and-triage-production-gaps-into-handle-hunt-refer.md | Review artifact for issue #2305 (LGTM) | review | current | on file change |
 | reviews/review-refs-fold-review-and-fix-gaps-code-review-gate-chef-review-root-cause-fix-archit.md | Review artifact for issue #2304 (LGTM) | review | current | on file change |
 | reviews/review-release-cadence-cut-is-failing-on-main.md | Review artifact for issue #2102 (LGTM) | review | current | on file change |
+| reviews/review-remove-the-per-repo-session-granularity-in-favor-of-initiative-milestones.md | Review artifact for issue #3208 (LGTM) | review | current | on file change |
 | reviews/review-review-aggregate-passes-a-finding-with-no-vcode-into-its-output.md | Review artifact for issue #1800 (LGTM) | review | current | on file change |
 | reviews/review-review-pr-pr-2097-green-and-waiting-for-review-docs-lifecycle-clear-documentatio.md | Review artifact for issue #2119 (LGTM) | review | current | on file change |
 | reviews/review-route-artifacts-diff-file-unified-diff-input-yields-a-false-v-auto-03-not-in-the.md | Review artifact for issue #2625 (LGTM) | review | current | on file change |
