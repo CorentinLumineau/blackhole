@@ -142,10 +142,10 @@ function collectBounded(stream: NodeJS.ReadableStream | null, maxBuffer: number,
 function armKillTimeout(child: ChildProcess, timeoutMs: number, graceMs: number, onTimeout: () => void): NodeJS.Timeout | undefined {
   if (timeoutMs <= 0) return undefined;
   return setTimeout(() => {
-    child.kill('SIGTERM');
     // A hung child may ignore SIGTERM; escalate unless it has exited meanwhile. unref'd so it never holds the event loop open.
     const escalation = setTimeout(() => void child.kill('SIGKILL'), graceMs).unref();
     for (const end of ['error', 'close']) child.once(end, () => clearTimeout(escalation));
+    child.kill('SIGTERM');
     onTimeout();
   }, timeoutMs);
 }

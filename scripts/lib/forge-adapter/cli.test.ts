@@ -477,37 +477,46 @@ describe('cli async (gh)', () => {
 
   test('a run that overflows, times out or cannot spawn gives its slot back exactly once', async () => {
     setGhConcurrencyLimit(1);
-    const overflow = drivenChild();
-    const timeout = drivenChild();
-    const children = [overflow.child, timeout.child];
-    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => {
-      const next = children.shift();
-      if (!next) throw new Error('spawn EAGAIN');
-      return next;
-    });
-
-    const first = runGhAsync(['api', '1'], { maxBuffer: 2 });
-    const second = runGhAsync(['api', '2'], { timeoutMs: 10, killGraceMs: 10 });
+    const [overflow, timeout, held, last] = [drivenChild(), drivenChild(), drivenChild(), drivenChild()];
+    const spawns = [() => overflow.child, () => timeout.child, () => { throw new Error('spawn EAGAIN'); }, () => held.child, () => last.child];
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => (spawns.shift() as () => childProcess.ChildProcess)());
+    // Every later run waits from the start, so a slot given back twice would start one too early.
+    const runs = [{ maxBuffer: 2 }, { timeoutMs: 20, killGraceMs: 10 }, {}, {}, {}].map((o, i) => runGhAsync(['api', String(i)], o));
+    const messageOf = (run: Promise<unknown>) => run.then(() => 'resolved', (e: Error) => e.message);
+    const [overflowed, unspawned] = [messageOf(runs[0]), messageOf(runs[2])];
     await Promise.resolve();
     expect(spawnSpy).toHaveBeenCalledTimes(1);
-    overflow.emit('stdout', 'abc');
-    overflow.child.emit('close', null, 'SIGTERM');
-    await expect(first).rejects.toThrow('ENOBUFS');
-    expect((await second).error?.code).toBe('ETIMEDOUT');
-    timeout.child.emit('close', null, 'SIGTERM');
-    await expect(runGhAsync(['api', '3'])).rejects.toThrow('spawn EAGAIN');
 
-    let running = 0;
-    let peak = 0;
-    spawnSpy.mockImplementation(() => {
-      peak = Math.max(peak, ++running);
-      const child = mockAsyncChild({ stdout: 'ok', status: 0, delayMs: 5 });
-      child.on('close', () => void running--);
-      return child;
-    });
-    const rest = await Promise.all([runGhAsync(['api', '4']), runGhAsync(['api', '5']), runGhAsync(['api', '6'])]);
-    expect(rest.map((r) => r.stdout)).toEqual(['ok', 'ok', 'ok']);
-    expect(peak).toBe(1);
+    overflow.emit('stdout', 'abc');
+    overflow.emit('stderr', 'abc');
+    overflow.child.emit('close', null, 'SIGTERM');
+    expect(await overflowed).toContain('ENOBUFS');
+    await new Promise((r) => setTimeout(r, 1));
+    expect(overflow.signals).toEqual(['SIGTERM']);
+    expect(spawnSpy).toHaveBeenCalledTimes(2);
+
+    expect((await runs[1]).error?.code).toBe('ETIMEDOUT');
+    timeout.child.emit('close', null, 'SIGTERM');
+    expect(await unspawned).toBe('spawn EAGAIN');
+    await new Promise((r) => setTimeout(r, 1));
+    expect(spawnSpy).toHaveBeenCalledTimes(4);
+
+    held.child.emit('close', 0, null);
+    await runs[3];
+    await new Promise((r) => setTimeout(r, 1));
+    expect(spawnSpy).toHaveBeenCalledTimes(5);
+    last.child.emit('close', 0, null);
+    expect((await runs[4]).status).toBe(0);
+  });
+
+  test('a child that exits without reading its input reports its status, not the broken pipe', async () => {
+    const driven = drivenChild();
+    spawnSpy = spyOn(childProcess, 'spawn').mockImplementation(() => driven.child);
+    const run = runGhAsync(['api', 'x', '--input', '-'], { input: 'unread' });
+    await Promise.resolve();
+    driven.child.stdin?.emit('error', new Error('EPIPE'));
+    driven.child.emit('close', 1, null);
+    expect((await run).status).toBe(1);
   });
 
   test('runGhApiJsonAsync parses JSON and runGhApiTextAsync preserves --allow-escape-sequences retry fallback', async () => {
