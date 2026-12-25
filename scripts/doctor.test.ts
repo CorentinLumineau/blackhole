@@ -5,6 +5,7 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { cleanGitEnv, runGit, supportsSymlinks, withTempDir } from './lib/test-fixtures.ts';
 import { ensureStateIgnored } from './lib/repo-state-kind.ts';
+import { formatVerifyResultLine, formatVerifySummary } from './verify.ts';
 import {
   EXPECTED_BC_AGENTS,
   checkCursorAgents,
@@ -371,9 +372,12 @@ describe('runDoctorChecks repo root', () => {
   }, 60_000);
 
   test('verify advisory warnings (e.g. untracked local V-CONFIG-02) surface as WARN rows and doctor still exits 0', () => {
-    const parsed = parseVerifyWarnings(
-      'blackhole verify\n\n  ✓ V-BUILD-01\n  ⚠ V-ADR-08 — unrelated advisory\n  ⚠ V-CONFIG-02 — keys in untracked local .blackhole/config.json absent from config-template.md: reason\n\n3/3 checks passed (2 warnings)\n',
-    );
+    const results = [
+      { id: 'V-BUILD-01', ok: true },
+      { id: 'V-ADR-08', ok: true, detail: 'unrelated advisory' },
+      { id: 'V-CONFIG-02', ok: true, detail: 'keys in untracked local .blackhole/config.json absent from config-template.md: reason' },
+    ];
+    const parsed = parseVerifyWarnings(`blackhole verify\n\n${results.map(formatVerifyResultLine).join('\n')}\n${formatVerifySummary(results)}\n`);
     expect(parsed).toEqual([
       {
         id: 'V-CONFIG-02',
