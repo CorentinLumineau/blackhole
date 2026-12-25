@@ -40,6 +40,18 @@ const caseAndUnderscoreLedger = JSON.parse(
 );
 
 describe('selectReviewFindings', () => {
+  test('a review recorded on another issue of the PR is selected, a review of another PR is not', () => {
+    const row = { vcode: 'V-TEST-01', severity: 'WARN', phase: 'review', summary: 's', status: 'open', line: 1 };
+    const ledger = {
+      findings: [
+        { ...row, id: 'F-1', file: 'a.ts', issue_ref: 42, pr_ref: 50 },
+        { ...row, id: 'F-2', file: 'b.ts', issue_ref: 42, pr_ref: 51 },
+        { ...row, id: 'F-3', file: 'c.ts', issue_ref: 42, pr_ref: 50, phase: 'plan' },
+      ],
+    } as unknown as Parameters<typeof selectReviewFindings>[0];
+    expect(selectReviewFindings(ledger, 41, 50).map((f) => f.id)).toEqual(['F-1']);
+  });
+
   test('omits recheck-fixed and fixed-in-pr rows; retains not_fixed', () => {
     const selected = selectReviewFindings(fixtureLedger, 445, 901);
     const ids = selected.map((f) => f.id).sort();
