@@ -227,6 +227,28 @@ export const writeCampaignConfig = (mainRepo: string, config: Record<string, unk
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(config, null, 2), 'utf-8');
 };
 
+/** What the stand-in of `stubGitleaks` takes for a secret. */
+export const GITLEAKS_STUB_LEAK = 'LEAKED-MARKER';
+
+/** Puts programs into `bin`, for a PATH, with which `scripts/gitleaks-scan.sh` runs to its end without the network: the download
+ * and its digest are answered, and `tar` unpacks a stand-in. Like gitleaks, that one searches the patches of
+ * `git log -p -U0 <log-opts>` in the directory it is given, honors a .gitleaksignore there, skips a path of the ruleset, stops
+ * at a message that quotes a diff without indentation, and ignores what git prints on stderr and how it ends. A run that reaches
+ * the download adds a line to the file `$SCAN_CALLS`, and stops there with `$DOWNLOAD_EXIT` when that is set. */
+export const stubGitleaks = (bin: string): void => {
+  const put = (name: string, body: string): void => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  put(
+    'gitleaks-stub',
+    `for arg; do case "$arg" in --log-opts=*) opts=\${arg#--log-opts=} ;; esac; done
+echo scanner-chatter
+if [ ! -f "$arg/.gitleaksignore" ] && git -C "$arg" log -p -U0 $opts 2>/dev/null | sed -e '/^diff --git a.quoted /,\$d' -e '/^+++ .*node_modules/,/^diff --git /d' | grep -aq '^+.*${GITLEAKS_STUB_LEAK}'; then exit 1; fi`,
+  );
+  put('uname', '[ "$1" = -m ] && echo x86_64 || echo Linux');
+  put('curl', 'echo run >> "${SCAN_CALLS:-/dev/null}"; : > "$3"; exit "${DOWNLOAD_EXIT:-0}"');
+  put('sha256sum', 'echo "a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb  $1"');
+  put('tar', `cp "${bin}/gitleaks-stub" "$4/gitleaks"`);
+};
+
 export const populateClaudeFixtureTree = (destRoot: string): void => {
   compileGeminiTree(
     destRoot,
