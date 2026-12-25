@@ -81,6 +81,37 @@ describe('liveOps', () => {
     expect(ghCalls[1].args).toEqual(['issue', 'create', '--repo', 'acme/other', '--title', 'T', '--body', 'B', '--label', 'audit/remediation']);
   });
 
+  it('memoizes ensured (repo, label) pairs across createIssue calls without caching failed calls (#3263)', async () => {
+    let failOnce = true;
+    const ghCalls: string[][] = [];
+    const sh: Sh = () => '';
+    const gh: Gh = (args) => {
+      ghCalls.push(args);
+      if (args[0] === 'label' && args[2] === 'flaky' && failOnce) {
+        failOnce = false;
+        throw new Error('transient label error');
+      }
+      return 'https://github.com/acme/other/issues/77';
+    };
+    const ops = liveOps('/wt', undefined, sh, gh);
+
+    await ops.createIssue('acme/other', { title: 'T1', body: 'B1', labels: ['audit/remediation', 'pareto:P2'] });
+    await ops.createIssue('acme/other', { title: 'T2', body: 'B2', labels: ['audit/remediation', 'pareto:P2', 'kind/perf'] });
+    await ops.createIssue('acme/second', { title: 'T3', body: 'B3', labels: ['audit/remediation'] });
+    await expect(ops.createIssue('acme/other', { title: 'T4', body: 'B4', labels: ['flaky'] })).rejects.toThrow('transient label error');
+    await ops.createIssue('acme/other', { title: 'T4', body: 'B4', labels: ['flaky'] });
+
+    const labelCreates = ghCalls.filter((a) => a[0] === 'label').map((a) => `${a[4]}:${a[2]}`);
+    expect(labelCreates).toEqual([
+      'acme/other:audit/remediation',
+      'acme/other:pareto:P2',
+      'acme/other:kind/perf',
+      'acme/second:audit/remediation',
+      'acme/other:flaky',
+      'acme/other:flaky',
+    ]);
+  });
+
   it('parses openRemediationBodies JSON via gh and fails cleanly on malformed or non-array payloads', async () => {
     const ok = recorder(JSON.stringify([{ body: 'first' }, { body: 'second' }]));
     await expect(liveOps('/wt', undefined, ok.sh, ok.gh).openRemediationBodies('acme/other')).resolves.toEqual(['first', 'second']);
