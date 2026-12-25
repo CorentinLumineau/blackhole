@@ -47,7 +47,7 @@ function runPythonScanner(root: string, pyFiles: string[]): MetricFinding[] {
     path.dirname(new URL(import.meta.url).pathname),
     "scan_python_silent_except.py",
   );
-  const out = execFileSync("python3", [scriptPath, "--root", root, "--stdin-files"], {
+  const out = execFileSync("python3", ["-B", scriptPath, "--root", root, "--stdin-files"], {
     input: pyFiles.join("\n") + "\n",
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
