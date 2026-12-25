@@ -4,13 +4,12 @@ import {
   isBoolean,
   isConfidenceScore,
   isNumber,
-  isObject,
   isString,
-  pushEnumError,
+  requireEnumField,
   requireField,
   validateObjectAt,
 } from '../predicates.ts';
-import { validatePartialResult } from '../shared-validators.ts';
+import { validateRoleEnvelope } from '../shared-validators.ts';
 
 export function validateRoute(value: unknown, path: string): string[] {
   return validateObjectAt(value, path, (errors, route) => {
@@ -22,15 +21,8 @@ export function validateRoute(value: unknown, path: string): string[] {
     requireField(errors, route, 'needs_brainstorm', isBoolean, 'boolean');
     requireField(errors, route, 'needs_analysis', isBoolean, 'boolean');
 
-    requireField(errors, route, 'task_type', isString, 'string');
-    if (isString(route.task_type)) {
-      pushEnumError(errors, 'task_type', route.task_type, TASK_TYPES);
-    }
-
-    requireField(errors, route, 'plan_mode', isString, 'string');
-    if (isString(route.plan_mode)) {
-      pushEnumError(errors, 'plan_mode', route.plan_mode, PLAN_MODES);
-    }
+    requireEnumField(errors, route, 'task_type', TASK_TYPES);
+    requireEnumField(errors, route, 'plan_mode', PLAN_MODES);
 
     requireField(errors, route, 'security_review_required', isBoolean, 'boolean');
     requireField(errors, route, 'docs_impact', isBoolean, 'boolean');
@@ -53,43 +45,27 @@ export function validateRoute(value: unknown, path: string): string[] {
 }
 
 export function validateRouter(data: unknown): string[] {
-  const errors: string[] = [];
-  if (!isObject(data)) {
-    return ['payload: expected object'];
-  }
-
-  requireField(errors, data, 'status', isString, 'string');
-  if (isString(data.status)) {
-    pushEnumError(errors, 'status', data.status, ROUTE_STATUSES);
-  }
-
-  if (data.status === 'routed') {
-    if (!('route' in data)) {
-      errors.push('route: required');
-    } else {
-      errors.push(...validateRoute(data.route, 'route'));
-    }
-    requireField(errors, data, 'trigger', isString, 'string');
-    if (isString(data.trigger)) {
-      pushEnumError(errors, 'trigger', data.trigger, TRIGGERS);
-    }
-    if ('rationale' in data) {
-      if (!isString(data.rationale)) {
-        errors.push('rationale: expected string');
+  return validateRoleEnvelope(data, ROUTE_STATUSES, (payload, errors) => {
+    if (payload.status === 'routed') {
+      if (!('route' in payload)) {
+        errors.push('route: required');
       } else {
-        if (data.rationale.trim().length === 0) {
-          errors.push('rationale: must be non-empty after trim');
-        } else if (data.rationale.length > ROUTER_RATIONALE_MAX_LENGTH) {
-          errors.push(`rationale: exceeds maximum length ${ROUTER_RATIONALE_MAX_LENGTH}`);
+        errors.push(...validateRoute(payload.route, 'route'));
+      }
+      requireEnumField(errors, payload, 'trigger', TRIGGERS);
+      if ('rationale' in payload) {
+        if (!isString(payload.rationale)) {
+          errors.push('rationale: expected string');
+        } else {
+          if (payload.rationale.trim().length === 0) {
+            errors.push('rationale: must be non-empty after trim');
+          } else if (payload.rationale.length > ROUTER_RATIONALE_MAX_LENGTH) {
+            errors.push(`rationale: exceeds maximum length ${ROUTER_RATIONALE_MAX_LENGTH}`);
+          }
         }
       }
+    } else if (payload.status === 'error') {
+      requireField(errors, payload, 'error', isString, 'string');
     }
-  } else if (data.status === 'error') {
-    requireField(errors, data, 'error', isString, 'string');
-  } else if (data.status === 'partial') {
-    // Issue #492 — stop --now leg B (`worker-schemas.md` § Partial result).
-    errors.push(...validatePartialResult(data));
-  }
-
-  return errors;
+  });
 }
