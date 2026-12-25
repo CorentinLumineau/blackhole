@@ -18,9 +18,12 @@ RANGE="$BASE..$2"
 # Runs "$@" on the commits of the range, with the options that make git print what each kind of commit changes. A merge shows
 # only what differs from git's own merge of its parents, not what it brings in; git has no such view for three or more parents.
 for_each_kind() {
-  "$@" --no-merges --root --no-relative --no-renames
-  [ -z "$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE")" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff --no-relative --no-renames
-  [ -z "$(git rev-list -n 1 --min-parents=3 "$RANGE")" ] || "$@" --min-parents=3 --diff-merges=separate --no-relative --no-renames
+  TWO=$(git rev-list -n 1 --min-parents=2 --max-parents=2 "$RANGE") || exit 4
+  MORE=$(git rev-list -n 1 --min-parents=3 "$RANGE") || exit 4
+  set -- "$@" --no-relative --no-renames --no-show-signature
+  "$@" --no-merges --root
+  [ -z "$TWO" ] || "$@" --min-parents=2 --max-parents=2 --remerge-diff
+  [ -z "$MORE" ] || "$@" --min-parents=3 --diff-merges=separate
 }
 
 # Allowlist files the scanner would read from the PR tree. Any commit in the range touching one fails,
@@ -60,19 +63,34 @@ printf '[extend]\nuseDefault = true\n' > "$DIR/config.toml"
 mkdir "$DIR/noignore"
 
 # gitleaks scans the patches git prints, so a line git leaves out is never scanned: a colored one, a binary or `-diff` file,
-# the input of a textconv or external diff command, the content of a renamed file. When git prints an error, gitleaks drops its findings and exits 0; so
-# git first reads every patch without it. Both run in the git directory: gitleaks honors a .gitleaksignore, committed or not, in the
+# the input of a textconv or external diff command, the content of a renamed file. It also skips the paths its ruleset allows, so
+# git must print them as they are. Both run in the git directory: gitleaks honors a .gitleaksignore, committed or not, in the
 # directory it scans, and git reads .gitattributes from the work tree.
 REPO=$(git rev-parse --absolute-git-dir)
+export GIT_DIR="$REPO"
+
+# gitleaks also exits 0 when its git failed halfway. It calls this one, which leaves the file `read` only after a read without an error.
+mkdir "$DIR/bin"
+cat > "$DIR/bin/git" <<'EOF'
+#!/bin/sh
+case " $* " in *' log -p '*) ;; *) exec "$REAL_GIT" "$@" ;; esac
+"$REAL_GIT" "$@" 2>"$SCAN_DIR/git-errors" && [ ! -s "$SCAN_DIR/git-errors" ] && : > "$SCAN_DIR/read"
+EOF
+chmod +x "$DIR/bin/git"
+REAL_GIT=$(command -v git)
+
 scan() {
-  LOG="--pretty=medium --no-color --text --no-textconv --no-ext-diff $* $RANGE"
-  if ! git -C "$REPO" log -p -U0 $LOG >/dev/null 2>"$DIR/git-errors" || [ -s "$DIR/git-errors" ]; then
+  rm -f "$DIR/read"; : > "$DIR/git-errors"
+  rc=0
+  REAL_GIT="$REAL_GIT" SCAN_DIR="$DIR" PATH="$DIR/bin:$PATH" "$DIR/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
+    --config "$DIR/config.toml" --gitleaks-ignore-path "$DIR/noignore" \
+    --log-opts="--pretty=medium --no-color --src-prefix=a/ --dst-prefix=b/ --text --no-textconv --no-ext-diff $* $RANGE" \
+    "$REPO" || rc=$?
+  if [ ! -e "$DIR/read" ]; then
     echo "git could not read every patch, so nothing was verified:" >&2
     cat "$DIR/git-errors" >&2
     exit 4
   fi
-  "$DIR/gitleaks" git --redact --no-banner --ignore-gitleaks-allow \
-    --config "$DIR/config.toml" --gitleaks-ignore-path "$DIR/noignore" \
-    --log-opts="$LOG" "$REPO"
+  [ "$rc" -eq 0 ] || exit "$rc"
 }
 for_each_kind scan
