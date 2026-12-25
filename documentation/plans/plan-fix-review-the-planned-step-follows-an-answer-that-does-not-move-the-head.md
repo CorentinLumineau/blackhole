@@ -44,3 +44,7 @@ A verdict and a round count are cleared by one event only: a new head. Two answe
 - [x] **Question**: exhausted CI fix rounds set `status: blocked`, and their card names the command. — **AC**: `blockedReturnDecisions` returns a card for the entry.
 - [x] **Reset**: the forge sync resets the count at a merge, where it keeps `rounds_to_lgtm`, and when the pull request closes unmerged. — **AC**: no step of `phase-loop.md` asks an agent to reset it.
 - [x] **Text**: the five references. — **AC**: every reset that `review-core.md` names is done by a script.
+
+## Scope Amendments
+- 2026-12-25 — widen — `scripts/lib/campaign-status/queue.ts` — the refusal for an issue linked to another pull request named no way out when the sync keeps the old link (review of #3183)
+- 2026-12-25 — widen — `scripts/lib/record-review.test.ts` — the spec of that message

@@ -132,7 +132,7 @@ describe('planRecordCiFix', () => {
   });
 
   test('an issue linked to another pull request is refused: its rounds are of that one', () => {
-    expect(plan({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringContaining('linked to PR #11, not #12') });
+    expect(plan({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringMatching(/linked to PR #11, not #12: .*PR #12 with `record-adoption\.ts adopt`/) });
   });
 
   test('before the sync has linked the issue, its rounds count and its open question stays', () => {
