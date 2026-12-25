@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root } from './checks/check-utils.ts';
 import { RETIRED_GUARD_SCRIPTS, evaluateNoBlockingHooks, evaluateSensitiveFilePatterns } from './checks/hooks.check.ts';
+import { RETIRED_GUARD_FINGERPRINTS } from './lib/build/claude-native-settings.ts';
 import { CLAUDE_DISTRIBUTION_ROOT, CLAUDE_NATIVE_ROOT } from './lib/build/paths.ts';
 import { withTempDir } from './lib/test-fixtures.ts';
 
@@ -39,6 +40,10 @@ describe('evaluateNoBlockingHooks', () => {
       write(dir, `${CLAUDE_NATIVE_ROOT}/settings.json`, JSON.stringify({ hooks: { PreToolUse: [{}] } }));
       expect(evaluateNoBlockingHooks(dir)).toEqual([]);
     });
+  });
+
+  test('RETIRED_GUARD_SCRIPTS re-exports the single-source RETIRED_GUARD_FINGERPRINTS list', () => {
+    expect(RETIRED_GUARD_SCRIPTS).toBe(RETIRED_GUARD_FINGERPRINTS);
   });
 
   test('a retired validator script anywhere in a built tree is reported', () => {
