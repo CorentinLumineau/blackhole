@@ -95,15 +95,21 @@ describe('triage-deferred/pattern-mode', () => {
     const logSpy = spyOn(console, 'log').mockImplementation((msg: string) => {
       out.push(msg);
     });
-    const stubAdapter = () => ({
-      listIssues: async (): Promise<ForgeIssue[]> => [],
-      createIssue: async () => 1,
-    });
+    let seenCheckout: string | undefined;
+    const stubAdapter = (target: { checkout?: string }) => {
+      seenCheckout = target.checkout;
+      return {
+        listIssues: async (): Promise<ForgeIssue[]> => [],
+        createIssue: async () => 1,
+      };
+    };
+    const relativeLedger = path.relative(process.cwd(), ledgerPath);
     try {
-      expect(await runPromote(ledgerPath, true, stubAdapter)).toBe(0);
+      expect(await runPromote(relativeLedger, true, stubAdapter)).toBe(0);
     } finally {
       logSpy.mockRestore();
     }
+    expect(seenCheckout).toBe(path.resolve(tmp));
     expect(out).toEqual(['No pattern is due for promotion.']);
   });
 

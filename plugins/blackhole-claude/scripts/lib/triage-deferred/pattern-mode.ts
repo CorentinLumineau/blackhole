@@ -1,9 +1,9 @@
 import * as path from 'path';
 import { readJsonFile } from '../fs.ts';
 import { isManualTriage } from '../worker-json/constants.ts';
-import { resolveForgeForRepo } from '../forge-detection.ts';
 import { booleanFlag, parseFlags, unknownFlagKeys, type Flags } from '../argv-flags.ts';
 import { promoteFindings, tagPattern, type PromotionAdapter } from '../finding-promotion.ts';
+import { adapterForCampaign } from '../forge-adapter/for-campaign.ts';
 import { createForgeAdapter } from '../forge-adapter/index.ts';
 import type { ForgeAdapterConfig } from '../forge-adapter/types.ts';
 import { manualTriageBatch, type LedgerFinding } from './classify.ts';
@@ -90,10 +90,11 @@ export const runPromote = async (
   const configPath = path.join(campaignDir, 'config.json');
   const config = readJsonFile(configPath, configPath) as { repo?: string; forge?: string; scope_milestone?: string };
   if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${configPath} has no repo`);
-  const checkout = path.dirname(campaignDir);
-  const forge = resolveForgeForRepo(checkout, config.forge);
-  if (!forge.ok) throw new Error(forge.detail);
-  const adapter = createAdapter({ repo: config.repo, forge: forge.forge, checkout });
+  const adapter = adapterForCampaign(
+    campaignDir,
+    { repo: config.repo, forge: config.forge },
+    { strict: true, createAdapter },
+  );
 
   const result = await promoteFindings({ ledgerPath, adapter, config, dryRun });
   printPromotionReport(result, config.scope_milestone, dryRun);

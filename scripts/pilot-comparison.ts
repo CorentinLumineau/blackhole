@@ -1,9 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { parseFlags } from './lib/argv-flags.ts';
-import { createForgeAdapter } from './lib/forge-adapter/index.ts';
+import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
 import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
-import { resolveForgeForRepo } from './lib/forge-detection.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { buildComparison, pilotFactsFromForge, renderComparison, scopePrs, type PilotInput, type PilotPrFact, type PilotScope } from './lib/pilot-comparison.ts';
@@ -36,13 +35,8 @@ export async function runForgeMode(campaignDir: string, opts: ForgeModeOptions =
   const config = readJsonFile(configPath, configPath) as { repo?: unknown; forge?: string };
   if (typeof config.repo !== 'string' || config.repo === '') throw new Error(`${configPath} has no repo`);
   const inputs = readInputs(opts.queue ?? path.join(campaignDir, 'queue.json'), opts.ledger ?? path.join(campaignDir, 'findings-ledger.json'));
-  let adapter = opts.adapter;
-  if (!adapter) {
-    const checkout = path.dirname(path.resolve(campaignDir));
-    const resolved = resolveForgeForRepo(checkout, config.forge);
-    if (!resolved.ok) throw new Error(resolved.detail);
-    adapter = createForgeAdapter({ repo: config.repo, forge: resolved.forge, checkout });
-  }
+  const adapter =
+    opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo, forge: config.forge }, { strict: true });
   const readCap = opts.readCap ?? MERGED_PR_LIMIT;
   const scope = opts.scope === undefined ? undefined : { ...opts.scope, readCap };
   const prs = await pilotFactsFromForge(
