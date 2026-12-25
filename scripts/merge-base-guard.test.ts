@@ -427,7 +427,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
     };
 
     const output = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 42,
       runGit,
@@ -453,7 +453,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
     };
 
     const output = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 1,
       runGit,
@@ -487,7 +487,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
     };
 
     const output = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 1,
       runGit,
@@ -503,7 +503,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
     const intermediateCalls: string[][] = [];
     const fullWindowSubjects = 'aaaaaaa chore: c2\nbbbbbbb chore: c1\n';
     const intermediateOut = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 99,
       recentWindow: 2,
@@ -518,7 +518,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
 
     const shortHistoryCalls: string[][] = [];
     const shortHistoryOut = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 99,
       recentWindow: 5,
@@ -535,7 +535,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
   test('final attempt falls back past the recent window, short-circuits on deep GitHub match, and bounds deep GitLab with --max-count=1', () => {
     const githubDeepCalls: string[][] = [];
     const githubDeepOut = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 7,
       recentWindow: 2,
@@ -552,7 +552,7 @@ describe('readPostMergeLog — bounded scans and short-circuiting (#3274)', () =
 
     const gitlabDeepCalls: string[][] = [];
     const gitlabDeepOut = readPostMergeLog({
-      repoRoot: '/tmp/repo',
+      repoRoot: '/stub/repo',
       ref: 'origin/main',
       prNumber: 7,
       recentWindow: 2,
