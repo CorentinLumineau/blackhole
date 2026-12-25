@@ -66,7 +66,7 @@ Playbooks: `{{AGENT_DIR}}/skills/blackhole/references/phase-*.md`
 
 ## Orchestrator discipline
 
-- One PR per session unit (`single` = one issue; `batch` / `initiative` = one lot, every member `Closes #N`); coordinator never implements or merges (`orchestrator-session.md`)
+- One PR per issue, or per recorded group (`group_members` in `queue.json`: an initiative milestone, or `pr_sizing.mode: milestone`; one `Closes #N` per member); coordinator never implements or merges
 - Review: `reviewer` → `scripts/review-aggregate.ts` → ledger (see `review-core.md`)
 - File new issues for discoveries (bugs, refactors, quick wins)
 - A step whose output is a pure function of files or JSON is a `bun run scripts/<name>.ts` invocation; prose holds only judgment (ADR-003).
@@ -155,5 +155,4 @@ Load these references only when their trigger applies (never paste whole tables 
 
 - **V-codes** (`{{AGENT_DIR}}/skills/blackhole/references/blackhole-vcodes.md`): when citing or looking up a V-code severity or rule — query via `grep -nF 'V-<FAMILY>-' {{VCODES_PATH}}` rather than reading the full table.
 - **Campaign state protocol** (`{{AGENT_DIR}}/skills/blackhole/references/blackhole-state.md`): when reading or mutating `.blackhole/` state (`queue.json`, `findings-ledger.json`, `config.json`, `staged/`, or `archive/`).
-- **Orchestrator session** (`{{AGENT_DIR}}/skills/blackhole/references/orchestrator-session.md`): when `orchestrator_session.granularity` is `batch` or `initiative`, or when resolving the worktree / PR / handoff of a lot.
 - **Documentation governance** (`{{AGENT_DIR}}/skills/blackhole/references/doc-governance.md`): when creating or updating files under `documentation/` (inert when `docs_governance.enabled` is `false`).

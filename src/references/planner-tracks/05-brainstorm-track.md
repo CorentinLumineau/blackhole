@@ -31,8 +31,8 @@ orchestrator handles filing and closing (`orchestrator-dispatch.md` § Brainstor
     brainstorm weight profile and the two-band mapping (fixed threshold `80`) —
     composite confidence at or above threshold → `status: ready`, children proposed; below
     threshold → `status: blocked`, `blocking_question` set to the specific product ambiguity
-    (not a generic "needs clarification"). This is a genuine difference from the Design Track's
-    unconditional `status: blocked` above — do not copy that unconditional-block sentence into
+    (not a generic "needs clarification"). This is a genuine difference from the Design Track,
+    which has no confidence threshold (`04-design-track.md` §4.8): do not copy its gate into
     this track.
 
 **Artifact delivery**: the planner writes its working draft to

@@ -99,6 +99,7 @@ export function crossRepoBlockers(
   forge: ForgeType = 'github',
 ): CrossRepoBlocker[] {
   const blockers: CrossRepoBlocker[] = [];
+  const landingCache = new Map<string, PrLanding | null>();
   for (const issue of issues) {
     const deps = [...parseCrossRepoDepsFromBody(issue.body, forge), ...(forgeDeclared.get(issue.number) ?? [])];
     const seen = new Set<string>();
@@ -107,10 +108,15 @@ export function crossRepoBlockers(
       if (seen.has(key)) continue;
       seen.add(key);
       let landing: PrLanding | null;
-      try {
-        landing = read(dep.repo, dep.number);
-      } catch {
-        landing = null;
+      if (landingCache.has(key)) {
+        landing = landingCache.get(key)!;
+      } else {
+        try {
+          landing = read(dep.repo, dep.number);
+        } catch {
+          landing = null;
+        }
+        landingCache.set(key, landing);
       }
       if (landing?.state === 'merged') continue;
       const foldedInto = landing?.state === 'folded-into' ? landing.foldedIntoPr : null;

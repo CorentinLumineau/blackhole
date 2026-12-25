@@ -445,7 +445,7 @@ const checkLabelRemoval = (result: GhSpawnResult, number: number, label: string)
 const labelPath = (repo: string, number: number, label: string): string => `repos/${repo}/issues/${number}/labels/${encodeURIComponent(label)}`;
 
 /** Async counterpart to `listPaged`. */
-export const listPagedAsync = async <Row, Out>(
+const listPagedAsync = async <Row, Out>(
   endpoint: string,
   params: Record<string, string | number | undefined>,
   limit: number,
@@ -456,6 +456,17 @@ export const listPagedAsync = async <Row, Out>(
     if (takePage(await runGhApiRestJsonAsync<Row[]>('GET', pagedPath(endpoint, params, page)), out, limit, keep)) break;
   }
   return out;
+};
+
+const WHOLE_LIST_PAGES_MAX = 50;
+
+/** A whole list. Throws past the page cap, because callers read what they get as complete. */
+export const listAllPagedAsync = async <Row, Out>(endpoint: string, keep: (row: Row) => Out | null): Promise<Out[]> => {
+  const out: Out[] = [];
+  for (let page = 1; page <= WHOLE_LIST_PAGES_MAX; page++) {
+    if (takePage(await runGhApiRestJsonAsync<Row[]>('GET', pagedPath(endpoint, {}, page)), out, Infinity, keep)) return out;
+  }
+  throw new Error(`${endpoint} passed ${WHOLE_LIST_PAGES_MAX} pages`);
 };
 
 /** The issues endpoint also returns pull requests; they are dropped. Milestone is matched by title. */

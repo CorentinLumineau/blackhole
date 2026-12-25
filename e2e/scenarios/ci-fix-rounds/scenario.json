@@ -57,7 +57,7 @@
         "--issue",
         "8",
         "--pr",
-        "12",
+        "13",
         "--head",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
         "--diagnosis-file",

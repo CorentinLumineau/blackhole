@@ -3,6 +3,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import {
   buildDocIndexRows,
+  hasRootIndexTitleBlock,
+  isRegenerableRootIndex,
   renderDocIndexTable,
   renderFullIndexFile,
   renderRootIndexFile,
@@ -39,9 +41,17 @@ function runWrite(): number {
   return 0;
 }
 
-function runCheck(): number {
-  const generated = renderDocIndexTable(buildDocIndexRows(DOCS_DIR, ARCHIVE_RULE));
-  const committed = fs.readFileSync(INDEX_PATH, 'utf-8');
+export type CheckDocIndexResult =
+  | { ok: true }
+  | { ok: false; reason: 'missing-title' }
+  | { ok: false; reason: 'row-mismatch'; committedRowBlock: string; generated: string };
+
+/**
+ * Compares the committed root index against its generated row block. When the index is one
+ * blackhole generates (`isRegenerableRootIndex`), a missing two-line title block (heading + blank
+ * line) fails as `missing-title`; a foreign index is left alone.
+ */
+export const checkDocIndexContent = (committed: string, generated: string): CheckDocIndexResult => {
   // Extract the committed file's row block (everything between the header separator line and
   // the next non-`|`-prefixed line), so the diff compares row content only — not surrounding
   // prose/title, which the generator's output never includes.
@@ -55,16 +65,37 @@ function runCheck(): number {
   }
   const committedRowBlock = rowLines.join('\n');
 
-  if (generated === committedRowBlock) {
+  if (generated !== committedRowBlock) {
+    return { ok: false, reason: 'row-mismatch', committedRowBlock, generated };
+  }
+  if (isRegenerableRootIndex(committed) && !hasRootIndexTitleBlock(committed)) {
+    return { ok: false, reason: 'missing-title' };
+  }
+  return { ok: true };
+};
+
+function runCheck(): number {
+  const generated = renderDocIndexTable(buildDocIndexRows(DOCS_DIR, ARCHIVE_RULE));
+  const committed = fs.readFileSync(INDEX_PATH, 'utf-8');
+  const result = checkDocIndexContent(committed, generated);
+
+  if (result.ok) {
     process.stdout.write('generate-doc-index --check: OK — generated output matches committed documentation/INDEX.md\n');
     return 0;
   }
 
+  if (result.reason === 'missing-title') {
+    process.stdout.write(
+      `generate-doc-index --check: MISMATCH — ${ROOT_DOC_INDEX_PATH} is missing its title block (heading + blank line); run bun scripts/generate-doc-index.ts --write\n`
+    );
+    return 1;
+  }
+
   process.stdout.write('generate-doc-index --check: MISMATCH\n');
   process.stdout.write('--- committed ---\n');
-  process.stdout.write(`${committedRowBlock}\n`);
+  process.stdout.write(`${result.committedRowBlock}\n`);
   process.stdout.write('--- generated ---\n');
-  process.stdout.write(`${generated}\n`);
+  process.stdout.write(`${result.generated}\n`);
   return 1;
 }
 

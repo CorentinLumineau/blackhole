@@ -291,7 +291,7 @@ export const buildNeedsChefComment = (opts: {
   reasons: MergeRiskReason[];
 }): string => {
   const lines = [
-    `${NEEDS_CHEF_COMMENT_PREFIX} left open for Chef (orchestrator) — not eligible for autonomous squash-merge.`,
+    `${NEEDS_CHEF_COMMENT_PREFIX} left open for Chef (the owner) — not eligible for autonomous squash-merge.`,
     '',
   ];
   if (!opts.own_pr) {

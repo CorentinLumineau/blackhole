@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { MAX_REVIEW_ITERATIONS } from '../review-aggregate.ts';
+import { blockedReturnDecisions } from './campaign-status/owner-gate.ts';
 import { drainStep } from './pareto-order.ts';
 import { exhaustedNote, planRecordCiFix } from './record-ci-fix.ts';
 
@@ -67,6 +68,91 @@ describe('planRecordCiFix', () => {
     expect(entry.notes).toBe(exhaustedNote(12, MAX_REVIEW_ITERATIONS));
     expect(entry.notes).toMatch(/^awaiting-user:/);
     expect(p.ledger.findings).toHaveLength(1);
+  });
+
+  // One pull request (12) that closes #7 and #8; #6 is on another one.
+  const several = (over: Record<string, Record<string, unknown>> = {}) => {
+    const base = queue().issues['7'];
+    return { refreshed_at: 'x', issues: Object.fromEntries(['6', '7', '8'].map((n) => [n, { ...base, ...(n === '6' ? { pr: 11 } : {}), ...over[n] }])) };
+  };
+
+  test('a round counts for every open issue of the pull request, from the highest count, and once per head', () => {
+    const q = several({ '8': { review_iteration: 1 } });
+    const p = recorded({ queue: q });
+    expect(p.reviewIteration).toBe(2);
+    for (const n of ['7', '8']) expect(p.queue.issues[n]).toMatchObject({ review_iteration: 2, last_ci_fix: { pr: 12, head_sha: HEAD, at: now } });
+    expect(p.queue.issues['6']).toEqual(q.issues['6']);
+    expect(plan({ queue: p.queue, ledger: p.ledger, issue: 8 })).toEqual({ ok: true, recorded: false });
+  });
+
+  test('the token and the routing go on the named issue only, so the holds of the others stay', () => {
+    const own = { status: 'blocked', phase: 'review', notes: 'awaiting-user: scope' };
+    const p = recorded({ queue: several({ '8': own }) });
+    expect(p.queue.issues['7']).toMatchObject({ phase: 'implement', status: 'ready', notes: 'ci-red' });
+    expect(p.queue.issues['8']).toMatchObject(own);
+  });
+
+  test.each([
+    ['an open question', { status: 'blocked', notes: 'awaiting-user: scope' }],
+    ['a file the owner has to approve', { notes: 'needs-owner: workflow file' }],
+  ])('a round is refused on an issue that waits for the owner, so its note stays: %s', (_name, own) => {
+    const p = plan({ queue: several({ '8': own }), issue: 8 });
+    expect(p).toMatchObject({ ok: false, reason: expect.stringContaining('waits for the owner') });
+  });
+
+  test.each(['awaiting-user: scope', 'merge-order cycle with #6', 'awaiting-owner-on-return'])('at the round limit a red head is recorded, and the owner is asked about both: %s', (notes) => {
+    const own = { status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS };
+    const p = recorded({ queue: several({ '8': own }), issue: 8 });
+    expect(p.round).toBe('exhausted');
+    expect(p.queue.issues['8']).toMatchObject({ status: 'blocked', notes: `${exhaustedNote(12, MAX_REVIEW_ITERATIONS)}; ${notes}` });
+    expect(p.ledger.findings).toHaveLength(1);
+    const cards = blockedReturnDecisions(p.queue.issues, [], now);
+    expect(cards.map((c) => [c.id, c.options.map((o) => o.label)])).toEqual([['BR-8', ['Approve', 'Hold']]]);
+    expect(cards[0]!.question).toContain('CI fix rounds exhausted');
+    expect(cards[0]!.question).toContain(notes);
+  });
+
+  test('the limit stands once in the note, however many red heads follow', () => {
+    for (const notes of [null, 'awaiting-user: scope']) {
+      const first = recorded({ queue: queue({ status: 'blocked', notes, review_iteration: MAX_REVIEW_ITERATIONS }) });
+      const second = recorded({ queue: first.queue, ledger: first.ledger, head: 'b'.repeat(40) });
+      expect(second.queue.issues['7'].notes).toBe(first.queue.issues['7'].notes);
+      expect(second.ledger.findings).toHaveLength(2);
+    }
+  });
+
+  test('an issue linked to another pull request is refused: its rounds are of that one', () => {
+    expect(plan({ queue: several({ '6': { review_iteration: MAX_REVIEW_ITERATIONS } }), issue: 6 })).toEqual({ ok: false, reason: expect.stringContaining('linked to PR #11, not #12') });
+  });
+
+  test('before the sync has linked the issue, its rounds count and its open question stays', () => {
+    let q = queue({ pr: null });
+    const rounds = ['a', 'b', 'c', 'd'].map((sha) => {
+      const p = recorded({ queue: q, head: sha.repeat(40) });
+      q = p.queue as typeof q;
+      return p.round;
+    });
+    expect(rounds).toEqual(['started', 'started', 'started', 'exhausted']);
+    expect(plan({ queue: queue({ pr: null, status: 'blocked', notes: 'awaiting-user: scope' }) })).toMatchObject({ ok: false });
+  });
+
+  const handOvers = ['delivered-at-LGTM (leave-open) — awaiting human merge', 'needs-chef: ci'];
+  test.each(handOvers.flatMap((note) => [
+    [note, 'gets a fix round below the limit', 0, 'ci-red'] as const,
+    [note, 'asks the owner about the limit, not for the merge', MAX_REVIEW_ITERATIONS, exhaustedNote(12, MAX_REVIEW_ITERATIONS)] as const,
+  ]))('a pull request handed over with "%s" that turns red %s', (note, _name, review_iteration, notes) => {
+    const delivered = { status: 'in-flight', phase: 'review', notes: note };
+    expect(recorded({ queue: queue({ ...delivered, review_iteration }) }).queue.issues['7'].notes).toBe(notes);
+    // Recorded through #7, the note of #8 goes too: it would hold the pull request.
+    const p = recorded({ queue: several({ '7': { review_iteration }, '8': { ...delivered, review_iteration } }) });
+    expect(p.queue.issues['7'].notes).toBe(notes);
+    expect(p.queue.issues['8']).toMatchObject({ status: 'in-flight', phase: 'review', notes: null });
+  });
+
+  test('a limit another issue of the pull request reached starts no round', () => {
+    const p = recorded({ queue: several({ '8': { review_iteration: MAX_REVIEW_ITERATIONS } }) });
+    expect(p.round).toBe('exhausted');
+    expect(p.queue.issues['7']).toMatchObject({ review_iteration: MAX_REVIEW_ITERATIONS, notes: exhaustedNote(12, MAX_REVIEW_ITERATIONS) });
   });
 
   test('one round below the limit still starts a round, and the next one stops', () => {

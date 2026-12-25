@@ -2434,7 +2434,7 @@
       "class": "v-code",
       "source": "src/references/blackhole-vcodes.md",
       "line": 130,
-      "expected": "Route-artifact & dispatch-flag refusal — route-artifacts.ts refuses dispatch when no route is recorded, a park flag (needs_clarification/needs_split) is set, an investigator note is missing (governance off), needs_design/needs_brainstorm la",
+      "expected": "Route-artifact & dispatch-flag refusal — route-artifacts.ts refuses dispatch when no route is recorded, a park flag (needs_clarification/needs_split) is set, an investigator note is missing (governance off), needs_design (set, or design con",
       "severity": "BLOCK",
       "site": "scripts/route-artifacts.ts + reviewer.md § Staged Artifact Carry Audit",
       "tier": 0,

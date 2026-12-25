@@ -49,7 +49,6 @@ Every queue `status` and `phase`, its transition owner and its forge claim label
 | `wave-plan.json` | The last wave `scripts/wave-plan.ts plan --write` printed (`planWave`), per machine, diagnostic scratch beside `pace-log.jsonl`; never queue state (gitignored, stays local) |
 | `worker-context.json` | Runtime worker cost: median first-turn cache creation per role, spawns per merged PR, fix-round respawns split cache-warm/cold (gitignored, per machine, written once a day by the forge sync and by `scripts/worker-context-report.ts --record`, read by `campaign-status.ts`) |
 | `agent-wait.json` | CI wait of each merged pull request, one reading per issue and pull request (`schemas/agent-wait.json`); a cache of the forge's run records, written by `scripts/forge-sync.ts` at most 10 pull requests a turn (gitignored, per machine) |
-| `session-handoff.json` | Lot delivery, 5h×85% guardrail remaining, and rotation for a `batch` / `initiative` session (`orchestrator-session.md`; gitignored, per machine, written by `bun run scripts/session-lot.ts handoff --lead <n> --started-at <iso> --write`) |
 | `run-context.json` | What this run can do and the route resolved from it, rewritten at every bootstrap and resume (see `run-context.md`) |
 | `owner-decisions.json` | `{"decisions": [{date, text, refs?}]}` (rows with `refs` may also carry `nonce` or `releases`, see `state-branch.md`) — the owner's answers and scope/priority instructions, appended only by `scripts/campaign-record.ts decision` (gitignored; travels on the state branch; see `status-page.md` § What the orchestrator records) |
 | `pending-decisions.json` | `{"next_id", "decisions": [{id, question, options, recommended, evidence?, blocks, gate?, created_at}]}` — owner questions parked for `/blackhole decide` (by default, `decisions.mode`), written only by `scripts/campaign-record.ts park`/`resolve` through the write guard (entity key `decisions`; gitignored; travels on the state branch; see `decision-parking.md`) |
@@ -70,7 +69,7 @@ host-scoped session records itself in `.tmp/campaign-last-session.json` (see `mu
 On a machine whose disk does not outlive the session (`state_store: branch`), these files are
 also kept on the `blackhole/state` branch: pushed at every turn end and restored on resume
 (`state-branch.md`). `archive/`, `hook-events/`, `.tmp/`, `*.tmp` and the per-machine signals
-(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `usage-stale-aborts.jsonl`, `status-refresh.json`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`, `agent-wait.json`, `session-handoff.json`) stay local.
+(`run-context.json`, `plugin-update.json`, `pace-log.jsonl`, `usage-history.jsonl`, `usage-stale-aborts.jsonl`, `status-refresh.json`, `worker-context.json`, `wave-plan.json`, `wave-receipt.json`, `agent-wait.json`) stay local.
 
 ### Durable vs scratch
 
