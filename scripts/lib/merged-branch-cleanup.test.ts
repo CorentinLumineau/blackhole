@@ -933,6 +933,27 @@ describe('sweepMergedBranches against real throwaway git repos', () => {
     expect(report.errors).toEqual([]);
   });
 
+  test('a refused delete whose second read fails is a failure with the reason of the read', async () => {
+    const { repo, origin, prHead } = setup();
+    let reads = 0;
+    const racing: GitRunner = (cwd, args) => {
+      if (args[0] === 'ls-remote' && reads++ > 0) return { ok: false, status: 128, stdout: '', stderr: 'fatal: could not read from remote\n' };
+      const run = defaultGit(cwd, args);
+      if (args[0] === 'ls-remote') git(origin, 'update-ref', '-d', 'refs/heads/antigravity/issue-10');
+      return run;
+    };
+
+    const report = await sweepMergedBranches({
+      repoRoot: repo,
+      lane: 'antigravity',
+      adapter: makeAdapter([], [makePr({ headRefOid: prHead })]),
+      git: racing,
+    });
+
+    expect(report.results[0].remote).toEqual({ outcome: 'failed', reason: 'fatal: could not read from remote' });
+    expect(report.failed).toBe(1);
+  });
+
   test('dirty worktree survives with its branch and untracked file', async () => {
     const { root, repo, prHead } = setup();
     const wt = path.join(root, 'wt-10');
