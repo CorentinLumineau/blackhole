@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { root, type CheckResult } from './check-utils.ts';
 import { walkFilesAbs } from '../lib/fs.ts';
+import { stripTsCommentsAndStrings } from '../lib/ts-tokens.ts';
 
 // V-JSONWRITE-01: pins the class of inline atomic JSON write bypasses across `scripts/**`.
 // Any inline temp-file write + rename pair that serializes JSON outside `scripts/lib/fs.ts`
@@ -20,60 +21,10 @@ const scriptsDir = path.join(root, 'scripts');
 // - `scripts/lib/state-write-guard.ts`: guarded state installer with archive snapshots and validation.
 const EXEMPT_REL_PATHS = new Set(['scripts/lib/fs.ts', 'scripts/lib/state-write-guard.ts']);
 
-// Strips comments and string literals from a single line while preserving `${...}` template
-// literal interpolation code so `` `${JSON.stringify(x)}\n` `` still registers as a JSON write.
-export const stripCommentsAndStringsPreservingTemplates = (line: string): string => {
-  let out = '';
-  let inString: '"' | "'" | '`' | null = null;
-  const templateBraceDepths: number[] = [];
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    const next = line[i + 1];
-
-    if (inString) {
-      if (ch === '\\') {
-        i++;
-        continue;
-      }
-      if (inString === '`' && ch === '$' && next === '{') {
-        templateBraceDepths.push(0);
-        inString = null;
-        i++;
-        continue;
-      }
-      if (ch === inString) inString = null;
-      continue;
-    }
-
-    if (templateBraceDepths.length > 0) {
-      if (ch === '{') {
-        templateBraceDepths[templateBraceDepths.length - 1]++;
-      } else if (ch === '}') {
-        if (templateBraceDepths[templateBraceDepths.length - 1] === 0) {
-          templateBraceDepths.pop();
-          inString = '`';
-          continue;
-        }
-        templateBraceDepths[templateBraceDepths.length - 1]--;
-      }
-    }
-
-    if (ch === '"' || ch === "'" || ch === '`') {
-      inString = ch;
-      continue;
-    }
-    if (ch === '/' && next === '/') break;
-    if (ch === '/' && next === '*') {
-      const close = line.indexOf('*/', i + 2);
-      if (close === -1) break;
-      i = close + 1;
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-};
+// Strips comments, strings, and regex literals while preserving `${...}` template interpolation
+// code so `` `${JSON.stringify(x)}\n` `` still registers as a JSON write.
+export const stripCommentsAndStringsPreservingTemplates = (line: string): string =>
+  stripTsCommentsAndStrings(line);
 
 const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ident: string): boolean => {
   const escaped = ident.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -85,24 +36,25 @@ const isAssignedFromJsonStringify = (codeLines: string[], lineIndex: number, ide
   return false;
 };
 
+const findNearbyRename = (codeLines: string[], writeIdx: number): number => {
+  const maxLookahead = Math.min(codeLines.length - 1, writeIdx + 8);
+  for (let j = writeIdx + 1; j <= maxLookahead; j++) {
+    if (RENAME_SYNC_RE.test(codeLines[j])) return j;
+  }
+  return -1;
+};
+
 // Scans `content` for inline `writeFileSync` + nearby `renameSync` pairs that serialize JSON,
 // returning `label:lineNumber` locations. Non-JSON writes (HTML/Markdown/raw rollback) and
 // `validateStateWrite`-guarded installs are ignored.
 export const findInlineAtomicJsonWriteBypasses = (content: string, label: string): string[] => {
-  const codeLines = content.split('\n').map(stripCommentsAndStringsPreservingTemplates);
+  const codeLines = stripTsCommentsAndStrings(content).split('\n');
   const violations: string[] = [];
 
   for (let i = 0; i < codeLines.length; i++) {
     if (!WRITE_SYNC_RE.test(codeLines[i])) continue;
 
-    const maxLookahead = Math.min(codeLines.length - 1, i + 8);
-    let renameIdx = -1;
-    for (let j = i + 1; j <= maxLookahead; j++) {
-      if (RENAME_SYNC_RE.test(codeLines[j])) {
-        renameIdx = j;
-        break;
-      }
-    }
+    const renameIdx = findNearbyRename(codeLines, i);
     if (renameIdx === -1) continue;
 
     const pairSlice = codeLines.slice(i, renameIdx + 1).join('\n');

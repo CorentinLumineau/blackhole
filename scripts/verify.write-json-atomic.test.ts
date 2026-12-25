@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { findInlineAtomicJsonWriteBypasses, runChecks } from './checks/write-json-atomic.check.ts';
+import {
+  findInlineAtomicJsonWriteBypasses,
+  runChecks,
+  stripCommentsAndStringsPreservingTemplates,
+} from './checks/write-json-atomic.check.ts';
 
 describe('findInlineAtomicJsonWriteBypasses', () => {
   test('flags a direct writeFileSync + renameSync with JSON.stringify', () => {
@@ -87,6 +91,36 @@ describe('findInlineAtomicJsonWriteBypasses', () => {
       'const example4 = `fs.renameSync(tmp, target)`;',
     ].join('\n');
     expect(findInlineAtomicJsonWriteBypasses(stringLiteral, 'fixture.ts')).toEqual([]);
+  });
+
+  test('does not flag bypass patterns inside multiline block comments and preserves exact line numbers after them', () => {
+    const src = [
+      '/*',
+      '  fs.writeFileSync(`${target}.tmp`, JSON.stringify(data));',
+      '  fs.renameSync(`${target}.tmp`, target);',
+      '*/',
+      'const save = (target: string, data: unknown) => {',
+      '  fs.writeFileSync(`${target}.tmp`, JSON.stringify(data));',
+      '  fs.renameSync(`${target}.tmp`, target);',
+      '};',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:6']);
+  });
+
+  test('handles regex literals containing quotes or // on the same line without masking bypasses', () => {
+    const src = [
+      'const re = /"\\/\\//; fs.writeFileSync(tmp, JSON.stringify(data));',
+      'fs.renameSync(tmp, target);',
+    ].join('\n');
+    expect(findInlineAtomicJsonWriteBypasses(src, 'fixture.ts')).toEqual(['fixture.ts:1']);
+  });
+
+  test('stripCommentsAndStringsPreservingTemplates keeps ${...} code including nested braces and strips regex/comments', () => {
+    const stripped = stripCommentsAndStringsPreservingTemplates(
+      'const r = /"\\/\\//; const s = `${({ x: JSON.stringify(a) }).x}\\n`; // trailing',
+    );
+    expect(stripped).toContain('JSON.stringify(a)');
+    expect(stripped).not.toContain('trailing');
   });
 });
 
