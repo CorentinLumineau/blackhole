@@ -50,6 +50,54 @@ function validateImplementerBlockedFields(data: Record<string, unknown>, errors:
   }
 }
 
+const OPTIONAL_FIELD_CHECKS: ReadonlyArray<
+  readonly [field: string, predicate: (value: unknown) => boolean, typeLabel: string]
+> = [
+  ['new_findings', Array.isArray, 'array'],
+  ['filed_issues', isNumberArray, 'number[]'],
+  ['blocked_step', isString, 'string'],
+];
+
+const POST_CONTRACT_ARRAY_VALIDATORS: ReadonlyArray<
+  readonly [field: string, validate: (value: unknown, field: string) => string[]]
+> = [
+  ['ac_results', validateAcResultsArray],
+  ['visual_evidence', validateVisualEvidenceArray],
+  ['companion_repairs', validateCompanionRepairsArray],
+  ['conflict_hunks', validateConflictHunksArray],
+];
+
+function validateOptionalField(
+  errors: string[],
+  data: Record<string, unknown>,
+  field: string,
+  predicate: (value: unknown) => boolean,
+  typeLabel: string,
+): void {
+  if (field in data && data[field] !== undefined && !predicate(data[field])) {
+    errors.push(`${field}: expected ${typeLabel}`);
+  }
+}
+
+function validateOptionalWith(
+  errors: string[],
+  data: Record<string, unknown>,
+  field: string,
+  validate: (value: unknown, name: string) => string[],
+): void {
+  if (field in data && data[field] !== undefined) {
+    errors.push(...validate(data[field], field));
+  }
+}
+
+function validateSprintContractFields(data: Record<string, unknown>, errors: string[]): void {
+  if (!optionalEnumField(errors, data, 'sprint_contract_status', SPRINT_CONTRACT_STATUSES)) return;
+  if (data.sprint_contract_status === 'N/A') return;
+  if (!Array.isArray(data.ac_results) || data.ac_results.length === 0) {
+    errors.push('ac_results: required non-empty array when sprint_contract_status is not N/A');
+  }
+}
+
 function validateImplementerOptionalFields(data: Record<string, unknown>, errors: string[]): void {
   // `pr` is legitimate one level down, inside a decision_records[] row, so the near-miss reads
   // as plausible at the top level. Diagnose it by name instead of letting the payload fail with
@@ -62,44 +110,13 @@ function validateImplementerOptionalFields(data: Record<string, unknown>, errors
 
   optionalEnumField(errors, data, 'task_type', TASK_TYPES);
 
-  if ('new_findings' in data && data.new_findings !== undefined && !Array.isArray(data.new_findings)) {
-    errors.push('new_findings: expected array');
+  for (const [field, predicate, typeLabel] of OPTIONAL_FIELD_CHECKS) {
+    validateOptionalField(errors, data, field, predicate, typeLabel);
   }
-
-  if ('filed_issues' in data && data.filed_issues !== undefined && !isNumberArray(data.filed_issues)) {
-    errors.push('filed_issues: expected number[]');
-  }
-
-  if ('blocked_step' in data && data.blocked_step !== undefined && !isString(data.blocked_step)) {
-    errors.push('blocked_step: expected string');
-  }
-
-  if ('decision_records' in data && data.decision_records !== undefined) {
-    errors.push(...validateDecisionRecordsArray(data.decision_records, 'decision_records'));
-  }
-
-  if (optionalEnumField(errors, data, 'sprint_contract_status', SPRINT_CONTRACT_STATUSES)) {
-    if (data.sprint_contract_status !== 'N/A') {
-      if (!Array.isArray(data.ac_results) || data.ac_results.length === 0) {
-        errors.push('ac_results: required non-empty array when sprint_contract_status is not N/A');
-      }
-    }
-  }
-
-  if ('ac_results' in data && data.ac_results !== undefined) {
-    errors.push(...validateAcResultsArray(data.ac_results, 'ac_results'));
-  }
-
-  if ('visual_evidence' in data && data.visual_evidence !== undefined) {
-    errors.push(...validateVisualEvidenceArray(data.visual_evidence, 'visual_evidence'));
-  }
-
-  if ('companion_repairs' in data && data.companion_repairs !== undefined) {
-    errors.push(...validateCompanionRepairsArray(data.companion_repairs, 'companion_repairs'));
-  }
-
-  if ('conflict_hunks' in data && data.conflict_hunks !== undefined) {
-    errors.push(...validateConflictHunksArray(data.conflict_hunks, 'conflict_hunks'));
+  validateOptionalWith(errors, data, 'decision_records', validateDecisionRecordsArray);
+  validateSprintContractFields(data, errors);
+  for (const [field, validate] of POST_CONTRACT_ARRAY_VALIDATORS) {
+    validateOptionalWith(errors, data, field, validate);
   }
 }
 
