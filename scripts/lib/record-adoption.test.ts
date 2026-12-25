@@ -54,6 +54,10 @@ describe('planAdopt', () => {
     expect(issueOf(adopt({ issues: { '2083': entry } }, 2083, 2131, 'a/b'), 2083).notes).toBeNull();
   });
 
+  test('refuses an entry that waits for the owner to accept its issue', () => {
+    expect(reason(adopt({ issues: { '9': { status: 'blocked', awaiting_acceptance: true } } }, 9, 90, 'a/b'))).toContain('waits for the owner to accept it');
+  });
+
   test('keeps awaiting-plan-approval and any other note', () => {
     for (const notes of ['awaiting-plan-approval: owner reading', 'ci-red', 'artifact-unpromoted']) {
       expect(issueOf(adopt({ issues: { '9': { status: 'blocked', notes } } }, 9, 90, 'a/b'), 9).notes).toBe(notes);

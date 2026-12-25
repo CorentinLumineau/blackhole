@@ -2,10 +2,12 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { parseFlags, unknownFlagKeys } from './lib/argv-flags.ts';
+import { awaitsAcceptance, isOutsidePr, readTrustedAuthors, waitsOnForge } from './lib/author-trust.ts';
+import { ACCEPTANCE_WAIT } from './lib/campaign-status/blocked-classes.ts';
 import { COUNT_LIMIT } from './lib/campaign-status/forge.ts';
 import { closedIssues } from './lib/campaign-status/merged.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
-import type { QueueJson } from './lib/campaign-status/types.ts';
+import type { QueueIssue, QueueJson } from './lib/campaign-status/types.ts';
 import { acquireClaims, checkClaim, claimHolder, gitClaimStore, holderName, releaseClaims, standingOf, type ClaimStore } from './lib/claim-ref.ts';
 import { guardAfterClaim } from './lib/claim-sync.ts';
 import { errorLine } from './lib/error-line.ts';
@@ -29,7 +31,9 @@ import { liveMarker } from './lib/record-adoption.ts';
 // `--check`, run before a push and before a merge, answers `OWN` (and renews), `LOST`, `NONE` (no claim)
 // or `UNAVAILABLE` (no repository with an `origin`): on `LOST` stop, the issue is another holder's. `HELD` also answers for an open PR linking the issue
 // (`open-pr`) and a recently pushed issue branch that is not this campaign's own (`branch:<ref>`);
-// the branch leg reads the remote refs fetched at turn start. `CAP-REACHED` refuses new work when
+// the branch leg reads the remote refs fetched at turn start. An issue the owner has not accepted (`lib/author-trust.ts`) is
+// `HELD` by `awaiting-acceptance` before anything is written; one with no queue entry, or with a text edited since
+// the owner accepted it, is judged by what the forge says now. `CAP-REACHED` refuses new work when
 // open agent PRs reach `wave_scheduling.max_open_agent_prs` (default 6; a draft an owner
 // decision holds does not count, and fixing an existing open PR and `priority:P0` issues stay exempt). No lane (flag, then `catchup.lane`) writes nothing: it
 // probes the forge for those peers and prints `SKIP` with `probed: true` when none holds the issue,
@@ -51,7 +55,7 @@ const issueNumber = (value: string | true | undefined, flag: string): number | n
 const issueList = (value: string | true | undefined): number[] | null =>
   value === undefined ? null : [...new Set((typeof value === 'string' ? value.split(',') : [value]).map((part) => issueNumber(part, 'claim') as number))].sort((a, b) => a - b);
 
-type Config = { repo?: string; forge?: string; catchup?: unknown; wave_scheduling?: unknown };
+type Config = { repo?: string; forge?: string; trusted_authors?: unknown; catchup?: unknown; wave_scheduling?: unknown };
 
 /** Runs `git <args>` in `cwd`; stdout, or null when git fails or is absent. */
 export type GitRunner = (cwd: string, args: string[]) => string | null;
@@ -114,10 +118,14 @@ export async function probeIssue(
   return adapter.claim(issue, '', '', { leaseHours: opts.leaseHours, now: opts.now, guard: { probeOnly: true, ...guard } });
 }
 
-/** The pull requests the owner holds. Decisions that cannot be read in full hold none: a release among them could be the row that is lost. */
-function readHolds(campaignDir: string): (pr: number) => boolean {
+/** The issues of the campaign's queue; none before the first sync wrote it. */
+function queuedIssues(campaignDir: string): Record<string, QueueIssue> {
   const queuePath = path.join(campaignDir, 'queue.json');
-  const issues = fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
+  return fs.existsSync(queuePath) ? ((readJsonFile(queuePath, queuePath) as QueueJson).issues ?? {}) : {};
+}
+
+/** The pull requests the owner holds. Decisions that cannot be read in full hold none: a release among them could be the row that is lost. */
+function readHolds(campaignDir: string, issues: Record<string, QueueIssue>): (pr: number) => boolean {
   try {
     return answeredPrHolds(issues, readDecisions(campaignDir, true));
   } catch (error) {
@@ -156,6 +164,7 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   if (now !== undefined && !Number.isFinite(now)) throw new UsageError('--now must be epoch milliseconds');
 
   const claimedAt = now ?? Date.now();
+  const queued = queuedIssues(campaignDir);
   const me = claimHolder(campaignDir, resolveInitiativeLane(lane));
   const store = opts.store ?? (opts.adapter ? null : gitClaimStore(path.dirname(campaignDir)));
   if (check !== null) {
@@ -164,16 +173,25 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
     return found.verdict === 'LOST' ? { verdict: 'LOST', held_by: holderName(found.by), issue } : { ...found, issue };
   }
   if (release !== null && store) releaseClaims(store, [issue], me, claimedAt);
+  const unaccepted = release === null ? issues.find((n) => awaitsAcceptance(queued[String(n)])) : undefined;
+  const waits = (n: number) => ({ verdict: 'HELD', held_by: ACCEPTANCE_WAIT, issue: n, ...named, lane });
+  if (unaccepted !== undefined) return waits(unaccepted);
 
   if (lane === null && (release !== null || !config.repo)) return { verdict: 'SKIP', reason: 'no lane configured', ...(release === null ? { probed: false } : {}) };
   const cap = release === null ? readMaxOpenAgentPrs(config) : null;
   if (!config.repo && !opts.adapter) throw new Error(`${configPath} has no "repo": the forge cannot be read.`);
   const adapter = opts.adapter ?? adapterForCampaign(campaignDir, { repo: config.repo as string, forge: config.forge });
   if (release !== null) return { ...(await adapter.release(issue, lane as string)), issue, lane };
+  const trusted = readTrustedAuthors(config);
+  const unread = (n: number) => (what: string, error: unknown) => console.error(`claim: ${what} was not read, so #${n} waits for the owner: ${errorLine(error)}`);
+  for (const n of issues) if (await waitsOnForge(adapter, n, queued[String(n)], trusted, unread(n))) return waits(n);
 
   const git = opts.git ?? runGit;
   const guardContext = readGuardContext(campaignDir, git);
-  const views = new Map(issues.map((n) => [n, guardFor(campaignDir, n, git, guardContext)] as const));
+  const views = new Map(issues.map((n) => {
+    const view = guardFor(campaignDir, n, git, guardContext);
+    return [n, { ...view, guard: { ...view.guard, ...(trusted.size ? { trusted } : {}) } }] as const;
+  }));
   const ownPrs = new Set([...views.values()].flatMap(({ entryPr, adoptedPr }) => [entryPr, adoptedPr]).filter((n) => n !== null));
   const openPrs = typeof adapter.prList === 'function' ? await adapter.prList({ state: 'open', limit: COUNT_LIMIT }) : [];
   const listTruncated = openPrs.length >= COUNT_LIMIT;
@@ -181,9 +199,9 @@ export async function runClaim(argv: string[], opts: { adapter?: ForgeAdapter; g
   const isFixingExistingPr = openPrs.some(
     (p) =>
       p.state === 'OPEN' &&
-      (ownPrs.has(p.number) || closedIssues(p.body ?? '').some((n) => issues.includes(n))),
+      (ownPrs.has(p.number) || (!isOutsidePr(p, trusted) && closedIssues(p.body ?? '').some((n) => issues.includes(n)))),
   );
-  const isHeld = readHolds(campaignDir);
+  const isHeld = readHolds(campaignDir, queued);
   const openAgentPrs = countOpenAgentPrs(openPrs, { lane, isHeld });
   if (cap !== null && (openAgentPrs >= cap || listTruncated) && !isFixingExistingPr) {
     const p0Issues =

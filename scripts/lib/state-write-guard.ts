@@ -100,6 +100,17 @@ const queueEnumError = (entries: unknown): string | null => {
   return null;
 };
 
+/** The first entry that waits for the owner to accept its issue (`author-trust.ts`) and could run all the same, as a refusal reason. */
+const acceptanceError = (entries: unknown): string | null => {
+  for (const [num, raw] of Object.entries(asRecord(entries) ?? {})) {
+    const entry = asRecord(raw);
+    if (entry?.awaiting_acceptance !== true) continue;
+    const runs = entry.dispatch ? 'has a dispatch stamp' : entry.status === 'ready' || entry.status === 'in-flight' ? `is ${entry.status}` : null;
+    if (runs) return `queue entry #${num} ${runs} while its issue waits for the owner to accept it: only the forge sync clears awaiting_acceptance (trusted-authors.md)`;
+  }
+  return null;
+};
+
 export const GROUP_FIELDS = ['group_id', 'group_lead', 'group_members'] as const;
 
 /**
@@ -355,7 +366,7 @@ const asRecord = (value: unknown): Record<string, unknown> | undefined =>
 const ADVANCE_KEYS = ['pr', 'phase', 'pr_facts', 'last_review', 'review_iteration', 'ci_watch'];
 // Fields the forge sync derives from the issue on every pass (`syncQueue`, `reconcile` in scripts/lib/forge-sync.ts).
 // One missing here refuses every sync that changes it together with an advance.
-const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind'];
+const RECONCILE_KEYS = ['title', 'labels', 'milestone', 'size', 'ac_count', 'depends_on', 'landed_deps', 'pareto', 'touch_paths', 'touch_paths_stamp', 'epic_parent', 'kind', 'accepted_text'];
 const FORGE_SYNC_EXEMPT_KEYS = [...ADVANCE_KEYS, ...RECONCILE_KEYS];
 
 /** A pure forge-sync advance: an in-flight entry moving implement to review with its own `pr` (and the `pr_facts` and review state of that PR) while the sync may refresh forge metadata and set or clear its bare `needs-chef` note. Any other changed field makes it a bound transition. */
@@ -606,7 +617,7 @@ export const validateStateWrite = ({
 
   if (entityKey === QUEUE_ENTITY_KEY) {
     const entries = (parsed as Record<string, unknown>)[entityKey];
-    const structureError = queueKeyError(entries) ?? queueEnumError(entries);
+    const structureError = queueKeyError(entries) ?? queueEnumError(entries) ?? acceptanceError(entries);
     if (structureError) return { ok: false, reason: structureError };
   }
 

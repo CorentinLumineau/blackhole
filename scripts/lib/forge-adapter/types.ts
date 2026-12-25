@@ -20,8 +20,18 @@ export interface ForgeIssue {
   closedAt?: string | null;
   /** Why it was closed (`completed`, `not_planned`, `duplicate`); absent when the channel does not report it (Gitea and GitLab have none). */
   stateReason?: string | null;
-  /** The author's association with the repo (`OWNER`, `NONE`, …); absent for a bot, or when the channel does not report it. */
+  /** Who filed it; absent when the channel does not report it. */
+  author?: ForgeAuthor;
+  /** The author's association with the repo (`OWNER`, `NONE`, …); absent when the row does not state it (`associationReader`). */
   authorAssociation?: string;
+  /** The association was asked for and the read failed (`withAssociations`), so nothing is known about the author. */
+  associationUnread?: boolean;
+}
+
+/** An account as the forge names it (GitHub: a bot is `name[bot]`); `id` is set where the forge looks a member up by it. */
+export interface ForgeAuthor {
+  login: string;
+  id?: number;
 }
 
 /** One comment of an issue as `issueComments` reads it. */
@@ -45,6 +55,9 @@ export interface ForgePr {
   headRepo?: string;
   /** True when the head branch lives in another repository, so it can never be a base branch. */
   headRepoIsFork?: boolean;
+  /** Who opened it, and their association with the repo: as on `ForgeIssue`. */
+  author?: ForgeAuthor;
+  authorAssociation?: string;
   draft?: boolean;
   createdAt?: string | null;
   /** Last update time; absent when the channel does not report it. */
@@ -239,6 +252,8 @@ export interface ClaimGuard {
   ownLanes?: readonly string[];
   /** Lanes whose claim ref on this issue ended: their `in-progress:*` label is a leftover, whatever its age. */
   lapsedLanes?: readonly string[];
+  /** `trusted_authors` of the campaign (`readTrustedAuthors`): an open fork PR of a listed author holds the issue like a member's. */
+  trusted?: ReadonlySet<string>;
 }
 
 export interface ForgeAdapterConfig {
@@ -328,6 +343,18 @@ export interface ForgeAdapter {
   upsertStateComment(issue: number, markerPrefix: string, body: string): Promise<'created' | 'updated'>;
   /** Every comment of an issue, oldest first. A failed read throws, never `[]` or a part of the thread. Optional; see `readOwnerDecisions` for an adapter without it. */
   issueComments?(issue: number): Promise<IssueComment[]>;
+  /**
+   * A reader of one author's association with the repo, for a forge whose rows do not state it (Gitea, GitLab). It asks once
+   * per author, answers `NONE` for an account with no access, and throws when the access could not be read.
+   */
+  associationReader?(): (author: ForgeAuthor) => Promise<string>;
+  /**
+   * When the title or body of an issue was last edited (null: never), and when somebody other than its author last put `label`
+   * on it (null: nobody). Only for a forge that states both. An update time is no substitute, because it does not
+   * say what was updated. Gitea and GitLab state no edit time, so their adapters leave this out. `title` and `body` are the
+   * text those times belong to, from the same read.
+   */
+  textTimes?(issue: number, label: string): Promise<{ title: string; body: string; edited: string | null; labelled: string | null }>;
   /** The login the forge CLI is authenticated as. */
   viewerLogin(): Promise<string>;
 }

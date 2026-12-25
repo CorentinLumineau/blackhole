@@ -1676,7 +1676,7 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
   });
 
   test('a sync that links the pull request and finds every forge-derived field changed passes the guard', () => {
-    const issue = (over: Partial<ForgeIssue>): ForgeIssue => ({ number: 42, title: 'old', body: 'See src/a.ts', labels: [], milestone: null, state: 'OPEN', ...over });
+    const issue = (over: Partial<ForgeIssue>): ForgeIssue => ({ number: 42, title: 'old', body: 'See src/a.ts', labels: [], milestone: null, state: 'OPEN', authorAssociation: 'OWNER', ...over });
     const pr: ForgePr = { number: 7, title: 'fix', body: 'Closes #42', headRefName: 'blackhole/issue-42', labels: ['needs-chef'], state: 'OPEN', mergedAt: null };
     const sync = (queue: Parameters<typeof syncQueue>[0]['queue'], issues: ForgeIssue[], prs: ForgePr[]) =>
       syncQueue({ queue, issues, prs, scope: { auditLabels: ['audit'] }, config: {}, now: '2026-12-04T00:00:00.000Z' }).queue;
@@ -1698,6 +1698,32 @@ describe('validateStateWrite — wave receipt binding (V-WAVE-02)', () => {
       ['ac_count', 'depends_on', 'epic_parent', 'kind', 'labels', 'landed_deps', 'milestone', 'notes', 'pareto', 'phase', 'pr', 'pr_facts', 'size', 'title', 'touch_paths', 'touch_paths_stamp'],
     );
     expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
+  });
+
+  test('a sync that accepts an issue already in flight, holds it when its text changes and takes it back passes the guard', () => {
+    const row = (body: string): ForgeIssue => ({ number: 42, title: 'old', body, labels: [], milestone: null, state: 'OPEN', author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const pr: ForgePr = { number: 7, title: 'fix', body: 'Closes #42', headRefName: 'blackhole/issue-42', state: 'OPEN', mergedAt: null };
+    const steps: Array<[string, number[]]> = [['text', [42]], ['other text', []], ['other text', [42]]];
+    let live: Record<string, unknown> = { '42': { ...flying['42'], notes: null } };
+    const seen = steps.map(([body, accepted]) => {
+      const queue = { issues: live } as Parameters<typeof syncQueue>[0]['queue'];
+      const candidate = syncQueue({ queue, issues: [row(body)], prs: [pr], scope: {}, config: {}, now: '2026-12-04T00:00:00.000Z', accepted: new Set(accepted) }).queue.issues;
+      expect(verdict({ live, candidate, receipt: receiptOf([REVIEW_77]) })).toEqual({ ok: true });
+      live = candidate;
+      return [candidate['42'].awaiting_acceptance === true, candidate['42'].pr];
+    });
+    expect(seen).toEqual([[false, 7], [true, 7], [false, 7]]);
+  });
+
+  test('an entry that waits for the owner to accept its issue may not be ready, in flight or dispatched', () => {
+    const held = { status: 'blocked', phase: 'handle', awaiting_acceptance: true };
+    expect(verdict({ live: { '42': held }, candidate: { '42': held } })).toEqual({ ok: true });
+    for (const runs of [{ status: 'ready' }, { status: 'in-flight' }, { dispatch: { role: 'implementer' } }]) {
+      const refused = verdict({ live: { '42': held }, candidate: { '42': { ...held, ...runs } } });
+      expect(refused.ok).toBe(false);
+      expect((refused as { reason: string }).reason).toContain('#42');
+      expect((refused as { reason: string }).reason).toContain('awaiting_acceptance');
+    }
   });
 
   test('of the notes, an advance may only set or clear the bare needs-chef hold', () => {

@@ -1,4 +1,6 @@
 import { parseCrossRepoDepsFromBody, type CrossRepoDep } from '../forge-deps.ts';
+import { awaitsAcceptance, isUnacceptedText } from './author-trust.ts';
+import type { QueueIssue } from './campaign-status/types.ts';
 import { scriptCommand } from './script-command.ts';
 import { mapWithConcurrency } from './bounded-concurrency.ts';
 import { parseCampaignWorkerBranch } from './campaign-branch.ts';
@@ -33,7 +35,7 @@ export type PrDepsIssue = {
   pr_facts?: { state: string };
   epic_parent?: number | null;
   forge_parent?: ForgeParentState;
-};
+} & Pick<QueueIssue, 'awaiting_acceptance' | 'accepted_text' | 'notes'>;
 
 /** Pre-PR issues whose blockers are read per sync, oldest `forge_deps.read_at` first. */
 export const PRE_PR_READ_BUDGET = 40;
@@ -51,8 +53,8 @@ export type PlanInput = {
   openPrs: OpenPrHead[];
   /** Keyed by queue issue number; an issue whose forge state was not read is not planned. */
   reads: Record<string, PrForgeRead>;
-  /** The cross-repo dependency lines of each issue's body (`parseCrossRepoDepsFromBody`). */
-  crossRepoBody: Record<string, CrossRepoDep[]>;
+  /** The cross-repo dependency lines of each issue's body (`parseCrossRepoDepsFromBody`); `null` where the owner has not accepted the text, so its edges stay as the forge has them. */
+  crossRepoBody: Record<string, CrossRepoDep[] | null>;
 };
 
 export type Restack = { parent: number; parentPr: number; parentBranch: string };
@@ -228,7 +230,9 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
 
     // Cross-repo: the body's lines, plus forge-only edges the body never pushed.
     const body = (input.crossRepoBody[key] ?? []).map((d) => ({ key: crossKey(d), ref: { repo: d.repo, number: d.number, kind: 'pr' as const } }));
-    const pushed = new Set(me.forge_deps?.body_cross ?? []);
+    const lastCross = me.forge_deps?.body_cross ?? [];
+    const isUnread = input.crossRepoBody[key] === null;
+    const pushed = new Set(isUnread ? [] : lastCross);
     const bodyKeys = new Set(body.map((b) => b.key));
     const cross = [...body.map((b) => b.ref), ...[...forgeCross].filter(([k]) => !bodyKeys.has(k) && !pushed.has(k)).map(([, r]) => r)];
 
@@ -242,7 +246,7 @@ export function planPrDependencies(input: PlanInput): PrDepsPlan[] {
       issue: n,
       pr: me.pr as number,
       dependsOn: [...new Set([...merged, ...deps.filter(satisfied)])].sort((a, b) => a - b),
-      forgeDeps: { synced, body_cross: [...bodyKeys] },
+      forgeDeps: { synced, body_cross: isUnread ? lastCross : [...bodyKeys] },
       blockedBy,
       write,
       restack,
@@ -339,8 +343,11 @@ export async function syncPrDependencies(
     adapter.issueList({ state: 'open', limit: FORGE_LIMIT }),
   ]);
   const openPrByNumber = new Map(openPrs.map((p) => [p.number, p]));
-  const crossRepoBody: Record<string, CrossRepoDep[]> = {};
-  for (const i of openIssues) if (issues[String(i.number)]) crossRepoBody[String(i.number)] = parseCrossRepoDepsFromBody(i.body, adapter.forge);
+  const crossRepoBody: PlanInput['crossRepoBody'] = {};
+  for (const i of openIssues) {
+    const entry = issues[String(i.number)];
+    if (entry) crossRepoBody[String(i.number)] = awaitsAcceptance(entry) || isUnacceptedText(entry, i) ? null : parseCrossRepoDepsFromBody(i.body, adapter.forge);
+  }
 
   const readConcurrency = Math.min(DEFAULT_GH_CONCURRENCY, getGhConcurrencyLimit());
 

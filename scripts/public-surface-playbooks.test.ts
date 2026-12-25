@@ -94,7 +94,7 @@ test('the audit route ends by blocking the queue entry on its draft pull request
 });
 
 test('coordinator.md previews the scope with the real issue count', () => {
-  expect(read('src/agents/coordinator.md')).toContain('scripts/forge-scope.ts list gh issue list --state open --limit 1000 --json number,title');
+  expect(read('src/agents/coordinator.md')).toContain('scripts/forge-scope.ts list gh issue list --state open --limit 1000 --json number`');
 });
 
 test('coordinator.md hands queue and ledger changes to the orchestrator', () => {

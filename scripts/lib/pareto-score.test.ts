@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
+import { textDigest } from './author-trust.ts';
 import type { QueueJson } from './campaign-status/types.ts';
 import type { ForgeAdapter, ForgeIssue } from './forge-adapter/types.ts';
+import { syncQueue } from './forge-sync.ts';
 import { applyScores, DuplicateScoreError, parseScores, scoreRequests, staleness, upsertRationaleLine } from './pareto-score.ts';
 
 const issue = (number: number, body = '', labels: string[] = [], extra: Partial<ForgeIssue> = {}): ForgeIssue => ({ number, title: `Issue ${number}`, body, labels: labels.map((name) => ({ name })), milestone: null, state: 'OPEN', ...extra });
@@ -93,6 +95,40 @@ describe('applyScores', () => {
   test('a second apply over the result makes no forge call', async () => {
     const { adapter, calls } = fake();
     await applyScores(adapter, queue({ '3': { status: 'ready' } }), [issue(3, 'x\n\nPareto: gain=7 effort=5 priority=42', ['pareto:P3'])], [score]);
+    expect(calls).toEqual([]);
+  });
+
+  test('skips an issue that waits for the owner to accept it, writing nothing', async () => {
+    const { adapter, calls } = fake();
+    const r = await applyScores(adapter, queue({ '3': { status: 'blocked', awaiting_acceptance: true } }), [issue(3, SCORED)], [score]);
+    expect(calls).toEqual([]);
+    expect(r.outcomes).toEqual([{ number: 3, result: 'skipped', reason: 'waits for the owner to accept it' }]);
+    expect(r.queue.issues!['3']!.pareto).toBeUndefined();
+  });
+
+  test('on an issue accepted from an outside author its own line is no score, and its body is never edited', async () => {
+    const row = issue(3, SCORED, [], { author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const accepted = { status: 'ready', accepted_text: textDigest(row) };
+    expect(scoreRequests(queue({ '3': accepted }), [row])).toMatchObject([{ number: 3 }]);
+    const { adapter, calls } = fake();
+    const scored = await applyScores(adapter, queue({ '3': accepted }), [row], [score], { now: NOW });
+    expect(scored.queue.issues!['3']!.pareto).toMatchObject({ priority: 42, rationale: 'cheap and broad' });
+    expect(calls).toEqual([['labelAdd', { type: 'issue', number: 3 }, ['pareto:P3']]]);
+    const labelled = { ...row, labels: [{ name: 'pareto:P3' }] };
+    const synced = syncQueue({ queue: scored.queue, issues: [labelled], prs: [], scope: {}, config: {}, now: NOW.toISOString() });
+    expect(synced.queue.issues['3']).toMatchObject({ status: 'ready', pareto: { priority: 42, rationale: 'cheap and broad' } });
+    const again = fake();
+    await applyScores(again.adapter, scored.queue, [labelled], [{ ...score, gain: 1 }]);
+    expect(again.calls).toEqual([]);
+  });
+
+  test('a text edited since the owner accepted it is neither handed out nor scored', async () => {
+    const row = issue(3, 'x', [], { author: { login: 'someone' }, authorAssociation: 'NONE' });
+    const accepted = queue({ '3': { status: 'ready', accepted_text: textDigest(row) } });
+    const edited = { ...row, body: 'y' };
+    expect(scoreRequests(accepted, [edited])).toEqual([]);
+    const { adapter, calls } = fake();
+    expect((await applyScores(adapter, accepted, [edited], [score])).outcomes).toMatchObject([{ number: 3, result: 'skipped' }]);
     expect(calls).toEqual([]);
   });
 

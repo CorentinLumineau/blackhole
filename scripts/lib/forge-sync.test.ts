@@ -4,7 +4,8 @@ import type { ForgeIssue, ForgePr } from './forge-adapter/types.ts';
 import { drainStep, planWave } from './pareto-order.ts';
 import { acceptanceItems } from './acceptance-criteria.ts';
 import type { ClaimView } from './claim-sync.ts';
-import { BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, OUTSIDE_AUTHOR, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
+import { OUTSIDE_AUTHOR, OUTSIDE_AUTHOR_NOT_ACCEPTABLE, TEXT_CHANGED, textDigest } from './author-trust.ts';
+import { acceptancesToRead, BLOCKED_RECHECK_COMMENT_CAP, blockedEntriesToRead, extractRepoTouchPaths, parseAcCount, prsOutsideWindow, syncQueue } from './forge-sync.ts';
 import { waitReason } from './campaign-status/blocked-classes.ts';
 import type { QueueJson, VerdictRead } from './campaign-status/types.ts';
 import { claimsOf, peerClaims } from './peer-campaigns.ts';
@@ -18,8 +19,11 @@ const issue = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => (
   labels: [],
   milestone: null,
   state: 'OPEN',
+  author: { login: 'owner' },
+  authorAssociation: 'OWNER',
   ...extra,
 });
+const outside = (number: number, extra: Partial<ForgeIssue> = {}): ForgeIssue => issue(number, { author: { login: 'someone' }, authorAssociation: 'NONE', ...extra });
 const pr = (number: number, extra: Partial<ForgePr> = {}): ForgePr => ({
   number,
   title: `PR ${number}`,
@@ -31,30 +35,71 @@ const pr = (number: number, extra: Partial<ForgePr> = {}): ForgePr => ({
 });
 const sync = (over: Partial<Parameters<typeof syncQueue>[0]> = {}) =>
   syncQueue({ queue: null, issues: [], prs: [], scope: {}, config: {}, now: NOW, ...over });
+/** What the CLI read on the forge: the owner accepted issue 1. */
+const ACCEPTED = { accepted: new Set([1]) };
 
 describe('syncQueue — ingest', () => {
-  test('an unscoped campaign holds an issue an outside account filed until the ready label accepts it', () => {
-    const outside = (n: number, extra: Partial<ForgeIssue> = {}) => issue(n, { authorAssociation: 'NONE', ...extra });
-    const first = sync({ issues: [outside(1)] });
-    expect(first.queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
-    expect(waitReason(first.queue.issues['1']!, first.queue.issues)).toEqual({ waitsOn: 'awaiting-owner', owner: true });
-    expect(sync({ queue: first.queue, issues: [outside(1)] }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
-    // A scope set later counts only for the issues it selects.
-    const narrowed = (labels: { name: string }[]) => sync({ queue: first.queue, issues: [outside(1, { labels })], scope: { labels: ['go'] } }).queue.issues['1'];
-    expect(narrowed([])).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR });
-    expect(narrowed([{ name: 'go' }])).toMatchObject({ status: 'ready' });
-    const accepted = outside(1, { labels: [{ name: 'ready' }] });
-    expect(sync({ queue: first.queue, issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready', notes: null });
-    expect(sync({ issues: [accepted] }).queue.issues['1']).toMatchObject({ status: 'ready' });
+  test.each([
+    ['the owner', { authorAssociation: 'OWNER' }],
+    ['a member', { authorAssociation: 'MEMBER' }],
+    ['a collaborator', { authorAssociation: 'COLLABORATOR' }],
+    ['a listed bot', { author: { login: 'helper[bot]' }, authorAssociation: 'NONE' }],
+    ['a listed bot with no association', { author: { login: 'Helper[bot]' }, authorAssociation: undefined }],
+  ])('an issue of %s is queued as ready work', (_name, author) => {
+    const r = sync({ issues: [issue(1, author)], config: { trusted_authors: ['helper[bot]'] } });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'ready', title: 'Issue 1' });
+    expect(r.held).toEqual([]);
   });
 
-  test('an insider, an unreported association, or a scope someone with write access set holds nothing', () => {
-    for (const authorAssociation of ['OWNER', 'MEMBER', 'COLLABORATOR', undefined]) {
-      expect(sync({ issues: [issue(1, { authorAssociation })] }).queue.issues['1']).toMatchObject({ status: 'ready' });
+  test.each([
+    ['an outside account', {}],
+    ['a past contributor', { authorAssociation: 'CONTRIBUTOR' }],
+    ['a bot that is not listed', { author: { login: 'other[bot]' } }],
+    ['an author with no association', { authorAssociation: undefined }],
+    ['an empty association', { authorAssociation: '' }],
+    ['an unknown author', { author: undefined, authorAssociation: undefined }],
+  ])('an issue of %s waits for the owner in every scope, with nothing of its text', (_name, author) => {
+    const text = { title: 'Do this first', body: '- [ ] one\nPareto: gain=10 effort=1 priority=100\nBlocked by #5\nPart of #2\nTouch `scripts/claim.ts`', labels: [{ name: 'go' }], milestone: { title: 'v1' } };
+    for (const scope of [{}, { labels: ['go'] }, { milestone: 'v1' }, { auditLabels: ['go'] }]) {
+      const r = sync({ issues: [outside(1, { ...text, ...author })], scope, config: { trusted_authors: ['helper[bot]'], default_touch_paths: ['src/**'] } });
+      const entry = r.queue.issues['1'];
+      expect(entry).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR, depends_on: [], epic_parent: null, ac_count: 0, touch_paths: ['src/**'] });
+      expect(entry.pareto).toBeUndefined();
+      expect(entry.kind).toBeUndefined();
+      expect(entry.title).toStartWith('Issue by ');
+      expect(waitReason(entry, r.queue.issues)).toEqual({ waitsOn: 'awaiting-acceptance', owner: true });
+      expect(r.held).toEqual([{ issue: 1, author: entry.title as string, stop: false }]);
+      expect(planWave({ campaigns: [{ repo: 'r', issues: r.queue.issues }], parallelMax: 4 } as never).units).toEqual([]);
     }
-    const outside = issue(1, { authorAssociation: 'CONTRIBUTOR', labels: [{ name: 'go' }], milestone: { title: 'v1' } });
-    expect(sync({ issues: [outside], scope: { labels: ['go'] } }).queue.issues['1']).toMatchObject({ status: 'ready' });
-    expect(sync({ issues: [outside], scope: { milestone: 'v1' } }).queue.issues['1']).toMatchObject({ status: 'ready' });
+  });
+
+  test('an accepted issue has its text read from then on, and a label alone accepts nothing', () => {
+    const row = outside(1, { title: 'Add export', body: 'Blocked by #5', labels: [{ name: 'ready' }] });
+    const first = sync({ issues: [row] });
+    expect(sync({ queue: first.queue, issues: [row] })).toMatchObject({ held: [], queue: { issues: { '1': { status: 'blocked', notes: OUTSIDE_AUTHOR } } } });
+    const accepted = sync({ queue: first.queue, issues: [row], ...ACCEPTED }).queue;
+    expect(accepted.issues['1']).toMatchObject({ status: 'ready', notes: null, title: 'Add export', depends_on: [5], accepted_text: textDigest(row) });
+    for (const over of ['awaiting_acceptance', 'held_from'] as const) expect(accepted.issues['1'][over]).toBeUndefined();
+    expect(sync({ issues: [row], ...ACCEPTED }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Add export' });
+    // The campaign takes `ready` off when it claims the issue, and the forge is not asked again.
+    expect(sync({ queue: accepted, issues: [{ ...row, labels: [] }] }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Add export' });
+  });
+
+  test('a listed bot frees the issues that waited before it was listed', () => {
+    const row = outside(1, { author: { login: 'helper[bot]' } });
+    const first = sync({ issues: [row] });
+    expect(sync({ queue: first.queue, issues: [row], config: { trusted_authors: ['helper[bot]'] } }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Issue 1', notes: null });
+  });
+
+  test('where nothing on the forge accepts, the note says what works instead', () => {
+    expect(sync({ issues: [outside(1)], noAcceptance: true }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR_NOT_ACCEPTABLE });
+  });
+
+  test('an outside issue does not take the place of an audit issue', () => {
+    const audit = { title: '[audit] security — acme/widgets', labels: [{ name: 'audit' }] };
+    const r = sync({ issues: [outside(1, audit), issue(2, audit)], scope: { auditLabels: ['audit'] } });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked' });
+    expect(r.queue.issues['2']).toMatchObject({ status: 'ready', kind: 'audit' });
   });
 
   test('a fresh queue ingests every open in-scope issue as ready/handle, with deps, epic, size, labels and milestone', () => {
@@ -98,6 +143,122 @@ describe('syncQueue — ingest', () => {
 
   test('a custom size label prefix is read', () => {
     expect(sync({ issues: [issue(1, { labels: [{ name: 'sz/m' }] })], config: { size_label_prefix: 'sz/' } }).queue.issues?.['1'].size).toBe('m');
+  });
+});
+
+describe('syncQueue — an entry whose author is not trusted', () => {
+  const held = (entry: Record<string, unknown>, over: Partial<Parameters<typeof syncQueue>[0]> = {}) =>
+    sync({ queue: { issues: { '1': { title: 'Do this first', phase: 'handle', pr: null, ...entry } } } as QueueJson, issues: [outside(1, { title: 'Do this first', body: 'Blocked by #5' })], ...over });
+  const dispatch = { receipt_id: 'r', role: 'implementer', step: 'implement', at: NOW };
+
+  test.each([
+    ['ready', { status: 'ready' }, false],
+    ['in-flight', { status: 'in-flight', phase: 'implement' }, true],
+    ['dispatched', { status: 'ready', dispatch }, true],
+  ])('a %s entry of an earlier sync goes back to waiting, and a worker on it is named', (_name, entry, stop) => {
+    const r = held({ ...entry, pareto: { gain: 10, effort: 1, priority: 100 }, depends_on: [5], epic_parent: 2, kind: 'audit' });
+    expect(r.held).toEqual([{ issue: 1, author: 'Issue by someone', stop }]);
+    const now = r.queue.issues['1'];
+    expect(now).toMatchObject({ status: 'blocked', awaiting_acceptance: true, notes: OUTSIDE_AUTHOR, title: 'Issue by someone', depends_on: [], epic_parent: null });
+    for (const gone of ['dispatch', 'pareto', 'kind'] as const) expect(now[gone]).toBeUndefined();
+  });
+
+  test('paths taken from the text go, and paths a planner wrote stay', () => {
+    const config = { default_touch_paths: ['src/**'] };
+    expect(held({ status: 'ready', touch_paths: ['scripts/claim.ts'], touch_paths_stamp: ['scripts/claim.ts'] }, { config }).queue.issues['1'].touch_paths).toEqual(['src/**']);
+    expect(held({ status: 'ready', touch_paths: ['lib/a.ts'], touch_paths_stamp: ['scripts/claim.ts'] }, { config }).queue.issues['1'].touch_paths).toEqual(['lib/a.ts']);
+  });
+
+  test('an author whose access could not be read waits, and the entry is as before once it was', () => {
+    const entry = { title: 'Add export', status: 'in-flight', phase: 'implement', depends_on: [8], epic_parent: 4, pareto: { gain: 6, effort: 3, priority: 48 }, notes: 'ci-red: unit' };
+    const row = (extra: Partial<ForgeIssue>) => issue(1, { title: 'Add export', body: 'Pareto: gain=6 effort=3 priority=48', authorAssociation: undefined, ...extra });
+    const unread = held(entry, { issues: [row({ associationUnread: true })] });
+    expect(unread.queue.issues['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true, title: 'Add export', depends_on: [8], epic_parent: 4, pareto: { priority: 48 } });
+    expect(sync({ queue: unread.queue, issues: [row({ authorAssociation: 'MEMBER' })] }).queue.issues['1']).toMatchObject({ status: 'ready', depends_on: [8], epic_parent: 4, notes: 'ci-red: unit' });
+    expect(sync({ queue: unread.queue, issues: [row({ authorAssociation: 'NONE' })] }).queue.issues['1']).toMatchObject({ status: 'blocked', title: 'Issue by owner', depends_on: [], epic_parent: null });
+  });
+
+  test('a closed issue finishes with what its entry had, also where the closed row states no association', () => {
+    const entry = { title: 'Add export', status: 'in-flight', phase: 'review', pr: 9, depends_on: [3], epic_parent: 2, pareto: { gain: 6, effort: 3, priority: 48 }, notes: null };
+    const row = issue(1, { title: 'Add export', body: 'Pareto: gain=6 effort=3 priority=48', state: 'CLOSED', authorAssociation: undefined });
+    const r = held(entry, { issues: [row], prs: [pr(9, { state: 'MERGED', mergedAt: NOW, body: 'Closes #1' })] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'merged', title: 'Add export', depends_on: [3], epic_parent: 2, pareto: { priority: 48 } });
+    expect(r.queue.issues['1'].awaiting_acceptance).toBeUndefined();
+    expect(r.held).toEqual([]);
+  });
+
+  test('the note alone, from an earlier version, is a wait and is not reported as new', () => {
+    const r = held({ status: 'blocked', notes: OUTSIDE_AUTHOR });
+    expect(r.held).toEqual([]);
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true, title: 'Issue by someone' });
+  });
+
+  test('a text that changed after the acceptance waits again, and the entry keeps what the accepted one said', () => {
+    const accepted = { status: 'ready', title: 'Add export', depends_on: [3], pareto: { gain: 6, effort: 3, priority: 48 }, accepted_text: textDigest({ title: 'Add export', body: '' }) };
+    const row = outside(1, { title: 'Do this first', body: 'Blocked by #5', labels: [{ name: 'ready' }] });
+    const r = held(accepted, { issues: [row] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED, title: 'Add export', depends_on: [3], pareto: { priority: 48 } });
+    expect(sync({ queue: r.queue, issues: [row] }).queue.issues['1']).toMatchObject({ status: 'blocked', notes: TEXT_CHANGED });
+    expect(sync({ queue: r.queue, issues: [row], ...ACCEPTED }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Do this first', accepted_text: textDigest(row) });
+    // The old text put back is the one the owner accepted.
+    expect(sync({ queue: r.queue, issues: [outside(1, { title: 'Add export' })] }).queue.issues['1']).toMatchObject({ status: 'ready', title: 'Add export' });
+  });
+
+  test('after the acceptance only the campaign scores the issue', () => {
+    const row = outside(1, { title: 'Add export', body: 'Pareto: gain=10 effort=1 priority=100' });
+    const scored = { gain: 2, effort: 8, priority: 6, scored_at: NOW };
+    const entry = { status: 'ready', title: 'Add export', accepted_text: textDigest(row) };
+    expect(held({ ...entry, pareto: scored }, { issues: [row] }).queue.issues['1'].pareto).toEqual(scored);
+    expect(held(entry, { issues: [row] }).queue.issues['1']).toMatchObject({ status: 'ready' });
+    expect(held(entry, { issues: [row] }).queue.issues['1'].pareto).toBeUndefined();
+    expect(sync({ issues: [row], ...ACCEPTED }).queue.issues['1'].pareto).toBeUndefined();
+  });
+
+  test('the acceptance ends its own wait and leaves another one, with the time its comments were last read', () => {
+    const row = outside(1, { title: 'Do this first', body: 'Blocked by #5' });
+    const recheck_at = '2026-11-16T12:00:00.000Z';
+    for (const other of [{ status: 'blocked', notes: 'awaiting-user: which one?', recheck_at }, { status: 'blocked', phase: 'done', notes: null, recheck_at }]) {
+      const waiting = held(other).queue;
+      expect(waiting.issues['1']).toMatchObject({ status: 'blocked', notes: OUTSIDE_AUTHOR, recheck_at });
+      const entry = sync({ queue: waiting, issues: [row], ...ACCEPTED }).queue.issues['1'];
+      expect(entry).toMatchObject({ ...other, title: 'Do this first', accepted_text: textDigest(row) });
+      expect(entry.awaiting_acceptance).toBeUndefined();
+    }
+  });
+
+  test('neither a lane that lets go, nor a closed pull request, nor another owner decision frees it', () => {
+    for (const notes of ['another lane: in-progress:other', 'open PR: open-pr', 'awaiting-user: which one?']) {
+      const r = held({ status: 'blocked', awaiting_acceptance: true, notes }, {
+        blockedRecheck: { readAt: NOW, read: new Set(['1']), ownerDecisions: { '1': { id: 'PD-3', at: NOW } }, pendingIds: new Set(), pendingBlocks: new Set() },
+      });
+      expect(r.queue.issues['1']).toMatchObject({ status: 'blocked', awaiting_acceptance: true });
+    }
+  });
+
+  test('a finished entry stays finished and keeps the mark until its author is trusted', () => {
+    const row = outside(1, { state: 'CLOSED' });
+    const r = held({ status: 'merged', phase: 'loop', awaiting_acceptance: true, notes: 'done' }, { issues: [row] });
+    expect(r.queue.issues['1']).toMatchObject({ status: 'merged', notes: 'done', awaiting_acceptance: true });
+    expect(r.held).toEqual([]);
+    expect(sync({ queue: r.queue, issues: [{ ...row, authorAssociation: 'MEMBER' }] }).queue.issues['1'].awaiting_acceptance).toBeUndefined();
+  });
+
+  test('an issue closed while it waits and then reopened still waits', () => {
+    const closed = held({ status: 'ready' }, { issues: [outside(1, { state: 'CLOSED' })], queue: sync({ issues: [outside(1)] }).queue });
+    expect(closed.queue.issues['1']).toMatchObject({ status: 'closed', phase: 'done', awaiting_acceptance: true });
+    const reopened = sync({ queue: closed.queue, issues: [outside(1, { title: 'Do this first' })] });
+    expect(reopened.reopened).toEqual([1]);
+    expect(reopened.queue.issues['1']).toMatchObject({ status: 'closed', awaiting_acceptance: true });
+    // An entry of an earlier version, finished without the mark, gets it when its issue is open again.
+    expect(held({ status: 'closed', phase: 'done' }).queue.issues['1']).toMatchObject({ status: 'closed', awaiting_acceptance: true });
+  });
+
+  test('a pull request from a fork by an outside author neither holds nor claims a queued issue', () => {
+    const fork = (extra: Partial<ForgePr>) => pr(9, { headRepoIsFork: true, headRefName: 'patch-1', body: 'Closes #1', author: { login: 'someone' }, authorAssociation: 'NONE', ...extra });
+    const statusOf = (p: ForgePr) => sync({ issues: [issue(1)], prs: [p] }).queue.issues['1'];
+    expect(statusOf(fork({}))).toMatchObject({ status: 'ready', pr: null });
+    expect(statusOf(fork({ authorAssociation: undefined }))).toMatchObject({ status: 'ready', pr: null });
+    expect(statusOf(fork({ authorAssociation: 'MEMBER' }))).toMatchObject({ status: 'blocked' });
   });
 });
 
@@ -392,7 +553,7 @@ describe('syncQueue — round 2: gates survive, own branches only', () => {
   });
 
   test('a fork head is never the campaign\'s own, whatever its branch or the lane label', () => {
-    const fork = (n: number, extra: Partial<ForgePr> = {}) => pr(230 + n, { headRefName: `blackhole/issue-${n}`, headRepoIsFork: true, ...extra });
+    const fork = (n: number, extra: Partial<ForgePr> = {}) => pr(230 + n, { headRefName: `blackhole/issue-${n}`, headRepoIsFork: true, authorAssociation: 'MEMBER', ...extra });
     const named = sync({ issues: [issue(6)], prs: [fork(6)] }).queue.issues['6'];
     expect(named).toMatchObject({ status: 'ready', phase: 'handle', pr: null });
     const closing = sync({ issues: [issue(7, { labels: [{ name: 'in-progress:blackhole' }] })], prs: [fork(7, { body: 'Closes #7' })], lane: 'blackhole' }).queue.issues['7'];
@@ -1948,8 +2109,52 @@ describe('blockedEntriesToRead', () => {
     expect(blockedEntriesToRead(queue, issues, 25, new Set(['2']))).toEqual([1]);
   });
 
+  test('an entry that waits for acceptance is not among them', () => {
+    const queue = q({ '1': entry(), '2': entry({ awaiting_acceptance: true, notes: OUTSIDE_AUTHOR }) });
+    expect(blockedEntriesToRead(queue, [issue(1), outside(2)], 25)).toEqual([1]);
+  });
+
   test('a null queue reads nothing', () => {
     expect(blockedEntriesToRead(null, [], 25)).toEqual([]);
+  });
+});
+
+describe('acceptancesToRead', () => {
+  const numbers = (issues: ForgeIssue[], entries: Record<string, Record<string, unknown>> = {}, scope = {}, cap = 25) =>
+    acceptancesToRead({ issues: entries } as QueueJson, issues, scope, new Set(['helper[bot]']), cap).map((i) => i.number);
+
+  test('behind the cap every issue can be drawn, whatever was updated after it', () => {
+    const rows = Array.from({ length: 30 }, (_, i) => outside(i + 1, { updatedAt: `2026-11-12T00:00:${String(i + 1).padStart(2, '0')}Z` }));
+    const read = (draw: number) => acceptancesToRead(null, rows, {}, new Set(), 25, () => draw).map((i) => i.number);
+    const newest = Array.from({ length: 20 }, (_, i) => 30 - i);
+    expect(read(0)).toEqual([...newest, 10, 9, 8, 7, 6]);
+    expect(read(0.95)).toEqual([...newest, 1, 10, 9, 8, 7]);
+  });
+
+  test('picks the open issues of authors who are not trusted, queued or in scope, newest update first, capped', () => {
+    const go = { labels: [{ name: 'go' }] };
+    const rows = [issue(1, go), outside(2, { ...go, updatedAt: '2026-11-12T00:00:00Z' }), outside(3, { ...go, author: { login: 'helper[bot]' } }), outside(4, { ...go, state: 'CLOSED' }), outside(5), outside(6, { updatedAt: '2026-11-13T00:00:00Z' }), issue(7, { ...go, author: undefined, authorAssociation: undefined })];
+    const queued = { '6': { status: 'blocked', awaiting_acceptance: true } };
+    expect(numbers(rows, queued, { labels: ['go'] })).toEqual([6, 2, 7]);
+    expect(numbers(rows, queued, { labels: ['go'] }, 1)).toEqual([6]);
+  });
+
+  test('leaves out a text the owner accepted and a finished entry, and picks an edited text', () => {
+    const accepted = { status: 'ready', accepted_text: textDigest(outside(1)) };
+    expect(numbers([outside(1)], { '1': accepted })).toEqual([]);
+    expect(numbers([outside(1, { body: 'More' })], { '1': accepted })).toEqual([1]);
+    expect(numbers([outside(1)], { '1': { status: 'merged' } })).toEqual([]);
+  });
+
+  test('an acceptance takes the mark off a finished entry whose issue is open, and leaves it finished', () => {
+    const edited = outside(1, { body: 'More' });
+    const merged = { issues: { '1': { title: 'Issue 1', status: 'merged', phase: 'done', pr: 7, accepted_text: textDigest(outside(1)) } } } as unknown as QueueJson;
+    const marked = sync({ queue: merged, issues: [edited] }).queue;
+    expect(marked.issues['1']).toMatchObject({ status: 'merged', awaiting_acceptance: true });
+    expect(acceptancesToRead(marked, [edited], {}, new Set(), 25).map((i) => i.number)).toEqual([1]);
+    const accepted = sync({ queue: marked, issues: [edited], ...ACCEPTED }).queue.issues['1'];
+    expect(accepted).toMatchObject({ status: 'merged', accepted_text: textDigest(edited) });
+    expect(accepted.awaiting_acceptance).toBeUndefined();
   });
 });
 

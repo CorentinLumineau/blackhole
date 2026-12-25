@@ -190,6 +190,13 @@ describe('GiteaForgeAdapter', () => {
     spy.mockRestore();
   });
 
+  test('prList states who opened a pull request, and leaves out an author the forge does not name', async () => {
+    const spy = gtApi(() => ({ stdout: [apiPr(7, { user: { login: 'someone' } }), apiPr(8, { user: null })], stderr: 'X-Total-Count: 2\n' }));
+    const prs = await new GiteaForgeAdapter('host/owner/repo').prList({ state: 'open', limit: 1001 });
+    expect(prs.map((p) => p.author)).toEqual([{ login: 'someone' }, undefined]);
+    spy.mockRestore();
+  });
+
   test('prList of open pull requests keeps paging until X-Total-Count rows are read', async () => {
     const rows = Array.from({ length: 70 }, (_, i) => apiPr(i + 1));
     const spy = gtApi((_m, endpoint) => ({
@@ -803,6 +810,27 @@ describe('GiteaForgeAdapter claim and release', () => {
       const who = /collaborators\/([^/]+)\/permission/.exec(endpoint)?.[1];
       return who ? { permission: permissions[who] } : comments;
     };
+
+    test('associationReader maps the same permission, asks once per author, and throws when it cannot be read', async () => {
+      mock$(serve);
+      const read = adapter.associationReader();
+      expect([await read({ login: 'boss' }), await read({ login: 'dev' }), await read({ login: 'guest' }), await read({ login: 'boss' })]).toEqual(['OWNER', 'COLLABORATOR', 'NONE', 'OWNER']);
+      expect(permissionCalls()).toHaveLength(3);
+      mock$(serve, () => 'gt api: HTTP 500');
+      await expect(adapter.associationReader()({ login: 'boss' })).rejects.toThrow('HTTP 500');
+    });
+
+    test('an issue names its author and states no association', async () => {
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [], state: 'open', user: { login: 'guest' } }));
+      const read = await adapter.issueView(5);
+      expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'guest' }, undefined]);
+      mock$(() => ({ number: 5, title: 't', body: '', labels: [], state: 'open', user: null }));
+      expect((await adapter.issueView(5))?.author).toBeUndefined();
+    });
+
+    test('states no edit times, so nothing on the forge accepts an outside issue', () => {
+      expect('textTimes' in adapter).toBe(false);
+    });
 
     test('lists oldest first with id, body and createdAt, mapping each author permission to an association', async () => {
       mock$(serve);

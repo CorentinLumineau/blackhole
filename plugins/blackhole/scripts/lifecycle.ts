@@ -8,7 +8,7 @@ import { moveEntry, type Move } from './lib/lifecycle-move.ts';
 import { installStateFile } from './lib/state-write-guard.ts';
 
 // Usage: see USAGE. `move` changes the state of one issue, milestone or initiative through the state write guard and
-// prints `{moved, from, to}`; the guard refuses a move the lifecycle does not declare and logs the refusal in
+// prints `{moved, from, to}`, with `waits_for_acceptance: true` when the new state lies under that wait (`underHold`); the guard refuses a move the lifecycle does not declare and logs the refusal in
 // `decisions.jsonl`. `contract` prints the state machines as JSON. `docs` writes or checks the files generated from them.
 // Exit 0 on success, 1 on a refused move or stale files, 2 on a usage error.
 const USAGE = `usage: lifecycle.ts move --campaign-dir <dir> --issue <N> --to <status> [--phase <phase>] [--notes <text>]
@@ -43,13 +43,13 @@ function move(flags: Flags): number {
   const request = readMove(flags);
   const livePath = path.join(path.resolve(dir), 'queue.json');
   const now = new Date();
-  const { queue, moved, from } = moveEntry(readJsonFile(livePath, livePath) as QueueJson, request, now.toISOString());
+  const { queue, moved, from, waits } = moveEntry(readJsonFile(livePath, livePath) as QueueJson, request, now.toISOString());
   const result = installStateFile({ livePath, archiveDir: path.join(path.dirname(livePath), 'archive'), content: `${JSON.stringify(queue, null, 2)}\n`, entityKey: 'issues', now: () => now });
   if (!result.ok) {
     console.error(`lifecycle: ${result.reason}`);
     return 1;
   }
-  console.log(JSON.stringify({ moved, from, to: request.to }));
+  console.log(JSON.stringify({ moved, from, to: request.to, ...(waits ? { waits_for_acceptance: true } : {}) }));
   return 0;
 }
 

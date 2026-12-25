@@ -14,17 +14,20 @@ import {
   planCategoryLabels,
   planStateLabels,
   readAppLabelMap,
+  waitsForAcceptance,
+  withNewAuthors,
   type CloseCandidate,
   type CloseExecutionReport,
   type PlannedLabelUpdate,
   type StaleClaimCandidate,
 } from './lib/backlog-hygiene.ts';
+import { readTrustedAuthors } from './lib/author-trust.ts';
 import { MERGED_PR_LIMIT } from './lib/campaign-status/forge.ts';
 import { readClaimLabels } from './lib/claim-release.ts';
 import { STATE_LABEL_WRITE_CAP } from './lib/config-defaults.ts';
 import type { QueueJson } from './lib/campaign-status/types.ts';
 import { adapterForCampaign } from './lib/forge-adapter/for-campaign.ts';
-import type { ForgeAdapter } from './lib/forge-adapter/types.ts';
+import type { ForgeAdapter, ForgeIssue } from './lib/forge-adapter/types.ts';
 import { readJsonFile } from './lib/fs.ts';
 import { LANE_LABEL_PREFIX, readLaneConfig } from './lib/lane.ts';
 import { readDecisions } from './lib/campaign-status/record.ts';
@@ -55,6 +58,7 @@ type HygieneConfigJson = {
   catchup?: unknown;
   issue_labels?: { campaign?: string; apps?: unknown };
   claim_labels?: unknown;
+  trusted_authors?: unknown;
   decisions?: unknown;
 };
 
@@ -67,6 +71,7 @@ type LoadedContext = {
   leaseHours: number;
   peers: Record<string, string>;
   peersUnreadable: boolean;
+  trusted: ReadonlySet<string>;
 };
 
 function loadContext(
@@ -94,6 +99,7 @@ function loadContext(
     leaseHours: laneConfig.leaseHours,
     peers: peerClaims(detected?.peers ?? []),
     peersUnreadable: (detected?.unreadable ?? 0) > 0,
+    trusted: readTrustedAuthors(config),
   };
 }
 
@@ -156,13 +162,16 @@ type RunOptions = {
   proposalsFile?: string;
 };
 
+/** The issues that wait for the owner to accept them: no label follows from their titles. */
+const waitingIssues = (issues: ForgeIssue[], ctx: LoadedContext): number[] => issues.filter((i) => waitsForAcceptance(i, ctx.queue, ctx.trusted)).map((i) => i.number);
+
 /** Inspects stale claims, close candidates, and category labels without writing to the forge. */
 export async function runDetect(campaignDir: string, opts: RunOptions = {}): Promise<DetectOutput> {
   const ctx = loadContext(campaignDir, opts);
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
   const [issues, prs] = await Promise.all([
-    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
+    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
     ctx.adapter.prList({ state: 'all', limit: MERGED_PR_LIMIT }),
   ]);
 
@@ -182,10 +191,11 @@ export async function runDetect(campaignDir: string, opts: RunOptions = {}): Pro
     prs,
     queue: ctx.queue,
     peerClaims: ctx.peers,
+    trusted: ctx.trusted,
     scope,
   });
 
-  const labels = planCategoryLabels(issues, appMap, scope);
+  const labels = planCategoryLabels(issues, appMap, scope, new Set(waitingIssues(issues, ctx)));
   return { claims: stale.release, candidates, labels };
 }
 
@@ -211,6 +221,7 @@ export async function runClose(
   const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
     queue: ctx.queue,
     peerClaims: ctx.peers,
+    trusted: ctx.trusted,
     dryRun,
   });
   appendCloseActions(actions, closeReport, dryRun);
@@ -238,7 +249,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
   const appMap = readAppLabelMap(ctx.config);
   const scope = readScope(ctx.config);
   const [issues, prs, closedIssuesList, closedPrsList, closedByClaimLabel] = await Promise.all([
-    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }),
+    ctx.adapter.issueList({ state: 'open', limit: ISSUE_LIMIT }).then((rows) => withNewAuthors(ctx.adapter, rows, ctx.queue, ctx.trusted)),
     ctx.adapter.prList({ state: 'open', limit: MERGED_PR_LIMIT }),
     ctx.adapter.issueList({ state: 'closed', limit: 100 }),
     ctx.adapter.prList({ state: 'closed', limit: 100 }),
@@ -276,6 +287,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     const closeReport = await applyCloseProposals(ctx.adapter, proposals, {
       queue: ctx.queue,
       peerClaims: ctx.peers,
+      trusted: ctx.trusted,
       dryRun,
     });
     appendCloseActions(actions, closeReport, dryRun);
@@ -284,7 +296,7 @@ export async function runHygiene(campaignDir: string, opts: RunOptions = {}): Pr
     for (const c of closeReport.closed) closedNumbers.add(c.number);
   }
 
-  const labelPlan = planCategoryLabels(issues, appMap, scope, closedNumbers);
+  const labelPlan = planCategoryLabels(issues, appMap, scope, new Set([...closedNumbers, ...waitingIssues(issues, ctx)]));
   let relabelled = 0;
   let unresolved = 0;
   let labelFailed = 0;

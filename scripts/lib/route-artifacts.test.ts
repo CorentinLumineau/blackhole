@@ -364,6 +364,25 @@ describe('evaluateCampaignDispatch', () => {
     );
   });
 
+  test('an issue that waits for the owner to accept it is refused, whatever its route', () => {
+    const files = (entry: object) => ({ 'config.json': { docs_governance: { enabled: false } }, 'findings-ledger.json': ledger({}), 'queue.json': { issues: { '7': entry } } });
+    withCampaign(files({ status: 'ready' }), (dir) => expect(evaluateCampaignDispatch(dir, 7).ok).toBe(true));
+    withCampaign(files({ status: 'blocked', awaiting_acceptance: true }), (dir) => expect(evaluateCampaignDispatch(dir, 7)).toMatchObject({ ok: false, reasons: [expect.stringContaining('#7 waits for the owner to accept it')] }));
+  });
+
+  test('a shared evaluator refuses only the issue that waits for the owner to accept it', () => {
+    const files = {
+      'config.json': { docs_governance: { enabled: false } },
+      'findings-ledger.json': { routing_decisions: [7, 8].map((n) => ({ id: `R-${n}`, issue_ref: n, route: {} })) },
+      'queue.json': { issues: { '7': { status: 'blocked', awaiting_acceptance: true }, '8': { status: 'ready' } } },
+    };
+    withCampaign(files, (dir) => {
+      const evaluate = campaignDispatchEvaluator(dir);
+      expect(evaluate(7)).toMatchObject({ ok: false, reasons: [expect.stringContaining('#7 waits for the owner to accept it')] });
+      expect(evaluate(8)).toMatchObject({ ok: true, reasons: [] });
+    });
+  });
+
   test('with docs governance it names the command that stages an existing working copy', () => {
     withCampaign(
       {

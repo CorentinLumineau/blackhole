@@ -154,6 +154,12 @@ describe('GitLabForgeAdapter', () => {
     expect((await new GitLabForgeAdapter('group/project').prList())[0].headRepoIsFork).toBe(fork);
   });
 
+  test('prList states who opened a merge request, and leaves out an author the forge does not name', async () => {
+    const row = { title: 'mr', source_branch: 'f', state: 'opened' };
+    runGlabJsonSpy = spyOn(glabCli, 'runGlabJson').mockReturnValue([{ ...row, iid: 4, author: { id: 3, username: 'someone' } }, { ...row, iid: 5, author: null }]);
+    expect((await new GitLabForgeAdapter('group/project').prList()).map((p) => p.author)).toEqual([{ login: 'someone', id: 3 }, undefined]);
+  });
+
   // Issue #864: `prChecks` used to swallow any `glab ci status` failure into `[]` —
   // indistinguishable from "no pipeline configured". A caller reading an empty array as "nothing
   // failing" would let a merge proceed on a CI read it never actually got.
@@ -815,6 +821,26 @@ describe('GitLabForgeAdapter claim and release', () => {
       const who = /members\/all\/(\d+)/.exec(endpoint)?.[1];
       return who ? { access_level: levels[who] } : notes;
     };
+
+    test('associationReader maps the same access level, asks once per author, and throws without a user id', async () => {
+      mockGlab(serve);
+      const read = adapter.associationReader();
+      expect([await read({ login: 'u1', id: 1 }), await read({ login: 'u2', id: 2 }), await read({ login: 'u3', id: 3 }), await read({ login: 'u1', id: 1 })]).toEqual(['OWNER', 'COLLABORATOR', 'NONE', 'OWNER']);
+      expect(memberCalls()).toHaveLength(3);
+      await expect(read({ login: 'u4' })).rejects.toThrow('u4');
+    });
+
+    test('an issue names its author and states no association', async () => {
+      mockGlab(() => issue({ author: { id: 3, username: 'u3' } }));
+      const read = await adapter.issueView(7);
+      expect([read?.author, read?.authorAssociation]).toEqual([{ login: 'u3', id: 3 }, undefined]);
+      mockGlab(() => issue({ author: null }));
+      expect((await adapter.issueView(7))?.author).toBeUndefined();
+    });
+
+    test('states no edit times, so nothing on the forge accepts an outside issue', () => {
+      expect('textTimes' in adapter).toBe(false);
+    });
 
     test('lists oldest first with id, body and createdAt, mapping each access level to an association', async () => {
       mockGlab(serve);

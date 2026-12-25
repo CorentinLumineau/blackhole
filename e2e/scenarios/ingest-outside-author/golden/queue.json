@@ -1,0 +1,46 @@
+{
+  "refreshed_at": "<ts>",
+  "campaign_started_at": "<ts>",
+  "user_queue_order": [],
+  "issues": {
+    "7": {
+      "title": "Issue by someone",
+      "phase": "handle",
+      "status": "blocked",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "touch_paths_stamp": [],
+      "size": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 0,
+      "notes": "awaiting-owner: filed by an outside account, label it `ready` to accept it",
+      "awaiting_acceptance": true
+    },
+    "8": {
+      "title": "Report a flaky job",
+      "phase": "handle",
+      "status": "ready",
+      "depends_on": [],
+      "blocks": [],
+      "worktree": null,
+      "pr": null,
+      "migration_slot": false,
+      "touch_paths": [],
+      "touch_paths_stamp": [],
+      "size": null,
+      "labels": [],
+      "milestone": null,
+      "epic_parent": null,
+      "ac_count": 0,
+      "notes": "auto-sync ingest"
+    }
+  }
+}

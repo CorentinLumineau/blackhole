@@ -1,6 +1,7 @@
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
+import { awaitsAcceptance } from './author-trust.ts';
 import { parseFrontmatterFields, parseMdFrontmatter } from './build/content.ts';
 import {
   loadManifest,
@@ -244,7 +245,9 @@ export const evaluateCampaignDispatch = (campaignDir: string, issue: number): Ca
 
 const evaluateDispatch = (campaignDir: string, issue: number, files: CampaignFiles): CampaignDispatchState => {
   const docsGovernance = files.docsGovernance();
-  const route = latestRoute(files.json('findings-ledger.json'), files.json('queue.json'), issue);
+  const queue = files.json('queue.json');
+  const route = latestRoute(files.json('findings-ledger.json'), queue, issue);
+  const unaccepted = awaitsAcceptance(queue?.issues?.[String(issue)]) ? [`issue #${issue} waits for the owner to accept it (trusted-authors.md)`] : [];
   const manifest = docsGovernance
     ? loadManifest(path.join(campaignDir, 'staged', String(issue), 'manifest.json'))
     : null;
@@ -259,7 +262,7 @@ const evaluateDispatch = (campaignDir: string, issue: number, files: CampaignFil
   const stageable = docsGovernance ? unstagedDocuments(campaignDir, issue, verdict.reasons) : [];
   const plan = manifest?.entries.find((e) => e.route === 'plan' && e.target_kind === 'new_file');
   const stale = plan && stagedPlanIsStale(campaignDir, issue, plan.staged_path) ? [`the staged plan is older than its working copy: run scripts/stage-document.ts plan --issue ${issue}`] : [];
-  const reasons = [...verdict.reasons, ...stageable, ...stale, ...(planBase.ok ? [] : [planBase.reason])];
+  const reasons = [...unaccepted, ...verdict.reasons, ...stageable, ...stale, ...(planBase.ok ? [] : [planBase.reason])];
   return { ok: reasons.length === 0, reasons, route, docsGovernance, manifest };
 };
 

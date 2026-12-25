@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { OUTSIDE_AUTHOR } from '../author-trust.ts';
 import { parseStatusArgs } from './cli.ts';
 import { formatDashboard } from './dashboard.ts';
 import { buildStatusData } from './data.ts';
@@ -486,6 +487,14 @@ describe('buildStatusReport — state banner and recently_done', () => {
     const r = build(REAL_OWNER_ITEM);
     expect(r.state.next_action).toBe(`${OWNER_NOTE} (#4206)`);
     expect(r.waiting_on_owner[0].next_step).not.toContain('awaiting-owner-review:');
+  });
+
+  test('an issue that waits for acceptance is an owner item, also when another wait wrote its note', () => {
+    for (const notes of [OUTSIDE_AUTHOR, 'overlap with #9']) {
+      const r = build({ issues: { '7': { title: 'Issue by someone', status: 'blocked', phase: 'handle', awaiting_acceptance: true, notes } } });
+      expect(r.waiting_on_owner).toHaveLength(1);
+      expect(r.waiting_on_owner[0]).toMatchObject({ issue: 7, next_step: expect.stringContaining('accept the issue on the forge') });
+    }
   });
 
   test('the owner gate token is grouped without its trailing colon', () => {
