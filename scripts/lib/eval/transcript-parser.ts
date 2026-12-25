@@ -1,3 +1,4 @@
+import { iterJsonlObjects } from './jsonl.ts';
 import type { Finding, ReviewerInput } from './types.ts';
 import { FixtureError } from './types.ts';
 
@@ -69,15 +70,8 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
   const toolCalls: ToolCallEvent[] = [];
   const blocks: TraceBlock[] = [];
   const events: TraceEvent[] = [];
-  const lines = jsonl.split('\n').filter((l) => l.trim());
 
-  for (const line of lines) {
-    let obj: unknown;
-    try {
-      obj = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const obj of iterJsonlObjects(jsonl)) {
     for (const block of extractContentBlocks(obj)) {
       if (block.type === 'tool_use' && typeof block.name === 'string') {
         const input =
@@ -108,13 +102,7 @@ export function parseTranscriptString(jsonl: string): ToolTrace {
 /** The text of each tool result that is marked as failed. */
 export function failedReturns(jsonl: string): string[] {
   const texts: string[] = [];
-  for (const line of jsonl.split('\n')) {
-    let obj: unknown;
-    try {
-      obj = JSON.parse(line);
-    } catch {
-      continue;
-    }
+  for (const obj of iterJsonlObjects(jsonl)) {
     for (const { type, is_error, content } of extractContentBlocks(obj)) {
       if (type !== 'tool_result' || is_error !== true) continue;
       const parts: unknown[] = Array.isArray(content) ? content.map((part) => (part as { text?: unknown } | null)?.text) : [content];
@@ -126,14 +114,8 @@ export function failedReturns(jsonl: string): string[] {
 
 export function lastResult(jsonl: string): StreamResultRecord | null {
   let last: StreamResultRecord | null = null;
-  for (const line of jsonl.split('\n')) {
-    if (!line.trim()) continue;
-    try {
-      const obj = JSON.parse(line) as { type?: unknown };
-      if (obj && obj.type === 'result') last = obj as StreamResultRecord;
-    } catch {
-      continue;
-    }
+  for (const obj of iterJsonlObjects(jsonl)) {
+    if (obj.type === 'result') last = obj as StreamResultRecord;
   }
   return last;
 }
