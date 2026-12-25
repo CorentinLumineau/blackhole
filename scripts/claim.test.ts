@@ -260,6 +260,36 @@ describe('runClaim', () => {
       expect(held).toEqual([11, 12, 13]);
     });
 
+    test('enumerates refs/remotes/origin via git for-each-ref only once across all issues in a group (#3251)', async () => {
+      writeConfig({ catchup: { lane: 'acct-a' } });
+      const { store } = memoryStore();
+      let forEachRefCalls = 0;
+      const seenBranches: Array<unknown> = [];
+      const adapter = {
+        viewerLogin: async () => 'me',
+        claim: async (_n: number, _lane: string, _user: string, opts?: { guard?: { branches?: unknown } }) => {
+          seenBranches.push(opts?.guard?.branches);
+          return { verdict: 'CLAIMED' };
+        },
+        release: async () => ({ verdict: 'RELEASED' }),
+      } as unknown as ForgeAdapter;
+      const git: GitRunner = (_cwd, a) => {
+        if (a[0] === 'for-each-ref') {
+          forEachRefCalls++;
+          return 'origin/claude/issue-99\t2026-12-25T00:00:00Z\n';
+        }
+        return null;
+      };
+      const out = await runClaim(args('--claim', '11,12,13', '--now', String(T0)), { adapter, git, store });
+      expect(out).toEqual({ verdict: 'CLAIMED', issue: 11, issues: [11, 12, 13], lane: 'acct-a', user: 'me' });
+      expect(forEachRefCalls).toBe(1);
+      expect(seenBranches).toEqual([
+        [{ ref: 'origin/claude/issue-99', committedAt: '2026-12-25T00:00:00Z' }],
+        [{ ref: 'origin/claude/issue-99', committedAt: '2026-12-25T00:00:00Z' }],
+        [{ ref: 'origin/claude/issue-99', committedAt: '2026-12-25T00:00:00Z' }],
+      ]);
+    });
+
     test('a member whose ref a rival holds gives the others back, and nothing is labelled', async () => {
       const { out, calls, held } = await claimGroup({}, (refs) => refs.set(12, { oid: 'x', record: claimRecord(rival, T0) }));
       expect(out).toMatchObject({ verdict: 'HELD', issue: 12, held_by: 'claude@bbbbbbbb', issues: [11, 12, 13] });
