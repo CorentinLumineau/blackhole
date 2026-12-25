@@ -1,7 +1,10 @@
 #!/usr/bin/env bun
+import fs from 'node:fs';
 import path from 'node:path';
 import { parseFlags, requireFlag, unknownFlagKeys } from './lib/argv-flags.ts';
 import { createForgeAdapter } from './lib/forge-adapter/index.ts';
+import { readJsonFile } from './lib/fs.ts';
+import { leaveOpenRefusal } from './lib/merge-modes.ts';
 import { merge_stacks, readRecordedStackApi, type MergeStackMethod, type MergeStacksResult, type NativeStackRef } from './lib/native-stack.ts';
 import { adapterSnapshotIo, buildOpenPrSnapshot } from './lib/open-pr-snapshot.ts';
 
@@ -49,6 +52,13 @@ const main = async (argv: string[]): Promise<number> => {
 
   const repoRoot = path.resolve(typeof flags['repo-root'] === 'string' ? flags['repo-root'] : process.cwd());
   const campaignDir = path.join(repoRoot, '.blackhole');
+  const configPath = path.join(campaignDir, 'config.json');
+  // A fold only dissolves the stack and merges nothing.
+  const refusal = flags.fold !== true && fs.existsSync(configPath) ? leaveOpenRefusal(readJsonFile(configPath, configPath)) : null;
+  if (refusal !== null) {
+    console.error(`merge-stacks: ${refusal}`);
+    return 1;
+  }
   const stackApi = readRecordedStackApi(campaignDir);
 
   let nativeStack: NativeStackRef | null = null;

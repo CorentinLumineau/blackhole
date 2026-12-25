@@ -115,7 +115,7 @@ export function settleBatch(input: { members: BatchCandidate[]; target_branch: s
 }
 
 /**
- * A batch-settled member refused at per-PR gates (steps 0-0.8, LGTM, automerge hold): nothing not yet
+ * A batch-settled member refused at any per-PR step before its merge: nothing not yet
  * merged may proceed on the batch verdict; the remainder is re-verified (or the orchestrator re-plans).
  */
 export function dropoutAfterBatchVerdict(input: { batch_merge_order: number[]; dropped_pr: number; already_merged: number[] }): BatchGateDropout {
