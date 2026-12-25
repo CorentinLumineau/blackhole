@@ -491,6 +491,7 @@
 | plans/plan-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | perf(ci): balance the test shards and cut the six slowest test files | plan | archived | on issue-close #2935 |
 | plans/plan-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Reland the parallel Verify test runner with the ubuntu --parallel hang root-caused and pass 1 bounded (issue #2568); skip-track record, plan is the issue acceptance criteria | plan | archived | on issue-close #2568 |
 | plans/plan-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | perf(ci): the macOS leg finishes about 9 minutes after the merge gate | plan | archived | on issue-close #2928 |
+| plans/plan-perf-merge-train-a-step-reads-every-queued-pr-s-landing-and-readiness-although-i.md | perf(merge-train): a step reads every queued PR's landing and readiness although it merges at most one | plan | archived | on issue-close #3238 |
 | plans/plan-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | perf(state): the state write guard loads the planner and the forge layer in every CLI that writes state | plan | archived | on issue-close #2929 |
 | plans/plan-planner-acs-referencing-a-data-structure-s-keys-values-must-cite-the-production.md | Planner ACs referencing a data structure's keys/values must cite the production read site, not the doc comment (issue #917) | plan | current | on ADR acceptance |
 | plans/plan-planner-scratch-files-collide-across-concurrent-agents-cross-issue-plan-contamin.md | Adds a full-destination-path-first `.tmp` naming rule to blackhole-state.md's Staging section, cited (not restated) at planner.md's and investigator.md's heredoc-based staging-write sites, closing the cross-issue scratch-file collision hazard issue #911 documented | plan | current | on ADR-021 amendment |
@@ -920,6 +921,7 @@
 | reviews/review-perf-ci-balance-the-test-shards-and-cut-the-six-slowest-test-files.md | Review artifact for issue #2935 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-reland-the-parallel-verify-test-runner-once-the-ubuntu-parallel-hang-is.md | Review artifact for issue #2568 (LGTM) | review | current | on file change |
 | reviews/review-perf-ci-the-macos-leg-finishes-about-9-minutes-after-the-merge-gate.md | Review artifact for issue #2928 (LGTM) | review | current | on file change |
+| reviews/review-perf-merge-train-a-step-reads-every-queued-pr-s-landing-and-readiness-although-i.md | Review artifact for issue #3238 (LGTM) | review | current | on file change |
 | reviews/review-perf-state-the-state-write-guard-loads-the-planner-and-the-forge-layer-in-every.md | Review artifact for issue #2929 (LGTM) | review | current | on file change |
 | reviews/review-plugin-cache-1-14-0-lacks-scripts-record-review-ts-that-orchestrator-prompts-cal.md | Review artifact for issue #2659 (LGTM) | review | current | on file change |
 | reviews/review-pr-lint-v-e2e-01-compare-the-baseline-against-the-checkout-s-merge-base-not-the.md | Review artifact for issue #2575 (LGTM) | review | current | on file change |
